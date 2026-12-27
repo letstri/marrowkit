@@ -149,7 +149,7 @@ The subset, whole:
 | `Type.Variant`, `Type.Variant { .. }` | the `std.json` shape, so it equals what the core sends |
 | `.Some(Msg..)` on a control | `onClick={() => core.send(..)}` |
 | `.None` / `if c { .Some(..) } else { .None }` | `disabled` / `disabled={!c}` and the handler |
-| `Msg.Go { to: Screen.X { .. } }` | `render={<Link to=".." params={..} search={..} />}` from the routes file |
+| `Msg.Go { to: Screen.X { .. } }` | `render={<Link to=".." params={..} activeOptions={{ exact: true }} />}` from the routes file |
 | `Msg.Back` | `router.history.back()` |
 | `{ move s => Msg.X { text: s } }` | `(s) => core.send({ X: { text: s } })` |
 | `v.on_key(ui.KeyIn.Enter, .., msg)` in a field's block | `onEnter={..}` |
@@ -167,8 +167,8 @@ is a few dozen lines.
 
 Known gaps from the prototype, for direction 4: after an error it must skip to the statement's
 end (it reported one error a token); the list rule above is done by rewriting text and should be done on the
-statement; a width limit and padding have no prop yet; a column's default alignment must be
-settled against the desktop's; imports
+statement; a width limit and padding have no prop yet (the page's column is the app's, WEB.md); a box's defaults
+are the desktop's on both sides (`align` start, `w` fill), so only what differs is written; imports
 are sorted by line, not by module.
 
 ### The contract

@@ -6,7 +6,7 @@ stylesheet compiled from their classes. Read [ARCHITECTURE.md](ARCHITECTURE.md) 
 
 ## What does the web's work
 
-Pinned in the prototype: React 19.3, `@ui-sdk/react` 0.1.0-beta.26 (Apache-2.0), `@tanstack/react-router`
+Pinned: React 19.3, `@ui-sdk/react` 0.1.0-beta.26 (Apache-2.0), `@tanstack/react-router`
 1.172, `@tanstack/react-start` 1.170 on Vite 8, Tailwind 4.3, `geist` 1.10 (fonts, OFL-1.1),
 shadcn CLI 4.24 (MIT).
 
@@ -28,25 +28,31 @@ list (`createVirtualizer`).
 
 ```tsx
 import { Button as Base } from "@ui-sdk/react/button"
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
 // The look, and only the look. Swap this object and nothing below changes.
 const look = {
-  root: "mk notch inline-flex cursor-default items-center justify-center gap-1.5 font-medium ...",
+  root: "mk notch inline-flex items-center justify-center gap-(--mk-space-3) font-mk font-medium ...",
+  spinner: "spinner hidden in-data-pending:inline-block",
   variant: {
-    primary: "text-mk-button-fg [--fill:var(--mk-color-button)] hover:[--fill:var(--mk-color-button-hover)] ...",
-    outline: "text-mk-fg [--edge:var(--mk-color-hairline)] hover:[--fill:var(--mk-color-accent)] ...",
+    primary: "text-mk-button-fg [--mk-fill:var(--mk-color-button)] hover:[--mk-fill:var(--mk-color-button-hover)] ...",
+    outline: "text-mk-fg [--mk-edge:var(--mk-color-hairline-hover)] hover:[--mk-fill:var(--mk-color-accent)] ...",
     ghost: "...",
     destructive: "...",
   },
-  size: { default: "h-7 px-3 text-(length:--mk-text-sm)", sm: "h-6 px-2 text-(length:--mk-text-sm)" },
+  size: { default: "min-h-(--mk-h-control) px-(--mk-space-5) ...", sm: "...", icon: "...", "icon-sm": "..." },
 }
 
-type Props = ComponentProps<typeof Base> & { variant?: keyof typeof look.variant; size?: keyof typeof look.size }
+type Props = ComponentProps<typeof Base> & { className?: string; children?: ReactNode; variant?: keyof typeof look.variant; size?: keyof typeof look.size }
 
-function Button({ variant = "primary", size = "default", className, ...props }: Props) {
-  return <Base data-slot="button" data-variant={variant} data-size={size} className={cn(look.root, look.variant[variant], look.size[size], className)} {...props} />
+function Button({ variant = "primary", size = "default", className, children, ...props }: Props) {
+  return (
+    <Base data-variant={variant} data-size={size} className={cn(look.root, look.variant[variant], look.size[size], className)} {...props}>
+      <span className={look.spinner} />
+      {children}
+    </Base>
+  )
 }
 
 export { Button }
@@ -58,7 +64,8 @@ through. What is fixed for every component, so that the look can be replaced wit
 
 - the look is the one object named `look`, a key a part (`root`, `label`, `thumb`) and, where there
   are any, `variant` and `size`;
-- the root carries `data-slot`, `data-variant` and `data-size`; UI SDK adds the states
+- the root carries `data-variant` and `data-size` where there are any, and `data-slot`, which is UI SDK's
+  own where its part is the root; UI SDK adds the states
   (`data-checked`, `data-disabled`, `data-open`, `data-starting-style`), so a look written as plain
   CSS has everything to select on without touching the component;
 - no class name appears outside `look`.
@@ -75,12 +82,12 @@ keeps both, and `cn("h-7 px-3", "h-10")` gives `px-3 h-10`).
 
 One source for the look, nothing kept twice: the gate runs Tailwind once over the registry's own
 components (`styles/plain.entry.css`: Tailwind's theme and utilities without its preflight, our
-`marrowkit.css`, `@source "../ui"`) and commits the result wrapped in a layer as
+`marrowkit.css`, `@source "../ui"`, and every mark, since an app picks its own) and commits the result wrapped in a layer as
 `styles/marrowkit.plain.css`. An app with no Tailwind imports that file and uses the components
 exactly as they are. No build step of ours runs in the app; it is a CSS file, so it works in any
 bundler or with none.
 
-Measured on the tasks example built both ways, same components, same generated screens:
+Measured on the prototype's tasks example built both ways, same components, same generated screens:
 
 | | With Tailwind | Without |
 |---|---|---|
@@ -96,7 +103,7 @@ cannot drift from the default look. The class names in the DOM are Tailwind's (`
 over ours rather than the reverse. Costs: it defines a few of Tailwind's variables on `:root`
 (`--spacing`, `--font-weight-medium`, `--default-transition-duration`), which an app with the same
 names would see; it holds every component's CSS whether used or not (5.4 KB gzip for eight
-components, so perhaps 10 KB for fourteen); and a person who wants to *read* the look as CSS reads
+components in the prototype; 61.6 KB, 9.2 KB gzip, for the first version's whole kit, 3 KB of it tokens); and a person who wants to *read* the look as CSS reads
 utilities. For that person there is the swap.
 
 ### Rewriting one component's look by hand
@@ -108,22 +115,31 @@ import "./button.css"
 
 const look = {
   root: "my-button",
+  spinner: "spinner",
   variant: { primary: "", outline: "", ghost: "", destructive: "" },
-  size: { default: "", sm: "" },
+  size: { default: "", sm: "", icon: "", "icon-sm": "" },
 }
 ```
 
 ```css
-.my-button { display: inline-flex; align-items: center; height: var(--mk-h-control); padding: 0 var(--mk-space-6);
-  border: 1px solid transparent; border-radius: 6px; font: 500 var(--mk-text-sm) / 1 inherit; color: var(--mk-color-fg); }
-.my-button[data-size="sm"] { height: var(--mk-h-sm); padding: 0 var(--mk-space-4); }
+.my-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--mk-space-3); box-sizing: border-box;
+  min-height: var(--mk-h-control); padding: 4px var(--mk-space-6); border: 1px solid transparent; border-radius: 999px;
+  background: none; color: var(--mk-color-fg); font: 500 var(--mk-text-sm) / 16px Georgia, serif;
+}
+.my-button:focus-visible { outline: 2px solid var(--mk-color-focus); outline-offset: 2px; }
+.my-button:not([data-pending]) > .spinner { display: none; }
+.my-button[data-size="sm"] { min-height: var(--mk-h-sm); padding: 2px var(--mk-space-5); }
+.my-button[data-size^="icon"] { aspect-ratio: 1; padding: 0; }
 .my-button[data-variant="primary"] { background: var(--mk-color-button); color: var(--mk-color-button-fg); }
-.my-button[data-variant="outline"] { border-color: var(--mk-color-hairline); }
-.my-button[data-disabled] { opacity: var(--mk-dim); pointer-events: none; }
+.my-button[data-variant="outline"] { border-color: var(--mk-color-hairline-hover); }
+.my-button[data-variant="destructive"] { border-color: currentColor; color: var(--mk-color-destructive); }
+.my-button[data-variant="ghost"]:hover, .my-button[data-variant="outline"]:hover { background: var(--mk-color-accent); }
+.my-button[data-disabled] { opacity: var(--mk-dim); }
 ```
 
-Seventeen lines of CSS in the prototype; the stylesheet is imported by the component, so it is
-split with it (its own 1.1 KB chunk) and server-rendered pages link it. CSS modules work the same
+The stylesheet is imported by the component, so it is split with it and server-rendered pages link
+it. A test there holds the rest of the file to the registry's. CSS modules work the same
 way (`root: s.button`); plain CSS with the data attributes is shown because it needs no bundler
 feature and the selectors are the ones a person overriding from outside would write anyway.
 The hand-written look is an example on one component, not a second kit: the other thirteen are
@@ -147,27 +163,36 @@ not rewritten, and the gate does not hold a hand-written look to the default's p
 ## Changing one button
 
 ```tsx
-<Button className="h-10">Save</Button>                     // Tailwind: cn drops the look's h-7
-<Button className="tall">Save</Button>                     // any CSS:  .tall { height: 40px; --fill: #c81e1e }
+<Button className="h-10">Save</Button>                     // Tailwind: taller than the look's least height
+<Button className="tall">Save</Button>                     // any CSS:  .tall { height: 40px; --mk-fill: #c81e1e }
 ```
 
 Both were run: 28px became 40px. For every primary button at once:
-`[data-slot="button"][data-variant="primary"] { --fill: ... }` in the app's CSS, or edit the `look`
+`[data-slot="button"][data-variant="primary"] { --mk-fill: ... }` in the app's CSS, or edit the `look`
 object, since the file is the app's.
 
 ## Themes, motion, contrast
 
 - **Dark and light.** `data-theme="dark"` or `"light"` on `<html>`, or on any element for its subtree
-  (a light card in a dark page: run, it works); with no attribute, the system's preference. Each
-  block also sets `color-scheme`, so scrollbars and form controls follow.
-- **Reduce Motion.** Every duration token is `0ms` under `prefers-reduced-motion: reduce`, so a
-  transition written with a token stops without a variant on each component (the switch's thumb:
-  0.26s, then 0s).
+  (a light card in a dark page); with no attribute, the system's preference. Each block also sets
+  `color-scheme`, so scrollbars and form controls follow. A choice the person made is kept with UI SDK's
+  `createPreference` (`attribute: "data-theme"`, a storage) and its `<Preferences>` in `<body>`, which writes
+  the attribute before the first paint; `<html>` takes `suppressHydrationWarning`. `web/gallery/src/theme.ts`
+  is the whole of it.
+- **Motion.** What the pointer opens (a menu, a dialog, a toast) fades in rising `--mk-rise` from its
+  place over `--mk-fade`, and fades out where it is; what a key opens is there at once (the variant
+  `mk-keyed`); a switch's knob and a tab's fill slide in `--mk-slide`; hover and typing do not move; a
+  press drops a button's label one cell. Reduce Motion keeps the fades, takes the travel to nothing and
+  holds the spinner and the marching bar still.
+- **Not generated yet.** `--mk-fade`, `--mk-rise`, `--mk-slide`, `--mk-ease-out` and four bitmaps (dash,
+  info, spin, march) are in one block at the top of `marrowkit.css`, under `:where(:root)`, so the
+  generated ones win as `tokens.css` gets them and the block is then deleted.
 - **Forced colours.** A notched box paints its border and fill as backgrounds, which forced colours
   remove; under `forced-colors: active` the notch gives way to a real one-pixel border in
-  `ButtonText` (`GrayText` when disabled) and marks are drawn in `CanvasText`. Run and looked at:
-  every control has its outline. One defect seen: a checked checkbox showed no mark; to fix in
-  direction 2, with a screenshot test.
+  `ButtonText` (`GrayText` when disabled) and marks are drawn in `CanvasText`. The prototype's checked
+  box had no mark there because it had none anywhere: Tailwind's `--value(--mk-glyph-*)` reads theme
+  keys only, so `mark-*` wrote no CSS. `plain.mjs` now writes `marks.css`, the bitmaps as theme keys.
+- **Touch.** Under `pointer: coarse` the controls' heights are 36 and 44 px, and a field's text 16 px.
 - **Focus.** `:focus-visible` on kit elements only, one pixel in `--mk-color-focus`, outside the
   notch because the element itself is never clipped.
 
@@ -177,18 +202,18 @@ object, since the file is the app's.
   `--mk-color-*`, `--mk-space-*`, `--mk-text-*`, `--mk-h-*`, durations and steps. Blood's `ui` blends
   translucent inks in linear light and a browser in sRGB, so an ink with alpha is converted to the
   alpha that gives the same result over the page's paper.
-- **Notched corners.** The utility `notch`: two pseudo-elements, an edge layer and a fill layer, each
-  clipped by a stepped `clip-path: polygon()`, coloured by `--edge` and `--fill`, which variants and
-  states set. (The fill layer must paint the paper under a transparent fill, or the edge layer
-  shows through an outline button: seen in the prototype, a one-line fix.)
+- **Notched corners.** The utility `notch`: two pseudo-elements, the fill and over it the edge, each
+  clipped by a stepped `clip-path: polygon()` and coloured by `--mk-fill` and `--mk-edge`, which variants
+  and states set. The edge is a ring (an even-odd polygon), so an outline button shows what is under
+  it. Both properties are registered as not inherited: a card's fill is not its buttons'.
 - **Pixel marks.** Each `GLYPH_*` bitmap becomes `--mk-glyph-<name>`, a data-URI SVG of its cells;
-  `mark-<name>` draws it as a CSS mask in `currentColor`.
+  `mark-<name>` draws it as a CSS mask in `currentColor`. After `tokens.css` changes, `pnpm run plain` in
+  `web/` writes `marks.css` and the plain stylesheet again; the gate fails on a stale one.
 - **Dither.** The utility `dither`, a generated two-cell pattern.
 - **Type.** Geist, Geist Mono and Geist Pixel from `geist`.
 
-Licences: UI SDK, TanStack, Tailwind and shadcn's CLI are dependencies, not copies. Any component
-file started from shadcn's `ui-sdk` base (MIT) is named in `web/THIRD_PARTY_NOTICES.md`, with Geist's
-OFL; the compiled stylesheet keeps Tailwind's MIT banner. The makers' logos are not in the
+Licences: UI SDK, TanStack, Tailwind, `geist` and shadcn's CLI are dependencies, not copies, and no
+component file started from shadcn's; the compiled stylesheet keeps Tailwind's MIT banner. The makers' logos are not in the
 registry, and a gate step fails on a file there that names one.
 
 ## Installing, as tried (shadcn 4.24.1)
@@ -231,7 +256,7 @@ CLI at all, the same files are in `web/registry/` to copy, and the README says w
 `<registry>` was a local build of the registry served over HTTP (`shadcn build`, then item URLs);
 in the repository it is `letstri/marrowkit`. No command of our own is needed.
 
-## Ours, measured (the tasks example)
+## Ours, measured in the prototype (the tasks example)
 
 | File | Before | Now | Kind |
 |---|---|---|---|
@@ -250,6 +275,9 @@ being tailwind-merge inside shadcn's `cn`, which the Tailwind path needs so that
 beats the look's. React, Router and Start are 101 KB of it, UI SDK's chunk for five primitives 44 KB,
 ours about 6 KB; the core is 41.7 KB of wasm.
 
+The kit as built is 16 component files, 497 lines, 11 to 63 each; `marrowkit.css` 162 lines, 40 of them
+the notch and the marks.
+
 ## React first
 
 React 19, alone. UI SDK's React adapter is its widest (56 components) and needs React 19; its
@@ -265,15 +293,15 @@ translator later, with a second set of component files, when a project needs it.
 | `check`: checkbox | `checkbox.tsx` | Checkbox | yes |
 | `check`: switch | `switch.tsx` | Switch | yes |
 | `check`: radio_group | `radio-group.tsx` | RadioGroup | yes |
-| `field`: text_field | `text-field.tsx` | Input | yes |
+| `field`: text_field | `text-field.tsx` | Input: InputGroup, InputClear | yes |
 | `form`: labelled | `field.tsx` | Field (label, description, error) | yes |
 | `form`: progress | `progress.tsx` | Progress | yes |
 | `form`: badge | `badge.tsx` | none: a `<span>` has no behaviour | yes |
 | `form`: empty_state | `empty-state.tsx` | none: text | yes |
-| `form`: rule | `<hr>` with a class | none | yes (a class) |
-| `alert` | `alert.tsx` | none: `role="alert"` on a `<div>` | yes |
+| `form`: rule | `<hr className="mk-rule">` | none | yes (a class) |
+| `alert` | `alert.tsx` | none: a `<div>`, `role="status"`, or `"alert"` when destructive | yes |
 | `dialog` | `dialog.tsx` | Dialog, AlertDialog, `createConfirm` | yes |
-| `toast` | `toaster.tsx` | Toast, `createToaster` | yes |
+| `toast` | `toaster.tsx` | Toast, `toast()` | yes |
 | `tabs` (plain) | `tabs.tsx` | Tabs | yes |
 | `list` (a menu's rows, sections) | `menu.tsx` | Menu, with its context trigger and typeahead | yes |
 | rows, columns, spacers (`ui`'s own) | `layout.tsx`: Row, Col, Spacer | none | yes |
@@ -298,21 +326,42 @@ A web component's props are the kit's names in the web's spelling, fixed here so
 and the kit can be written side by side: `variant` and `size` are the lower-case kit enum
 (`"primary" | "outline" | "ghost" | "destructive"`; `"default" | "sm" | "icon" | "icon-sm"`), a label
 is `children`, a control with no message is `disabled`, a checkbox takes `checked` and
-`onCheckedChange`, a field `value`, `onValueChange` and `onEnter`; `Row` and `Col` take `gap` (the
-number of the kit's `SPACE_n`), `align`, `fill` and `as`.
+`onCheckedChange` (`checked` is also `"indeterminate"`), a field `value`, `onValueChange` and `onEnter`;
+`Row` and `Col` take `gap` (the number of the kit's `SPACE_n`), `align`, `fill`, `as` and, on the web only,
+`wrap`. Their defaults are the desktop's (`ui.Box`): `align="start"` and `fill`; `w: .Hug` is `fill={false}`,
+and `align` is `"start" | "center" | "end" | "baseline"`.
+
+What the shared screens need beyond a prop each:
+
+- **A field's name.** A `TextField` is named by `aria-label` or by the `Field` round it, never by its
+  placeholder or its key. A kit call that has no name to give is an error for the translator to say.
+- **The one chosen.** A choice that is an address is a link, and the Router marks the one the person is
+  at with `aria-current="page"`; give each `<Link>` `activeOptions={{ exact: true }}`, since `/` is also the
+  start of `/open`. A choice kept in place (the gallery's theme) is a button with `aria-pressed`.
+  The `outline` and `ghost` variants are what the eye gets of the same fact.
+- **A list** is `<Col as="ul">` and `<Row as="li">`; `Col` adds `role="list"`, without which Safari reads a
+  list with no markers as none.
+- **The page's column** is the app's, not a screen's: 480 px at most, centred, on the element round the
+  outlet. The document scrolls, so Page Down, End and the Router's scroll restoration are the browser's.
+- **The keyboard after a new screen.** The Router leaves it on `<body>` when the link that was pressed is
+  gone. `Title` takes focus from code (`tabIndex={-1}`), so the app's shell puts it there once:
+  `router.subscribe("onResolved", (e) => e.pathChanged && document.querySelector<HTMLElement>("[data-slot=title]")?.focus())`;
+  a screen reader then reads the new title.
 
 ## The registry
 
 `registry.json` at the repository's root, items pointing into `web/registry/`:
 
-- `marrowkit` (`registry:style`): `tokens.css`, `marrowkit.css`, the dependencies, and
+- `marrowkit` (`registry:style`): `tokens.css`, `marks.css`, `marrowkit.css`, the dependencies, and
   `css: { "@import \"./styles/marrowkit.css\"": {} }`.
 - `marrowkit-plain` (`registry:item`): `marrowkit.plain.css` and the joining `lib/utils.ts`.
-- one `registry:ui` item a component.
+- one `registry:ui` item a component. `dialog` and `toaster` are drawn with `button` and name it whole
+  (`letstri/marrowkit/button`), since shadcn takes a bare name for its own registry's.
 
 A component does not depend on either base item, so the same `button` installs on both paths; the
 README says to add one base first. No binary files: marks and dither are CSS. A tag in the address
-(`#v0.1.0`) pins a version. `shadcn registry validate` and `shadcn build` passed on this shape.
+(`#v0.1.0`) pins a version. `sh check.sh installs` adds every item on both paths, with that name turned to
+the local server, type-checks and builds the app, and measures the button on its page.
 
 ## The core in a web app
 
@@ -365,12 +414,16 @@ Playwright, in Chromium, WebKit and Firefox, on the gallery and the example, no 
 - **Beside others:** on the no-Tailwind build, a bare `<button>` and `<h2>` added to the page keep
   the browser's own styles; a class of the app's changes one button's height.
 - **Themes and preferences:** `data-theme` on the page and on a subtree, the system's scheme with no
-  attribute, Reduce Motion (a token's duration is 0), forced colours (every control outlined, a
+  attribute, a kept theme before any script, Reduce Motion (travel gone, the fade kept), forced colours (every control outlined, a
   checked box marked).
+- **Room:** 320 px wide with nothing off the side (a page at 400%), right to left, a finger's targets.
 - **Console:** no error or warning on any page.
 
-Run in the prototype: SSR, keyboard, behaviour and accessibility on the example; the equality of
-the two builds; the host page untouched; the override; themes, Reduce Motion and forced colours.
+The gallery's are 36 tests in `web/tests/gallery.spec.ts`, the plain example's 4. Two are not run in one
+browser each: forced colours in WebKit, which has none, and touch in Firefox, for which Playwright has
+none. The committed pictures were taken on macOS; another system draws type differently and takes its
+own. The two builds are compared with each other, so that test holds anywhere; a pixel may be one step
+of 255 off, which is WebKit's own rounding of the dither from one drawing to the next.
 
 ## When UI SDK changes
 
