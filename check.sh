@@ -3,7 +3,7 @@
 #
 #   sh check.sh                  every step, in the order below
 #   sh check.sh compiler         the steps of one part; several may be named:
-#                                private desktop compiler web example
+#                                private desktop compiler web example site
 #   sh check.sh installs         the two install paths of docs/WEB.md in scratch apps; it needs the
 #                                network, so it runs only when named
 #
@@ -15,7 +15,9 @@
 #              serves only web/registry; the gallery, built with Tailwind and without, looks the same
 #   example    the tasks example: core, desktop app, then the web app, whose committed files are what
 #              marrow writes from the source; the example with no Tailwind
-#   browser    (part of web and of example) Playwright on each built site
+#   site       the documentation: written whole from the repository, so what has no page, a sample whose
+#              text has moved, a link that leads nowhere or a page over its weight fails its build
+#   browser    (part of web, example and site) Playwright on each built site
 #
 # A step whose part is not in the repository yet is skipped and named; it runs by itself once the
 # file it waits for exists, so nobody edits this script to turn one on. Everything is written to a
@@ -134,7 +136,7 @@ copy_tree() {
 }
 
 # A site: built with its pages, type-checked, then Playwright on what was built.
-site() { # <package folder>
+built_site() { # <package folder>
     say "$1: vite build, tsc"
     (cd "$1" && run pnpm run build && run pnpm run typecheck)
     say "$1: browser tests"
@@ -160,7 +162,7 @@ for (const item of r.items) for (const f of item.files ?? []) {
   if (!fs.existsSync(at)) bad(item.name + ": " + f.path + " does not exist")
   else if (!fs.realpathSync(at).startsWith(ours)) bad(item.name + ": " + f.path + " is outside web/registry")
 }' || die "registry.json serves what it should not (above)"
-    site web
+    built_site web
 }
 
 example() {
@@ -198,14 +200,21 @@ example() {
     fi
 
     node_ready
-    site examples/tasks/web
+    built_site examples/tasks/web
 
     say "example: the kit with no Tailwind"
     if [ -f examples/plain/vite.config.ts ]; then
         (cd examples/plain && run pnpm list --depth Infinity --parseable && if grep -i tailwind "$tmp/log" >&2; then die "examples/plain depends on Tailwind (above)"; fi)
-        site examples/plain
+        built_site examples/plain
         if grep -rliE 'tailwindcss|@tailwind' examples/plain/dist >&2; then die "examples/plain was built with Tailwind (above)"; fi
     else skip "examples/plain (waits for its vite.config.ts)"; fi
+}
+
+site() {
+    node_ready
+    say "site: the commands its pages show are sound shell"
+    for f in site/samples/*.sh; do run sh -n "$f"; done
+    built_site site
 }
 
 installs() {
@@ -214,13 +223,13 @@ installs() {
     (cd web && node installs.mjs) || die "an install path of docs/WEB.md does not work (above)"
 }
 
-all="private desktop compiler web example"
+all="private desktop compiler web example site"
 if [ $# -eq 0 ]; then
     set -- $all
     skip "the two install paths (they need the network: sh check.sh installs)"
 fi
 for part in "$@"; do
-    case $part in private | desktop | compiler | web | example | installs) ;; *) die "no part named $part: $all installs" ;; esac
+    case $part in private | desktop | compiler | web | example | site | installs) ;; *) die "no part named $part: $all installs" ;; esac
 done
 for part in "$@"; do "$part"; done
 
