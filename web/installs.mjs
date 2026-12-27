@@ -38,7 +38,15 @@ try {
   execFileSync(shadcn, ["build", "registry.json", "-o", join(tmp, "r")], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
   await new Promise((done) => server.listen(0, "127.0.0.1", done))
   const item = (name) => `http://127.0.0.1:${server.address().port}/${name}.json`
-  const button = existsSync(join(tmp, "r", "button.json"))
+  // Every component is installed. One that stands on another names it by its address on GitHub, which
+  // here is this server's.
+  const kit = JSON.parse(readFileSync(join(root, "registry.json"), "utf8")).items.filter((i) => i.type === "registry:ui").map((i) => i.name)
+  for (const name of kit) {
+    const f = join(tmp, "r", `${name}.json`)
+    const built = JSON.parse(readFileSync(f, "utf8"))
+    built.registryDependencies = built.registryDependencies?.map((d) => item(d.replace("letstri/marrowkit/", "")))
+    writeFileSync(f, JSON.stringify(built))
+  }
 
   for (const tailwind of [true, false]) {
     const app = join(tmp, tailwind ? "tailwind" : "plain")
@@ -54,8 +62,7 @@ try {
     put("index.html", '<!doctype html><html><body class="mk-page"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>\n')
     put("src/index.css", tailwind ? '@import "tailwindcss";\n' : "")
     const styles = tailwind ? "" : 'import "@ui-sdk/core/layer.css"\nimport "./styles/marrowkit.plain.css"\n'
-    put("src/main.tsx", `import { createRoot } from "react-dom/client"\n${styles}import "./index.css"\n${button ? 'import { Button } from "@/components/ui/button"\n' : ""}
-createRoot(document.getElementById("root")!).render(${button ? "<Button>Save</Button>" : "<button>Save</button>"})\n`)
+    put("src/main.tsx", `import { createRoot } from "react-dom/client"\n${styles}import "./index.css"\nimport { Button } from "@/components/ui/button"\ncreateRoot(document.getElementById("root")!).render(<Button>Save</Button>)\n`)
     await run(app, "npm", "install", "--no-audit", "--no-fund")
     if (tailwind) await run(app, shadcn, "init", "--base", "ui-sdk", "--preset", "nova", "--yes")
     else put("components.json", {
@@ -63,7 +70,7 @@ createRoot(document.getElementById("root")!).render(${button ? "<Button>Save</Bu
       tailwind: { config: "", css: "src/index.css", baseColor: "neutral", cssVariables: true },
       aliases: { components: "@/components", utils: "@/lib/utils", ui: "@/components/ui", lib: "@/lib", hooks: "@/hooks" },
     })
-    await run(app, shadcn, "add", "--yes", "--overwrite", item(tailwind ? "marrowkit" : "marrowkit-plain"), ...(button ? [item("button")] : []))
+    await run(app, shadcn, "add", "--yes", "--overwrite", item(tailwind ? "marrowkit" : "marrowkit-plain"), ...kit.map(item))
     await run(app, join(app, "node_modules", ".bin", "tsc"))
     await run(app, join(app, "node_modules", ".bin", "vite"), "build", "--logLevel", "warn")
 
@@ -76,13 +83,12 @@ createRoot(document.getElementById("root")!).render(${button ? "<Button>Save</Bu
       page.on("pageerror", (e) => wrong.push(e.message))
       await page.goto(preview.resolvedUrls.local[0])
       const box = await page.getByRole("button", { name: "Save" }).boundingBox()
-      const paper = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--mk-color-body"))
-      if (!box || !paper || wrong.length) throw new Error(`the page shows no button in the kit's look: ${JSON.stringify({ box, paper, wrong })}`)
+      if (box?.height !== 28 || wrong.length) throw new Error(`the page shows no button in the kit's look: ${JSON.stringify({ box, wrong })}`)
     } finally {
       await browser.close()
       await preview.close()
     }
-    console.log(`${tailwind ? "with" : "without"} Tailwind: installed, built, shows ${button ? "the kit's button" : "the tokens (the registry has no button yet)"}`)
+    console.log(`${tailwind ? "with" : "without"} Tailwind: ${kit.length} items installed, type-checked and built; the page shows the kit's button`)
   }
 } finally {
   server.close()

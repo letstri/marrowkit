@@ -1,5 +1,10 @@
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router"
+import { Preferences } from "@ui-sdk/react/preferences"
+import { Confirm } from "@/components/ui/dialog"
+import { Toaster } from "@/components/ui/toaster"
+import { theme } from "../theme"
 import "@/look.css"
+import "../page.css"
 
 export const Route = createRootRoute({
   head: () => ({
@@ -11,9 +16,14 @@ export const Route = createRootRoute({
 
 function Root() {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head><HeadContent /></head>
-      <body className="mk-page"><Outlet /><Scripts /></body>
+      <body className="mk-page">
+        <Preferences preferences={[theme]}><Outlet /></Preferences>
+        <Confirm />
+        <Toaster />
+        <Scripts />
+      </body>
     </html>
   )
 }
