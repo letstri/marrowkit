@@ -460,8 +460,8 @@ Playwright, in Chromium, WebKit and Firefox, on the gallery and both examples, w
 - **Console:** no error or warning on any page.
 
 The gallery's are in `web/tests`, each example's in its own `tests`. Two are not run in one browser each: forced colours in WebKit, which has none, and touch in Firefox, for which Playwright has
-none. The committed pictures were taken on macOS; another system draws type differently and takes its
-own. The two builds are compared with each other, so that test holds anywhere; a pixel may be two steps
+none. The committed pictures were taken on macOS 27, and are held to there alone: another system, or
+another version of it, draws some pixels otherwise, which is said and kept in `test-results` but fails nothing. The two builds are compared with each other, so that test holds anywhere; a pixel may be two steps
 of 255 off, which is WebKit's own rounding of the dither from one drawing to the next.
 
 ## When UI SDK changes

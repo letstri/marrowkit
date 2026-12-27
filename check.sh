@@ -88,10 +88,12 @@ lint() {
     out=$(blood lint "$1" 2>&1 | grep -E '((advice|warning|error) lint\[|^error)' | grep -v '/kit/' || true)
     [ -z "$out" ] || { printf '%s\n' "$out" >&2; die "lint has findings in $1; blood-lint.json holds the answered ones"; }
 }
-blood_package() { run blood check "$1"; run blood test "$1"; lint "$1"; }
+# A machine that has not built this yet has none of the packages package.lock names; one that has fetches nothing.
+fetched() { [ -n "${got:-}" ] || run blood pkg fetch; got=1; }
+blood_package() { fetched; run blood check "$1"; run blood test "$1"; lint "$1"; }
 
 marrow=$tmp/marrow
-built_marrow() { [ -x "$marrow" ] || run blood build compiler -o "$marrow"; }
+built_marrow() { fetched; [ -x "$marrow" ] || run blood build compiler -o "$marrow"; }
 
 compiler() {
     say "compiler: blood check, test, lint"
@@ -244,6 +246,7 @@ example() {
 
 site() {
     node_ready
+    fetched
     say "site: the commands its pages show are sound shell"
     for f in site/samples/*.sh; do run sh -n "$f"; done
     built_site site
