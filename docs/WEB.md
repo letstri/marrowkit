@@ -162,7 +162,7 @@ object, since the file is the app's.
   block also sets `color-scheme`, so scrollbars and form controls follow.
 - **Reduce Motion.** Every duration token is `0ms` under `prefers-reduced-motion: reduce`, so a
   transition written with a token stops without a variant on each component (the switch's thumb:
-  0.22s, then 0s).
+  0.26s, then 0s).
 - **Forced colours.** A notched box paints its border and fill as backgrounds, which forced colours
   remove; under `forced-colors: active` the notch gives way to a real one-pixel border in
   `ButtonText` (`GrayText` when disabled) and marks are drawn in `CanvasText`. Run and looked at:
@@ -317,8 +317,8 @@ README says to add one base first. No binary files: marks and dither are CSS. A 
 ## The core in a web app
 
 `marrow bind` writes `core.ts`: the module is compiled once (top-level `await`; the browser streams
-`core.wasm`, the server reads it from inside its bundle as base64, which Vite could not otherwise
-find at prerender), and `class Core` has `send(msg: Msg)`, a typed getter for each view model,
+`core.wasm`, the server has it inside its own bundle, by Vite's `?url&inline`, since a prerender could
+not otherwise find it), and `class Core` has `send(msg: Msg)`, a typed getter for each view model,
 `subscribe` and `onEffect`. View models are cached by call until the next message, so React sees
 stable objects. A call costs microseconds (3.3 µs for the list in Node).
 

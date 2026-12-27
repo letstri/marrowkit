@@ -77,7 +77,7 @@ UI SDK toaster on the web.
 - **A platform component.** A kit component without a web counterpart gets one line in the contract
   that names a component the web app supplies.
 - **Untranslatable code** is an error with its file and line and what to do instead
-  (`screens.blood: line 5: '.iter()' is not in the portable subset: compute it in the view model`).
+  (`screens.blood:5: '.iter()' is not in the portable subset: compute it in the view model`).
   Nothing is guessed, skipped or stubbed, and no output file is written.
 
 ## The repository
@@ -218,7 +218,8 @@ In `CHANGELOG.md` each direction writes under its own heading.
 
 Motion has room in the tokens as it is designed elsewhere: a spring is `{duration, bounce}` and
 becomes `--mk-<name>-duration` and `--mk-<name>-ease` (a `linear()` curve sampled from the spring); a
-stepped change (`STEP`, `*_STEPS`) becomes a duration and `steps(n)`. The rule "a bitmap changes in
+stepped change (`STEP`, `*_STEPS`) becomes the same two, with `steps(n, jump-both)`. A transition takes
+both: the duration is when the spring has settled, and means nothing with another curve. The rule "a bitmap changes in
 steps, a box moves on a spring" carries over unchanged. Reduce Motion is `prefers-reduced-motion`.
 
 ## Mobile
@@ -304,5 +305,6 @@ Order: 0, then 1 ∥ 2 ∥ 3, then 4 ∥ 5, then 6.
 - The plain stylesheet was compiled from eight components, not fourteen; its size will grow with them.
 - The registry was not served from GitHub (nothing was pushed); `--base ui-sdk` exists in the CLI but is not in shadcn's prose docs.
 - The web look was not compared with the desktop pixel by pixel, nor at fractional device pixel ratios.
-- Hot reload through `marrow` was not timed. Motion's `linear()` curves are designed, not generated yet.
+- Hot reload through `marrow` was not timed. Motion's `linear()` curves are generated and held to the
+  spring's own path by a test, but no component plays one yet.
 - The npm names were reported free; not checked here.
