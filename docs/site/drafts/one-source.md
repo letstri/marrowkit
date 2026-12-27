@@ -70,11 +70,15 @@ connects the router and `prim`'s root, and calls the screen for the current rout
 
 ## On the web
 
-One command writes four files into the web app's source:
+The web app's Vite config names the core, the screens, the contract and the routes file once:
 
-```sh file=site/samples/one-source.sh region=web
+```ts file=examples/tasks/web/vite.config.ts region=marrow
 ```
-*`marrow web` with the core, the screens, the contract and the routes file*
+*the `marrow({ .. })` plugin, six lines*
+
+The plugin runs `marrow web` as the dev server starts, again each time a source is saved, and
+before a build. What `marrow` refuses stops a build; in development it is shown over the last page
+that was right. It writes four files into the app's source:
 
 **`marrow/types.ts`**: every type that leaves the core, as TypeScript. A message is a union, a
 view model an object type.
@@ -84,8 +88,8 @@ view model an object type.
 *the same messages as TypeScript*
 
 **`marrow/core.wasm`** and **`marrow/core.ts`**: the core itself, compiled, and a typed binding to
-it: `send` a message, read a view model, hear an effect. In the example the module is 107 KB, 41
-KB gzip, and has no imports.
+it: `send` a message, read a view model, hear an effect. In the example the module is {{figure core.wasm.gzip}} gzipped and has no
+imports.
 
 **`screens/screens.tsx`**: the screens, as React. Each kit call became the kit's web component,
 each message a handler, each `Go` a link with a real address.
@@ -100,7 +104,7 @@ components you would import, and its first line says what it was made from.
 The web shell is the part you write: the router's route files, which read a view model and render
 its screen, and the effects (storage, a toast).
 
-```tsx file=examples/tasks/web/src/routes/index.tsx
+```tsx file=examples/tasks/web/src/routes/{-$show}.tsx
 ```
 *a route file: a view model in, a screen out*
 
@@ -123,7 +127,7 @@ either.
 
 **The routes file** is the app's: it gives each screen of the core an address.
 
-```text file=examples/tasks/app/routes.marrow
+```text file=examples/tasks/web/routes.marrow
 ```
 *two routes and the title*
 
@@ -157,17 +161,15 @@ Measured on the tasks example.
 
 | | |
 |---|---|
-| Written once | the core, 177 lines; the screens, 48 lines |
-| Written for each platform | a shell: about 95 lines of Blood, about 95 of TypeScript |
-| On the web, ours | the core, 41 KB gzip, and about 6 KB of JavaScript |
-| On the web, others' | React, the router and UI SDK: about 156 KB gzip |
-| The compiler | about 3,400 lines of Blood with its tests beside it, a 1 MB program |
+| Shared with the desktop | {{figure shared.lines}} lines: the core and the screens |
+| Written by hand for the web | {{figure web.hand.lines}} lines |
+| Written by hand for the desktop | {{figure desktop.hand.lines}} lines |
+| What `/` loads, gzipped | {{figure web.html.gzip}} of HTML, {{figure web.css.gzip}} of CSS, {{figure web.js.gzip}} of JavaScript, {{figure core.wasm.gzip}} of wasm |
+| The compiler | {{figure compiler.lines}} lines of Blood without its tests |
 
 ## What is not there
 
 - **Mobile.** Blood has hosts for iOS and Android. Nothing in the kit was run on them.
-- **A watch mode.** You run `marrow web` again after a change; a file that would say the same is
-  left alone, so a dev server does not start over.
 - **Pixels compared.** The two apps share tokens and are close. They have not been compared pixel
   by pixel, and the component pages show where they differ.
 
@@ -175,19 +177,13 @@ Next: [the core](/core).
 
 <!--
 Notes for the implementer, not for the page.
-- Run by me on this branch: `blood build compiler` (1.05 MB); `marrow web` on the example (it wrote
-  types.ts, core.ts, core.wasm of 107,240 bytes, 40,770 gzip, and screens.tsx; view models list
-  and one); a web app built from that output; the same app beside the desktop one on the home page.
-- examples/tasks/web is a placeholder on this branch, so the three fences that name its files have
-  nothing to read yet; another branch builds it. Until then the prototype's own copies
-  (docs/site/prototype) show what they hold.
-- The numbers in "What it costs" are docs/ARCHITECTURE.md's, from prototypes outside the
-  repository, except the core's size and the compiler's, which I measured. Generate them all from
-  the example before publishing: line counts by `wc`, sizes from the build.
-- The region `refuses_arithmetic` is a name for the test that asserts the refusal quoted in
-  ARCHITECTURE.md ("a screen works nothing out, and + does"); find its real name.
-- routes.marrow: the app's routes file is not in examples/tasks/app on this branch; the prototype
-  has one (docs/site/prototype/routes.marrow).
-- The compiler's line count: `wc -l compiler/*.blood` gives 5,047 with tests; COMPILER.md says about
-  3,400 without. Print the measured figure.
+- {{figure name}} is a number the build measures and prints (PLAN.md, section 7). What they were
+  when this was drafted, each checked against a build on this branch: shared 223 lines (core 173,
+  screens 50); / loads 2.2 KB of HTML, 10.0 KB of CSS, 164 KB of JavaScript and 40.8 KB of wasm,
+  gzipped. The web's hand-written lines were given to me as 203 and I did not count them the same
+  way; the desktop's and the compiler's I did not count. Let the build say all of them.
+- Run by me on this branch: `blood build compiler`; `marrow web` on the example; the example's own
+  `vite build` after the merge (3 pages prerendered).
+- The region `refuses_arithmetic` is a name for the test that asserts the refusal "a screen works
+  nothing out, and + does"; find its real name.
 -->

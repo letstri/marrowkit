@@ -84,8 +84,11 @@ in its corner on the desktop pane, and the desktop's badge has no visible fill i
   the core messages the input caused. The page forwards its pointer and keys to it and replaces the
   frame. No canvas, no GPU, no font file of its own: the frame's text is set in the page's Geist.
 - **The web pane** is the example's web app, prerendered, in a frame of the same origin: the
-  screens `marrow view` wrote, on the kit's web components, with real links
-  (`/play/tasks`, `/play/tasks/open`, `/play/tasks/t/2`). Its address is shown above it.
+  screens `marrow` wrote, on the kit's web components, with real links. Its address is shown above
+  it. On the site it is `examples/tasks/web` itself, built under a base address by the kit's own
+  Vite plugin (`web/registry/marrow/vite.ts`), so the page on the home page is the example the gate
+  tests, not a copy. The prototype was made before that example was merged and carries its own
+  stand-in (`/play/tasks`); step 5 replaces it.
 - **The mirror.** Each app sends the other what it did as the core's own message. The desktop
   module returns the messages an input caused; the page gives them to the web app's core
   (`mk.send`) or router (`mk.go`). The web app wraps `core.send` and its router's resolve and tells
@@ -114,7 +117,9 @@ What has to change so that it is honest and automatic (steps 1 and 5 of section 
    from it, and the hand-made map goes.
 2. `snap` takes the text system that measures a frame (the prototype's `GeistText`, built from the
    font's own advance table) so a frame's words fit in the font the page sets them in.
-3. The desktop module is built by the gate from the example itself, as a third entry beside the
+3. The site's build runs `marrow` through the kit's Vite plugin, as the example does: on save in
+   development and in every build, so no generated file of the site is ever committed or stale.
+4. The desktop module is built by the gate from the example itself, as a third entry beside the
    window and the static site, and the test that the two apps follow each other
    (`prototype/act.mjs`) becomes a browser test of the gate.
 
@@ -128,7 +133,7 @@ means no person writes it. Addresses have no extension; every page has a `.md` t
 | `/` | What it is, the specimen, three kinds of file, start, what is there and what is not | drafts/home.md | drafted |
 | `/start/desktop` | Start on the desktop | desktop/README.md (Install), desktop/kit/README.md | drafted, tried |
 | `/start/web` | Start on the web | docs/WEB.md (Installing, Without Tailwind) | drafted, tried in part |
-| `/start/both` | One source, two apps: a new project | docs/ARCHITECTURE.md (Starting a project) | write, once `examples/tasks/web` is whole |
+| `/start/both` | One source, two apps: a new project | docs/ARCHITECTURE.md (Starting a project), `examples/tasks/web`, the Vite plugin | write |
 | `/one-source` | How one source becomes two apps | docs/ARCHITECTURE.md | drafted |
 | `/core` | The core: state, messages, effects, view models | examples/tasks/core, ARCHITECTURE (three kinds of file) | write |
 | `/screens` | Screens: what one may say | docs/COMPILER.md (view) | write |
@@ -266,7 +271,9 @@ and fails loudly. The prototype's `gen.mjs` is its seed.
 | Package pages | `desktop/<pkg>/*.blood` | every `pub` item with its comment, in source order |
 | Compiler errors | `compiler/*_tests.blood` | each test that expects a refusal gives its source, the message and the cure |
 | The subset table | `compiler/view.blood`'s list of what it takes, and `web/contract.marrow` | generated; the prose around it is written |
-| The specimen | `examples/tasks` | the desktop module, the web app, the trace |
+| The specimen | `examples/tasks` | the desktop module, the web app (the example's own build, through `web/registry/marrow/vite.ts`), the trace |
+| A guide's live example that is a shared screen | a `screens.blood` beside the page | the same Vite plugin: `marrow` on save and in the build, the desktop frame by `snap` |
+| Every figure on a page (lines written, sizes, counts, times) | the build | `site/gen` measures it and writes `figures.json`; a page names a figure, it does not type one |
 | Version, what it was tested on | `desktop/all/marrowkit.blood`, `workspace.blood`, `pnpm-workspace.yaml` | as they are |
 | Changelog | `CHANGELOG.md` | as it is |
 
@@ -294,7 +301,8 @@ decisions and the measurements, with a line at the top saying where the manual i
 
 The voice, as in the drafts: what it is, then how, in plain sentences; "you" for the reader; no
 "simply", "just", "powerful", "seamless", "blazing"; a limit is said where the reader would meet it,
-not on a page of its own only; every number has been measured and says by what.
+not on a page of its own only; every number is a figure the build measured and printed, never one
+typed from memory or from an older document.
 
 ## 9. Search, Markdown and agents
 
@@ -356,8 +364,7 @@ LLVM's linker; `marrow web` already needs it and the start page must say so.
 Each step ends with the whole gate green. Steps 1 to 3 can run beside each other; 5 needs 1.
 
 1. **The kit's faults that the site stands on** (section 14, faults 1 to 6).
-   *Done when* `web/registry/marrow/react.ts` is in the registry and the example's web app uses it;
-   `snap` takes a text system and has Geist's; a frame's marks sit where the window draws them; the
+   *Done when* `snap` takes a text system and has Geist's; a frame's marks sit where the window draws them; the
    root README says what is true; `marrow view --trace` exists with its test.
 2. **The skeleton.** `site/` as a workspace member: TanStack Start, prerendered; the bar, side
    list, foot, themes, not-found; the reading tokens added to the kit; the `site` part in
@@ -372,8 +379,8 @@ Each step ends with the whole gate green. Steps 1 to 3 can run beside each other
    keyboard rows and their test.
    *Done when* check 1 passes, removing a component's page fails the gate, and no component page
    holds a hand-written table.
-5. **The specimen.** The desktop module built by the gate from the example; the web app in its
-   frame; the mirror; the trace; lines and outlines; tabs under 800 px; the poster.
+5. **The specimen.** The desktop module built by the gate from the example; `examples/tasks/web`
+   itself in its frame, built by the kit's Vite plugin; the mirror; the trace; lines and outlines; tabs under 800 px; the poster.
    *Done when* the gate's browser test shows both apps following each other in three browsers, the
    hand-made map is gone, and the home page's first screen matches `pictures/home-dark-1440-chromium.png`
    with the checked box's mark in its middle.
@@ -409,9 +416,8 @@ The default is taken unless told otherwise.
 
 ## 14. Faults found in the kit
 
-1. `@/marrow/react` (`useCore`, `useVm`), which the generated screens import, is in no file:
-   ARCHITECTURE.md places it in the registry and COMPILER.md says the app brings it. The prototype
-   wrote its own, 20 lines; it belongs in the registry as an item.
+1. Closed by the merge of the web example into this branch: `web/registry/marrow/react.ts`,
+   `start.tsx` and `vite.ts` now exist. The prototype's own `react.ts` was written before and goes.
 2. The root README still says the web is "being designed".
 3. `marrow web` needs `wasm-ld` and no document says so; on a stock Mac it fails at the link.
 4. `snap` cannot be given the text system a frame is measured with, and a kit button measures its
@@ -441,8 +447,10 @@ The default is taken unless told otherwise.
   commands were not run from the network. WEB.md records them run against a local build.
 - The desktop start was run against a local clone (`blood pkg lock` 10.5 s, `blood run` 3.6 s, exit
   0), not against the address in the README.
-- The web example (`examples/tasks/web`) is a placeholder on this branch; the prototype built its
-  own web app from `marrow`'s output to stand in for it.
+- The prototype was not rebuilt on the web example, which was merged into this branch after the
+  pictures were taken; its web pane is a stand-in made from `marrow`'s output for the same screens.
+  The example itself was built here once, to check its figures: for `/`, gzipped, 2.2 KB of HTML,
+  10.0 KB of CSS, 164 KB of JavaScript and 40.8 KB of wasm.
 - A screen reader was not listened to: the accessibility trees were read, by `probe` and by
   Playwright.
 - The desktop pane was not compared pixel by pixel with the real window.

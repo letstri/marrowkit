@@ -82,6 +82,8 @@ Next: [one source, two apps](/start/both), if the same screens should also be a 
 
 <!--
 Notes for the implementer, not for the page.
+- After this draft the web example was merged into the branch; /start/both can now be written from
+  examples/tasks/web and its Vite plugin.
 - Tried on this branch: the components were used straight from web/registry in a TanStack Start
   app (the prototype), with Tailwind, in three browsers. Not tried here: the shadcn commands, which
   need the network. docs/WEB.md records both ways run with shadcn 4.24.1 against a local build of

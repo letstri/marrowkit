@@ -44,7 +44,7 @@ the same file reads the same on every platform.
 |---|---|---|---|
 | `core.blood` | State, messages, effects, view models. No window, no page. | compiled | compiled to WebAssembly, with its types as TypeScript |
 | `screens.blood` | Functions from a view model to kit components. | compiled | translated to TSX |
-| shell | Window or router, storage, network. | about 95 lines of Blood | about 95 lines of TypeScript |
+| shell | Window or router, storage, network. | {{figure desktop.hand.lines}} lines of Blood | {{figure web.hand.lines}} lines by hand |
 
 [How one source becomes two apps](/one-source)
 
@@ -101,7 +101,9 @@ WebKit and Firefox. · llms.txt · This page as Markdown · Changelog
 
 <!--
 Notes for the implementer, not for the page.
-- "seven packages", "seventeen components" and the version are generated counts, not typed.
+- "seven packages", "seventeen components", the version and every {{figure ..}} are printed by the
+  build, not typed. The prototype's table still says "about 95 lines" for each shell, from an older
+  document: wrong to keep.
 - The "Not yet" list for shared screens must be generated from the subset table (/compiler/subset);
   the four named here are the ones docs/COMPILER.md names today: check them against the compiler's
   tests before the page is published.
