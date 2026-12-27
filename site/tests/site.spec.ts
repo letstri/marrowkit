@@ -128,6 +128,13 @@ test("the search finds a component, a function and an error by the keyboard alon
     ["radio group", "Radio group", /\/components\/radio-group$/],
     ["round_trips", "route", /\/packages\/route#round-trips$/],
     ["works nothing out", "Every error", /\/compiler\/errors#/],
+    // An error as it is printed, of another's file and names; a name as code has it; a word deep in a page; a prop; a token.
+    ["screens.blood:12: a screen works nothing out, and + does: make the result a field of the view model", "Every error", /\/compiler\/errors#a-screen-works-nothing-out/],
+    ["my_widget is in no contract, so it has no component on the web", "Every error", /\/compiler\/errors#date-picker-is-in-no-contract/],
+    ["route.Pattern", "route", /\/packages\/route#pattern$/],
+    ["wasm-ld", /./, /\/start\/both(#|$)/],
+    ["pending", "Button", /\/components\/button#on-the-web$/],
+    ["--mk-space-4", "Theming", /\/guides\/theming$/],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")
     const field = page.getByRole("combobox", { name: "Search" })
@@ -139,8 +146,42 @@ test("the search finds a component, a function and an error by the keyboard alon
   }
   expect(asked).toHaveLength(1)
   await page.keyboard.press("ControlOrMeta+k")
+  // It stays where it opened as its list grows and shrinks, and gives the keyboard back.
+  const top = async () => (await page.getByRole("dialog").boundingBox())!.y
+  await expect(page.getByRole("option").first()).toBeVisible()
+  await expect.poll(() => page.getByRole("dialog").evaluate((e) => e.getAnimations().length)).toBe(0)
+  const opened = await top()
+  await page.keyboard.type("pending")
+  await expect(page.getByRole("option").first()).toContainText("pending")
+  expect(await top()).toBe(opened)
+  await page.keyboard.type("nothingofthiskind")
+  await expect(page.getByText("Nothing here is called that.")).toBeVisible()
+  expect(await top()).toBe(opened)
+  // Escape takes the words first, then the dialog.
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("combobox", { name: "Search" })).toHaveValue("")
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toBeHidden()
+  await expect(page.locator(".find")).toBeFocused()
+})
+
+test("an address that is no page's says so, with a title, no error and no dead link", async ({ page }) => {
+  const wrong: string[] = []
+  page.on("pageerror", (e) => wrong.push(e.message))
+  for (const path of ["/nope/thing", "/404"]) {
+    await page.goto(path, { waitUntil: "networkidle" })
+    await expect(page.getByRole("button", { name: /^Theme/ })).toBeVisible()
+    await expect(page).toHaveTitle("Not found · MarrowKit")
+    await expect(page.getByRole("link", { name: "This page as Markdown" })).toHaveCount(0)
+  }
+  expect(wrong).toEqual([])
+})
+
+test("a start prints what is there today: a branch and this site's own registry", async ({ page }) => {
+  await page.goto("/start/desktop")
+  await expect(page.locator("main")).toContainText('branch: "main"')
+  await page.goto("/start/web")
+  await expect(page.locator("main")).toContainText("https://marrowkit.com/r/button.json")
 })
 
 for (const [what, late] of [["the index", /search\.json$/], ["the search itself", /\/finder-[^/]+\.js$/], ["every script of the page", /\.js$/]] as const)
@@ -172,6 +213,8 @@ test("on a phone the search is a mark with a name", async ({ page }) => {
   const find = page.getByRole("link", { name: "Search", exact: true })
   await expect(find.locator("svg")).toBeVisible()
   await expect(find.locator("kbd")).toBeHidden()
+  const home = (await page.getByRole("link", { name: "MarrowKit", exact: true }).first().boundingBox())!
+  expect(Math.min(home.width, home.height)).toBeGreaterThanOrEqual(28)
 })
 
 test("a label of a desktop frame stands in the middle of its button", async ({ page }) => {

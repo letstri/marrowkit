@@ -12,6 +12,7 @@ import { section, written } from "./markdown.ts"
 import { packages } from "./packages.ts"
 import { markdown, twin, type Block, type Page } from "./page.ts"
 import { registry } from "./registry.ts"
+import type { Entry } from "../src/finder.tsx"
 import { Desk, type Frame } from "../src/desk.ts"
 
 // Everything the site is made of, written to .gen from the sources of the repository: the pages, what
@@ -67,15 +68,7 @@ export async function make() {
     about: pages.find((p) => p.path === "/")!.line, side,
   }))
 
-  // One record a page and a heading; a name of code is a heading of its page already.
-  write("public/search.json", JSON.stringify(pages.flatMap((p) => {
-    const flat = p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))
-    return [{ t: p.path === "/" ? "MarrowKit" : p.title, s: p.section, p: p.path, x: p.line }, ...flat.flatMap((b, i) => {
-      if (!("h" in b)) return []
-      const next = flat.slice(i + 1).find((n) => "prose" in n || "h" in n)
-      return [{ t: b.text, s: p.title, p: `${p.path}#${b.id}`, x: next && "prose" in next ? next.prose.replace(/[`*]|\]\([^)]*\)|\[/g, "").replace(/\s+/g, " ").slice(0, 160) : "" }]
-    })]
-  })))
+  write("public/search.json", JSON.stringify([...pages.flatMap((p) => sought(p, refused.fixed)), ...new Set(read("web/registry/styles/tokens.css").match(/--mk-[\w-]+(?=:)/g))].map((e) => (typeof e === "string" ? { t: e, s: "Theming", p: "/guides/theming", x: "token" } : e))))
 
   const home = pages.find((p) => p.path === "/")!
   const say = side.map((s) => `## ${s.section}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)}): ${p.line}`).join("\n")}`)
@@ -91,6 +84,25 @@ export async function make() {
   for (const f of files("site/.gen/public").filter((f) => f.endsWith(".md"))) if (!kept.has(f.slice("site/.gen/".length))) rmSync(join(root, f))
   return pages.map((p) => p.path)
 }
+
+/** What the search knows of a page: the page, each heading with every word under it, and the props of a component. */
+function sought(p: Page, fixed: Map<string, string[]>): Entry[] {
+  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: p.section, p: p.path, x: p.line }]
+  const props = new Set<string>()
+  let under = all[0]
+  for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) {
+    if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "", ...(p.path === "/compiler/errors" && fixed.has(b.text) && { w: fixed.get(b.text) }) }))
+    else if (!("pair" in b)) under.x += " " + words(b).join(" ")
+    if (p.path.startsWith("/components/") && under.p.endsWith("#on-the-web")) {
+      if ("code" in b) for (const [, n] of b.code.matchAll(/[{;] (\w+)\??:/g)) props.add(n)
+      if ("prose" in b) for (const [, n] of b.prose.matchAll(/`([a-z]\w+)`/g)) props.add(n)
+    }
+  }
+  for (const e of all) e.x = [...new Set(e.x.toLowerCase().split(/[^\p{L}\p{N}_@./-]+/u).map((w) => w.replace(/^[./]+|[./-]+$/g, "")))].filter((w) => w.length > 1).join(" ")
+  for (const t of ["className", "children"]) props.delete(t)
+  return [...all, ...[...props].map((t) => ({ t, s: p.title, p: p.path + "#on-the-web", x: "prop" }))]
+}
+const words = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(words) : [])
 
 /** The home page's three panes before anything runs: the screen's source, what each line of it draws, and the desktop app's first frame. */
 async function specimen(trace: Traced[]) {

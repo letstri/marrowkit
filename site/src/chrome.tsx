@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { Link, useRouterState } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 import { usePreference } from "@ui-sdk/react/preferences"
 import { Button } from "@/components/ui/button"
 import { site } from "./pages"
@@ -57,13 +57,12 @@ export function Side({ path }: { path: string }) {
 }
 
 export function Foot({ path }: { path: string }) {
-  const missing = useRouterState({ select: (s) => s.matches.some((m) => m.status === "notFound") }) || path === "/404"
   return (
     <footer className="foot">
       <span>MarrowKit {site.version}, on Blood {site.blood}. MIT.</span>
       <span className="grow" />
       <a href="/llms.txt">llms.txt</a>
-      {!missing && <a href={(path === "/" ? "/index" : path) + ".md"}>This page as Markdown</a>}
+      {path !== "/404" && <a href={(path === "/" ? "/index" : path) + ".md"}>This page as Markdown</a>}
       <a href="/changelog">Changelog</a>
     </footer>
   )

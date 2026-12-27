@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 const desk = (page: Page) => page.getByRole("application")
 const web = (page: Page) => page.frameLocator('iframe[title^="The web app"]')
-const live = async (page: Page) => { await page.goto("/"); await expect(page.locator(".specimen[data-live]")).toBeVisible({ timeout: 20_000 }) }
+const live = async (page: Page) => { await page.goto("/"); await page.locator(".specimen").scrollIntoViewIfNeeded(); await expect(page.locator(".specimen[data-live]")).toBeVisible({ timeout: 20_000 }) }
 
 /** Presses words in the desktop's frame. */
 async function press(page: Page, words: string) {
@@ -98,4 +98,29 @@ test("on a phone one app shows at a time, none of it cut", async ({ page }) => {
   await page.getByRole("button", { name: "Web", exact: true }).click()
   await expect(web(page).getByRole("checkbox").first()).toBeVisible()
   await expect(desk(page)).toBeHidden()
+  // It stands where the desktop app stood, over the source.
+  expect((await page.locator(".pane.web").boundingBox())!.y).toBeLessThan((await page.locator(".pane.source").boundingBox())!.y)
+})
+
+test("the desktop's frame shows all that is in it in dark: the mark in the middle of its box, the badge, a button that is off", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" })
+  await live(page)
+  const seen = await desk(page).evaluate((d) => {
+    const at = (e: Element) => e.getBoundingClientRect()
+    const words = (t: string) => [...d.querySelectorAll<HTMLElement>(".t")].find((e) => e.textContent!.trim() === t)!
+    const alpha = (ink: string) => Number(/rgba\(.*, ([\d.]+)\)/.exec(ink)?.[1] ?? 1)
+    const first = at(words("Write the screen once"))
+    const box = at([...d.querySelectorAll(".b")].find((e) => { const r = at(e); return r.width === 14 && r.right <= first.left && Math.abs(r.top - first.top) < 6 })!)
+    const mark = [...d.querySelectorAll("svg path")].map(at).filter((r) => r.left >= box.left && r.right <= box.right && r.top >= box.top - 1 && r.bottom <= box.bottom + 1)
+    const [x, y] = [[...mark.map((r) => r.left), ...mark.map((r) => r.right)], [...mark.map((r) => r.top), ...mark.map((r) => r.bottom)]]
+    const left = at(words("3 left"))
+    const badge = [...d.querySelectorAll(".b")].filter((e) => { const r = at(e); return r.left < left.left && r.right > left.right && r.height < 24 })
+    return {
+      off: [(Math.min(...x) + Math.max(...x) - box.left - box.right) / 2, (Math.min(...y) + Math.max(...y) - box.top - box.bottom) / 2],
+      add: alpha(getComputedStyle(words("Add")).color), badge: Math.max(...badge.map((e) => alpha(getComputedStyle(e).backgroundColor))),
+    }
+  })
+  for (const n of seen.off) expect(Math.abs(n)).toBeLessThanOrEqual(1)
+  expect(seen.add).toBeGreaterThan(0.4)
+  expect(seen.badge).toBeGreaterThan(0.05)
 })

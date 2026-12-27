@@ -4,11 +4,11 @@ import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { chromium, firefox, webkit } from "@playwright/test"
 import type { DrawnPage } from "./draw.ts"
-import { repository, site } from "./address.ts"
+import { addressed, itemAt, ref, repository, site } from "./address.ts"
 import { files, read, root, there } from "./files.ts"
 
 // What must hold of the built files, before any browser opens them. Every fault is said, then the
-// build fails. The last thing the build makes, the picture for shared links, is the home page itself.
+// build fails. The last thing the build makes, the picture for shared links, is its own home page's parts.
 
 const dist = join(root, "site/dist/client")
 const built = files("site/dist/client").map((f) => f.slice("site/dist/client".length))
@@ -70,12 +70,18 @@ must(redirects.some((r) => r.has?.[0].value === www && r.destination === site + 
 for (const r of redirects) if (!r.has) { must(paths.has(r.destination), `site/vercel.json: ${r.destination} is no page`); must(!paths.has(r.source), `site/vercel.json: ${r.source} is a page`) }
 
 // The commands a page shows are those that are run elsewhere, and the registry has what they name.
-const run = ["docs/WEB.md", "docs/ARCHITECTURE.md", "desktop/kit/README.md", "desktop/README.md"].map(read).join("\n").replaceAll("<registry>", "letstri/marrowkit")
-for (const f of files("site/samples")) for (const l of read(f).split("\n").filter((l) => l && !l.startsWith("#"))) {
-  const item = /letstri\/marrowkit\/([\w-]+)/.exec(l)?.[1]
-  if (item) must(registry.items.some((i) => i.name === item), `${f}: the registry has no ${item}`)
+const run = ["docs/WEB.md", "docs/ARCHITECTURE.md", "desktop/kit/README.md", "desktop/README.md"].map((f) => addressed(read(f))).join("\n")
+for (const f of files("site/samples")) for (const l of addressed(read(f)).split("\n").filter((l) => l && !l.startsWith("#"))) {
+  if (l.includes(itemAt("").slice(0, -5))) must(registry.items.some((i) => l.endsWith(" " + itemAt(i.name))), `${f}: the registry has no item for "${l}"`)
   else must(run.includes(l) || l.startsWith("cp -R ../marrowkit/desktop/"), `${f}: "${l}" is in none of the documents whose commands are run`)
 }
+
+// What is written for whoever builds the kit stays with them.
+for (const p of pages) must(!/prototype/i.test(readFileSync(join(dist, file(p.path).replace(".html", ".md")), "utf8")), `${p.path} speaks of a prototype, which its reader has never seen`)
+
+// An item names what it needs by a file that is here too, and no page prints a tag nobody has made.
+for (const i of registry.items) for (const d of (JSON.parse(readFileSync(join(dist, "r", i.name + ".json"), "utf8")) as { registryDependencies?: string[] }).registryDependencies ?? []) must(built.includes(d.slice(site.length)), `/r/${i.name}.json needs ${d}, which is not here`)
+if (!ref.startsWith("tag")) for (const p of pages) must(!/\btag: (&quot;|")v/.test(readFileSync(join(dist, file(p.path).replace(".html", ".md")), "utf8")), `${p.path} prints a tag, and package.json's config.ref says ${ref}`)
 
 // What a page weighs. The figures are printed; the limits are the prototype's and a tenth.
 const gz = (f: string) => gzipSync(readFileSync(dist + f)).length
@@ -93,15 +99,55 @@ console.log(`site: once in view the home page adds the desktop app, ${kb(gz("/de
 console.log(`site: ${pages.length} pages; links out, not followed: ${[...outside].sort().join(", ")}`)
 if (wrong.length) { console.error(wrong.map((w) => "site: " + w).join("\n")); process.exit(1) }
 
-// The picture for a shared link: the home page as it is before it runs.
+// The picture for a shared link, set from the home page's own parts as they are before it runs: what it
+// says, and one line of the source between the two rows it draws.
+function card() {
+  const task = "Tick me and look across"
+  const find = (all: string) => document.querySelector<HTMLElement>(all)!
+  /** The row of a frame that holds the task, cut out of it: the frame again, moved under a window. */
+  const cut = (frame: HTMLElement, kind: string) => {
+    const at = [...frame.querySelectorAll<HTMLElement>("*")].find((e) => !e.children.length && e.textContent!.trim() === task)!.getBoundingClientRect()
+    const from = frame.getBoundingClientRect()
+    const box = document.createElement("div"), room = document.createElement("div"), said = document.createElement("small")
+    room.style.cssText = "position:relative;overflow:hidden;width:240px;height:36px;border:1px solid var(--mk-color-hairline);background:var(--mk-color-body)"
+    const again = frame.cloneNode(true) as HTMLElement
+    again.style.cssText = `margin:0;position:absolute;width:${from.width}px;height:${from.height}px;left:${from.left - at.left + 34}px;top:${from.top - at.top - at.height / 2 + 17}px`
+    room.append(again)
+    said.textContent = kind
+    box.append(room, said)
+    return box
+  }
+  const line = [...document.querySelectorAll<HTMLElement>(".src code")].find((c) => c.textContent!.startsWith("checkbox("))!.cloneNode(true) as HTMLElement
+  line.style.padding = "0"
+  const [desk, web] = [cut(find(".desk-frame .only-dark .snap"), "On the desktop"), cut(find(".web-poster"), "On the web")]
+  const top = find(".brand").cloneNode(true) as HTMLElement, says = find("h1").cloneNode(true) as HTMLElement
+  const row = document.createElement("div"), all = document.createElement("div")
+  row.append(line, desk, web)
+  all.className = "card"
+  all.append(top, says, row)
+  const style = document.createElement("style")
+  style.textContent = `
+    .card { position: fixed; inset: 0; z-index: 99; display: flex; flex-direction: column; justify-content: space-between; padding: 60px 64px; background: var(--mk-color-body); }
+    .card .brand { zoom: 1.9; align-self: flex-start; margin: 0; }
+    .card h1 { margin: 0; max-width: none; font-size: 76px; line-height: 84px; }
+    .card > div { display: grid; grid-template-columns: auto 1fr; gap: 20px 32px; zoom: 1.3; }
+    .card > div > div { display: flex; align-items: center; gap: 14px; }
+    .card code { grid-column: 1 / -1; font: 13px/20px var(--font-mk-mono); white-space: pre-wrap; padding-inline-start: 2ch !important; text-indent: -2ch; }
+    .card small { font: 12px/16px var(--font-mk); color: var(--mk-color-muted); }`
+  document.head.append(style)
+  document.body.append(all)
+}
+
 const browser = [chromium, webkit, firefox].find((b) => existsSync(b.executablePath()))
 if (!browser) throw new Error("the picture for shared links needs a browser: pnpm --filter @marrowkit/web exec playwright install chromium")
 const port = 41000 + (process.pid % 9000)
 const host = spawn(process.execPath, [join(root, "site/host.ts"), String(port)], { stdio: "ignore" })
 try {
   const b = await browser.launch()
-  const page = await b.newPage({ viewport: { width: 1200, height: 630 }, colorScheme: "dark", javaScriptEnabled: false })
+  const page = await b.newPage({ viewport: { width: 1200, height: 630 }, colorScheme: "dark", bypassCSP: true })
+  await page.route(/\.js$/, (r) => r.abort())
   for (let i = 0; ; i++) try { await page.goto(`http://127.0.0.1:${port}/`); break } catch (e) { if (i > 40) throw e; await new Promise((r) => setTimeout(r, 100)) }
+  await page.evaluate(card)
   await page.screenshot({ path: join(dist, "picture.png") })
   await b.close()
 } finally { host.kill() }

@@ -10,6 +10,7 @@ const held = new Map<string, Held>()
 
 /** A page's text, a file of its own. Once it is here React reads it at once: the marks on the promise
     are the ones `use` looks for, so a page is in the HTML and is not sent a second time beside it. */
+export const there = (path: string) => `../.gen/pages${path === "/" ? "/index" : path}.json` in files
 export function page(path: string): Promise<DrawnPage> | undefined {
   const file = files[`../.gen/pages${path === "/" ? "/index" : path}.json`]
   if (!file) return

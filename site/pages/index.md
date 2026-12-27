@@ -5,6 +5,10 @@ section: Home
 order: 0
 ---
 
+[Blood](https://github.com/anomalyco/blood) is a programming language that compiles to native programs. The kit is for
+whoever wants a Mac app and a web page from one source and will write Blood for it. A React developer can take
+the web half alone, with no Blood.
+
 ## Three kinds of file
 
 An app is a core, its screens and a thin shell for each platform. The rule that keeps it small: a
@@ -33,8 +37,7 @@ A Blood package fetched from Git, and the kit copied into your app.
 
 ### On the web
 
-Components arrive as files through the shadcn CLI. No Blood is needed for the web kit alone.
-
+Components arrive as files through the shadcn CLI.
 ```sh file=site/samples/start-web.sh region=tailwind
 ```
 
