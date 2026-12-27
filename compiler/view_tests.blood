@@ -8,6 +8,7 @@ Badge  @/components/ui/badge  variant=plain
 Button  @/components/ui/button  variant=primary size=default
   button(v, key, symbol as nothing, label as children, kind as variant: enum, size as size: enum, msg as onClick: press, t)
   button_named(v, key, symbol as nothing, label as children, name as aria-label: name, kind as variant: enum, size as size: enum, msg as onClick: press, t)
+  button_in(v, key, symbol as nothing, label as children, kind as variant: enum, size as size: enum, s as aria-pressed: chosen, msg as onClick: press, t)
 Checkbox  @/components/ui/checkbox  checked=false
   checkbox(v, key, label as children, state as checked: check, msg as onCheckedChange: change, t)
 Dialog(open) > DialogContent  @/components/ui/dialog
@@ -15,7 +16,7 @@ Dialog(open) > DialogContent  @/components/ui/dialog
 EmptyState  @/components/ui/empty-state
   empty_state(v, key, bits as nothing, title as title, text as children, t, body as action)
 Field  @/components/ui/field  hint= error=
-  labelled(v, key, label as label, hint as hint, error as error, t, body as children)
+  labelled(v, key, label as label: name, hint as hint, error as error, t, body as children)
 Progress  @/components/ui/progress
   progress(v, key, name as aria-label: name, share as value, w as ignored, t)
 TextField  @/components/ui/text-field  variant=outline placeholder=
@@ -26,7 +27,7 @@ Page  @/components/ui/page
   page(v, key, scrolls as ignored, t, body as children)
 Col(as="ul")  @/components/ui/layout
   list(v, key, label as aria-label: name, t, body as children)
-Row(as="li")  @/components/ui/layout
+Row(as="li",gap=2,align="center")  @/components/ui/layout
   item(v, id as key, body as children)
 List  /{-$show}  show=All
 Find  /find?q&page  page=First
@@ -68,8 +69,25 @@ test "a line for each kit call" {
         (r#"text_field(mut v, "k", "Name", "Any", "", .Filled, .None, t, { s => core.Msg.Name { text: s } }) { mut v => v.on_key(ui.KeyIn.Enter, ui.Mods {}, core.Msg.Add) }"#, "(\n    <TextField\n      aria-label=\"Name\"\n      placeholder=\"Any\"\n      value=\"\"\n      variant=\"filled\"\n      onValueChange={(s) => core.send({ Name: { text: s } })}\n      onEnter={() => core.send(\"Add\")}\n    />\n  )"),
         (r#"title(mut v, "k", r"\d {x}", t)"#, r#"<Title>{"\\d {x}"}</Title>"#),
         (r#"page(mut v, "k", m.scrolls, t) { mut v => title(mut v, "h", "One", t) }"#, "(\n    <Page>\n      <Title>One</Title>\n    </Page>\n  )"),
-        (r#"list(mut v, "k", "Tasks", t) { mut v => for row in m.rows { item(mut v, row.id) { mut v => title(mut v, "h", row.name, t) } } }"#, "(\n    <Col as=\"ul\" aria-label=\"Tasks\">\n      {m.rows.map((row) => (\n        <Row key={row.id} as=\"li\">\n          <Title>{row.name}</Title>\n        </Row>\n      ))}\n    </Col>\n  )"),
+        (r#"list(mut v, "k", "Tasks", t) { mut v => for row in m.rows { item(mut v, row.id) { mut v => title(mut v, "h", row.name, t) } } }"#, "(\n    <Col as=\"ul\" aria-label=\"Tasks\">\n      {m.rows.map((row) => (\n        <Row key={row.id} as=\"li\" gap={2} align=\"center\">\n          <Title>{row.name}</Title>\n        </Row>\n      ))}\n    </Col>\n  )"),
     ] { assert drawn_as(body) == tsx }
+}
+
+priv fn a_field(hint: str) -> str { "text_field(mut v, \"k\", \"\", $hint, m.name, .Outline, .None, t, { move s => core.Msg.Name { text: s } }) { mut _v => }" }
+priv fn a_choice(state: str, msg: str) -> str { "button_in(mut v, \"k\", \"\", \"A\", .Ghost, .Sm, $state, .Some(core.Msg.$msg), t)" }
+
+test "a field with no name of its own has its label's, or what it shows while it is empty" {
+    assert drawn_as(a_field("m.hint")).starts_with("(\n    <TextField\n      aria-label={m.hint}\n      placeholder={m.hint}\n")
+    assert drawn_as("labelled(mut v, \"l\", \"Name\", \"\", \"\", t) { mut v => ${a_field("\"Any\"")} }").starts_with("(\n    <Field label=\"Name\">\n      <TextField\n        placeholder=\"Any\"\n")
+    assert drawn_as("labelled(mut v, \"l\", \"\", \"\", \"\", t) { mut v => ${a_field("\"Any\"")} }").contains("this labelled has no name, so a screen reader cannot say what it is: write its label")
+}
+
+test "one of several choices says whether it is chosen, and the router says it of a link" {
+    assert drawn_as(a_choice("State { chosen: .Some(m.at == 1) }", "Add")).contains("\n      aria-pressed={m.at === 1}\n")
+    assert !drawn_as(a_choice("State { chosen: .Some(m.at == 1) }", "Go { to: core.Screen.Edit { id: 1 } }")).contains("aria-pressed")
+    assert drawn_as(a_choice("State {}", "Add")) == "(\n    <Button variant=\"ghost\" size=\"sm\" onClick={() => core.send(\"Add\")}>\n      A\n    </Button>\n  )"
+    assert drawn_as(a_choice("State { busy: m.a }", "Add")).contains("a button's busy is not something the web's has: ")
+    assert drawn_as(a_choice("m.state", "Add")).contains("a button's state that is not written here: write State { chosen: .Some(on) }")
 }
 
 test "boxes, and a loop in one is a list" {
@@ -177,7 +195,7 @@ pub fn bad_screen(mut v: ui.View<core.Msg>, m: core.Vm, t: Theme) {
     button(mut v, "w", "", "Go", .Primary, .Default, .Some(core.Msg.Go { to: core.Screen.Lost }), t)
     button(mut v, "x", "", "Go", .Primary, .Default, if m.can { .Some(core.Msg.Go { to: core.Screen.One { id: 1 } }) } else { .None }, t)
     checkbox(mut v, "y", "Go", .Checked, .Some(core.Msg.Go { to: core.Screen.One { id: 1 } }), t)
-    text_field(mut v, "z", "", "Name", m.name, .Outline, .None, t, { move s => core.Msg.Name { text: s } }) { mut _v => }
+    text_field(mut v, "z", "", "", m.name, .Outline, .None, t, { move s => core.Msg.Name { text: s } }) { mut _v => }
     text_field(mut v, "z", "Name", "", m.name, .Outline, .None, t, { move s => core.Msg.Name { text: s } }) { mut v => v.on_key(ui.KeyIn.Escape, ui.Mods {}, core.Msg.Add) }
     v.on_key(ui.KeyIn.Enter, ui.Mods {}, core.Msg.Add)
     button(mut v, "u", "", "Set", .Primary, .Default, .Some(core.Msg.Set(m.id)), t)

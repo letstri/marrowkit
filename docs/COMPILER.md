@@ -224,9 +224,10 @@ is imported from; and the defaults, which are left unwritten. On a function's:
 | `x as prop` | the prop, as it is; `Dialog.prop` puts it on the outer component |
 | `: enum` | a kit variant by its name in lower case: `IconSm` is `"icon-sm"` |
 | `: check` | `.Checked`, `.Unchecked` and `.Indeterminate` as `true`, `false` and `"indeterminate"` |
-| `: name` | a name for a screen reader, which may not be empty |
+| `: name` | a name for a screen reader, which may not be empty; on the prop `label` it names the field inside, and an empty name of a field outside one is its `placeholder` |
 | `: press` | an `Option<Msg>`: a handler and `disabled`, or a link |
 | `: change` | the same for a control that is never a link |
+| `: chosen` | the kit's `State { chosen: .Some(on) }`, for one of several buttons: the prop is `on`. It is left out of a link, which the router marks |
 | `: send` | a closure from a text to a message |
 | `: enter` | the block a field binds its Enter in |
 | `x as nothing` | an error unless it says nothing (`""`, `false`, `.None`): the web has nothing like it |
@@ -242,6 +243,13 @@ web/contract.marrow:20: button takes v, key, label, name, kind, size, msg, t (de
 It also says when a function or a component is gone, when a kind does not fit the parameter's type,
 and when the kit has a variant the component has not. It reads the component's file for the name and
 the variant, not for each prop: `tsc` on the generated screens does that.
+
+`desktop/kit` here is older than the kit it comes from, which has a `title`, a `list` with its `item`s, a
+`button_in` for one of several choices and a name on `text_field`. Their lines stand as comments at
+the end of the contract, and were held to that kit and to the web's components. On the day it lands:
+take the old `text_field` line out and the comment marks off, take `title` out of the example's routes
+file, and run `marrow web`. `page` has no line, since it takes the window's scrolls: it stays in each
+platform's shell, on the web round the router's outlet (WEB.md).
 
 **An app's own component** never touches ours. The app's routes file takes the same lines, and where both
 name a function, the app's line counts:

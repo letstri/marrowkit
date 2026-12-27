@@ -32,6 +32,9 @@ priv struct Work {
     router: bool = false,
     /// The line a translation is about.
     line: u64 = 0,
+    /// Inside a component that names the field in it, and what the field being read shows when empty.
+    labelled: bool = false,
+    hint: Js = Js.Str { text: "" },
     /// In the test of an `if`, where `{` starts its block.
     cond: bool = false,
 }
@@ -178,10 +181,12 @@ priv fn block(mut w: Work, mut r: Reader) -> Vec<Js> {
 /// One statement: what it draws, or nothing and a fault. Either way the place is after it.
 priv fn statement(mut w: Work, mut r: Reader) -> Option<Js> {
     let start = r.at
+    let labelled = w.labelled
     w.line = 0
     if r.take("if") { return choice(mut w, mut r) }
     if r.take("for") { return repeated(mut w, mut r) }
     try { .Some(drawn(mut w, mut r)?) } catch { Refused { what, cure } => {
+        w.labelled = labelled
         w.faults.push(fault_at(w.path, if w.line > 0 { w.line } else { r.line() }, what, cure))
         // To the end of the statement; what is drawn inside it is read for its own faults.
         r.at = start
@@ -288,7 +293,10 @@ priv fn drawn(mut w: Work, mut r: Reader) -> Js fails { Refused } {
     if name.starts_with("${w.v}.") { return boxed(mut w, mut r, name[w.v.len() + 1..].clone(), line)? }
     let ours = w.own.any(|o| o.0 == name) || w.contract.calls.any(|c| c.name == name)
     if !ours { fail Refused { what: "$name is in no contract, so it has no component on the web", cure: "add its line to the app's routes file, under the component it is, or make this a platform screen" } }
+    let before = w.labelled
+    for c in w.contract.calls { if c.name == name && c.slots.any(|s| s.role is .Prop { name: prop, how, .. } && prop == "label" && how == How.Name) { w.labelled = true } }
     let given = arguments(mut w, mut r)?
+    w.labelled = before
     w.line = line
     for (own, takes) in w.own { if own == name { return own_call(name, takes, given)? } }
     for c in w.contract.calls { if c.name == name { return kit_call(mut w, c.clone(), given)? } }
