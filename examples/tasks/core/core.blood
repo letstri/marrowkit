@@ -54,6 +54,8 @@ pub struct Core {
     draft: rx.Signal<str>,
     left: rx.Memo<u64>,
     next_id: u64 = 1,
+    /// Whether the tasks have come. Until then there is nothing to say of them, not even that there are none.
+    ready: bool = false,
 }
 
 pub fn Core.new() -> Core {
@@ -94,6 +96,7 @@ pub fn update(mut c: Core, move m: Msg) -> Vec<Effect> {
         Msg.Loaded { tasks } => {
             for t in tasks { if t.id >= c.next_id { c.next_id = t.id + 1 } }
             let _ = c.tasks.set(mut c.r, tasks)
+            c.ready = true
         }
         Msg.Draft { text } => {
             let _ = c.draft.set(mut c.r, text)
@@ -136,6 +139,8 @@ priv fn count(tasks: rx.Signal<Vec<Task>>, mut left: rx.Memo<u64>, mut r: rx.Rea
 
 @derive(Eq, Show, std.Json)
 pub struct ListVm {
+    /// False until the tasks have come: `left` and `empty` are then not to be shown.
+    ready: bool,
     show: Filter,
     draft: str,
     can_add: bool,
@@ -147,6 +152,7 @@ pub struct ListVm {
 
 pub fn Core.list(c: Core, show: Filter) -> ListVm {
     ListVm {
+        ready: c.ready,
         show,
         draft: c.draft.peek().to_owned(),
         can_add: !c.draft.peek().trim().is_empty(),
@@ -156,12 +162,12 @@ pub fn Core.list(c: Core, show: Filter) -> ListVm {
     }
 }
 
-/// `found` is false for a task that is not there: the platform's guard reads it and goes to the
-/// list instead.
+/// `found` is false for a task that is not there, and `ready` until the tasks have come: a platform
+/// shows the screen for one that is found, and says or does its own for the rest.
 @derive(Eq, Show, std.Json)
-pub struct OneVm { found: bool, id: u64, title: str, done: bool }
+pub struct OneVm { ready: bool, found: bool, id: u64, title: str, done: bool }
 
 pub fn Core.one(c: Core, id: u64) -> OneVm {
-    for t in c.tasks.peek() { if t.id == id { return OneVm { found: true, id, title: t.title.clone(), done: t.done } } }
-    OneVm { found: false, id, title: "", done: false }
+    for t in c.tasks.peek() { if t.id == id { return OneVm { ready: true, found: true, id, title: t.title.clone(), done: t.done } } }
+    OneVm { ready: c.ready, found: false, id, title: "", done: false }
 }
