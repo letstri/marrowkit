@@ -47,4 +47,5 @@ Take the new `kit/` and the packages together: its button, rows and panels need 
 - `page`, `title`, `list` and `item` are new, in `page.blood`; a page scrolls by Page Up, Page Down, Home, End and Space.
 - What you may have mended yourself: the mark of a checkbox and a radio stands in the middle, labels are
   not cut, and a control that is off stays in the accessibility tree.
-- `snap` writes see-through inks as the window shows them, on `Options.paper`.
+- `snap` writes see-through inks as the window shows them, on `Options.paper`, and a page cropped to its
+  content is no taller for what a clip hides.
