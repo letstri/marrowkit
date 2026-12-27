@@ -285,16 +285,12 @@ Targets are the third axis: today one writer, React TSX. A writer is the set of 
 right column of the table above; Solid, and later SwiftUI or Compose, are further writers over the
 same reader and the same contract columns.
 
-## One repository or two
+## One repository
 
-Two, later. Today the contract format and the subset move with every component added, so a change
-is one commit touching `compiler/`, `web/contract.marrow` and a component; across two repositories
-that is two commits and a pin bump each time, for no reader's benefit yet. `compiler/` is written to
-leave: it depends on nothing in `desktop/` or `web/`, takes everything of the kit's as files, and has
-its own tests with their own fixtures. It moves to its own repository when its command line and
-both file formats have gone two releases unchanged; from then MarrowKit pins it by tag in
-`check.sh`, and the contract file states the format version it is written for
-(`format 1` as its first line), which `marrow` refuses when it is newer than itself.
+The compiler lives here, in `compiler/`, and stays here. The contract format and the subset move with
+every component added, so a change is one commit touching `compiler/`, `web/contract.marrow` and a
+component, and the three always fit each other. It still depends on nothing in `desktop/` or
+`web/`, takes everything of the kit's as files, and has its own tests with their own fixtures.
 
 ## Hot reload and debugging
 
