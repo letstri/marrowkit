@@ -121,6 +121,12 @@ examples/plain/            a small Vite app with no Tailwind installed: the plai
                            component's look rewritten by hand in CSS, and an override in the app's own CSS
 package.json, pnpm-workspace.yaml, pnpm-lock.yaml    one JavaScript workspace; every version is in the second
 docs/
+site/                      the documentation, a Start app; everything in it is made from the folders above
+  pages/*.md, samples/     what a person writes: the guides, and the commands they show
+  keys/*.ts                what each key does with a component; the page's table, and its test
+  gen/                     reads the repository, writes site/.gen; after.ts holds the built files to it
+  desk/                    the example's desktop app and the kit's frames, as a wasm module
+  wrangler.jsonc, _headers, _redirects    where it will be served from
 mobile/                    later
 check.sh                   the one gate
 ```
@@ -191,7 +197,9 @@ built both ways and its browser tests, among them its screenshots with Tailwind 
 to the pixel; the example built both ways (`blood build examples/tasks/app`,
 `marrow web` into a copy, which fails the gate when a committed file is not what the source gives, then
 `vite build` with prerender) and its browser tests, on the built site and on a dev server; `examples/plain`, built, tested and
-with no Tailwind among its packages. The two install paths need the network, so they run only when
+with no Tailwind among its packages; the documentation, built from all of it, where a component, package or
+command with no page, a sample whose text has moved, a dead link or a page over its weight fails the
+build, and then its browser tests. The two install paths need the network, so they run only when
 asked: `sh check.sh installs`.
 
 A step whose part is not here yet is skipped by name and starts by itself when the file it waits for
@@ -208,6 +216,7 @@ Once in a new clone or worktree: `pnpm install`. Then, besides `sh check.sh` for
 | 2 Web kit | `sh check.sh web`, `sh check.sh installs` | in `web/`: `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm test` (on what was built), `pnpm run plain` |
 | 3 Example, desktop | `sh check.sh example` | `blood test examples/tasks/core`, `blood run tasks_app.main` |
 | 5 Example, web | `sh check.sh example` | in `examples/tasks/web/`: `pnpm dev`, `build`, `typecheck`, `test` |
+| Documentation | `sh check.sh site` | in `site/`: `pnpm dev` (a save anywhere it reads from writes its pages again), `build`, `test` |
 
 `web/registry/styles/tokens.css` is generated, so only the compiler's directions change it, by
 committing what `marrow tokens` writes; its names (`--mk-color-*` for inks) are what the web kit uses.

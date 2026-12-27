@@ -23,6 +23,16 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
 - Marks are drawn (the class `mark-*` wrote no CSS), an outline button shows the page through it, and
   the box's inks are `--mk-fill` and `--mk-edge`, which a box no longer hands to what is inside it.
 
+- Reading sizes among the tokens: the measure, and the sizes of a page to read (`--mk-text-read` and its kin).
+- Each component has one small example of its own, which the gallery and the documentation both run.
+
+### Documentation
+
+- `site/`: a page for every component, package, command and refusal of `marrow`, written at each build from
+  the source and its tests, beside the guides. The home page runs the example's desktop app and its web
+  app side by side. Every page is also Markdown, listed in `llms.txt`, and the registry is served at `/r`.
+  Not online yet.
+
 ### Compiler
 
 - `marrow tokens`: a kit's sizes, times, springs, steps, bitmap marks and themes as CSS custom properties.
