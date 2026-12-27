@@ -126,7 +126,15 @@ nothing else of the file:
 | 3 | not signed in where a command needs it |
 | 4 | the other side was not reached: the same command may be tried again |
 | 5 | a person has to confirm; kept for that, and given by nothing yet |
+| 6 | the project has no window, and marrow makes apps with a window for now |
 | 128 + n | ended by signal n |
+
+- With `--json` a command that stops ends with one line: `{"ok": false, "code": 6, "error": "…", "next": "…"}`. Code 6 has two
+  members more, `"cause": "noWindow"` and `"kind": "none"`. `doctor --json` that finds nothing missing ends with `{"ok": true, "kind": "window"}`.
+- `kind` is `window` when `package.blood` names `ui.app` among its `deps`; `unknown` when it does not and has an `ffi` of its own,
+  which may open one; else `none`. `doctor`, `build` and `release` stop at `none` before anything runs. The built program has
+  the last word: one that links none of AppKit, Cocoa and SwiftUI is `none`, and no bundle is laid out. A helper or a tool
+  inside an app's bundle is not asked. A window that comes from another package needs `ui.app` named in the app's own `deps` too.
 
 `./marrow launcher` writes the file again as the pinned version has it, and any command says when it is another's.
 

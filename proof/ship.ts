@@ -102,6 +102,40 @@ for (const words of [["--channel", "--json"], ["--channel", "--no-timestamp"], [
 holds("an empty channel is the description's", ran(["./marrow", "config", "--channel", ""], app).out.includes("beta-mac-arm64.json"))
 holds("a channel does not begin with a hyphen", ran(["./marrow", "config", "--channel", "-beta"], app).out.includes('channel: "-beta" is not a channel\'s name'))
 
+// ---- A project with no window: said before anything is built, and by the built program where the manifest cannot tell
+
+{
+  const manifest = read(join(app, "package.blood"))
+  const link = 'macos: Link { frameworks: ["AppKit"] }'
+  holds("the stand-in's manifest links AppKit in one place", manifest.split(link).length === 2)
+  const last = (r: { out: string }) => JSON.parse(r.out.trim().split("\n").at(-1)!)
+  const none = "This project has no window (it does not use ui.app). marrow makes apps with a window for now."
+  const at = join(tmp, "windowless")
+  // doctor asks a keychain for the names of certificates: here it is told that there are none.
+  const quiet = join(tmp, "quiet")
+  mkdirSync(quiet)
+  writeFileSync(join(quiet, "security"), "#!/bin/sh\n", { mode: 0o755 })
+  const ask = (...words: string[]) => ran(["./marrow", ...words, "--json", "--dist", at], app, { PATH: quiet + ":" + process.env.PATH })
+  const seen = ask("doctor")
+  same("one with code of its own is unknown, and goes on", [seen.code, last(seen)], [0, { ok: true, kind: "unknown" }])
+
+  writeFileSync(join(app, "package.blood"), manifest.replace(/ *\/\/ Stands in.*\n.*ffi: .*\n/, "    // It does not use ui.app.\n"))
+  holds("a program of nothing but Blood", !read(join(app, "package.blood")).includes("ffi:"))
+  for (const verb of ["doctor", "build", "release"]) {
+    const r = ask(verb)
+    same(verb + " says that it has no window", [r.code, last(r)], [6, { ok: false, code: 6, error: none, next: "", cause: "noWindow", kind: "none" }])
+    holds("and has run nothing", !r.out.includes("  > ") && !existsSync(at), r.out)
+  }
+  holds("a person reads the same", marrow("release").out.includes("marrow: " + none))
+
+  writeFileSync(join(app, "package.blood"), manifest.replace(link, "macos: Link {}"))
+  same("one that may have a window is asked nothing yet", last(ask("doctor")).kind, "unknown")
+  const built = ask("release", "--build-number", "41")
+  same("the built program tells", [built.code, last(built).cause, last(built).kind, last(built).error], [6, "noWindow", "none", "This project has no window (its program does not link AppKit). marrow makes apps with a window for now."])
+  same("and nothing is made of it", readdirSync(at).filter((f) => f !== ".marrow"), [])
+  writeFileSync(join(app, "package.blood"), manifest)
+}
+
 // ---- ./marrow: what another program may count on
 
 const script = join(app, "marrow")

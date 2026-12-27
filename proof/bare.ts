@@ -47,10 +47,16 @@ async function opens(bundle: string, program: string, wide: number) {
   holds("its window stands on the screen", lived && seen.startsWith(wide + " "), "exit " + app.exitCode + ", windows: " + seen)
 }
 
+// doctor asks a keychain for the names of certificates: here it is told that there are none.
+const quiet = join(tmp, "quiet")
+mkdirSync(quiet)
+writeFileSync(join(quiet, "security"), "#!/bin/sh\n", { mode: 0o755 })
+
 async function released(app: string, name: string, program: string, wide: number) {
   const lock = read(join(app, "package.lock"))
   same("nothing of the kit is fetched but marrow and update", ["marrowkit", "prim", "flow", "rx", "route", "snap", "probe", "edit", "native"].filter((p) => new RegExp('name: "' + p + '"').test(lock)), [])
   holds("the lock names marrow", /name: "marrow"/.test(lock), lock)
+  holds("doctor sees its window", run(["./marrow", "doctor", "--json"], app, { ...env, PATH: quiet + ":" + process.env.PATH }).trim().endsWith('{"ok": true, "kind": "window"}'))
   run(["./marrow", "release"], app, env)
   const bundle = join(app, "dist", name + ".app")
   run(["codesign", "--verify", "--strict", "--deep", bundle])

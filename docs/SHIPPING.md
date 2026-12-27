@@ -33,12 +33,16 @@ this Mac; where there are several, `--identity` names one.
 | `notarize` | the notary with `--profile`, staple, `stapler validate`, `spctl` |
 | `package` | the zip, the disk image with its window laid out, checksums, the feed and its signature |
 | `release` | build, sign, notarize, package, in that order; ad hoc when no identity is given |
-| `doctor` | what is missing on this Mac, how to get it, and the command to run next; tries a notary profile when `--profile` names one |
+| `doctor` | whether the project has a window, what is missing on this Mac, how to get it, and the command to run next; tries a notary profile when `--profile` names one |
 | `config` | the description as read, the file names, the Info.plist it will write |
 | `ci` | writes `.github/workflows/build.yml` into an app that has none |
-| `rollback <build> --to <feed>` | signs a feed that has apps of that build go back to the release whose feed is named (section 6) |
+| `rollback <build> --to <feed> --from <feed>` | signs a feed that has apps of that build go back to the release whose feed is named (section 6) |
 | `launcher` | writes `./marrow` again, as the pinned version has it |
 | `publish` | attaches `dist`'s files to a **draft** release; nothing is uploaded without this command |
+
+**Only apps with a window, for now.** `doctor` and the start of `build` and `release` read `package.blood`: without `ui.app`, and with no
+`ffi` of its own that could open a window, they stop with exit 6 and say so. After the build the program decides: one that does not link AppKit
+is never made a bundle. The three kinds are `window`, `none` and `unknown` ([marrow/README.md](../marrow/README.md)).
 
 Every command prints each command it runs before running it, stops at the first failure with that
 command's own output, and asks no question.
@@ -501,6 +505,8 @@ Proved on this branch, by running it:
 - the updater, whole (`proof/update.ts`, in the gate): an app goes from 0.1.0 to 0.1.1 and back by itself, and every
   row of section 6's table; its apps are started by their program, so that Launch Services never hears
   of them, and `open -n -W`, which it uses otherwise, was tried by hand;
+- a program with no window: refused by `doctor`, `build` and `release` before anything runs, and by its links after the build where
+  the manifest cannot tell (`proof/ship.ts`);
 - `./marrow` as another program sees it: its form, `--about` with no Blood on the Mac, exit codes, signals, the terminal;
 - the notary's path against stand-ins for `xcrun` and `spctl`, and a refusal stopping the release;
 - `publish` against a stand-in `gh`: the draft it asks for, and each exit code (`proof/ship.ts`);
