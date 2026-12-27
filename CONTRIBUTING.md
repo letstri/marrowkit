@@ -13,12 +13,15 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 ## How the repository is laid out
 
 - A package is a folder at the root with a `package.blood`: `rx`, `route`, `flow`, `edit`,
-  `prim`, `probe`, `snap`, and `all`, the umbrella. Its files are flat in the folder, their
+  `prim`, `probe`, `snap`, `native`, `marrow`, and `all`, the umbrella. Its files are flat in the folder, their
   tests beside them in `*_tests.blood`.
 - `kit/` is not a package: an app copies it. Its files are in namespace `app` here.
 - `examples/tasks` is an app on it, its core apart from its screens, with its own copy of the kit in `examples/tasks/kit`.
   `check.sh` fails when that copy is not `kit/` in the example's namespace: after changing
   `kit/`, run `for f in kit/*.blood; do sed '1s/^namespace .*/namespace tasks/' "$f" > "examples/tasks/$f"; done`.
+- `examples/tasks/ship.blood` says what the example is as an application, and `examples/tasks/marrow` builds it into
+  `examples/tasks/dist`: `examples/tasks/marrow release`. How apps are shipped, and what is proved of it, is
+  `docs/SHIPPING.md`.
 - `examples/panes` is a small one on `prim.Dock` and the kit's `dock`, its copy of the kit made the same
   way, in namespace `panes`.
 - `site/` is the documentation: `pages/` is what a person writes, `gen/` reads the rest out of the
@@ -30,7 +33,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 
 ## Rules a change keeps
 
-1. **A package names nothing above it.** The order is `rx`, `route`, `flow` (`std` only), `edit`
+1. **A package names nothing above it.** The order is `rx`, `route`, `flow`, `native`, `marrow` (`std` only), `edit`
    (`ui.doc`), `prim` (`ui`, `edit`), `probe` (`ui`, `prim`), `snap` (`ui`, `html`, `route`), then
    the kit (`ui`, `motion`, `flow`, `prim`, `edit`). `prim` has no ink, font or radius of its
    own: a look is the kit's.

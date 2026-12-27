@@ -12,6 +12,8 @@
 #              package and builds
 #   example    each example: its copy of the kit is the kit, it checks, tests, lints and builds, writes
 #              its pages as static HTML, and an app started from it as its README says checks and tests
+#   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
+#              back with the system's own tools; an app made by "marrow new" builds from its own folder
 #   site       the documentation: the drawings committed for it are what the kit draws now, and it is
 #              built from the repository: what has no page, a sample whose text has moved, a link that
 #              leads nowhere or a page over its weight fails its build; then the browser tests of what
@@ -27,7 +29,8 @@ export LC_ALL
 root=$(cd "$(dirname "$0")" && pwd -P)
 cd "$root"
 tmp=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$tmp"' EXIT
+mounted=""
+trap '[ -z "$mounted" ] || hdiutil detach -quiet "$mounted" || true; rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 : > "$tmp/skipped"
 
@@ -120,7 +123,7 @@ desktop() {
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;
     #   anything else  a test file of that README's own package, in place of its readme_tests.blood.
-    deps='Dep { name: "rx" }, Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }'
+    deps='Dep { name: "rx" }, Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native" }, Dep { name: "marrow" }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }'
     tree=$tmp/tree
     mkdir "$tree" "$tree/docs" "$tmp/blocks"
     members=""
@@ -201,6 +204,8 @@ test "one dependency brings every package, by its own name" {
     assert prim.Root {}.caret_on()
     assert probe.contrast(0x000000, 0xffffff) > 20.0
     assert snap.file_of("out", "/docs") == .Some("out/docs/index.html")
+    assert native.resources_of("/A.app/Contents/MacOS/a") == "/A.app/Contents/Resources/"
+    assert marrow.problems(marrow.App { name: "A", id: "com.example.a" }).is_empty()
     assert marrowkit.VERSION == "$version"
 }
 EOF
@@ -240,7 +245,7 @@ example() {
         mkdir "$to"
         cp "$e"/*.blood "$to/"
         kit_into "$to/kit" "$app"
-        for f in "$to"/*.blood; do sed "1s/^namespace .*/namespace $app/" "$f" > "$tmp/with" && cp "$tmp/with" "$f"; done
+        for f in "$to"/*.blood; do sed "1s/^namespace $name/namespace $app/" "$f" > "$tmp/with" && cp "$tmp/with" "$f"; done
         cp "$tmp/app/package.blood" "$to/package.blood"
         awk '/^## / { here = $0 == "## Starting from it" } /^```text$/ { if (here) { out = ""; on = 1; next } } /^```$/ { on = 0 } on { out = out $0 "\n" } END { printf "%s", out }' "$e/README.md" > "$tmp/leaner"
         grep -q '^rm ' "$tmp/leaner" || die "$e/README.md does not say how to leave its gallery and pages out"
@@ -253,6 +258,44 @@ example() {
         as_app blood test
         cd "$root"
     done
+}
+
+ship() {
+    [ "$(uname)" = Darwin ] || die "an application is built on a Mac"
+    say "ship: the tasks example as an application, signed ad hoc"
+    run blood pkg fetch
+    dist=$tmp/dist
+    run examples/tasks/marrow release --dist "$dist"
+    made=$dist/Tasks.app
+    run codesign --verify --strict --deep "$made"
+    codesign --display --verbose=4 "$made" 2>&1 | grep -q 'flags=.*runtime' || die "the bundle is not under the hardened runtime"
+    [ "$(plutil -extract CFBundleShortVersionString raw "$made/Contents/Info.plist")" = "$version" ] || die "the bundle is not version $version"
+    # Out of its folder it still finds what it carries.
+    (cd / && "$made/Contents/MacOS/tasks" --where) | grep -q "^bundled=true resources=$made/Contents/Resources/ fonts=true$" || die "the bundle does not find its fonts"
+    # What people download holds that same bundle: the zip, and the disk image with its layout.
+    (cd "$dist" && run shasum -a 256 -c SHA256SUMS.txt)
+    mkdir "$tmp/unzipped"
+    run ditto -x -k "$dist/Tasks-$version-arm64.zip" "$tmp/unzipped"
+    run diff -r "$made" "$tmp/unzipped/Tasks.app"
+    mkdir "$tmp/image"
+    run hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$tmp/image" "$dist/Tasks-$version-arm64.dmg"
+    mounted=$tmp/image
+    run diff -r "$made" "$tmp/image/Tasks.app"
+    [ "$(readlink "$tmp/image/Applications")" = /Applications ] && [ -s "$tmp/image/.DS_Store" ] || die "the disk image lacks its Applications link or its layout"
+    run hdiutil detach "$mounted"
+    mounted=""
+    # The feed says of the zip what is true of it.
+    sum=$(sed -n "s/  Tasks-$version-arm64.zip$//p" "$dist/SHA256SUMS.txt")
+    [ "$(plutil -extract files.0.sha256 raw "$dist/latest-mac-arm64.json")" = "$sum" ] || die "the feed does not hold the zip's checksum"
+
+    say "ship: a new app, made by marrow new"
+    consumer
+    export BLOOD_PKG_CACHE="$tmp/cache"
+    run blood pkg fetch
+    run examples/tasks/marrow new "$tmp/field-notes" --name "Field Notes" --id com.example.field-notes --kit "file://$tmp/repo" --rev "$rev"
+    (cd "$tmp/field-notes" && as_app blood test && run ./marrow release)
+    (cd / && "$tmp/field-notes/dist/Field Notes.app/Contents/MacOS/field_notes" --where) | grep -q 'bundled=true.*fonts=true' || die "the new app does not find its fonts"
+    unset BLOOD_PKG_CACHE
 }
 
 site() {
@@ -272,10 +315,10 @@ site() {
     cd "$root"
 }
 
-all="private desktop example site"
+all="private desktop example ship site"
 [ $# -gt 0 ] || set -- $all
 for part in "$@"; do
-    case $part in private | desktop | example | site) ;; *) die "no part named $part: $all" ;; esac
+    case $part in private | desktop | example | ship | site) ;; *) die "no part named $part: $all" ;; esac
 done
 for part in "$@"; do "$part"; done
 

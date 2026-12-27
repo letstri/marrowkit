@@ -1,28 +1,29 @@
-namespace mk
+namespace marrow
 
-priv const USAGE: str = "mk: from a program to an application people install
+priv const USAGE: str = "marrow: from a program to an application people install
 
-  mk dev [-- args]        run the program from its source
-  mk build                dist/<Name>.app: icon, resources, Info.plist, signed ad hoc
-  mk sign                 sign it again as --identity (a Developer ID Application's name)
-  mk notarize             send it to Apple's notary with --profile, staple, verify
-  mk package              the zip, the disk image, their checksums and the feed
-  mk release              all of the above in order: ad hoc with no --identity
-  mk doctor               what this Mac lacks, and how to get it
-  mk config               the description as mk reads it, and what it will write
-  mk new <folder>         a new app from this one: --name, --id
-  mk ci                   write .github/workflows/build.yml into the app
-  mk cloud build          the same release on a Mac in GitHub Actions, from the pushed commit:
+  marrow dev [-- args]        run the program from its source
+  marrow build                dist/<Name>.app: icon, resources, Info.plist, signed ad hoc
+  marrow sign                 sign it again as --identity (a Developer ID Application's name)
+  marrow notarize             send it to Apple's notary with --profile, staple, verify
+  marrow package              the zip, the disk image, their checksums and the feed
+  marrow release              all of the above in order: ad hoc with no --identity
+  marrow doctor               what this Mac lacks, and how to get it
+  marrow config               the description as marrow reads it, and what it will write
+  marrow new <folder>         a new app from this one: --name, --id
+  marrow ci                   write .github/workflows/build.yml into the app
+  marrow cloud build          the same release on a Mac in GitHub Actions, from the pushed commit:
                           --wait, --sign, --publish, --json; then cloud status, logs, download
-  mk publish              attach dist's files to a draft release of v<version>
+  marrow publish              attach dist's files to a draft release of v<version>
 
   --in <folder>           the app's folder, when not this one
-  --identity <name>       who signs; else MK_IDENTITY; else ad hoc
+  --dist <folder>         where what is made goes, when not the app's dist
+  --identity <name>       who signs; else MARROW_IDENTITY; else ad hoc
   --profile <name>        the notary's keychain profile, made with: xcrun notarytool store-credentials <name>
   --keychain <path>       the keychain that holds them, when not the login keychain
   --build-number <n>      else the count of commits
 
-Every command prints what it runs. mk takes no password, key or token, and reads no keychain."
+Every command prints what it runs. marrow takes no password, key or token, and reads no keychain."
 
 /// The whole tool: reads the command line and does what it says with app. An app calls it from
 /// a main of its own, in ship.blood.
@@ -34,7 +35,7 @@ pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
         if json {
             say("{\"ok\": false, \"code\": ${code}, \"error\": ${quote(why)}, \"next\": ${quote(next)}}")
         } else {
-            std.sys.Stdio.eprintln("mk: ${why}")
+            std.sys.Stdio.eprintln("marrow: ${why}")
             if !next.is_empty() { std.sys.Stdio.eprintln("next: ${next}") }
         }
         code
@@ -97,17 +98,17 @@ priv fn step(app: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Pr
     } else if verb == "ci" {
         let _ = sh(["mkdir", "-p", "${c.dir}/.github/workflows"], "")?
         put("${c.dir}/.github/workflows/build.yml", WORKFLOW)?
-        say("Start it: mk cloud, or the Actions page, or: gh workflow run build.yml")
+        say("Start it: marrow cloud, or the Actions page, or: gh workflow run build.yml")
     } else if verb == "cloud" {
         cloud(c)?
     } else if verb == "publish" {
         publish(app, c)?
     } else {
-        fail Stop { why: "there is no command ${verb}: mk help lists them" }
+        fail Stop { why: "there is no command ${verb}: marrow help lists them" }
     }
 }
 
-priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
     say("== made, in ${c.dist}")
     say(sh(["du", "-sh", "${app.name}.app", artifact(app, f, "zip"), artifact(app, f, "dmg")], c.dist)?.trim())
@@ -141,13 +142,13 @@ priv fn config(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.St
 priv fn quote(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")}\"" }
 
 /// Progress goes to the terminal; with --json it goes to stderr, and stdout holds one object.
-priv fn note(json: bool, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+priv fn note(json: bool, text: str) needs { std.sys.Stdio } {
     if json { std.sys.Stdio.eprintln(text) } else { say(text) }
 }
 
 /// A gh command, shown first. Its failure says which kind: not signed in (3), GitHub not
 /// reached (4), else what it said (1).
-priv fn gh(json: bool, words: Vec<str>, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn gh(json: bool, words: Vec<str>, dir: str) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     let all: Vec<str> = ["gh"]
     for w in words { all.push(w.clone()) }
     note(json, "  > ${shown(all)}")
@@ -167,41 +168,44 @@ priv fn gh(json: bool, words: Vec<str>, dir: str) -> str needs { std.sys.Fs, std
 priv const RUN_FIELDS: str = r#""\"id\": \"\(.databaseId)\", \"url\": \"\(.url)\", \"status\": \"\(.status)\", \"conclusion\": \"\(.conclusion // "")\", \"commit\": \"\(.headSha)\"""#
 
 /// A run as one line of JSON members, as gh's own --jq writes them.
-priv fn run_facts(json: bool, id: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn run_facts(json: bool, id: str, dir: str) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     gh(json, ["run", "view", id.clone(), "--json", "databaseId,url,status,conclusion,headSha", "--jq", RUN_FIELDS], dir)?
 }
 
-priv fn newest(json: bool, c: Ctx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn newest(json: bool, c: Ctx) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     if c.args.len() > 2 && !c.args[2].starts_with("--") { return c.args[2].clone() }
     let id = gh(json, ["run", "list", "--workflow", "build.yml", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId // \"\""], c.dir)?
-    if id.is_empty() { fail Stop { why: "no build has run yet", code: 2, next: "mk cloud build --wait" } }
+    if id.is_empty() { fail Stop { why: "no build has run yet", code: 2, next: "marrow cloud build --wait" } }
     id
 }
 
-priv fn result(json: bool, verb: str, facts: str, files: str, next: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+/// What a cloud command did: its name, the run it speaks of, where its files are, what to run next.
+priv struct Done { verb: str, facts: str, files: str = "", next: str }
+
+priv fn result(json: bool, d: Done) needs { std.sys.Stdio } {
     if json {
-        say("{\"ok\": true, \"command\": \"cloud ${verb}\", \"run\": {${facts}}, \"files\": ${quote(files)}, \"next\": ${quote(next)}}")
+        say("{\"ok\": true, \"command\": \"cloud ${d.verb}\", \"run\": {${d.facts}}, \"files\": ${quote(d.files)}, \"next\": ${quote(d.next)}}")
     } else {
-        say(facts.replace("\", \"", "\n").replace("\": \"", ": ").replace("\"", ""))
-        if !files.is_empty() { say("files: ${files}") }
-        if !next.is_empty() { say("next: ${next}") }
+        say(d.facts.replace("\", \"", "\n").replace("\": \"", ": ").replace("\"", ""))
+        if !d.files.is_empty() { say("files: ${d.files}") }
+        if !d.next.is_empty() { say("next: ${d.next}") }
     }
 }
 
 /// cloud: the same release on a Mac in GitHub Actions, from a pushed commit. build starts it (once
 /// a commit: a second ask joins the run there is), status and logs say how it goes, download
 /// brings the files back. It asks nothing: what it cannot do it says, with the next command.
-priv fn cloud(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn cloud(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let json = c.args.contains("--json")
     let verb = if c.args.len() > 1 && !c.args[1].starts_with("--") { c.args[1].clone() } else { "build" }
     if verb == "build" {
-        if !exists("${c.dir}/.github/workflows/build.yml") { fail Stop { why: "there is no .github/workflows/build.yml", code: 2, next: "mk ci, then commit and push it" } }
+        if !exists("${c.dir}/.github/workflows/build.yml") { fail Stop { why: "there is no .github/workflows/build.yml", code: 2, next: "marrow ci, then commit and push it" } }
         if !ask(["git", "status", "--porcelain"], c.dir).trim().is_empty() && !c.args.contains("--last-pushed") {
-            fail Stop { why: "there is uncommitted work, and a cloud build is made from a pushed commit, never from this folder", code: 2, next: "git commit and git push, then mk cloud build; or mk cloud build --last-pushed to build without it" }
+            fail Stop { why: "there is uncommitted work, and a cloud build is made from a pushed commit, never from this folder", code: 2, next: "git commit and git push, then marrow cloud build; or marrow cloud build --last-pushed to build without it" }
         }
         let commit = ask(["git", "rev-parse", "HEAD"], c.dir).trim()
         let branch = ask(["git", "rev-parse", "--abbrev-ref", "HEAD"], c.dir).trim()
-        if ask(["git", "branch", "-r", "--contains", commit.clone()], c.dir).trim().is_empty() { fail Stop { why: "commit ${commit} is not pushed", code: 2, next: "git push, then mk cloud build" } }
+        if ask(["git", "branch", "-r", "--contains", commit.clone()], c.dir).trim().is_empty() { fail Stop { why: "commit ${commit} is not pushed", code: 2, next: "git push, then marrow cloud build" } }
         let _ = gh(json, ["auth", "status"], c.dir)?
         // Once a commit: a build of it still going is joined, not started again.
         let find: Vec<str> = ["run", "list", "--workflow", "build.yml", "--commit", commit.clone(), "--json", "databaseId,status", "--jq", "[.[] | select(.status != \"completed\")][0].databaseId // \"\""]
@@ -216,27 +220,27 @@ priv fn cloud(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sy
                 id = gh(json, find, c.dir)?
                 if !id.is_empty() { break }
             }
-            if id.is_empty() { fail Stop { why: "the run was asked for and has not appeared yet", code: 4, next: "mk cloud status" } }
+            if id.is_empty() { fail Stop { why: "the run was asked for and has not appeared yet", code: 4, next: "marrow cloud status" } }
         } else {
             note(json, "a build of this commit is going already: joined")
         }
         if !c.args.contains("--wait") {
-            result(json, verb, run_facts(json, id, c.dir)?, "", "mk cloud status ${id}")
+            result(json, Done { verb, facts: run_facts(json, id, c.dir)?, next: "marrow cloud status ${id}" })
             return
         }
         let watched = ask(["gh", "run", "watch", id.clone(), "--exit-status"], c.dir)
         note(json, watched.trim())
         let facts = run_facts(json, id, c.dir)?
         if !facts.contains("\"conclusion\": \"success\"") {
-            result(json, verb, facts, "", "mk cloud logs ${id}")
-            fail Stop { why: "the build failed", code: 1, next: "mk cloud logs ${id}" }
+            result(json, Done { verb, facts, next: "marrow cloud logs ${id}" })
+            fail Stop { why: "the build failed", code: 1, next: "marrow cloud logs ${id}" }
         }
-        result(json, verb, facts, "", "mk cloud download ${id}")
+        result(json, Done { verb, facts, next: "marrow cloud download ${id}" })
     } else if verb == "status" {
         let id = newest(json, c)?
         let facts = run_facts(json, id, c.dir)?
-        let next = if facts.contains("\"conclusion\": \"success\"") { "mk cloud download ${id}" } else if facts.contains("\"status\": \"completed\"") { "mk cloud logs ${id}" } else { "mk cloud status ${id}" }
-        result(json, verb, facts, "", next)
+        let next = if facts.contains("\"conclusion\": \"success\"") { "marrow cloud download ${id}" } else if facts.contains("\"status\": \"completed\"") { "marrow cloud logs ${id}" } else { "marrow cloud status ${id}" }
+        result(json, Done { verb, facts, next })
     } else if verb == "logs" {
         let id = newest(json, c)?
         say(gh(json, ["run", "view", id, "--log-failed"], c.dir)?)
@@ -244,18 +248,18 @@ priv fn cloud(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sy
         let id = newest(json, c)?
         let _ = ask(["rm", "-rf", "${c.dist}/cloud"], "")
         let _ = gh(json, ["run", "download", id.clone(), "--dir", "${c.dist}/cloud"], c.dir)?
-        result(json, verb, run_facts(json, id, c.dir)?, "${c.dist}/cloud", "open ${c.dist}/cloud")
+        result(json, Done { verb, facts: run_facts(json, id, c.dir)?, files: "${c.dist}/cloud", next: "open ${c.dist}/cloud" })
     } else {
-        fail Stop { why: "there is no mk cloud ${verb}: build, status, logs, download", code: 2, next: "mk help" }
+        fail Stop { why: "there is no marrow cloud ${verb}: build, status, logs, download", code: 2, next: "marrow help" }
     }
 }
 
-priv fn publish(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn publish(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
     let words: Vec<str> = ["gh", "release", "create", "v${f.version}", "--draft", "--title", "${app.name} ${f.version}", "--generate-notes"]
     for name in [artifact(app, f, "zip"), artifact(app, f, "dmg"), "SHA256SUMS.txt", feed_name(app, f)] {
-        if !exists("${c.dist}/${name}") { fail Stop { why: "there is no dist/${name}: mk release first" } }
-        words.push("dist/${name}")
+        if !exists("${c.dist}/${name}") { fail Stop { why: "there is no dist/${name}: marrow release first" } }
+        words.push("${c.dist}/${name}")
     }
     say(sh(words, c.dir)?.trim())
     say("A draft: nobody sees it until you publish it on its page.")
@@ -271,23 +275,31 @@ priv fn drop_lines(text: str, holding: str) -> str {
     out
 }
 
+/// A folder's name as a program's: small letters and digits, everything else an underscore.
+priv fn program_name(folder: str) -> str {
+    let out = ""
+    for ch in folder.lower().chars() {
+        let plain = (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57)
+        if plain { std.text.push_char(mut out, ch) } else { out.push("_") }
+    }
+    out
+}
+
 /// new: this app under another name in another folder, without its gallery and pages; from the
 /// kit's own example, an app's start.
 priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let dest = if c.args.len() > 1 && !c.args[1].starts_with("--") { c.args[1].clone() } else { fail Stop { why: "mk new <folder>" } }
+    let dest = if c.args.len() > 1 && !c.args[1].starts_with("--") { c.args[1].clone() } else { fail Stop { why: "marrow new needs a folder", code: 2, next: "marrow new <folder> --name <Name> --id <com.example.name>" } }
+    // ./marrow works in the app's folder; a folder named from where the person stands is still theirs.
+    if !dest.starts_with("/") { dest = "${std.sys.Env.var("MARROW_FROM") ?? c.dir}/${dest}" }
     if exists(dest) { fail Stop { why: "${dest} is there already" } }
-    let pkg = ""
-    for i in 0..last_name(dest).len() {
-        let b = last_name(dest).byte(i)
-        if lower(b) || digit(b) { pkg.push_byte(b) } else if upper(b) { pkg.push_byte(b + 32) } else { pkg.push("_") }
-    }
+    let pkg = program_name(last_name(dest))
     if pkg.is_empty() || !lower(pkg.byte(0)) { fail Stop { why: "the folder's name starts with a letter: it names the program" } }
     let title = opt(c.args, "--name")
     if title.is_empty() { title = last_name(dest) }
     let id = opt(c.args, "--id")
     if id.is_empty() { id = "com.example.${pkg}" }
     let home = "${c.dir}/../.."
-    if !exists("${home}/all/package.blood") { fail Stop { why: "mk new runs in a clone of the kit, from its example" } }
+    if !exists("${home}/all/package.blood") { fail Stop { why: "marrow new runs in a clone of the kit, from its example" } }
     let url = opt(c.args, "--kit")
     let rev = opt(c.args, "--rev")
     if url.is_empty() { url = "file://${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}" }
@@ -303,7 +315,6 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
             if !n.ends_with(".blood") || n == "package.blood" || n == "gallery.blood" || n == "site.blood" || n == "site_tests.blood" { continue }
             let text = read("${c.dir}/${folder}${n}")?
             if text.starts_with("namespace ${c.exe}") { text = "namespace ${pkg}${text[10 + c.exe.len()..text.len()]}" }
-            if n == "app.blood" || n == "view.blood" { text = drop_lines(drop_lines(text, "gallery"), "Gallery") }
             if n == "main.blood" { text = drop_lines(text, "site") }
             // Its own name, and its fonts where the new app keeps them: beside it.
             if n == "ship.blood" { text = text.replace("name: \"${app.name}\"", "name: \"${title}\"").replace("from: \"../../fonts\"", "from: \"fonts\"") }
@@ -316,8 +327,8 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     if exists("${home}/install.sh") { let _ = sh(["cp", "${home}/install.sh", "${dest}/.github/install-blood.sh"], "")? }
     put("${dest}/package.blood", MANIFEST.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", url).replace("{rev}", rev).replace("{path}", path))?
     let local = if url.starts_with("file://") { "export BLOOD_PKG_ALLOW_LOCAL=1\n" } else { "" }
-    put("${dest}/mk", "#!/bin/sh\n# Build, sign, package and release this app: ./mk help\ncd \"$$(dirname \"$$0\")\" || exit 1\n${local}exec blood run ${pkg}.ship.main -- \"$$@\"\n")?
-    let _ = sh(["chmod", "+x", "${dest}/mk"], "")?
+    put("${dest}/marrow", "#!/bin/sh\n# Build, sign, package and release this app: ./marrow help\nexport MARROW_FROM=\"$$PWD\"\ncd \"$$(dirname \"$$0\")\" || exit 1\n${local}exec blood run ${pkg}.ship.main -- \"$$@\"\n")?
+    let _ = sh(["chmod", "+x", "${dest}/marrow"], "")?
     put("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
     put("${dest}/.github/workflows/build.yml", WORKFLOW)?
     put("${dest}/AGENTS.md", AGENTS.replace("{title}", title).replace("{pkg}", pkg))?
@@ -328,8 +339,8 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     live(lock, dest)?
     say("")
     say("${title} is in ${dest}. There:")
-    say("  ./mk dev        run it")
-    say("  ./mk release    dist/${title}.app, its zip and its disk image")
+    say("  ./marrow dev        run it")
+    say("  ./marrow release    dist/${title}.app, its zip and its disk image")
 }
 
 priv const MANIFEST: str = "Package {
@@ -347,7 +358,7 @@ priv const MANIFEST: str = "Package {
     grants: [
         Grant { via: [\"marrowkit\", \"flow\"], caps: [.Fs, .Process] }
         Grant { via: [\"marrowkit\", \"snap\"], caps: [.Fs] }
-        Grant { via: [\"marrowkit\", \"mk\"], caps: [.Fs, .Process, .Env, .Stdio] }
+        Grant { via: [\"marrowkit\", \"marrow\"], caps: [.Fs, .Process, .Env, .Stdio] }
         Grant { via: [\"marrowkit\", \"native\"], caps: [.Process, .Env] }
     ]
 }
@@ -360,17 +371,17 @@ A native macOS app in Blood on MarrowKit. `blood guide` is the language; `kit/RE
 
 ## Build and ship
 
-Everything goes through `./mk` in this folder. It prints each command it runs, asks no question,
+Everything goes through `./marrow` in this folder. It prints each command it runs, asks no question,
 and takes no password, key or token. `ship.blood` is the one description of the application;
 `package.blood` holds its version.
 
 | To | Run | Leaves |
 |---|---|---|
-| run it from source | `./mk dev` | a window |
-| check this Mac | `./mk doctor` | what is missing, each with how to get it |
-| see what will be built | `./mk config` | the description, the file names, Info.plist |
-| build and package here | `./mk release` | `dist/{title}.app`, a zip, a dmg, `SHA256SUMS.txt`, the feed |
-| build in the cloud | `./mk cloud build --wait --json` | a run; then `./mk cloud download` |
+| run it from source | `./marrow dev` | a window |
+| check this Mac | `./marrow doctor` | what is missing, each with how to get it |
+| see what will be built | `./marrow config` | the description, the file names, Info.plist |
+| build and package here | `./marrow release` | `dist/{title}.app`, a zip, a dmg, `SHA256SUMS.txt`, the feed |
+| build in the cloud | `./marrow cloud build --wait --json` | a run; then `./marrow cloud download` |
 
 Rules for an agent:
 
@@ -382,8 +393,8 @@ Rules for an agent:
   run next. Progress goes to stderr.
 - A cloud build is made from a pushed commit. Commit and push first; never pass `--last-pushed`
   to hide work that is not committed.
-- You may build, package and make a draft (`./mk publish`). Do not sign with `--identity`, pass
+- You may build, package and make a draft (`./marrow publish`). Do not sign with `--identity`, pass
   `--sign`, or publish a draft unless the person asked for exactly that: those reach other people.
 - Never read, print or store a certificate, a key or a token, and never put one in a file here.
-- After changing `ship.blood`, run `./mk config`: a wrong field is reported with its line.
+- After changing `ship.blood`, run `./marrow config`: a wrong field is reported with its line.
 "#

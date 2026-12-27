@@ -15,6 +15,7 @@ Read the files in this order:
 | `core_tests.blood` | what the core does with each message |
 | `app_tests.blood` | the window's tests, which type and press as a person does (`probe`) |
 | `gallery.blood`, `site.blood`, `site_tests.blood` | the kit's components in one window, that window and the app's written to files (`snap`), and their tests; an app needs none of them |
+| `ship.blood`, `icon.png`, `marrow` | what it is as an application, its icon, and the command that builds it: `./marrow release` |
 | `kit/` | its own copy of the kit, as any app has |
 
 From the repository's root:
@@ -29,15 +30,19 @@ blood run tasks.main -- --site dist     # its frames as static HTML, in dist/
 In a copy of its own (below) `blood run` alone is enough. The first `blood pkg lock` needs the
 network, to fetch Blood's own packages.
 
-The tasks are kept in `.tasks/tasks.json` in the folder it runs in.
+The tasks are kept in `.tasks/tasks.json` in the folder it runs in, and by the application in its folder in
+`Library/Application Support`.
 
 ## Starting from it
 
-Copy this folder out of the repository, `fonts/` into it, and give it a name of its own:
+One command does all of this section, with an icon, a workflow and the lock:
+`examples/tasks/marrow new ~/code/myapp --name "My App" --id com.example.myapp`. By hand, copy this folder out of the
+repository, `fonts/` into it, and give it a name of its own:
 
 ```text
 cp -R examples/tasks ../myapp && cp -R fonts ../myapp/ && cd ../myapp
-sed -i '' '1s/^namespace .*/namespace myapp/' *.blood kit/*.blood      # on macOS
+sed -i '' '1s/^namespace tasks/namespace myapp/' *.blood kit/*.blood      # on macOS
+sed -i '' 's/tasks.ship/myapp.ship/' marrow && sed -i '' 's|../../fonts|fonts|' ship.blood
 ```
 
 Then replace `package.blood` by the one under Install in the repository's README, with

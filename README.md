@@ -90,7 +90,7 @@ The same pieces with a window, the kit's components and tests are in
 ## Install
 
 There is no registry: a Blood package is fetched from Git. One dependency, the umbrella, brings
-all seven packages, each under its own name (`rx.Signal`, `route.History`, ...).
+all nine packages, each under its own name (`rx.Signal`, `route.History`, ...).
 
 Until the first release there is no tag, so the manifest names the branch `main`; `package.lock` holds
 the commit you got. To work from a clone on your own disk, write
@@ -110,6 +110,8 @@ Package {
     grants: [
         Grant { via: ["marrowkit", "flow"], caps: [.Fs, .Process] }
         Grant { via: ["marrowkit", "snap"], caps: [.Fs] }
+        Grant { via: ["marrowkit", "native"], caps: [.Process, .Env] }
+        Grant { via: ["marrowkit", "marrow"], caps: [.Fs, .Process, .Env, .Stdio] }
     ]
 }
 ```
@@ -121,10 +123,11 @@ leaves the program in the folder, under the package's name: put `/myapp` and `.b
 
 `entry` is the `main` you write in `main.blood`, in `namespace myapp`:
 [kit/README.md](kit/README.md) has one that opens a window, to paste, and the example above is
-one with none. The two grants are Blood's rule, not a choice of this toolkit: a package that
+one with none. The four grants are Blood's rule, not a choice of this toolkit: a package that
 reaches the file system or starts processes through another package must be approved by the app
 that fetches it. `flow` reads and writes small files (`Kept`) and runs child processes
-(`Jobs`); `snap` writes pages (`site`). If a grant is missing, `blood pkg lock` prints the
+(`Jobs`); `snap` writes pages (`site`); `native` asks where the program is; `marrow` builds, signs and
+packages the app, and only a program that calls it runs any of it. If a grant is missing, `blood pkg lock` prints the
 line to add. `ui` is a direct dependency because an app with a window needs it anyway; a
 package with no window of its own drops the `ui` and `ui.app` lines and adds
 `Grant { via: ["marrowkit", "ui"], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }`.
@@ -149,6 +152,8 @@ files your namespace, and own them; [kit/README.md](kit/README.md) has the four 
 | [prim](prim) | behaviour with no look: focus and its ring, focus given back, layers that close on Escape and on a press outside, text selection, the caret, the pointer's shape, scrolling, roving arrows, placement | `ui`, `edit` |
 | [probe](probe) | tests of a view with no window: find by role and name, click, type, Tab, let time pass; one call that holds a view to the interaction model people expect | `ui`, `prim` |
 | [snap](snap) | a window's frame drawn to a file, as static HTML, for documentation and tests | `ui`, `html`, `route` |
+| [native](native) | where a program's own files are, bare and in a bundle, and where it may write | `std` |
+| [marrow](marrow) | an app built, signed, notarized and packaged from one description: a bundle, a zip, a disk image, a feed | `std` |
 | [kit](kit), copied | buttons, fields, checkboxes, switches, radio groups, menus, selects, dialogs, tooltips, toasts, rows, tabs, alerts, badges and more, in two themes | `ui`, `motion`, `flow`, `prim`, `edit` |
 
 A package names only what its row lists. `rx`, `route` and `flow` need no window and run on a
@@ -160,7 +165,7 @@ Each folder has a README: how it is used, the rules worth knowing and what is le
 ## Known limits
 
 - **Blood is young and so is this.** It is pinned to Blood 0.0.24 and tested on macOS on Apple
-  silicon only. Any 0.x release of either may break an API. `rx`, `route`, `probe`, `snap` and
+  silicon only. Any 0.x release of either may break an API. `rx`, `route`, `probe`, `snap`, `native`, `marrow` and
   `prim.Root` are new in this release; `flow`, `edit`, the rest of `prim` and part of the kit
   were taken out of one application. That application runs on `flow`, `edit`, `prim`, the older
   part of the kit, `route.History` one entry deep and `rx.Stamp`. The rest (signals and memos,
@@ -180,8 +185,8 @@ Each folder has a README: how it is used, the rules worth knowing and what is le
   `snap/page.blood`). An upgrade of Blood can break them; their tests are where that shows, and
   each README's Limits says what is read.
 - **Package names are short and shared.** Blood requires a fetched package's namespace to be its
-  name, so the packages are called `rx`, `route`, `flow`, `edit`, `prim`, `probe` and `snap`,
-  not `marrowkit.rx`. An app cannot also depend on another package of one of those names.
+  name, so the packages are called `rx`, `route`, `flow`, `edit`, `prim`, `probe`, `snap`,
+  `native` and `marrow`, not `marrowkit.rx`. An app cannot also depend on another package of one of those names.
 - **Installing takes grants written by hand** (above).
 - **The kit is one look**: a pixel style in a dark and a light theme, set in Geist. Changing it
   is editing `kit/theme.blood` in your copy. The newer components (checkbox,
@@ -199,7 +204,8 @@ sh check.sh
 locks, checks, tests and lints the packages standing alone; compiles every `blood` block of
 every README and runs the ones that are programs; builds a consumer from the manifest above against a
 Git repository made of this tree and runs the first example in it; checks and tests the examples, has
-them write their pages, and starts an app from each as its README says; and builds and tests the documentation in
+them write their pages, and starts an app from each as its README says; makes the tasks example an application,
+signed ad hoc, and reads it back; and builds and tests the documentation in
 `site/`. It needs the Blood that `workspace.blood` pins (`sh install.sh` brings the newest, `--version` one you name),
 `git`, a POSIX shell and, for `site/`, Node with `pnpm install` run once there. The first run fetches Blood's
 packages. [CONTRIBUTING.md](CONTRIBUTING.md) says how a change is made.

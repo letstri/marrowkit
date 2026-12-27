@@ -21,6 +21,8 @@ The first release.
 - `probe`: a headless page for any `ui.App`, readers of a frame, and the interaction model as
   one assertion.
 - `snap`: a window's frame drawn to a file: `page`, `fragment`, `page_pair`, `site` and `audit`.
+- `native`: where a program's files are, bare and in a bundle, and where it may write.
+- `marrow`: an app built, signed, notarized and packaged from one description, `ship.blood`.
 - The kit: the components listed in its README, in two themes, moving by `motion.blood`'s springs.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page
@@ -29,7 +31,8 @@ The first release.
 ### If you used the repository before 28 December 2026
 
 - The packages, the kit and the fonts stand at the root: a manifest's `path: "desktop/all"` is now `path: "all"`,
-  and what you copy is `kit/` and `fonts/`.
+  and what you copy is `kit/` and `fonts/`. The umbrella brings `native` and `marrow` too, so a manifest grants them
+  what the README's does.
 
 ### If you copied the kit before 27 December 2026
 

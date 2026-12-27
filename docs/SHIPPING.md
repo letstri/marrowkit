@@ -3,9 +3,7 @@
 How a program written with the kit becomes an application people install: built, signed, packaged,
 released and updated. Every figure and citation below was read on 2026-12-27.
 
-The command is `marrow`. **On this branch it is still called `mk`** (package, script, `MK_`
-variables), because the package name `marrow` belongs to the translator in `compiler/` until that
-folder is gone; step 1 renames it.
+The command is `marrow`, a script beside an app's `package.blood`, and the package `marrow` it runs.
 
 ## 1. What a person types
 
@@ -13,7 +11,7 @@ From an empty folder to a disk image:
 
 ```text
 git clone <the kit> && cd marrowkit
-./marrow new ~/code/notes --name Notes --id com.example.notes
+examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
 cd ~/code/notes
 ./marrow doctor        # what this Mac lacks, each with how to get it
 ./marrow dev           # the window, from source
@@ -261,7 +259,7 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
   for it. On a Mac: `gh auth setup-git`, as Blood's own guide says. In Actions: the secret
   `KIT_TOKEN`, a fine-grained token with Contents: read on the kit's repository alone, handed to
   `gh auth setup-git` in that step's environment. **Not proved here**: no private remote was used.
-- **A runner of one's own**: the repository variable `MK_RUNNER` names it (section 10).
+- **A runner of one's own**: the repository variable `MARROW_RUNNER` names it (section 10).
 
 `marrow cloud`, for people, agents and CI alike:
 

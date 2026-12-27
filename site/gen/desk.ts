@@ -27,7 +27,7 @@ export const keys = JSON.parse(read("site/keys.json")) as Record<string, Key[]>
 
 function sum(): string {
   const s = createHash("sha256")
-  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", ...files("site/desk", "examples/tasks", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood"))]) s.update(f).update("\0").update(read(f))
+  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", ...files("site/desk", "examples/tasks", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("/ship.blood"))]) s.update(f).update("\0").update(read(f))
   return s.digest("hex")
 }
 
@@ -41,12 +41,12 @@ export function drawn(): Drawn {
 export function draw(): Drawn {
   const tree = join(out, "desk"), app = join(tree, "examples/tasks")
   rmSync(tree, { recursive: true, force: true })
-  for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") })
+  for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") && !/\/(dist|ship\.blood)$/.test(at) })
   writeFileSync(join(tree, "workspace.blood"), `Workspace {\n    members: ${JSON.stringify([...PACKAGES, "examples/tasks"])}\n    ${/toolchain: "[^"]+"/.exec(read("workspace.blood"))![0]}\n}\n`)
   cpSync(join(root, "package.lock"), join(tree, "package.lock"))
-  // The app as it is but for its window; probe, which only its tests need, is a dependency here.
+  // The app as it is but for its window and what ships it; probe, which only its tests need, is a dependency here.
   for (const f of files("site/desk")) cpSync(join(root, f), join(app, f.split("/").at(-1)!))
-  writeFileSync(join(app, "package.blood"), read("examples/tasks/package.blood").replace(/ *test_deps: .*\n/, "").replace("deps: [", 'deps: [\n        Dep { name: "probe" }'))
+  writeFileSync(join(app, "package.blood"), read("examples/tasks/package.blood").replace(/ *test_deps: .*\n/, "").replace(/ *Dep \{ name: "(marrow|native)" \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "probe" }'))
   const names = [...read("site/desk/shown.blood").matchAll(/^ +"([a-z-]+)" => (?:show|part)_/gm)].map((m) => m[1])
   const asked = Object.entries(keys).flatMap(([name, rows]) => rows.map((r) => ({ name, ...r })))
   mkdirSync(out, { recursive: true })

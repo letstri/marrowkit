@@ -1,4 +1,4 @@
-namespace mk
+namespace marrow
 
 // The steps, each a few commands of the system's own tools, printed before they run.
 
@@ -7,7 +7,7 @@ namespace mk
 /// confirm) and the command to run next.
 pub struct Stop { why: str, code: u8 = 1, next: str = "" }
 
-priv fn say(text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+priv fn say(text: str) needs { std.sys.Stdio } {
     let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("${text}\n"))?; true } catch { std.sys.IoError { .. } => false }
 }
 
@@ -29,7 +29,7 @@ priv fn command(words: Vec<str>, dir: str) -> std.sys.Command {
 }
 
 /// Runs words in dir, printed first, and gives what they printed; a failure prints it and stops.
-priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     say("  > ${shown(words)}")
     let cmd = command(words, dir)
     cmd.stderr = std.sys.Stream.MergeStdout
@@ -43,7 +43,7 @@ priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Fs, std.sys.Process
 }
 
 /// Runs words with the terminal as their output, for what takes long and says how it goes.
-priv fn live(words: Vec<str>, dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn live(words: Vec<str>, dir: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     say("  > ${shown(words)}")
     let cmd = command(words, dir)
     cmd.stdout = std.sys.Stream.Inherit
@@ -55,24 +55,29 @@ priv fn live(words: Vec<str>, dir: str) needs { std.sys.Fs, std.sys.Process, std
 }
 
 /// What words print, unprinted; "" when they fail. For questions, not for steps.
-priv fn ask(words: Vec<str>, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+priv fn ask(words: Vec<str>, dir: str) -> str needs { std.sys.Process } {
     let cmd = command(words, dir)
     cmd.stderr = std.sys.Stream.Null
-    try { std.sys.Process.run(cmd)?.stdout } catch { std.sys.IoError { .. } => "", std.sys.Nonzero { .. } => "" }
+    try { std.sys.Process.run(cmd)?.stdout } catch { std.sys.IoError { .. } => return "", std.sys.Nonzero { .. } => return "" }
 }
 
-priv fn exists(path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+priv fn exists(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn read(path: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { Stop } {
     try { std.sys.Fs.read_text(path)? } catch {
         std.sys.IoError { .. } => fail Stop { why: "${path} cannot be read" },
         std.Malformed { .. } => fail Stop { why: "${path} is not text" },
     }
 }
 
-priv fn put(path: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+/// A file's text, "" when it cannot be read: for a question, not for a step.
+priv fn text_of(path: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" }
+}
+
+priv fn put(path: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     say("  > write ${path}")
     try { std.sys.write_text(path, text)? } catch { std.sys.IoError { .. } => fail Stop { why: "${path} cannot be written" } }
     // A file written here is for everyone to read, as one copied is.
@@ -120,7 +125,7 @@ priv fn opt(args: Vec<str>, name: str) -> str {
 
 priv fn bundle(app: App, c: Ctx) -> str { "${c.dist}/${app.name}.app" }
 
-priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     let within = opt(args, "--in")
     let dir = ask(["pwd"], within).trim()
     if dir.is_empty() { fail Stop { why: "there is no folder ${within}" } }
@@ -131,11 +136,13 @@ priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process, std.
     let version = quoted(manifest, "version")
     if exe.is_empty() || entry.is_empty() { fail Stop { why: "package.blood needs a name and an entry" } }
     if version.is_empty() { fail Stop { why: "package.blood has no version: add version: \"0.1.0\"" } }
-    Ctx { dir: dir.clone(), dist: "${dir}/dist", exe, entry, version, args: args.clone() }
+    let dist = opt(args, "--dist")
+    if dist.is_empty() { dist = "${dir}/dist" } else if !dist.starts_with("/") { fail Stop { why: "--dist needs a whole path, from /", code: 2 } }
+    Ctx { dir: dir.clone(), dist, exe, entry, version, args: args.clone() }
 }
 
 /// The description's problems, each with its line in ship.blood, and the files it names.
-priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let found = problems(app)
     for r in app.resources { if !r.from.is_empty() && !exists("${c.dir}/${r.from}") { found.push(Problem { field: "resources", why: "there is no ${r.from}" }) } }
     for h in app.helpers { if !h.file.is_empty() && !exists("${c.dir}/${h.file}") { found.push(Problem { field: "helpers", why: "there is no ${h.file}" }) } }
@@ -148,7 +155,7 @@ priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Std
         }
     }
     if found.is_empty() { return }
-    let text = try { std.sys.Fs.read_text("${c.dir}/ship.blood")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    let text = text_of("${c.dir}/ship.blood")
     for p in found {
         let n = line_of(text, p.field)
         if n > 0 { say("ship.blood:${n}: ${p.field}: ${p.why}") } else { say("ship.blood: ${p.field}: ${p.why}") }
@@ -156,7 +163,7 @@ priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Std
     fail Stop { why: "the description has ${found.len()} to mend (above)" }
 }
 
-priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Process } {
     let build = opt(c.args, "--build-number")
     if build.is_empty() { build = ask(["git", "rev-list", "--count", "HEAD"], c.dir).trim() }
     if build.is_empty() { build = "1" }
@@ -171,11 +178,11 @@ priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Fs, std.sys.Process, st
     Facts { exe: c.exe.clone(), version: c.version.clone(), build, min_macos: min }
 }
 
-priv fn hooks(app: App, c: Ctx, at: Step) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn hooks(app: App, c: Ctx, at: Step) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
     for h in app.hooks {
         if h.at != at { continue }
-        let words: Vec<str> = ["/usr/bin/env", "MK_STEP=${at.name()}", "MK_APP=${bundle(app, c)}", "MK_DIST=${c.dist}", "MK_VERSION=${f.version}", "MK_BUILD=${f.build}"]
+        let words: Vec<str> = ["/usr/bin/env", "MARROW_STEP=${at.name()}", "MARROW_APP=${bundle(app, c)}", "MARROW_DIST=${c.dist}", "MARROW_VERSION=${f.version}", "MARROW_BUILD=${f.build}"]
         for w in h.run { words.push(w.clone()) }
         let said = sh(words, c.dir)?
         if !said.trim().is_empty() { say(said.trim()) }
@@ -186,11 +193,11 @@ priv const ICON_SIZES: [(u64, str); 10] = [(16, "16x16"), (32, "16x16@2x"), (32,
 
 /// build: the program compiled for release and laid out as <name>.app in dist, with its icon,
 /// resources, helpers and Info.plist, signed ad hoc with the hardened runtime.
-pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     check(app, c)?
     hooks(app, c, Step.BeforeBuild)?
     let b = bundle(app, c)
-    let stage = "${c.dist}/.mk"
+    let stage = "${c.dist}/.marrow"
     let macos = "${b}/Contents/MacOS"
     let res = "${b}/Contents/Resources"
     let _ = sh(["rm", "-rf", b.clone(), "${b}.dSYM", stage.clone()], "")?
@@ -233,17 +240,17 @@ priv fn last_name(path: str) -> str {
     p[cut + 1..p.len()].clone()
 }
 
-/// The identity asked for: --identity, else MK_IDENTITY, else "-", ad hoc. A name, never a secret.
-priv fn identity(c: Ctx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+/// The identity asked for: --identity, else MARROW_IDENTITY, else "-", ad hoc. A name, never a secret.
+priv fn identity(c: Ctx) -> str needs { std.sys.Env } {
     let named = opt(c.args, "--identity")
     if !named.is_empty() { return named }
-    let env = std.sys.Env.var("MK_IDENTITY") ?? ""
+    let env = std.sys.Env.var("MARROW_IDENTITY") ?? ""
     if env.is_empty() { "-" } else { env }
 }
 
 /// sign: every helper, then the bundle, with the hardened runtime and the description's
 /// entitlements; then codesign's own verification. Never --deep to sign: inside out.
-pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
     let base: Vec<str> = ["codesign", "--force", "--options", "runtime"]
@@ -254,8 +261,8 @@ pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std
         base.push(keychain)
     }
     if !app.entitlements.is_empty() {
-        let file = "${c.dist}/.mk/entitlements.plist"
-        let _ = sh(["mkdir", "-p", "${c.dist}/.mk"], "")?
+        let file = "${c.dist}/.marrow/entitlements.plist"
+        let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
         put(file, entitlements_plist(app.entitlements))?
         base.push("--entitlements")
         base.push(file)
@@ -275,7 +282,7 @@ pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std
 }
 
 /// Sends file to Apple's notary with the keychain profile, waits, and stops unless it is accepted.
-priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     let words: Vec<str> = ["xcrun", "notarytool", "submit", file.clone(), "--keychain-profile", profile.clone(), "--wait"]
     if !keychain.is_empty() {
         words.push("--keychain")
@@ -290,11 +297,11 @@ priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Fs, std.s
 
 /// notarize: the bundle zipped and sent, the ticket stapled to it, then stapler's and
 /// Gatekeeper's own checks.
-pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
     if profile.is_empty() { fail Stop { why: "notarize needs --profile <name>, a keychain profile made once with: xcrun notarytool store-credentials <name>" } }
     if !exists(b) { fail Stop { why: "there is no ${b}: build and sign first" } }
-    let zip = "${c.dist}/.mk/notarize.zip"
+    let zip = "${c.dist}/.marrow/notarize.zip"
     let _ = sh(["ditto", "-c", "-k", "--keepParent", b.clone(), zip.clone()], "")?
     notary(zip, profile, opt(c.args, "--keychain"))?
     let _ = sh(["xcrun", "stapler", "staple", b.clone()], "")?
@@ -305,20 +312,20 @@ pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Proc
 /// package: the bundle as a zip and as a disk image with its window laid out, their checksums,
 /// and the channel's feed beside them. With an identity the image is signed; with a profile too,
 /// notarized and stapled.
-pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
     let f = facts(app, c)
     let zip = artifact(app, f, "zip")
     let dmg = artifact(app, f, "dmg")
-    let stage = "${c.dist}/.mk/dmg"
+    let stage = "${c.dist}/.marrow/dmg"
     let _ = sh(["rm", "-rf", stage.clone(), "${c.dist}/${zip}", "${c.dist}/${dmg}"], "")?
     let _ = sh(["ditto", "-c", "-k", "--keepParent", b.clone(), "${c.dist}/${zip}"], "")?
     let _ = sh(["mkdir", "-p", stage.clone()], "")?
     let _ = sh(["ditto", b.clone(), "${stage}/${app.name}.app"], "")?
     let _ = sh(["ln", "-s", "/Applications", "${stage}/Applications"], "")?
-    let window = binary("${c.dist}/.mk/window.plist", window_plist(app.dmg))?
-    let icons = binary("${c.dist}/.mk/icons.plist", icons_plist(app.dmg))?
+    let window = binary("${c.dist}/.marrow/window.plist", window_plist(app.dmg))?
+    let icons = binary("${c.dist}/.marrow/icons.plist", icons_plist(app.dmg))?
     say("  > write ${stage}/.DS_Store")
     try { std.sys.Fs.write("${stage}/.DS_Store", ds_store(app.dmg, "${app.name}.app", window, icons))? } catch { std.sys.IoError { .. } => fail Stop { why: "the image's layout cannot be written" } }
     let _ = ask(["chmod", "644", "${stage}/.DS_Store"], "")
@@ -369,7 +376,7 @@ pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std
 }
 
 /// text as a binary property list, by way of file.
-priv fn binary(file: str, text: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn binary(file: str, text: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     put(file, text)?
     let _ = sh(["plutil", "-convert", "binary1", file.clone()], "")?
     try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => fail Stop { why: "${file} cannot be read" } }
@@ -379,7 +386,7 @@ priv struct Need { tool: str, why: str, get: str, must: bool }
 
 /// doctor: what this Mac lacks to build, sign and notarize, and how each is got. It looks at no
 /// keychain: it says how to list the signing identities instead.
-pub fn doctor() -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+pub fn doctor() -> bool needs { std.sys.Process, std.sys.Stdio } {
     let ok = true
     let arch = ask(["uname", "-m"], "").trim()
     if arch == "arm64" { say("ok       Apple silicon") } else {
@@ -415,6 +422,6 @@ pub fn doctor() -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
     say("Signing for other people's Macs needs two things of yours, made once:")
     say("  a Developer ID Application certificate in your keychain;  list them: security find-identity -v -p codesigning")
     say("  a notary profile in your keychain;                        make it:   xcrun notarytool store-credentials <name>")
-    say("mk reads neither: it passes the identity's name to codesign and the profile's name to notarytool.")
+    say("marrow reads neither: it passes the identity's name to codesign and the profile's name to notarytool.")
     ok
 }
