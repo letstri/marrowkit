@@ -1,0 +1,445 @@
+# MarrowKit against UI SDK
+
+What UI SDK is, what of it `prim` and the kit have, and what to build so a person at a MarrowKit app
+finds the keyboard, the pointer and a screen reader doing what they do in a UI SDK app. For the agent that
+builds it. The thirteen components being made on `components` are specified in `docs/UI-SDK-NEW.md`.
+
+Read from: `@ui-sdk/core` and `@ui-sdk/react` 0.1.0-beta.26 (Apache-2.0; its docs and its compiled state
+machines, which win where the docs are silent), the changes queued for its next beta, and ours by its source and
+tests (`blood test prim`: 143 passed; the kit's tests were read, not run). Behaviour is restated here in our
+words. **Nothing of UI SDK's code or text goes into the repository**; if a table of its constants is ever
+copied closely, Apache-2.0 asks for its notice in `THIRD_PARTY_NOTICES.md`.
+
+## 1. The sense of it
+
+**What a person feels.** Every control answers the keyboard the way the same control does everywhere: Tab goes
+from one *thing* to the next (a radio group, a toolbar, a menu are one thing each), arrows move inside it,
+Home and End reach its ends, letters find a row, Enter and Space act, Escape backs out one level and the keyboard
+returns to where it was. A pointer and a keyboard can be mixed mid-gesture without either losing its place. What
+opens over the page knows what opened it, closes for the reason one expects, and says what it is to a screen
+reader. Nothing surprises twice: the same rule holds in the menu, the select, the combobox and the tree.
+
+**What an author gets.** Parts with no look, and state apart from both. A component is uncontrolled until given
+a value; every change is *asked* first, with a reason (`outside-press`, `escape-key`, `list-navigation`) and
+may be refused. Behaviours (roving focus, typeahead, selection, popup, drag) are small, know nothing of each
+other, and meet only in a component's own code. A test harness sends keys as a person would and reads state,
+focus and what was announced; a pattern checker holds any component of a kind (menu, tabs, listbox) to that
+kind's rules.
+
+**How it composes.** `behaviour → primitive (state + parts) → renderer → your look`. One popup machine under
+menu, select, popover, dialog and tooltip, differing by a preset; one list engine under select, listbox,
+combobox and command; one change path under everything.
+
+**Ours.** We have the floor and little of the house. `prim.Root` already gives what a browser gives a page and
+UI SDK takes for granted: the focus ring by modality, focus given back, layers with Escape, text selection,
+page keys. On it stand few components, each wired its own way, and several behaviours people feel are
+different: a group is many Tab stops, Enter toggles a checkbox, a menu knows one letter, nothing is asked with a
+reason, nothing is announced, and nothing reads right to left.
+
+| | UI SDK | Ours |
+| --- | --- | --- |
+| Have | modality ring, layers and Escape, give-back on close, placement, virtual lists, reduced motion, drag with Escape | the same, in `prim.Root`, `Layer`, `place_at`, `window`, `Column`, `Dock` |
+| Have in another form | controlled or uncontrolled, change + cancel | always controlled: the app stores what a message asks, or does not. No reason on the message yet |
+| | parts composed in markup, state in a store | functions called in `draw`, state in the app, one message type |
+| | behaviours meeting in a primitive's `api` | `prim` values meeting in `update`; four shapes today (§4) |
+| | pattern checks on mounted markup | `probe`'s model walk over the gallery (8 rules, stateless specimens) |
+| Lack | one Tab stop a composite; typeahead with a buffer; reasons; announcements; right to left; hover intent beyond tooltips; submenus, context menus; multi-selection; hold to repeat; read-only | |
+
+## 2. Which side wins
+
+One rule, and its exceptions are all here. A new exception is added to this table or it is a bug.
+
+> **Inside a component UI SDK decides. The Mac decides what is the system's and not the component's: the
+> names of keys and gestures, how text is edited, and what every AppKit app does with the pointer's focus and
+> with a modal window.**
+
+| # | Where | UI SDK | Ours | Why |
+| --- | --- | --- | --- | --- |
+| 1 | `mod` | Cmd on Apple, Ctrl elsewhere | Cmd; Ctrl+N and Ctrl+P stay next and previous in lists under a field, as UI SDK does on Apple | names of keys |
+| 2 | A press on a button | the button takes the keyboard | the keyboard goes back to where typing was (`Scope.home`), unringed | AppKit and Safari: a click does not focus a button |
+| 3 | Closing a layer the pointer opened | keyboard to its trigger | to the home below it | follows from 2: the trigger never had it |
+| 4 | Disabled rows of a menu | reached by arrows and typeahead | skipped; still read by a screen reader | `NSMenu` |
+| 5 | Modal dialog, press outside | closes it | does nothing (a flag turns it on); a popover and a drawer close | a Mac's modal window is not dismissed by a stray click |
+| 6 | Cancel | Escape | Escape, and Cmd+. on a modal layer | the system's cancel |
+| 7 | Context menu from the keyboard | Shift+F10, Menu key | none by default | no such key on a Mac; VoiceOver has its own |
+| 8 | Reaching toasts | F6 | no default chord (F6 is a media key); they are last in the Tab order, and an app may bind one | names of keys |
+| 9 | Text in a field | the browser's keys | `ui`'s field: Home and End, Option and Cmd arrows, Ctrl+A/E/K | how text is edited |
+| 10 | Scroller | shows on hover, hides 600 ms after | shows while scrolling, lingers 1.2 s, thumb at least 28 pt | the system's overlay scroller |
+| 11 | Motion | none of its own | what the pointer opened comes, what a key opened is there at once, all goes at once | the kit's look, not behaviour |
+| 12 | Extra keys ours has and UI SDK lacks | radio: no Home, End | kept | they contradict nothing |
+
+Not exceptions, though a Mac differs: arrows go round in menus (`NSMenu` stops); Tab closes a menu (`NSMenu`
+ignores it); Tab stops at every control (a Mac by default only at fields). There UI SDK wins, as ours already does.
+
+## 3. The table
+
+Every component and utility of UI SDK. `[=]` same (checked in our source or its test), `[≠]` different and
+ours is to follow, `[ours]` different and ours stays (the number is §2's), `[∅]` missing, `[new]` being made
+on `components` (see `UI-SDK-NEW.md`), `[no]` not to be copied (§7). "ui" marks what Blood's `ui` cannot do
+yet (§8).
+
+### 3.1 Utilities
+
+| UI SDK | Ours | Behaviour by behaviour |
+| --- | --- | --- |
+| Modality, focus ring | `prim.Focus`, `Root.ring_at` | [=] ring only where the keyboard brought focus, never round text, none in a window behind · [=] focus moved by code is ringed only if a key caused it · [ours 2] a press leaves no focus on a button · [≠] a key pressed after a pointer's focus should ring it (browsers do; ours never) |
+| Roving focus | `prim.rove`, `roving` | [≠] **one Tab stop a composite** (ours: every radio, menu row, tab, tile is a stop) · [≠] entering lands on the remembered or the chosen item · [=] arrows by axis, Home, End, round · [=] `loop` off stays at the end (`rove` always goes round) [≠] · [∅] Left and Right swap right to left · [∅] a disabled item that still takes the keyboard · [∅] a field in a group keeps its caret keys until its end · [∅] arrows with Option, Ctrl, Cmd left alone |
+| Typeahead | `ui.kit.MenuState.typeahead`, one letter | [≠] buffer of 500 ms · [≠] one letter looks after the lit row, more from it · [≠] the same letter again steps on · [≠] Space joins a running buffer · [=] at a label's start, disabled skipped · [∅] accents folded (`prim.fold` on `components` does it) |
+| Layers: Escape | `prim.Layer`, `dismiss`, `root`, `over` | [=] innermost only, a press a level · [=] a modal one keeps it from what is under · [∅] something inside may take Escape first (a field with text) by rule, not by luck of binding order · [∅] not while composing text |
+| Layers: outside press | `prim.catcher` | [≠] menus, popovers: on press **down** (ours on release) · [≠] non-modal popover, combobox: the press also reaches what it hit (ours swallows unless `pass`) · [=] a menu swallows it · [≠] a dialog counts the whole click, so a selection dragged out does not close it · [∅] one press closes every non-modal level |
+| Layers: reasons | none | [∅] every close says why (Escape, outside, focus left, window behind, item taken, trigger) · [∅] a layer that may not be dismissed, and its refused attempt told |
+| Layers: focus | `Focus.sync`, `Opened` | [=] opened by key: home ringed; by pointer: unringed · [=] closed: back to the opener when a key opened it and it is still there · [ours 3] pointer-opened: to the home below · [≠] modal: Tab **goes round inside** (ours lets it leave and asks it back up to 30 frames) · [∅] non-modal: Tab leaving closes it (`FocusOut`) · [∅] window behind closes menus · [∅] where focus first lands: an autofocus mark, else the first control, else the panel; for a pointer-opened menu the panel · [∅] opener gone: what had the keyboard before · [≠] closing a parent closes its children (the app's table does it by hand) |
+| Hover intent | `Root.tip`, `TIP_WARM_MS` | [≠] tooltip after 600 ms (ours about 450) · [≠] warm window 400 ms after one closed (ours 600) · [=] the next in the window at once · [≠] keyboard focus shows it at once (ours by 500 ms) · [=] a press hides it until the pointer leaves and returns · [∅] Escape hides it and closes nothing else · [∅] the window going behind hides it · [∅] delays for other things (hover card 600/300, popover 300/0, submenu 100) · [∅] the bridge: trigger and panel each 4 pt larger, the pointer may cross between · [∅] the safe triangle for submenus |
+| Placement | `prim.place_at`, `place` | [=] four sides, three alignments · [=] flips only to the opposite side · [≠] only when that side overflows strictly less (ours: when it does not fit and the other has more room; same in effect, hold it by a scenario) · [=] shifts inside 8 pt of the edges · [≠] never shifted off its anchor · [∅] lies over its anchor when neither side fits · [=] a menu's height capped to its room, scrolling inside · [∅] sides named by reading direction · [∅] an arrow |
+| Presence, reduced motion | `kit/motion`, `FrameIn.still` | [ours 11] · [=] under Reduce Motion nothing moves |
+| Announce | `describe_live_polite` on toasts and a field's error | [∅] a polite and an assertive channel (written 100 ms later, cleared after 7 s) · [∅] "N results" 500 ms after typing rests · [∅] "Loading" after a second pending · [=] a toast and a field's error are live regions |
+| Selection of several | none | [∅] toggle, replace, extend from an anchor, all |
+| Shortcuts | `v.key`, `prim.chord`, `menu_key` | [=] a modal layer holds the window's keys · [=] a chord shown on a menu row and read with it · [∅] a row's chord runs it while its menu is closed · [∅] typing in a field stays typing |
+| Virtual lists | `prim.window`, `Column`, `virtual_list` | [=] only rows in view built, a few past each edge · [=] rows of any height · [∅] Home, End, typeahead over rows not built · [∅] place and count told for each row · [≠] a key's highlight scrolls into sight, a pointer's does not (`Root.reveal` is called for both) |
+| Drag | `prim.Dock`, `on_drag` | [=] a threshold (ours 4 pt, theirs 3) · [=] Escape calls it off, value back · [=] ends when the window goes behind · [∅] hold to repeat: 400 ms, then every 60 |
+| Number steps | none | [∅] step, large step (×10), Home and End, snapping to a grid counted from the least |
+| Change, controlled state | messages | [=] the app decides every change (always controlled) · [≠] the message says why |
+| Direction | `ui` has `v.rtl()`; nothing reads it | [∅] all of it |
+| Text match, fuzzy | `prim.match` on `components` | [new] |
+| Dates | none | [new] with calendar |
+| Forms, server render, top layer, agent bridge, find-in-page, sheets, Android Back | | [no] |
+
+### 3.2 Components
+
+| UI SDK | Ours | Behaviour by behaviour |
+| --- | --- | --- |
+| Button | `button`, `button_in`, `chip` | [=] a press is down and up on it; let go away, nothing · [=] Space and Enter press it · [≠] Enter once on key down with no repeat, Space on key up (ui) · [ours 2] · [∅] disabled yet a Tab stop (an option) · [∅] pending: busy, refuses a second press, "Loading" after 1 s (`State.busy` is a look) · [=] disabled: no stop, no press, read as dimmed |
+| Toggle, toggle group | `button_in` with `chosen` | [≠] read as pressed or not (ours: as a radio) · [≠] a group is one stop; arrows move and never press · [∅] may be unpressed or not |
+| Checkbox | `checkbox` | [=] Space toggles · [≠] **Enter never toggles**: it is the window's (a dialog's default) · [=] mixed, and a press on it checks · [=] read as checked, unchecked, mixed · [∅] read-only |
+| Switch | `switch` | [=] Space · [≠] Enter, as the checkbox · [=] no drag on the thumb · [∅] read-only |
+| Radio group | `radio_group` | [=] arrows on both axes move and pick, round · [=] disabled skipped · [≠] one stop: the picked one, else the first · [≠] Enter never picks · [ours 12] Home, End · [∅] right to left · [≠] the app must call `root.give` after each pick |
+| Segmented control | `segments` | [≠] it is a radio group: arrows pick, one stop, Space picks (ours: a drag, no keys) · [∅] a segment disabled |
+| Input | `text_field`, `search_field` | [=] typing, caret, composing · [=] a Clear button, keyboard stays · [=] a name apart from its placeholder · [∅] Escape empties a filled field that has Clear · [∅] read-only |
+| Field, label | `labelled` | [=] label, hint, error (live) · [=] an invalid look · [∅] a press on the label focuses the control |
+| Select | `select` + `menu` | [=] Enter, Space open · [≠] Down, Up open (on the chosen); Home, End open on first, last · [≠] letters on a closed one pick without opening · [=] opens on the chosen row · [=] Down, Up round, skipping disabled; Home, End · [≠] Page Up, Page Down are first, last · [=] Enter, Space take; Escape closes, keyboard to it · [≠] Tab closes it · [≠] press, drag, release: 200 ms or 4 pt · [≠] the pointer lights the row under it; a still pointer does not · [∅] several at once |
+| Menu | `menu` | [≠] opened by the pointer: nothing lit (ours: the first) · [=] by a key: the first · [≠] Up on its button opens on the last · [=] Down, Up, Home, End, Enter, Space · [≠] Page keys · [≠] typeahead (above) · [≠] Tab closes · [ours 4] · [=] taking a row closes and the keyboard returns · [=] chord hints · [∅] submenus, Right and Left, the safe triangle · [∅] checkbox and radio rows that stay open · [∅] rows read as menu items (ui) |
+| Context menu | none | [new] |
+| Listbox | none | [∅] one stop, arrows, Page = 10 rows, typeahead; several: Shift+arrows, Shift+Space, Cmd+A |
+| Combobox, autocomplete, command | none | [new] |
+| Trigger menu (a list at the caret for @ and /) | none | [∅] later, on `prim.Finder` |
+| Tabs | `tab`, `tab_strip` (document tabs) | [≠] one stop: the chosen tab; arrows move and choose; Home, End (ours: every tab and its close a stop, no arrows) · [=] read "title, tab, 2 of 5", chosen · [∅] tabs with panels, automatic or by Enter · [ours] dragging, splitting, closing (UI SDK has none) |
+| Toolbar | none | [∅] one stop, arrows never press, fields keep their keys |
+| Tree | none | [∅] |
+| Popover | `panel` + a `Layer` | [=] Escape, outside press · [∅] a trigger that toggles and says expanded · [∅] Tab flows in and out; leaving closes · [∅] opening on hover |
+| Dialog | `dialog` | [=] Escape closes, keyboard back to its opener · [=] read as a dialog by its title · [=] one over another, Escape the top · [≠] Tab round inside · [≠] first focus by rule · [ours 5] · [ours 6] · [∅] not modal · [∅] a close that waits on work |
+| Alert dialog | `confirm` | [=] never closed by a press outside · [=] the safe button first · [=] Escape answers no · [≠] read as an alert (ui) |
+| Drawer | none | [new] |
+| Tooltip | `tooltip`, `tip_layer` | timing above · [=] never takes the keyboard · [=] one at a time · [ours] not read by itself: the control's own name says it; **a control named only by its tooltip must take the tooltip as its name** [≠] |
+| Hover card | none | [∅] |
+| Toast | `toasts`, `Root.toast` | [=] 5 s · [=] a close button · [=] polite · [≠] pauses under the pointer, with the keyboard in it, with the window behind · [≠] three show, the rest wait with their clocks stopped · [∅] Escape on a focused one dismisses it · [ours 8] · [∅] an error is assertive · [∅] an action |
+| Accordion, collapsible | `fold_button`, `alert_fold` | [new] |
+| Slider | none (`audio_bar`'s scrubber: a drag) | [new]; the scrubber is to be one |
+| Number input | none | [∅] Up, Down, Shift and Page for ×10, Option for ÷10, Home, End, hold to repeat |
+| Progress | `progress` | [=] value and name read · [=] indeterminate |
+| Meter | `gauge` (a drawing) | [∅] read as a meter |
+| Separator | `rule`, `separator` | [=] |
+| Scroll area | `faded_scroll`, `prim.scroller` | [=] wheel and keys as the system's · [=] thumb drag · [=] stick to the end (`pin_end`) · [ours 10] · [∅] a press on the track pages toward it, repeating · [∅] Escape while dragging the thumb puts it back |
+| Resizable | `prim.seams` (in a dock only) | [=] arrows step, Shift a larger step · [=] double click evens · [=] named and valued for a screen reader · [∅] Home, End to least and most · [∅] Enter collapses and restores · [∅] collapse past halfway when dragged · [∅] usable outside a dock (the sidebar needs it) |
+| Avatar, calendar, date picker, textarea | none | [new] |
+| Date input, time input (segments) | none | [∅] |
+| OTP, token input, password, file input, rating, stepper, pagination | none | [no] until an app asks (§7) |
+| Menubar, navigation menu | none | [no] |
+| Carousel, timeline, waterfall, colour picker, image cropper, preferences | none | [no] |
+
+Ours and not UI SDK's: the dock (tabs and splits), text selection across blocks, the editor, Markdown, the
+image viewer, the question card. They keep their behaviour and join the family of §4.
+
+**Counts** (marks in the two tables above): 71 same, 47 different and to follow, 12 different and ours stays, 70 missing, 8 rows being made on `components`, 4 rows not to be copied.
+
+## 4. The composition
+
+### 4.1 What there is
+
+Four shapes for one job:
+
+| Shape | Who | In `update` |
+| --- | --- | --- |
+| a message enum, `on`, a result enum | `Dock`, `Markdown` | `a.root.dock.on(a.tiles, e)` → `DockDid` |
+| a struct the app wraps, each with its own verb | focus (`Turn` → `Root.took`), selection (`Press` → `Root.press`), a thumb (`Scrolled.drag`) | three messages, three verbs |
+| closures an event, the state the app's | menu (`step`, `take`, and `menu_lit` by hand), radio (`pick`, and `root.give` by hand), tabs, `roving` | the app repeats the component's work |
+| only in the frame | tooltips, toasts' clock, field presses, scrolls | nothing |
+
+`Root`, `Focus`, `Layer` and `place_at` are the right floor and stay. What is wrong is above them: a behaviour
+that remembers something between two events (a highlight, a typeahead buffer, what opened it, where a drag began)
+has nowhere to keep it, so the app keeps it and each app does it again.
+
+### 4.2 The rule
+
+> **A behaviour that remembers is one value. It has one message enum, one `on`, one result enum, and its draw
+> call takes one `wrap`. A behaviour that remembers nothing sends the app's own message. There is no third way.**
+
+`Dock` is already this; it is the model, not a new abstraction.
+
+| Part | Name | Is |
+| --- | --- | --- |
+| value | `prim.X` | the state, in the app's struct; its model names no `ui` where it can |
+| message | `prim.XMsg` | what the view sends; **carries its reason** (`prim.Why`) |
+| update | `x.on(move msg, …) -> prim.XDid` | applies it; says what the app must know (`Took`, `Closed { why }`, `Changed`, `Committed`), `Nothing` otherwise |
+| draw | `x_keys(mut v, x, …, wrap)` in `prim`; the kit's `x(mut v, key, x, …, t, wrap)` over it | binds keys and pointer, no look / the look |
+| frame | `Root.frame`, from marks | no behaviour has a frame call of its own (`Markdown.frame`, `Column.frame` stay until they can go) |
+
+Refusing a change is not passing its message to `on`: `Msg.Pop { e } if e.why() == .OutsidePress && a.dirty => {}`.
+That is UI SDK's `details.cancel()` in a world that is always controlled, and needs no flag on any component.
+
+`prim.Why`: `TriggerPress, ItemPress, OutsidePress, EscapeKey, FocusOut, WindowBlur, ListNavigation, ItemHover,
+InputChange, ClearPress, Shortcut, Back, Drag, StepKey, TrackPress, Swipe, HandlePress, HandleKey, Imperative`.
+
+### 4.3 The values, each with its users
+
+| Value | Remembers | Users (two at least) | Replaces |
+| --- | --- | --- | --- |
+| `prim.Root` + `RootMsg { Turn, Press, Thumb, Untoast }` | as now | every app | `Msg.Focused` + `took`, `Msg.Press` + `press`, the thumb's and the toast's own messages: one `Msg.Root { e }`, one `a.root.on(e, mut c)` |
+| `prim.Rove` | the lit or focused item, the typeahead buffer and its clock | radio group, segments, tabs, toggle group, menu, select, listbox, toolbar, tree; `Finder` for its steps | `rove` (stays, pure), `roving`, `ui.kit.MenuState`, `Finder.step` |
+| `prim.Popup` | open, what opened it and how (key, pointer, hover), its anchor | menu, select, popover, combobox, date picker, dialog, drawer | the app's open flag, its `Layer` literal (`popup.layer(root, home, wrap)`), the anchor lookup |
+| `prim.Menu` = `Popup` + `Rove` + its open submenu | | menu, context menu, select | `menu_opened`, `menu_opened_at`, `menu_lit`, `menu_home`, four messages |
+| `prim.Finder` (`components`) | text, hits, highlight | command, combobox | gets `FinderMsg`, `on`, `FinderDid` as the rest |
+| `prim.Slider` | which thumb is held, where the drag began | slider, the audio scrubber, a seam outside a dock | `segments`' and the scrubber's `seek` closures |
+| `prim.Dock` | as now | | nothing |
+
+No value for: button, checkbox, switch, collapsible, accordion (the open set is the app's; one message with a
+`Why`), dialog's body, tooltip (the root's clock). They remember nothing.
+
+`Layer` changes by one field: `close: Msg` becomes `esc: Msg, out: Msg` (the two reasons the root itself
+sends), built by `popup.layer`; `Layer { scope, esc, out, pass }` by hand still works for an app's own panel.
+
+One Tab stop a composite, while `ui` has no way to take a control out of the Tab order (§8): the container is
+marked `prim.group(mut v)` and its current item `prim.current(mut v)`. In `Root.frame`, a Tab that lands on a
+group's item from outside is sent on to the current one; a Tab from one item of a group to another is sent on to
+the first stop past the group (before it, going back), by `inside.tab_stops`. The ring is not drawn while such a
+move is pending, so nothing flickers. When `ui` gains the switch, this becomes one line in `inside.blood`.
+
+### 4.4 Three of them, before and after
+
+**A select.** Before (as `kit/base_tests.blood` wires it):
+
+```text
+// state            menu: ui.kit.MenuState, size: u64
+// messages         Open, Close, Step { s: ui.kit.MenuState }, Take { i: u64 }
+fn layers(s) { if s.menu.open { out.push(prim.Layer { scope: prim.Scope { root: panel_id(root, "menu"), home: menu_home(root, "menu") }, close: Msg.Close }) } }
+// draw
+select(mut v, "select", "Size", name(s.size), "Choose…", s.menu.open, 160.0, .Some(Msg.Open), t)
+if s.menu.open { if s.root.rect(root.child("page").child("select")) is .Some(anchor) {
+    menu(mut v, "menu", anchor, vp, s.root, sizes, s.menu, 180.0, t.body, t, { m => Msg.Step { s: m } }, { i => Msg.Take { i } }) } }
+// update
+Msg.Open => { s.menu = menu_opened_at(sizes, s.size); menu_lit(mut s.root, root, "menu", s.menu) }
+Msg.Close => s.menu = ui.kit.MenuState {},
+Msg.Step { s: m } => { s.menu = m; menu_lit(mut s.root, root, "menu", m) }
+Msg.Take { i } => { s.size = i; s.menu = ui.kit.MenuState {} }
+```
+
+After:
+
+```text
+// state            size: prim.Menu, chosen: u64
+// messages         Size { e: prim.MenuMsg }
+fn layers(s) { prim.layers([s.size.layer(root, "size", { e => Msg.Size { e } })]) }
+// draw
+select(mut v, "size", "Size", s.size, sizes, s.chosen, 160.0, t, { e => Msg.Size { e } })          // in the page
+select_menu(mut v, "size", s.size, sizes, s.chosen, vp, s.root, t, { e => Msg.Size { e } })        // in the root stack
+// update
+Msg.Size { e } => if s.size.on(move e, sizes, mut s.root) is prim.MenuDid.Took { at, .. } { s.chosen = at }
+```
+
+The closed select's arrows and letters, the highlight, the reveal, the reasons and the return of the keyboard
+are the value's, once.
+
+**A radio group.** Before: `radio_group(mut v, "radio", "Size", names, s.radio, true, t, { i => Msg.Pick { i } })`
+and in `update` `Msg.Pick { i } => { s.radio = i; s.root.give(radio_id(root.child("page").child("radio"), i)) }`,
+every radio a Tab stop. After: the same draw call with `s.root` before `t` (for the group's marks), and
+`Msg.Pick { i } => s.radio = i`. A radio group remembers nothing but what the app already holds (the picked
+one is the current one), so it has no value: the root moves the keyboard to the group's current item itself.
+
+**A confirm.** Before: `asking: bool`, messages `Yes`, `No`, a `Layer` literal with `confirm_home`, `close: Msg.No`.
+After: `ask: prim.Popup`, one message `Ask { e: prim.PopupMsg }`, `s.ask.layer(…)`,
+`confirm(mut v, "sure", c, s.ask, t, { e => Msg.Ask { e } })`, and
+`match s.ask.on(move e) { .Closed { why: .ItemPress, value: 1 } => delete(), _ => {} }`: Escape, Cmd+. and the
+Cancel button arrive as `Closed` with their own reasons, and the keyboard's return is the popup's.
+
+## 5. Tests that hold parity
+
+One table of scenarios, written once as data, run against every specimen of a pattern. The twin of UI SDK's
+`mount(…).keys(…)` and `checkPattern(root, pattern)`.
+
+**Where.** `probe/parity.blood`: `Pattern`, `Step`, `Expect`, `Scenario`, the table `PARITY`, and
+`Page.assert_parity(specimens)`. `examples/tasks/specimens.blood`: a gallery **with state** (today's sends `Tap`
+and changes nothing), one specimen a component, each wired as an app would. A specimen says what it is by marks:
+`prim.pattern(mut v, .Menu)` on its root, `prim.part(mut v, .Trigger | .Panel | .Item | .Field | .Thumb)` on
+its parts. A component added later with a pattern's mark is held to every scenario of that pattern with no test of
+its own; one with no mark fails `design`'s check that every interactive kit function has a specimen.
+
+```text
+pub enum Step { Key { chord: str }, Type { text: str }, Press { on: Part }, Down { on: Part }, Up { on: Part },
+                Hover { on: Part }, Still, Secondary { on: Part }, Wait { ms: u64 }, Away, Front, Rtl }
+pub enum Expect { Focus { on: Part }, Ring { on: bool }, Open { is: bool }, Lit { at: Option<u64> }, Chosen { at: u64 },
+                  Value { is: str }, Said { text: str }, Sent { why: prim.Why }, Stops { n: u64 }, Role { is: str } }
+pub struct Scenario { id: str, pattern: Pattern, from: str = "", steps: Vec<Step>, then: Vec<Expect>, todo: str = "" }
+```
+
+What is open, lit, chosen and valued is read **from what a screen reader is given** (`probe/read.blood`), so a
+scenario fails when the roles and states are wrong even if the pixels are right. `Said` reads `FrameOut.said`
+(§6, step 5). A scenario with `todo` is expected to fail and names the step that will make it pass; the gate
+fails when a `todo` scenario passes (delete the word) and when one without it fails. So the table is whole from the
+first day and the `todo`s only shrink. `Rtl` runs the specimen again mirrored.
+
+| id | Pattern | Steps | Then |
+| --- | --- | --- | --- |
+| group-one-stop | every composite | Tab, Tab | focus left the group after one stop |
+| group-enters-current | radio, tabs, segments, toggle group | chosen is 2; Tab | focus on item 2 |
+| group-arrows | the same | Tab, Right, Right, Right (3 items) | focus round on item 2's start; ringed |
+| group-ends | tabs, toolbar, listbox, menu | Tab, End, Home | last, then first |
+| group-rtl | every across composite | Rtl; Tab, Left | what Right does left to right |
+| group-press-no-ring | every composite | Press item 2, Right | item 3 focused; ring only after the key |
+| radio-arrow-picks | radio, segments | Tab, Down | Chosen next; Sent ListNavigation |
+| radio-enter-not | radio, checkbox, switch | focus it, Enter | nothing chosen or toggled |
+| check-space | checkbox, switch | focus, Space | toggled; Sent ItemPress |
+| toggle-arrows-never-press | toggle group, toolbar | Tab, Right | focus moved, nothing pressed |
+| button-let-go-away | every pressable | Down on it, Up away | nothing sent |
+| button-disabled | every pressable | Tab round; Press it | no stop, nothing sent, read as dimmed |
+| menu-key-opens-first | menu, select | focus trigger, Enter | Open; Lit 0 (select: the chosen); Focus Panel |
+| menu-up-opens-last | menu | focus trigger, Up | Lit last |
+| menu-pointer-opens-none | menu, context menu | Press trigger | Open; Lit none; no ring |
+| menu-arrows-round | menu, select | open, Up | Lit last; Down → first |
+| menu-skips-disabled | menu | open, Down past a disabled row | lit the one after (§2.4) |
+| menu-page | menu, select | open, Page Down, Page Up | last, first |
+| menu-typeahead | menu, select, listbox, tree | open, "d", "e" within 500 ms | the row starting "de" |
+| menu-typeahead-cycle | the same | "s", "s" | second row starting with s |
+| menu-typeahead-rests | the same | "d", Wait 600, "e" | the row starting "e" |
+| menu-space-in-buffer | the same | "n", Space, "f" | "New File", not taken |
+| menu-take | menu | open, Enter | closed; Sent ItemPress; Focus Trigger |
+| menu-check-stays | menu with a checkbox row | open on it, Space | still open; toggled |
+| menu-escape-one-level | menu with a submenu | open, Right, Escape | submenu closed, menu open, focus on its row |
+| menu-left-closes-sub | the same | Right, Left | the same |
+| menu-tab-closes | menu, select | open, Tab | closed; Sent FocusOut |
+| menu-outside-down | menu, select, popover | open, Down outside | closed before the Up; Sent OutsidePress |
+| menu-outside-swallowed | menu | open, Press a button outside | that button sent nothing |
+| pop-outside-through | popover, combobox | open, Press a button outside | closed and the button pressed |
+| menu-hover-lights | menu, select, command, combobox | open, Hover item 2 | Lit 2 |
+| menu-still-pointer | the same | Hover 2, Down key, Still | Lit 3 |
+| menu-drag-release | menu, select | Down trigger, Wait 250, Hover item 2, Up | item 2 taken |
+| menu-quick-click-stays | menu, select | Down trigger, Up at once | open |
+| sub-safe-triangle | menu with a submenu | Hover its row, Wait 100, move toward the submenu across a sibling | submenu still open |
+| context-at-pointer | context menu | Secondary on the area | Open at the point; Lit none |
+| select-closed-arrow | select | focus, Down | Open on the chosen |
+| select-closed-letters | select | focus, "l" | Chosen "Large"; not open |
+| layer-escape-top | every layer over a dialog | open both, Escape | only the top closed |
+| layer-escape-field-first | command, a field with Clear in a popover | type, Escape | text empty, layer open |
+| layer-returns | every layer | focus trigger, Enter, Escape | Focus Trigger, ringed |
+| layer-returns-pointer | every layer | Press trigger, Escape | focus at home, no ring (§2.3) |
+| dialog-tab-round | dialog, alert, drawer | open, Tab × (stops + 1) | focus on its first stop, never outside |
+| dialog-first-focus | dialog | open by key | its autofocus mark, else its first control |
+| alert-safe-first | alert | open | Focus on Cancel; Enter answers no |
+| dialog-outside | dialog, alert | Press outside | open (§2.5) |
+| dialog-cmd-period | dialog, alert, drawer | Cmd+. | closed; Sent EscapeKey |
+| pop-tab-leaves | popover | open, Tab past its last control | closed; Sent FocusOut; focus past the trigger |
+| tip-delay | tooltip | Hover, Wait 550 / Wait 650 | hidden / shown |
+| tip-warm | tooltip | show one, Hover the next within 400 | at once |
+| tip-focus | tooltip | Tab to it | shown at once |
+| tip-escape | tooltip in a dialog | show, Escape | tooltip hidden, dialog open |
+| tip-press | tooltip | show, Press | hidden; stays while the pointer rests |
+| toast-pauses | toast | raise, Hover it, Wait 6000 | still there; Away the same |
+| toast-three | toast | raise 5 | 3 shown; the 4th comes as one goes |
+| toast-said | toast | raise an error | Said, assertive |
+| place-flips | every anchored layer | anchor at the foot | above it |
+| place-keeps-anchor | the same | anchor at a corner, 280 × 240 window | inside the window and touching its anchor |
+| slider-keys | slider, scrubber | focus, Right, Shift+Right, Home, End | +1, +10, least, most; Sent StepKey each, one commit a key |
+| slider-escape-drag | slider, seam, scroller thumb | Down, move, Escape | value as before; nothing committed |
+| slider-press-no-ring | slider | Press the track | thumb focused, no ring |
+| find-keys | command, combobox | type, Down, Page Down, Home | next; ten on; caret to the start, highlight unmoved |
+| find-said | command, combobox | type, Wait 500 | Said "3 results" |
+| combo-escape | combobox | choose, type, Escape | closed and the chosen label back, in one press |
+| accordion-no-arrows | accordion | Tab, Down | focus unmoved |
+| collapse-focus-out | accordion, collapsible | focus inside the panel, close it | Focus on its header |
+| calendar-keys | calendar | Right, Down, Page Down, Shift+Page Down, Home | a day, a week, a month, a year, the week's start |
+| calendar-said | calendar | Page Down | Said the month, politely |
+| list-shift-range | listbox | Down, Shift+Down, Shift+Down | three chosen from the anchor |
+| virtual-end | every long list | End | the last row built, lit, in sight, read "1000 of 1000" |
+| still | everything | Reduce Motion on, run all | the same results, no frame drawn from the clock |
+
+`probe`'s eight rules stay and run on the same specimens. `check.sh` runs both.
+
+## 6. The steps
+
+Each ships alone, with its scenarios turning from `todo` to held, `CHANGELOG.md` saying what a call became, and
+the site's page of each component saying its keys from `site/keys.json` (already drawn from real runs).
+Sizes: S about a day, M two or three, L four or five.
+
+| # | Step | A person feels | Size | Breaks |
+| --- | --- | --- | --- | --- |
+| 0 | The parity table and the specimens, every scenario above in, most `todo` | nothing yet | S | nothing |
+| 1 | **One Tab stop, arrows everywhere**: `prim.group`, `prim.current`, the root's redirect; `prim.Rove`; radio group, segments (as a radio group, with keys), tab strip, toggle group, tile group on it | Tab crosses a form in a few presses; arrows work in every group | M | `radio_group` takes the root, the app drops `root.give`; `segments(seek)` becomes `segments(pick)`; `roving` goes |
+| 2 | **Enter and Space**: Enter never toggles a checkbox, switch or radio and goes to the window; a dialog's default button; Cmd+.; pending buttons | Enter in a dialog does the dialog's thing, not the checkbox's | S | `dialog` takes its default's message |
+| 3 | **Popup, with reasons**: `prim.Why`, `prim.Popup`, `Layer { esc, out }`, outside press on the way down, press through for non-modal, Tab leaving closes, the window behind closes, parent closes children; `RootMsg` and `Root.on` | a popover closes the moment the press lands, and the thing pressed is pressed | M | `Layer.close`; `Msg.Focused` + `took` (kept one release as an alias) |
+| 4 | **Menu**: `prim.Menu`; typeahead with its buffer; Page keys; pointer opens with nothing lit; the pointer lights rows; press, drag, release; Tab closes; checkbox and radio rows; submenus and the safe triangle; the select's closed keys; the context menu from `components` on it | menus feel like menus | L | `menu`, `select` signatures; `menu_opened`, `menu_lit`, `menu_home` go |
+| 5 | **Hover, time, speech**: tooltip 600 / at once on focus / warm 400, Escape, window behind; `Root.rests` for other delays; toasts pause, three at a time, Escape, assertive errors; `Root.say` and `FrameOut.said`, which the app's loop gives `Window.a11y_announce`; "N results", "Loading" | tooltips stop arriving early; a screen reader hears results | M | `TIP_WARM_MS`; the loop passes `out.said` on |
+| 6 | **Dialog family**: Tab round inside; first focus by rule; `popover` as a component (trigger, flow, hover); non-modal dialog; a close that waits; drawer from `components` | a dialog holds the keyboard without a flicker | M | `dialog`, `confirm` take a `Popup` |
+| 7 | **Values**: `prim.step_key`, `prim.Slider`; the scrubber; number input with hold to repeat; seams outside a dock with Home, End, Enter and collapse; track press; meter | arrows on everything with a value | M | `audio_bar(seek)` |
+| 8 | **Lists**: listbox with several chosen; tabs with panels; toolbar; tree; keys over rows not built, place and count read | long and nested lists by keyboard | L | nothing |
+| 9 | **Right to left**: `Rove`, `Slider`, seams, submenus and `place_at` read `v.rtl()`; `group-rtl` on every specimen | Arabic and Hebrew apps are not mirrored wrongly | S | `Side.After`, `Before` become by reading direction |
+| 10 | Segmented date and time input, the list at the caret, hover card: only if an app asks | | L | |
+
+Steps 1 and 2 are what a person feels in the first minute; 3 and 4 carry the composition; after 4 every new
+component is cheap. The components branch should land its components on `Finder` now and move them onto
+`Popup`, `Rove` and `Why` as steps 3 and 4 land; its `Finder.step` already matches `Rove`'s.
+
+The kit has one user, which holds its own copies: nothing breaks there until it copies again, and
+`CHANGELOG.md` is its migration list. `examples/tasks` and `examples/panes` move with each step (`check.sh`
+fails until their copies match).
+
+## 7. Not worth copying
+
+| What | Why not |
+| --- | --- |
+| Forms: `name`, hidden inputs, native validation, reset, restore, implicit submit | an app's `update` holds the values; there is no document to submit. What remains is Enter going to a dialog's default (step 2) |
+| Uncontrolled state, `defaultValue`, controllers | `update` is the one owner; a controller is a message |
+| Server rendering, hydration, typed-before-hydration | a window |
+| Top layer, portals, `container`, inert, scroll lock | `ui` draws overlays itself; a scrim already takes the presses |
+| Sheets on small touch screens, long press, Android Back, edge swipes | no touch on a desktop. The drawer's drag stays |
+| Find-in-page opening panels, link-rendered items, `render` | no page, no links to follow |
+| The agent bridge, WebMCP | another project |
+| Menubar | a Mac app has the system's |
+| Navigation menu, pagination, carousel | a web site's furniture |
+| Timeline, waterfall, colour picker, image cropper, rating, stepper | large, special, no user here |
+| OTP, password, file input, token input | no user here; a Mac has its own Open panel and password field |
+| `preferences` | `flow.Kept` |
+| Its fallback fonts for week starts and its own date parser | the system's locale |
+
+## 8. What `ui` has to give, or `inside.blood` to stand in for
+
+| Need | For | Until then |
+| --- | --- | --- |
+| A control that is pressable and read but no Tab stop | one stop a composite | the root's redirect (§4.3) |
+| Roles: menu and its items, tab list, list box and option, combo box, tree, alert dialog, tooltip; an active row; an assertive region | a screen reader hearing what a thing is | buttons with their state and a name that says the kind ("…, tab, 2 of 5") |
+| Key up, and whether a key repeats | Space on release, Enter once, a slider's commit on release | act on key down; commit after the frame with no key |
+| A binding for any letter | typeahead | a binding a first letter, as now, plus the buffer's letters |
+| A secondary click, and hover entering and leaving | context menus, hover intent | `on_input`'s raw button; polling |
+| Announcing from `update` | results, loading | `FrameOut.said` through the loop |
+
+## 9. For the owner to decide
+
+| # | Question | Default taken here |
+| --- | --- | --- |
+| 1 | A modal dialog and a press outside: close (UI SDK) or not (a Mac)? | not; a flag closes |
+| 2 | Disabled menu rows: skipped (a Mac) or reached (UI SDK)? | skipped |
+| 3 | A press on a button keeps the keyboard where typing was (ours, a Mac) or takes it (UI SDK, Chrome)? | ours |
+| 4 | A chord to reach toasts | none |
+| 5 | Shift+F10 or Ctrl+Return for a context menu from the keyboard | none |
+| 6 | Tooltip delay: UI SDK's 600 ms, ours 450, or a Mac's (well over a second)? | 600 |
+| 7 | Keep Home and End in a radio group (UI SDK has none)? | keep |
+| 8 | Break `Layer.close` and `Root.took` now, or keep aliases for a release? | aliases for one release |
+| 9 | Follow UI SDK's next beta where it changes a default (the combobox lights its first match)? | yes |
+| 10 | Step 10 (segmented dates, the caret list, hover card) | not until asked |
+
+## 10. Not verified
+
+- Nothing of UI SDK was run: its behaviour is from its docs and from reading its compiled source, parts of it
+  only by search. About sixty of its ninety-five queued changes were not read.
+- Our kit's tests were read, not run (`prim`'s ran). No VoiceOver was listened to, on either side.
+- Whether `ui` presses on key down with repeats, and whether a window-level Tab binding can come before `ui`'s
+  own: the redirect of §4.3 assumes neither.
+- That `NSMenu` does not go round and skips disabled rows is from memory of the Mac, not from a test.
+- `components` held only `prim/finder.blood` and `prim/match.blood`, uncommitted, when read.
