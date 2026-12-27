@@ -1,0 +1,102 @@
+namespace tasks
+
+// The core's tests: messages in, effects and view models out. They hold for every platform.
+
+/// A core with three tasks loaded, the first done.
+priv fn three() -> Core {
+    let c = Core.new()
+    assert update(mut c, Msg.Loaded { tasks: [Task { id: 1, title: "Read the README", done: true }, Task { id: 2, title: "Copy the kit" }, Task { id: 3, title: "Write a view" }] }).is_empty()
+    c
+}
+
+priv fn titles(m: ListVm) -> Vec<str> { [t.title.clone() for t in m.rows] }
+
+test "what is typed is added as a task, kept and said" {
+    let c = three()
+    assert !c.list(.All).can_add
+    assert update(mut c, Msg.Draft { text: "  Buy milk " }).is_empty() && c.list(.All).can_add
+    let out = update(mut c, Msg.Add)
+    let m = c.list(.All)
+    assert m.rows[3] == Task { id: 4, title: "Buy milk" } && m.left == 3 && m.draft == "" && !m.can_add
+    assert out == [Effect.Save { tasks: m.rows.clone() }, Effect.Toast { title: "Added" }]
+}
+
+test "a blank title adds nothing" {
+    let c = three()
+    for text in ["", "   "] {
+        let _ = update(mut c, Msg.Draft { text: text.clone() })
+        assert !c.list(.All).can_add && update(mut c, Msg.Add).is_empty()
+    }
+    assert c.list(.All).rows.len() == 3
+}
+
+test "the list shows what its filter lets through, and always counts them all" {
+    let c = three()
+    assert titles(c.list(.All)) == ["Read the README", "Copy the kit", "Write a view"]
+    assert titles(c.list(.Open)) == ["Copy the kit", "Write a view"]
+    assert titles(c.list(.Done)) == ["Read the README"]
+    for show in [Filter.All, Filter.Open, Filter.Done] { assert c.list(show).left == 2 && c.list(show).show == show }
+}
+
+test "an empty list says what to do about it" {
+    let c = Core.new()
+    assert c.list(.All).rows.is_empty() && c.list(.All).empty == "Add the first task above."
+    assert c.list(.Done).empty == "No task matches this filter."
+}
+
+test "checking a task counts it done everywhere, and keeps it" {
+    let c = three()
+    let out = update(mut c, Msg.Toggle { id: 2 })
+    assert c.one(2) == OneVm { found: true, id: 2, title: "Copy the kit", done: true } && c.list(.All).left == 1
+    assert out == [Effect.Save { tasks: c.list(.All).rows }]
+    let _ = update(mut c, Msg.Toggle { id: 2 })
+    assert !c.one(2).done && c.list(.All).left == 2
+}
+
+test "a task that is not there is not found" {
+    assert !three().one(99).found && !Core.new().one(1).found
+}
+
+test "a new task's id is past every id that was loaded" {
+    let c = Core.new()
+    let _ = update(mut c, Msg.Loaded { tasks: [Task { id: 40, title: "Old" }, Task { id: 7, title: "Older" }] })
+    let _ = update(mut c, Msg.Draft { text: "New" })
+    let _ = update(mut c, Msg.Add)
+    assert c.list(.All).rows[2].id == 41
+}
+
+test "navigation is the platform's: the core does nothing with it" {
+    let c = three()
+    let before = c.list(.All)
+    assert update(mut c, Msg.Go { to: Screen.One { id: 1 } }).is_empty() && update(mut c, Msg.Back).is_empty()
+    assert c.list(.All) == before
+}
+
+test "after every message the memo is up to date, and typing does not count the tasks again" {
+    let c = three()
+    let runs = c.left.runs()
+    for text in ["B", "Bu", "Buy"] {
+        let _ = update(mut c, Msg.Draft { text: text.clone() })
+        assert c.left.fresh(c.r) && c.left.runs() == runs
+    }
+    for m in [Msg.Add, Msg.Toggle { id: 1 }] {
+        let _ = update(mut c, m.clone())
+        assert c.left.fresh(c.r)
+    }
+    assert c.left.runs() == runs + 2
+}
+
+test "every screen's address names it again, and is a path with no query" {
+    let all = [(HOME, "/"), (Screen.List { show: Filter.Open }, "/open"), (Screen.List { show: Filter.Done }, "/done"), (Screen.One { id: 7 }, "/tasks/7")]
+    for (at, path) in all { assert route.Route.path<Screen>(at) == path && route.round_trips(at) }
+    for path in ["/late", "/open/2", "/tasks", "/tasks/two", "/tasks/2/3"] { assert route.resolve<Screen>(path) is .None }
+}
+
+// The web sends and reads these texts, and the TypeScript types are written for them.
+test "messages, effects and view models are the JSON the web reads" {
+    let go = Msg.Go { to: Screen.List { show: Filter.Done } }
+    assert std.json.encode(go) == "{\"Go\":{\"to\":{\"List\":{\"show\":\"Done\"}}}}"
+    assert std.json.decode<Msg>("{\"Go\":{\"to\":{\"List\":{\"show\":\"Done\"}}}}")? == go
+    assert std.json.encode(Msg.Add) == "\"Add\"" && std.json.encode(Effect.Toast { title: "Added" }) == "{\"Toast\":{\"title\":\"Added\"}}"
+    assert std.json.encode(three().one(2)) == "{\"found\":true,\"id\":2,\"title\":\"Copy the kit\",\"done\":false}"
+}
