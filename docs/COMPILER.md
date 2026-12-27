@@ -147,7 +147,7 @@ The subset, whole:
 | `v.col(key, ui.Box { .. }) { mut v => .. }`, `v.row`, `v.row_at(key, id, ..)` | `<Col ..>`, `<Row ..>`, `<Row key={id} ..>` |
 | `ui.Box` fields `w: .Hug`, `gap: SPACE_n`, `align` | the props `fill={false}`, `gap={n}`, `align="center"`; what a box is anyway is not written |
 | `v.spacer(..)` | `<Spacer />` |
-| a box whose only child is a loop of boxes | `<Col as="ul">` and its rows `<Row as="li">` |
+| a box whose only child is a loop of boxes | `<Col as="ul">` and its rows `<Row as="li">`; the kit's `list` and `item` are `<List>` and `<Item>` |
 | a kit call named in the contract | its component, by the contract's line |
 | `if c { .. } else { .. }`, `if c { .. }` | `{c ? (..) : (..)}`, `{c && (..)}` |
 | `for x in m.xs { .. }` | `{m.xs.map((x) => (..))}` |
@@ -224,10 +224,10 @@ is imported from; and the defaults, which are left unwritten. On a function's:
 | `x as prop` | the prop, as it is; `Dialog.prop` puts it on the outer component |
 | `: enum` | a kit variant by its name in lower case: `IconSm` is `"icon-sm"` |
 | `: check` | `.Checked`, `.Unchecked` and `.Indeterminate` as `true`, `false` and `"indeterminate"` |
-| `: name` | a name for a screen reader, which may not be empty; on the prop `label` it names the field inside, and an empty name of a field outside one is its `placeholder` |
+| `: name` | a name for a screen reader, which may not be empty; on the prop `label` it names the field inside, and a field outside one may leave its name empty when it has a `placeholder`, which names it then |
 | `: press` | an `Option<Msg>`: a handler and `disabled`, or a link |
 | `: change` | the same for a control that is never a link |
-| `: chosen` | the kit's `State { chosen: .Some(on) }`, for one of several buttons: the prop is `on`. It is left out of a link, which the router marks |
+| `: chosen` | the kit's `State { chosen: .Some(on) }`, for one of several buttons or links: the prop is `on` |
 | `: send` | a closure from a text to a message |
 | `: enter` | the block a field binds its Enter in |
 | `x as nothing` | an error unless it says nothing (`""`, `false`, `.None`): the web has nothing like it |
@@ -249,7 +249,7 @@ the variant, not for each prop: `tsc` on the generated screens does that.
 the end of the contract, and were held to that kit and to the web's components. On the day it lands:
 take the old `text_field` line out and the comment marks off, take `title` out of the example's routes
 file, and run `marrow web`. `page` has no line, since it takes the window's scrolls: it stays in each
-platform's shell, on the web round the router's outlet (WEB.md).
+platform's shell; on the web that is `<Page>` (WEB.md).
 
 **An app's own component** never touches ours. The app's routes file takes the same lines, and where both
 name a function, the app's line counts:

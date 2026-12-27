@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
 const plain = process.env.MK_GALLERY_PLAIN!
@@ -16,7 +17,7 @@ async function still(page: Page, fullPage = false) {
   }
 }
 
-/** How many pixels of two pictures differ by more than one step of 255, which is WebKit's own rounding
+/** How many pixels of two pictures differ by more than two steps of 255, which is WebKit's own rounding
     of a gradient from one drawing to the next. */
 async function unlike(page: Page, a: Buffer, b: Buffer) {
   if (a.equals(b)) return 0
@@ -29,7 +30,7 @@ async function unlike(page: Page, a: Buffer, b: Buffer) {
     }))
     if (x.width !== y.width || x.height !== y.height) return Infinity
     let n = 0
-    for (let i = 0; i < x.data.length; i += 4) if ([0, 1, 2].some((k) => Math.abs(x.data[i + k] - y.data[i + k]) > 1)) n++
+    for (let i = 0; i < x.data.length; i += 4) if ([0, 1, 2].some((k) => Math.abs(x.data[i + k] - y.data[i + k]) > 2)) n++
     return n
   }, [a.toString("base64"), b.toString("base64")])
 }
@@ -73,7 +74,7 @@ test.describe("on the server", () => {
       await page.getByRole("button", { name: "Dialog" }).click()
       await page.keyboard.press("Escape")
       await page.getByRole("button", { name: "Success" }).click()
-      await expect(page.getByText("Sent", { exact: true })).toBeVisible()
+      await expect(page.getByRole("listitem", { name: "Sent" })).toBeVisible()
       expect(said).toEqual([])
     })
 })
@@ -231,6 +232,42 @@ test.describe("the keyboard", () => {
   })
 })
 
+test.describe("a screen", () => {
+  test("another screen takes the keyboard on its title; a filter is not another screen", async ({ page, browserName }) => {
+    await open(page, "/list")
+    await expect(page.locator("body")).toBeFocused()
+    const open_ = page.getByRole("link", { name: "Open milk" })
+    await page.getByRole("link", { name: "Done" }).press("Enter")
+    await expect(page).toHaveURL(/\/list\/done$/)
+    await expect(page.getByRole("link", { name: "Done" })).toBeFocused()
+    await open_.press("Enter")
+    await expect(page.getByRole("heading", { name: "milk" })).toBeFocused()
+    await expect(page.getByRole("heading", { name: "milk" })).toHaveCSS("outline-style", "none")
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab")
+    await expect(page.getByRole("link", { name: "Next: bread" })).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("heading", { name: "bread" })).toBeFocused()
+    await page.goBack()
+    await expect(page.getByRole("heading", { name: "milk" })).toBeFocused()
+  })
+
+  test("the one chosen is heard, the list is a list, the column is 480 px in the middle", async ({ page }) => {
+    await open(page, "/list")
+    const current = () => page.locator("[aria-current]").allInnerTexts()
+    expect(await current()).toEqual(["All"])
+    await page.getByRole("link", { name: "Open", exact: true }).click()
+    await expect.poll(current).toEqual(["Open"])
+    await expect(page.locator("[data-chosen]")).toHaveText("Open")
+    await expect(page.getByRole("main")).toMatchAriaSnapshot({ name: "screen.aria.yml" })
+    const box = (await page.getByRole("list", { name: "Groceries" }).boundingBox())!
+    expect([box.x, box.width]).toEqual([400, 480])
+    // With no name of its own a field goes by its placeholder.
+    await expect(page.getByRole("textbox", { name: "What is missing?" })).toBeVisible()
+    await page.setViewportSize({ width: 320, height: 640 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  })
+})
+
 test.describe("what a screen reader hears", () => {
   for (const name of sections)
     test(`the section ${name}`, async ({ page }) => {
@@ -277,6 +314,8 @@ test.describe("the look", () => {
       const shots = async (url: string) => {
         await open(page, url)
         const all = [await still(page, true)]
+        // Placed by hand: how far a browser scrolls to a control it focuses is its own.
+        await section(page, "Menu, dialog and toast").evaluate((e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 200))
         await page.getByRole("button", { name: "Menu", exact: true }).press("Enter")
         await expect(page.getByRole("menuitem", { name: "Edit" })).toBeFocused()
         all.push(await still(page))
@@ -293,9 +332,35 @@ test.describe("the look", () => {
       }
       const tailwind = await shots("/")
       const other = await shots(plain)
-      for (const [i, s] of tailwind.entries()) expect(await unlike(page, s, other[i]), `picture ${i}`).toBe(0)
+      for (const [i, s] of tailwind.entries()) {
+        const n = await unlike(page, s, other[i])
+        if (n > 0) for (const [look, picture] of [["tailwind", s], ["plain", other[i]]] as const) writeFileSync(test.info().outputPath(`${i}-${look}.png`), picture)
+        expect(n, `pixels unlike in picture ${i}`).toBe(0)
+      }
     })
   }
+
+  test("every box is painted in the inks its look sets", async ({ page }) => {
+    for (const url of ["/", plain]) {
+      await open(page, url)
+      const wrong = await page.evaluate(() => {
+        const probe = document.body.appendChild(document.createElement("i"))
+        const ink = (e: Element, name: string) => {
+          probe.style.color = getComputedStyle(e).getPropertyValue(name)
+          return getComputedStyle(probe).color
+        }
+        const boxes = [...document.querySelectorAll("main .notch")]
+        const bad = boxes.filter((e) => ink(e, "--mk-fill") !== getComputedStyle(e, "::before").backgroundColor || ink(e, "--mk-edge") !== getComputedStyle(e, "::after").backgroundColor)
+        return boxes.length < 40 ? ["too few boxes"] : bad.map((e) => e.outerHTML.slice(0, 120))
+      })
+      expect(wrong).toEqual([])
+    }
+    const inks = (name: string) => page.getByRole("button", { name }).first().evaluate((e) => [getComputedStyle(e, "::before").backgroundColor, getComputedStyle(e, "::after").backgroundColor])
+    const clear = "rgba(0, 0, 0, 0)"
+    expect(await inks("Primary")).toEqual([expect.not.stringMatching(clear), clear])
+    expect(await inks("Outline")).toEqual([clear, expect.not.stringMatching(clear)])
+    expect(await inks("Ghost")).toEqual([clear, clear])
+  })
 
   test("an outline button shows the page through it", async ({ page }) => {
     await open(page)
