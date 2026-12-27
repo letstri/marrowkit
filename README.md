@@ -1,4 +1,4 @@
-# BloomKit
+# MarrowKit
 
 One kit for building interfaces, on the desktop and on the web; mobile comes later. You describe a
 screen once and each platform gets it in what is native to it.

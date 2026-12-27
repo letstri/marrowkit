@@ -1,6 +1,6 @@
 # Third-party notices
 
-BloomKit is built on these works of others. It ships no logo or trademark of any other party.
+MarrowKit is built on these works of others. It ships no logo or trademark of any other party.
 
 ## Blood and its packages
 

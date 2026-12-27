@@ -39,10 +39,10 @@ temporary folder, so it never writes here. Its header lists its seven steps. Whi
    written as it would stand in `readme_tests.blood`. Fence what is only a fragment as `text`.
 6. **Lint is silent.** `blood lint` prints nothing for the packages and the example (the kit's copy in it aside). An advice
    answered on purpose is listed in `blood-lint.json`, with the reason in the type's comment.
-7. **One version.** `VERSION` in `all/bloomkit.blood`, `version` in every `package.blood` and
+7. **One version.** `VERSION` in `all/marrowkit.blood`, `version` in every `package.blood` and
    a section of `CHANGELOG.md` move together.
-8. **The name is written two ways only**: `bloomkit` where it is an identifier (the umbrella's
-   name, an address, a command) and `BloomKit` in prose.
+8. **The name is written two ways only**: `marrowkit` where it is an identifier (the umbrella's
+   name, an address, a command) and `MarrowKit` in prose.
 9. **Nothing of an application.** No app's name, paths, messages or types in a package or in
    the kit, and no logo or trademark of anyone in the repository.
 

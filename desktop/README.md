@@ -1,4 +1,4 @@
-# BloomKit
+# MarrowKit
 
 Small tested pieces for native apps in [Blood](https://github.com/anomalyco/blood): a reactive
 core, a router, async data, behaviour primitives that make a `ui` view act as a web page does, a
@@ -92,8 +92,8 @@ There is no registry: a Blood package is fetched from Git. One dependency, the u
 all seven packages, each under its own name (`rx.Signal`, `route.History`, ...).
 
 **Until the first release the address and the tag below are placeholders**: nothing is published
-there, and no command here fetches it. Until then point `bloomkit` at a clone on your own disk,
-at one of its commits: `source: .Git { url: "file:///path/to/bloomkit", rev: "<commit>", path: "desktop/all" }`.
+there, and no command here fetches it. Until then point `marrowkit` at a clone on your own disk,
+at one of its commits: `source: .Git { url: "file:///path/to/marrowkit", rev: "<commit>", path: "desktop/all" }`.
 Blood fetches from a local path only when told to, so put `BLOOD_PKG_ALLOW_LOCAL=1` before each
 `blood` command.
 
@@ -103,13 +103,13 @@ Package {
     entry: "myapp.main"
     toolchain: "0.0.24"
     deps: [
-        Dep { name: "bloomkit", source: .Git { url: "https://github.com/letstri/bloomkit.git", tag: "v0.1.0", path: "desktop/all" } }
+        Dep { name: "marrowkit", source: .Git { url: "https://github.com/letstri/marrowkit.git", tag: "v0.1.0", path: "desktop/all" } }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
     grants: [
-        Grant { via: ["bloomkit", "flow"], caps: [.Fs, .Process] }
-        Grant { via: ["bloomkit", "snap"], caps: [.Fs] }
+        Grant { via: ["marrowkit", "flow"], caps: [.Fs, .Process] }
+        Grant { via: ["marrowkit", "snap"], caps: [.Fs] }
     ]
 }
 ```
@@ -127,7 +127,7 @@ that fetches it. `flow` reads and writes small files (`Kept`) and runs child pro
 (`Jobs`); `snap` writes pages (`site`). If a grant is missing, `blood pkg lock` prints the
 line to add. `ui` is a direct dependency because an app with a window needs it anyway; a
 package with no window of its own drops the `ui` and `ui.app` lines and adds
-`Grant { via: ["bloomkit", "ui"], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }`.
+`Grant { via: ["marrowkit", "ui"], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }`.
 `check.sh` runs the example above from this manifest and then builds the kit's four steps on it,
 against a local repository.
 
@@ -182,7 +182,7 @@ Each folder has a README: how it is used, the rules worth knowing and what is le
   each README's Limits says what is read.
 - **Package names are short and shared.** Blood requires a fetched package's namespace to be its
   name, so the packages are called `rx`, `route`, `flow`, `edit`, `prim`, `probe` and `snap`,
-  not `bloomkit.rx`. An app cannot also depend on another package of one of those names.
+  not `marrowkit.rx`. An app cannot also depend on another package of one of those names.
 - **Installing takes grants written by hand** (above).
 - **The kit is one look**: a pixel style in a dark and a light theme, set in Geist. Changing it
   is editing `kit/theme.blood` in your copy. The newer components (checkbox,
