@@ -1,0 +1,122 @@
+namespace tasks_app
+
+// The desktop around the core: where the app is, what is on its way to the file, focus and
+// toasts, and the window's frame round each screen. main.blood runs it.
+
+pub struct App {
+    core: tasks.Core,
+    /// Where the app is, and where Back goes (route).
+    nav: route.History<tasks.Screen>,
+    /// Whether the file has been read (flow): how many tasks came, or why none did.
+    file: flow.Resource<u64>,
+    /// Tasks to write; the window loop does it.
+    unsaved: Option<Vec<tasks.Task>> = .None,
+    /// Focus, tooltips and toasts (prim).
+    root: prim.Root = prim.Root {},
+    /// The time, in nanoseconds. The window loop sets it each turn.
+    now: i64 = 1,
+    dark: bool = true,
+}
+
+pub fn App.new() -> App { App { core: tasks.Core.new(), nav: route.History.new(tasks.HOME), file: flow.Resource<u64> {} } }
+
+/// What can happen on the desktop: what the core knows, and what only a window has.
+@derive(Eq)
+pub enum Msg {
+    Core { m: tasks.Msg }
+    /// The file was read, or could not be.
+    Read { list: Vec<tasks.Task> }
+    Unread { why: str }
+    /// It could not be written.
+    Unsaved
+    /// The other theme.
+    Flip
+    /// A toast is closed.
+    Dismiss { id: u64 }
+    /// The keyboard moved, or should: what `prim.Root` found after a frame.
+    Focused { turn: prim.Turn }
+}
+
+pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
+    match move msg {
+        Msg.Core { m } => a.core_msg(move m),
+        Msg.Read { list } => {
+            a.file.got(list.len(), a.now)
+            a.core_msg(tasks.Msg.Loaded { tasks: move list })
+        }
+        Msg.Unread { why } => a.file.fail(why, a.now),
+        Msg.Unsaved => {
+            let _ = a.root.toast(.Error, "Not saved", "The tasks could not be written.")
+        }
+        Msg.Flip => a.dark = !a.dark,
+        Msg.Dismiss { id } => a.root.untoast(id),
+        Msg.Focused { turn } => {
+            let _ = a.root.took(turn, mut c)
+        }
+    }
+}
+
+/// Navigation is the shell's; the rest is the core's, and its effects are done here.
+fn App.core_msg(mut a: App, move m: tasks.Msg) {
+    if m is tasks.Msg.Go { to } { return go(a.core, mut a.nav, to) }
+    if m is tasks.Msg.Back {
+        let _ = a.nav.back()
+        return
+    }
+    for e in tasks.update(mut a.core, move m) {
+        match e {
+            tasks.Effect.Save { tasks: list } => a.unsaved = .Some(list.clone()),
+            tasks.Effect.Toast { title } => {
+                let _ = a.root.toast(.Success, title, "")
+            }
+        }
+    }
+}
+
+/// Goes to a screen. The guard sends a task that is not there to the list.
+priv fn go(core: tasks.Core, mut nav: route.History<tasks.Screen>, to: tasks.Screen) {
+    let _ = nav.go(to) { (_from: tasks.Screen, to: tasks.Screen) -> route.Guard<tasks.Screen> =>
+        if to is tasks.Screen.One { id } && !core.one(id).found { .Redirect { to: tasks.HOME } } else { .Pass }
+    }
+}
+
+/// The panels open over the window, outermost first: none here. One with a menu or a dialog lists
+/// it, and Escape and a press outside then close it.
+pub fn layers(_a: App) -> Vec<prim.Layer<Msg>> { [] }
+
+pub fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
+    let t = (if a.dark { Theme.dark() } else { Theme.light() }).rooted(a.root)
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) }) { mut v =>
+        // `prim.root` comes first in the window; toasts, tooltips and the focus ring come last.
+        prim.root(mut v, a.root, layers(a))
+        v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("bar", ui.Box { w: .Fill, justify: .End, pad: ui.Insets.all(SPACE_4) }) { mut v =>
+                button(mut v, "theme", "", if a.dark { "Light" } else { "Dark" }, .Ghost, .Sm, .Some(Msg.Flip), t)
+            }
+            page(mut v, route.Route.path<tasks.Screen>(a.nav.now()), a.root.scrolls, t) { mut v => screen(mut v, a, t) }
+        }
+        toasts(mut v, "toasts", a.root.toasts, t, { id => Msg.Dismiss { id } })
+        tip_layer(mut v, a.root, ui.Rect.new(0.0, 0.0, v.width(), v.height()), t)
+        if a.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
+    }
+}
+
+/// The screen the app is at, or what stands in its place until the file is read: nothing for a
+/// moment, then bars, or why it could not be. A screen's messages are the core's; `scope` makes
+/// each one of the window's.
+@inline
+priv fn screen(mut v: ui.View<Msg>, a: App, t: Theme) {
+    let phase = a.file.phase(a.now)
+    if phase != .Shown {
+        suspense(mut v, "wait", phase, std.f32.min(PAGE_W, v.width() - SPACE_8 * 2.0), 96.0, t.still, t) { mut v =>
+            v.text_box("why", "The tasks could not be read: ${a.file.why()}", .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_MD, SANS), color: .Some(t.muted) }))
+        }
+        return
+    }
+    v.scope("screen", |move m: tasks.Msg| -> Msg { Msg.Core { m } }) { mut v =>
+        match a.nav.now() {
+            tasks.Screen.List { show } => list_screen(mut v, a.core.list(show), t),
+            tasks.Screen.One { id } => one_screen(mut v, a.core.one(id), t),
+        }
+    }
+}
