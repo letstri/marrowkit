@@ -197,7 +197,7 @@ whose root of trust is the Developer ID that already signs the app.**
   is good for these bytes alone, of this app alone, and an app's signature is no feed's. Then
   the zip is held to the feed's size and SHA-256, and the bundle to **the app's own designated
   requirement**, the feed's version and build, and Apple's notary (`codesign --check-notarization`,
-  when the signer is a Developer ID). The host is never trusted: HTTPS is used and relied on for
+  when the signer is a Developer ID; asked once, as the release is laid out, so that nothing after it waits for a network). The host is never trusted: HTTPS is used and relied on for
   nothing. A host has to serve the feed's bytes unchanged, and the feed and its signature as a pair.
 - **Which feed is news.** The app keeps the date of the newest feed it believed, for each channel. An
   older one is no news and no alarm: a host that serves an earlier release again stops the newer
@@ -212,18 +212,26 @@ whose root of trust is the Developer ID that already signs the app.**
   leak, and Apple can revoke it.
 - **Never down by accident.** A build number not above the running one is ignored, unless the
   signed feed names the running build in `withdrawn`. `marrow rollback 42 --to <the earlier release's
-  feed>` signs such a feed: the earlier release, dated now, for everyone. The earlier files must
-  still be served. It refuses without an identity, or when the earlier feed's own signature does not hold.
+  feed> --from <the feed served now>` signs such a feed: the earlier release, dated now, for everyone. The earlier files must
+  still be served. It refuses without an identity; when the earlier feed, or the one it takes the place of (`--from`, else
+  the one in `dist`), is not signed by the very signer that signs now, by the rule an installed app would hold it to; and
+  when its date would not be after both, since apps would then ignore it.
 - **A way back on the Mac.** The swap is one atomic exchange of two folders on one disk, so at no
   moment is the app missing. The old build waits in the new one's place until the new one says it is
   well: its loop ran for five seconds, or it quit in good order. One that ends before is swapped back
-  by the old build's process, which has watched it, and is not tried again. After a power cut
+  by the old build's process, which has watched it, and is not tried again. The old build is proved before that swap and
+  again where it stands. If it is no longer whole it is not started: the new build stays in its place, and a window of the
+  system's own says that it did not start well and that the app is to be downloaded again. After a power cut
   the new build's next start is watched the same way, by a process of its own.
 - **Rollout.** `rollout` is a share in a hundred; an install takes the update by itself when its own
   random number, kept on the Mac and mixed with the build's, falls under it. `marrow release --rollout
   steps` signs the feed for 5, 25 and 50 beside the whole (`<channel>-mac-<arch>.rollout-5.json`…), all
   of one date, so that a host goes from one to the next, or back, by serving another file, with
   no key. A person who asks is given it at any share but 0, which holds a release back.
+- **Restart always brings an app back.** Two locks keep an app's own processes apart: one for a download, one for what
+  stands on the disk, which is never held while the network is asked. If that one is not to be had in ten seconds, or the
+  update cannot be taken after all, the app starts again as it was. Only one that was itself changed does not, with a
+  window that says so.
 - **Tools.** `/usr/bin/curl` as a child (the system's TLS; `--location`, `--continue-at`),
   `shasum`, `zipinfo`, `ditto -x -k`, `codesign` and an atomic exchange. None of Blood's own TLS or
   signature code is used.
@@ -234,32 +242,59 @@ whose root of trust is the Developer ID that already signs the app.**
 
 ### What an attacker could and could not do
 
-Each "no" is a test in `proof/update.ts`, against a host, an archive, a disk and a maker made for it, but for the last
-two rows: the folder's mode is what keeps other users out, and the notary's look needs a real Developer ID. The
-tests' host is this Mac over http, where that one scheme is allowed as https alone is elsewhere.
+The last column says what holds each line: "proof" is `proof/update.ts`, against a host, an archive, a disk and a maker made
+for it. Each protection the proof names was taken out in turn, and the proof failed each time. Its host is this
+Mac over http, where that one scheme is allowed as https alone is elsewhere.
 
-| Who, and what they try | Could | Could not |
-|---|---|---|
-| On the network, or the host itself: change the feed, the signature or a file | keep the app from updating; have it fetch a wrong file twice, at most the size the signed feed gives | have anything of theirs unpacked or run: the feed fails its signature before a word of it is used, the zip its hash before it is opened |
-| The same: serve an older feed, or none | keep an app at its version unnoticed (the news has no time limit) | move an app down: an older feed is ignored, an older build needs a newer feed that names the running one |
-| The same: another app's feed or signature, or another channel's | nothing | pass: the identifier and the feed's own members both have to agree |
-| A redirect to a file of the Mac, to another scheme, or round and round | nothing | have it followed: https alone, five at most |
-| A file that never ends | up to the feed's size on the disk | more: the size is signed and curl stops at it |
-| The archive: a path that climbs out, a path from the root, a link, a second thing in it, a list that says other than it holds | only the maker could sign for one | write outside the app's own folder: the list is read first, and what was laid out is looked at again |
-| Another maker with a Developer ID, or an ad hoc signature | nothing | take the app's place: the requirement names the maker and the app |
-| The maker's other app, or another build than the feed says | nothing | pass: identifier, version and build are all in the rule |
-| A program of the same person: change the release while it waits, or between the proof and the swap | what it can do anyway: it may already replace the app, or read what the app reads; make a good build look as if it failed | have a changed release started by the updater: it is proved again at the restart, and once more where it stands before it is started |
-| The same: put a link where the updater keeps its files | keep the app from updating | have it write or remove through it |
-| Another user of the Mac | nothing: the folder is the person's alone (0700) | read or change what waits |
-| Whoever has the maker's certificate and the host | everything the maker can, until Apple revokes it | reach a Mac without the notary's look at it, when it is a Developer ID |
+| Who, and what they try | Could | Could not | Held by |
+|---|---|---|---|
+| On the network, or the host itself: change the feed, the signature or a file | keep the app from updating; have it fetch a wrong file twice | have anything of theirs unpacked or run: the feed fails its signature before a word of it is used, the zip its hash before it is opened, though it be another release of the maker's | proof |
+| The same: serve an older feed, or none | keep an app at its version unnoticed (the news has no time limit) | move an app down: an older feed is ignored, an older build needs a newer feed that names the running one | proof |
+| The same: serve the feed for everyone where the maker meant one for a share | have everyone take it at once: a share is advice to the host, not a limit on it | | no test: it is so |
+| The same: another app's feed or signature, or another channel's | nothing | pass: the identifier and the feed's own members both have to agree | proof |
+| The same: a feed signed by another put before the maker, to go back to | nothing | have `marrow rollback` sign a word of it | proof |
+| A redirect to a file of the Mac, to another scheme, or round and round | nothing | have it followed: https alone, five at most | proof, but that http is refused elsewhere |
+| A file that never ends | up to the feed's size on the disk, twice | more: the size is signed and curl stops at it | proof |
+| The archive: a path that climbs out, a path from the root, a link, a second thing in it, a list that says other than it holds | only the maker could sign for one | write outside the app's own folder: the list is read first, and what was laid out is looked at again | proof, each of the two alone |
+| Another maker with a Developer ID, or an ad hoc signature | nothing | take the app's place: the requirement names the maker and the app | proof, with stand-in makers |
+| The maker's other app, another build than the feed says, a helper inside changed | nothing | pass: identifier, version and build are all in the rule, and every program in the bundle is proved | proof |
+| A program of the same person: change the release while it waits, or the old build while it does | keep an app from its update, or from its way back; make a good build look as if it failed | have it started by the updater after its last proof said no: each is proved before the swap and again where it stands | proof |
+| The same, after that last proof, through a file it holds open | change what it wrote to, as it may change any file of that person's | | no test: nothing here can stop it |
+| The same: a link, or a second name, where the updater keeps its files | keep the app from updating | have it write or remove through one that stands there when it looks. One put there between that look and curl's start is written through: only where that program could write itself | proof, but for the moment between |
+| The same: a second copy of the app, or another start of it | make a restart wait ten seconds | keep an app that quit for a restart from coming back, or end another copy's trial | proof |
+| Another user of the Mac | nothing: the folder is the person's alone (0700) | read or change what waits | no test: it takes a second account |
+| Whoever has the maker's certificate and the host | everything the maker can, until Apple revokes it | reach a Mac without the notary's look at it, when it is a Developer ID | no test: it takes a real Developer ID |
 
 And what goes wrong with nobody meaning it: a full disk (found before the download, or as it fills: half a
-file is removed), no right to the folder, another disk, a build that falls as it starts, the power
-cut before the swap or while the new build is on trial. In each the app is as it was, or the next start puts it right.
+file is removed; full to the last byte while a build is on trial: a megabyte kept beside it is given up for the way back), no right to the folder, another disk,
+a build that falls as it starts, the power cut before the swap or while the new build is on trial. In each the app is as it
+was, or the next start puts it right.
 
-Known and accepted: between the swap and the last proof, a fraction of a second, a person who opens the app at that
-moment opens it before that proof; a build that starts well and breaks later is the maker's to take back; a copy opened twice goes on
-running the old build in its second window until that is closed.
+Known and accepted:
+
+- **The gap at the swap.** From the swap until codesign has read the bundle again, a person who opens the app opens it before
+  that last proof: 33 ms for a bundle of 2 MB, 0.3 s for one of 600 MB, on this Mac. The notary is not asked in it. A
+  bundle changed there can only be the work of a program of the same person's in the instant before. No app can close
+  that gap for itself; a helper with more rights could, at the price of one.
+- **macOS keeps other programs from changing an app in Applications, and not from changing Application Support**, where a
+  release and the old build wait. So an app that updates itself is as safe as that folder is until the last proof, which is why
+  there is one where it stands.
+- A build that starts well and breaks later is the maker's to take back. A copy opened twice goes on running the old build in its
+  second window until that is closed.
+- A new build that falls before it opens its `Updates`, and whose first watcher was lost to a power cut in that same trial, is not
+  swapped back: nothing of ours runs. To watch for that would take a process at every start of every app, for a
+  build that never starts at all; the person downloads the app again. An app opens `Updates` first thing in `main`.
+- A signature's look at a bundle does not see extended attributes, file modes or a missing hardened runtime; the last is the notary's to refuse.
+
+### What whoever serves the files has to keep to
+
+A host needs no key and is believed in nothing, but four things have to be so or updates stop. The feed and its `.sig` are one
+pair, replaced together: a cache that gives one from before and one from after makes every app say that the news is not
+its maker's. The bytes are exact: nothing minified, re-encoded or compressed on the way. Each app has a folder of its own, since a feed's
+name holds its channel and not its app. And one signing team stands for one customer: the rule an installed app keeps
+names the team and the app, so a team shared between customers could sign for any of them. A rollback needs the maker's
+signature at that moment, and so cannot be done by the host alone; what it can do without one is go between
+feeds of one date that were signed together. It is told no version, install or person: only an address, asked by curl.
 
 | Rejected for the first version | Why |
 |---|---|
@@ -328,10 +363,20 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
 - **Result**: the files as the run's artifact, or a **draft** release, whose page opens on a phone.
 - **Jobs**: `mac` (ad hoc, no secrets), `mac-signed` (environment `release`), `draft` (the only one
   with `contents: write`). One platform, because one is proved; another is another job once it is.
+- **Whoever may push can sign.** A branch carries its own copy of the workflow, which may ask for the environment and run
+  anything beside the secrets; so may a tag `v*`. So the environment is to be open to the default branch and tags `v*` alone
+  (Settings, Environments, release, Deployment branches and tags), with rulesets that say who may push those: the
+  workflow's first lines and `marrow ci` say so, and nothing here can check it. What is left then: a person who may push to the
+  default branch or push such a tag can have any commit signed and notarized as the maker, and can read the secrets by a
+  change to the workflow. Reviewers on the branch, and on the environment where the plan has them, are the bound. Anyone else
+  who may push can still run the unsigned job, and read `KIT_TOKEN` with a branch of their own: a secret of the
+  repository, which is why it reads one repository and no more. The compiler is fetched in the job that later signs, so its
+  release page is trusted as the actions are.
 - **Secrets**: five, in the environment `release`: the Developer ID as a `.p12` with its password,
   and an App Store Connect team key with its id and issuer. They go into a keychain created for
   the run with a random password, never put in the search list, deleted in a step that always
-  runs. Required reviewers on an environment are not available to private repositories below
+  runs. The two key files are removed however the step ends, and no password is a word of a command, which other accounts
+  of a runner could read in the list of processes: `security` reads them from its input (`proof/ship.ts`). Required reviewers on an environment are not available to private repositories below
   GitHub Enterprise ([environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments));
   on Team, limit the environment to protected tags and branches.
 - **Forks**: there is no `pull_request` trigger, so a fork's code never runs beside the secrets.

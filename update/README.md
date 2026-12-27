@@ -34,6 +34,10 @@ pub fn main() -> u8 {
 - `check(now)` is a person asking, from a menu. Then it says all: looking, how much is here, that this is the newest, or why not.
 - `restart()` is true when the app is to quit now, as it does when a person quits it. `dismiss()` puts away what was read.
 - `wait_ms(now, most)` is how long the loop may sleep. `close()` as the app quits: a download is gone on with next time.
+- **`Updates.open` comes before anything that may fail**, right after `asked()`: a new build is only watched to the end from there
+  on when the power went during its first start.
+- When a build falls and the one before it was changed meanwhile, or the app itself was, nothing is started, and since no app is left
+  to say so a window of the system's own does.
 - A new build is well once its loop has run for five seconds, or when it quits in good order; `well()` says so sooner.
 
 ## What it needs of the app
@@ -46,7 +50,7 @@ them are served from that folder. Nothing is assumed of the folder's path, nor o
 - **A share.** A feed's `rollout` is how many installs in a hundred take it by themselves. Each keeps a number of its own, never
   sent. A person who asks does not wait for it, except at 0, which holds a release back from everyone.
 - **Another channel**: `Settings.channel`.
-- **Older only when signed for**: `marrow rollback <build> --to <the earlier feed>` signs a feed that takes builds back.
+- **Older only when signed for**: `marrow rollback <build> --to <the earlier feed> --from <the one served now>` signs a feed that takes builds back.
 
 What an attacker can do to it, and what not, is in [docs/SHIPPING.md](../docs/SHIPPING.md), section 6, which says what of it
 `proof/update.ts` holds.
