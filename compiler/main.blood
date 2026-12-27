@@ -32,8 +32,9 @@ It exits 1 when it refuses a file, saying where and what to do, and then writes 
 
 pub fn main() -> u8 { provide { std.sys.Host } { run(std.os.args()) } }
 
-/// What a command would write: files by path, then a line for the person.
-struct Output { files: Vec<(str, str)> = [], said: Vec<str> = [] }
+/// What a command would write: files by path, then a line for the person; and the core's namespace,
+/// when there is one to build.
+struct Output { files: Vec<(str, str)> = [], said: Vec<str> = [], scope: str = "" }
 
 /// A command: what it reads, how many of them (0 for any number), and the options it needs.
 struct Command { name: str, reads: str, files: u64, needs: Vec<str> }
@@ -50,7 +51,7 @@ priv fn commands() -> Vec<Command> {
 }
 
 /// One command. 0 done, 1 refused or failed, 2 not a command.
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env } {
     if args.len() == 1 && args[0] is "help" | "--help" | "-h" {
         say(USAGE)
         return 0
@@ -109,8 +110,18 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
             std.sys.Stdio.eprintln(if command.name == "check-contract" { refusal(faults, "the contract is out of date") } else { refusal(faults) })
             return 1
         }
-        for (path, text) in done.files { say("${if write(path, text)? { "wrote" } else { "as it was:" }} $path") }
-        if command.name == "web" { if !build(paths[0], std.path.join(option(given, "--out"), "marrow/core.wasm"))? { return 1 } }
+        if command.name == "web" {
+            // A page being worked on follows these files, so a core that is refused leaves them as they
+            // were, and new types come with the wasm that speaks them. A change to the screens alone
+            // does not wait for the core.
+            put_all(done.files[0..1])?
+            let rest = done.files[1..]
+            let same = true
+            for (path, text) in rest { if path.ends_with(".ts") && (!std.sys.Fs.exists(path)? || text_of(path)? != text) { same = false } }
+            if same { put_all(rest)? }
+            if !build(paths[0], done.scope, std.path.join(option(given, "--out"), "marrow/core.wasm"))? { return 1 }
+            if !same { put_all(rest)? }
+        } else { put_all(done.files)? }
         for line in done.said { say(line) }
         0
     } catch {
@@ -119,6 +130,11 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
             1
         }
     }
+}
+
+/// Writes each file, and says which had to be.
+priv fn put_all(files: [(str, str)]) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    for (path, text) in files { say("${if write(path, text)? { "wrote" } else { "as it was:" }} $path") }
 }
 
 priv fn option(given: Map<str, str>, name: str) -> str { given.get(name) ?? "" }
@@ -154,13 +170,22 @@ priv fn web(paths: Vec<str>, given: Map<str, str>, mut faults: Vec<Fault>) -> Ou
     all
 }
 
+priv const BUILD: str = r#"to=$(cd "$(dirname "$3")" && pwd)/$(basename "$3"); cd "$1" && unset BLOOD_TOOLCHAIN_ACTIVE && BLOOD_WASM_LD=$4 exec blood build "$2" --emit cdylib --target wasm32-unknown-unknown --opt z -o "$to""#
+
 /// Builds the core at `core` to wasm at `to`, and leaves that file alone when nothing in it changed,
 /// so that a page being worked on is not loaded again for it. False when Blood refused the core.
-priv fn build(core: str, to: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+priv fn build(core: str, scope: str, to: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let .Some(linker) = linker()? else {
+        std.sys.Stdio.eprintln("marrow: Blood links wasm with wasm-ld, and there is none here: install LLVM's lld (brew install lld, apt install lld) or Rust, or name one in BLOOD_WASM_LD")
+        return false
+    }
     let next = "$to.next"
     let folder = std.path.parent(core) ?? ""
-    let blood = std.sys.command("blood")
-    blood.args = ["build", if folder.is_empty() { "." } else { folder }, "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "-o", next.clone()]
+    std.sys.Fs.make_dir_all(std.path.parent(to) ?? ".")?
+    // Blood finds the workspace, and the version it asks for, from the folder it runs in; and it looks
+    // for no version when another Blood started it, as `blood run` starts marrow.
+    let blood = std.sys.command("sh")
+    blood.args = ["-c", BUILD, "marrow", if folder.is_empty() { "." } else { folder }, scope.clone(), next.clone(), linker]
     blood.stderr = std.sys.Stream.MergeStdout
     try { let _ = std.sys.Process.run(blood)? } catch {
         std.sys.Nonzero { output } => {
@@ -178,6 +203,29 @@ priv fn build(core: str, to: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std
         say("wrote $to")
     }
     true
+}
+
+/// The wasm-ld that links the core: the one BLOOD_WASM_LD names, else one on the PATH, else the one a
+/// Rust toolchain brings, else Homebrew's, which is on no PATH.
+priv fn linker() -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if std.sys.Env.var_non_empty("BLOOD_WASM_LD") is .Some(named) { return .Some(named) }
+    let tried = [std.path.join(d, "wasm-ld") for d in (std.sys.Env.var("PATH") ?? "").split(":") if !d.is_empty()]
+    let rust = std.path.join(std.sys.Env.var_non_empty("RUSTUP_HOME") ?? std.path.join(std.sys.Env.var("HOME") ?? "", ".rustup"), "toolchains")
+    for chain in folders(rust)? {
+        let hosts = std.path.join(chain, "lib/rustlib")
+        for host in folders(hosts)? { tried.push(std.path.join(host, "bin/gcc-ld/wasm-ld")) }
+    }
+    tried.append_cloned(["/opt/homebrew/opt/lld/bin/wasm-ld", "/usr/local/opt/lld/bin/wasm-ld"])
+    for path in tried { if std.sys.Fs.exists(path)? { return .Some(path.clone()) } }
+    .None
+}
+
+/// What is in the folder at `path`, by name; nothing when it is not there.
+priv fn folders(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? { return [] }
+    let out = [std.path.join(path, e.name) for e in std.sys.Fs.list(path)?]
+    out.sort()
+    out
 }
 
 /// `marrow check-contract`, which writes nothing.
@@ -254,5 +302,5 @@ priv fn binding(core: File, out: str, mut faults: Vec<Fault>) -> Output needs { 
     for l in b.left_out { said.push("not a view model: $l") }
     let manifest = std.path.join(folder, "package.blood")
     if !std.sys.Fs.exists(manifest)? || !text_of(manifest)?.contains("core_call") { said.push("$manifest has to declare the core's exports, once: $SYMBOLS") }
-    Output { files: [(door, b.wasm_blood.clone()), (std.path.join(out, "types.ts"), types), (std.path.join(out, "core.ts"), b.core_ts.clone())], said }
+    Output { files: [(door, b.wasm_blood.clone()), (std.path.join(out, "types.ts"), types), (std.path.join(out, "core.ts"), b.core_ts.clone())], said, scope: core.scope.clone() }
 }
