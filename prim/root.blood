@@ -190,8 +190,8 @@ pub struct FrameOut {
 pub fn FrameOut.wait_ms(o: FrameOut, most: u64) -> u64 { if o.due <= 0 { most } else { std.num.min(most, (o.due / 1000000).to_u64() + 1) } }
 
 /// The turn to hand `update` (as the app's one message for it), when it says something: a move
-/// of focus or a focus to ask for.
-pub fn FrameOut.told(o: FrameOut) -> Option<Turn> { if o.turn.moved is .Some(_) || !o.turn.ask.is_none() { .Some(o.turn) } else { .None } }
+/// of focus, a focus to ask for, a field pressed or the window left.
+pub fn FrameOut.told(o: FrameOut) -> Option<Turn> { if o.turn.moved is .Some(_) || !o.turn.ask.is_none() || !o.turn.pressed.is_none() || o.turn.left { .Some(o.turn) } else { .None } }
 
 /// What the control with the keyboard is: text when `ui` knows it as a field or a primitive marked
 /// it typed in; quiet when marked so, named in `quiet`, or while it is the text a press selected in;
@@ -321,7 +321,10 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         out.again = true
     }
     // 5. One-line fields: words, lines and drags.
+    let came = r.field_press.due is .Some(_)
     if r.field_press.sync(mut scene, f.press, f.held) { out.again = true }
+    if came { out.turn.pressed = r.field_press.took }
+    out.turn.left = out.left
     // A press just come is taken a frame later.
     if r.field_press.due is .Some(_) { out.wake(1) }
     // 6. The caret: lit from each move, away between blinks and while there is a selection.
@@ -551,7 +554,8 @@ pub fn window(n: u64, row_h: f32, y: f32, view: f32, over: u64) -> Window {
 pub fn Root.caret_on(r: Root) -> bool { !r.caret.off }
 
 /// In `draw`, once, first in the window's root: a press off the top layer's panel closes it and
-/// reaches nothing under it, unless that layer lets presses through (`Layer.pass`), and Escape
+/// reaches nothing under it, unless that layer lets presses through (`Layer.pass`: then it closes by
+/// a press on nothing, and what else is pressed takes its press), and Escape
 /// closes the innermost layer. Declared before the panels, so their own presses are theirs. With
 /// nothing open Page Up, Page Down, Home, End and Space scroll as they do in a browser
 /// (`Root.turn_page`), each unless the app binds it itself; a field keeps those it edits by, and
@@ -572,7 +576,12 @@ pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>
     let top = layers[layers.len() - 1]
     // A modal layer takes every press itself and gates the window's keys: it binds its own Escape.
     if top.scope.modal { return }
-    if !top.pass { catcher(mut v, top.close.clone()) }
+    if !top.pass { catcher(mut v, top.close.clone()) } else {
+        // Under the page: a press there on nothing that takes it closes the layer.
+        v.rect("under", ui.Box { w: .Fill, h: .Fill })
+        v.on_click(top.close.clone())
+        v.decorative()
+    }
     v.key(ui.KeyIn.Escape, ui.Mods {}, top.close.clone())
 }
 

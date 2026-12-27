@@ -27,6 +27,8 @@ The first release.
   form another program may count on.
 - The kit: the components listed in its README, in two themes, moving by `motion.blood`'s springs. `markdown` draws
   GFM: it selects, copies, streams, and leaves links, images and fences of its own kind to the app.
+- `command`, `command_dialog` and `combobox` in the kit, over `prim.Finder`: found by letters in order or by words,
+  with what answered lit.
 - `prim.Column`: a long column of rows of any height, of which only those near what shows are built.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page

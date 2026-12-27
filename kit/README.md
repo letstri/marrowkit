@@ -32,6 +32,26 @@ list that builds only the rows in view). Their state machines are Blood's own (`
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
 Escape and on a press outside and returns the keyboard to what opened it.
 
+`finder.blood` is the command menu and the combobox: a field over a list that finds as one types, one
+behaviour (`prim.Finder`) under both. The keyboard never leaves the field. An app keeps a
+`prim.Command` or a `prim.Combo`, and one message carries all a person does to it:
+
+    // In the app's state.
+    menu: prim.Command = prim.Command {}
+    a.menu.show([prim.Find { key: "new", label: "New note", group: "Notes", chord: .Some((ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })) }])
+
+    // In draw, in the window's root stack; its layer goes in the app's list of layers.
+    if a.menu.open { command_dialog(mut v, "menu", a.menu, "Type a command", NoneFound {}, a.root, t, { move m => Msg.Menu { m } }) }
+    if a.menu.open { out.push(command_layer(ui.key("root"), "menu", Msg.Menu { m: .Escape })) }
+
+    // In update: what a command does is the app's, and so is closing the menu, or `push` for a page further in.
+    if a.menu.on(m, mut a.root, command_dialog_rows(ui.key("root"), "menu")) is prim.CommandDid.Took { key } { a.menu.hide() }
+
+A `prim.Combo` goes the same way with `combobox`, `combobox_list` and `combobox_layer`; what `Root.took`
+is given goes to `Combo.turned` too, which opens the list on a press in the field and closes it when
+the keyboard goes elsewhere. Answers from somewhere else: give `Finder` `Match.Given` and `set` what
+came for the text of `Typed`. Thousands of things build only the rows in view.
+
 `markdown.blood` is Markdown (GFM). The app keeps a `Markdown`, which holds the text already read,
 and draws it by one call:
 

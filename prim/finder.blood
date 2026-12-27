@@ -1,0 +1,147 @@
+namespace prim
+
+// A field over a list: what a command menu, a combobox and any list narrowed by typing share. The
+// keyboard stays in the field and the list's highlight is moved from it.
+
+/// One thing a `Finder` finds: its `key` (what the app hears), the `label` it is read and found by,
+/// other `words` that find it ("dark" for "Theme"), and the `group` it stands in, with those beside
+/// it of the same group. One that is `off` shows and cannot be taken. `chord` is the key that does
+/// the same, `symbol` its glyph and `detail` more of it, which a list may show.
+@derive(Eq)
+pub struct Find { key: str, label: str, words: Vec<str> = [], group: str = "", off: bool = false, chord: Option<(ui.KeyIn, ui.Mods)> = .None, symbol: str = "", detail: str = "" }
+
+/// How far a key moves a list's highlight.
+@derive(Copy, Eq, Show)
+pub enum FindStep { Next, Prev, PageDown, PageUp, First, Last }
+
+/// How many rows Page Up and Page Down move.
+pub const FIND_PAGE: u64 = 10
+
+/// What was typed, the things it finds in the order they show, and the one highlighted.
+pub struct Finder {
+    items: Vec<Find> = [],
+    /// How it finds. By `Fuzzy` the best comes first, in its group, the group with the best first.
+    how: Match = .Contains,
+    text: str = "",
+    /// The items found, by their places in `items`, in the order they show.
+    hits: Vec<u64> = [],
+    /// The place among `hits` of the one highlighted.
+    at: Option<u64> = .None,
+    /// Whether the best one found is highlighted as one types.
+    best: bool = true,
+    priv folded: Vec<Vec<Folded>> = [],
+}
+
+/// A finder over `items`, everything found.
+pub fn Finder.of(move items: Vec<Find>, how: Match, best: bool) -> Finder {
+    let f = Finder { how, best }
+    f.set(move items)
+    f
+}
+
+/// Finds among other `items` from now on; the one highlighted stays so while it is found.
+pub fn Finder.set(mut f: Finder, move items: Vec<Find>) {
+    let on = f.lit()
+    f.folded = [folds(x) for x in items]
+    f.items = move items
+    f.find()
+    f.at = .None
+    if on is .Some(key) { f.light(key) }
+    if f.at is .None && f.best { f.step(.First) }
+}
+
+priv fn folds(x: Find) -> Vec<Folded> {
+    let out: Vec<Folded> = [fold(x.label)]
+    for w in x.words { out.push(fold(w)) }
+    out
+}
+
+/// Finds by `text`, and highlights the best (or nothing, when `best` is off).
+pub fn Finder.type(mut f: Finder, text: str) {
+    f.text = text.clone()
+    f.find()
+    f.at = .None
+    if f.best { f.step(.First) }
+}
+
+/// The thing highlighted, by its key.
+pub fn Finder.lit(f: Finder) -> Option<str> { if f.at is .Some(i) { .Some(f.items[f.hits[i]].key.clone()) } else { .None } }
+
+/// Highlights `key`, when it is found and can be taken.
+pub fn Finder.light(mut f: Finder, key: str) {
+    for i in 0..f.hits.len() { if f.items[f.hits[i]].key == key && !f.items[f.hits[i]].off { f.at = .Some(i) } }
+}
+
+/// The pointer is on the `i`-th found: it is the one highlighted, unless it cannot be taken.
+pub fn Finder.point(mut f: Finder, i: u64) { if i < f.hits.len() && !f.items[f.hits[i]].off { f.at = .Some(i) } }
+
+/// Moves the highlight among what can be taken. One step goes round past either end, as a menu's
+/// does; a page stops at the end. With none highlighted, back goes to the last and all else to the first.
+pub fn Finder.step(mut f: Finder, by: FindStep) {
+    let live = [i for i in 0..f.hits.len() if !f.items[f.hits[i]].off]
+    let n = live.len()
+    if n == 0 {
+        f.at = .None
+        return
+    }
+    let now: Option<u64> = if f.at is .Some(at) { live.find_index(|x| x == at) } else { .None }
+    let to = match by {
+        FindStep.First => 0,
+        FindStep.Last => n - 1,
+        FindStep.Next => if now is .Some(k) { round_step(k, n, false) } else { 0 },
+        FindStep.Prev => if now is .Some(k) { round_step(k, n, true) } else { n - 1 },
+        FindStep.PageDown => if now is .Some(k) { std.num.min(k + FIND_PAGE, n - 1) } else { 0 },
+        FindStep.PageUp => if now is .Some(k) { k - std.num.min(k, FIND_PAGE) } else { n - 1 },
+    }
+    f.at = .Some(live[to])
+}
+
+/// The runs of the `i`-th found's label that answered what was typed (none when another of its words did).
+pub fn Finder.why(f: Finder, i: u64) -> Vec<Lit> { lit_by(f.folded[f.hits[i]][0], fold(f.text.trim()), f.how) }
+
+/// Whether the `i`-th found is the first of its group, so the group's name stands over it.
+pub fn Finder.heads(f: Finder, i: u64) -> bool {
+    let g = f.items[f.hits[i]].group
+    !g.is_empty() && (i == 0 || f.items[f.hits[i - 1]].group != g)
+}
+
+/// What a screen reader hears of the list as it changes: the one highlighted and its place, else
+/// how many are found.
+pub fn Finder.said(f: Finder) -> str {
+    let n = f.hits.len()
+    if f.at is .Some(i) { return "${f.items[f.hits[i]].label}, ${i + 1} of $n" }
+    if n == 0 { "No results" } else if n == 1 { "1 result" } else { "$n results" }
+}
+
+priv fn Finder.find(mut f: Finder) {
+    let q = fold(f.text.trim())
+    if q.chars.is_empty() {
+        f.hits = [i for i in 0..f.items.len()]
+        return
+    }
+    // Runs of one group, each with what it found; one with no group is a run of its own.
+    let runs: Vec<(f32, Vec<(f32, u64)>)> = []
+    let last = ""
+    for i in 0..f.items.len() {
+        let best: f32 = 0.0
+        for k in 0..f.folded[i].len() {
+            // Another word finds it a little less well than its own label.
+            best = std.f32.max(best, score(f.folded[i][k], q, f.how) * (if k == 0 { 1.0 } else { 0.95 }))
+        }
+        if best <= 0.0 { continue }
+        let g = f.items[i].group
+        if runs.is_empty() || g.is_empty() || g != last { runs.push((0.0, [])) }
+        last = g.clone()
+        let r = runs.len() - 1
+        runs[r].0 = std.f32.max(runs[r].0, best)
+        runs[r].1.push((best, i))
+    }
+    if f.how == Match.Fuzzy {
+        runs.sort_by({ (a: (f32, Vec<(f32, u64)>), b: (f32, Vec<(f32, u64)>)) -> Ordering => better(a.0, b.0) })
+        for r in 0..runs.len() { runs[r].1.sort_by({ (a: (f32, u64), b: (f32, u64)) -> Ordering => better(a.0, b.0) }) }
+    }
+    f.hits = []
+    for r in runs { for h in r.1 { f.hits.push(h.1) } }
+}
+
+priv fn better(a: f32, b: f32) -> Ordering { if a > b { .Less } else if a < b { .Greater } else { .Equal } }

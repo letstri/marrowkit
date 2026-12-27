@@ -6,7 +6,7 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Close, Focused { turn: prim.Turn } }
+priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Close, Focused { turn: prim.Turn } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
@@ -16,6 +16,19 @@ priv fn Did.words(d: Did) -> str {
         Did.Text { s } => "text $s",
         Did.Seek { .. } => "seek",
         Did.Dock { .. } => "dock",
+        Did.Command { m } => match m {
+            prim.CommandMsg.Typed { text } => "text $text",
+            prim.CommandMsg.Step { .. } => "step",
+            prim.CommandMsg.Enter => "take",
+            _ => "command",
+        },
+        Did.Combo { m } => match m {
+            prim.ComboMsg.Typed { text } => "text $text",
+            prim.ComboMsg.Step { .. } => "step",
+            prim.ComboMsg.Enter => "take",
+            prim.ComboMsg.Escape => "close",
+            _ => "combo",
+        },
         Did.Close => "close",
         Did.Focused { .. } => "focus",
     }
@@ -138,6 +151,32 @@ priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
 priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
     let entries = [ui.kit.MenuEntry.Action { id: "edit", label: "Edit", shortcut: "⌘E" }, ui.kit.MenuEntry.Action { id: "copy", label: "Duplicate" }, ui.kit.MenuEntry.Action { id: "move", label: "Move", disabled: true }, ui.kit.MenuEntry.Separator, ui.kit.MenuEntry.Action { id: "delete", label: "Delete", destructive: true }]
     menu(mut v, "menu", ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, entries, menu_opened(entries), 200.0, t.body, t, { s => Did.Step { s } }, { i => Did.Take { i } })
+}
+
+/// Commands in groups under a field that finds them as one types, over the window or in the flow.
+priv fn show_command(mut v: ui.View<Did>, t: Theme) {
+    let c = prim.Command {}
+    c.show([
+        prim.Find { key: "new", label: "New note", group: "Notes", symbol: "plus", chord: .Some((ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })) },
+        prim.Find { key: "open", label: "Open recent", group: "Notes", symbol: "folder", words: ["file"] },
+        prim.Find { key: "print", label: "Print", group: "Notes", symbol: "doc", off: true },
+        prim.Find { key: "side", label: "Hide the sidebar", group: "View", symbol: "sidebar.left" },
+        prim.Find { key: "theme", label: "Theme", group: "View", symbol: "gearshape" },
+    ])
+    command(mut v, "menu", c, "Type a command", SHOW_W, NoneFound {}, prim.Root {}, t, { move m => Did.Command { m } })
+}
+
+/// A field that finds among many and picks one, or several.
+priv fn show_combobox(mut v: ui.View<Did>, t: Theme) {
+    let c = prim.Combo.of([prim.Find { key: b.clone(), label: b.clone() } for b in ["Goldfinch", "Heron", "Kingfisher", "Redwing", "Swift", "Wren"]])
+    let _ = c.list.type("in")
+    c.typed = .Some("in")
+    c.open = true
+    c.list.step(.First)
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => combobox(mut v, "bird", "Bird", "Pick a bird", c, 240.0, false, t, { move m => Did.Combo { m } }) }
+        combobox_list(mut v, "birds", c, ui.Rect.new(SPACE_4, SPACE_4, 240.0, FIELD_H), ui.Rect.new(0.0, 0.0, v.width(), v.height()), NoneFound {}, prim.Root {}, t.body, t, { move m => Did.Combo { m } })
+    }
 }
 
 /// A card that asks one question at a time and offers answers.
@@ -322,6 +361,8 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "toaster" => show_toaster(mut v, t),
         "tabs" => show_tabs(mut v, t),
         "menu" => show_menu(mut v, t),
+        "command" => show_command(mut v, t),
+        "combobox" => show_combobox(mut v, t),
         "ask" => show_ask(mut v, t),
         "chip" => show_chip(mut v, t),
         "inline" => show_inline(mut v, t),
@@ -366,7 +407,7 @@ impl ui.App<Did> for Stage {
         let t = (if s.dark { Theme.dark() } else { Theme.light() }).rooted(s.root)
         v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             // A row stands on a panel's paper, which its notched corners are cut into.
-            if s.name is "virtual-list" | "row" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
+            if s.name is "virtual-list" | "row" | "command" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
             if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
         }
     }

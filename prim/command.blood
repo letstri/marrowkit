@@ -1,0 +1,273 @@
+namespace prim
+
+// A command menu's behaviour and a combobox's, both a `Finder` whose field keeps the keyboard.
+
+/// What a person does in a command menu.
+@derive(Eq)
+pub enum CommandMsg { Typed { text: str }, Step { by: FindStep }, Point { at: u64 }, Take { at: u64 }, Run { key: str }, Enter, Escape, Back, Close, Stay }
+
+/// What it comes to: nothing the app need know, `Typed` (for an app that finds elsewhere), a command
+/// taken by its `key`, or the menu closed.
+@derive(Eq, Show)
+pub enum CommandDid { Nothing, Typed { text: str }, Took { key: str }, Closed }
+
+/// A page left for one further in: what was on it, typed in it and highlighted.
+pub struct CommandPage { title: str, items: Vec<Find>, text: str, lit: Option<str> }
+
+/// A command menu: open or not, its commands, and the pages before this one. The app opens it
+/// (`show`), hears what is taken from `on`, and then closes it (`hide`) or goes a page further in
+/// (`push`, for a command that asks which).
+pub struct Command {
+    open: bool = false,
+    list: Finder = Finder { how: .Fuzzy },
+    /// The page shown, "" the first.
+    title: str = "",
+    back: Vec<CommandPage> = [],
+}
+
+/// Opens on `items`, with nothing typed and the first lit.
+pub fn Command.show(mut c: Command, move items: Vec<Find>) {
+    c.open = true
+    c.title = ""
+    c.back = []
+    c.list = Finder.of(move items, c.list.how, true)
+}
+
+pub fn Command.hide(mut c: Command) { c.open = false }
+
+/// Goes to a page of its own, `title`d, over this one: Escape, or Backspace with nothing typed,
+/// comes back to this one as it is now.
+pub fn Command.push(mut c: Command, title: str, move items: Vec<Find>) {
+    c.back.push(CommandPage { title: c.title.clone(), items: c.list.items.clone(), text: c.list.text.clone(), lit: c.list.lit() })
+    c.title = title.clone()
+    c.list = Finder.of(move items, c.list.how, true)
+}
+
+priv fn Command.pop(mut c: Command) -> bool {
+    let .Ok(p) = try c.back.pop() else { return false }
+    c.title = p.title.clone()
+    c.list = Finder.of(p.items.clone(), c.list.how, true)
+    c.list.type(p.text)
+    if p.lit is .Some(key) { c.list.light(key) }
+    true
+}
+
+/// Does what `m` says. `rows` is the scroll view its rows are in, each at its place, where the one
+/// highlighted is brought into sight. Escape takes back one thing at a time: what is typed, then a
+/// page, then the menu.
+pub fn Command.on(mut c: Command, m: CommandMsg, mut r: Root, rows: ui.Id) -> CommandDid {
+    let was = c.list.at
+    let did = match m {
+        CommandMsg.Typed { text } => {
+            c.list.type(text)
+            CommandDid.Typed { text: text.clone() }
+        }
+        CommandMsg.Step { by } => { c.list.step(by); .Nothing }
+        CommandMsg.Point { at } => { c.list.point(at); return .Nothing }
+        CommandMsg.Take { at } => c.take(.Some(at)),
+        CommandMsg.Run { key } => .Took { key: key.clone() },
+        CommandMsg.Enter => c.take(c.list.at),
+        CommandMsg.Escape => {
+            if !c.list.text.is_empty() {
+                c.list.type("")
+                .Typed { text: "" }
+            } else if c.pop() { .Nothing } else { c.hide(); .Closed }
+        }
+        CommandMsg.Back => { let _ = c.pop(); .Nothing }
+        CommandMsg.Close => { c.hide(); .Closed }
+        CommandMsg.Stay => .Nothing,
+    }
+    if c.list.at != was || !(did is .Nothing) { into_sight(c.list, mut r, rows) }
+    did
+}
+
+priv fn Command.take(c: Command, at: Option<u64>) -> CommandDid {
+    let .Some(i) = at else { return .Nothing }
+    if i >= c.list.hits.len() || c.list.items[c.list.hits[i]].off { return .Nothing }
+    .Took { key: c.list.items[c.list.hits[i]].key.clone() }
+}
+
+/// Brings the one highlighted into sight; the top when it is the first.
+priv fn into_sight(f: Finder, mut r: Root, rows: ui.Id) { if f.at is .Some(i) { r.reveal(rows, rows.index(i)) } }
+
+/// What a person does in a combobox: `Drop` takes one of several away and gives the keyboard to `to`,
+/// `Go` only gives it, `Clear` takes away what is picked and typed, `Flip` is its button.
+@derive(Eq)
+pub enum ComboMsg { Typed { text: str }, Step { by: FindStep }, Point { at: u64 }, Take { at: u64 }, Drop { key: str, to: ui.Id }, Go { to: ui.Id }, Clear, Enter, Back, Flip, Escape, Leave }
+
+/// What it comes to: nothing, `Typed` (for an app that finds elsewhere), or another choice.
+@derive(Eq, Show)
+pub enum ComboDid { Nothing, Typed { text: str }, Picked }
+
+/// A field that finds and picks one of many, or several (`many`). Its text says the one picked until
+/// something else is typed, which finds; left without a pick, it says the one picked again.
+pub struct Combo {
+    list: Finder = Finder { best: false },
+    many: bool = false,
+    open: bool = false,
+    /// What is picked, in the order it was: at most one unless `many`.
+    picks: Vec<Find> = [],
+    /// What is being typed; none while the field says what is picked.
+    typed: Option<str> = .None,
+    /// The one picked before its words were taken out, for Escape to put back.
+    priv was: Option<Find> = .None,
+    /// What a screen reader hears of one just taken away.
+    said: str = "",
+}
+
+pub fn Combo.of(move items: Vec<Find>, many: bool = false) -> Combo { Combo { list: Finder.of(move items, .Contains, false), many } }
+
+/// Picks `key`, as the app has it.
+pub fn Combo.pick(mut c: Combo, key: str) {
+    for x in c.list.items { if x.key == key && !c.has(key) {
+        if !c.many { c.picks = [] }
+        c.picks.push(x.clone())
+    } }
+}
+
+pub fn Combo.has(c: Combo, key: str) -> bool { c.picks.any(|p| p.key == key) }
+
+/// The one picked, by its key.
+pub fn Combo.value(c: Combo) -> Option<str> { if c.picks.is_empty() { .None } else { .Some(c.picks[0].key.clone()) } }
+
+/// What the field says.
+pub fn Combo.text(c: Combo) -> str {
+    if c.typed is .Some(s) { return s.clone() }
+    if c.many || c.picks.is_empty() { "" } else { c.picks[0].label.clone() }
+}
+
+/// Does what `m` says. `field` is where the keyboard belongs, `rows` the scroll view its rows are in.
+pub fn Combo.on(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.Id) -> ComboDid {
+    match m {
+        ComboMsg.Typed { text } => {
+            c.typed = .Some(text.clone())
+            c.list.type(text)
+            // The first found is lit, but first of all the one that is just what was typed.
+            c.list.at = .None
+            if !text.trim().is_empty() {
+                c.list.step(.First)
+                if c.named() is .Some(i) { c.list.point(i) }
+            }
+            c.open = true
+            // Its words taken out, nothing is picked; Escape puts it back.
+            if text.is_empty() && !c.many && !c.picks.is_empty() {
+                c.was = .Some(c.picks[0].clone())
+                c.picks = []
+                return .Picked
+            }
+            return .Typed { text: text.clone() }
+        }
+        ComboMsg.Step { by } => {
+            if c.open { c.list.step(by) } else if by == .Next || by == .Prev { c.unfold(if by == .Next { .First } else { .Last }) } else { return .Nothing }
+            into_sight(c.list, mut r, rows)
+        }
+        ComboMsg.Point { at } => c.list.point(at),
+        ComboMsg.Take { at } => return c.take(at, mut r, field),
+        ComboMsg.Enter => {
+            if !c.open { return .Nothing }
+            if c.list.at is .Some(at) { return c.take(at, mut r, field) }
+            if c.named() is .Some(i) { return c.take(i, mut r, field) }
+        }
+        ComboMsg.Drop { key, to } => {
+            c.drop(key)
+            r.give(to)
+            return .Picked
+        }
+        ComboMsg.Go { to } => r.give(to),
+        ComboMsg.Clear => {
+            let had = !c.picks.is_empty()
+            c.picks = []
+            c.typed = .None
+            c.list.type("")
+            c.list.at = .None
+            c.was = .None
+            r.give(field)
+            if had { return .Picked }
+        }
+        ComboMsg.Back => {
+            if !c.many || c.picks.is_empty() || !c.text().is_empty() { return .Nothing }
+            c.drop(c.picks[c.picks.len() - 1].key.clone())
+            return .Picked
+        }
+        ComboMsg.Flip => {
+            if c.open { return c.fold_up(false) }
+            c.unfold(.Next)
+            c.list.at = .None
+            r.give(field)
+        }
+        ComboMsg.Escape => return c.fold_up(true),
+        ComboMsg.Leave => return c.fold_up(false),
+    }
+    .Nothing
+}
+
+priv fn Combo.drop(mut c: Combo, key: str) {
+    for p in c.picks { if p.key == key { c.said = "${p.label} removed" } }
+    c.picks = [p.clone() for p in c.picks if p.key != key]
+}
+
+/// The place found of the one whose whole name is typed.
+priv fn Combo.named(c: Combo) -> Option<u64> {
+    let said = fold(c.text().trim()).chars
+    if said.is_empty() { return .None }
+    for i in 0..c.list.hits.len() { if fold(c.list.items[c.list.hits[i]].label).chars == said { return .Some(i) } }
+    .None
+}
+
+/// Opens with everything found, nothing typed yet.
+priv fn Combo.unfold(mut c: Combo, by: FindStep) {
+    c.open = true
+    c.said = ""
+    c.was = .None
+    if c.typed is .None { c.list.type("") }
+    c.list.at = .None
+    c.list.step(by)
+}
+
+/// Closes, the field saying what is picked again.
+priv fn Combo.fold_up(mut c: Combo, undo: bool) -> ComboDid {
+    c.open = false
+    c.typed = .None
+    c.list.type("")
+    c.list.at = .None
+    let was = c.was.clone()
+    c.was = .None
+    if undo && c.picks.is_empty() && was is .Some(p) {
+        c.picks = [p.clone()]
+        return .Picked
+    }
+    .Nothing
+}
+
+priv fn Combo.take(mut c: Combo, at: u64, mut r: Root, field: ui.Id) -> ComboDid {
+    if at >= c.list.hits.len() || c.list.items[c.list.hits[at]].off { return .Nothing }
+    let x = c.list.items[c.list.hits[at]].clone()
+    r.give(field)
+    if !c.many {
+        c.picks = [x]
+        let _ = c.fold_up(false)
+        return .Picked
+    }
+    if c.has(x.key) { c.picks = [p.clone() for p in c.picks if p.key != x.key] } else { c.picks.push(x.clone()) }
+    // It stays open for the next, everything found again, still on the one just picked.
+    if c.typed is .Some(_) {
+        c.typed = .None
+        c.list.type("")
+        c.list.light(x.key)
+    }
+    .Picked
+}
+
+/// The window's turn (`Root.frame`'s, which the app hands on with `Root.took`): a press in its field
+/// opens it, and it closes, taking nothing, when the keyboard goes elsewhere than its list, or the
+/// window behind another.
+pub fn Combo.turned(mut c: Combo, t: Turn, field: ui.Id, rows: ui.Id) {
+    if t.pressed == field && !field.is_none() && !c.open {
+        c.unfold(.Next)
+        c.list.at = .None
+    }
+    if !c.open { return }
+    let gone = t.moved is .Some(m) && m.from == field && !m.to.is_none() && m.to != field
+    if gone && t.moved is .Some(m) { for i in 0..c.list.hits.len() { if m.to == rows.index(i) { gone = false } } }
+    if gone || t.left { let _ = c.fold_up(false) }
+}
