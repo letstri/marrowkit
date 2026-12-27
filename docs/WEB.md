@@ -1,7 +1,8 @@
 # MarrowKit on the web
 
-The web side is a shadcn registry of React components on UI SDK, styled with Tailwind 4 from
-generated tokens, plus what `marrow` writes into an app. Read [ARCHITECTURE.md](ARCHITECTURE.md) first.
+The web side is a shadcn registry of React components on UI SDK. Their look is Tailwind 4 by
+default, from generated tokens; an app without Tailwind uses the same components with one plain
+stylesheet compiled from their classes. Read [ARCHITECTURE.md](ARCHITECTURE.md) first.
 
 ## What does the web's work
 
@@ -12,68 +13,249 @@ shadcn CLI 4.24 (MIT).
 | Need | Done by | Ours |
 |---|---|---|
 | Focus, keyboard, ARIA, layers, dismissal, positioning | UI SDK parts | nothing |
-| URLs, links, params, search, guards, history, scroll | TanStack Router | the route files |
-| SSR, prerender, the server | TanStack Start (`prerender: { enabled, crawlLinks }`) | one line of config |
+| URLs, links, params, guards, history, scroll | TanStack Router | the route files |
+| SSR, prerender, the server | TanStack Start | one line of config |
 | Server data, caching | TanStack Query | nothing |
-| Classes, variants | Tailwind; state through UI SDK's `data-*` attributes | the class strings |
+| Classes, variants, merging an override | Tailwind, shadcn's `cn` (tailwind-merge) | the class strings |
 | Installing and owning components | shadcn CLI, GitHub registry | `registry.json` |
 | Fonts | `geist`: Geist, Geist Mono, Geist Pixel | nothing |
-| Class merging | `clsx` + `tailwind-merge` (what shadcn's `cn` is) | nothing |
 
-Lines of ours a library already does were looked for in the prototype and dropped: no positioning,
-no focus trap, no roving focus, no router, no store beyond `useSyncExternalStore`, no toast queue
-(UI SDK's `createToaster`), no confirm dialog state (`createConfirm`), no virtual list
-(`createVirtualizer`). What remains ours is measured below.
+Not ours, because a library does it: positioning, focus trap, roving focus, router, a store beyond
+`useSyncExternalStore`, a toast queue (`createToaster`), confirm state (`createConfirm`), a virtual
+list (`createVirtualizer`).
+
+## A component: structure, and its look in one object
+
+```tsx
+import { Button as Base } from "@ui-sdk/react/button"
+import type { ComponentProps } from "react"
+import { cn } from "@/lib/utils"
+
+// The look, and only the look. Swap this object and nothing below changes.
+const look = {
+  root: "mk notch inline-flex cursor-default items-center justify-center gap-1.5 font-medium ...",
+  variant: {
+    primary: "text-mk-button-fg [--fill:var(--mk-color-button)] hover:[--fill:var(--mk-color-button-hover)] ...",
+    outline: "text-mk-fg [--edge:var(--mk-color-hairline)] hover:[--fill:var(--mk-color-accent)] ...",
+    ghost: "...",
+    destructive: "...",
+  },
+  size: { default: "h-7 px-3 text-(length:--mk-text-sm)", sm: "h-6 px-2 text-(length:--mk-text-sm)" },
+}
+
+type Props = ComponentProps<typeof Base> & { variant?: keyof typeof look.variant; size?: keyof typeof look.size }
+
+function Button({ variant = "primary", size = "default", className, ...props }: Props) {
+  return <Base data-slot="button" data-variant={variant} data-size={size} className={cn(look.root, look.variant[variant], look.size[size], className)} {...props} />
+}
+
+export { Button }
+```
+
+Every component has this shape, and no more machinery than a shadcn user has seen: a plain object
+(no `cva`, no theme provider, no style props), UI SDK's part underneath, `cn`, `className` passed
+through. What is fixed for every component, so that the look can be replaced without reading the rest:
+
+- the look is the one object named `look`, a key a part (`root`, `label`, `thumb`) and, where there
+  are any, `variant` and `size`;
+- the root carries `data-slot`, `data-variant` and `data-size`; UI SDK adds the states
+  (`data-checked`, `data-disabled`, `data-open`, `data-starting-style`), so a look written as plain
+  CSS has everything to select on without touching the component;
+- no class name appears outside `look`.
+
+Names in Tailwind are under `mk-`: colours are `text-mk-fg`, `bg-mk-surface`; faces `font-mk`; sizes
+come straight from the tokens as `text-(length:--mk-text-sm)`. This was changed after trying the
+kit in a project made by `shadcn init`: shadcn's theme already has `--color-accent`, `--color-muted`,
+`--color-input` and `--color-destructive`, and unprefixed names of ours replaced them for the app's
+other components. Sizes are not theme keys at all, because tailwind-merge takes an unknown
+`text-*` for a colour and would drop a custom size next to a colour (checked: with these names it
+keeps both, and `cn("h-7 px-3", "h-10")` gives `px-3 h-10`).
+
+## Without Tailwind
+
+One source for the look, nothing kept twice: the gate runs Tailwind once over the registry's own
+components (`styles/plain.entry.css`: Tailwind's theme and utilities without its preflight, our
+`marrowkit.css`, `@source "../ui"`) and commits the result wrapped in a layer as
+`styles/marrowkit.plain.css`. An app with no Tailwind imports that file and uses the components
+exactly as they are. No build step of ours runs in the app; it is a CSS file, so it works in any
+bundler or with none.
+
+Measured on the tasks example built both ways, same components, same generated screens:
+
+| | With Tailwind | Without |
+|---|---|---|
+| Screenshots (dark, light, one task, forced colours) | | identical to the pixel, all four |
+| CSS in the app | 39 KB, 8.4 KB gzip (a bare Vite app after `shadcn init` and one button) | 27.5 KB, 5.5 KB gzip |
+| of which the tokens (colours, sizes, 40-odd glyph masks) | 18 KB, 3.0 KB gzip | the same |
+| Tailwind in `package.json` | yes | no |
+| The page outside the kit | reset by Tailwind's preflight, the app's own choice | untouched: a bare `<button>` keeps its 2px outset border, an `<h2>` its margin and size |
+
+What it is like, honestly. Good: it covers every component the registry has, automatically, and
+cannot drift from the default look. The class names in the DOM are Tailwind's (`inline-flex`,
+`h-7`), which nobody reads and which are all inside `@layer marrowkit`, so an app's own `.flex` wins
+over ours rather than the reverse. Costs: it defines a few of Tailwind's variables on `:root`
+(`--spacing`, `--font-weight-medium`, `--default-transition-duration`), which an app with the same
+names would see; it holds every component's CSS whether used or not (5.4 KB gzip for eight
+components, so perhaps 10 KB for fourteen); and a person who wants to *read* the look as CSS reads
+utilities. For that person there is the swap.
+
+### Rewriting one component's look by hand
+
+In `examples/plain` the button's `look` is replaced and nothing else in the file:
+
+```tsx
+import "./button.css"
+
+const look = {
+  root: "my-button",
+  variant: { primary: "", outline: "", ghost: "", destructive: "" },
+  size: { default: "", sm: "" },
+}
+```
+
+```css
+.my-button { display: inline-flex; align-items: center; height: var(--mk-h-control); padding: 0 var(--mk-space-6);
+  border: 1px solid transparent; border-radius: 6px; font: 500 var(--mk-text-sm) / 1 inherit; color: var(--mk-color-fg); }
+.my-button[data-size="sm"] { height: var(--mk-h-sm); padding: 0 var(--mk-space-4); }
+.my-button[data-variant="primary"] { background: var(--mk-color-button); color: var(--mk-color-button-fg); }
+.my-button[data-variant="outline"] { border-color: var(--mk-color-hairline); }
+.my-button[data-disabled] { opacity: var(--mk-dim); pointer-events: none; }
+```
+
+Seventeen lines of CSS in the prototype; the stylesheet is imported by the component, so it is
+split with it (its own 1.1 KB chunk) and server-rendered pages link it. CSS modules work the same
+way (`root: s.button`); plain CSS with the data attributes is shown because it needs no bundler
+feature and the selectors are the ones a person overriding from outside would write anyway.
+The hand-written look is an example on one component, not a second kit: the other thirteen are
+not rewritten, and the gate does not hold a hand-written look to the default's pixels.
+
+## Beside other styles
+
+- **Nothing of ours selects an element.** No `*`, `body`, `button` or `:root` rule but custom
+  properties. What a kit element needs of a reset is the class `mk` on that element
+  (`:where(.mk)`: box-sizing, margin, padding, border, background, font, colour), which repeats
+  Tailwind's preflight where there is one and stands in for it where there is none. The kit's
+  paper, ink and face on a page are opt-in: `class="mk-page"` on `<body>`.
+- **Layers.** With Tailwind, our rules are Tailwind's utilities and its `base` layer, so an app's
+  utilities and ours are peers and `cn` settles a clash in favour of the caller's `className`.
+  Without it, everything is in `@layer marrowkit`: any style of the app's that is in no layer wins
+  whatever its specificity, and an app with layers of its own puts ours first
+  (`@layer ui-sdk, marrowkit, app;`). UI SDK's own `layer.css` declares `ui-sdk` below everything.
+- **CSS modules, or any other CSS.** The components take `className`; a module's class is in no
+  layer, so it wins.
+
+## Changing one button
+
+```tsx
+<Button className="h-10">Save</Button>                     // Tailwind: cn drops the look's h-7
+<Button className="tall">Save</Button>                     // any CSS:  .tall { height: 40px; --fill: #c81e1e }
+```
+
+Both were run: 28px became 40px. For every primary button at once:
+`[data-slot="button"][data-variant="primary"] { --fill: ... }` in the app's CSS, or edit the `look`
+object, since the file is the app's.
+
+## Themes, motion, contrast
+
+- **Dark and light.** `data-theme="dark"` or `"light"` on `<html>`, or on any element for its subtree
+  (a light card in a dark page: run, it works); with no attribute, the system's preference. Each
+  block also sets `color-scheme`, so scrollbars and form controls follow.
+- **Reduce Motion.** Every duration token is `0ms` under `prefers-reduced-motion: reduce`, so a
+  transition written with a token stops without a variant on each component (the switch's thumb:
+  0.22s, then 0s).
+- **Forced colours.** A notched box paints its border and fill as backgrounds, which forced colours
+  remove; under `forced-colors: active` the notch gives way to a real one-pixel border in
+  `ButtonText` (`GrayText` when disabled) and marks are drawn in `CanvasText`. Run and looked at:
+  every control has its outline. One defect seen: a checked checkbox showed no mark; to fix in
+  direction 2, with a screenshot test.
+- **Focus.** `:focus-visible` on kit elements only, one pixel in `--mk-color-focus`, outside the
+  notch because the element itself is never clipped.
+
+## The look itself
+
+- **Tokens.** `marrow tokens` reads `desktop/kit/theme.blood`, `pixel.blood` and `motion.blood` and writes
+  `--mk-color-*`, `--mk-space-*`, `--mk-text-*`, `--mk-h-*`, durations and steps. Blood's `ui` blends
+  translucent inks in linear light and a browser in sRGB, so an ink with alpha is converted to the
+  alpha that gives the same result over the page's paper.
+- **Notched corners.** The utility `notch`: two pseudo-elements, an edge layer and a fill layer, each
+  clipped by a stepped `clip-path: polygon()`, coloured by `--edge` and `--fill`, which variants and
+  states set. (The fill layer must paint the paper under a transparent fill, or the edge layer
+  shows through an outline button: seen in the prototype, a one-line fix.)
+- **Pixel marks.** Each `GLYPH_*` bitmap becomes `--mk-glyph-<name>`, a data-URI SVG of its cells;
+  `mark-<name>` draws it as a CSS mask in `currentColor`.
+- **Dither.** The utility `dither`, a generated two-cell pattern.
+- **Type.** Geist, Geist Mono and Geist Pixel from `geist`.
+
+Licences: UI SDK, TanStack, Tailwind and shadcn's CLI are dependencies, not copies. Any component
+file started from shadcn's `ui-sdk` base (MIT) is named in `web/THIRD_PARTY_NOTICES.md`, with Geist's
+OFL; the compiled stylesheet keeps Tailwind's MIT banner. The makers' logos are not in the
+registry, and a gate step fails on a file there that names one.
+
+## Installing, as tried (shadcn 4.24.1)
+
+With Tailwind:
+
+```
+npx shadcn@latest init --base ui-sdk --preset nova
+npx shadcn@latest add <registry>/marrowkit <registry>/button <registry>/layout
+```
+
+`init` wrote `components.json`, `lib/utils.ts` and shadcn's theme; `add` wrote `styles/tokens.css`,
+`styles/marrowkit.css` and the components, installed `@ui-sdk/react` and `geist`, and put
+`@import "./styles/marrowkit.css";` into the app's stylesheet by itself (the item's `css` field).
+The app built and showed the buttons. Without `--preset`, `init` stops at a question.
+
+Without Tailwind: `init` refuses ("No Tailwind CSS configuration found … Install Tailwind CSS then
+try again"). `add` does not check, so the smallest honest way is one file by hand and the same
+command:
+
+```json
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york", "rsc": false, "tsx": true,
+  "tailwind": { "config": "", "css": "src/index.css", "baseColor": "neutral", "cssVariables": true },
+  "aliases": { "components": "@/components", "utils": "@/lib/utils", "ui": "@/components/ui", "lib": "@/lib", "hooks": "@/hooks" }
+}
+```
+
+```
+npx shadcn@latest add <registry>/marrowkit-plain <registry>/button <registry>/layout
+```
+
+It wrote `styles/marrowkit.plain.css`, `lib/utils.ts` (a `cn` that only joins: there is nothing to
+merge) and the components, installed `@ui-sdk/react` and `geist`, and left the app's CSS alone. The
+app then imports two files once, `@ui-sdk/core/layer.css` and `./styles/marrowkit.plain.css`. Built
+and shown in a project with no Tailwind in `package.json`. For someone who will not use the shadcn
+CLI at all, the same files are in `web/registry/` to copy, and the README says which.
+
+`<registry>` was a local build of the registry served over HTTP (`shadcn build`, then item URLs);
+in the repository it is `letstri/marrowkit`. No command of our own is needed.
 
 ## Ours, measured (the tasks example)
 
-| File | Lines | Kind |
-|---|---|---|
-| `styles/marrowkit.css` | 74 | hand-written, once for every app |
-| `styles/tokens.css` | 220 | generated |
-| 7 components (button 28, text-field 22, checkbox 19, switch 19, toaster 16, badge 15, empty-state 13) | 132 | hand-written, once |
-| `marrow/react.ts` | 11 | hand-written, once |
-| `marrow/core.ts` (binding) | 71 | generated (hand-written in the prototype) |
-| `marrow/types.ts` | 32 | generated |
-| `screens/screens.tsx` | 57 | generated |
-| `router.tsx`, `__root.tsx`, two route files | 94 | the app's shell, hand-written |
+| File | Before | Now | Kind |
+|---|---|---|---|
+| `styles/marrowkit.css` | 74 | 83 | hand-written, once for every app |
+| `styles/tokens.css` | 220 lines, 12 KB | 235 lines, 18 KB, 3.0 KB gzip | generated (the dark colours are now written twice, for the system and for the attribute) |
+| `styles/marrowkit.plain.css` | none | 29.6 KB, 5.4 KB gzip, tokens included | generated |
+| the same seven components | 132 | 153 | hand-written, once; the growth is the `look` object and the data attributes |
+| `layout.tsx`, `title.tsx` | none | 27, 10 | hand-written, once |
+| `screens/screens.tsx` | 57, with Tailwind classes | 59, with none | generated |
+| `marrow/core.ts`, `types.ts`, `react.ts` | 71, 32, 11 | the same | generated, generated, hand-written |
+| `router.tsx`, `__root.tsx`, two route files | 94 | 95 | the app's shell |
+| CSS the page loads, gzip | 6.8 KB | 5.5 KB without Tailwind | |
 
-Client download, gzip: JS 155.5 KB, of which React, Router and Start are 101 KB, the UI SDK chunk
-for five primitives 44 KB, and everything of ours about 6 KB; the core 41.7 KB of wasm; CSS 6.8 KB.
+Client JavaScript, gzip: 155.5 KB before; the same without Tailwind; 164.5 KB with it, the 9 KB
+being tailwind-merge inside shadcn's `cn`, which the Tailwind path needs so that a caller's class
+beats the look's. React, Router and Start are 101 KB of it, UI SDK's chunk for five primitives 44 KB,
+ours about 6 KB; the core is 41.7 KB of wasm.
 
 ## React first
 
 React 19, alone. UI SDK's React adapter is its widest (56 components) and needs React 19; its
 Solid adapter is for Solid 2 only; TanStack Start for Solid is not at parity; shadcn's CLI and its
-`ui-sdk` base are React; and it is what the owner ships daily. Solid is not lost: the translator
-emits TSX from a table, and Solid's TSX differs in a handful of spellings (`class`, `<For>`, signals
-read as calls), so it is a second target later, with a second set of component files, when there
-is a project that needs it.
-
-## The look
-
-Recognisably the same kit, by CSS and generated assets, with no image files:
-
-- **Tokens.** `marrow tokens` reads `desktop/kit/theme.blood`, `pixel.blood` and `motion.blood` and writes
-  `--mk-color-*` for `.dark` and `.light`, `--mk-space-*`, `--mk-text-*`, `--mk-h-*`, durations and steps.
-  Blood's `ui` blends translucent inks in linear light and a browser in sRGB, so an ink with alpha is
-  converted to the alpha that gives the same result over the page's paper (accent 0.103 becomes
-  0.05). Colours and sizes share no names: the prototype emitted `hairline` twice, hence the
-  `color-`, `space-` prefixes.
-- **Notched corners.** A Tailwind utility `notch`: two pseudo-elements, an edge layer and a fill
-  layer, each clipped by a stepped `clip-path: polygon()` of `--mk-cell` steps (two cells off the
-  edge row, one off the next, as `pixel.blood` says), coloured by `--edge` and `--fill`, which variants
-  and states set. The element itself is not clipped, so the focus outline shows whole.
-- **Pixel marks.** Each `GLYPH_*` bitmap becomes `--mk-glyph-<name>`, a data-URI SVG of its cells,
-  with its width and height; the utility `mark-<name>` draws it as a CSS mask in `currentColor`, so a
-  mark takes its ink and dims with its control.
-- **Dither.** A utility `dither`: a mask of a generated two-cell pattern, for the disabled look and drop shades.
-- **Type.** Geist, Geist Mono and Geist Pixel from `geist`, with tabular figures where the kit has them.
-- **Themes.** `.dark` and `.light` on `<html>`; with neither, `prefers-color-scheme`.
-
-Licences: UI SDK, TanStack, Tailwind and shadcn's CLI are dependencies, not copies. Any component
-file started from shadcn's `ui-sdk` base (MIT) is named in `web/THIRD_PARTY_NOTICES.md`, with Geist's
-OFL. The makers' logos are not in the registry, and a gate step fails on a file there that names one.
+`ui-sdk` base are React; and it is what the owner ships daily. Solid is a second target of the
+translator later, with a second set of component files, when a project needs it.
 
 ## Every kit component and its web counterpart
 
@@ -94,6 +276,8 @@ OFL. The makers' logos are not in the registry, and a gate step fails on a file 
 | `toast` | `toaster.tsx` | Toast, `createToaster` | yes |
 | `tabs` (plain) | `tabs.tsx` | Tabs | yes |
 | `list` (a menu's rows, sections) | `menu.tsx` | Menu, with its context trigger and typeahead | yes |
+| rows, columns, spacers (`ui`'s own) | `layout.tsx`: Row, Col, Spacer | none | yes |
+| a screen's title | `title.tsx` | none | yes |
 | `panel` | `popover.tsx` | Popover | later |
 | `tile` | `tiles.tsx` | RadioGroup, SegmentedControl | later |
 | `chip` | `chip.tsx` | none; Button when it presses | later |
@@ -110,19 +294,25 @@ OFL. The makers' logos are not in the registry, and a gate step fails on a file 
 | `marks`, `pixel`, `theme`, `motion` | `tokens.css`, `marrowkit.css` | | yes |
 | docking (`prim`) | splits | Resizable; tab groups are ours | later |
 
-A web component's props are the kit's names in the web's spelling, and are fixed here so the
-translator and the kit can be written side by side: `variant` and `size` are the lower-case kit enum
+A web component's props are the kit's names in the web's spelling, fixed here so the translator
+and the kit can be written side by side: `variant` and `size` are the lower-case kit enum
 (`"primary" | "outline" | "ghost" | "destructive"`; `"default" | "sm" | "icon" | "icon-sm"`), a label
 is `children`, a control with no message is `disabled`, a checkbox takes `checked` and
-`onCheckedChange`, a field `value`, `onValueChange` and `onEnter`, and every root carries `data-slot`.
+`onCheckedChange`, a field `value`, `onValueChange` and `onEnter`; `Row` and `Col` take `gap` (the
+number of the kit's `SPACE_n`), `align`, `fill` and `as`.
 
 ## The registry
 
-`registry.json` at the repository's root, items pointing into `web/registry/`. One item of type
-`registry:base` named `marrowkit` carries the dependencies, the two CSS files, the fonts and `cn`; one
-`registry:ui` item a component, depending on `letstri/marrowkit/marrowkit` by its full name (same-repo
-dependencies need it). `marrow/react.ts` is a `registry:lib` item. No binary files: marks and dither
-are CSS. A tag in the address (`#v0.1.0`) pins a version.
+`registry.json` at the repository's root, items pointing into `web/registry/`:
+
+- `marrowkit` (`registry:style`): `tokens.css`, `marrowkit.css`, the dependencies, and
+  `css: { "@import \"./styles/marrowkit.css\"": {} }`.
+- `marrowkit-plain` (`registry:item`): `marrowkit.plain.css` and the joining `lib/utils.ts`.
+- one `registry:ui` item a component.
+
+A component does not depend on either base item, so the same `button` installs on both paths; the
+README says to add one base first. No binary files: marks and dither are CSS. A tag in the address
+(`#v0.1.0`) pins a version. `shadcn registry validate` and `shadcn build` passed on this shape.
 
 ## The core in a web app
 
@@ -134,17 +324,29 @@ stable objects. A call costs microseconds (3.3 µs for the list in Node).
 
 A `Core` belongs to a router: `getRouter()` makes one, so the server has one a request. State crosses
 to the browser through the Router's `dehydrate` and `hydrate` as a `Loaded` message. The URL is the
-Router's: a loader sends the core what the address says (`Show`), a guard reads a view model in
+Router's: a loader sends the core what the address says, a guard reads a view model in
 `beforeLoad` and redirects.
 
-Open: the prerendered pages hydrate with a recoverable mismatch in production builds (React 418,
-at the route's Suspense boundary; the dev server's SSR is clean; the page then works). It is not
-the wasm's top-level `await` (removing it changed nothing) and one confirmed half was importing the
-stylesheet with `?url`, whose hash differed between the two builds; import it plainly. Direction 5
-finds the rest; its gate is zero console errors.
+### The hydration error, found
 
-Also learned: pages that differ only by a search parameter prerender to one file, so a filter that
-must be its own static page is a path parameter.
+The prerendered page failed to hydrate (React 418) in production builds. With a development build
+of React the differing node was the route's whole content: the server had rendered the list and
+the browser rendered nothing in its place. The browser's match for `/` was `pending` with `ssr:
+false`; the HTML's dehydrated match was `{"show":"done"}`. The cause: `crawlLinks` follows the
+filter links `/?show=open` and `/?show=done`, and a static file has no query, so all three
+addresses were written to the one `index.html`, the last one winning; the page at `/` then carried
+another address's match ids, the Router found none for its own, and started the route from
+nothing. It was neither the wasm's top-level `await` nor code splitting.
+
+Two things follow, and the example takes both. A screen that is prerendered must differ from
+another by its *path*: the example's filter becomes `/`, `/open`, `/done`. And the prerender skips
+anything with a query (`prerender: { filter: ({ path }) => !path.includes("?") }`), so a stray link
+cannot overwrite a page. With the filter in place the page at `/` hydrates with no error in a
+production build. A static host must also answer an address that was not prerendered with the
+SPA shell or a 404, never with another page's HTML.
+
+One smaller cause found on the way: a stylesheet imported with `?url` gets a different hash in the
+client and server builds, and the link in the HTML then points at nothing; import it plainly.
 
 ## Browser tests
 
@@ -153,15 +355,22 @@ Playwright, in Chromium, WebKit and Firefox, on the gallery and the example, no 
 - **SSR:** with JavaScript off, each page's text and every link's `href` are present.
 - **Keyboard:** Tab reaches every control once and in order; Space and Enter act; Escape closes the
   innermost layer and focus returns to its opener; arrows move in menus, tabs and radio groups.
-- **Focus:** the ring shows after a key and not after a press (`:focus-visible`); it is not clipped by a notch.
-- **Accessibility:** `ariaSnapshot()` of each gallery section against a committed snapshot: names, roles, states.
+- **Focus:** the ring shows after a key and not after a press; it is not clipped by a notch.
+- **Accessibility:** `ariaSnapshot()` of each gallery section against a committed snapshot.
 - **Behaviour (example):** type and Enter adds; the toast is announced; a filter link changes the
   URL and the list; a row's link opens its page; Back returns; an unknown id redirects.
-- **Look:** screenshots of the gallery in both themes against committed ones.
+- **Look:** screenshots of the gallery in both themes against committed ones; **and the gallery
+  built without Tailwind must give the same screenshots**, which is what keeps the plain
+  stylesheet honest.
+- **Beside others:** on the no-Tailwind build, a bare `<button>` and `<h2>` added to the page keep
+  the browser's own styles; a class of the app's changes one button's height.
+- **Themes and preferences:** `data-theme` on the page and on a subtree, the system's scheme with no
+  attribute, Reduce Motion (a token's duration is 0), forced colours (every control outlined, a
+  checked box marked).
 - **Console:** no error or warning on any page.
 
-The prototype ran the SSR, keyboard, behaviour and accessibility checks above on the example and passed
-them, apart from the console item.
+Run in the prototype: SSR, keyboard, behaviour and accessibility on the example; the equality of
+the two builds; the host page untouched; the override; themes, Reduce Motion and forced colours.
 
 ## When UI SDK changes
 
