@@ -24,4 +24,7 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
 - `marrow tokens`: a kit's sizes, times, springs, steps, bitmap marks and themes as CSS custom properties.
 - `marrow types`: TypeScript for every type of a core that derives `std.Json`.
 - `marrow bind`: a core as a typed class for TypeScript, over wasm.
+- `marrow view` and `marrow web`: screens as React components, by a contract that says what each function
+  of the kit is on the web and an app's file with its addresses and its own components.
+- `marrow check-contract`: which line of the contract a change of the kit or of a component left behind.
 - What it cannot carry over is refused with its file, its line and what to write instead, all in one run.

@@ -78,10 +78,10 @@ UI SDK toaster on the web.
 - **A platform screen.** A screen that needs something outside the subset (a canvas, an editor, a
   drag) is written twice on purpose: `chart.blood` in the desktop app and `chart.tsx` in the web app,
   both taking the same view model type, which is still generated. The translator never sees it.
-- **A platform component.** A kit component without a web counterpart gets one line in the contract
-  that names a component the web app supplies.
+- **A platform component.** A kit component without a web counterpart gets a line in the app's
+  routes file that names a component the web app supplies.
 - **Untranslatable code** is an error with its file and line and what to do instead
-  (`screens.blood:5: '.iter()' is not in the portable subset: compute it in the view model`).
+  (`screens.blood:5: a screen works nothing out, and + does: make the result a field of the view model`).
   Nothing is guessed, skipped or stubbed, and no output file is written.
 
 ## The repository
@@ -175,8 +175,9 @@ registry address's `#tag`. A change to a kit component's parameters is a change 
 `check.sh` at the root runs, in order and a part at a time: nothing private and one version;
 `desktop/check.sh`; `blood test compiler`; `marrow tokens` and a
 diff against the committed `tokens.css` (stale output fails); what `marrow bind` writes, type-checked;
-`marrow check-contract` (every `pub fn` of
-the kit the contract names exists with that many parameters, every web file it names exists); the
+`marrow check-contract` (every function of
+the kit the contract names exists with those parameters, in that order and of a type its line fits, and
+every component with the kit's variants); the
 plain stylesheet compiled again and diffed as the tokens are; `shadcn registry validate`; the gallery
 built both ways and its browser tests, among them its screenshots with Tailwind and without, equal
 to the pixel; the example built both ways (`blood build examples/tasks/app`,
@@ -311,6 +312,6 @@ Order: 0, then 1 ∥ 2 ∥ 3, then 4 ∥ 5, then 6.
 - No screen reader was run on the web kit: its roles, names and descriptions are tested, not what one says.
 - The registry was not served from GitHub (nothing was pushed); `--base ui-sdk` exists in the CLI but is not in shadcn's prose docs.
 - The web look was not compared with the desktop pixel by pixel, nor at fractional device pixel ratios.
-- Hot reload through `marrow` was not timed. Motion's `linear()` curves are generated and held to the
+- Hot reload was timed to the file `marrow` writes (COMPILER.md), not to the changed page. Motion's `linear()` curves are generated and held to the
   spring's own path by a test, but no component plays one yet.
 - The npm names were reported free; not checked here.
