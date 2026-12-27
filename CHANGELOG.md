@@ -10,7 +10,8 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
 
 ### Web
 
-- The workspace, its pinned versions, the tokens of the desktop kit as CSS, and an empty gallery.
+- The workspace, its pinned versions, the tokens of the desktop kit as CSS, the look for Tailwind and
+  the plain stylesheet compiled from it, both as registry items, and an empty gallery.
 
 ### Compiler
 

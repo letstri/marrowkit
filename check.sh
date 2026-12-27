@@ -4,12 +4,15 @@
 #   sh check.sh                  every step, in the order below
 #   sh check.sh compiler         the steps of one part; several may be named:
 #                                private desktop compiler web example
+#   sh check.sh installs         the two install paths of docs/WEB.md in scratch apps; it needs the
+#                                network, so it runs only when named
 #
 #   private    nothing of another application, no person's path or address, no maker's logo; one version
 #   desktop    desktop/check.sh
 #   compiler   marrow's check, tests and lint; the tokens it writes are the committed ones; what it
 #              writes for the example type-checks; the contract matches the kit and the web
-#   web        the registry is valid and serves only web/registry; the gallery, built
+#   web        the plain stylesheet compiled again is the committed one; the registry is valid and
+#              serves only web/registry; the gallery, built with Tailwind and without, looks the same
 #   example    the tasks example: core, desktop app, then the web app from what marrow writes; the
 #              example with no Tailwind
 #   browser    (part of web and of example) Playwright on each built site
@@ -151,6 +154,10 @@ site() { # <package folder>
 
 web() {
     node_ready
+    say "web: marrowkit.plain.css is what the components compile to"
+    (cd web && run node plain.mjs "$tmp/plain.css")
+    diff web/registry/styles/marrowkit.plain.css "$tmp/plain.css" >&2 || die "web/registry/styles/marrowkit.plain.css is stale: in web/, pnpm run plain"
+
     say "web: the registry"
     run pnpm exec shadcn registry validate
     node -e '
@@ -205,16 +212,26 @@ example() {
     site examples/tasks/web
 
     say "example: the kit with no Tailwind"
-    if [ -f examples/plain-css/vite.config.ts ]; then
-        (cd examples/plain-css && run pnpm list --depth Infinity --parseable && if grep -i tailwind "$tmp/log" >&2; then die "examples/plain-css depends on Tailwind (above)"; fi)
-        site examples/plain-css
-        if grep -rliE 'tailwindcss|@tailwind' examples/plain-css/dist >&2; then die "examples/plain-css was built with Tailwind (above)"; fi
-    else skip "examples/plain-css (waits for its vite.config.ts)"; fi
+    if [ -f examples/plain/vite.config.ts ]; then
+        (cd examples/plain && run pnpm list --depth Infinity --parseable && if grep -i tailwind "$tmp/log" >&2; then die "examples/plain depends on Tailwind (above)"; fi)
+        site examples/plain
+        if grep -rliE 'tailwindcss|@tailwind' examples/plain/dist >&2; then die "examples/plain was built with Tailwind (above)"; fi
+    else skip "examples/plain (waits for its vite.config.ts)"; fi
 }
 
-[ $# -gt 0 ] || set -- private desktop compiler web example
+installs() {
+    node_ready
+    say "installs: an app with Tailwind and one without"
+    (cd web && node installs.mjs) || die "an install path of docs/WEB.md does not work (above)"
+}
+
+all="private desktop compiler web example"
+if [ $# -eq 0 ]; then
+    set -- $all
+    skip "the two install paths (they need the network: sh check.sh installs)"
+fi
 for part in "$@"; do
-    case $part in private | desktop | compiler | web | example) ;; *) die "no part named $part: private desktop compiler web example" ;; esac
+    case $part in private | desktop | compiler | web | example | installs) ;; *) die "no part named $part: $all installs" ;; esac
 done
 for part in "$@"; do "$part"; done
 

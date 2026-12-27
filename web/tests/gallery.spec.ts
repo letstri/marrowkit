@@ -13,3 +13,15 @@ test("the console is silent", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" })
   expect(said).toEqual([])
 })
+
+for (const colorScheme of ["light", "dark"] as const)
+  test(`the look is the same with Tailwind and without, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    const shot = async (url: string) => {
+      await page.goto(url, { waitUntil: "networkidle" })
+      return page.screenshot({ fullPage: true, animations: "disabled" })
+    }
+    const tailwind = await shot(process.env.MK_GALLERY!)
+    const plain = await shot(process.env.MK_GALLERY_PLAIN!)
+    expect(tailwind.equals(plain)).toBe(true)
+  })

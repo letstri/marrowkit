@@ -2,11 +2,15 @@ import { existsSync } from "node:fs"
 import { createServer } from "node:net"
 import { chromium, firefox, webkit, type PlaywrightTestConfig } from "@playwright/test"
 
-/** The browser tests of one built site: `preview`, run in `cwd`, serves it on a port no one else has. */
-export async function browserTests(preview: string, cwd = "."): Promise<PlaywrightTestConfig> {
-  // The workers read this file too, and find the port the first reading took.
-  const port = (process.env.MK_PORT ??= String(await freePort()))
-  const baseURL = `http://127.0.0.1:${port}`
+/** One built site to test: `vite preview` serves it on a port no one else has, and the environment
+    variable `address` tells the tests where. */
+type Site = { address: string; cwd?: string; env?: Record<string, string> }
+
+/** The browser tests of some built sites; a relative address in a test is the first one's. */
+export async function browserTests(...sites: Site[]): Promise<PlaywrightTestConfig> {
+  // The workers read this file too, and find the addresses the first reading set.
+  for (const s of sites) process.env[s.address] ??= `http://127.0.0.1:${await freePort()}`
+  const url = (s: Site) => process.env[s.address]!
   const every = Object.entries({ chromium, webkit, firefox })
   // A browser that is not on this machine is left out and named; MK_BROWSERS=all asks for every one.
   const here = every.filter(([, b]) => process.env.MK_BROWSERS === "all" || existsSync(b.executablePath()))
@@ -17,9 +21,13 @@ export async function browserTests(preview: string, cwd = "."): Promise<Playwrig
     outputDir: "./test-results",
     fullyParallel: true,
     reporter: "list",
-    use: { baseURL },
+    use: { baseURL: url(sites[0]) },
     projects: here.map(([name]) => ({ name, use: { browserName: name as "chromium" | "webkit" | "firefox" } })),
-    webServer: { command: `${preview} --host 127.0.0.1 --port ${port} --strictPort`, url: baseURL, cwd, timeout: 20_000, reuseExistingServer: false },
+    // Vite refuses a second preview of one project unless told; each here has a port of its own.
+    webServer: sites.map((s) => ({
+      command: `vite preview --host 127.0.0.1 --port ${new URL(url(s)).port} --strictPort --bypass-lock`,
+      url: url(s), cwd: s.cwd ?? ".", env: s.env ?? {}, timeout: 20_000, reuseExistingServer: false,
+    })),
   }
 }
 

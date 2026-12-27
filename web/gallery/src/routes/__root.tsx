@@ -1,5 +1,5 @@
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router"
-import "../app.css"
+import "@/look.css"
 
 export const Route = createRootRoute({
   head: () => ({
@@ -13,7 +13,7 @@ function Root() {
   return (
     <html lang="en">
       <head><HeadContent /></head>
-      <body><Outlet /><Scripts /></body>
+      <body className="mk-page"><Outlet /><Scripts /></body>
     </html>
   )
 }

@@ -4,9 +4,9 @@ export const Route = createFileRoute("/")({ component: Index })
 
 function Index() {
   return (
-    <main className="p-4">
-      <h1>MarrowKit</h1>
-      <p>No component yet.</p>
+    <main className="mk">
+      <h1 className="mk">MarrowKit</h1>
+      <p className="mk">No component yet.</p>
     </main>
   )
 }
