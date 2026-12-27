@@ -238,7 +238,13 @@ test("the host's own files: headers, redirects, the registry", async ({ request 
   const get = (path: string) => request.get(path, { maxRedirects: 0 })
   expect((await get("/desk.wasm")).headers()["content-type"]).toBe("application/wasm")
   expect((await get("/core.md")).headers()["content-type"]).toContain("text/markdown")
-  expect((await get("/docs")).headers()["location"]).toBe("/start/desktop")
+  const leads = async (path: string, host?: string) => { const a = await request.get(path, { maxRedirects: 0, headers: host ? { host } : {} }); return [a.status(), a.headers()["location"]] }
+  expect(await leads("/docs")).toEqual([308, "/start/desktop"])
+  expect(await leads("/core/")).toEqual([308, "/core"])
+  expect(await leads("/core.html")).toEqual([308, "/core"])
+  expect(await leads("/core?a=b", "www.marrowkit.com")).toEqual([308, "https://marrowkit.com/core?a=b"])
+  expect(await leads("/core")).toEqual([200, undefined])
+  expect(await leads("/vercel.json")).toEqual([404, undefined])
   const page = await get("/")
   expect(page.headers()["content-security-policy"]).toContain("default-src 'none'")
   const asset = /\/assets\/[^"]+\.js/.exec(await page.text())![0]

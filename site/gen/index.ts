@@ -83,7 +83,7 @@ export async function make() {
   write("public/llms-full.txt", pages.map((p) => `<!-- ${site}${p.path === "/" ? "/" : p.path} -->\n\n${markdown(p)}`).join("\n"))
   write("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${site}${p.path}</loc></url>`).join("\n")}\n</urlset>\n`)
   write("public/robots.txt", `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`)
-  for (const f of ["_headers", "_redirects", "icon.svg"]) write("public/" + f, read("site/" + f))
+  for (const f of ["vercel.json", "icon.svg"]) write("public/" + f, read("site/" + f))
   write("specimen.json", JSON.stringify(await specimen(trace)))
 
   // A page that is no more leaves nothing behind.

@@ -126,7 +126,7 @@ site/                      the documentation, a Start app; everything in it is m
   keys/*.ts                what each key does with a component; the page's table, and its test
   gen/                     reads the repository, writes site/.gen; after.ts holds the built files to it
   desk/                    the example's desktop app and the kit's frames, as a wasm module
-  wrangler.jsonc, _headers, _redirects    where it will be served from
+  vercel.json              how it is served: addresses, redirects, headers; host.ts serves it so for the tests
 mobile/                    later
 check.sh                   the one gate
 ```
@@ -201,6 +201,19 @@ with no Tailwind among its packages; the documentation, built from all of it, wh
 command with no page, a sample whose text has moved, a dead link or a page over its weight fails the
 build, and then its browser tests. The two install paths need the network, so they run only when
 asked: `sh check.sh installs`.
+
+The documentation is served by Vercel as files alone: no function, and nothing is built there, where there
+is no Blood. The build puts `site/vercel.json` among the files, and the folder is uploaded as it is, from the
+root, the first time after signing in with `npx vercel@latest login`:
+
+```sh
+pnpm --filter @marrowkit/site run build
+npx vercel@latest link --cwd site/dist/client --project marrowkit --yes
+npx vercel@latest deploy --cwd site/dist/client          # a preview, at an address of its own
+npx vercel@latest deploy --cwd site/dist/client --prod   # marrowkit.com
+```
+
+Each build empties the folder, so `link` comes after each. The project is connected to no Git repository.
 
 A step whose part is not here yet is skipped by name and starts by itself when the file it waits for
 exists; the script's header and its messages say which. So no direction edits `check.sh`,

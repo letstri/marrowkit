@@ -63,6 +63,12 @@ const lead = (from: string, to: string) => {
 for (const [path, text] of html) for (const m of text.replace(/<script[\s\S]*?<\/script>/g, "").matchAll(/ (?:href|src|content)="((?:\/|#|https?:)[^"]*)"/g)) lead(path, m[1])
 for (const p of pages) for (const m of readFileSync(join(dist, file(p.path).replace(".html", ".md")), "utf8").replace(/^(`{3,})[\s\S]*?^\1$/gm, "").replace(/`[^`\n]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)) lead(p.path, m[1])
 
+// The host's file: www goes to the address the site has, and nothing that moved leads nowhere.
+const www = "www." + new URL(site).host
+const { redirects } = JSON.parse(read("site/vercel.json")) as { redirects: { source: string; destination: string; has?: { value: string }[] }[] }
+must(redirects.some((r) => r.has?.[0].value === www && r.destination === site + "/$1"), `site/vercel.json does not send ${www} to ${site}`)
+for (const r of redirects) if (!r.has) { must(paths.has(r.destination), `site/vercel.json: ${r.destination} is no page`); must(!paths.has(r.source), `site/vercel.json: ${r.source} is a page`) }
+
 // The commands a page shows are those that are run elsewhere, and the registry has what they name.
 const run = ["docs/WEB.md", "docs/ARCHITECTURE.md", "desktop/kit/README.md", "desktop/README.md"].map(read).join("\n").replaceAll("<registry>", "letstri/marrowkit")
 for (const f of files("site/samples")) for (const l of read(f).split("\n").filter((l) => l && !l.startsWith("#"))) {

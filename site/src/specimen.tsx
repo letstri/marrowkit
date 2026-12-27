@@ -246,7 +246,7 @@ export function Specimen() {
         <div className="pane-bar"><span className="dots" aria-hidden><i /><i /><i /></span><span className="address mono">{path}</span><span className="pane-kind">web</span></div>
         <div className="web-frame">
           {!live.web && <div className="web-poster" inert suppressHydrationWarning {...raw(poster())} />}
-          {run && <iframe ref={frame} src={PLAY + "/"} data-live={live.web || undefined} title="The web app: the same screen as a page" />}
+          {run && <iframe ref={frame} src={PLAY} data-live={live.web || undefined} title="The web app: the same screen as a page" />}
         </div>
         <p className="pane-note">The page <code>marrow</code> wrote from the same file: React on real elements. Each filter is a link with an address of its own.</p>
       </section>
