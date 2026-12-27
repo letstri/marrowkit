@@ -1,0 +1,65 @@
+namespace tasks_app
+
+// Text measured as a browser sets Geist with kerning off: each character's advance from the font's
+// own table, in thousandths of its size. What snap needs to write a frame whose words fit.
+
+priv const GEIST: [f32; 95] = [250.0, 213.0, 346.0, 478.0, 629.0, 802.0, 620.0, 178.0, 274.0, 274.0, 430.0, 558.0, 201.0, 419.0, 201.0, 480.0, 663.0, 384.0, 619.0, 613.0, 615.0, 626.0, 593.0, 524.0, 604.0, 593.0, 297.0, 297.0, 544.0, 540.0, 544.0, 559.0, 906.0, 668.0, 680.0, 703.0, 694.0, 603.0, 590.0, 700.0, 713.0, 270.0, 597.0, 640.0, 580.0, 877.0, 743.0, 739.0, 650.0, 733.0, 672.0, 640.0, 552.0, 689.0, 667.0, 945.0, 606.0, 576.0, 544.0, 347.0, 455.0, 347.0, 426.0, 557.0, 248.0, 551.0, 595.0, 546.0, 595.0, 561.0, 395.0, 594.0, 581.0, 244.0, 260.0, 590.0, 267.0, 877.0, 581.0, 573.0, 595.0, 595.0, 379.0, 520.0, 392.0, 575.0, 536.0, 819.0, 585.0, 537.0, 537.0, 389.0, 264.0, 389.0, 523.0]
+priv const GEIST_MEDIUM: [f32; 95] = [243.0, 228.0, 361.0, 515.0, 643.0, 810.0, 649.0, 186.0, 290.0, 290.0, 427.0, 562.0, 213.0, 418.0, 213.0, 494.0, 673.0, 406.0, 630.0, 625.0, 629.0, 641.0, 604.0, 531.0, 624.0, 606.0, 302.0, 302.0, 546.0, 544.0, 546.0, 570.0, 925.0, 689.0, 688.0, 713.0, 701.0, 609.0, 595.0, 713.0, 716.0, 280.0, 607.0, 656.0, 583.0, 890.0, 745.0, 751.0, 657.0, 745.0, 680.0, 654.0, 568.0, 694.0, 688.0, 968.0, 633.0, 594.0, 561.0, 361.0, 470.0, 361.0, 438.0, 558.0, 258.0, 565.0, 608.0, 563.0, 608.0, 576.0, 412.0, 607.0, 591.0, 256.0, 284.0, 609.0, 282.0, 885.0, 591.0, 588.0, 608.0, 608.0, 394.0, 537.0, 410.0, 586.0, 560.0, 829.0, 607.0, 553.0, 552.0, 395.0, 274.0, 395.0, 523.0]
+
+@derive(Copy)
+pub struct GeistText { line: f32 = 16.0, ascent: f32 = 12.0, cap: f32 = 9.0 }
+
+priv fn geist_size(font: ui.Font) -> f32 { if font.size_pt > 0.0 { font.size_pt } else { 13.0 * font.scale } }
+
+priv fn geist_adv(font: ui.Font, b: u8) -> f32 {
+    if b >= 128u8 { return if b >= 192u8 { 600.0 } else { 0.0 } }
+    if b < 32u8 || b > 126u8 { return 0.0 }
+    if font.face == MONO { return 600.0 }
+    let i = (b - 32u8).to_u64()
+    if font.face == SANS_MEDIUM || font.face == SANS_SEMIBOLD { GEIST_MEDIUM[i] } else { GEIST[i] }
+}
+
+priv fn geist_metrics(t: GeistText, font: ui.Font, w: f32, lines: f32) -> ui.engine.GlyphMetrics {
+    let k = geist_size(font) / 13.0
+    ui.engine.GlyphMetrics { w, h: std.f32.ceil(t.line * k) * lines, base: std.f32.round(t.ascent * k), cap: t.cap * k }
+}
+
+impl ui.engine.TextSystem for GeistText {
+    fn line(t: GeistText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
+        let w: f32 = 0.0
+        for i in at.to_u64()..(at + len).to_u64() { w += geist_adv(font, bytes[i]) }
+        geist_metrics(t, font, w * geist_size(font) / 1000.0, 1.0)
+    }
+
+    fn wrap(t: GeistText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
+        let k = geist_size(font) / 1000.0
+        let lines: f32 = 1.0
+        let widest: f32 = 0.0
+        let line: f32 = 0.0
+        let word: f32 = 0.0
+        for i in at.to_u64()..(at + len).to_u64() {
+            let b = bytes[i]
+            let a = geist_adv(font, b) * k
+            if b == 10u8 {
+                if line + word > widest { widest = line + word }
+                lines += 1.0
+                line = 0.0
+                word = 0.0
+            } else if b == 32u8 {
+                line += word + a
+                word = 0.0
+            } else {
+                word += a
+                if line + word > width && line > 0.0 {
+                    if line > widest { widest = line }
+                    lines += 1.0
+                    line = 0.0
+                }
+            }
+        }
+        if line + word > widest { widest = line + word }
+        geist_metrics(t, font, if widest > width { width } else { widest }, lines)
+    }
+
+    fn empty(t: GeistText, font: ui.Font) -> ui.engine.GlyphMetrics { geist_metrics(t, font, 0.0, 1.0) }
+}
