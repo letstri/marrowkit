@@ -109,6 +109,8 @@ pub fn layout_editor<Msg>(mut v: ui.View<Msg>, e: edit.Editor, font: ui.Font, wi
     let bytes = std.bytes.of_str(text)
     let n = text.len()
     let lines: Vec<EditLine> = []
+    // The plain letters are measured once a layout, so a long text costs a look-up a letter.
+    let plain: [f32; 128] = [-1.0f32; 128]
     let s: u64 = 0
     loop {
         let (_, hard) = hard_line(text, s)
@@ -119,8 +121,15 @@ pub fn layout_editor<Msg>(mut v: ui.View<Msg>, e: edit.Editor, font: ui.Font, wi
         // Where the line may break last: after spaces, before a word.
         let brk: u64 = 0
         while p < hard {
-            let q = ui.next_utf8_cluster(bytes, p, hard)
-            let nx = xs[xs.len() - 1] + v.measure_text(text[p..q], font)
+            // A plain letter before another is a grapheme of its own.
+            let ascii = bytes[p] < 128 && (p + 1 >= hard || bytes[p + 1] < 128) && bytes[p] != '\r'
+            let q = if ascii { p + 1 } else { ui.next_utf8_cluster(bytes, p, hard) }
+            let wide = if ascii { plain[text.byte(p).to_u64()] } else { -1.0 }
+            if wide < 0.0 {
+                wide = v.measure_text(text[p..q], font)
+                if ascii { plain[text.byte(p).to_u64()] = wide }
+            }
+            let nx = xs[xs.len() - 1] + wide
             let space = text.byte(p) == ' ' || text.byte(p) == '\t'
             if !space && nx > width && stops.len() > 1 {
                 // Back to the last break, or break right here inside a long word.
