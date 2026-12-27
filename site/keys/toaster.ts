@@ -2,6 +2,7 @@ import { expect } from "@playwright/test"
 import type { Keys } from "../gen/keys.ts"
 
 export default [
+  { key: "Enter", desktop: { does: "On a message's button, closes it, as Space does", keys: ["Tab","Enter"], sends: ["take 1"] } },
   {
     key: "Escape",
     web: { does: "Closes the message the keyboard is in", run: async (stage, { press, tab }) => {

@@ -41,8 +41,11 @@ for (const name of names) {
 test("the desktop's keys do what their pages say", async () => {
   test.skip(test.info().project.name !== test.info().config.projects[0].name, "it is no browser's")
   const desk = new Desk(await WebAssembly.compile(readFileSync(join(root, "site/.gen/shown.wasm"))))
-  for (const name of frames) for (const r of await keysOf(name)) if (r.desktop) {
-    const { sent } = desk.show({ name, dark: false, w: 320, h: 700, keys: r.desktop.keys })
-    expect(sent, `${name}, ${r.key}`).toEqual(r.desktop.sends)
+  const sent = (name: string, keys: string[]) => desk.show({ name, dark: false, w: 320, h: 700, keys }).sent
+  for (const name of frames) {
+    const rows = (await keysOf(name)).flatMap((r) => (r.desktop ? [{ key: r.key, ...r.desktop }] : []))
+    for (const r of rows) expect(sent(name, r.keys), `${name}, ${r.key}`).toEqual(r.sends)
+    // Its page then says it takes no key, or says nothing of the desktop's.
+    if (!rows.length) for (const keys of [["Tab", "Space"], ["Tab", "Tab", "Space"]]) expect(sent(name, keys), `${name} says no key of the desktop's, and takes one`).toEqual([])
   }
 })

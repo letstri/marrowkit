@@ -195,6 +195,8 @@ export function Specimen() {
     const n = lines.findIndex((l) => l.slot && onDesk(l, drawnBy(l).map((d) => nameOf(d.closest("label") ?? d))).some((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h))
     if (n >= 0) setActive(n)
   }
+  // A press redraws the frame, and WebKit gives the keyboard to nothing when what was pressed is gone, so
+  // the frame takes it as the press ends.
   const key = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || !live.desk) return
     // Tab moves inside the app while there is a stop left, as in its window; Escape leaves for the page.
@@ -224,7 +226,7 @@ export function Specimen() {
       <section className="pane desk" aria-label="The desktop app">
         <div className="pane-bar"><span className="dots" aria-hidden><i /><i /><i /></span><span className="pane-title">Tasks</span><span className="pane-kind">desktop</span></div>
         <div className="desk-frame" ref={deskEl} tabIndex={0} role="application" aria-label="The desktop app, running here. Click in it and type, as in its window."
-          onPointerMove={over} onPointerDown={(e) => { const p = point(e); give.current({ Move: p }); give.current({ Down: p }) }} onPointerUp={(e) => give.current({ Up: point(e) })} onPointerLeave={() => give.current({ Move: { x: -1, y: -1 } })} onKeyDown={key}>
+          onPointerMove={over} onPointerDown={(e) => { const p = point(e); give.current({ Move: p }); give.current({ Down: p }) }} onPointerUp={(e) => { e.currentTarget.focus({ preventScroll: true }); give.current({ Up: point(e) }) }} onPointerLeave={() => give.current({ Move: { x: -1, y: -1 } })} onKeyDown={key}>
           {html === undefined ? <><div className="only-dark" {...raw(data.poster.dark)} /><div className="only-light" {...raw(data.poster.light)} /></> : <div {...raw(html)} />}
         </div>
         <p className="pane-note">The desktop program, compiled for this page as it is: the same core, screens, kit and layout. On a Mac the GPU paints each frame; here it is written as HTML.</p>

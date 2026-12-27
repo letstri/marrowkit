@@ -4,6 +4,7 @@ import type { Keys } from "../gen/keys.ts"
 export default [
   {
     key: "Tab",
+    desktop: { does: "Goes to each tab and its close button in turn", keys: ["Tab","Tab","Space"], sends: ["close"] },
     web: { does: "Goes to the tab picked, and then out of the row of tabs", run: async (stage, { tab }) => {
       await tab()
       await expect(stage.getByRole("tab", { name: "Overview" })).toBeFocused()
@@ -23,6 +24,7 @@ export default [
   },
   {
     key: "Enter",
+    desktop: { does: "Shows the tab the keyboard is on, as Space does", keys: ["Tab","Enter"], sends: ["take 0"] },
     web: { does: "Shows the tab the keyboard is on, as Space does", run: async (stage, { press, tab }) => {
       await tab()
       await press("ArrowRight")
