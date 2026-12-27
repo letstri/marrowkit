@@ -390,7 +390,8 @@ Proved on this branch, by running it:
 Not proved: a real Developer ID, the real notary, Gatekeeper accepting the result; the workflow on
 GitHub; a private kit fetched in Actions; x86_64 running; the updater itself (only its checks);
 the icons' places by eye; a helper built from an `entry` (a copied program stood in). `blood lint`
-is not yet silent for the tool, and the repository's gate does not yet cover the two packages.
+is not yet silent for the tool (advice on capabilities named but unused, and four warnings), so
+the repository's gate, run once, stops there; step 1 makes it green.
 
 ## 14. Steps
 
