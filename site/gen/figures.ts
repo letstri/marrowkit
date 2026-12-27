@@ -28,6 +28,10 @@ const all: Record<string, () => string> = {
   "web.hand.lines": () => String(lines(...web(), "examples/tasks/web/routes.marrow", "examples/tasks/web/vite.config.ts")),
   "desktop.hand.lines": () => String(lines(...["main", "shell", "store", "parts"].map((n) => `examples/tasks/app/${n}.blood`))),
   "compiler.lines": () => String(lines(...files("compiler").filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("package.blood")))),
+  utilities: () => [...read("web/registry/styles/marrowkit.css").matchAll(/^@utility ([\w*-]+)/gm)].map((m) => m[1]).filter((n) => !n.startsWith("mk-")).sort().map((n) => `\`${n}\``).join(", "),
+  "plain.css": () => kb(Buffer.byteLength(read("web/registry/styles/marrowkit.plain.css"))),
+  "plain.css.gzip": () => kb(gzipSync(read("web/registry/styles/marrowkit.plain.css")).length),
+  "tokens.css.gzip": () => kb(gzipSync(read("web/registry/styles/tokens.css")).length),
   "web.html.gzip": () => kb(gzipSync(readFileSync(join(play(), "index.html"))).length),
   "web.css.gzip": () => loads(/\.css$/),
   "web.js.gzip": () => loads(/\.js$/),
@@ -37,6 +41,6 @@ const all: Record<string, () => string> = {
 
 export function figure(name: string): string {
   if (!all[name]) throw new Error(`there is no figure ${name}: gen/figures.ts has ${Object.keys(all).join(", ")}`)
-  if (/gzip/.test(name) && !existsSync(join(out, "public/desk.wasm"))) throw new Error("the apps are not built yet")
+  if (/^(web|core|desk)\..*gzip/.test(name) && !existsSync(join(out, "public/desk.wasm"))) throw new Error("the apps are not built yet")
   return all[name]()
 }

@@ -18,6 +18,9 @@ The colours, sizes and marks are declared once, in the desktop kit's `theme.bloo
 
 ## Without Tailwind
 
+The plain stylesheet is {{figure plain.css}}, {{figure plain.css.gzip}} gzipped, for all {{figure components}} components; its tokens are
+{{figure tokens.css.gzip}} of that.
+
 {{include docs/WEB.md#Without Tailwind}}
 
 ## Beside other styles

@@ -17,7 +17,8 @@ const asSent = { autoComplete: "off" }
 type Props = ComponentProps<typeof Base> & { className?: string; children?: ReactNode; variant?: keyof typeof look.variant; size?: keyof typeof look.size; chosen?: boolean }
 
 /** A button; a link that looks like one with `render={<Link to="..." />}`. An icon size needs an `aria-label`.
-    `chosen` is for one of several side by side: a button is heard as pressed or not, a link as the current page. */
+    `chosen` is for one of several side by side: a button is heard as pressed or not, a link as the current page.
+    `pending` while the work runs: it shows the spinner, keeps its place and takes no press. */
 function Button({ variant = "primary", size = "default", chosen, className, children, ...props }: Props) {
   return (
     <Base

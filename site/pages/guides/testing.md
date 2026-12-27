@@ -28,8 +28,6 @@ One call holds the whole view to what a web page does:
 
 ## The page
 
-The kit uses Playwright, in Chromium, WebKit and Firefox, with nothing beside it.
-
 {{include docs/WEB.md#Browser tests}}
 
 ## What no test here says

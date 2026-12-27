@@ -15,7 +15,7 @@ means the same screen in a window and in a browser.
 
 [route](/packages/route) needs an address for each value, and a value for each address:
 
-```blood file=examples/tasks/core/core.blood line="impl route.Route for Screen" to="// What it holds"
+```blood file=examples/tasks/core/core.blood line="impl route.Route for Screen" until="// What it holds"
 ```
 
 `route.History` keeps where the app was. A guard is asked before every move; this one sends a task that

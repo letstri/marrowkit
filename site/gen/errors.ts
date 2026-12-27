@@ -1,3 +1,4 @@
+import { dedent } from "./blood.ts"
 import { files, read } from "./files.ts"
 import { h, type Block } from "./page.ts"
 
@@ -51,10 +52,18 @@ function asserted(): { said: string; source?: string }[] {
     // `at` is a test's own fault, for the order they are said in.
     for (const m of src.replace(/^.*refusal\(\[at\(.*$/gm, "").matchAll(/(?:^|["\n])((?:[\w./]+\.(?:blood|marrow):)?)(\d+): ([^\n]+)/gm)) {
       const said = m[3].replace(/(?<!\\)"[,)\]]*,?$/, "").replace(/\\"/g, '"').replaceAll("$$", "$").replace(/\\n.*$/, "")
-      if (said.includes(": ")) out.push({ said, ...(m[1] === "app/s.blood:" && bad && { source: bad[Number(m[2]) - 1].trim() }) })
+      if (said.includes(": ")) out.push({ said, ...(m[1] === "app/s.blood:" && bad && { source: whole(bad, Number(m[2]) - 1) }) })
     }
   }
   return out
+}
+
+/** The line of a call and those it goes on to, until its brackets are closed. */
+function whole(lines: string[], from: number): string {
+  let to = from
+  const open = () => { const t = lines.slice(from, to + 1).join("\n"); return t.split("(").length > t.split(")").length }
+  while (open() && to + 1 < lines.length) to++
+  return dedent(lines.slice(from, to + 1))
 }
 
 const fits = (words: string[], said: string) => new RegExp("^" + words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$").test(said)
@@ -70,11 +79,13 @@ const heads: Record<string, string> = {
 }
 
 /** The page's entries, and what a test has marrow say that is no entry. */
-export function errors(): { blocks: Block[]; wrong: string[]; count: number } {
+export function errors(): { blocks: Block[]; wrong: string[]; count: number; fixed: Map<string, string[]> } {
   const tests = asserted()
   const used = new Set<object>()
   const seen = new Set<string>()
   const out: Block[] = []
+  // The words of each that are the same whatever it is about, for the search.
+  const fixed = new Map<string, string[]>()
   for (const [head, says] of Map.groupBy(made(), (s) => heads[s.file.slice("compiler/".length, -".blood".length)] ?? "Elsewhere")) {
     out.push(h(head))
     for (const s of says) {
@@ -84,8 +95,9 @@ export function errors(): { blocks: Block[]; wrong: string[]; count: number } {
       const [what, cure] = as ? [as.said.slice(0, as.cut), as.said.slice(as.cut + 2) || gap(s.cure)] : [gap(s.what), gap(s.cure)]
       if (seen.has(what + cure)) continue
       seen.add(what + cure)
+      fixed.set(what, s.what)
       out.push(h(what, 3), ...(as?.source ? [{ code: as.source, lang: "blood" }] : []), { prose: "What to do: " + cure + "." })
     }
   }
-  return { blocks: out, count: seen.size, wrong: tests.filter((t) => !used.has(t)).map((t) => `a test of the compiler has marrow say "${t.said}", and /compiler/errors has no such entry`) }
+  return { blocks: out, fixed, count: seen.size, wrong: tests.filter((t) => !used.has(t)).map((t) => `a test of the compiler has marrow say "${t.said}", and /compiler/errors has no such entry`) }
 }

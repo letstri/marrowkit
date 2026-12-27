@@ -19,7 +19,9 @@ The kit is small because others do most of its work. This page names them, and s
 
 The web kit is a shadcn registry: the same command, files you own, UI SDK underneath. What differs is the look,
 that the look is one object in each file, that it runs without Tailwind, and that each component has a twin on
-the desktop. A project may use both: the kit's names are all under `mk-`.
+the desktop. A project may use both: the kit's colours, sizes and faces are under `mk-` in Tailwind and `--mk-` in CSS. Only its
+utilities have short names, for the parts of the look that have no other: {{figure utilities}}. Look for those
+before you name one of your own.
 
 ## Beside Solid
 

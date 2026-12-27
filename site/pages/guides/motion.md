@@ -13,7 +13,7 @@ often (typing, a hover, a list, the keyboard's moves) does not move at all.
 
 The times are constants in the kit's `motion.blood`, a [page of their own](/components/motion):
 
-```blood file=desktop/kit/motion.blood line="pub const STEP" to="pub const REVEAL_STEPS"
+```blood file=desktop/kit/motion.blood line="pub const STEP" to="pub const ROLL_STEPS"
 ```
 
 A stepped change is a `flow.Beat`: what it answers and when it began. The window draws again only when a
