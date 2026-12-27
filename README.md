@@ -137,7 +137,8 @@ package with no window of its own drops the `ui` and `ui.app` lines and adds
 against a local repository.
 
 One package alone is its folder: `Dep { name: "rx", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "rx" } }`,
-in a `package.blood` that pins `toolchain` too. Add `caps: [.Fs, .Process]` to `flow`'s line and `caps: [.Fs]` to `snap`'s, and keep the `ui`
+in a `package.blood` that pins `toolchain` too. Add `caps: [.Fs, .Process]` to `flow`'s line and `caps: [.Fs]` to `snap`'s; `marrow`'s are in
+[its README](marrow/README.md#adding-it-to-an-app). Keep the `ui`
 line for `prim`, `probe` and `snap`.
 
 The kit is not a package. Copy [kit/](kit) from a clone of this repository into your app, give its
@@ -155,8 +156,8 @@ files your namespace, and own them; [kit/README.md](kit/README.md) has the four 
 | [probe](probe) | tests of a view with no window: find by role and name, click, type, Tab, let time pass; one call that holds a view to the interaction model people expect | `ui`, `prim` |
 | [snap](snap) | a window's frame drawn to a file, as static HTML, for documentation and tests | `ui`, `html`, `route` |
 | [native](native) | where a program's own files are, bare and in a bundle, and where it may write | `std` |
-| [update](update) | an app that updates itself: a signed feed, a download gone on with, the proof of who made it, the swap and the way back | `std` |
-| [marrow](marrow) | an app built, signed, notarized and packaged from one description: a bundle, a zip, a disk image, a feed | `std`, `update` |
+| [update](update) | a Blood app that updates itself: a signed feed, a download gone on with, the proof of who made it, the swap and the way back | `std` |
+| [marrow](marrow) | any Blood app, with the kit or without, built, signed, notarized and packaged from one description: a bundle, a zip, a disk image, a feed | `std`, `update` |
 | [kit](kit), copied | buttons, fields, checkboxes, switches, radio groups, menus, selects, dialogs, tooltips, toasts, rows, tabs, alerts, badges and more, in two themes | `ui`, `motion`, `flow`, `prim`, `edit` |
 
 A package names only what its row lists. `rx`, `route` and `flow` need no window and run on a

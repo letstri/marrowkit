@@ -1,7 +1,8 @@
 # marrow
 
-From a program to an application people install: a bundle with its icon and Info.plist, signed, notarized, a zip, a
-disk image, their checksums and the feed an updater reads. A program that calls it, `ship.blood` in the app's folder,
+From a Blood app to an application people install: a bundle with its icon and Info.plist, signed, notarized, a zip, a
+disk image, their checksums and the feed an updater reads. Any app written in Blood that opens a window will do, with
+MarrowKit's components or without; today for macOS on Apple silicon alone. A program that calls it, `ship.blood` in the app's folder,
 is the app's own command; what the app is, that file says once. Depends on `std` and on [update](../update), whose feed it
 writes, and uses only tools that come with macOS and its command line tools.
 
@@ -50,10 +51,28 @@ test "the README's refusals" {
 - **`min_macos`** left empty is what the linker recorded. One older than a program of the bundle was built for is refused.
 - **`dmg.background`** is a PNG exactly as large as the disk image's window, or twice that for a sharp screen.
 
+## Adding it to an app
+
+An app that exists needs four things, whatever it is made of. In `package.blood`, a line among its `deps` and one among its `grants`:
+
+```text
+Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+```
+
+`<source>` is the one MarrowKit's README gives for the umbrella package, with `marrow` as its `path`. Then `ship.blood` as above, in the app's own namespace, and `./marrow`, which is written by it:
+
+```text
+blood pkg lock
+blood run myapp.ship.main -- launcher
+```
+
+An app that has MarrowKit's umbrella package has `marrow` with it, and needs only the last two.
+
 ## The command
 
 ```text
-./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app
+./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app; --bare: with none of the kit
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
 ./marrow dev         # the program, from its source
@@ -113,21 +132,22 @@ nothing else of the file:
 
 ## The first app on a Mac with nothing installed
 
-`marrow new` makes an app from the kit's own example, so it runs in a clone of the kit. Before it, in order:
+`marrow new` makes an app from MarrowKit's own example, so it runs in a clone of MarrowKit. With `--bare` the app is one window
+on Blood's `ui`, with no component of the kit, and fetches `marrow` alone. Before it, in order:
 
 1. **Apple's command line tools**: `xcode-select --install`, a window a person answers. They bring `git` and `clang`.
-2. **Access to the kit**, which is private: an account that may read its repository, and a credential `git` finds by itself,
+2. **Access to MarrowKit**, which is private: an account that may read its repository, and a credential `git` finds by itself,
    since Blood fetches packages with `git` and asks nothing. `gh auth login`, then `gh auth setup-git`.
 3. **The clone**, and **Blood** at the version its `workspace.blood` pins: `sh install.sh --version 0.0.24` in the clone puts it in
    `~/.blood`, checked against its checksums. `~/.blood/bin` has to be on the `PATH`.
-4. `examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes --kit <the kit's https address>`. It fetches Blood's
-   own packages once. Without `--kit` the new app fetches the kit from that clone, which then has to stay where it is.
+4. `examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes --kit <MarrowKit's https address>`. It fetches Blood's
+   own packages once. Without `--kit` the new app fetches it from that clone, which then has to stay where it is.
 
 No Apple account is needed until an app is for other people. `doctor` says what is still missing.
 
 ## Limits
 
-- Apple silicon only, as Blood's `ui` is here. The App Store is not a target.
+- Apps with a window, on macOS and Apple silicon only, as Blood's `ui` is here. The App Store is not a target.
 - The icon is one PNG, 1024 a side.
 - A bundle holds no links: a hook that leaves one stops the build.
 - Notarization was tried against stand-ins for Apple's tools, not with a real Developer ID.

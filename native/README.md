@@ -1,6 +1,6 @@
 # native
 
-What a program needs of the Mac it runs on when it is an application: where its own files are and where it may write.
+What a Blood app needs of the Mac it runs on when it is an application: where its own files are and where it may write.
 Depends on nothing but `std`.
 
 A program run from its source finds its fonts in the folder it was started in. In a bundle it was started in `/`, its files are

@@ -1,7 +1,8 @@
 # Shipping
 
-How a program written with the kit becomes an application people install: built, signed, packaged,
-released and updated. Every figure and citation below was read on 2026-12-27.
+How a Blood app becomes an application people install: built, signed, packaged, released and updated. A Blood
+app is any app written in Blood, with MarrowKit's components or without; today that is one with a window, for macOS on
+Apple silicon. Every figure and citation below was read on 2026-12-27.
 
 The command is `marrow`, a script beside an app's `package.blood`, and the package `marrow` it runs.
 
@@ -10,7 +11,7 @@ The command is `marrow`, a script beside an app's `package.blood`, and the packa
 From an empty folder to a disk image:
 
 ```text
-git clone <the kit> && cd marrowkit
+git clone <MarrowKit> && cd marrowkit
 examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
 cd ~/code/notes
 ./marrow doctor        # what this Mac lacks, each with how to get it
@@ -18,12 +19,14 @@ cd ~/code/notes
 ./marrow release       # dist/Notes.app, Notes-0.1.0-arm64.zip, .dmg, SHA256SUMS.txt, the feed
 ```
 
+An app that exists adds `marrow` in four steps ([marrow/README.md](../marrow/README.md)).
+
 For other people's Macs (section 4): `./marrow release --profile notes-notary`, which signs with the one Developer ID of
 this Mac; where there are several, `--identity` names one.
 
 | Command | Does one thing |
 |---|---|
-| `new <folder>` | a new app from the example: sources and kit under the new name, fonts, icon, `ship.blood`, the workflow, `AGENTS.md`, the lock |
+| `new <folder>` | a new app from the example: sources and kit under the new name, fonts, icon, `ship.blood`, the workflow, `AGENTS.md`, the lock; with `--bare`, one window on Blood's `ui` and nothing of the kit but `marrow` |
 | `dev [-- args]` | `blood run` of the entry |
 | `build` | `dist/<Name>.app`: release build, icon, resources, helpers, Info.plist, hooks, ad hoc signature with the hardened runtime |
 | `sign` | signs again as `--identity`, helpers first, then verifies |
@@ -40,8 +43,9 @@ this Mac; where there are several, `--identity` names one.
 Every command prints each command it runs before running it, stops at the first failure with that
 command's own output, and asks no question.
 
-**Where it lives.** `marrow` is a Blood package of the kit, fetched with the kit and pinned by
-`package.lock` like the rest: no npm, no installer. An app has a script `./marrow` of a few lines that
+**Where it lives.** `marrow` is a Blood package in MarrowKit's repository, fetched with the kit or alone and pinned by
+`package.lock` like the rest: no npm, no installer. It, `update` and `native` depend on no component and no other
+package of the kit; only `new` without `--bare` copies them. An app has a script `./marrow` of a few lines that
 runs `blood run <app>.ship.main -- "$@"`: a second `main` of the app, in `ship.blood`, which calls
 `marrow.run(App { … })`. Its form is a contract, written in [marrow/README.md](../marrow/README.md): how
 another program knows it, asks it `--about --json` without a build, and what its exit codes mean. The first run compiles it (10 s measured); later ones start in 0.3 s.
@@ -71,9 +75,9 @@ already installed that line is not changed: it stands in their bundle under the 
   an app believed is no news to it.
 
 Rejected: a shell script (the prior art was one: it cannot check a description and grows by
-copying); a global binary that does the work (its version drifts from the kit an app is locked to; the universal
+copying); a global binary that does the work (its version drifts from the one an app is locked to; the universal
 one does none of it); a `main` inside
-the kit's package (Blood refuses a fetched library's `main` that provides a host layer).
+`marrow` itself (Blood refuses a fetched library's `main` that provides a host layer).
 
 Two traps met and handled: a `blood` started by a program that `blood run` runs does not switch to
 the pinned compiler unless `BLOOD_TOOLCHAIN_ACTIVE` is taken out of its environment; and a fetched
@@ -268,7 +272,7 @@ Its risk is the usual one: an updater is the code that replaces the app. So it s
 Apple's verifiers instead of imitating them, has a test for each refusal, and is reviewed by a second pair of eyes before a product
 ships with it (step 6).
 
-## 7. What Electron gives an app, and where the kit stands
+## 7. What Electron gives an app, and where Blood and MarrowKit stand
 
 What Blood's `ui` gives was read by searching its macOS shell's source for each API; "none found"
 means that search found nothing. Step 4 puts a test behind each row.
@@ -332,9 +336,9 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
   on Team, limit the environment to protected tags and branches.
 - **Forks**: there is no `pull_request` trigger, so a fork's code never runs beside the secrets.
 - **Pinned**: every action by its commit; `permissions: contents: read` unless a job says more.
-- **A private kit**: Blood fetches packages with `git` and lets only a credential helper answer
+- **A private repository to fetch from**, as MarrowKit's is: Blood fetches packages with `git` and lets only a credential helper answer
   for it. On a Mac: `gh auth setup-git`, as Blood's own guide says. In Actions: the secret
-  `KIT_TOKEN`, a fine-grained token with Contents: read on the kit's repository alone, handed to
+  `KIT_TOKEN`, a fine-grained token with Contents: read on that repository alone, handed to
   `gh auth setup-git` in that step's environment. **Not proved here**: no private remote was used.
 - **A runner of one's own**: the repository variable `MARROW_RUNNER` names it (section 10).
 
@@ -354,8 +358,8 @@ page. A new app's `AGENTS.md` says all of this in a page written for an agent.
   until its macOS 15 image retires. Step 9 runs it there before `universal` is offered.
 - **Linux**: a program with no window is said to build static against musl, given a musl tree.
   The example with its window does not cross-build from a Mac (its Linux shell's C refused).
-- **Windows**: the same refusal from a Mac. Nothing of the kit was tried on Windows itself.
-- What would have to be true for either: the kit's gate green on that system's runner, a window
+- **Windows**: the same refusal from a Mac. Nothing here was tried on Windows itself.
+- What would have to be true for either: this repository's gate green on that system's runner, a window
   opened and driven there, and that system's own installer and signing. Not now.
 
 ## 10. What building costs, at one organisation's size
@@ -434,7 +438,7 @@ or start time, so none is compared here.
 
 Proved on this branch, by running it:
 
-- the example, and a fresh app made by `new` outside the repository with the kit fetched from Git
+- the example, and a fresh app made by `new` outside the repository with MarrowKit fetched from Git
   at a commit, each built to a `.app` from `ship.blood`: icon, version, build number, resources, a
   URL scheme and a document type in Info.plist, a hook, a helper and an entitlement, signed inside out;
 - the ad hoc signature with the hardened runtime, `codesign --verify --strict --deep`; the zip,
@@ -442,6 +446,9 @@ Proved on this branch, by running it:
 - the image's window: Finder opened it at exactly the size written;
 - the app opened hidden and never in front, its fonts found in the bundle, its file written to
   Application Support; its 112 tests passing in its own folder;
+- a Blood app with nothing of the kit (`proof/bare.ts`, in the gate): one on Blood's `ui` alone, given `marrow` by the four
+  steps of its README, built, packaged, signed ad hoc, and started from its bundle until its window stood on the screen;
+  and the one `new --bare` makes;
 - every field of `App`, read back with `plutil`, `codesign`, `iconutil` and the mounted image from a stand-in that sets them
   all, and each mistake told by its line (`proof/ship.ts`, in the gate);
 - signing by name with a secure timestamp, from a keychain made for the test and never in the
