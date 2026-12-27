@@ -1,6 +1,7 @@
 // The two install paths of docs/WEB.md, as a person would take them: an app with Tailwind (shadcn
 // init, then add) and one without (components.json by hand, then add), each in a temporary folder,
-// from this repository's registry built and served on this machine. It downloads packages from npm
+// from this repository's registry built and served on this machine. The commands are those the site prints
+// (site/samples/start-web.sh), word for word and with no terminal to answer a question. It downloads packages from npm
 // and shadcn's preset with pnpm, so the gate runs it only when asked: sh check.sh installs
 import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -38,6 +39,8 @@ try {
   execFileSync(shadcn, ["build", "registry.json", "-o", join(tmp, "r")], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
   await new Promise((done) => server.listen(0, "127.0.0.1", done))
   const item = (name) => `http://127.0.0.1:${server.address().port}/${name}.json`
+  const sample = readFileSync(join(root, "site/samples/start-web.sh"), "utf8")
+  const printed = (part) => sample.split(`# sample: ${part}\n`)[1].split("\n# end")[0].split("\n").map((l) => l.replace(/^npx shadcn@latest /, "").replace(/<registry>\/([\w-]+)/g, (_, name) => item(name)).split(" "))
   // Every component is installed. One that stands on another names it by its address on GitHub, which
   // here is this server's.
   const kit = JSON.parse(readFileSync(join(root, "registry.json"), "utf8")).items.filter((i) => i.type === "registry:ui").map((i) => i.name)
@@ -66,13 +69,16 @@ try {
     // pnpm, whose folder holds only what package.json names: an import no item lists fails here. shadcn's
     // command goes on with it, by the lockfile it leaves.
     await run(app, "pnpm", "install", "--ignore-workspace")
-    if (tailwind) await run(app, shadcn, "init", "--base", "ui-sdk", "--preset", "nova", "--yes")
-    else put("components.json", {
+    if (!tailwind) put("components.json", {
       $schema: "https://ui.shadcn.com/schema.json", style: "new-york", rsc: false, tsx: true,
       tailwind: { config: "", css: "src/index.css", baseColor: "neutral", cssVariables: true },
       aliases: { components: "@/components", utils: "@/lib/utils", ui: "@/components/ui", lib: "@/lib", hooks: "@/hooks" },
     })
-    await run(app, shadcn, "add", "--yes", "--overwrite", item(tailwind ? "marrowkit" : "marrowkit-plain"), ...kit.map(item))
+    for (const args of printed(tailwind ? "tailwind" : "plain")) await run(app, shadcn, ...args)
+    // A question nobody answers is a no, and shadcn ends well all the same: the files say whether it was done.
+    if (!existsSync(join(app, "src/styles", tailwind ? "marrowkit.css" : "marrowkit.plain.css"))) throw new Error("the printed commands did not write the kit's stylesheet")
+    if (tailwind && !readFileSync(join(app, "src/index.css"), "utf8").includes('@import "./styles/marrowkit.css"')) throw new Error("the printed commands did not import the kit's stylesheet")
+    await run(app, shadcn, "add", ...kit.filter((n) => n !== "button").map(item))
     await run(app, join(app, "node_modules", ".bin", "tsc"))
     await run(app, join(app, "node_modules", ".bin", "vite"), "build", "--logLevel", "warn")
 

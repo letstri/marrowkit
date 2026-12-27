@@ -15,8 +15,8 @@ Vite 8 and TanStack Start; nothing in it asks for either.
 
 The components are files of this site, under `/r`, and follow the repository's branch `main`.
 
-> {{figure version}} is not tagged yet and nothing is in npm. The commands were run against the registry served
-> on one machine, not from this address.
+> {{figure version}} is not tagged yet and nothing is in npm. The commands were run from this address on
+> 27 December 2026.
 
 ## With Tailwind 4
 

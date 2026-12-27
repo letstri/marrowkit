@@ -258,7 +258,7 @@ and shown in a project with no Tailwind in `package.json`. For someone who will 
 CLI at all, the same files are in `web/registry/` to copy, and the README says which.
 
 `<registry>` was a local build of the registry served over HTTP (`shadcn build`, then item URLs). On the
-documentation site it is that site's own: `https://marrowkit.com/r/button.json`. No command of our own is needed.
+documentation site it is that site's own, `https://marrowkit.com/r/button.json`, from where the commands were run too, on 27 December 2026. No command of our own is needed.
 
 ## Ours, measured in the prototype (the tasks example)
 
@@ -368,8 +368,9 @@ What the shared screens need beyond a prop each:
 
 `registry.json` at the repository's root, items pointing into `web/registry/`:
 
-- `marrowkit` (`registry:style`): `tokens.css`, `marks.css`, `marrowkit.css`, the dependencies, and
-  `css: { "@import \"./styles/marrowkit.css\"": {} }`.
+- `marrowkit` (`registry:item`): `tokens.css`, `marks.css`, `marrowkit.css`, the dependencies, and
+  `css: { "@import \"./styles/marrowkit.css\"": {} }`. Not a `registry:style`: before one of those shadcn asks whether it
+  may overwrite, no is the default, and it then writes nothing and ends well.
 - `marrowkit-plain` (`registry:item`): `marrowkit.plain.css` and the joining `lib/utils.ts`.
 - `marrow` (`registry:item`): what an app with a core of Blood adds, `react.ts`, `start.tsx` and `vite.ts` under `src/marrow/`.
 - one `registry:ui` item a component. `dialog` and `toaster` are drawn with `button` and name it whole
@@ -378,7 +379,7 @@ What the shared screens need beyond a prop each:
 A component does not depend on either base item, so the same `button` installs on both paths; the
 README says to add one base first. No binary files: marks and dither are CSS. A tag in the address
 (`#v0.1.0`) pins a version. `sh check.sh installs` adds every item on both paths, with that name turned to
-the local server, type-checks and builds the app, and measures the button on its page.
+the local server, by the commands the site prints and with no terminal, type-checks and builds the app, and measures the button on its page.
 
 ## The core in a web app
 

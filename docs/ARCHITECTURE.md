@@ -158,7 +158,7 @@ npx shadcn@latest add <registry>/button
 ```
 
 and imports `@ui-sdk/core/layer.css` and `marrowkit.plain.css` once. Both paths were run with shadcn
-4.24.1 against the registry built locally and served over HTTP; the address at marrowkit.com was not.
+4.24.1 against the registry built locally and served over HTTP, and from marrowkit.com on 27 December 2026.
 
 Both from one source: an app of one's own is made from the example, outside the repository.
 `examples/new.mjs` copies `examples/tasks` and gives each file the addresses it has there: the packages from
@@ -355,7 +355,7 @@ Order: 0, then 1 ∥ 2 ∥ 3, then 4 ∥ 5, then 6.
 - Blood's own hosts for the web, iOS and Android (`ui.web`, `ui.ios`, `ui.android`): the kit was not run on them.
 - The shared screens were type-checked against the real kit (`blood check`), not run in a window.
 - No screen reader was run on the web kit: its roles, names and descriptions are tested, not what one says.
-- The registry was tried from a server on one machine, not from marrowkit.com nor by its address on GitHub (`letstri/marrowkit/button`).
+- The registry was tried from marrowkit.com, not by its address on GitHub (`letstri/marrowkit/button`).
 - The web look was not compared with the desktop pixel by pixel, nor at fractional device pixel ratios.
 - Motion's `linear()` curves are generated and held to the
   spring's own path by a test, but no component plays one yet.

@@ -79,6 +79,9 @@ for (const f of files("site/samples")) for (const l of addressed(read(f)).split(
 // What is written for whoever builds the kit stays with them.
 for (const p of pages) must(!/prototype/i.test(readFileSync(join(dist, file(p.path).replace(".html", ".md")), "utf8")), `${p.path} speaks of a prototype, which its reader has never seen`)
 
+// Before a style or a theme shadcn asks whether it may overwrite, and an Enter writes nothing.
+for (const i of registry.items) must(!/:(style|theme)$/.test(i.type), `registry.json: ${i.name} is a ${i.type}, which shadcn asks about; registry:item is written without a question`)
+
 // An item names what it needs by a file that is here too, and no page prints a tag nobody has made.
 for (const i of registry.items) for (const d of (JSON.parse(readFileSync(join(dist, "r", i.name + ".json"), "utf8")) as { registryDependencies?: string[] }).registryDependencies ?? []) must(built.includes(d.slice(site.length)), `/r/${i.name}.json needs ${d}, which is not here`)
 if (!ref.startsWith("tag")) for (const p of pages) must(!/\btag: (&quot;|")v/.test(readFileSync(join(dist, file(p.path).replace(".html", ".md")), "utf8")), `${p.path} prints a tag, and package.json's config.ref says ${ref}`)
