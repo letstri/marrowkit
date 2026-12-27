@@ -158,6 +158,25 @@ test("the search finds a component, a function and a word by the keyboard alone,
   await expect(page.locator(".find")).toBeFocused()
 })
 
+test("a component is found first by its own name, however little of it is typed, and by what else people call it", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" })
+  await page.keyboard.press("ControlOrMeta+k")
+  const field = page.getByRole("combobox", { name: "Search" }), first = page.getByRole("option").first()
+  for (const [words, name] of [
+    ["markdo", /^Markdown/], ["markdown", /^Markdown/], ["md", /^Markdown/], ["gfm", /^Markdown/], ["rich text", /^Markdown/], ["code block", /^Markdown/],
+    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^segments/], ["popover", /^panel/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toaster/], ["resizable", /^Dock/],
+  ] as const) {
+    await field.fill(words)
+    await expect(first, words).toHaveText(name)
+  }
+  // What it is named for comes before what only stands on its page.
+  await field.fill("markdo")
+  await expect(page.getByRole("option").nth(1)).toHaveText(/^markdown/i)
+  await field.fill("table")
+  await expect(page.getByRole("option").filter({ hasText: /^(Markdown|Sheet)/ })).not.toHaveCount(0)
+  await expect(first).toHaveText(/^(Markdown|Sheet)/)
+})
+
 test("an address that is no page's says so, with a title, no error and no dead link", async ({ page }) => {
   const wrong: string[] = []
   page.on("pageerror", (e) => wrong.push(e.message))

@@ -6,7 +6,7 @@ MarrowKit is built on these works of others. It ships no logo or trademark of an
 
 https://github.com/anomalyco/blood, MIT License. The packages here depend on Blood's standard
 library and on its packages `ui`, `ui.doc` and `html`; their tests on `verify`; the kit on
-`motion`; the examples on `ui.app`. They are fetched by Blood's package manager at the compiler's
+`motion` and `md`; the examples on `ui.app`. They are fetched by Blood's package manager at the compiler's
 release tag and are not copied into this repository. The kit's menus, checkboxes, tooltips and
 toasts use the state machines of `ui.kit` as they are.
 

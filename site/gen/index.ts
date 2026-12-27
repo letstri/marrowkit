@@ -45,7 +45,13 @@ export function make() {
   const side = SECTIONS.map((s) => ({ section: s, pages: pages.filter((p) => p.section === s && p.path !== "/").map(({ path, title, line }) => ({ path, title, line })) }))
   write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side }))
   write("tokens.css", tokens(all.inks) + all.style)
-  write("public/search.json", JSON.stringify(pages.flatMap(sought)))
+  const found = pages.flatMap(sought)
+  for (const [at, names] of Object.entries(also)) {
+    const e = found.find((e) => e.p === "/components/" + at)
+    if (!e) throw new Error(`site/also.json: there is no ${at}`)
+    e.a = names
+  }
+  write("public/search.json", JSON.stringify(found))
   const say = side.map((s) => `## ${s.section}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)}): ${p.line}`).join("\n")}`)
   write("public/llms.txt", `# MarrowKit\n\n> ${home.line}\n\n- [Home](${site}/index.md): ${home.title}\n\n${say.join("\n\n")}\n`)
   write("public/llms-full.txt", pages.map((p) => `<!-- ${site}${p.path} -->\n\n${markdown(p)}`).join("\n"))
@@ -86,6 +92,9 @@ function drawnBy(n: Node, lines: Line[]): number | undefined {
   if (found.length !== 1) throw new Error(`${SCREENS}: ${found.length} lines draw the ${n.role} "${n.name}"`)
   return found[0].n
 }
+
+/** What else people call a component or a part of one ("menu#tooltip"), for the search: in lower case, a word from a word by a space. */
+const also = JSON.parse(read("site/also.json")) as Record<string, string[]>
 
 /** What the search knows of a page: the page, and each heading with every word under it. */
 function sought(p: Page): Entry[] {

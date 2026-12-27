@@ -1,0 +1,57 @@
+namespace prim
+
+// Two hundred rows of heights nothing says beforehand, each thought to be 20 tall.
+
+priv struct Cl { column: Column = Column {} }
+
+priv fn cl_h(j: u64) -> f32 { 20.0 + (j % 3).to_f32() * 10.0 }
+
+impl ui.App<u64> for Cl {
+    fn draw(s: Cl, mut v: ui.View<u64>) {
+        v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("rows", ui.Box { w: .Fill }) { mut v =>
+                let (y, gap): (f32, f32) = (0.0, 0.0)
+                for j in 0..200u64 {
+                    let (how, h) = s.column.row(j, y, 1, 20.0)
+                    y += h
+                    if how == .Gap {
+                        gap += h
+                        continue
+                    }
+                    if gap > 0.0 { v.spacer("gap$j", .Fill, .Fixed { pt: gap }) }
+                    gap = 0.0
+                    v.col_ix(j, ui.Box { w: .Fill, h: if how == .Boxed { .Fixed { pt: h } } else { .Hug } }) { mut v => v.spacer("in", .Fill, .Fixed { pt: cl_h(j) }) }
+                }
+                if gap > 0.0 { v.spacer("gap", .Fill, .Fixed { pt: gap }) }
+            }
+        }
+    }
+    fn on(mut _s: Cl, _m: u64, mut _c: ui.Cmds<u64>) {}
+}
+
+test "a column builds the rows near what shows, and is as tall as it is once each was drawn" {
+    let s = Cl {}
+    let scene = ui.Scene.new<u64>(200.0, 100.0)
+    let shell = ui.Window.headless(ui.tokens.Theme.Dark)
+    scene.prefer(.Instant)
+    let id = ui.key("page").child("rows")
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    for step in 0..80u64 {
+        for _ in 0..4u64 {
+            let c = std.mem.replace(mut s.column, Column {})
+            let again = c.frame(mut scene, id, 200, { j => (id.index(j).child("in"), 0.0, 1u64, 20.0f32) })
+            s.column = c
+            if !again { break }
+            scene.invalidate()
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+        }
+        assert [j for j in 0..200u64 if scene.rect_of(id.index(j)) is .Some(_)].len() < 24
+        scroll_move(mut scene, ui.key("page"), 80.0, 100000.0)
+        scene.invalidate()
+        let _ = scene.step(s, mut shell, ui.OutlineText {})
+        if step == 0 { assert scene.rect_of(id.index(150)) is .None }
+    }
+    let all: f32 = 0.0
+    for j in 0..200u64 { all += cl_h(j) }
+    assert scene.rect_of(id) is .Some(r) && std.f32.abs(r.h - all) < 1.0
+}

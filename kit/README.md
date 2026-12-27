@@ -1,8 +1,8 @@
 # The kit
 
 Components for Blood's `ui`, as a folder you copy: it is no package, so an app copies
-`kit/` and owns it. It stands on the packages `flow`, `edit` and `prim` and on Blood's `ui` and
-`motion`, and names nothing else, which `check.sh` proves by building the program below on a copy
+`kit/` and owns it. It stands on the packages `flow`, `edit` and `prim` and on Blood's `ui`,
+`motion` and `md`, and names nothing else, which `check.sh` proves by building the program below on a copy
 of it in another namespace and running the kit's tests there.
 
 `theme.blood` is the tokens: both themes' inks (`Theme.dark()`, `Theme.light()`), the type scale
@@ -31,6 +31,48 @@ list that builds only the rows in view). Their state machines are Blood's own (`
 `prim.Root` in the app's state, connected as the program below does. With it every control here
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
 Escape and on a press outside and returns the keyboard to what opened it.
+
+`markdown.blood` is Markdown (GFM). The app keeps a `Markdown`, which holds the text already read,
+and draws it by one call:
+
+    // In the app's state, and when the text comes or changes.
+    text: Markdown = Markdown {}
+    a.text.set(source)                    // a text that is still coming: a.text.set(so_far, false)
+
+    // In draw: `w` is the column's width.
+    markdown(mut v, "text", a.text, w, a.root, t, { m => Msg.Text { m: m.clone() } })
+
+    // In update: what is left is what only the app can do.
+    match a.text.on(m, mut a.root, mut c, { m => Msg.Text { m: m.clone() } }) {
+        MarkdownDid.Open { href } => {}           // a link, if the app says that it opens
+        MarkdownDid.Copy { text, source } => {}   // as it reads, and as it is written: the clipboard is the app's
+        MarkdownDid.Tick { source } => {}         // the source with one task ticked, when `ticks` is on
+        MarkdownDid.Nothing => {}
+    }
+
+A link goes nowhere by itself, nothing is fetched, and raw HTML is shown as it is written, in mono.
+A footnote is no part of GFM as `md` reads it and stays the words it is written in. A text that is
+still coming is read again only from its last block on, and a line that does not say yet what it is
+(the start of a fence, a table's head without its rule) waits for the rest. `tint` is a function of
+the app's that colours a fence's code, once as it is read; the kit has no highlighter. Italic words are set
+in the medium weight, since the faces have no italic, and selecting by a drag is right only from left
+to right.
+
+`markdown_with` takes one closure more, asked at each fence and at each paragraph of images alone: it
+draws the block and returns true, or returns false and the kit draws it. So a diagram, a formula or a
+picture needs no fork of this file. With Blood's `mermaid` (or `math.tex`) among the app's
+dependencies:
+
+    markdown_with(mut v, "text", a.text, w, a.root, t, wrap, { mut v, j, room =>
+        let b = a.text.blocks[j]
+        if b.lang != "mermaid" || !mermaid.may_draw(b.code) { return false }
+        diagram(mut v, b.code, room, t)       // the app's own: mermaid.parse, mermaid.layout, then its shapes
+        true
+    })
+
+A text is read once, when it is set, and a block not changed is not built again. Past some twenty
+kilobytes set `long` and call `a.text.frame(mut scene, id)` after each frame, drawing again when it
+says so: only the blocks near what shows are then built, in whatever scroll view the text stands in.
 
 They move by themselves, from `motion.blood`'s springs: a menu the pointer opened fades in as it
 rises from its control, one a key opened is there at once, a dialog dims the window under it, a
@@ -62,7 +104,7 @@ with its value; a menu and progress are groups.
    neither), copy `kit/` into the app, and the `fonts` folder (Geist, under the OFL, with its
    `OFL.txt`) beside it. Both are at the repository's root.
 2. Write `package.blood` as the repository's README says under Install, with
-   `Dep { name: "motion", source: .Blood }` after its `ui.app` line.
+   `Dep { name: "motion", source: .Blood }` and `Dep { name: "md", source: .Blood }` after its `ui.app` line.
 3. Give its files the app's namespace, so its names are bare there:
    `sed -i '' '1s/^namespace .*/namespace myapp/' kit/*.blood` (on macOS).
 4. Put the program below in `main.blood`, then `blood pkg lock` and `blood run`, from the app's

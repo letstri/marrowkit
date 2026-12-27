@@ -35,8 +35,8 @@ sed -i '' '1s/^namespace .*/namespace myapp/' *.blood kit/*.blood      # on macO
 ```
 
 Then replace `package.blood` by the one under Install in the repository's README, with
-`Dep { name: "motion", source: .Blood }` and `Dep { name: "html", source: .Blood }` more among its
-`deps`. Without the static page:
+`Dep { name: "motion", source: .Blood }`, `Dep { name: "html", source: .Blood }` and
+`Dep { name: "md", source: .Blood }` more among its `deps`. Without the static page:
 
 ```text
 rm site.blood site_tests.blood

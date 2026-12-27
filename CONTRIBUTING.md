@@ -30,7 +30,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 - `site/` is the documentation: `pages/` is what a person writes, `gen/` reads the rest out of the
   repository at each build. In `site/`, `pnpm install` once, then `pnpm dev`. `desk/` draws the kit's frames for it, which
   needs Blood and a Mac, so what it drew is committed: after changing the kit, a package or the tasks example, run
-  `pnpm draw` and commit `drawn.json.gz` and the picture; a build stops without that. `host.ts` serves the built site,
+  `pnpm draw` and commit `drawn.json.gz` and the picture; a build stops without that. `also.json` is what else people call a component, for the search. `host.ts` serves the built site,
   for the tests and in production, where the root's `Dockerfile` runs it.
 - `fonts/` holds the kit's fonts and their licence.
 
@@ -38,7 +38,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 
 1. **A package names nothing above it.** The order is `rx`, `route`, `flow`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
    (`ui.doc`), `prim` (`ui`, `edit`), `probe` (`ui`, `prim`), `snap` (`ui`, `html`, `route`), then
-   the kit (`ui`, `motion`, `flow`, `prim`, `edit`). `prim` has no ink, font or radius of its
+   the kit (`ui`, `motion`, `md`, `flow`, `prim`, `edit`). `prim` has no ink, font or radius of its
    own: a look is the kit's.
 2. **A sibling is named, never pathed.** `Dep { name: "edit" }`, with no `source`: Blood refuses
    a fetched package whose dependency is a path.

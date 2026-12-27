@@ -1,0 +1,279 @@
+namespace panes
+
+/// A page of a text, as an app keeps one: what it is told to do is noted.
+@derive(Eq) priv enum Mm { On { m: MarkdownMsg }, Took { turn: prim.Turn } }
+priv struct Mp { m: Markdown = Markdown {}, root: prim.Root = prim.Root {}, did: Vec<MarkdownDid> = [], w: f32 = 360.0, light: bool = false, rtl: bool = false, draws: str = "" }
+
+priv fn mp_draw(s: Mp, mut v: ui.View<Mm>) {
+    let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
+    let way = v.style(ui.Style { direction: if s.rtl { .RightToLeft } else { .Inherit } })
+    v.scroll("page", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
+        markdown_with(mut v, "text", s.m, s.w, s.root, t, { m => Mm.On { m: m.clone() } }, { mut v, j, room =>
+            if s.draws.is_empty() || s.m.blocks[j].lang != s.draws { return false }
+            v.text("drawn", "Drawn ${room.to_f64().to_u64()} wide", ink(mut v, TEXT_BODY, SANS, t.fg))
+            true
+        })
+    }
+}
+
+priv fn mp_on(mut s: Mp, m: Mm, mut c: ui.Cmds<Mm>) {
+    match m {
+        .On { m } => {
+            let did = s.m.on(m, mut s.root, mut c, { m => Mm.On { m: m.clone() } })
+            if did != .Nothing { s.did.push(did) }
+        }
+        .Took { turn } => { let _ = s.root.took(turn, mut c) }
+    }
+}
+
+impl ui.App<Mm> for Mp {
+    fn draw(s: Mp, mut v: ui.View<Mm>) { mp_draw(s, mut v) }
+    fn on(mut s: Mp, m: Mm, mut c: ui.Cmds<Mm>) { mp_on(mut s, m, mut c) }
+}
+
+priv fn mp_open(text: str, w: f32, h: f32) -> probe.Page<Mp, Mm> { probe.open(Mp { m: Markdown.of(text), w }, w, h) }
+
+/// What the app's loop does after a frame: the root reads it, and a long text finds where it is.
+priv fn mp_root(mut p: probe.Page<Mp, Mm>) {
+    for _ in 0..3u64 {
+        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, [], ui.Id.none())
+        let more = p.app.state.m.frame(mut p.scene, ui.key("page").child("text"))
+        if out.again || more { p.redraw() }
+    }
+}
+
+priv fn kinds(m: Markdown) -> Vec<MarkdownKind> { [b.kind for b in m.blocks] }
+
+priv const GNARLY: str = "# One **two**\n\nA paragraph with `code`, [a link](https://a.dev) and\nmore of it.\n\nSetext\n------\n\n- one\n- two\n  - inner\n\n    more of inner\n- [x] done\n- [ ] not\n\n9. nine\n10. ten\n\n> quoted\n> - in it\n>\n> ```\n> code\n> ```\n\n~~~swift\nlet a = 1\n\n| not | a table |\n~~~\n\n    indented\n\n| a | b |\n|:--|--:|\n| 1 | 2 |\n\n![pic](p.png)\n\n---\n\n<div>raw</div>\n\nend[^1]\n\n[^1]: a note\n"
+
+test "a text is read into its blocks" {
+    let m = Markdown.of(GNARLY)
+    assert kinds(m)[0..12] == [.Heading, .Words, .Heading, .Words, .Words, .Words, .Words, .Words, .Words, .Words, .Words, .Words]
+    assert m.blocks[0].runs == [Span { text: "One " }, Span { text: "two", look: .Strong }]
+    assert runs_text(m.blocks[1].runs) == "A paragraph with code, a link and more of it."
+    assert m.blocks[1].runs[3] == Span { text: "a link", look: .Link, href: "https://a.dev" }
+    assert m.blocks[3].mark == "•" && m.blocks[5].frames.len() == 2 && m.blocks[6].mark == ""
+    assert m.blocks[7].task is .Checked && m.blocks[8].task is .Unchecked
+    assert m.blocks[9].mark == "9." && m.blocks[10].mark == "10."
+    let code = m.blocks.filter(|b| b.kind == .Code)
+    assert code[0].code == "code" && code[0].frames.len() == 1 && code[0].frames[0].quote
+    assert code[1].lang == "swift" && code[1].code == "let a = 1\n\n| not | a table |" && code[2].code == "indented"
+    let table = m.blocks[m.blocks.find_index(|b| b.kind == .Table) ?? 0]
+    assert table.aligns == [md.Align.Left, md.Align.Right] && table.cells[1][1] == [Span { text: "2" }]
+    assert m.blocks.any(|b| b.kind == .Images && b.images == [MarkdownImage { dest: "p.png", alt: "pic" }])
+    // Raw HTML stays its source; a comment is nobody's to read.
+    assert m.blocks.any(|b| b.kind == .Html && runs_text(b.runs) == "<div>raw</div>")
+    assert Markdown.of("<!-- hidden -->\n\nshown").blocks.len() == 1
+}
+
+test "a footnote is drawn as the words it is written in" {
+    let m = Markdown.of("end[^1] here\n\n[^2] is not a note")
+    assert runs_text(m.blocks[0].runs) == "end[^1] here"
+}
+
+test "a text that grows is read as it would be whole, and what came before is not read again" {
+    let m = Markdown {}
+    let chars: Vec<u64> = [i for i in 0..GNARLY.len() + 1 if GNARLY.is_char_boundary(i)]
+    for i in chars {
+        let part = GNARLY[0..i].clone()
+        m.set(part, false)
+        let whole = Markdown.of(part[0..markdown_held(part)].clone())
+        assert m.blocks.len() == whole.blocks.len()
+        for j in 0..m.blocks.len() {
+            let (a, b) = (m.blocks[j].clone(), whole.blocks[j].clone())
+            a.made = 0
+            b.made = 0
+            assert a == b
+        }
+    }
+    let more = Markdown.of("One.\n\nTwo")
+    more.set("One.\n\nTwo and", false)
+    more.set("One.\n\nTwo and three")
+    assert [b.made for b in more.blocks] == [1, 3]
+    // A definition names a link of any block before it.
+    let late = Markdown {}
+    late.set("See [a].\n\nMore.", false)
+    late.set("See [a].\n\nMore.\n\n[a]: https://a.dev\n", false)
+    assert late.blocks[0].runs[1].href == "https://a.dev"
+}
+
+test "a line that does not say yet what it is waits" {
+    for (text, shows) in [
+        ("Here:\n``", "Here:\n"), ("Here:\n```swi", "Here:\n"), ("Here:\n```swift\n", "Here:\n```swift\n"),
+        ("```\nlet a\n``", "```\nlet a\n"), ("```\na | b\n| c", "```\na | b\n| c"),
+        ("a\n\n| b | c |", "a\n\n"), ("a\n\n| b | c |\n", "a\n\n"), ("a\n\n| b | c |\n|--", "a\n\n"),
+        ("| b |\n|---|\n", "| b |\n|---|\n"), ("| b |\n|---|\n| 1", "| b |\n|---|\n"), ("| b |\n| c |\n| d", "| b |\n| c |\n| d"),
+        ("a\n-", "a\n"), ("a\n![b](c", "a\n"), ("so", "so"), ("a\n\n1", "a\n\n"), ("", ""),
+    ] {
+        assert text[0..markdown_held(text)] == shows
+    }
+    // Whole, it is shown whatever it is.
+    assert Markdown.of("2026").blocks.len() == 1
+}
+
+test "a task is ticked in its source" {
+    let m = Markdown.of("- [ ] a [ ] b\n  - [x] c\n")
+    assert m.ticked(0) == "- [x] a [ ] b\n  - [x] c\n"
+    assert m.ticked(1) == "- [ ] a [ ] b\n  - [ ] c\n"
+    assert m.ticked(9) == m.src
+}
+
+test "links, tasks and copy buttons are what the app is told of" {
+    let p = mp_open("Read [the docs](https://a.dev) or [this](javascript:alert(1)).\n\n- [ ] one\n\n```swift\nlet a = 1\n```", 360.0, 400.0)
+    p.click_on(.Button, "the docs")
+    assert p.app.state.did == [.Open { href: "https://a.dev" }]
+    // A link that would run something is words.
+    assert probe.find(p.scene, .Button, "this") is .None && probe.shows(p.scene, "this")
+    // A task only shows, unless the app takes ticks.
+    assert p.get(.Switch, "one").disabled()
+    p.app.state.m.ticks = true
+    p.redraw()
+    p.click_on(.Switch, "one")
+    assert p.app.state.did[1] is .Tick { source } && source.contains("- [x] one")
+    p.click_on(.Button, "Copy code")
+    assert p.app.state.did[2] == .Copy { text: "let a = 1", source: "```swift\nlet a = 1\n```" }
+    assert probe.find(p.scene, .Button, "Copied") is .Some(_)
+    p.advance(2000)
+    assert probe.find(p.scene, .Button, "Copy code") is .Some(_)
+}
+
+test "a screen reader hears a block as one text, a heading as one" {
+    let p = mp_open("## What **this** is\n\nSome `code` and [a link](https://a.dev) in a text long enough to wrap to a second line.\n\n1. first\n\n| Name | Count |\n|---|---|\n| a | 3 |", 300.0, 500.0)
+    let said = [n.value.clone() for n in probe.all(p.scene, .Label)]
+    assert [n.value.clone() for n in probe.all(p.scene, .Heading)] == ["What this is"]
+    assert said == ["Some code and a link in a text long enough to wrap to a second line.", "1. first", "Name", "Count", "Name: a", "Count: 3"]
+}
+
+test "text selects across blocks and copies as it reads, or as it is written" {
+    let p = mp_open("One **two** three.\n\n- first\n- second\n\n| a | b |\n|---|---|\n| 1 | 2 |", 360.0, 400.0)
+    p.click_at(5.0, 8.0)
+    mp_root(mut p)
+    p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    mp_root(mut p)
+    p.chord(.Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert p.app.state.did == [.Copy { text: "One two three.\n\n- first\n- second\n\na\tb\n1\t2", source: p.app.state.m.src.clone() }]
+    // From inside the first block to inside the list.
+    let list = p.app.state.m.leaves(ui.key("page").child("text"))[2]
+    let .Some(at) = p.scene.rect_of(list) else { assert false; return }
+    p.drag(at.x + at.w + 20.0, at.y + 4.0, 0.0, 8.0)
+    mp_root(mut p)
+    p.chord(.Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert p.app.state.did.len() >= 1
+}
+
+test "a block wider than the column scrolls inside it, by the wheel and by the arrows" {
+    let p = mp_open("| ${std.text.join(["column $i" for i in 0..12], " | ")} |\n|${std.text.join(["---" for _ in 0..12], "|")}|\n| ${std.text.join(["value" for _ in 0..12], " | ")} |", 300.0, 200.0)
+    let body = ui.key("page").child("text").index(0)
+    let .Some(r) = p.scene.rect_of(body) else { assert false; return }
+    assert r.w <= 300.5
+    p.tab()
+    p.tab()
+    p.key(.Right)
+    assert p.app.state.m.pans.at("0") > 0.0
+    p.key(.Left)
+    assert p.app.state.m.pans.at("0") == 0.0
+}
+
+test "the app draws a fence it knows, and no other" {
+    let p = probe.open(Mp { m: Markdown.of("```chart\na\n```\n\n```text\nb\n```"), draws: "chart" }, 360.0, 300.0)
+    assert probe.shows(p.scene, "Drawn 360 wide") && !probe.shows(p.scene, "a") && probe.shows(p.scene, "b")
+}
+
+priv fn red_words(_lang: str, code: str) -> Vec<Span> { [Span { text: code.clone(), tint: 2u8 }] }
+
+test "code is coloured by the app, once as it is read" {
+    let m = Markdown { tint: .Some(red_words) }
+    m.set("```swift\nlet a\n```\n\n```\nplain\n```")
+    assert m.blocks[0].runs == [Span { text: "let a", tint: 2u8 }] && m.blocks[1].runs == [Span { text: "plain" }]
+}
+
+test "what no person writes is bounded" {
+    // Ten thousand quotes, a list a hundred deep, a word of a megabyte, a thousand columns.
+    let deep = ""
+    for _ in 0..10000u64 { deep.push("> ") }
+    deep.push("deep")
+    let list = ""
+    for i in 0..100u64 {
+        for _ in 0..i { list.push("  ") }
+        list.push("- item\n")
+    }
+    let word = ""
+    for _ in 0..100000u64 { word.push("abcdefghij") }
+    let row = "|"
+    let rule = "|"
+    for _ in 0..1000u64 {
+        row.push(" a |")
+        rule.push("---|")
+    }
+    for text in [deep, list, word.clone(), "$row\n$rule\n$row", "```\n$word\n```"] {
+        let p = mp_open(text, 200.0, 400.0)
+        for b in p.app.state.m.blocks {
+            assert b.frames.len() <= MARKDOWN_DEEP && b.aligns.len() <= MARKDOWN_COLS && b.cells.len() * b.aligns.len() <= MARKDOWN_CELLS
+        }
+        for j in 0..p.app.state.m.blocks.len() {
+            if p.scene.rect_of(ui.key("page").child("text").index(j).child("f").child("b").child("body")) is .Some(r) { assert r.w >= 99.5 && r.x + r.w <= 200.5 }
+        }
+    }
+    let wide = Markdown.of("$row\n$rule\n$row")
+    assert wide.blocks[0].more == "950 more columns"
+    let long = Markdown.of("```\n$word\n```")
+    // Copy takes it whole.
+    assert long.blocks[0].more == "Long lines are cut" && long.blocks[0].code.len() == word.len()
+    assert Markdown.of(word).blocks[0].more.ends_with("KB more")
+}
+
+test "a long text builds the blocks near what shows, and scrolling back moves nothing in view" {
+    let text = ""
+    for i in 0..600u64 { text.push("Paragraph $i, which is long enough that it goes on to a second line, and for some of them to a third one.\n\n") }
+    let p = probe.open(Mp { m: Markdown.of(text) }, 360.0, 400.0)
+    p.app.state.m.long = true
+    p.redraw()
+    mp_root(mut p)
+    let id = ui.key("page").child("text")
+    assert p.scene.rect_of(id.index(0)) is .Some(_) && p.scene.rect_of(id.index(300)) is .None
+    // Far down at once, then up: what was guessed at is found, and what is in view stays.
+    p.wheel(100.0, 100.0, 9000.0)
+    mp_root(mut p)
+    let seen = [j for j in 0..600 if p.scene.rect_of(id.index(j)) is .Some(r) && r.y >= 0.0 && r.y < 400.0]
+    assert !seen.is_empty() && seen[0] > 50
+    p.wheel(100.0, 100.0, -300.0)
+    let .Some(was) = p.scene.rect_of(id.index(seen[0])) else { assert false; return }
+    mp_root(mut p)
+    let .Some(now) = p.scene.rect_of(id.index(seen[0])) else { assert false; return }
+    assert std.f32.abs(was.y - now.y) < 1.0
+    // All of it copies, whatever is built.
+    p.click_at(20.0, 200.0)
+    mp_root(mut p)
+    p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    mp_root(mut p)
+    p.chord(.Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert p.app.state.did.len() == 1 && p.app.state.did[0] is .Copy { text, source } && source.trim() == p.app.state.m.src.trim() && text.starts_with("Paragraph 0,") && text.contains("Paragraph 599,")
+}
+
+test "right to left, a list's marks are at the right" {
+    let p = probe.open(Mp { m: Markdown.of("- one"), rtl: true }, 360.0, 200.0)
+    let f = ui.key("page").child("text").index(0).child("f")
+    let (.Some(mark), .Some(body)) = (p.scene.rect_of(f.index(0)), p.scene.rect_of(f.child("b"))) else { assert false; return }
+    assert mark.x > body.x
+}
+
+/// A text whose every control does something a page can put back.
+@derive(Copy, Eq) priv struct Mq { n: u64 = 0 }
+
+impl ui.App<u64> for Mq {
+    fn draw(_s: Mq, mut v: ui.View<u64>) {
+        let m = Markdown { ticks: true }
+        m.set("Read [the docs](https://a.dev).\n\n- [ ] one\n\n```\nlet a = a line of code that is far too long for the column it stands in, so it scrolls\n```\n\n| a |\n|---|\n| [b](https://b.dev) |")
+        v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            markdown(mut v, "text", m, 300.0, prim.Root {}, Theme.dark(), { _m => 1u64 })
+            text_field(mut v, "f", "Name", "", "Write", "", .Outline, true, .None, Theme.dark(), { move _s => 2u64 }) { mut _v => }
+        }
+    }
+    fn on(mut s: Mq, m: u64, mut _c: ui.Cmds<u64>) { s.n += m }
+}
+
+test "links, tasks, copy buttons and wide blocks answer the keyboard and the pointer as people expect" {
+    let p = probe.open(Mq {}, 360.0, 500.0)
+    assert std.text.join([probe.describe(p.scene, s.0) for s in probe.stops(p.scene)], "/").split(" at ").len() == 8
+    p.assert_model(probe.Model { drags: [ui.key("page").child("text")] })
+}

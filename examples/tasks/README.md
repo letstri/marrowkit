@@ -46,8 +46,8 @@ sed -i '' 's/tasks.ship/myapp.ship/' marrow && sed -i '' 's|../../fonts|fonts|' 
 ```
 
 Then replace `package.blood` by the one under Install in the repository's README, with
-`Dep { name: "motion", source: .Blood }` and `Dep { name: "html", source: .Blood }` more among its
-`deps`. `blood pkg lock`, `blood test` and
+`Dep { name: "motion", source: .Blood }`, `Dep { name: "html", source: .Blood }` and
+`Dep { name: "md", source: .Blood }` more among its `deps`. `blood pkg lock`, `blood test` and
 `blood run` work there. Without the gallery and the static frames it is a smaller start:
 
 ```text

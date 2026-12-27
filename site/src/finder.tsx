@@ -5,24 +5,26 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/reac
 import { taken } from "./early"
 import { at } from "./pages"
 
-/** A page, a heading or a name: what it is called, where it stands, its address and the words under it. */
-export type Entry = { t: string; s: string; p: string; x: string }
+/** A page, a heading or a name: what it is called, where it stands, its address, the words under it, and what else people call it. */
+export type Entry = { t: string; s: string; p: string; x: string; a?: string[] }
 const MOST = 40
 let index: Promise<Entry[]> | undefined
 const load = () => (index ??= fetch(at("/search.json")).then((r) => r.json()).catch(() => { index = undefined; return [] }))
 
-/** The nearest first: a page by its name, then a heading, then a page's or a heading's words; a start before a middle. */
+/** One name however it is written: text-field, text_field and Text field. */
+const plain = (s: string) => s.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim()
+
+/** The nearest first: a page by its name or by another it is known by, then a heading, then a page's or a heading's words; a start before a middle. */
 export function rank(all: Entry[], query: string): Entry[] {
-  const typed = query.trim().toLowerCase()
-  const words = typed.split(/\s+/).filter(Boolean)
+  const whole = plain(query)
+  const words = whole.split(" ").filter(Boolean)
   if (!words.length) return all.filter((e) => !e.p.includes("#")).slice(0, MOST)
-  const whole = words.join(" ")
   const score = (e: Entry) => {
-    // An item of a package is also looked for as code says it: flow.Beats.
-    const name = e.t.toLowerCase(), called = `${e.s}.${name}`.toLowerCase()
-    const text = `${called} ${e.x}`
+    // An item of a package is also looked for as code says it: flow.Beats. What only stands under a name is not called it.
+    const name = plain(e.t), called = plain(`${e.s}.${e.t}`), also = e.a ?? []
+    const text = plain(`${called} ${also.join(" ")} ${e.x}`)
     if (!words.every((w) => text.includes(w))) return 0
-    const near = name === whole || called === whole ? 40 : name.startsWith(whole) || called.startsWith(whole) ? 30 : name.split(/[^\p{L}\p{N}]+/u).some((n) => n.startsWith(whole)) ? 20 : words.every((w) => name.includes(w)) ? 10 : 1
+    const near = name === whole || called === whole ? 40 : also.includes(whole) ? 38 : name.startsWith(whole) || (whole.includes(".") && called.startsWith(whole)) ? 30 : also.some((n) => n.startsWith(whole)) ? 25 : name.split(/[^\p{L}\p{N}]+/u).some((n) => n.startsWith(whole)) ? 20 : words.every((w) => name.includes(w)) ? 10 : 1
     return near + (e.p.includes("#") ? 0 : 5) - Math.min(name.length, 99) / 100
   }
   return all.map((e) => [score(e), e] as const).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).slice(0, MOST).map(([, e]) => e)

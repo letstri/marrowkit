@@ -75,7 +75,8 @@ another. It is a closed form of the time and knows no `ui`, so a test reads it a
 a change, where the same rows must not when they scroll.
 
 The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim.FieldPress`,
-`prim.rove`, `prim.place_at`, `prim.window`, `prim.Tiles`, the editor's layout and drawing.
+`prim.rove`, `prim.place_at`, `prim.window` (equal rows of which only those in view are built),
+`prim.Column` (the same for rows of any height), `prim.Tiles`, the editor's layout and drawing.
 `Root` is those, called in the one order that is right.
 
 ## Tabs and splits
