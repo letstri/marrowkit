@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Col, Row, Spacer } from "@/components/ui/layout"
+import { Item, List } from "@/components/ui/page"
 import { Switch } from "@/components/ui/switch"
 import { TextField } from "@/components/ui/text-field"
 import { Title } from "@/components/ui/title"
@@ -31,8 +32,9 @@ export function ListScreen({ m }: { m: ListVm }) {
       </Row>
       <Row gap={1} align="center">
         <Button
-          variant={m.show === "All" ? "outline" : "ghost"}
+          variant="ghost"
           size="sm"
+          chosen={m.show === "All"}
           render={
             <Link
               to="/{-$show}"
@@ -44,8 +46,9 @@ export function ListScreen({ m }: { m: ListVm }) {
           All
         </Button>
         <Button
-          variant={m.show === "Open" ? "outline" : "ghost"}
+          variant="ghost"
           size="sm"
+          chosen={m.show === "Open"}
           render={
             <Link
               to="/{-$show}"
@@ -57,8 +60,9 @@ export function ListScreen({ m }: { m: ListVm }) {
           Open
         </Button>
         <Button
-          variant={m.show === "Done" ? "outline" : "ghost"}
+          variant="ghost"
           size="sm"
+          chosen={m.show === "Done"}
           render={
             <Link
               to="/{-$show}"
@@ -75,9 +79,9 @@ export function ListScreen({ m }: { m: ListVm }) {
       {m.rows.length === 0 ? (
         m.ready && <EmptyState title="Nothing here">{m.empty}</EmptyState>
       ) : (
-        <Col as="ul" gap={1}>
+        <List aria-label="Tasks">
           {m.rows.map((row) => (
-            <Row key={row.id} as="li" gap={2} align="center">
+            <Item key={row.id}>
               <Checkbox
                 checked={row.done}
                 onCheckedChange={() => core.send({ Toggle: { id: row.id } })}
@@ -93,9 +97,9 @@ export function ListScreen({ m }: { m: ListVm }) {
               >
                 Open
               </Button>
-            </Row>
+            </Item>
           ))}
-        </Col>
+        </List>
       )}
     </Col>
   )

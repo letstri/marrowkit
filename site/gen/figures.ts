@@ -26,7 +26,7 @@ const all: Record<string, () => string> = {
   "screens.lines": () => String(lines("examples/tasks/app/screens.blood")),
   "shared.lines": () => String(lines("examples/tasks/core/core.blood", "examples/tasks/app/screens.blood")),
   "web.hand.lines": () => String(lines(...web(), "examples/tasks/web/routes.marrow", "examples/tasks/web/vite.config.ts")),
-  "desktop.hand.lines": () => String(lines(...["main", "shell", "store", "parts"].map((n) => `examples/tasks/app/${n}.blood`))),
+  "desktop.hand.lines": () => String(lines(...["main", "shell", "store"].map((n) => `examples/tasks/app/${n}.blood`))),
   "compiler.lines": () => String(lines(...files("compiler").filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("package.blood")))),
   utilities: () => [...read("web/registry/styles/marrowkit.css").matchAll(/^@utility ([\w*-]+)/gm)].map((m) => m[1]).filter((n) => !n.startsWith("mk-")).sort().map((n) => `\`${n}\``).join(", "),
   "plain.css": () => kb(Buffer.byteLength(read("web/registry/styles/marrowkit.plain.css"))),

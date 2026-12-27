@@ -7,7 +7,7 @@ namespace tasks_app
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Close }
+priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Close }
 
 priv fn Did.words(d: Did) -> str {
     match d {
@@ -16,6 +16,7 @@ priv fn Did.words(d: Did) -> str {
         Did.Step { .. } => "step",
         Did.Text { s } => "text $s",
         Did.Seek { .. } => "seek",
+        Did.Dock { .. } => "dock",
         Did.Close => "close",
     }
 }
@@ -55,18 +56,18 @@ priv fn show_radio_group(mut v: ui.View<Did>, t: Theme) {
 
 priv fn show_text_field(mut v: ui.View<Did>, t: Theme) {
     v.col("room", ui.Box { w: .Fixed { pt: 240.0 }, gap: SPACE_4 }) { mut v =>
-        text_field(mut v, "empty", "", "What needs doing?", "", .Outline, false, false, .None, t, { move s => Did.Text { s } }) { mut _v => }
-        text_field(mut v, "full", "", "Search", "Something", .Filled, false, false, .None, t, { move s => Did.Text { s } }) { mut _v => }
+        text_field(mut v, "empty", "", "", "What needs doing?", "", .Outline, false, .None, t, { move s => Did.Text { s } }) { mut _v => }
+        text_field(mut v, "full", "", "", "Search", "Something", .Filled, false, .None, t, { move s => Did.Text { s } }) { mut _v => }
     }
 }
 
 priv fn show_field(mut v: ui.View<Did>, t: Theme) {
     v.col("room", ui.Box { w: .Fixed { pt: 240.0 }, gap: SPACE_6 }) { mut v =>
         labelled(mut v, "name", "Name", "As on your card", "", t) { mut v =>
-            text_field(mut v, "field", "", "Name", "", .Outline, false, false, .None, t, { move s => Did.Text { s } }) { mut _v => }
+            text_field(mut v, "field", "", "", "Name", "", .Outline, false, .None, t, { move s => Did.Text { s } }) { mut _v => }
         }
         labelled(mut v, "city", "City", "Where you live", "A city is needed", t) { mut v =>
-            text_field(mut v, "field", "", "City", "", .Outline, false, true, .None, t, { move s => Did.Text { s } }) { mut _v => }
+            text_field(mut v, "field", "", "", "City", "", .Outline, true, .None, t, { move s => Did.Text { s } }) { mut _v => }
         }
     }
 }
@@ -115,7 +116,7 @@ priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
     v.row("strip", ui.Box { gap: TAB_GAP, align: .Center }) { mut v =>
         let names = ["Overview", "Activity", "Billing"]
         for i in 0..names.len() {
-            tab(mut v, i, Tab { title: names[i].clone(), shown: i == 0, n: i + 1, of: names.len() }, tab_width(mut v, names[i]), Did.Take { i }, Did.Close, t)
+            tab(mut v, "$i", Tab { title: names[i].clone(), shown: i == 0, n: i + 1, of: names.len() }, tab_width(mut v, names[i]), Did.Take { i }, Did.Close, t)
         }
     }
 }
@@ -148,6 +149,31 @@ priv fn show_inline(mut v: ui.View<Did>, t: Theme) {
 priv fn show_list(mut v: ui.View<Did>, t: Theme) {
     virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 4.0 } }, prim.Root {}, 10000, ROW_H, 240.0, t) { mut v, i =>
         list_row(mut v, i, Row { name: "Row $i of 10,000" }, .Some(Did.Take { i }), 240.0, t)
+    }
+}
+
+priv fn show_page(mut v: ui.View<Did>, t: Theme) {
+    page(mut v, "/", prim.Scrolls {}, t) { mut v =>
+        title(mut v, "heading", "Shelves", t)
+        list(mut v, "shelves", "Shelves", t) { mut v =>
+            for (id, name) in [(1u64, "Kitchen"), (2u64, "Hall")] {
+                item(mut v, id) { mut v =>
+                    checkbox(mut v, "done", name, .Unchecked, .Some(Did.Take { i: id }), t)
+                    v.spacer("gap", .Fill, .Hug)
+                    button_named(mut v, "open", "", "Open", "Open $name", .Ghost, .Sm, .Some(Did.Take { i: id }), t)
+                }
+            }
+        }
+    }
+}
+
+priv fn show_title(mut v: ui.View<Did>, t: Theme) { title(mut v, "heading", "The title of a screen", t) }
+
+priv fn show_dock(mut v: ui.View<Did>, t: Theme) {
+    let tiles = prim.Tiles { groups: [prim.Group { id: 1, tabs: ["Notes", "Plan"] }] }
+    let _ = tiles.split(1, prim.Zone.Right, "Log")
+    dock(mut v, "dock", prim.Root {}, tiles, prim.Area { w: v.width(), h: 160.0 }, t, { move e => Did.Dock { e } }, { key => key.clone() }) { mut v, move key, _w, _h =>
+        v.col("body", ui.Box { pad: ui.Insets.all(SPACE_6) }) { mut v => v.text("says", key, ink(mut v, TEXT_MD, SANS, t.muted)) }
     }
 }
 
@@ -226,6 +252,9 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) -> bool {
         "chip" => show_chip(mut v, t),
         "inline" => show_inline(mut v, t),
         "list" => show_list(mut v, t),
+        "page" => show_page(mut v, t),
+        "title" => show_title(mut v, t),
+        "dock" => show_dock(mut v, t),
         "marks" => show_marks(mut v, t),
         "notice" => show_notice(mut v, t),
         "pixel" => show_pixel(mut v, t),
@@ -271,7 +300,7 @@ priv fn shown(call: ShowIn) -> str {
         let _ = scene.step(s, mut shell, GeistText {})
     }
     let o = snap.Options { crop: true, ..opts(call.dark) }
-    std.json.encode(ShowOut { sent: s.said.clone(), nodes: nodes_of(scene), html: drawn(scene, o), notes: snap.audit(scene, o) })
+    std.json.encode(ShowOut { sent: s.said.clone(), nodes: nodes_of(scene), html: snap.fragment(scene, o).into_str(), notes: snap.audit(scene, o) })
 }
 
 @export("desk_show")

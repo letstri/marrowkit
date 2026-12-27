@@ -60,8 +60,8 @@ spring or a size with no change here:
 | an `f32` there | an opacity, `--mk-<name>`: `--mk-dim` |
 
 A value may be a sum of numbers and of other constants of the same files (`RISE: f32 = SPACE_2`). Not
-tokens, and passed over: a `u8` (a font's slot), arrays, a theme's `bool`, and what is `priv`, but for
-a `priv` `*_NS`. Anything else public is an error naming it, not a silent omission, and so are two
+tokens, and passed over: a `u8` (a font's slot), arrays, a theme's `bool` and `ui.Id`, and what is
+`priv`, but for a `priv` `*_NS`. Anything else public is an error naming it, not a silent omission, and so are two
 constants that would give one token.
 
 - **A spring's duration is not its `duration`.** That number is the spring's period; the token is the time
@@ -255,12 +255,8 @@ It also says when a function or a component is gone, when a kind does not fit th
 and when the kit has a variant the component has not. It reads the component's file for the name and
 the variant, not for each prop: `tsc` on the generated screens does that.
 
-`desktop/kit` here is older than the kit it comes from, which has a `title`, a `list` with its `item`s, a
-`button_in` for one of several choices and a name on `text_field`. Their lines stand as comments at
-the end of the contract, and were held to that kit and to the web's components. On the day it lands:
-take the old `text_field` line out and the comment marks off, take `title` out of the example's routes
-file, and run `marrow web`. `page` has no line, since it takes the window's scrolls: it stays in each
-platform's shell; on the web that is `<Page>` (WEB.md).
+`page` has no line, since it takes the window's scrolls: it stays in each platform's shell; on the web that
+is `<Page>` (WEB.md).
 
 **An app's own component** never touches ours. The app's routes file takes the same lines, and where both
 name a function, the app's line counts:
@@ -272,8 +268,8 @@ List  /{-$show}  show=All
 One   /tasks/$id
 Find  /find?q
 
-Title  @/components/ui/title
-  title(v, key, text as children, t)
+Rating  @/components/rating
+  rating(v, key, name as aria-label: name, stars as value, t)
 ```
 
 A screen's line is its variant of the core's `Screen`, its address as the router writes it, and what the

@@ -10,9 +10,9 @@ The kit is files you own on both sides. A component of yours is one more file, w
 ## On the desktop
 
 A plain function, generic over the message type, taking the theme last. It writes every state it has
-itself, so a view that uses it writes no style. The tasks example has one the kit lacks:
+itself, so a view that uses it writes no style. The kit's title is a small one:
 
-```blood file=examples/tasks/app/parts.blood region=title
+```blood file=desktop/kit/page.blood region=title
 ```
 
 One that takes a body is `@inline`, and a new one must be too.
@@ -24,9 +24,9 @@ One that takes a body is `@inline`, and a new one must be too.
 ## In a shared screen
 
 A line in the app's own routes file says which component your function is, and what each parameter becomes.
-Yours counts before the kit's:
+Yours counts before the kit's, and is written as they are:
 
-```text file=examples/tasks/web/routes.marrow line="Title  @" to="title("
+```text file=web/contract.marrow line="Title  @" to="title("
 ```
 
 [The contract](/compiler/contract) has every kind a parameter can be. When `marrow` meets a function that is

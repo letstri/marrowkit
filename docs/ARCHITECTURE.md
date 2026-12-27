@@ -113,8 +113,8 @@ web/
   plain.mjs, installs.mjs  compiles the plain stylesheet; tries the two install paths in scratch apps
 examples/tasks/
   core/                    core.blood, wasm.blood (generated)      workspace member, package `tasks`
-  app/                     screens.blood; shell.blood, store.blood, main.blood; parts.blood (what the
-                           kit lacks); kit/ (its copy)             workspace member, the desktop app
+  app/                     screens.blood; shell.blood, store.blood, main.blood; kit/ (its copy)
+                                                                   workspace member, the desktop app
   web/                     the Start app: router.tsx, client.tsx, tasks.ts (the store and the effects), routes/,
                            routes.marrow, generated src/marrow/ and src/screens/
 examples/plain/            a small Vite app with no Tailwind installed: the plain stylesheet, one
@@ -131,9 +131,8 @@ mobile/                    later
 check.sh                   the one gate
 ```
 
-`desktop/` is not edited here while its source is still in the application it came from; anything the
-plan needs from the kit that it lacks (`title`, a semantic `list`, a width limit) lives in
-`examples/tasks/app` until that source lands, then moves into `desktop/kit`.
+A change to the kit is made in `desktop/`, once, and copied from there: its two examples and
+`examples/tasks/app` each hold a copy in a namespace of its own, which the gate compares.
 
 ### Starting a project
 

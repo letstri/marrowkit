@@ -16,6 +16,16 @@ The times are constants in the kit's `motion.blood`, a [page of their own](/comp
 ```blood file=desktop/kit/motion.blood line="pub const STEP" to="pub const ROLL_STEPS"
 ```
 
+A box that travels or grows does it on one of the kit's springs, none of which bounces:
+
+```blood file=desktop/kit/motion.blood line="pub const TICK" to="pub const ROOM:"
+```
+
+A component that moves does so by itself: a menu the pointer opened rises from its control, a switch's
+knob slides, toasts make room for one another, and a tab or a pane glides to where the pointer put it. For
+a box of your own, `glides` and `comes` give its style one of these springs. A press or a key never waits for any
+of it: where things will be is known at once, and only the picture travels.
+
 A stepped change is a `flow.Beat`: what it answers and when it began. The window draws again only when a
 step moves, and not once it has played. [flow](/packages/flow) has it.
 
