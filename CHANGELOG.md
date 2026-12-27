@@ -21,4 +21,7 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
 
 ### Compiler
 
-- The package, with no command yet.
+- `marrow tokens`: a kit's sizes, times, springs, steps, bitmap marks and themes as CSS custom properties.
+- `marrow types`: TypeScript for every type of a core that derives `std.Json`.
+- `marrow bind`: a core as a typed class for TypeScript, over wasm.
+- What it cannot carry over is refused with its file, its line and what to write instead, all in one run.

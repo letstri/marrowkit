@@ -184,10 +184,9 @@ object, since the file is the app's.
   `mk-keyed`); a switch's knob and a tab's fill slide in `--mk-slide`; hover and typing do not move; a
   press drops a button's label one cell. Reduce Motion keeps the fades, takes the travel to nothing and
   holds the spinner and the marching bar still.
-- **Not generated yet.** `--mk-dim` (how visible a control that cannot act is), `--mk-fade`, `--mk-rise`,
-  `--mk-slide`, `--mk-ease-out` and four bitmaps (dash, info, spin, march) are in one block at the top of
-  `marrowkit.css`, under `:where(:root)`, so the generated ones win as `tokens.css` gets them and the block
-  is then deleted.
+- **Not generated yet.** `--mk-fade`, `--mk-rise`, `--mk-slide`, `--mk-ease-out` and four bitmaps (dash,
+  info, spin, march) are in one block at the top of `marrowkit.css`, under `:where(:root)`, so the
+  generated ones win as `tokens.css` gets them and the block is then deleted.
 - **Forced colours.** A notched box paints its border and fill as backgrounds, which forced colours
   remove; under `forced-colors: active` the notch gives way to a real one-pixel border in
   `ButtonText` (`GrayText` when disabled) and marks are drawn in `CanvasText`. The prototype's checked
@@ -367,8 +366,8 @@ the local server, type-checks and builds the app, and measures the button on its
 ## The core in a web app
 
 `marrow bind` writes `core.ts`: the module is compiled once (top-level `await`; the browser streams
-`core.wasm`, the server reads it from inside its bundle as base64, which Vite could not otherwise
-find at prerender), and `class Core` has `send(msg: Msg)`, a typed getter for each view model,
+`core.wasm`, the server has it inside its own bundle, by Vite's `?url&inline`, since a prerender could
+not otherwise find it), and `class Core` has `send(msg: Msg)`, a typed getter for each view model,
 `subscribe` and `onEffect`. View models are cached by call until the next message, so React sees
 stable objects. A call costs microseconds (3.3 µs for the list in Node).
 

@@ -21,44 +21,113 @@ because the desktop compiler already checks the same file: **a file `marrow` acc
 ```
 marrow tokens <theme.blood> <motion.blood> <pixel.blood> -o tokens.css
 marrow types  <core.blood> -o types.ts
-marrow bind   <core.blood> -o <dir>          wasm.blood beside the core; core.ts in <dir>
+marrow bind   <core.blood> -o <dir>          wasm.blood beside the core; types.ts and core.ts in <dir>
 marrow view   <screens.blood> --contract <file> --routes <file> -o screens.tsx
 marrow web    <core.blood> <screens.blood> --contract <file> --routes <file> --out <dir>     all of the above, and the wasm build
 marrow check-contract <file> --kit <dir> --web <dir>
 ```
 
+`tokens`, `types` and `bind` are here; `view`, `web` and `check-contract` are direction 4's. `marrow --help`
+shows what there is. A command writes nothing until it has read everything and refused nothing: then it
+exits 0 and names each file it wrote. When it refuses, it says all it found, one to a line, in the form
+editors and terminals turn into a link, and exits 1 (2 when the command itself is wrong):
+
+```
+core.blood:14: Own does not derive std.Json, so it never leaves the core: add @derive(std.Json) to it
+core.blood:15: Set<u64> has no JSON of its own: use a Vec, an Option, a Map<str, T>, or a struct that derives std.Json
+marrow: 2 errors, nothing written
+```
+
+A generated file's first line says so and names its sources without their folders, so the same input
+gives the same file wherever it is run.
+
 ### tokens
 
-Reads `pub const NAME: T = <number>` (the unit by the name's prefix: `SPACE_`, `TEXT_`, `H_` are points,
-`*_NS` and `STEP` are times, `*_STEPS` counts), `motion.Spring { duration, bounce }` values, `GLYPH_*` bitmap
-strings, and the fields of `Theme.dark()` and `Theme.light()` written as `ui.Color.from_rgb(0xRRGGBB, a)`.
-A token written any other way is an error naming it, not a silent omission.
+What a constant is follows from how it is declared, never from a list of names, so a kit can add a
+spring or a size with no change here:
+
+| Declared | Token |
+|---|---|
+| `pub const SPACE_1: f32 = 2.0` | `--mk-space-1: 2px`; a name ending in `_CAP` or `_RATIO` is a plain number |
+| `pub const STEP: i64 = 40_000_000`, or any `*_NS` | `--mk-step: 40ms` |
+| `pub const AVATAR_HUES: u64 = 8` | `--mk-avatar-hues: 8` |
+| `pub const DAWN_STEPS: u64 = 4` | that count, `--mk-dawn-duration: 160ms` (a `STEP` each) and `--mk-dawn-ease: steps(4, jump-both)` |
+| `pub const ROOM: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.0 }` | `--mk-room-duration: 261ms` and `--mk-room-ease: linear(..)` |
+| `pub const PANE: motion.Token`, a pair of springs or one of `motion`'s own by name | the same for the way in, and `--mk-pane-exit-duration`, `--mk-pane-exit-ease` |
+| `pub const GLYPH_X: str = "##.\|..#"` | `--mk-glyph-x`, a mask image, with `--mk-glyph-x-w` and `-h` |
+| a `ui.Color` of `Theme.dark()` and `Theme.light()`, written `ui.Color.from_rgb(0xRRGGBB, a)` | `--mk-color-<name>` |
+| an `f32` there | an opacity, `--mk-<name>`: `--mk-dim` |
+
+A value may be a sum of numbers and of other constants of the same files (`RISE: f32 = SPACE_2`). Not
+tokens, and passed over: a `u8` (a font's slot), arrays, a theme's `bool`, and what is `priv`, but for
+a `priv` `*_NS`. Anything else public is an error naming it, not a silent omission, and so are two
+constants that would give one token.
+
+- **A spring's duration is not its `duration`.** That number is the spring's period; the token is the time
+  the spring takes to settle within half a hundredth of its way, and the curve is cut to that time. So
+  a transition always takes both: `transition: translate var(--mk-room-duration) var(--mk-room-ease)`.
+  The curve has as few points as keep it within 0.002 of the spring's own path (17 for one with no
+  bounce), and a bounce goes past 1 as the spring does.
+- **Steps** use `jump-both`: something has changed in the first step already, and the end is not cut.
+- **What is translucent** is blended in linear light by Blood's `ui` and in sRGB by a browser, so each
+  alpha is written as the one that comes nearest to the desktop's colour, over `body`; `dim` is
+  matched as `muted` text on `body`. For an ink near grey this is exact; for a saturated one no alpha
+  is, and the worst of the kit's (`selection`, light) is 11 of 255 off in one channel.
 
 What it writes: sizes and times once on `:root` as `--mk-<name>`; colours as `--mk-color-<name>` three
 times over, on `:root, [data-theme="light"]`, on `:root:not([data-theme="light"])` inside
 `prefers-color-scheme: dark`, and on `[data-theme="dark"]`, so the theme follows the system, can be
 set on the page, and can be set on any element for its subtree. `light-dark()` would say it once,
 and was tried: bundlers lower it to a form that is resolved on `:root`, and a nested theme then
-stays the page's. Under `prefers-reduced-motion: reduce` every duration token is `0ms`. All of it
-is inside `@layer marrowkit`.
+stays the page's. Under `prefers-reduced-motion: reduce` every duration is `0ms`, but for `HOLD` and any
+`*_HOLD`: how long a word stays to be read is no motion. All of it is inside `@layer marrowkit`.
 
 ### types
 
 Every `struct` and `enum` deriving `std.Json`, as TypeScript in the shape `std.json` writes: a struct is
 an object; a unit variant is its name as a string; a variant with fields is `{ Name: { ... } }`;
-`Vec<T>` is `T[]`; `Option<T>` is `T | null`; integers and floats are `number` (a `u64` past 2^53 is the
-author's to avoid, and the doc says so).
+`Vec<T>` is `T[]`; `Option<T>` is `T | null`; `Map<str, T>` is an object by key; a type with a rule
+(`type Percent = u64 where ..`) is its base; type parameters stay. Integers and floats are `number`: a
+`u64` past 2^53 loses its last digits in JavaScript, which is the author's to avoid (an id that long
+belongs in a `str`). Names stay as Blood has them, since they are the names in the JSON, and a `///`
+comment comes along as the editor's hint.
+
+Refused: a field whose type does not derive `std.Json`, has no JSON (a tuple, an array, a `Set`), or
+is declared in another file; and `@std.Json(..)` that writes another shape (`rename`, a tag).
 
 ### bind
 
-By convention, from the core file: `pub fn Core.new() -> Core` makes one; `pub fn update(mut c: Core,
-move m: Msg) -> Vec<Effect>` is the one way in; every `pub fn Core.name(c: Core, <plain args>) -> T`
-where `T` derives `std.Json` is a view model. A plain argument is a number, a `bool`, a `str` or a type
-that derives `std.Json` (the example's `list(show: Filter)`). It writes `wasm.blood` (four exports: `core_open`, `core_close`, `core_call`, `core_read`; a call is
-JSON in, JSON out, the answer read into a buffer the caller owns) and `core.ts` (`class Core` with a
-typed method for each). Built with `blood build --emit cdylib --target wasm32-unknown-unknown --opt z`;
-the example's core with `rx`, `route` and `std.json` is 108 KB, 41.7 KB gzip. That build needs `wasm-ld`
-on the machine (the prototype pointed `BLOOD_WASM_LD` at the one a Rust toolchain ships).
+By convention, from the core file: `pub fn Core.new() -> Core` makes one; `pub fn update(mut c: Core, move
+m: Msg) -> Vec<Effect>` is the one way in; every `pub fn Core.name(c: Core, <args>) -> T`, where `T` and
+the arguments are JSON, an enum as well as a number (the example's `list(show: Filter)`), is a view
+model. A core that breaks the first two is refused. A function that
+looks like a view model and is none (it needs a platform, fails, or gives what has no JSON) is not an
+error, since Blood may call it: it is named, with why, when the command ends.
+
+It writes three files:
+
+- `wasm.blood` beside the core, in its namespace: four exports, `core_open`, `core_close`, `core_call`,
+  `core_read`. A call is JSON in, JSON out, the answer read into a buffer the caller owns; an answer
+  that starts with `!` says why the call could not be read, and `core.ts` throws it. A `wasm.blood` that
+  marrow did not write is never written over. It is part of the core's package on the desktop too,
+  where nothing calls it.
+- `types.ts`, what `marrow types` writes, and `core.ts`, `class Core` with a typed method for each view model:
+
+```ts
+  list = (show: t.Filter): t.ListVm => this.#view({ List: { show } })
+```
+
+The core's `package.blood` has to name the exports once. `blood check` passes without it, but Blood
+neither builds nor tests the package, so the line and `wasm.blood` are committed together; `marrow bind`
+says so while it is missing:
+
+```
+ffi: Ffi { symbols: ["core_open", "core_close", "core_call", "core_read"] }
+```
+
+Then `blood build <core's folder> --emit cdylib --target wasm32-unknown-unknown --opt z -o <dir>/core.wasm`
+puts the core beside `core.ts`. The example's, with `rx`, `route` and `std.json`, is 107 KB, 41 KB gzip.
+That build needs `wasm-ld` on the machine, or `BLOOD_WASM_LD` naming one, as a Rust toolchain ships it.
 
 ### view
 
@@ -135,7 +204,8 @@ typed wasm module for TypeScript); `tokens` (constants and colours to CSS variab
 and expression translation of `view`, which knows no component.
 
 Given by MarrowKit, as data: the contract (which kit functions exist and what each parameter is on
-the web), the routes file, the names of token files and their unit prefixes, the import paths.
+the web), the routes file, the token files. Its own still: the prefix `--mk-` and the layer `marrowkit`,
+two constants in `tokens.blood`.
 Another kit would bring its own contract and reuse the tool unchanged.
 
 Targets are the third axis: today one writer, React TSX. A writer is the set of strings in the
