@@ -8,7 +8,9 @@ namespace update
 //   install <pid> <channel> <how>   once the app is gone: proof again, the swap, the start, and the way back
 //   well                            the new build says it started well
 //
-// All it writes is in Application Support/<id>/update, and the one swap of the app's own bundle.
+// All it writes is in Application Support/<id>/update, and the one swap of the app's own bundle. Two locks keep
+// the roles of one app apart, of every copy and every start of it: "lock" for what stands there and for the swap,
+// never held while the network is asked; "net" for one download at a time.
 
 /// The word that starts a role.
 priv const WORD: str = "--marrow-update"
@@ -40,34 +42,51 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
     std.sys.Process.ignore_sigpipe()
     let role = std.sys.Env.arg(1) ?? ""
     let pid = std.num.parse_u64(std.sys.Env.arg(2) ?? "") ?? 0
+    let how = std.sys.Env.arg(4) ?? ""
     let h = match here(std.sys.Env.arg(3) ?? "") {
         .Ok(h) => h,
         .Err(why) => {
+            // The app quit to be started again: whatever is wrong with its updates, it is.
+            if role == "install" && gone_by(pid) && place() is .Some(at) { begin(at.0, at.1, how) }
             let _ = tell(Told { what: "refused", text: why })
             return 1
         },
     }
     if role == "well" {
-        let _ = moved("${h.dir}/trial", "${h.dir}/well")
+        // Only the build on trial can say that it is well, not a copy of it that stands elsewhere.
+        if journal(h) is .Some(j) && own(h, j) { let _ = moved("${h.dir}/trial", "${h.dir}/well") }
         return 0
     }
-    let how = std.sys.Env.arg(4) ?? ""
-    // One at a time: a check beside an install would take away what the other is proving. The old build's
-    // watcher holds the lock while it follows the new one's first start, which that one is told at once; else
-    // each waits a little for the other, but for a look at the news that nobody asked for.
-    let first = role == "look" && journal(h) is .Some(j) && j.to == h.me.build
-    let patience = if first || (role == "fetch" && how != "asked") { 0 } else { 10000 }
-    let held = try { std.sys.Fs.lock_path_within("${h.dir}/lock", std.time.millis(patience))? } catch {
-        std.sys.IoError { .. } => {
-            if first { let _ = tell(Told { what: "trial" }) } else if role == "fetch" { let _ = tell(Told { what: "busy" }) }
+    if role == "fetch" {
+        let .Some(net) = lock(h, "net", if how == "asked" { PATIENCE } else { 0 }) else {
+            let _ = tell(Told { what: "busy" })
             return 0
-        },
+        }
+        let _ = tell(fetch(h, pid, how == "asked"))
+        net.release()
+        return 0
+    }
+    if role == "install" && !gone_by(pid) { return 0 }
+    // The old build's watcher holds the lock while it follows the new one's first start, which that one is told
+    // at once.
+    let first = role == "look" && journal(h) is .Some(j) && own(h, j)
+    let .Some(held) = lock(h, "lock", if first { 0 } else { PATIENCE }) else {
+        if first { let _ = tell(Told { what: "trial" }) }
+        // The app has quit to be started again, so it is, as it stands.
+        if role == "install" { resume(h, how, false) }
+        return 0
     }
     if role == "look" { look(h, pid, how) }
-    if role == "fetch" { let _ = tell(fetch(h, how == "asked")) }
-    if role == "install" { install(h, pid, how) }
+    if role == "install" { install(h, how) }
     held.release()
     0
+}
+
+/// How long one role waits for another, in milliseconds.
+priv const PATIENCE: i64 = 10000
+
+priv fn lock(h: Here, name: str, ms: i64) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Clock } {
+    try { .Some(std.sys.Fs.lock_path_within("${h.dir}/$name", std.time.millis(ms))?) } catch { std.sys.IoError { .. } => .None }
 }
 
 /// Says t to the app; false once it is no longer there to hear.
@@ -130,6 +149,15 @@ priv fn stat_of(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
 
 priv fn there(path: str) -> bool needs { std.sys.Fs } { stat_of(path) is .Some(_) }
 
+/// How much is held of a download at path. Only a file of its own counts: curl would write through a link, or into
+/// a file that has another name too, so either is taken away.
+priv fn held_at(path: str) -> u64 needs { std.sys.Fs } {
+    let .Some(s) = stat_of(path) else { return 0 }
+    if s.kind == std.sys.FileKind.File && s.nlink < 2 { return s.len }
+    gone(path)
+    0
+}
+
 priv fn size_of(path: str) -> u64 needs { std.sys.Fs } { if stat_of(path) is .Some(s) { s.len } else { 0 } }
 
 /// The SHA-256 of text held here, so that no file is read twice.
@@ -161,18 +189,25 @@ priv fn value_of(info: str, key: str) -> str {
     try { std.json.Cursor.new(std.bytes.of_str(info)).str_or(key, "")? } catch { std.json.Bad { .. } => return "" }
 }
 
-priv fn here(channel: str) -> Result<Here, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let program = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return .Err(SOURCE.clone()) }
-    let cut = program.rfind("/Contents/MacOS/") ?? return .Err(SOURCE.clone())
+/// The bundle this program is in, and the program.
+priv fn place() -> Option<(str, str)> needs { std.sys.Fs, std.sys.Process } {
+    let program = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return .None }
+    let cut = program.rfind("/Contents/MacOS/") ?? return .None
     let bundle = program[0..cut].clone()
-    if !bundle.ends_with(".app") { return .Err(SOURCE.clone()) }
+    if bundle.ends_with(".app") { .Some((bundle, program)) } else { .None }
+}
+
+priv fn here(channel: str) -> Result<Here, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let (bundle, program) = place() ?? return .Err(SOURCE.clone())
     let info = ran(["/usr/bin/plutil", "-convert", "json", "-o", "-", "${bundle}/Contents/Info.plist"]).1
     let id = value_of(info, "CFBundleIdentifier")
     if !made_of(id, ".-") || !id.contains(".") || id.contains("..") { return .Err(SOURCE.clone()) }
     let folder = value_of(info, "MarrowUpdates")
     if !is_address(folder) || !folder.ends_with("/") { return .Err(NO_FEED.clone()) }
     let line = if channel.is_empty() { value_of(info, "MarrowChannel") } else { channel.clone() }
-    if !made_of(line, "-") { return .Err(NO_FEED.clone()) }
+    if !made_of(line, "-") || line.starts_with("-") { return .Err(NO_FEED.clone()) }
+    // The part of the program that runs: an Intel build is Intel's wherever it runs.
+    let arch = if std.os.host_arch() is .Some(a) && a is .X86_64 { "x86_64" } else { "arm64" }
     let home = std.sys.Env.var("HOME") ?? ""
     if !home.starts_with("/") { return .Err(NO_PLACE.clone()) }
     let support = "${home}/Library/Application Support/${id}"
@@ -181,13 +216,17 @@ priv fn here(channel: str) -> Result<Here, str> needs { std.sys.Fs, std.sys.Proc
         // A link there would have the app write, and remove, somewhere else.
         if !(stat_of(d) is .Some(s) && s.kind == std.sys.FileKind.Dir) { return .Err(NO_PLACE.clone()) }
     }
-    let me = Me { id, version: value_of(info, "CFBundleShortVersionString"), build: value_of(info, "CFBundleVersion"), channel: line, macos: ran(["/usr/bin/sw_vers", "-productVersion"]).1.trim().clone() }
+    let me = Me { id, version: value_of(info, "CFBundleShortVersionString"), build: value_of(info, "CFBundleVersion"), channel: line, macos: ran(["/usr/bin/sw_vers", "-productVersion"]).1.trim().clone(), arch }
     let h = Here { bundle, program, dir: "${support}/update", folder, me }
-    let k = kept(h)
-    h.me.failed = k.failed.clone()
-    h.me.number = k.number
-    for s in k.seen { if s.channel == h.me.channel { h.me.seen = s.date.clone() } }
+    h.me = remembering(h.me, kept(h))
     .Ok(h)
+}
+
+/// me with what is remembered of its channel and of builds that failed here.
+priv fn remembering(me: Me, k: Kept) -> Me {
+    let seen = ""
+    for s in k.seen { if s.channel == me.channel { seen = s.date.clone() } }
+    Me { failed: k.failed.clone(), number: k.number, seen, ..me.clone() }
 }
 
 priv fn kept(h: Here) -> Kept needs { std.sys.Fs } {
@@ -226,17 +265,22 @@ priv fn believed(h: Here, rule: str, path: str) -> Result<Feed, str> needs { std
 }
 
 /// Whether bundle keeps to rule (trust.blood's bundle_rule: this app, of one version and build, by its signer)
-/// and is whole, and is known to Apple's notary when the signer is one Apple vouches for.
-priv fn proved(bundle: str, rule: str) -> bool needs { std.sys.Process, std.sys.Env } {
-    if !does([CODESIGN.clone(), "--verify", "--strict", "--deep", "-R=${rule}", bundle.clone()]) { return false }
+/// and is whole, every program in it too. Nothing is asked of the network.
+priv fn sealed(bundle: str, rule: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    does([CODESIGN.clone(), "--verify", "--strict", "--deep", "-R=${rule}", bundle.clone()])
+}
+
+/// Whether Apple's notary knows bundle, when its signer is one Apple vouches for. Asked once, as a release is laid
+/// out: by the time of the swap the app is gone, and is not to wait for a network.
+priv fn vouched(bundle: str, rule: str) -> bool needs { std.sys.Process, std.sys.Env } {
     !is_apple(rule) || does([CODESIGN.clone(), "--verify", "-R=notarized", "--check-notarization", bundle.clone()])
 }
 
-/// The application laid out in the folder new, "" when it does not hold one and nothing else.
-priv fn laid(h: Here) -> str needs { std.sys.Fs } {
-    let all = try { std.sys.Fs.list("${h.dir}/new")? } catch { std.sys.IoError { .. } => return "" }
+/// The application laid out in folder, "" when it does not hold one and nothing else.
+priv fn laid(h: Here, folder: str) -> str needs { std.sys.Fs } {
+    let all = try { std.sys.Fs.list("${h.dir}/$folder")? } catch { std.sys.IoError { .. } => return "" }
     if all.len() != 1 || all[0].kind != std.sys.FileKind.Dir || !all[0].name.ends_with(".app") { return "" }
-    "${h.dir}/new/${all[0].name}"
+    "${h.dir}/$folder/${all[0].name}"
 }
 
 /// Everything of a release that waited here, taken away.
@@ -246,6 +290,7 @@ priv fn clear(h: Here) needs { std.sys.Fs } { for f in ["ready", "ready.sig", "n
 
 priv const NO_ROOM: str = "There is not enough room on the disk for the update."
 priv const UNREACHED: str = "The update could not be reached. It is tried again later."
+priv const UNKNOWN: str = "Apple could not be asked about the update, or does not know it. It is tried again later."
 priv const ODD: str = "The download holds something other than this app, so it was thrown away."
 
 priv fn no(what: str, why: str) -> Told { Told { what: what.clone(), text: why.clone() } }
@@ -274,14 +319,8 @@ priv fn room(h: Here) -> u64 needs { std.sys.Process, std.sys.Env } {
     (std.num.parse_u64(words[3]) ?? 0) * 1024
 }
 
-priv fn fetch(h: Here, by_person: bool) -> Told needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+priv fn fetch(h: Here, pid: u64, by_person: bool) -> Told needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     let r = match rule(h) { .Ok(r) => r, .Err(why) => return no("refused", why) }
-    let k = kept(h)
-    if k.number > 99 {
-        k.number = try { let b = std.sys.Random.bytes(2)?; (b[0].to_u64() * 256 + b[1].to_u64()) % 100 } catch { std.os.Errno { .. } => 0 }
-        if !keep(h, k) { return no("failed", NO_ROOM) }
-    }
-    let me = Me { number: k.number, ..h.me.clone() }
     // A release put up between the two asks leaves a feed beside another's signature: both are asked for again.
     let f = match news(h, r) {
         .Ok(f) => f,
@@ -290,8 +329,50 @@ priv fn fetch(h: Here, by_person: bool) -> Told needs { std.sys.Fs, std.sys.Proc
             match news(h, r) { .Ok(f) => f, .Err(why) => return no(if why == UNREACHED { "failed" } else { "refused" }, why) }
         },
     }
+    let .Some(first) = lock(h, "lock", PATIENCE) else { return Told { what: "busy" } }
+    let weighed = weigh(h, r, f, by_person)
+    first.release()
+    let (file, down) = match weighed { .Ok(take) => take, .Err(told) => return told }
+    let from = address_of(file.url, h.folder)
+    if from.is_empty() { return no("refused", "The news of updates names a file at an address that is not one.") }
+    let part = "${h.dir}/${file.sha256}.part"
+    for e in listed(h.dir) { if e.ends_with(".part") && e != "${file.sha256}.part" { gone("${h.dir}/$e") } }
+    let trouble = download(h, pid, f.version, file, from, part)
+    if !trouble.is_empty() { return no(if trouble == SWAPPED { "refused" } else { "failed" }, trouble) }
+    let why = unpack(h, r, f, part)
+    gone(part)
+    if !why.is_empty() {
+        gone("${h.dir}/fresh")
+        return no(if why == NO_ROOM || why == UNKNOWN { "failed" } else { "refused" }, why)
+    }
+    let .Some(second) = lock(h, "lock", PATIENCE) else {
+        gone("${h.dir}/fresh")
+        return Told { what: "busy" }
+    }
+    settle(h)
+    let set = moved("${h.dir}/fresh", "${h.dir}/new") && made_ready(h)
+    if !set {
+        clear(h)
+        gone("${h.dir}/fresh")
+    }
+    second.release()
+    if set { ready(f, down) } else { no("failed", NO_ROOM) }
+}
+
+priv fn ready(f: Feed, down: bool) -> Told { Told { what: "ready", version: f.version.clone(), text: f.notes.clone(), down } }
+
+/// What to do about news just believed: the file to fetch and whether it is a way down, or what there is to tell. Under
+/// the lock, since what is remembered and what waits may be another's work.
+priv fn weigh(h: Here, rule: str, f: Feed, by_person: bool) -> Result<(File, bool), Told> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random } {
+    if journal(h) is .Some(j) && own(h, j) { return .Err(Told { what: "busy" }) }
+    let k = kept(h)
+    if k.number > 99 {
+        k.number = try { let b = std.sys.Random.bytes(2)?; (b[0].to_u64() * 256 + b[1].to_u64()) % 100 } catch { std.os.Errno { .. } => 0 }
+        if !keep(h, k) { return .Err(no("failed", NO_ROOM)) }
+    }
+    let me = remembering(h.me, k)
     let verdict = judge(f, me, by_person)
-    if verdict is .Bad(why) { return no("refused", why) }
+    if verdict is .Bad(why) { return .Err(no("refused", why)) }
     // How new it is, so that no older one is believed after it.
     if !earlier(f.date, me.seen) {
         k.seen = k.seen.filter(|s| s.channel != f.channel)
@@ -300,26 +381,14 @@ priv fn fetch(h: Here, by_person: bool) -> Told needs { std.sys.Fs, std.sys.Proc
     }
     let .Take { file, down } = verdict else {
         // What waits here is news no longer: taken back, held back, or run already.
-        clear(h)
-        return if verdict is .Not(why) { no("not", why) } else { no("current", "") }
+        settle(h)
+        return .Err(if verdict is .Not(why) { no("not", why) } else { no("current", "") })
     }
-    let done = Told { what: "ready", version: f.version.clone(), text: f.notes.clone(), down }
     // What an earlier check left here is this release: only its feed is newer.
-    let waiting = laid(h)
-    if !waiting.is_empty() && proved(waiting, bundle_rule(r, f.version, f.build)) { return if made_ready(h) { done } else { no("failed", NO_ROOM) } }
-    clear(h)
-    let from = address_of(file.url, h.folder)
-    if from.is_empty() { return no("refused", "The news of updates names a file at an address that is not one.") }
-    let part = "${h.dir}/${file.sha256}.part"
-    for e in listed(h.dir) { if e.ends_with(".part") && e != "${file.sha256}.part" { gone("${h.dir}/$e") } }
-    let trouble = download(h, f.version, file, from, part)
-    if !trouble.is_empty() { return no(if trouble == SWAPPED { "refused" } else { "failed" }, trouble) }
-    let why = unpack(h, r, f, part)
-    gone(part)
-    if why.is_empty() && !made_ready(h) { why = NO_ROOM.clone() }
-    if why.is_empty() { return done }
-    clear(h)
-    no(if why == NO_ROOM { "failed" } else { "refused" }, why)
+    let waiting = laid(h, "new")
+    if !waiting.is_empty() && sealed(waiting, bundle_rule(rule, f.version, f.build)) { return .Err(if made_ready(h) { ready(f, down) } else { no("failed", NO_ROOM) }) }
+    settle(h)
+    .Ok((file.clone(), down))
 }
 
 /// The names in a folder of ours.
@@ -341,17 +410,17 @@ priv const SWAPPED: str = "What was downloaded is not what the app's maker signe
 
 /// The file whole at part, its size and checksum the feed's; "" or why not. What is held of it is gone on
 /// with, always from the lasting address, since where that led to before may have expired.
-priv fn download(h: Here, version: str, file: File, from: str, part: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+priv fn download(h: Here, pid: u64, version: str, file: File, from: str, part: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     let again = false
     let still = 0i64
     while still < 4 {
-        let had = size_of(part)
+        let had = held_at(part)
         if had < file.size && room(h) < file.size - had {
             // A full disk is not left fuller by half a file.
             gone(part)
             return NO_ROOM.clone()
         }
-        let code = if had < file.size { asked_once(version, file, from, part, had) } else { 0 }
+        let code = if had < file.size { asked_once(pid, version, file, from, part, had) } else { 0 }
         // The app went away: what is held is gone on with next time.
         if code == GONE { return UNREACHED.clone() }
         if code == 23 {
@@ -377,7 +446,7 @@ priv fn download(h: Here, version: str, file: File, from: str, part: str) -> str
 priv const GONE: u64 = 254
 
 /// One try at the rest of the file, told as it goes; curl's exit code.
-priv fn asked_once(version: str, file: File, from: str, part: str, had: u64) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+priv fn asked_once(pid: u64, version: str, file: File, from: str, part: str, had: u64) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     let words = curl(from, part, file.size)
     if had > 0 {
         words.push("--continue-at")
@@ -391,6 +460,10 @@ priv fn asked_once(version: str, file: File, from: str, part: str, had: u64) -> 
             kid.abort()
             return match exit { .Code { code } => code.to_u64(), _ => 255 }
         }
+        if !alive(pid) {
+            kid.abort()
+            return GONE
+        }
         let now = std.num.min(size_of(part) * 100 / file.size, 100)
         if now == last { continue }
         last = now
@@ -401,7 +474,7 @@ priv fn asked_once(version: str, file: File, from: str, part: str, had: u64) -> 
     }
 }
 
-/// The zip's one application laid out in new and proved; "" or why not.
+/// The zip's one application laid out in fresh and proved; "" or why not.
 priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let (named, names) = ran(["/usr/bin/zipinfo", "-1", zip.clone()])
     let (kinded, kinds) = ran(["/usr/bin/zipinfo", zip.clone()])
@@ -409,24 +482,25 @@ priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs,
     let size = unpacked(ran(["/usr/bin/zipinfo", "-t", zip.clone()]).1) ?? return ODD.clone()
     if size > 4 * ZIP_MOST { return ODD.clone() }
     if room(h) < size { return NO_ROOM.clone() }
-    let new = "${h.dir}/new"
+    let new = "${h.dir}/fresh"
+    gone(new)
     let made = try { std.sys.Fs.create_dir_mode(new, 448)?; true } catch { std.sys.IoError { .. } => false }
     if !made || !does(["/usr/bin/ditto", "-x", "-k", zip.clone(), new.clone()]) { return if room(h) < size { NO_ROOM.clone() } else { ODD.clone() } }
     // Its list may have said one thing and held another: what is there now is what counts.
     let (looked, strange) = ran(["/usr/bin/find", new, "!", "-type", "f", "!", "-type", "d"])
-    let app = laid(h)
+    let app = laid(h, "fresh")
     if looked != 0 || !strange.is_empty() || app.is_empty() { return ODD.clone() }
-    if !proved(app, bundle_rule(rule, f.version, f.build)) { return "The download is not signed by this app's maker, so it was thrown away." }
-    ""
+    if !sealed(app, bundle_rule(rule, f.version, f.build)) { return "The download is not signed by this app's maker, so it was thrown away." }
+    if vouched(app, rule) { "" } else { UNKNOWN.clone() }
 }
 
 /// The release that waits here if it may still be taken: the feed and the application judged again as if new.
 priv fn waiting(h: Here, rule: str) -> Option<(Feed, str, bool)> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let app = laid(h)
+    let app = laid(h, "new")
     if app.is_empty() || !there("${h.dir}/ready") { return .None }
     let .Ok(f) = believed(h, rule, "${h.dir}/ready") else { return .None }
     let .Take { down, .. } = judge(f, h.me, true) else { return .None }
-    if !proved(app, bundle_rule(rule, f.version, f.build)) { return .None }
+    if !sealed(app, bundle_rule(rule, f.version, f.build)) { return .None }
     .Some((f, app, down))
 }
 
@@ -436,19 +510,67 @@ priv fn journal(h: Here) -> Option<Journal> needs { std.sys.Fs } {
     try { .Some(std.json.decode<Journal>(text_of("${h.dir}/journal", 65536))?) } catch { std.json.Bad { .. } => .None }
 }
 
+/// Whether the build on trial is this one, where it stands.
+priv fn own(h: Here, j: Journal) -> bool { j.to == h.me.build && j.bundle == h.bundle }
+
 /// Whether process pid still runs.
 priv fn alive(pid: u64) -> bool needs { std.sys.Process } {
     try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { code } => code == std.os.EPERM }
 }
 
+/// Waits for the app to be gone; false when it stays. It may first ask its person about work not saved: a quarter of
+/// an hour, then the restart was not meant.
+priv fn gone_by(pid: u64) -> bool needs { std.sys.Process, std.sys.Clock } {
+    let waited = 0u64
+    while alive(pid) {
+        if waited > 9000 { return false }
+        waited += 1
+        std.time.sleep(std.time.millis(100))
+    }
+    true
+}
+
+/// words with a life of its own.
+priv fn apart(cmd: std.sys.Command) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    try { .Some(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true })?) } catch { std.sys.IoError { .. } => .None }
+}
+
 /// Starts the application at bundle: as a person would, or its program alone when how is "program", which
 /// leaves nothing in Launch Services and is for tests. The child ends when the application does.
-priv fn started(h: Here, bundle: str, how: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Env } {
-    let program = h.program[h.bundle.len()..h.program.len()].clone()
-    let words: Vec<str> = if how == "program" { ["${bundle}${program}"] } else { ["/usr/bin/open", "-n", "-W", bundle.clone()] }
-    let cmd = command(words)
+priv fn started(bundle: str, program: str, how: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Env } {
+    let cmd = command(if how == "program" { [program.clone()] } else { ["/usr/bin/open", "-n", "-W", bundle.clone()] })
     if how == "program" { cmd.env = .None }
-    try { .Some(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true })?) } catch { std.sys.IoError { .. } => .None }
+    apart(cmd)
+}
+
+/// Starts the application and leaves it to itself.
+priv fn begin(bundle: str, program: str, how: str) needs { std.sys.Process, std.sys.Env } {
+    if move started(bundle, program, how) is .Some(kid) { let_be(move kid) }
+}
+
+/// Says to the person, with no app left to say it, why theirs did not come back: a window of the system's own. In
+/// a test it is the file word instead.
+priv fn word(h: Here, how: str, title: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if how == "program" {
+        let _ = put("${h.dir}/word", "${title}\n${text}")
+        return
+    }
+    let script: Vec<str> = ["/usr/bin/osascript", "-e", "on run a", "-e", "display alert (item 1 of a) message (item 2 of a) as critical", "-e", "end run", title.clone(), text.clone()]
+    if move apart(command(script)) is .Some(kid) { let_be(move kid) }
+}
+
+/// The app's name as the person sees it.
+priv fn name_of(h: Here) -> str { h.bundle[(h.bundle.rfind("/") ?? 0) + 1..h.bundle.len() - 4].clone() }
+
+/// Starts the app again where it stands, if it is whole; exact when it has to be the very build that quit. One that is
+/// not is never started, and the person is told.
+priv fn resume(h: Here, how: str, exact: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let whole = match rule(h) {
+        .Ok(r) => sealed(h.bundle, if exact { bundle_rule(r, h.me.version, h.me.build) } else { r }),
+        // Where it cannot update itself it may well run.
+        .Err(why) => why != CHANGED,
+    }
+    if whole { begin(h.bundle, h.program, how) } else { word(h, how, "${name_of(h)} was not started again", CHANGED) }
 }
 
 /// Lets a child live on without this process.
@@ -473,56 +595,79 @@ priv fn said_well(h: Here) -> bool needs { std.sys.Fs, std.sys.Clock } {
 
 /// The trial is over: its marks go, and what stands in new, the build that lost.
 priv fn settle(h: Here) needs { std.sys.Fs } {
-    for f in ["trial", "well", "journal"] { gone("${h.dir}/${f}") }
+    for f in ["trial", "well", "journal", "spare"] { gone("${h.dir}/${f}") }
     clear(h)
 }
 
-/// Puts the build before back in its place and starts it. The new one is written down as failed first, so
-/// that whatever happens on the way it is not tried again.
-priv fn undo(h: Here, rule: str, j: Journal, how: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+/// exchanged, tried for two seconds: a full disk gives back the room of SPARE a moment after it is removed.
+priv fn exchanged_soon(a: str, b: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..10u64 {
+        if exchanged(a, b) { return true }
+        std.time.sleep(std.time.millis(200))
+    }
+    false
+}
+
+/// The bytes kept beside a build on trial, so that a disk that fills meanwhile has room for the way back.
+priv const SPARE: u64 = 1048576
+
+/// Puts the build before back in its place and starts it, proved before the swap and again where it stands. The new
+/// one is written down as failed first, so that whatever happens on the way it is not tried again.
+priv fn undo(h: Here, rule: str, j: Journal, how: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let k = kept(h)
     if !k.failed.contains(j.to) { k.failed.push(j.to.clone()) }
     k.last = j.to_version.clone()
+    gone("${h.dir}/spare")
     let _ = keep(h, k)
-    let old = laid(h)
-    // With no build before to go back to, or no right to any more, the new one stays: its next start is a new trial.
-    if old.is_empty() || !proved(old, bundle_rule(rule, j.from_version, j.from)) || !exchanged(old, j.bundle) { return }
+    let before = bundle_rule(rule, j.from_version, j.from)
+    let old = laid(h, "new")
+    let fell = "${name_of(h)} ${j.to_version} did not start well"
+    let whole = !old.is_empty() && sealed(old, before)
+    if whole && !exchanged_soon(old, j.bundle) {
+        // The right to change the folder is gone, or a full disk has no room even for that. The new build stays, and its next start is a new trial.
+        k.last = ""
+        let _ = keep(h, k)
+        word(h, how, fell, "The version before it could not be put back. Open ${name_of(h)} again, or download it again from where you got it.")
+        return
+    }
+    if whole && !sealed(j.bundle, before) {
+        // It was changed on the way in: out again.
+        whole = false
+        let _ = exchanged(old, j.bundle)
+    }
     settle(h)
-    if move started(h, j.bundle, how) is .Some(kid) { let_be(move kid) }
+    if !whole { k.last = "" }
+    // Again: a disk that was full has room now that the build that lost is gone.
+    let _ = keep(h, k)
+    if whole { begin(j.bundle, h.program, how) } else { word(h, how, fell, "The version before it is no longer as its maker signed it, so it was not put back. Download ${name_of(h)} again from where you got it.") }
 }
 
-/// The waiting release put in the app's place, proved before and proved again where it stands.
+/// The waiting release put in the app's place, proved before and proved again where it stands. Between the two it is
+/// there unproved for as long as codesign takes to read it, and nothing here can make that nothing.
 priv fn swapped(h: Here, rule: str) -> Option<Journal> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let (f, app, _) = waiting(h, rule) ?? return .None
     let j = Journal { bundle: h.bundle.clone(), from: h.me.build.clone(), from_version: h.me.version.clone(), to: f.build.clone(), to_version: f.version.clone() }
     gone("${h.dir}/well")
+    let _ = put("${h.dir}/spare", "x".repeat(SPARE))
     if !put("${h.dir}/trial", f.build) || !put("${h.dir}/journal", std.json.encode(j)) || !exchanged(app, h.bundle) {
-        gone("${h.dir}/journal")
-        gone("${h.dir}/trial")
+        for f in ["journal", "trial", "spare"] { gone("${h.dir}/$f") }
         return .None
     }
-    if proved(h.bundle, bundle_rule(rule, f.version, f.build)) { return .Some(j) }
+    if sealed(h.bundle, bundle_rule(rule, f.version, f.build)) { return .Some(j) }
     // It changed between the proof and the swap.
     let _ = exchanged(app, h.bundle)
     settle(h)
     .None
 }
 
-priv fn install(h: Here, pid: u64, how: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
-    // The app may first ask its person about work not saved: a quarter of an hour, then it was not meant.
-    let waited = 0u64
-    while alive(pid) {
-        if waited > 9000 { return }
-        waited += 1
-        std.time.sleep(std.time.millis(100))
-    }
+priv fn install(h: Here, how: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let r = match rule(h) { .Ok(r) => r, .Err(_) => "" }
     let done = if r.is_empty() { Option<Journal>.None } else { swapped(h, r) }
     let .Some(j) = done else {
-        if move started(h, h.bundle, how) is .Some(kid) { let_be(move kid) }
+        resume(h, how, true)
         return
     }
-    if move started(h, j.bundle, how) is .Some(k) {
+    if move started(j.bundle, h.program, how) is .Some(k) {
         let kid = move k
         let over = false
         while !over && !there("${h.dir}/well") {
@@ -536,20 +681,23 @@ priv fn install(h: Here, pid: u64, how: str) needs { std.sys.Fs, std.sys.Process
 /// What was left when the app last ran, told as it starts.
 priv fn look(h: Here, pid: u64, how: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     if journal(h) is .Some(j) {
-        if j.to == h.me.build && j.bundle == h.bundle && there("${h.dir}/trial") {
+        // Another copy of the app is on trial, in a folder of its own: it ends that itself.
+        if j.bundle != h.bundle && there(j.bundle) { return }
+        if own(h, j) && there("${h.dir}/trial") {
             // The watcher did not live to see this first start, as after a power cut: it is followed from here.
             let _ = tell(Told { what: "trial" })
             while alive(pid) && !there("${h.dir}/well") { std.time.sleep(std.time.millis(200)) }
-            let r = match rule(h) { .Ok(r) => r, .Err(_) => return }
+            let r = match rule(h) { .Ok(r) => r, .Err(_) => "" }
             if said_well(h) { settle(h) } else { undo(h, r, j, how) }
             return
         }
         // It went well with nobody left to see it, or the swap was never made and the release still waits.
-        if j.to == h.me.build { settle(h) } else { for f in ["trial", "well", "journal"] { gone("${h.dir}/${f}") } }
+        if j.to == h.me.build { settle(h) } else { for f in ["trial", "well", "journal", "spare"] { gone("${h.dir}/${f}") } }
     }
     let k = kept(h)
     if !k.last.is_empty() {
-        let _ = tell(Told { what: "back", version: k.last.clone() })
+        // Not by the very build that did not start, should it run after all.
+        if k.last != h.me.version { let _ = tell(Told { what: "back", version: k.last.clone() }) }
         k.last = ""
         let _ = keep(h, k)
     }
