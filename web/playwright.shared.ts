@@ -2,9 +2,9 @@ import { existsSync } from "node:fs"
 import { createServer } from "node:net"
 import { chromium, firefox, webkit, type PlaywrightTestConfig } from "@playwright/test"
 
-/** One built site to test: `vite preview` serves it on a port no one else has, and the environment
-    variable `address` tells the tests where. */
-type Site = { address: string; cwd?: string; env?: Record<string, string> }
+/** One built site to test: `vite preview` serves it, or a server of its own that takes a port, on a port
+    no one else has, and the environment variable `address` tells the tests where. */
+type Site = { address: string; cwd?: string; env?: Record<string, string>; serve?: string }
 
 /** The browser tests of some built sites; a relative address in a test is the first one's. */
 export async function browserTests(...sites: Site[]): Promise<PlaywrightTestConfig> {
@@ -25,7 +25,7 @@ export async function browserTests(...sites: Site[]): Promise<PlaywrightTestConf
     projects: here.map(([name]) => ({ name, use: { browserName: name as "chromium" | "webkit" | "firefox" } })),
     // Vite refuses a second preview of one project unless told; each here has a port of its own.
     webServer: sites.map((s) => ({
-      command: `vite preview --host 127.0.0.1 --port ${new URL(url(s)).port} --strictPort --bypass-lock`,
+      command: s.serve ? `${s.serve} ${new URL(url(s)).port}` : `vite preview --host 127.0.0.1 --port ${new URL(url(s)).port} --strictPort --bypass-lock`,
       url: url(s), cwd: s.cwd ?? ".", env: s.env ?? {}, timeout: 20_000, reuseExistingServer: false,
     })),
   }

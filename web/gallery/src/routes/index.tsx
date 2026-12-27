@@ -6,7 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogActions, DialogClose, DialogContent, DialogTrigger, confirm } from "@/components/ui/dialog"
-import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { Col, Row, Spacer } from "@/components/ui/layout"
 import { Menu, MenuContent, MenuContextTrigger, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu"
@@ -17,6 +16,11 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs"
 import { TextField } from "@/components/ui/text-field"
 import { Title } from "@/components/ui/title"
 import { toast } from "@/components/ui/toaster"
+import Badges from "../examples/badge"
+import Nothing from "../examples/empty-state"
+import Rows from "../examples/layout"
+import Sizes from "../examples/radio-group"
+import Views from "../examples/tabs"
 import { theme } from "../theme"
 
 export const Route = createFileRoute("/")({ component: Gallery })
@@ -96,7 +100,6 @@ function Buttons() {
 }
 
 function Choices() {
-  const [size, setSize] = useState("medium")
   return (
     <Section title="Checkbox, switch and radio group">
       <Row gap={4} align="center" wrap>
@@ -114,11 +117,7 @@ function Choices() {
       </Row>
       <Row gap={8} wrap>
         <Col fill={false}>
-          <RadioGroup aria-label="Size" value={size} onValueChange={(v) => v && setSize(v)}>
-            <Radio value="small">Small</Radio>
-            <Radio value="medium">Medium</Radio>
-            <Radio value="large">Large</Radio>
-          </RadioGroup>
+          <Sizes />
         </Col>
         <Col fill={false}>
           <RadioGroup aria-label="Size, off" defaultValue="medium" disabled>
@@ -162,14 +161,9 @@ function Readings() {
           <Progress aria-label="Working" value={null} />
         </Col>
       </div>
-      <Row gap={2} align="center" wrap>
-        <Badge>Plain</Badge>
-        <Badge variant="done">Done</Badge>
-        <Badge variant="failed">Failed</Badge>
-        <Badge variant="strong">Strong</Badge>
-      </Row>
+      <Badges />
       <hr className="mk-rule" />
-      <EmptyState mark={<span className="mark-folder" />} title="Nothing here" action={<Button variant="outline">Add one</Button>}>An empty state says what would be here.</EmptyState>
+      <Nothing />
     </Section>
   )
 }
@@ -186,17 +180,7 @@ function Alerts() {
 function TabsSection() {
   return (
     <Section title="Tabs">
-      <Tabs defaultValue="one">
-        <TabsList aria-label="Views">
-          <TabsTab value="one">Overview</TabsTab>
-          <TabsTab value="two">Activity</TabsTab>
-          <TabsTab value="three" disabled>Billing</TabsTab>
-          <TabsTab value="four">Settings</TabsTab>
-        </TabsList>
-        <TabsPanel value="one">What there is to see.</TabsPanel>
-        <TabsPanel value="two">What happened lately.</TabsPanel>
-        <TabsPanel value="four">What can be changed.</TabsPanel>
-      </Tabs>
+      <Views />
     </Section>
   )
 }
@@ -253,15 +237,7 @@ function Overlays() {
 function Layout() {
   return (
     <Section title="Rows and columns">
-      <Col as="ul" gap={1}>
-        {["Milk", "Bread"].map((t) => (
-          <Row as="li" key={t} gap={2} align="center">
-            <Checkbox>{t}</Checkbox>
-            <Spacer />
-            <Button variant="ghost" size="sm" aria-label={`Open ${t}`}>Open</Button>
-          </Row>
-        ))}
-      </Col>
+      <Rows />
     </Section>
   )
 }
