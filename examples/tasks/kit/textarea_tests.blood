@@ -1,0 +1,158 @@
+namespace tasks
+
+// A textarea as a form has it: its label, its error, and a button after it.
+
+priv enum Am { Area { m: prim.LinesMsg }, Took { turn: prim.Turn }, Next }
+
+priv struct As { root: prim.Root = prim.Root {}, area: prim.Lines = prim.Lines {}, enter: prim.Enter = .Line, how: prim.Use = .Write, did: Vec<str> = [], clip: str = "", light: bool = false }
+
+priv fn a_under() -> ui.Id { ui.key("root").child("page").child("note") }
+priv fn a_field() -> ui.Id { textarea_field(a_under(), "area") }
+
+impl ui.App<Am> for As {
+    fn draw(s: As, mut v: ui.View<Am>) {
+        let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
+        v.stack("root", ui.Box { style: v.style(ui.Style { bg: .Some(t.body) }), w: .Fill, h: .Fill }) { mut v =>
+            prim.root(mut v, s.root, [], { turn => Am.Took { turn } })
+            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+                labelled(mut v, "note", "Note", "${s.area.e.text.len()} of 200", "", t) { mut v =>
+                    textarea(mut v, "area", Textarea { name: "Note", placeholder: "What is it about?", least: 2, most: 4, enter: s.enter, how: s.how }, s.area, 200.0, s.root, t, { move m => Am.Area { m: move m } })
+                }
+                button(mut v, "next", "", "Next", .Outline, .Default, .Some(Am.Next), t)
+            }
+        }
+    }
+    fn on(mut s: As, m: Am, mut c: ui.Cmds<Am>) {
+        match m {
+            .Area { m } => match textarea_on(mut s.area, m, mut s.root, a_under(), "area") {
+                .Copy { text, .. } => s.clip = text,
+                .Paste => { let text = s.clip.clone(); s.area.paste(text) }
+                .Submit => s.did.push("submit"),
+                .Changed => s.did.push("changed"),
+                .Nothing => (),
+            },
+            .Took { turn } => { let _ = s.root.took(turn, mut c) }
+            .Next => s.did.push("next"),
+        }
+    }
+}
+
+priv fn a_looped(mut p: probe.Page<As, Am>) {
+    for _ in 0..8u64 {
+        p.now_ns += 16000000
+        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, [], ui.Id.none())
+        if out.told() is .Some(turn) { p.send(Am.Took { turn }) }
+        p.redraw()
+    }
+}
+
+priv fn a_open(move s: As) -> probe.Page<As, Am> {
+    let p = probe.open(move s, 240.0, 320.0)
+    a_looped(mut p)
+    p
+}
+
+priv fn a_box(p: probe.Page<As, Am>) -> ui.Rect { p.scene.rect_of(a_under().child("area")) ?? ui.Rect.zero() }
+
+test "textarea: Enter breaks the line, it grows to its most, then scrolls with the caret in sight, and shrinks" {
+    let p = a_open(As {})
+    p.focus(a_field())
+    a_looped(mut p)
+    let h = a_box(p).h
+    assert h == TEXTAREA_LINE_H * 2.0 + TEXTAREA_PAD * 2.0 + HAIRLINE * 2.0
+    p.write("a")
+    p.key(.Enter)
+    p.write("b")
+    a_looped(mut p)
+    assert p.app.state.area.text() == "a\nb" && a_box(p).h == h
+    p.key(.Enter)
+    a_looped(mut p)
+    assert a_box(p).h == h + TEXTAREA_LINE_H
+    for _ in 0..10u64 { p.key(.Enter); p.write("c") }
+    a_looped(mut p)
+    let view = a_box(p)
+    let line = p.scene.rect_of(a_field().child("at").child("line")) ?? ui.Rect.zero()
+    assert view.h == h + TEXTAREA_LINE_H * 2.0 && line.y >= view.y && line.y + line.h <= view.y + view.h
+    p.chord(.Up, ui.Mods { cmd: true })
+    a_looped(mut p)
+    let line = p.scene.rect_of(a_field().child("at").child("line")) ?? ui.Rect.zero()
+    assert line.y >= view.y && line.y < view.y + TEXTAREA_LINE_H
+    p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    p.key(.Backspace)
+    a_looped(mut p)
+    assert p.app.state.area.text().is_empty() && a_box(p).h == h
+    // One undo brings back what one press took.
+    p.chord(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert p.app.state.area.text().starts_with("a\nb")
+}
+
+test "textarea: the chord that submits, and Enter while an input method composes" {
+    let p = a_open(As { enter: .Submit })
+    p.focus(a_field())
+    a_looped(mut p)
+    p.write("hi")
+    p.key(.Enter)
+    assert p.app.state.did.contains("submit") && p.app.state.area.text() == "hi"
+    for m in [ui.Mods { shift: true }, ui.Mods { opt: true }, ui.Mods { cmd: true }] { p.chord(.Enter, m) }
+    assert p.app.state.area.text() == "hi\n\n\n"
+    p.app.state.enter = .CmdSubmits
+    p.redraw()
+    p.key(.Enter)
+    assert p.app.state.area.text() == "hi\n\n\n\n"
+    p.app.state.did = []
+    p.chord(.Enter, ui.Mods { cmd: true })
+    assert p.app.state.did.contains("submit")
+    p.app.state.enter = .Submit
+    p.app.state.area.e.composing = "ni"
+    p.redraw()
+    let n = p.app.state.did.len()
+    p.key(.Enter)
+    assert p.app.state.did.len() == n
+}
+
+test "textarea: Tab and Escape are the window's, a chord it has no use for writes nothing, and the clipboard is the app's" {
+    let p = a_open(As { area: prim.Lines.of("one two") })
+    p.click_on(.TextField, "Note")
+    a_looped(mut p)
+    assert p.scene.focused() == a_field() && p.app.state.root.ring.is_none()
+    p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    p.chord(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    p.key(.Escape)
+    assert p.app.state.area.text() == "one two" && p.scene.focused() == a_field()
+    p.chord(.Char { ch: 'x' }, ui.Mods { cmd: true })
+    assert p.app.state.clip == "one two" && p.app.state.area.text().is_empty()
+    p.app.state.clip = "a\r\nb"
+    p.chord(.Char { ch: 'v' }, ui.Mods { cmd: true })
+    assert p.app.state.area.text() == "a\nb"
+    p.tab()
+    a_looped(mut p)
+    assert p.get(.Button, "Next").id == p.scene.focused()
+}
+
+test "textarea: a reader hears a field of its label and text; read only it copies and never changes, off it is no stop" {
+    let p = a_open(As { how: .Read, area: prim.Lines.of("kept") })
+    let n = p.get(.TextField, "Note")
+    assert n.value == "kept" && n.flags & ui.READ_ONLY != 0u8
+    p.focus(a_field())
+    a_looped(mut p)
+    p.write("x")
+    p.key(.Enter)
+    p.key(.Backspace)
+    p.chord(.Char { ch: 'v' }, ui.Mods { cmd: true })
+    p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    p.chord(.Char { ch: 'x' }, ui.Mods { cmd: true })
+    assert p.app.state.area.text() == "kept" && p.app.state.clip == "kept"
+    let q = a_open(As { how: .Off, area: prim.Lines.of("kept") })
+    q.tab()
+    assert q.get(.Button, "Next").id == q.scene.focused() && q.get(.TextField, "Note").flags & ui.DISABLED != 0u8
+}
+
+test "textarea: a drag selects, and a press under its last line is still its own" {
+    let p = a_open(As { area: prim.Lines.of("one two three") })
+    let at = p.scene.rect_of(a_field()) ?? ui.Rect.zero()
+    p.drag(at.x + FIELD_INSET, at.y + TEXTAREA_PAD + 4.0, at.x + FIELD_INSET + 30.0, at.y + TEXTAREA_PAD + 4.0)
+    a_looped(mut p)
+    assert !p.app.state.area.e.selected().is_empty()
+    p.click_at(at.x + 100.0, at.y + at.h - 2.0)
+    assert p.app.state.area.e.selected().is_empty() && p.app.state.area.e.sel.caret > 0
+}

@@ -52,6 +52,17 @@ is given goes to `Combo.turned` too, which opens the list on a press in the fiel
 the keyboard goes elsewhere. Answers from somewhere else: give `Finder` `Match.Given` and `set` what
 came for the text of `Typed`. Thousands of things build only the rows in view.
 
+`textarea.blood` is a text of several lines, `edit.Editor` in a field's box. It grows with what it holds
+between `least` and `most` lines, then scrolls, and needs its width to break its lines by:
+
+    // In draw. Its label, help and error are `labelled`'s, and a count is the app's words there.
+    labelled(mut v, "note", "Note", "${a.note.text().len()} of 200", error, t) { mut v =>
+        textarea(mut v, "text", Textarea { name: "Note", enter: .CmdSubmits }, a.note, 320.0, a.root, t, { move m => Msg.Note { m: move m } })
+    }
+
+    // In update: `Copy` and `Paste` are the app's to do, for the clipboard is.
+    match textarea_on(mut a.note, m, mut a.root, ui.key("root").child("note"), "text") { … }
+
 `context.blood` is `menu` at the pointer. The things that have one are marked, and one `prim.Context`
 says which is open:
 

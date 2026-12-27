@@ -1,0 +1,87 @@
+namespace prim
+
+// A text of several lines, edited where it stands: `edit.Editor`'s text with what a form asks of it, and
+// no look. The kit's `textarea` draws it.
+
+/// What an area of text heard.
+@derive(Eq)
+pub enum LinesMsg {
+    /// A change of its own: typing, a caret, a selection, undo.
+    Edit { op: EditOp },
+    /// ⌘V: the clipboard is the app's, which gives its text to `Lines.paste`.
+    Paste,
+    /// The key that submits (`Enter`).
+    Submit,
+}
+
+/// What came of one for the app: `Changed` its text is another; `Copy` this belongs on the
+/// clipboard (`cut`, it is gone from the text); `Paste` asks for what is there.
+@derive(Eq)
+pub enum LinesDid { Nothing, Changed, Copy { text: str, cut: bool }, Paste, Submit }
+
+/// What Enter does: a new line always (`Line`), submits with Shift or Option for a new line (`Submit`), or a
+/// new line with ⌘ to submit (`CmdSubmits`).
+@derive(Copy, Eq, Show)
+pub enum Enter { Line, Submit, CmdSubmits }
+
+/// Whether an area is written in, only read (selected and copied from) or `Off`, which no key and no press reaches.
+@derive(Copy, Eq, Show)
+pub enum Use { Write, Read, Off }
+
+/// The text of one area, its caret, selection and history.
+pub struct Lines { e: edit.Editor = edit.Editor {} }
+
+/// An area holding `text`, the caret at its end.
+pub fn Lines.of(text: str) -> Lines {
+    let a = Lines {}
+    a.e.set(text)
+    a
+}
+
+/// What it holds.
+pub fn Lines.text(a: Lines) -> str { a.e.text.clone() }
+
+/// Puts `text` where the selection is, its line ends made one kind, as one step of undo.
+pub fn Lines.paste(mut a: Lines, text: str) { a.e.insert(text.replace("\r\n", "\n").replace("\r", "\n")) }
+
+/// Does what `m` says. The caret's line, `line`, is brought into sight in the scroll view `view` it is in.
+pub fn Lines.on(mut a: Lines, m: LinesMsg, mut r: Root, view: ui.Id, line: ui.Id) -> LinesDid {
+    match m {
+        .Paste => .Paste,
+        .Submit => .Submit,
+        .Edit { op } => {
+            let rev = a.e.doc.rev()
+            let copy = edit_apply(mut a.e, op)
+            r.reveal(view, line)
+            let changed = a.e.doc.rev() != rev
+            if copy is .Some(text) { .Copy { text, cut: changed } } else if changed { .Changed } else { .Nothing }
+        }
+    }
+}
+
+/// What an input event asks of an area laid out as `l` (`editor_input`'s, less its Markdown marks, with Enter
+/// as `enter` says), or none to leave it to the window: Tab, Escape, and every key while `how` cannot take it.
+/// While the input method composes (`composing`) Enter is its own.
+pub fn lines_input(l: EditLayout, ev: ui.InputEvent, enter: Enter, how: Use, composing: bool) -> Option<LinesMsg> {
+    if how == .Off { return .None }
+    if ev.kind is .Key { key, .. } {
+        let m = ev.mods
+        if key is .Enter {
+            if how == .Read || composing || m.ctrl { return .None }
+            let submits = match enter { .Line => false, .Submit => !m.shift && !m.opt && !m.cmd, .CmdSubmits => m.cmd && !m.shift && !m.opt }
+            if submits { return .Some(.Submit) }
+            return if m.cmd && enter != .Submit { .None } else { .Some(.Edit { op: .Insert { text: "\n" } }) }
+        }
+        if m.cmd && !m.shift && !m.opt && !m.ctrl {
+            if key is .Char { ch: 'b' } || key is .Char { ch: 'i' } || key is .Char { ch: 'e' } { return .None }
+            if key is .Char { ch: 'v' } { return if how == .Write { .Some(.Paste) } else { .None } }
+        }
+    }
+    let op = editor_input(l, ev)?
+    let edits = match op { .Insert { .. } | .Erase { .. } | .Undo | .Redo | .Wrap { .. } | .Compose { .. } => true, _ => false }
+    if how == .Read {
+        if op is .Cut { return .Some(.Edit { op: .Copy }) }
+        if edits { return .None }
+    }
+    .Some(.Edit { op })
+}
