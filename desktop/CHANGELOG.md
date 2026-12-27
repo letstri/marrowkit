@@ -23,3 +23,21 @@ The first release.
 - `snap`: `page`, `fragment`, `page_pair`, `site` and `audit`.
 - The kit: the components listed in its README, in two themes, moving by `motion.blood`'s springs.
 - The umbrella package, the example apps, and `check.sh` as the gate.
+
+### If you copied the kit before 27 December 2026
+
+Take the new `kit/` and the packages together: its button, rows and panels need `prim.disabled`.
+
+- `text_field` takes the field's name, said by a screen reader, after its key, and no longer
+  `focused`: it reads that from the theme, which `Theme.rooted` gives it.
+- `prim.root` takes a fourth argument, what sends a turn of the focus: `{ turn => Msg.Focused { turn } }`.
+- `State` has `chosen`: a `button_in` with it is one of a few, held filled and heard as a radio button.
+- `tab` and `tab_rename` take a key that is words, not an index. `dock`, `dock_over` and `dock_lines`
+  draw tabs and splits whole; the seams' keyboard is given by `prim.seams`.
+- `CHOICE_LABEL_MAX` is gone: a choice's label wraps whole, and its row is at least `H_CONTROL` tall.
+- A checkbox is heard as a switch, and a switch's name no longer ends in "on" or "off".
+- `dialog_id` is one level deeper, so an id written by hand no longer finds the dialog.
+- `page`, `title`, `list` and `item` are new, in `page.blood`; a page scrolls by the keys a browser does.
+- What you may have mended yourself: the mark of a checkbox and a radio stands in the middle, labels are
+  not cut, and a control that is off stays in the accessibility tree.
+- `snap` writes see-through inks as the window shows them, on `Options.paper`.

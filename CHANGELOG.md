@@ -24,6 +24,8 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
   the box's inks are `--mk-fill` and `--mk-edge`, which a box no longer hands to what is inside it.
 
 - Reading sizes among the tokens: the measure, and the sizes of a page to read (`--mk-text-read` and its kin).
+- The contract covers `title`, `list`, `item`, a field's name and a chosen button, so a shared screen
+  uses them. `--mk-rise` now comes from the desktop's tokens.
 - Each component has one small example of its own, which the gallery and the documentation both run.
 
 ### Documentation
@@ -45,4 +47,5 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
   a stray query does not unmark the link one is at.
 - `marrow web` finds `wasm-ld` by itself, runs under `blood run` and from any folder, and writes no page file before its core is built.
 - `marrow view --trace` writes what became of each kit call: its line, its component, the words it is known by and its TSX.
+- `marrow tokens` passes over a theme's control id, which is no colour.
 - What it cannot carry over is refused with its file, its line and what to write instead, all in one run.
