@@ -99,7 +99,8 @@ is declared in another file; and `@std.Json(..)` that writes another shape (`ren
 
 By convention, from the core file: `pub fn Core.new() -> Core` makes one; `pub fn update(mut c: Core, move
 m: Msg) -> Vec<Effect>` is the one way in; every `pub fn Core.name(c: Core, <args>) -> T`, where `T` and
-the arguments are JSON, is a view model. A core that breaks the first two is refused. A function that
+the arguments are JSON, an enum as well as a number (the example's `list(show: Filter)`), is a view
+model. A core that breaks the first two is refused. A function that
 looks like a view model and is none (it needs a platform, fails, or gives what has no JSON) is not an
 error, since Blood may call it: it is named, with why, when the command ends.
 

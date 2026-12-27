@@ -65,6 +65,10 @@ it is tested once. This is also what makes the screens the same on every platfor
 A message a control carries is a core `Msg`. Two are navigation and belong to the platform's router:
 `Msg.Go { to: Screen }` and `Msg.Back`. On the desktop the shell hands them to `route`; on the web the
 translator turns `Go` into a TanStack `<Link>` (a real `<a href>`) and `Back` into `router.history.back()`.
+So the address is the only place that says what is shown, and the core keeps no copy of it: a view
+model takes what the address says as an argument (`Core.list(show)`, `Core.one(id)`). A desktop shell
+has messages of its own too (a theme, a toast closed), and wraps each screen in `v.scope`, which
+turns the core's messages into its own.
 Effects (`Effect.Toast`, `Effect.Save`, later `Effect.Load`) come out of `update` and each shell does them
 with its platform's means: `flow.Resource` and files on the desktop; TanStack Query, `fetch` and the
 UI SDK toaster on the web.
@@ -104,7 +108,8 @@ web/
   plain.mjs, installs.mjs  compiles the plain stylesheet; tries the two install paths in scratch apps
 examples/tasks/
   core/                    core.blood, wasm.blood (generated)      workspace member, package `tasks`
-  app/                     screens.blood, main.blood, store.blood  workspace member, the desktop app
+  app/                     screens.blood; shell.blood, store.blood, main.blood; parts.blood (what the
+                           kit lacks); kit/ (its copy)             workspace member, the desktop app
   web/                     the Start app: router.tsx, routes/, routes.marrow, generated src/marrow/ and src/screens/
 examples/plain/            a small Vite app with no Tailwind installed: the plain stylesheet, one
                            component's look rewritten by hand in CSS, and an override in the app's own CSS

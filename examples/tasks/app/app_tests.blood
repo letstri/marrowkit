@@ -1,0 +1,159 @@
+namespace tasks_app
+
+// The desktop's tests, written on probe: a page with no window, driven as a person drives it.
+// What the core does with a message is tested beside it.
+
+impl ui.App<Msg> for App {
+    fn draw(a: App, mut v: ui.View<Msg>) { draw(0, a, mut v) }
+    fn on(mut a: App, msg: Msg, mut c: ui.Cmds<Msg>) { update(mut a, msg.clone(), mut c) }
+}
+
+/// A page on the app with these tasks read from the file.
+priv fn page_of(list: Vec<tasks.Task>) -> probe.Page<App, Msg> {
+    let p = probe.open(App.new(), 560.0, 640.0)
+    p.send(Msg.Read { list: list.clone() })
+    p.redraw()
+    p
+}
+
+priv fn three() -> Vec<tasks.Task> { [tasks.Task { id: 1, title: "Read the README", done: true }, tasks.Task { id: 2, title: "Copy the kit" }, tasks.Task { id: 3, title: "Write a view" }] }
+
+priv fn path(p: probe.Page<App, Msg>) -> str { route.Route.path<tasks.Screen>(p.app.state.nav.now()) }
+
+test "a task is added by typing its title and pressing Add, or Enter" {
+    let p = page_of(three())
+    assert probe.shows(p.scene, "2 left") && probe.find(p.scene, .Button, "Add") is .None
+    p.fill("What needs doing?", "Buy milk")
+    p.click_on(.Button, "Add")
+    assert probe.shows(p.scene, "Buy milk") && probe.shows(p.scene, "3 left") && probe.shows(p.scene, "Added")
+    assert p.get(.TextField, "What needs doing?").value == ""
+    p.fill("What needs doing?", "Water the plants")
+    p.key(.Enter)
+    assert probe.shows(p.scene, "Water the plants") && p.app.state.core.list(.All).rows.len() == 5
+    // Enter with nothing typed adds nothing.
+    p.key(.Enter)
+    assert p.app.state.core.list(.All).rows.len() == 5
+}
+
+test "the filter is part of the address, and the list follows it" {
+    let p = page_of(three())
+    p.click_on(.Button, "Open")
+    assert path(p) == "/open" && !probe.shows(p.scene, "Read the README") && probe.shows(p.scene, "Copy the kit")
+    p.click_on(.Button, "Done")
+    assert path(p) == "/done" && probe.shows(p.scene, "Read the README") && !probe.shows(p.scene, "Copy the kit")
+    p.send(Msg.Core { m: tasks.Msg.Back })
+    assert path(p) == "/open"
+}
+
+test "a task checked in the list is done on its own page, and Back returns" {
+    let p = page_of(three())
+    p.click_on(.Button, "Copy the kit")
+    assert probe.shows(p.scene, "1 left")
+    p.click_on(.Button, "Open Copy the kit")
+    assert path(p) == "/tasks/2" && probe.shows(p.scene, "Copy the kit") && p.get(.Button, "Done, on").checked()
+    p.click_on(.Button, "Done, on")
+    assert !p.get(.Button, "Done, off").checked() && probe.shows(p.scene, "Open")
+    p.click_on(.Button, "Back")
+    assert path(p) == "/" && probe.shows(p.scene, "2 left")
+}
+
+test "the guard sends a task that is not there to the list" {
+    let p = page_of(three())
+    p.send(Msg.Core { m: tasks.Msg.Go { to: tasks.Screen.One { id: 99 } } })
+    assert path(p) == "/" && !p.app.state.nav.can_back()
+}
+
+test "with no tasks each filter says so" {
+    let p = page_of([])
+    assert probe.shows(p.scene, "Nothing here") && probe.shows(p.scene, "Add the first task above.")
+    p.click_on(.Button, "Done")
+    assert probe.shows(p.scene, "No task matches this filter.")
+}
+
+test "the page's column stands in the middle, and is no wider than a page" {
+    let p = page_of(three())
+    let field = p.get(.TextField, "What needs doing?").rect
+    let open = p.get(.Button, "Open Copy the kit").rect
+    assert field.x >= 40.0 && field.x <= 60.0 && open.x + open.w <= 520.0
+}
+
+test "a long list scrolls, and its last task is reached" {
+    let p = page_of([tasks.Task { id, title: "Task $id" } for id in 1..301u64])
+    assert probe.shows(p.scene, "300 left") && probe.shows(p.scene, "Task 1") && !probe.shows(p.scene, "Task 300")
+    p.wheel(280.0, 400.0, 100000.0)
+    p.settle(3000)
+    assert probe.shows(p.scene, "Task 300")
+    p.click_on(.Button, "Open Task 300")
+    assert path(p) == "/tasks/300"
+}
+
+/// The window in a small state that can be compared and put back, for probe to walk.
+@derive(Eq)
+priv struct Held { list: Vec<tasks.Task>, draft: str = "", at: tasks.Screen = tasks.HOME, dark: bool = true }
+
+priv fn Held.app(h: Held) -> App {
+    let a = App { dark: h.dark, ..App.new() }
+    a.file.got(h.list.len(), a.now)
+    a.core_msg(tasks.Msg.Loaded { tasks: h.list.clone() })
+    a.core_msg(tasks.Msg.Draft { text: h.draft.clone() })
+    a.core_msg(tasks.Msg.Go { to: h.at })
+    a
+}
+
+impl ui.App<Msg> for Held {
+    fn draw(h: Held, mut v: ui.View<Msg>) { draw(0, h.app(), mut v) }
+    fn on(mut h: Held, msg: Msg, mut c: ui.Cmds<Msg>) {
+        let a = h.app()
+        update(mut a, msg.clone(), mut c)
+        let m = a.core.list(.All)
+        h = Held { list: m.rows.clone(), draft: m.draft.clone(), at: a.nav.now().to_owned(), dark: a.dark }
+    }
+}
+
+test "every screen answers the keyboard and the pointer as a web page does" {
+    let done = tasks.Screen.List { show: .Done }
+    for h in [Held { list: three(), draft: "Buy milk" }, Held { list: [] }, Held { list: three(), at: done }, Held { list: three(), at: .One { id: 2 }, dark: false }] {
+        let p = probe.open(h.clone(), 560.0, 640.0)
+        let w = p.walk(probe.Model {})
+        assert w.report() == "" && w.unreached.is_empty() && w.stops > 1
+    }
+}
+
+test "until the file is read the window waits, and a failure is said" {
+    let p = probe.open(App.new(), 560.0, 640.0)
+    assert !probe.shows(p.scene, "Tasks")
+    p.send(Msg.Unread { why: "the disk is full" })
+    assert probe.shows(p.scene, "The tasks could not be read: the disk is full") && !probe.shows(p.scene, "Tasks")
+    // Read again later, it goes on as if nothing had happened.
+    p.send(Msg.Read { list: three() })
+    p.redraw()
+    assert probe.shows(p.scene, "2 left")
+}
+
+test "the tasks are given to the file at each change, and only then" {
+    let p = page_of(three())
+    assert p.app.state.unsaved is .None
+    p.fill("What needs doing?", "Buy milk")
+    assert p.app.state.unsaved is .None
+    p.click_on(.Button, "Add")
+    assert p.app.state.unsaved == .Some(p.app.state.core.list(.All).rows)
+}
+
+test "the tasks written are read back the same, whatever is in a title" {
+    provide { std.sys.MemFs } {
+        let list: Vec<tasks.Task> = [tasks.Task { id: 1, title: "a\tb\n\"c\" é", done: true }, tasks.Task { id: 2, title: "" }]
+        assert write_tasks("d", list) && read_tasks("d") == Msg.Read { list }
+    }
+}
+
+test "no file is no tasks; one that holds something else is a failure, not an empty list" {
+    provide { std.sys.MemFs } {
+        assert read_tasks("d") == Msg.Read { list: [] }
+        std.sys.Fs.make_dir_all("d")?
+        for text in ["", "[{\"id\":1", "{}", "1\t0\tAn old line"] {
+            std.sys.write_text("d/tasks.json", text)?
+            assert read_tasks("d") == Msg.Unread { why: "d/tasks.json is not a list of tasks" }
+        }
+    }
+    provide { std.sys.Fs.Empty } { assert !write_tasks("d", []) }
+}
