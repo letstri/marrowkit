@@ -230,7 +230,9 @@ whose root of trust is the Developer ID that already signs the app.**
 
 ### What an attacker could and could not do
 
-Each "no" is a test in `proof/update.ts`, against a host, an archive, a disk and a maker made for it.
+Each "no" is a test in `proof/update.ts`, against a host, an archive, a disk and a maker made for it, but for the last
+two rows: the folder's mode is what keeps other users out, and the notary's look needs a real Developer ID. The
+tests' host is this Mac over http, where that one scheme is allowed as https alone is elsewhere.
 
 | Who, and what they try | Could | Could not |
 |---|---|---|
