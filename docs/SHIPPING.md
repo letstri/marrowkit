@@ -18,7 +18,8 @@ cd ~/code/notes
 ./marrow release       # dist/Notes.app, Notes-0.1.0-arm64.zip, .dmg, SHA256SUMS.txt, the feed
 ```
 
-For other people's Macs (section 4): `./marrow release --identity "Developer ID Application: …" --profile notes-notary`.
+For other people's Macs (section 4): `./marrow release --profile notes-notary`, which signs with the one Developer ID of
+this Mac; where there are several, `--identity` names one.
 
 | Command | Does one thing |
 |---|---|
@@ -29,7 +30,7 @@ For other people's Macs (section 4): `./marrow release --identity "Developer ID 
 | `notarize` | the notary with `--profile`, staple, `stapler validate`, `spctl` |
 | `package` | the zip, the disk image with its window laid out, checksums, the feed and its signature |
 | `release` | build, sign, notarize, package, in that order; ad hoc when no identity is given |
-| `doctor` | what is missing on this Mac and how to get it; opens no keychain |
+| `doctor` | what is missing on this Mac, how to get it, and the command to run next; tries a notary profile when `--profile` names one |
 | `config` | the description as read, the file names, the Info.plist it will write |
 | `ci` | writes `.github/workflows/build.yml` into an app that has none |
 | `rollback <build> --to <feed>` | signs a feed that has apps of that build go back to the release whose feed is named (section 6) |
@@ -50,6 +51,24 @@ The app's own program has its own entry and does not call the tool.
 the project's `./marrow` from the current folder upwards and hands it every local command whole; what
 it does itself is `marrow cloud …`: building on a Mac somewhere else, following a build, fetching what
 it made, releasing it. None of that is planned here. `./marrow` stays the pinned tool of its project.
+
+**Two ways, one description.** A person does all of it on their own Mac with `./marrow`: no account, no
+sign-in, no server but Apple's notary, and the feed and files on any host of theirs. Or they build
+through a cloud with the universal one. Both read the same `ship.blood` and run the same `./marrow`.
+
+Going from one way to the other changes one line at most, `base_url`, where updates come from. For apps
+already installed that line is not changed: it stands in their bundle under the signature. So:
+
+- The old address has to go on answering until they have moved: put the first release with the new address
+  there as well, signed feed and files, and leave it. An app takes it, and asks the new address from then
+  on. Or have the old address redirect to the new one, which apps follow for the feed as for the files.
+  An address on a domain of one's own that redirects never changes at all.
+- **The same Developer ID team has to sign.** An installed app takes nothing from another: a cloud signs with the
+  person's own certificate, a new one of the same team being as good. After a change of team people
+  download the app once by hand.
+- The app's `id` and the `channel` stay, and the build number goes on rising: it is the count of
+  commits either way, so both ways build the same history. A feed dated before the last one
+  an app believed is no news to it.
 
 Rejected: a shell script (the prior art was one: it cannot check a description and grows by
 copying); a global binary that does the work (its version drifts from the kit an app is locked to; the universal
@@ -136,7 +155,8 @@ unless `--build-number` says one: a number too low would be an update nobody get
 - **Verification is a step.** `codesign --verify --strict --deep`, `stapler validate` and
   `spctl --assess` for the app and for the image, `hdiutil verify`. A failure stops the release.
 - **No secret passes through.** `marrow` takes no password, key or token as an argument, opens no
-  keychain and stores nothing. The identity is a name. The notary profile is a name, made once by
+  keychain and stores nothing. The identity is a name; macOS is asked for those names in `doctor`, and where
+  a command cannot do without a Developer ID and was given none. The notary profile is a name, made once by
   the person with Apple's own command, `xcrun notarytool store-credentials <name>`. In CI both come
   from the CI's secret store into a keychain made for that run and deleted at its end (section 8).
 
@@ -475,6 +495,6 @@ Steps 3, 4 and 9 do not depend on each other. 7 needs the owner.
 1. Join the Apple Developer Program; its Account Holder creates Developer ID certificates.
 2. Create a **Developer ID Application** certificate. `security find-identity -v -p codesigning` shows its name.
 3. Once: `xcrun notarytool store-credentials <name>`, with an App Store Connect team key (better) or an app-specific password.
-4. `./marrow release --identity "<its name>" --profile <name>`; then `spctl --assess --type execute -vv dist/<Name>.app` should say Notarized Developer ID.
+4. `./marrow doctor --profile <name>`, then the command it ends with, `./marrow release --profile <name>`; then `spctl --assess --type execute -vv dist/<Name>.app` should say Notarized Developer ID.
 5. For CI: export the certificate as a `.p12`, create a team key with the Developer role, and put the five secrets in the `release` environment of the app's repository; `KIT_TOKEN` as a repository secret.
 6. Run it: `gh workflow run build.yml`, then `gh run watch`; signed: `gh workflow run build.yml -f sign=true -f publish=true`.

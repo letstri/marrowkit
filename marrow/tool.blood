@@ -323,6 +323,33 @@ priv fn identity(c: Ctx) -> str needs { std.sys.Env } {
     if env.is_empty() { "-" } else { env }
 }
 
+/// The Developer IDs a person can sign with, each its hash and its name, as macOS lists them: names of valid
+/// certificates whose key is here too. No secret is read, and nothing is asked of the person.
+priv fn developer_ids(keychain: str) -> Vec<(str, str)> needs { std.sys.Process } {
+    let words: Vec<str> = ["security", "find-identity", "-v", "-p", "codesigning"]
+    if !keychain.is_empty() { words.push(keychain.clone()) }
+    let out: Vec<(str, str)> = []
+    for line in ask(words, "").split("\n") {
+        let said = line.split("\"")
+        if said.len() < 3 || !said[1].starts_with("Developer ID Application: ") { continue }
+        let before = said[0].trim().split(" ")
+        out.push((before[before.len() - 1].clone(), said[1].clone()))
+    }
+    out
+}
+
+/// The one Developer ID there is, for a command that cannot do without and was given none.
+priv fn the_one(c: Ctx) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let all = developer_ids(opt(c.args, "--keychain"))
+    if all.is_empty() { fail Stop { why: "there is no Developer ID Application on this Mac to sign with", code: 2, next: "./marrow doctor says how to get one" } }
+    if all.len() > 1 {
+        let names = std.text.join(all.map(|x| "\n  ${x.0}  ${x.1}"), "")
+        fail Stop { why: "there are several Developer IDs on this Mac:$names", code: 2, next: "the same command with --identity and a name, or the letters before it where two names are alike" }
+    }
+    say("signs as ${all[0].1}, the one Developer ID of this Mac")
+    all[0].1.clone()
+}
+
 /// One program or bundle signed as who, base the words of the command common to all.
 priv fn seal(base: Vec<str>, c: Ctx, who: str, entitlements: Vec<Entitlement>, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let words = base.clone()
@@ -490,9 +517,9 @@ priv fn binary(file: str, text: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Proc
 
 priv struct Need { tool: str, why: str, get: str, must: bool }
 
-/// doctor: what this Mac lacks to build, sign and notarize, and how each is got. It looks at no
-/// keychain: it says how to list the signing identities instead.
-pub fn doctor() -> bool needs { std.sys.Process, std.sys.Stdio } {
+/// doctor: what this Mac lacks to build, sign and notarize, how each is got, and the command to run next. Of
+/// the keychain it asks for the names of signing certificates alone, and of Apple only whether profile works.
+pub fn doctor(profile: str, keychain: str) -> bool needs { std.sys.Process, std.sys.Stdio } {
     let ok = true
     let arch = ask(["uname", "-m"], "").trim()
     if arch == "arm64" { say("ok       Apple silicon") } else {
@@ -525,9 +552,41 @@ pub fn doctor() -> bool needs { std.sys.Process, std.sys.Stdio } {
         if ask(["xcrun", "--find", t.clone()], "").trim().is_empty() { say("absent   ${t}: notarization needs Xcode's command line tools 13 or later (xcode-select --install)") } else { say("ok       ${t}: notarization") }
     }
     say("")
-    say("Signing for other people's Macs needs two things of yours, made once:")
-    say("  a Developer ID Application certificate in your keychain;  list them: security find-identity -v -p codesigning")
-    say("  a notary profile in your keychain;                        make it:   xcrun notarytool store-credentials <name>")
-    say("marrow reads neither: it passes the identity's name to codesign and the profile's name to notarytool.")
-    ok
+    if !ok {
+        say("next: get what is missing, then ./marrow doctor again")
+        return false
+    }
+    say("For other people's Macs, two things of yours, each made once:")
+    let ids = developer_ids(keychain)
+    for x in ids { say("ok       certificate: ${x.1}") }
+    if ids.is_empty() {
+        say("absent   certificate: a Developer ID Application, which says who made the app. Get it:")
+        say("           1. join the Apple Developer Program: https://developer.apple.com/programs/enroll")
+        say("           2. as its Account Holder: Xcode, Settings, Accounts, Manage Certificates, +, Developer ID Application;")
+        say("              without Xcode: https://developer.apple.com/account/resources/certificates/add, with a request")
+        say("              made by Keychain Access, Certificate Assistant; then open the file that comes")
+        say("           Made on another Mac, it is to be exported there with its key, as a .p12, and opened here.")
+    }
+    let known = !profile.is_empty() && notarizes(profile, keychain)
+    if known { say("ok       notary: the profile ${profile} signs in") } else {
+        if profile.is_empty() { say("unseen   notary: macOS does not list its profiles: ./marrow doctor --profile <name> tries one. Make it:") } else { say("absent   notary: the profile ${profile} does not sign in, or Apple is not reached. Make it:") }
+        let name = if profile.is_empty() { "<name>" } else { profile.clone() }
+        say("           xcrun notarytool store-credentials $name")
+        say("           It asks for your Apple ID, your team's id and an app-specific password, made at https://account.apple.com")
+        say("           (or for an App Store Connect key), and keeps them in your keychain. marrow never sees them.")
+    }
+    say("")
+    let named = if known { profile.clone() } else { "<name>" }
+    if ids.is_empty() { say("next: ./marrow release makes it for this Mac today; for others, once the two are there: ./marrow release --profile $named") } else if ids.len() == 1 { say("next: ./marrow release --profile $named") } else { say("next: ./marrow release --profile $named --identity \"<one of the names above>\"") }
+    true
+}
+
+/// Whether Apple's notary knows the profile: it is asked for what it was sent before, and sent nothing.
+priv fn notarizes(profile: str, keychain: str) -> bool needs { std.sys.Process } {
+    let words: Vec<str> = ["xcrun", "notarytool", "history", "--keychain-profile", profile.clone()]
+    if !keychain.is_empty() {
+        words.push("--keychain")
+        words.push(keychain.clone())
+    }
+    try { let _ = std.sys.Process.run(command(words, ""))?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
 }

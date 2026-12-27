@@ -58,7 +58,7 @@ test "the README's refusals" {
 ./marrow config      # the description as read, the file names, the Info.plist it will write
 ./marrow dev         # the program, from its source
 ./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
-./marrow release --identity "Developer ID Application: …" --profile notes-notary    # for other people's Macs
+./marrow release --profile notes-notary    # for other people's Macs, signed by your Developer ID
 ./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back
 ```
 
@@ -67,7 +67,13 @@ test "the README's refusals" {
 way, with what is proved and what is not.
 
 - Each command is printed before it runs. The first that fails stops the rest, with its own output, and nothing is asked.
-- **No secret passes through.** It takes no password, key or token, and opens no keychain: `--identity` and `--profile` are
+- **Whole by itself.** It needs no account, no sign-in and no server of anyone's but Apple's notary. `cloud` and `publish`, for whoever
+  wants them, speak to GitHub. The feed and the files go to any host that serves a folder over https.
+- **`doctor`** leads from nothing to an app for other people: what is missing, how each is made, and the one command to run next.
+- **The certificate**: with `--profile` and no `--identity` it takes the one Developer ID of this Mac, and guesses none of several.
+  With neither, a release is ad hoc, on every Mac alike.
+- **No secret passes through.** It takes no password, key or token. Of the keychain it asks for the names of signing
+  certificates, in `doctor` and where it has to pick one: `--identity` and `--profile` are
   names, which `codesign` and `notarytool` look up.
 - Helpers are signed before the bundle, always with the hardened runtime. With no identity all is signed ad hoc: it opens on
   the Mac that built it and is refused on another until its owner allows it.

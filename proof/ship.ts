@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { existsSync, readdirSync } from "node:fs"
-import { after, done, holds, join, mkdirSync, ran, read, run, same, stand, tmp, writeFileSync } from "./lib.ts"
+import { after, done, holds, join, mkdirSync, ran, read, rmSync, root, run, same, stand, tmp, writeFileSync } from "./lib.ts"
 
 // Every field of the description, read back with the system's own tools from the application it made; then
 // every mistake in it, told by line, field and reason before anything is built.
@@ -128,5 +128,35 @@ writeFileSync(script, read(script).replace("# marrow 1:", "# marrow 0:"), { mode
 holds("an old ./marrow is told", marrow("config").out.includes("./marrow launcher makes it again"))
 marrow("launcher")
 holds("and written again", read(script).includes("# marrow 1:") && !marrow("config").out.includes("makes it again"))
+
+// ---- From nothing to an app for other people, all on this Mac. What macOS says of certificates and Apple's
+// notary of a profile is said by stand-ins: this Mac's own keychain is never asked.
+
+const bin = join(tmp, "bin")
+mkdirSync(bin)
+writeFileSync(join(bin, "security"), '#!/bin/sh\necho "$@" > "$0.asked"\ncat "$0.says"\n', { mode: 0o755 })
+writeFileSync(join(bin, "xcrun"), '#!/bin/sh\ncase "$*" in "--find "*) echo /x ;; "notarytool history --keychain-profile notes") ;; *) exit 1 ;; esac\n', { mode: 0o755 })
+const one = '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: A Maker (ABCDE12345)"\n'
+const other = '  2) 1123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: B Maker (BBCDE12345)"\n'
+const with_ids = (ids: string, ...words: string[]) => { writeFileSync(join(bin, "security.says"), '  9) 9123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: me (X)"\n' + ids + "     1 valid identities found\n"); return ran(["./marrow", ...words], app, { PATH: bin + ":" + process.env.PATH, MARROW_IDENTITY: "" }) }
+const next = (r: { out: string }) => /^next: (.*)$/m.exec(r.out)?.[1]
+const nothing = with_ids("", "doctor")
+holds("doctor with no certificate says how to get one, and a profile", nothing.code === 0 && nothing.out.includes("absent   certificate") && nothing.out.includes("developer.apple.com/programs") && nothing.out.includes("store-credentials <name>"), nothing.out)
+same("and what works today", next(nothing), "./marrow release makes it for this Mac today; for others, once the two are there: ./marrow release --profile <name>")
+same("with one, the command", next(with_ids(one, "doctor")), "./marrow release --profile <name>")
+holds("a profile that does not sign in is told", with_ids(one, "doctor", "--profile", "typo").out.includes("absent   notary: the profile typo"))
+const ready = with_ids(one, "doctor", "--profile", "notes")
+same("with both, the one command left", [next(ready), ready.out.includes("absent ")], ["./marrow release --profile notes", ready.out.includes("absent   gh")])
+same("with several, which has to be said", next(with_ids(one + other, "doctor", "--profile", "notes")), './marrow release --profile notes --identity "<one of the names above>"')
+holds("the one Developer ID is taken by itself", with_ids(one, "config", "--profile", "notes").out.includes("signs as   Developer ID Application: A Maker (ABCDE12345)"))
+same("it is looked for where --keychain says", (with_ids(one, "config", "--profile", "notes", "--keychain", "/k"), read(join(bin, "security.asked")).trim()), "find-identity -v -p codesigning /k")
+const several = with_ids(one + other, "config", "--profile", "notes")
+holds("of several none is guessed", several.code === 2 && several.out.includes("A Maker") && several.out.includes("B Maker"), several.out)
+holds("with none it is refused before anything is built", with_ids("", "release", "--profile", "notes").code === 2)
+rmSync(join(bin, "security.asked"))
+holds("without a profile a release is ad hoc, and no certificate is looked for", with_ids(one, "config").out.includes("signs as   -") && !existsSync(join(bin, "security.asked")))
+// The local way needs nobody's server: what a command may reach is Apple's notary, and GitHub for those that say so.
+const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
+same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://www.apple.com", "https://account.apple.com", "https://cli.github.com", "https://developer.apple.com"])
 
 done("the application, field by field")

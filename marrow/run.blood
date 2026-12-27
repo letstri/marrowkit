@@ -2,7 +2,8 @@ namespace marrow
 
 priv const FLAGS: str = "  --in <folder>           the app's folder, when not this one
   --dist <folder>         where what is made goes, when not the app's dist
-  --identity <name>       who signs; else MARROW_IDENTITY; else ad hoc
+  --identity <name>       who signs; else MARROW_IDENTITY; with --profile the one Developer ID
+                          of this Mac; else ad hoc
   --profile <name>        the notary's keychain profile, made with: xcrun notarytool store-credentials <name>
   --keychain <path>       the keychain that holds them, when not the login keychain
   --build-number <n>      else the count of commits
@@ -12,7 +13,8 @@ priv const FLAGS: str = "  --in <folder>           the app's folder, when not th
                           for 5, 25 and 50 too, for a host to go through
   --no-timestamp          sign without Apple's clock, to try things with no network: the notary refuses it
 
-Every command prints what it runs. marrow takes no password, key or token, and reads no keychain."
+Every command prints what it runs. marrow takes no password, key or token, and needs no account of ours.
+Of the keychain it asks for the names of your certificates, in doctor and where it has to pick one."
 
 priv fn usage() -> str {
     let out = "marrow: from a program to an application people install\n\n"
@@ -53,13 +55,18 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
         return
     }
     if verb == "doctor" {
-        if !doctor() { fail Stop { why: "this Mac cannot build yet (above)", code: 2 } }
+        if !doctor(opt(args, "--profile"), opt(args, "--keychain")) { fail Stop { why: "this Mac cannot build yet (above)", code: 2 } }
         return
     }
     let c = context(args)?
     let who = identity(c)
     let profile = opt(args, "--profile")
-    if who == "-" && !profile.is_empty() && verb != "notarize" { fail Stop { why: "a notary profile needs --identity too: the notary refuses what no Developer ID signed", code: 2 } }
+    // What only a Developer ID can do takes the one there is. Nothing else looks for one: without a profile a
+    // release is ad hoc, on every Mac alike.
+    if who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") {
+        if opt(args, "--identity") == "-" { fail Stop { why: "the notary refuses, and apps do not believe, what no Developer ID signed", code: 2 } }
+        who = the_one(c)?
+    }
     if !profile.is_empty() && args.contains("--no-timestamp") { fail Stop { why: "the notary refuses a signature with no timestamp", code: 2 } }
     if !launched(c) { std.sys.Stdio.eprintln("marrow: ./marrow is not the one this version writes: ./marrow launcher makes it again") }
     if verb == "dev" {
@@ -91,7 +98,7 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
     } else if verb == "rollback" {
         rollback(app, c, who)?
     } else if verb == "config" {
-        config(app, c)?
+        config(app, c, who)?
     } else if verb == "new" {
         new_app(app, c)?
     } else if verb == "ci" {
@@ -122,9 +129,12 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
     } else {
         say("Signed as ${who}, notarized and stapled: it opens on any Mac it supports.")
     }
+    if who != "-" && !app.base_url.is_empty() {
+        say("For apps already installed: put the zip, the dmg, ${feed_name(app, f)} and ${feed_name(app, f)}.sig where ${app.base_url} serves them, the last two last.")
+    } else if who != "-" { say("It will not update itself: ship.blood gives no base_url, the https folder of any host of yours.") }
 }
 
-priv fn config(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn config(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     check(app, c)?
     let f = facts(app, c)
     say("app        ${app.name} (${app.id})")
@@ -133,7 +143,7 @@ priv fn config(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.St
     say("bundle     ${bundle(app, c)}")
     say("files      ${artifact(app, f, "zip")}, ${artifact(app, f, "dmg")}")
     say("feed       ${feed_name(app, f)}")
-    say("signs as   ${identity(c)}")
+    say("signs as   $who")
     for r in app.resources { say("resource   ${r.from}") }
     for h in app.helpers { say("helper     ${h.name}") }
     for h in app.hooks { say("hook       ${h.at.name()}: ${shown(h.run)}") }
