@@ -13,7 +13,8 @@
 #   example    each example: its copy of the kit is the kit, it checks, tests, lints and builds, writes
 #              its pages as static HTML, and an app started from it as its README says checks and tests
 #   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
-#              back with the system's own tools; an app made by "marrow new" builds from its own folder; then
+#              back with the system's own tools; an app made by "marrow new" builds from its own folder; a
+#              Blood app with nothing of the kit is built, packaged, signed ad hoc and opened; then
 #              proof/: a stand-in with every field of the description, each read back, and each mistake told;
 #              and one that updates itself, against a host, an archive, a disk and a maker that do it harm
 #   site       the documentation: the drawings committed for it are what the kit draws now, and it is
@@ -141,6 +142,7 @@ desktop() {
     for readme in README.md */README.md; do
         rm -f "$tmp"/blocks/*
         awk -v dir="$tmp/blocks" '/^```blood$/ { k++; on = 1; next } /^```$/ { on = 0 } on { print > (dir "/" k ".blood") }' "$readme"
+        [ -f "$tmp/blocks/1.blood" ] || die "$readme has no blood block: each README shows its package in use"
         for b in "$tmp"/blocks/*.blood; do
             [ -f "$b" ] || continue
             case $(sed -n 1p "$b") in
@@ -298,6 +300,9 @@ ship() {
     run examples/tasks/marrow new "$tmp/field-notes" --name "Field Notes" --id com.example.field-notes --kit "file://$tmp/repo" --rev "$rev"
     (cd "$tmp/field-notes" && as_app blood test && run ./marrow release)
     (cd / && "$tmp/field-notes/dist/Field Notes.app/Contents/MacOS/field_notes" --where) | grep -q 'bundled=true.*fonts=true' || die "the new app does not find its fonts"
+    say "ship: a Blood app on ui alone, with marrow and nothing of the kit"
+    run node proof/bare.ts "file://$tmp/repo" "$rev"
+    tail -1 "$tmp/log"
     unset BLOOD_PKG_CACHE
 
     say "ship: every field of the description, and every mistake in it"

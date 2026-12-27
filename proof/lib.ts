@@ -10,8 +10,17 @@ import { isDeepStrictEqual } from "node:util"
 export const root = fileURLToPath(new URL("..", import.meta.url))
 export const tmp = realpathSync(mkdtempSync(join(tmpdir(), "marrow-proof-")))
 
+/** Has Launch Services forget the applications made here: macOS notes some of them by itself. Gives what it still keeps. */
+export function forget(): string[] {
+  const register = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  const kept = () => [...new Set([...run([register, "-dump"]).matchAll(/^path: +(.*) \(0x[0-9a-f]+\)$/gm)].map((m) => m[1]).filter((p) => p.startsWith(tmp + "/")))]
+  const found = kept()
+  for (const app of found) ran([register, "-u", app])
+  return found.length ? kept() : found
+}
+
 /** Run when the proof ends, however it ends, the last first. */
-const undo: (() => void)[] = [() => rmSync(tmp, { recursive: true, force: true })]
+const undo: (() => void)[] = [() => rmSync(tmp, { recursive: true, force: true }), forget]
 export const after = (f: () => void) => { undo.push(f) }
 let ended = false
 const end = () => { if (ended) return; ended = true; for (const f of undo.reverse()) try { f() } catch (e) { console.error("proof: not undone:", (e as Error).message) } }

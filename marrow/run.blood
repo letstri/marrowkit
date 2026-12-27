@@ -17,7 +17,7 @@ Every command prints what it runs. marrow takes no password, key or token, and n
 Of the keychain it asks for the names of your certificates, in doctor and where it has to pick one."
 
 priv fn usage() -> str {
-    let out = "marrow: from a program to an application people install\n\n"
+    let out = "marrow: from a program written in Blood to a macOS application people install\n\n"
     for c in commands() {
         let left = "  marrow ${c.name}${if c.args.is_empty() { "" } else { " " }}${c.args}"
         // A long one has its words on the next line.
@@ -204,8 +204,8 @@ priv fn program_name(folder: str) -> str {
     out
 }
 
-/// new: this app under another name in another folder, without its gallery and pages; from the
-/// kit's own example, an app's start.
+/// new: this app under another name in another folder, without its gallery and pages; from
+/// MarrowKit's own example, an app's start. With --bare a window on Blood's ui alone, with no component of the kit.
 priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let dest = if c.args.len() > 1 && !c.args[1].starts_with("--") { c.args[1].clone() } else { fail Stop { why: "marrow new needs a folder", code: 2, next: "marrow new <folder> --name <Name> --id <com.example.name>" } }
     // ./marrow works in the app's folder; a folder named from where the person stands is still theirs.
@@ -215,10 +215,11 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     if pkg.is_empty() || !lower(pkg.byte(0)) { fail Stop { why: "the folder's name starts with a letter: it names the program", code: 2 } }
     let title = opt(c.args, "--name")
     if title.is_empty() { title = last_name(dest) }
+    if title.contains("\"") || title.contains("\\") || title.contains("$$") { fail Stop { why: "the name stands in the app's source: leave quotes, backslashes and dollar signs out of it", code: 2 } }
     let id = opt(c.args, "--id")
-    if id.is_empty() { id = "com.example.${pkg}" }
+    if id.is_empty() { id = "com.example.${pkg.replace("_", "-")}" }
     let home = "${c.dir}/../.."
-    if !exists("${home}/all/package.blood") { fail Stop { why: "marrow new runs in a clone of the kit, from its example", code: 2 } }
+    if !exists("${home}/all/package.blood") { fail Stop { why: "marrow new runs in a clone of MarrowKit, from its example", code: 2 } }
     let url = opt(c.args, "--kit")
     let rev = opt(c.args, "--rev")
     if url.is_empty() { url = "file://${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}" }
@@ -226,29 +227,39 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     let path = ask(["git", "rev-parse", "--show-prefix"], "${home}/all").trim()
     if path.ends_with("/") { path = path[0..path.len() - 1].clone() }
     let pin = quoted(read("${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}/workspace.blood")?, "toolchain")
-    let _ = sh(["mkdir", "-p", "${dest}/kit", "${dest}/.github/workflows"], "")?
-    for folder in ["", "kit/"] {
-        let entries = try { std.sys.Fs.list("${c.dir}/${folder}")? } catch { std.sys.IoError { .. } => fail Stop { why: "${c.dir}/${folder} cannot be listed" } }
-        for e in entries {
-            let n = e.name.clone()
-            if !n.ends_with(".blood") || n == "package.blood" || n == "gallery.blood" || n == "site.blood" || n == "site_tests.blood" { continue }
-            let text = read("${c.dir}/${folder}${n}")?
-            if text.starts_with("namespace ${c.exe}") { text = "namespace ${pkg}${text[10 + c.exe.len()..text.len()]}" }
-            if n == "main.blood" { text = drop_lines(text, "site") }
-            // Its own name, and its fonts where the new app keeps them: beside it.
-            if n == "ship.blood" { text = text.replace("name: \"${app.name}\"", "name: \"${title}\"").replace("from: \"../../fonts\"", "from: \"fonts\"") }
-            put("${dest}/${folder}${n}", text.replace(app.id, id))?
+    let _ = sh(["mkdir", "-p", "${dest}/.github/workflows"], "")?
+    let bare = c.args.contains("--bare")
+    if bare {
+        put("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", title))?
+        put("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", title).replace("{id}", id))?
+    } else {
+        let _ = sh(["mkdir", "-p", "${dest}/kit"], "")?
+        for folder in ["", "kit/"] {
+            let entries = try { std.sys.Fs.list("${c.dir}/${folder}")? } catch { std.sys.IoError { .. } => fail Stop { why: "${c.dir}/${folder} cannot be listed" } }
+            for e in entries {
+                let n = e.name.clone()
+                if !n.ends_with(".blood") || n == "package.blood" || n == "gallery.blood" || n == "site.blood" || n == "site_tests.blood" { continue }
+                let text = read("${c.dir}/${folder}${n}")?
+                if text.starts_with("namespace ${c.exe}") { text = "namespace ${pkg}${text[10 + c.exe.len()..text.len()]}" }
+                if n == "main.blood" { text = drop_lines(text, "site") }
+                // Its own name, and its fonts where the new app keeps them: beside it.
+                if n == "ship.blood" { text = text.replace("name: \"${app.name}\"", "name: \"${title}\"").replace("from: \"../../fonts\"", "from: \"fonts\"") }
+                put("${dest}/${folder}${n}", text.replace(app.id, id))?
+            }
         }
+        let fonts = if exists("${c.dir}/fonts") { "${c.dir}/fonts" } else { "${home}/fonts" }
+        let _ = sh(["cp", "-R", fonts, "${dest}/fonts"], "")?
+        if !app.icon.is_empty() { let _ = sh(["cp", "${c.dir}/${app.icon}", "${dest}/${app.icon}"], "")? }
     }
-    let fonts = if exists("${c.dir}/fonts") { "${c.dir}/fonts" } else { "${home}/fonts" }
-    let _ = sh(["cp", "-R", fonts, "${dest}/fonts"], "")?
-    if !app.icon.is_empty() { let _ = sh(["cp", "${c.dir}/${app.icon}", "${dest}/${app.icon}"], "")? }
     if exists("${home}/install.sh") { let _ = sh(["cp", "${home}/install.sh", "${dest}/.github/install-blood.sh"], "")? }
-    put("${dest}/package.blood", MANIFEST.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", url).replace("{rev}", rev).replace("{path}", path))?
+    let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
+    // Beside the umbrella stands marrow, which is all of the kit a bare app fetches.
+    let tool = "${path[0..path.len() - 3]}marrow"
+    put("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", url).replace("{rev}", rev).replace("{path}", if bare { tool } else { path }))?
     relaunch(dest, pkg, url.starts_with("file://"))?
     put("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
     put("${dest}/.github/workflows/build.yml", WORKFLOW)?
-    put("${dest}/AGENTS.md", AGENTS.replace("{title}", title).replace("{pkg}", pkg))?
+    put("${dest}/AGENTS.md", AGENTS.replace("{title}", title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows." } else { "on MarrowKit. `blood guide` is the language; `kit/README.md` the components." }))?
     // The lock: the kit at that commit and Blood's own packages, fetched once.
     let lock: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE"]
     if url.starts_with("file://") { lock.push("BLOOD_PKG_ALLOW_LOCAL=1") }
@@ -285,7 +296,7 @@ priv const MANIFEST: str = "Package {
 /// What a new app's AGENTS.md says of shipping: written for an agent, which cannot ask.
 priv const AGENTS: str = r#"# {title}
 
-A native macOS app in Blood on MarrowKit. `blood guide` is the language; `kit/README.md` the components.
+A native macOS app in Blood, {made}
 
 ## Build and ship
 
