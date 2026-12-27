@@ -16,6 +16,24 @@ async function still(page: Page, fullPage = false) {
   }
 }
 
+/** How many pixels of two pictures differ by more than one step of 255, which is WebKit's own rounding
+    of a gradient from one drawing to the next. */
+async function unlike(page: Page, a: Buffer, b: Buffer) {
+  if (a.equals(b)) return 0
+  return page.evaluate(async (pictures) => {
+    const [x, y] = await Promise.all(pictures.map(async (p) => {
+      const i = await createImageBitmap(await (await fetch(`data:image/png;base64,${p}`)).blob())
+      const c = new OffscreenCanvas(i.width, i.height).getContext("2d")!
+      c.drawImage(i, 0, 0)
+      return c.getImageData(0, 0, i.width, i.height)
+    }))
+    if (x.width !== y.width || x.height !== y.height) return Infinity
+    let n = 0
+    for (let i = 0; i < x.data.length; i += 4) if ([0, 1, 2].some((k) => Math.abs(x.data[i + k] - y.data[i + k]) > 1)) n++
+    return n
+  }, [a.toString("base64"), b.toString("base64")])
+}
+
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true })
 const css = (page: Page, selector: string, property: string) => page.locator(selector).first().evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), property)
 
@@ -275,7 +293,7 @@ test.describe("the look", () => {
       }
       const tailwind = await shots("/")
       const other = await shots(plain)
-      expect(tailwind.map((s, i) => s.equals(other[i]))).toEqual([true, true, true, true])
+      for (const [i, s] of tailwind.entries()) expect(await unlike(page, s, other[i]), `picture ${i}`).toBe(0)
     })
   }
 
