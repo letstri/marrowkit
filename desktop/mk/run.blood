@@ -12,7 +12,8 @@ priv const USAGE: str = "mk: from a program to an application people install
   mk config               the description as mk reads it, and what it will write
   mk new <folder>         a new app from this one: --name, --id
   mk ci                   write .github/workflows/build.yml into the app
-  mk cloud                start that workflow, follow it, bring the files back: --sign, --publish
+  mk cloud build          the same release on a Mac in GitHub Actions, from the pushed commit:
+                          --wait, --sign, --publish, --json; then cloud status, logs, download
   mk publish              attach dist's files to a draft release of v<version>
 
   --in <folder>           the app's folder, when not this one
@@ -28,11 +29,16 @@ Every command prints what it runs. mk takes no password, key or token, and reads
 pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
     let verb = if args.is_empty() { "help" } else { args[0].clone() }
-    let done = try { step(app, verb, args)?; true } catch { Stop { why } => {
-        say("mk: ${why}")
-        false
+    let json = args.contains("--json")
+    try { step(app, verb, args)?; 0u8 } catch { Stop { why, code, next } => {
+        if json {
+            say("{\"ok\": false, \"code\": ${code}, \"error\": ${quote(why)}, \"next\": ${quote(next)}}")
+        } else {
+            std.sys.Stdio.eprintln("mk: ${why}")
+            if !next.is_empty() { std.sys.Stdio.eprintln("next: ${next}") }
+        }
+        code
     } }
-    if done { 0 } else { 1 }
 }
 
 priv fn step(app: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
@@ -132,27 +138,115 @@ priv fn config(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.St
     say(info_plist(app, f))
 }
 
+priv fn quote(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")}\"" }
+
+/// Progress goes to the terminal; with --json it goes to stderr, and stdout holds one object.
+priv fn note(json: bool, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    if json { std.sys.Stdio.eprintln(text) } else { say(text) }
+}
+
+/// A gh command, shown first. Its failure says which kind: not signed in (3), GitHub not
+/// reached (4), else what it said (1).
+priv fn gh(json: bool, words: Vec<str>, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let all: Vec<str> = ["gh"]
+    for w in words { all.push(w.clone()) }
+    note(json, "  > ${shown(all)}")
+    let cmd = command(all, dir)
+    try { std.sys.Process.run(cmd)?.stdout.trim() } catch {
+        std.sys.IoError { .. } => fail Stop { why: "gh, GitHub's command line, is not installed", code: 3, next: "install it from https://cli.github.com, then: gh auth login" },
+        std.sys.Nonzero { output } => {
+            let said = output.stderr.trim()
+            if said.contains("gh auth login") || said.contains("HTTP 401") || said.contains("authentication") { fail Stop { why: "gh is not signed in to GitHub", code: 3, next: "gh auth login (in CI: set GH_TOKEN)" } }
+            if said.contains("resolve host") || said.contains("timeout") || said.contains("HTTP 5") || said.contains("connection") { fail Stop { why: "GitHub could not be reached: ${said}", code: 4, next: "try again: the same command builds nothing twice" } }
+            fail Stop { why: "gh ${words[0]} failed: ${said}", code: 1 }
+        },
+    }
+}
+
+priv const RUN_FIELDS: str = "\"id\": \"\\(.databaseId)\", \"url\": \"\\(.url)\", \"status\": \"\\(.status)\", \"conclusion\": \"\\(.conclusion)\", \"commit\": \"\\(.headSha)\""
+
+/// A run as one line of JSON members, as gh's own --jq writes them.
+priv fn run_facts(json: bool, id: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    gh(json, ["run", "view", id.clone(), "--json", "databaseId,url,status,conclusion,headSha", "--jq", "\"${RUN_FIELDS}\""], dir)?
+}
+
+priv fn newest(json: bool, c: Ctx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    if c.args.len() > 2 && !c.args[2].starts_with("--") { return c.args[2].clone() }
+    let id = gh(json, ["run", "list", "--workflow", "build.yml", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId // \"\""], c.dir)?
+    if id.is_empty() { fail Stop { why: "no build has run yet", code: 2, next: "mk cloud build --wait" } }
+    id
+}
+
+priv fn result(json: bool, verb: str, facts: str, files: str, next: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    if json {
+        say("{\"ok\": true, \"command\": \"cloud ${verb}\", \"run\": {${facts}}, \"files\": ${quote(files)}, \"next\": ${quote(next)}}")
+    } else {
+        say(facts.replace("\", \"", "\n").replace("\": \"", ": ").replace("\"", ""))
+        if !files.is_empty() { say("files: ${files}") }
+        if !next.is_empty() { say("next: ${next}") }
+    }
+}
+
+/// cloud: the same release on a Mac in GitHub Actions, from a pushed commit. build starts it (once
+/// a commit: a second ask joins the run there is), status and logs say how it goes, download
+/// brings the files back. It asks nothing: what it cannot do it says, with the next command.
 priv fn cloud(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    if !exists("${c.dir}/.github/workflows/build.yml") { fail Stop { why: "there is no .github/workflows/build.yml: mk ci writes it; commit and push it first" } }
-    let branch = ask(["git", "rev-parse", "--abbrev-ref", "HEAD"], c.dir).trim()
-    let words: Vec<str> = ["gh", "workflow", "run", "build.yml", "--ref", branch.clone()]
-    if c.args.contains("--sign") {
-        words.push("-f")
-        words.push("sign=true")
+    let json = c.args.contains("--json")
+    let verb = if c.args.len() > 1 && !c.args[1].starts_with("--") { c.args[1].clone() } else { "build" }
+    if verb == "build" {
+        if !exists("${c.dir}/.github/workflows/build.yml") { fail Stop { why: "there is no .github/workflows/build.yml", code: 2, next: "mk ci, then commit and push it" } }
+        if !ask(["git", "status", "--porcelain"], c.dir).trim().is_empty() && !c.args.contains("--last-pushed") {
+            fail Stop { why: "there is uncommitted work, and a cloud build is made from a pushed commit, never from this folder", code: 2, next: "git commit and git push, then mk cloud build; or mk cloud build --last-pushed to build without it" }
+        }
+        let commit = ask(["git", "rev-parse", "HEAD"], c.dir).trim()
+        let branch = ask(["git", "rev-parse", "--abbrev-ref", "HEAD"], c.dir).trim()
+        if ask(["git", "branch", "-r", "--contains", commit.clone()], c.dir).trim().is_empty() { fail Stop { why: "commit ${commit} is not pushed", code: 2, next: "git push, then mk cloud build" } }
+        let _ = gh(json, ["auth", "status"], c.dir)?
+        // Once a commit: a build of it still going is joined, not started again.
+        let find: Vec<str> = ["run", "list", "--workflow", "build.yml", "--commit", commit.clone(), "--json", "databaseId,status", "--jq", "[.[] | select(.status != \"completed\")][0].databaseId // \"\""]
+        let id = gh(json, find, c.dir)?
+        if id.is_empty() || c.args.contains("--again") {
+            let words: Vec<str> = ["workflow", "run", "build.yml", "--ref", branch]
+            if c.args.contains("--sign") { for w in ["-f", "sign=true"] { words.push(w.clone()) } }
+            if c.args.contains("--publish") { for w in ["-f", "publish=true"] { words.push(w.clone()) } }
+            let _ = gh(json, words, c.dir)?
+            for _ in 0..10u64 {
+                let _ = ask(["sleep", "2"], "")
+                id = gh(json, find, c.dir)?
+                if !id.is_empty() { break }
+            }
+            if id.is_empty() { fail Stop { why: "the run was asked for and has not appeared yet", code: 4, next: "mk cloud status" } }
+        } else {
+            note(json, "a build of this commit is going already: joined")
+        }
+        if !c.args.contains("--wait") {
+            result(json, verb, run_facts(json, id, c.dir)?, "", "mk cloud status ${id}")
+            return
+        }
+        let watched = ask(["gh", "run", "watch", id.clone(), "--exit-status"], c.dir)
+        note(json, watched.trim())
+        let facts = run_facts(json, id, c.dir)?
+        if !facts.contains("\"conclusion\": \"success\"") {
+            result(json, verb, facts, "", "mk cloud logs ${id}")
+            fail Stop { why: "the build failed", code: 1, next: "mk cloud logs ${id}" }
+        }
+        result(json, verb, facts, "", "mk cloud download ${id}")
+    } else if verb == "status" {
+        let id = newest(json, c)?
+        let facts = run_facts(json, id, c.dir)?
+        let next = if facts.contains("\"conclusion\": \"success\"") { "mk cloud download ${id}" } else if facts.contains("\"status\": \"completed\"") { "mk cloud logs ${id}" } else { "mk cloud status ${id}" }
+        result(json, verb, facts, "", next)
+    } else if verb == "logs" {
+        let id = newest(json, c)?
+        say(gh(json, ["run", "view", id, "--log-failed"], c.dir)?)
+    } else if verb == "download" {
+        let id = newest(json, c)?
+        let _ = ask(["rm", "-rf", "${c.dist}/cloud"], "")
+        let _ = gh(json, ["run", "download", id.clone(), "--dir", "${c.dist}/cloud"], c.dir)?
+        result(json, verb, run_facts(json, id, c.dir)?, "${c.dist}/cloud", "open ${c.dist}/cloud")
+    } else {
+        fail Stop { why: "there is no mk cloud ${verb}: build, status, logs, download", code: 2, next: "mk help" }
     }
-    if c.args.contains("--publish") {
-        words.push("-f")
-        words.push("publish=true")
-    }
-    let _ = sh(words, c.dir)?
-    let _ = sh(["sleep", "5"], "")?
-    let id = sh(["gh", "run", "list", "--workflow", "build.yml", "--branch", branch, "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"], c.dir)?.trim()
-    if id.is_empty() { fail Stop { why: "the run did not appear: gh run list --workflow build.yml" } }
-    say(sh(["gh", "run", "view", id.clone(), "--json", "url", "--jq", ".url"], c.dir)?.trim())
-    live(["gh", "run", "watch", id.clone(), "--exit-status"], c.dir)?
-    let _ = sh(["rm", "-rf", "${c.dist}/cloud"], "")?
-    let _ = sh(["gh", "run", "download", id, "--dir", "${c.dist}/cloud"], c.dir)?
-    say("brought back to ${c.dist}/cloud")
 }
 
 priv fn publish(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {

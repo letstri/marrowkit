@@ -2,8 +2,10 @@ namespace mk
 
 // The steps, each a few commands of the system's own tools, printed before they run.
 
-/// Why a step stopped.
-pub struct Stop { why: str }
+/// Why a step stopped: the sentence, the exit code (1 a step or a build failed, 2 refused here
+/// before anything ran, 3 not signed in, 4 the other side cannot be reached, 5 a person must
+/// confirm) and the command to run next.
+pub struct Stop { why: str, code: u8 = 1, next: str = "" }
 
 priv fn say(text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("${text}\n"))?; true } catch { std.sys.IoError { .. } => false }
@@ -349,7 +351,20 @@ pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std
         files.push(Listed { name, size, sha256: line[0..at].clone() })
     }
     let date = ask(["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], "").trim()
-    put("${c.dist}/${feed_name(app, f)}", feed(app, f, date, files))?
+    let feed_file = "${c.dist}/${feed_name(app, f)}"
+    put(feed_file, feed(app, f, date, files))?
+    let _ = sh(["rm", "-f", "${feed_file}.sig"], "")?
+    if who != "-" {
+        // The feed signed apart from whatever serves it, by the identity that signs the app.
+        let words: Vec<str> = ["codesign", "--force", "--timestamp"]
+        let keychain = opt(c.args, "--keychain")
+        if !keychain.is_empty() {
+            words.push("--keychain")
+            words.push(keychain)
+        }
+        for w in ["--sign", who.clone(), "--detached", "${feed_file}.sig", feed_file.clone()] { words.push(w.clone()) }
+        let _ = sh(words, "")?
+    }
     hooks(app, c, Step.AfterPackage)?
 }
 
