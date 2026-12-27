@@ -20,6 +20,10 @@ pub const RANGED: u32 = 64u32
 /// a tooltip (shown after the pointer rests on it, or the keyboard's ring comes to it).
 pub const ANCHOR: u32 = 128u32
 pub const TIP: u32 = 256u32
+/// A screen of the app (`screen`), its heading (`heading`), and where `root` binds its keys.
+pub const SCREEN: u32 = 512u32
+pub const HEADING: u32 = 1024u32
+priv const KEYS: u32 = 2048u32
 
 /// Leaves a mark on the target node (the container open, the one just closed, or the leaf just
 /// declared, as `View.describe` picks it): `bits` what it is, `stamp` a number that changes when
@@ -53,6 +57,20 @@ pub fn tips<Msg>(mut v: ui.View<Msg>, text: str) {
     if text.is_empty() { return }
     let .Some(k) = put_mark(mut v, TIP | ANCHOR, 0u32) else { return }
     word_mark(mut v, k, text)
+}
+
+/// The target node is a screen: what the app shows at one address, keyed by it (a route's path), so
+/// another screen is another node. When it changes the root puts the keyboard on the new one's
+/// heading (`heading`), else its first control, as a router on the web does.
+pub fn screen<Msg>(mut v: ui.View<Msg>) { mark(mut v, SCREEN, 0u32) }
+
+/// The text just declared is a heading, to a screen reader and as where the keyboard goes when its
+/// screen comes. It is no Tab stop and is never ringed: `takes`, whether the root has the keyboard
+/// on it or is putting it there (`Root.wanted`), is the one time it can hold it.
+pub fn heading<Msg>(mut v: ui.View<Msg>, takes: bool) {
+    v.describe_heading()
+    mark(mut v, HEADING | QUIET, 0u32)
+    if takes { v.on_input({ move _e => ui.Reply.Pass }) }
 }
 
 /// How long a caret shows, and then hides, while its field waits.
@@ -93,6 +111,8 @@ pub struct Root {
     /// Whether the window has the keys and whether motion is reduced, as the last frame was told.
     key: bool = true,
     still: bool = false,
+    /// Whether what comes next is a key's doing, as far as a frame can tell: no press is held.
+    by_key: bool = true,
     /// The box of every node marked an anchor, as the last frame laid it out, and the ring's.
     rects: Vec<(u64, ui.Rect)> = [],
     ring_at: Option<ui.Rect> = .None,
@@ -100,12 +120,25 @@ pub struct Root {
     tip: ui.kit.TooltipState = ui.kit.TooltipState.Hidden,
     tip_for: ui.Id = ui.Id.none(),
     tip_text: str = "",
+    /// The tooltip up now came right after another, with no rest between.
+    tip_warm: bool = false,
     /// The toasts up now (`Root.toast` adds one), timed by the frames.
     toasts: ui.kit.ToastQueue = ui.kit.ToastQueue.new(),
     /// Whether toasts were up as the frame before ended: only time since then ages them.
     toasting: bool = false,
     last: i64 = 0,
+    /// What is dragged about a `Tiles` layout, its seams and its strips.
+    dock: Dock = Dock {},
+    /// A key that scrolls, until the next frame does it, and those of `PAGE_KEYS` the app binds itself.
+    page: Option<Page> = .None,
+    bound: Vec<u64> = [],
+    /// The screen shown (`screen`), and whether the keyboard is still to be put on it.
+    at_screen: ui.Id = ui.Id.none(),
+    entering: bool = false,
 }
+
+/// The keys that scroll a page as a browser's do, each with whether Shift is held.
+priv const PAGE_KEYS: [(ui.KeyIn, bool, Page); 6] = [(ui.KeyIn.PageUp, false, Page.Up), (ui.KeyIn.PageDown, false, Page.Down), (ui.KeyIn.Home, false, Page.Top), (ui.KeyIn.End, false, Page.End), (ui.KeyIn.Space, true, Page.Up), (ui.KeyIn.Space, false, Page.Down)]
 
 /// A row asked into sight: its scroll view, where the row was before the last scroll, and how many
 /// more frames it is tried for (a row that no scroll moves is let go).
@@ -116,14 +149,17 @@ pub const REVEAL_TRIES: u64 = 30
 
 /// What the window knows that a scene does not: wall nanoseconds, whether the window has the keys,
 /// a left press that came since the frame before (its click count and whether Shift was held),
-/// whether the button is down, whether the caret holds lit (Reduce Motion), and the scroll views
-/// the app keeps itself (`sync_scroll`), which the root leaves alone.
+/// whether the button is down, whether motion is reduced (then `ui` puts every box at its place at
+/// once and keeps its fades, and the caret holds lit), and the scroll views the app keeps itself
+/// (`sync_scroll`), which the root leaves alone.
 pub struct FrameIn {
     now: i64,
     key: bool = true,
     press: Option<(u64, bool)> = .None,
     held: bool = false,
     still: bool = false,
+    /// The caret holds lit though motion is not reduced: for a log that compares frames.
+    lit: bool = false,
     own: Vec<ui.Id> = [],
     /// Surfaces that keep the keyboard and are never ringed, named by id: for a view that cannot
     /// leave the mark itself (`quiet`), as a test harness walking someone else's view.
@@ -131,7 +167,7 @@ pub struct FrameIn {
 }
 
 /// What one frame found, for the app to act on.
-@derive(Copy, Eq)
+@derive(Eq)
 pub struct FrameOut {
     /// The focus turn: a blur (`moved`), a focus to ask `ui` for (`ask`), the control to ring.
     turn: Turn = Turn {},
@@ -211,7 +247,17 @@ pub fn Root.reveal(mut r: Root, list: ui.Id, row: ui.Id) { r.show = .Some(Reveal
 /// where the keyboard goes when nothing holds it.
 pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers: Vec<Layer<Msg>>, home: ui.Id) -> FrameOut {
     let out = FrameOut {}
-    // 1. Scroll views.
+    reduce_motion(mut scene, f.still)
+    // 1. Scroll views, a key's page first.
+    if r.page is .Some(to) { r.turn_page(scene, to) }
+    let keys = first_marked(scene, KEYS, ui.Id.none())
+    if !keys.is_none() {
+        let bound = [i for i in 0..PAGE_KEYS.len() if key_bound(scene, PAGE_KEYS[i].0, ui.Mods { shift: PAGE_KEYS[i].1 }, keys)]
+        if bound != r.bound {
+            r.bound = bound
+            out.again = true
+        }
+    }
     if sync_scrolls(mut scene, mut r.scrolls, f.now, f.own) { out.again = true }
     if r.show is .Some(s) {
         let (list, row) = (s.list, s.row)
@@ -247,6 +293,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     if focused != r.pressed { r.pressed = ui.Id.none() }
     let kind = kind_of(scene, r, focused, f.quiet)
     out.left = r.focus.key && !f.key
+    r.enter(scene, focused, kind, !layers.is_empty(), home)
     let was = (r.focus.key, r.ring)
     let open: Vec<Opened> = r.focus.open.clone()
     out.turn = r.focus.sync(scene, f.key, kind, scopes_of(Scope { home }, layers))
@@ -255,9 +302,10 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     for i in 0..r.focus.open.len() {
         let o = r.focus.open[i]
         if o.scope.root.is_none() || open.any(|was| was.scope.root == o.scope.root) { continue }
+        r.focus.open[i].at_once = r.by_key
         for was in open {
             if was.scope.root.is_none() || r.focus.open.any(|now| now.scope.root == was.scope.root) { continue }
-            if scene.rect_of(o.opener) is .None { r.focus.open[i] = Opened { opener: was.opener, keys: was.keys, ..o } }
+            if scene.rect_of(o.opener) is .None { r.focus.open[i] = Opened { opener: was.opener, keys: was.keys, at_once: r.by_key, ..o } }
         }
     }
     r.ring = out.turn.ring
@@ -265,6 +313,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     if out.turn.moved is .Some(_) || was != (r.focus.key, r.ring) || f.still != r.still { out.again = true }
     r.key = f.key
     r.still = f.still
+    r.by_key = !f.held && !pointer_held(scene)
     // 4. A press that started no selection of its own clears the one there is.
     if f.press is .Some(_) && !r.sel.empty() && !r.sel.fresh && !r.sel.dragging && press_clears(scene, scene.hovered()) {
         r.sel.clear()
@@ -283,12 +332,12 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         r.caret.mark = mark
         r.caret.since = f.now
     }
-    let off = kind == Kind.Text && f.key && (ranged || (!f.still && blink_away(f.now, r.caret.since)))
+    let off = kind == Kind.Text && f.key && (ranged || (!f.still && !f.lit && blink_away(f.now, r.caret.since)))
     if off != r.caret.off {
         r.caret.off = off
         out.again = true
     }
-    if kind == Kind.Text && f.key && !ranged && !f.still { out.wake(r.caret.due(f.now)) }
+    if kind == Kind.Text && f.key && !ranged && !f.still && !f.lit { out.wake(r.caret.due(f.now)) }
     // 7. Anchors' boxes and the ring's, for what `draw` places by them.
     let rects = marked_boxes(scene, ANCHOR)
     if rects != r.rects {
@@ -301,7 +350,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         out.again = true
     }
     // 8. The tooltip: after the pointer rests on a control that has one, or the ring comes to it.
-    let cfg = ui.kit.TooltipConfig {}
+    let cfg = ui.kit.TooltipConfig { cooldown_ms: TIP_WARM_MS }
     let over = scene.hovered()
     let on = if !f.key { ui.Id.none() } else if marked(scene, over).0 & TIP != 0u32 { over } else if marked(scene, r.ring).0 & TIP != 0u32 { r.ring } else { ui.Id.none() }
     let before = (r.tip_for, r.tip.is_visible())
@@ -311,7 +360,10 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     let _ = r.tip.tick(dt, cfg)
     if on != r.tip_for {
         if !r.tip_for.is_none() { r.tip.on_leave(cfg) }
-        if !on.is_none() { r.tip.on_enter(cfg) }
+        if !on.is_none() {
+            r.tip_warm = r.tip is .Cooldown { elapsed_ms: _ }
+            r.tip.on_enter(cfg)
+        }
         r.tip_for = on
     }
     // The control may say something else while its tooltip is up.
@@ -326,11 +378,19 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     if r.toasting && r.toasts.tick(dt) > 0 { out.again = true }
     r.toasting = !r.toasts.is_empty()
     if r.toasting { out.wake(TOAST_TICK) }
+    // 9. What is dragged about a layout, and its seams; another app in front ends a drag.
+    if out.left && r.dock.dragging() is .Some(_) {
+        r.dock.cancel()
+        out.again = true
+    }
+    let (docked, dock_due) = r.dock.frame(scene, f.now, if r.last == 0 { 0.0 } else { std.num.min(std.num.max(f.now - r.last, 0), DOCK_TICK).to_f64().to_f32() / 1000000000.0 }, r.by_key)
+    if docked { out.again = true }
+    if dock_due > 0 { out.wake(dock_due) }
     r.last = f.now
     if before != (r.tip_for, r.tip.is_visible()) { out.again = true }
     if r.tip is .HoverDelay { elapsed_ms } { out.wake((cfg.open_delay_ms - std.num.min(elapsed_ms, cfg.open_delay_ms)).to_i64() * 1000000) }
-    // 9. The pointer's shape.
-    let shape = if f.key { cursor_of(scene, scene.hovered()) } else { ui.PointerCursor.Default }
+    // 10. The pointer's shape.
+    let shape = if !f.key { ui.PointerCursor.Default } else if r.dock.held.on && r.dock.cursor() is .Some(s) { s } else { cursor_of(scene, scene.hovered()) }
     if shape != r.cursor {
         r.cursor = shape
         out.cursor = .Some(shape)
@@ -338,8 +398,14 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     out
 }
 
+/// How long after a tooltip goes the next control's shows with no rest.
+pub const TIP_WARM_MS: u32 = 600u32
+
 /// The longest a frame's time counts for a tooltip or a toast, in milliseconds.
 priv const TICK_MOST: i64 = 1000
+
+/// The longest a frame's time counts for a strip a drag scrolls.
+priv const DOCK_TICK: i64 = 50000000
 
 /// Wakes the loop in `ns` at the latest.
 priv fn FrameOut.wake(mut o: FrameOut, ns: i64) {
@@ -350,10 +416,63 @@ priv fn FrameOut.wake(mut o: FrameOut, ns: i64) {
 /// How far in from a scroll view's edges a row asked into sight is brought.
 pub const REVEAL_MARGIN: f32 = 24.0
 
-/// In `update`, with the turn `Root.frame` found: asks `ui` for the focus it wants, and gives
-/// back what focus left, for the app to end what a blur ends there.
-pub fn Root.took<Msg>(r: Root, turn: Turn, mut cmds: ui.Cmds<Msg>) -> Option<Moved> {
-    let _ = r
+/// Whether the layer whose root is `id` was opened by a key, asked in `draw` from its first frame on:
+/// a kit then shows it at once and takes it away at once, and lets one the pointer opened come. On
+/// that first frame it is told by the press that has not lifted (a click acts as it does); one
+/// pressed and let go between two frames reads as a key's, and shows at once.
+pub fn Root.opened_by_key(r: Root, id: ui.Id) -> bool {
+    for o in r.focus.open { if o.scope.root == id { return o.at_once } }
+    r.by_key
+}
+
+/// Puts the keyboard on a screen that just took another's place: on its heading, else its first
+/// control, or on the first of either to come while it loads. Not on the first screen of all, nor
+/// where typing has a home, nor from a field that stayed, nor once the app or the person has put it
+/// somewhere.
+priv fn Root.enter<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id, kind: Kind, layered: bool, home: ui.Id) {
+    let at = first_marked(scene, SCREEN, ui.Id.none())
+    if at.is_none() { return }
+    if at != r.at_screen {
+        r.entering = !r.at_screen.is_none()
+        r.at_screen = at
+    } else if r.entering && !focused.is_none() && focused != r.focus.at { r.entering = false }
+    if !r.entering || layered { return }
+    let stays = !r.focus.ask.is_none() || scene.rect_of(home) is .Some(_) || (!focused.is_none() && (kind == Kind.Text || nested(scene, focused, at)))
+    let to = first_marked(scene, HEADING, at)
+    if to.is_none() { for (id, _) in tab_stops(scene, ui.Id.none()) { if to.is_none() && nested(scene, id, at) { to = id } } }
+    if stays || !to.is_none() { r.entering = false }
+    if stays || to.is_none() { return }
+    r.give(to)
+    // After a press it comes as the press's, so a first control is not ringed.
+    r.focus.hand = from_pointer(scene)
+}
+
+/// Scrolls by a key as a browser does: the innermost view round what has the keyboard that can go
+/// further that way, else the largest that can.
+priv fn Root.turn_page<Msg>(mut r: Root, scene: ui.Scene<Msg>, to: Page) {
+    r.page = .None
+    let round = scrolls_round(scene, scene.focused())
+    let best: Option<(u64, f32)> = .None
+    for i in 0..r.scrolls.ids.len() {
+        let s = r.scrolls.at[i]
+        let id = ui.Id { bits: r.scrolls.ids[i] }
+        if !(if to is Page.Up | Page.Top { s.y > 0.5 } else { s.y < s.most - 0.5 }) { continue }
+        let .Some(b) = scene.rect_of(id) else { continue }
+        // One round the keyboard comes before any other, the innermost first.
+        let rank = if round.find_index(|x| x == id) is .Some(k) { std.f32.MAX / (k + 2).to_f32() } else { b.w * b.h }
+        if best is .None || (best is .Some((_, most)) && rank > most) { best = .Some((i, rank)) }
+    }
+    if best is .Some((i, _)) { r.scrolls.at[i] = paged(r.scrolls.at[i], to) }
+}
+
+/// What has the keyboard, or what is being given it.
+pub fn Root.wanted(r: Root) -> ui.Id { if r.focus.ask.is_none() { r.focus.at } else { r.focus.ask } }
+
+/// In `update`, with a turn from `Root.frame` or `root`: asks `ui` for the focus it wants, keeps a
+/// key that scrolls for the next frame, and gives back what focus left, for the app to end what a
+/// blur ends there.
+pub fn Root.took<Msg>(mut r: Root, turn: Turn, mut cmds: ui.Cmds<Msg>) -> Option<Moved> {
+    if turn.page is .Some(_) { r.page = turn.page }
     if !turn.ask.is_none() { cmds.focus(turn.ask) }
     turn.moved
 }
@@ -433,10 +552,23 @@ pub fn Root.caret_on(r: Root) -> bool { !r.caret.off }
 
 /// In `draw`, once, first in the window's root: a press off the top layer's panel closes it and
 /// reaches nothing under it, unless that layer lets presses through (`Layer.pass`), and Escape
-/// closes the innermost layer. Declared before the panels, so their own presses are theirs.
-pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>) {
-    let _ = r
-    if layers.is_empty() { return }
+/// closes the innermost layer. Declared before the panels, so their own presses are theirs. With
+/// nothing open Page Up, Page Down, Home, End and Space scroll as they do in a browser
+/// (`Root.turn_page`), each unless the app binds it itself; a field keeps those it edits by, and
+/// Space presses a control that has the keyboard. `focused` is the app's one message for a turn.
+pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, focused: |Turn| -> Msg) {
+    if layers.is_empty() {
+        if !r.scrolls.at.any(|s| s.most > 0.5) { return }
+        let spaced = r.focus.at.is_none() || r.kind == Kind.Quiet
+        v.row("page-keys", ui.Box { w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v =>
+            mark(mut v, KEYS, 0u32)
+            for i in 0..PAGE_KEYS.len() {
+                let (key, shift, to) = PAGE_KEYS[i]
+                if !r.bound.contains(i) && (spaced || !(key is ui.KeyIn.Space)) { v.key(key, ui.Mods { shift }, focused(Turn { page: .Some(to) })) }
+            }
+        }
+        return
+    }
     let top = layers[layers.len() - 1]
     // A modal layer takes every press itself and gates the window's keys: it binds its own Escape.
     if top.scope.modal { return }

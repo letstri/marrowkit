@@ -20,6 +20,24 @@ test "a group's share of its row or column is set, the others sharing the rest a
     assert t.nodes[0].shares[0] == 0.95
 }
 
+test "a share that leaves a group under its least does not hold, and too little room is shared by the leasts" {
+    let t = one(["a"])
+    let b = t.split(1, Zone.Right, "b") ?? 0
+    let _ = t.split(b, Zone.Bottom, "c") ?? 0
+    let d = t.split(b, Zone.Right, "d") ?? 0
+    // The last split halved a half: laid out where all have room, each has its least.
+    let (wide, _) = t.layout_least(0.0, 0.0, 1100.0, 800.0, 8.0, 360.0, 300.0)
+    for x in wide { assert x.w >= 360.0 }
+    // Where they have not, what there is goes by their leasts: no group is a sliver.
+    let (small, _) = t.layout_least(0.0, 0.0, 1000.0, 800.0, 8.0, 360.0, 300.0)
+    for x in small { assert x.w >= 320.0 }
+    let u = one(["a"])
+    let _ = u.split(1, Zone.Right, "b")
+    assert u.size(1, Axis.Across, 0.4) == .Some(0) && u.holds(0, 908.0, 360.0, 300.0, 8.0)
+    assert u.size(1, Axis.Across, 0.05) == .Some(0) && !u.holds(0, 908.0, 360.0, 300.0, 8.0)
+    assert d != 0
+}
+
 test "a fresh layout is one empty group, focused" {
     let t = Tiles {}
     assert t.groups.len() == 1 && t.focus == 1 && t.shown() == "" && t.order() == [1u64]
@@ -252,4 +270,31 @@ test "seams that meet are a crossing, one at the centre of a grid of four" {
     let (_, rs) = row.layout(0.0, 0.0, 1000.0, 800.0, 8.0)
     let rx = crossings(rs, 8.0)
     assert rx.len() == 1 && rx[0].seams.len() == 2
+}
+
+test "a point over a group splits it only near an edge, by VS Code's proportions" {
+    // 900 by 600: the rim is 90 at the sides, 60 over and under.
+    assert zone_in(450.0, 300.0, 900.0, 600.0) == Zone.Centre && zone_in(91.0, 61.0, 900.0, 600.0) == Zone.Centre
+    assert zone_in(89.0, 300.0, 900.0, 600.0) == Zone.Left && zone_in(811.0, 300.0, 900.0, 600.0) == Zone.Right
+    // In the rim's corners the side thirds win; between them it is up or down.
+    assert zone_in(299.0, 10.0, 900.0, 600.0) == Zone.Left && zone_in(601.0, 590.0, 900.0, 600.0) == Zone.Right
+    assert zone_in(301.0, 10.0, 900.0, 600.0) == Zone.Top && zone_in(599.0, 590.0, 900.0, 600.0) == Zone.Bottom
+    assert zone_in(0.0, 0.0, 0.0, 0.0) == Zone.Centre
+}
+
+test "a group's only tab dropped at an edge gives its room back first, so three across still move" {
+    let t = one(["a"])
+    let b = t.split(1, Zone.Right, "b") ?? 0
+    // Dropped where it is, it is as it was.
+    let u = t.clone()
+    assert u.drop(b, 0, 1, Zone.Right) && u.same(t)
+    let c = t.split(b, Zone.Right, "c") ?? 0
+    assert t.drop(c, 0, 1, Zone.Left)
+    assert [t.groups[t.at(g) ?? 0].tabs[0].clone() for g in t.order()] == ["c", "a", "b"] && t.shown() == "c"
+    // One of several there has no room for a fourth group, and the layout stays as it was.
+    let v = one(["a", "z"])
+    let _ = v.split(1, Zone.Right, "b")
+    let _ = v.split(1, Zone.Right, "c")
+    let was = v.clone()
+    assert !v.drop(1, 1, 1, Zone.Left) && v == was
 }

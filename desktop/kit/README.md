@@ -8,10 +8,20 @@ of it in another namespace and running the kit's tests there.
 `theme.blood` is the tokens: both themes' inks (`Theme.dark()`, `Theme.light()`), the type scale
 (`TEXT_*`), spacing (`SPACE_*`), heights (`H_*`) and the faces (`SANS`, `MONO`, …, and `FACES`, each
 face's font file). `pixel.blood` is the pixel style's primitives (the grid, the notched corner,
-dithered fades and shadows, gauges, bitmap marks), `motion.blood` the stepped beats and the spring,
+dithered fades and shadows, gauges, bitmap marks), `motion.blood` how everything moves (the springs, the stepped beats and the styles that carry them),
 `inline.blood` text in runs laid into lines. The rest is a file a family, its tests beside it:
 buttons, chips, fields, rows, alerts and notices, the asking card, tabs, the image viewer, the
 suspense boundary, marks and the focus ring, each generic over the app's message type.
+
+`dock.blood` is tabs and splits whole: `dock` draws the groups of a `prim.Tiles` layout with their
+tabs, cards and dividers, moving to where a press put them, `dock_over` where what is dragged would land, its ghost, and the sheet that keeps the hover from what lies under it. An app that
+draws its own groups uses the parts: `tab`, `tab_strip`, `dock_lines`, `dock_over`. Anything outside
+them is made draggable with `prim.drags`.
+
+`page.blood` is a screen's parts: `page` (a centred column `PAGE_W` wide that scrolls, keyed by the
+screen's address), `title` (its heading), `list` and `item`. Going to another page puts the keyboard
+on its title, or on its first control when it has none, as routers on the web do; nothing else is
+to be called for it.
 
 The base set, a file a family: `check.blood` (checkbox, switch, radio group), `panel.blood` (the
 pop-up panel, menu, select, tooltip), `dialog.blood` (dialog, confirmation), `form.blood` (a field
@@ -22,6 +32,11 @@ list that builds only the rows in view). Their state machines are Blood's own (`
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
 Escape and on a press outside and returns the keyboard to what opened it.
 
+They move by themselves, from `motion.blood`'s springs: a menu the pointer opened fades in as it
+rises from its control, one a key opened is there at once, a dialog dims the window under it, a
+toast pushes the others up. What goes, goes at once. None makes a press or a key wait, and
+`FrameIn { still: true }` (the system's Reduce Motion) leaves only the fades.
+
 When to use which: an error belongs beside what caused it (`labelled`'s error line, an `alert`);
 a toast is for something that happened elsewhere and needs no answer; a `confirm` only before
 what cannot be undone. A component that takes a `body` is `@inline`, and a new one must be too.
@@ -30,6 +45,16 @@ A menu that opens over a dialog needs `prim.over(mut v, layers)` after the dialo
 group's pick moves the keyboard with `Root.give(radio_id(group, i))`; a menu taller than the
 window scrolls, its lit row kept in sight by `menu_lit`. An icon button's tooltip is for the eye
 only: its own label is what a screen reader hears.
+
+A field finds out for itself whether it has the keyboard, from `Theme.rooted`, and takes a name for
+a screen reader apart from its placeholder. One of several buttons says whether it is the one chosen
+with `button_in(…, State { chosen: .Some(on) }, …)`: its pressed fill holds, and a screen reader
+hears a radio button. `segments` is the other choice among a few, one control on one track.
+
+What a screen reader hears is `ui`'s to say, and it has no role for some of these: a checkbox is a
+switch, which macOS announces as a checkbox, both with their state; a tab, a menu's row and a select
+are buttons, with what they are in their words ("tab, 2 of 5") or their state; `segments` is a button
+with its value; a menu and progress are groups.
 
 ## Starting an app on it
 
@@ -67,7 +92,7 @@ fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
     let t = Theme.dark().rooted(a.root)
     let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) }) { mut v =>
-        prim.root(mut v, a.root, layers(a))
+        prim.root(mut v, a.root, layers(a), { turn => Msg.Focused { turn } })
         v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
             checkbox(mut v, "check", "Remember me", a.check, .Some(Msg.Check), t)
             select(mut v, "size", "Size", a.size, "Choose a size", a.menu.open, 180.0, .Some(Msg.Open), t)

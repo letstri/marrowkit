@@ -51,31 +51,14 @@ pub fn Zone.axis(z: Zone) -> Axis { if z == Zone.Top || z == Zone.Bottom { Axis.
 /// Whether a zone puts the new part after the group (right of it, under it).
 pub fn Zone.after(z: Zone) -> bool { z == Zone.Right || z == Zone.Bottom }
 
-/// The zone of a group's box `w` by `h` a point `x`, `y` in it (from its top left) falls in: an
-/// edge's when it is within a quarter of that edge (the nearest, where two are), else the middle.
+/// The zone of a group's box `w` by `h` a point `x`, `y` in it (from its top left) falls in, by
+/// VS Code's proportions for an editor (`getSplitDirection` in its editorDropTarget.ts): the middle
+/// but for a tenth at each edge; in that rim the left and right thirds split that way, and what is
+/// between them up or down by the half it is in.
 pub fn zone_in(x: f32, y: f32, w: f32, h: f32) -> Zone {
     if w <= 0.0 || h <= 0.0 { return Zone.Centre }
-    let l = x / w
-    let r = 1.0 - l
-    let tp = y / h
-    let b = 1.0 - tp
-    let near = std.f32.min(std.f32.min(l, r), std.f32.min(tp, b))
-    if near > 0.25 { return Zone.Centre }
-    if near == l { Zone.Left } else if near == r { Zone.Right } else if near == tp { Zone.Top } else { Zone.Bottom }
-}
-
-/// The part of a group's box `x`, `y`, `w` by `h` a drop at `zone` takes: its half at that edge,
-/// or all of it.
-pub fn zone_box(z: Zone, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
-    let hw = std.f32.floor(w / 2.0)
-    let hh = std.f32.floor(h / 2.0)
-    match z {
-        Zone.Left => (x, y, hw, h),
-        Zone.Right => (x + w - hw, y, hw, h),
-        Zone.Top => (x, y, w, hh),
-        Zone.Bottom => (x, y + h - hh, w, hh),
-        Zone.Centre => (x, y, w, h),
-    }
+    if x > w * 0.1 && x < w * 0.9 && y > h * 0.1 && y < h * 0.9 { return Zone.Centre }
+    if x < w / 3.0 { Zone.Left } else if x > w * 2.0 / 3.0 { Zone.Right } else if y < h / 2.0 { Zone.Top } else { Zone.Bottom }
 }
 
 /// Group `id`'s place in `groups`.
@@ -255,8 +238,9 @@ pub fn Tiles.can_split(t: Tiles, id: u64, side: Zone) -> bool {
 }
 
 /// Tab `i` of group `from` let go over group `onto` at `zone`: in its middle it joins that group
-/// (at its end); at an edge it goes into a new group there. Its group's only tab dropped on that
-/// group changes nothing. True when something did.
+/// (at its end); at an edge it goes into a new group there, a group it leaves empty giving its room
+/// back first, so the split is of what `onto` has then. Its group's only tab dropped on that group
+/// changes nothing. True when something did.
 pub fn Tiles.drop(mut t: Tiles, from: u64, i: u64, onto: u64, zone: Zone) -> bool {
     let .Some(f) = t.at(from) else { return false }
     if i >= t.groups[f].tabs.len() || t.at(onto) is .None { return false }
@@ -267,9 +251,21 @@ pub fn Tiles.drop(mut t: Tiles, from: u64, i: u64, onto: u64, zone: Zone) -> boo
         return true
     }
     if from == onto && t.groups[f].tabs.len() == 1 { return false }
-    let .Some(made) = t.split(onto, zone, "") else { return false }
-    t.move_tab(from, i, made, 0)
-    true
+    let was = t.clone()
+    let key = t.groups[f].tabs[i].clone()
+    let _ = t.close(from, i)
+    if t.split(onto, zone, key) is .Some(_) { return true }
+    t = was
+    false
+}
+
+/// Whether `u` lays the same tabs in the same boxes as `t`, whatever its groups' ids.
+pub fn Tiles.same(t: Tiles, u: Tiles) -> bool { t.boxes() == u.boxes() }
+
+/// Each group's tabs and its box in a large square.
+priv fn Tiles.boxes(t: Tiles) -> Vec<(Vec<str>, Tile)> {
+    let (tiles, _) = t.layout(0.0, 0.0, 6000.0, 6000.0, 0.0)
+    [(t.groups[t.at(b.group) ?? 0].tabs.clone(), Tile { group: 0, ..b }) for b in tiles]
 }
 
 /// Takes group `id` away, its room going to the part beside it, whose nearest group gets the
@@ -327,6 +323,16 @@ pub fn Tiles.size(mut t: Tiles, id: u64, axis: Axis, share: f32) -> Option<u64> 
         n = p
     }
     .None
+}
+
+/// Whether each part of split `node`, `size` long, has its least (a group `w` by `h`) by its share
+/// alone, to the point: what a share asked for must leave them, as what `layout_least` would take
+/// back is not what was asked.
+pub fn Tiles.holds(t: Tiles, node: u64, size: f32, w: f32, h: f32, gap: f32) -> bool {
+    let s = t.nodes[node]
+    let room = size - gap * (s.parts.len().to_f32() - 1.0)
+    for k in 0..s.parts.len() { if s.shares[k] * room < t.least(s.parts[k], s.axis, w, h, gap) - 1.0 { return false } }
+    true
 }
 
 /// The node of group `id`.
@@ -396,7 +402,8 @@ priv fn Tiles.copy_into(t: Tiles, n: u64, mut out: Vec<Split>) -> u64 {
 pub fn Tiles.layout(t: Tiles, x: f32, y: f32, w: f32, h: f32, gap: f32) -> (Vec<Tile>, Vec<Seam>) { t.layout_least(x, y, w, h, gap, 0.0, 0.0) }
 
 /// `layout` with each group at least `lw` by `lh` where the room allows: a part its share leaves
-/// smaller takes what it lacks from the parts beside it that have more than their least.
+/// smaller takes what it lacks from the parts beside it that have more than their least. Where it
+/// does not, each part takes the room its least is of them all, so none is left a sliver.
 pub fn Tiles.layout_least(t: Tiles, x: f32, y: f32, w: f32, h: f32, gap: f32, lw: f32, lh: f32) -> (Vec<Tile>, Vec<Seam>) {
     let tiles: Vec<Tile> = []
     let seams: Vec<Seam> = []
@@ -439,8 +446,9 @@ priv fn parts_of(size: f32, shares: Vec<f32>, gap: f32) -> Vec<f32> {
     out
 }
 
-/// `parts_of`, each part at least `least` of it where `size` holds them all: what a part lacks
-/// is taken from the others in proportion to what they have over their least.
+/// `parts_of`, each part at least `least` of it where `size` holds them all (else in proportion to
+/// their leasts): what a part lacks is taken from the others in proportion to what they have over
+/// their least.
 priv fn parts_least(size: f32, shares: Vec<f32>, least: Vec<f32>, gap: f32) -> Vec<f32> {
     let out = parts_of(size, shares, gap)
     let n = out.len()
@@ -448,7 +456,7 @@ priv fn parts_least(size: f32, shares: Vec<f32>, least: Vec<f32>, gap: f32) -> V
     let room = std.f32.max(0.0, size - gap * (n.to_f32() - 1.0))
     let need: f32 = 0.0
     for l in least { need += l }
-    if need > room { return out }
+    if need > room { return parts_of(size, [l / need for l in least], gap) }
     let lack: f32 = 0.0
     let spare: f32 = 0.0
     for k in 0..n {
