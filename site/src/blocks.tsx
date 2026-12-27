@@ -64,7 +64,7 @@ function Pair({ name, web, desktop }: { name: string; web: boolean; desktop?: { 
       {desktop && (
         <section aria-label="On the desktop">
           <h2>Desktop <span>a frame of the kit, as HTML</span></h2>
-          <div className="stage scroll" tabIndex={0} role="region" aria-label="The desktop's frame"><div className="only-light" {...raw(desktop.light)} /><div className="only-dark" {...raw(desktop.dark)} /></div>
+          <div className="stage scroll" tabIndex={0} role="region" aria-label="The desktop's frame" data-frame={name}><div className="only-light" {...raw(desktop.light)} /><div className="only-dark" {...raw(desktop.dark)} /></div>
         </section>
       )}
       {web && (

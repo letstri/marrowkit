@@ -1,6 +1,7 @@
 import { HeadContent, Outlet, Scripts, createRootRoute, useRouterState } from "@tanstack/react-router"
 import { Preferences } from "@ui-sdk/react/preferences"
 import { Bar, Foot } from "../chrome"
+import { early } from "../early"
 import { Missing } from "../missing"
 import { theme } from "../theme"
 import "../site.css"
@@ -18,7 +19,7 @@ function Root() {
   const path = useRouterState({ select: (s) => s.location.pathname })
   return (
     <html lang="en" suppressHydrationWarning>
-      <head><HeadContent /></head>
+      <head><script dangerouslySetInnerHTML={{ __html: early }} /><HeadContent /></head>
       <body className="mk-page">
         <Preferences preferences={[theme]}>
           <a className="skip" href="#content">Skip to the page</a>

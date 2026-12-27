@@ -133,7 +133,6 @@ test("the search finds a component, a function and an error by the keyboard alon
     const field = page.getByRole("combobox", { name: "Search" })
     await expect(field).toBeFocused()
     await page.keyboard.type(words)
-    await expect(page.getByRole("option").first()).toBeVisible()
     await page.keyboard.press("Enter")
     await expect(page).toHaveURL(address)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading)
@@ -142,6 +141,52 @@ test("the search finds a component, a function and an error by the keyboard alon
   await page.keyboard.press("ControlOrMeta+k")
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toBeHidden()
+})
+
+for (const [what, late] of [["the index", /search\.json$/], ["the search itself", /\/finder-[^/]+\.js$/], ["every script of the page", /\.js$/]] as const)
+  test(`typed at once and Enter pressed at once, the search opens the first result, ${what} still coming`, async ({ page, browserName }) => {
+    if (browserName === "chromium") await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 6 })
+    let come = () => {}
+    const typed = new Promise<void>((done) => { come = done })
+    await page.route(late, async (r) => { await typed; await r.continue() })
+    await page.goto("/", { waitUntil: "commit" })
+    await page.locator(".find").waitFor()
+    if (what !== "every script of the page") await expect.poll(() => page.evaluate(() => Object.keys(document).some((k) => k.startsWith("__reactContainer")))).toBe(true)
+    await page.keyboard.press("ControlOrMeta+k")
+    await page.keyboard.type("radio grouq")
+    await page.keyboard.press("Backspace")
+    await page.keyboard.type("p")
+    await page.keyboard.press("Enter")
+    // Nothing has opened on what is not in yet.
+    expect(new URL(page.url()).pathname).toBe("/")
+    come()
+    await expect(page).toHaveURL(/\/components\/radio-group$/)
+    await expect(page.getByRole("dialog")).toBeHidden()
+    // The page has its keys back.
+    expect(await page.evaluate(() => (window as { __find?: { on: boolean } }).__find!.on)).toBe(false)
+  })
+
+test("on a phone the search is a mark with a name", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto("/")
+  const find = page.getByRole("link", { name: "Search", exact: true })
+  await expect(find.locator("svg")).toBeVisible()
+  await expect(find.locator("kbd")).toBeHidden()
+})
+
+test("a label of a desktop frame stands in the middle of its button", async ({ page }) => {
+  await page.goto("/components/button")
+  const off = await page.locator("[data-frame] .only-light").evaluate((frame) => {
+    const boxes = [...frame.querySelectorAll(".b")].map((b) => b.getBoundingClientRect()).filter((b) => b.height > 20)
+    return [...frame.querySelectorAll(".t")].map((t) => {
+      const words = document.createRange(); words.selectNodeContents(t)
+      const [w, room] = [words.getBoundingClientRect(), t.getBoundingClientRect()]
+      const box = boxes.find((b) => b.left <= room.left && b.right >= room.right && b.top <= room.top && b.bottom >= room.bottom) ?? room
+      return Math.round(Math.abs((w.left + w.right) / 2 - (box.left + box.right) / 2) * 10) / 10
+    })
+  })
+  expect(off).toHaveLength(6)
+  expect(Math.max(...off)).toBeLessThan(1)
 })
 
 test("Tab reaches every control of a page once, in order, each with a ring", async ({ page, browserName }) => {
