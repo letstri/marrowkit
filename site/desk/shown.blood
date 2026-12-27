@@ -6,7 +6,7 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Close, Focused { turn: prim.Turn } }
+priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Close, Focused { turn: prim.Turn } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
@@ -28,6 +28,12 @@ priv fn Did.words(d: Did) -> str {
             prim.ComboMsg.Enter => "take",
             prim.ComboMsg.Escape => "close",
             _ => "combo",
+        },
+        Did.Context { m } => match m {
+            prim.ContextMsg.Open { on, .. } => "menu of $on",
+            prim.ContextMsg.Step { .. } => "step",
+            prim.ContextMsg.Take { at } => "take $at",
+            _ => "close",
         },
         Did.Close => "close",
         Did.Focused { .. } => "focus",
@@ -151,6 +157,23 @@ priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
 priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
     let entries = [ui.kit.MenuEntry.Action { id: "edit", label: "Edit", shortcut: "⌘E" }, ui.kit.MenuEntry.Action { id: "copy", label: "Duplicate" }, ui.kit.MenuEntry.Action { id: "move", label: "Move", disabled: true }, ui.kit.MenuEntry.Separator, ui.kit.MenuEntry.Action { id: "delete", label: "Delete", destructive: true }]
     menu(mut v, "menu", ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, entries, menu_opened(entries), 200.0, t.body, t, { s => Did.Step { s } }, { i => Did.Take { i } })
+}
+
+/// What can be done with the thing under the pointer, opened by a secondary press or Control-Return.
+priv fn show_context_menu(mut v: ui.View<Did>, t: Theme) {
+    v.stack("window", ui.Box { w: .Fixed { pt: SHOW_W }, h: .Fixed { pt: 190.0 } }) { mut v =>
+        v.col("files", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }), w: .Fill }) { mut v =>
+            let names = ["plan.md", "notes.md"]
+            for i in 0..names.len() {
+                list_row(mut v, i, Row { symbol: "doc", name: names[i].clone() }, .Some(Did.Take { i }), SHOW_W, t)
+                prim.context(mut v, names[i], { move m => Did.Context { m } })
+            }
+        }
+        // Open on notes.md, as the pointer asked for it.
+        let c = prim.Context { on: "notes.md", x: 90.0, y: 46.0, state: ui.kit.MenuState { open: true, highlighted: .Some(1u32) } }
+        let entries = [ui.kit.MenuEntry.Action { id: "open", label: "Open", shortcut: "↩" }, ui.kit.MenuEntry.Action { id: "copy", label: "Copy path" }, ui.kit.MenuEntry.Separator, ui.kit.MenuEntry.Action { id: "delete", label: "Delete", destructive: true }]
+        context_menu(mut v, "menu", c, entries, ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t.input, t, { move m => Did.Context { m } })
+    }
 }
 
 /// Commands in groups under a field that finds them as one types, over the window or in the flow.
@@ -361,6 +384,7 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "toaster" => show_toaster(mut v, t),
         "tabs" => show_tabs(mut v, t),
         "menu" => show_menu(mut v, t),
+        "context-menu" => show_context_menu(mut v, t),
         "command" => show_command(mut v, t),
         "combobox" => show_combobox(mut v, t),
         "ask" => show_ask(mut v, t),
@@ -430,7 +454,8 @@ priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
     // The one on the home page is shown with the keyboard in it.
     let given: Vec<str> = if name == "on-focus" { ["Tab", "Tab"] } else { keys.clone() }
     for k in given {
-        scene.input(mut s, .Key { key: key_named(k) })
+        let (key, mods) = key_named(k)
+        scene.input(mut s, .Key { key, mods })
         let _ = scene.step(s, mut shell, GeistText {})
         let out = s.root.frame(mut scene, prim.FrameIn { now: 1 }, [], ui.Id.none())
         if out.told() is .Some(turn) { ui.dispatch(mut scene, mut s, Did.Focused { turn }) }

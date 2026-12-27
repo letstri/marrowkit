@@ -77,7 +77,8 @@ a change, where the same rows must not when they scroll.
 The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim.FieldPress`,
 `prim.rove`, `prim.place_at`, `prim.window` (equal rows of which only those in view are built),
 `prim.Column` (the same for rows of any height), `prim.Finder` (a list found in by words or letters, and
-what is highlighted in it) with `prim.Command` and `prim.Combo` over it, `prim.Tiles`, the editor's layout and drawing.
+what is highlighted in it) with `prim.Command` and `prim.Combo` over it,
+`prim.context` and `prim.Context` (what a secondary press asks of), `prim.Tiles`, the editor's layout and drawing.
 `Root` is those, called in the one order that is right.
 
 ## Tabs and splits

@@ -56,6 +56,18 @@ pub fn menu_height(entries: [ui.kit.MenuEntry]) -> f32 {
 /// `menu_home(scope, key)`). One taller than the window scrolls, its fades from `r`; the app calls
 /// `menu_lit` as it opens the menu and as it takes a step, so the lit row stays in sight.
 pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, anchor: ui.Rect, vp: ui.Rect, r: prim.Root, entries: [ui.kit.MenuEntry], state: ui.kit.MenuState, w: f32, paper: ui.Color, t: Theme, step: |ui.kit.MenuState| -> Msg, take: |u64| -> Msg) {
+    menu_with(mut v, key, anchor, vp, r, entries, state, w, paper, t, { (m: MenuAct) -> Msg => match m {
+        MenuAct.Step { s } => step(s),
+        MenuAct.Take { at } => take(at),
+    } })
+}
+
+/// What a menu's rows and keys say: the state after a step, or the entry taken.
+@derive(Copy)
+enum MenuAct { Step { s: ui.kit.MenuState }, Take { at: u64 } }
+
+/// `menu` with one closure for both, for what carries them in one message of its own.
+fn menu_with<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, anchor: ui.Rect, vp: ui.Rect, r: prim.Root, entries: [ui.kit.MenuEntry], state: ui.kit.MenuState, w: f32, paper: ui.Color, t: Theme, act: |MenuAct| -> Msg) {
     let at = prim.place_at(anchor, w, std.f32.min(menu_height(entries), vp.h - prim.PLACE_EDGE * 2.0), vp, .Below, .Start, POP_GAP)
     let inner = w - PANEL_PAD * 2.0 - HAIRLINE * 2.0
     let lit = state.select_highlighted(entries)
@@ -63,24 +75,24 @@ pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, anchor: ui.Rect, vp: 
         faded_scroll(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - PANEL_PAD * 2.0 }, r.scrolls, inner, t) { mut v =>
         v.col("rows", ui.Box { w: .Fill }) { mut v =>
             // The rows' box holds the keyboard, unringed: the highlight says where it is.
-            v.on_click(step(state))
+            v.on_click(act(.Step { s: state }))
             prim.quiet(mut v, .None)
             v.describe(ui.EXPANDED, "menu")
             let down = state
             let _ = down.move_next(entries)
-            v.key(ui.KeyIn.Down, ui.Mods {}, step(down))
+            v.key(ui.KeyIn.Down, ui.Mods {}, act(.Step { s: down }))
             let up = state
             let _ = up.move_prev(entries)
-            v.key(ui.KeyIn.Up, ui.Mods {}, step(up))
+            v.key(ui.KeyIn.Up, ui.Mods {}, act(.Step { s: up }))
             let home = state
             let _ = home.move_first(entries)
-            v.key(ui.KeyIn.Home, ui.Mods {}, step(home))
+            v.key(ui.KeyIn.Home, ui.Mods {}, act(.Step { s: home }))
             let end = state
             let _ = end.move_last(entries)
-            v.key(ui.KeyIn.End, ui.Mods {}, step(end))
+            v.key(ui.KeyIn.End, ui.Mods {}, act(.Step { s: end }))
             if lit is .Some(i) {
-                v.key(ui.KeyIn.Enter, ui.Mods {}, take(i.to_u64()))
-                v.key(ui.KeyIn.Space, ui.Mods {}, take(i.to_u64()))
+                v.key(ui.KeyIn.Enter, ui.Mods {}, act(.Take { at: i.to_u64() }))
+                v.key(ui.KeyIn.Space, ui.Mods {}, act(.Take { at: i.to_u64() }))
             }
             let seen: Vec<u8> = []
             for i in 0..entries.len() {
@@ -93,15 +105,15 @@ pub fn menu<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, anchor: ui.Rect, vp: 
                         if !disabled && first.len() > 0 && first[0] < 128u8 && first[0] != ' ' && !seen.contains(first[0]) {
                             seen.push(first[0])
                             let s = state
-                            if s.typeahead(entries, low[0..1]) { v.key(ui.KeyIn.Char { ch: first[0].to_u32() }, ui.Mods {}, step(s)) }
+                            if s.typeahead(entries, low[0..1]) { v.key(ui.KeyIn.Char { ch: first[0].to_u32() }, ui.Mods {}, act(.Step { s: s })) }
                         }
                         let said = if shortcut.is_empty() { label.clone() } else { "$label, $shortcut" }
                         v.row_ix(i, ui.Box { style: v.style(row_surface(t, !disabled, on)), w: .Fixed { pt: inner }, h: .Fixed { pt: ROW_H }, align: .Center }) { mut v =>
                             if !disabled {
-                                v.on_click(take(i))
+                                v.on_click(act(.Take { at: i }))
                                 // Tab may have brought the keyboard to this row: then it is the one taken.
-                                v.on_key(ui.KeyIn.Enter, ui.Mods {}, take(i))
-                                v.on_key(ui.KeyIn.Space, ui.Mods {}, take(i))
+                                v.on_key(ui.KeyIn.Enter, ui.Mods {}, act(.Take { at: i }))
+                                v.on_key(ui.KeyIn.Space, ui.Mods {}, act(.Take { at: i }))
                             } else { prim.disabled(mut v) }
                             v.describe((if on { ui.SELECTED } else { 0u8 }) | ui.SELECTABLE, said)
                             v.stack("in", ui.Box { w: .Fixed { pt: inner }, h: .Fixed { pt: ROW_H } }) { mut v =>

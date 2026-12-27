@@ -158,7 +158,7 @@ files your namespace, and own them; [kit/README.md](kit/README.md) has the four 
 | [native](native) | where a program's own files are, bare and in a bundle, and where it may write | `std` |
 | [update](update) | a Blood app that updates itself: a signed feed, a download gone on with, the proof of who made it, the swap and the way back | `std` |
 | [marrow](marrow) | any Blood app, with the kit or without, built, signed, notarized and packaged from one description: a bundle, a zip, a disk image, a feed | `std`, `update` |
-| [kit](kit), copied | buttons, fields, checkboxes, switches, radio groups, menus, a command menu, comboboxes, selects, dialogs, tooltips, toasts, rows, tabs, alerts, badges, Markdown and more, in two themes | `ui`, `motion`, `md`, `flow`, `prim`, `edit` |
+| [kit](kit), copied | buttons, fields, checkboxes, switches, radio groups, menus, context menus, a command menu, comboboxes, selects, dialogs, tooltips, toasts, rows, tabs, alerts, badges, Markdown and more, in two themes | `ui`, `motion`, `md`, `flow`, `prim`, `edit` |
 
 A package names only what its row lists. `rx`, `route` and `flow` need no window and run on a
 server or in a terminal program as they are.

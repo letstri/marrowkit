@@ -29,6 +29,8 @@ The first release.
   GFM: it selects, copies, streams, and leaves links, images and fences of its own kind to the app.
 - `command`, `command_dialog` and `combobox` in the kit, over `prim.Finder`: found by letters in order or by words,
   with what answered lit.
+- `context_menu` in the kit over `prim.context`: a menu at the pointer, by a secondary press, Control-click,
+  Control-Return or Shift-F10. `probe.Page.press_with` is a press of any button.
 - `prim.Column`: a long column of rows of any height, of which only those near what shows are built.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page

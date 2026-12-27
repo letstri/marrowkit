@@ -52,6 +52,20 @@ is given goes to `Combo.turned` too, which opens the list on a press in the fiel
 the keyboard goes elsewhere. Answers from somewhere else: give `Finder` `Match.Given` and `set` what
 came for the text of `Typed`. Thousands of things build only the rows in view.
 
+`context.blood` is `menu` at the pointer. The things that have one are marked, and one `prim.Context`
+says which is open:
+
+    // In draw, right after each thing; then, last in the root stack, the menu of the one open.
+    prim.context(mut v, file.path, { move m => Msg.Context { m } })
+    if a.context.open() { context_menu(mut v, "context", a.context, actions(a.context.on), vp, a.root, t.body, t, { move m => Msg.Context { m } }) }
+
+    // In update.
+    if context_on(mut a.context, m, mut a.root, ui.key("root"), "context") is prim.ContextDid.Took { on, at } { … }
+
+An app that would rather show the system's own menu, which on a Mac is often right, takes
+`ContextMsg.Open` itself: it has the thing and the point, and `ui` opens no such menu, so the app
+brings the few lines of Objective-C that do.
+
 `markdown.blood` is Markdown (GFM). The app keeps a `Markdown`, which holds the text already read,
 and draws it by one call:
 
