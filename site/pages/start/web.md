@@ -12,8 +12,8 @@ its whole look in one object at the top.
 You need a React 19 app. The kit is tested with Vite 8 and TanStack Start; nothing in it asks for
 either.
 
-> Nothing is released, and the repository is not public yet, so the address `letstri/marrowkit` answers
-> only those who can read it. The commands were run against the registry built from a clone.
+> {{figure version}} is not tagged yet and nothing is in npm: the address `letstri/marrowkit` is the repository on
+> GitHub as it is today. The commands were run against the registry built from a clone, not from there.
 
 ## With Tailwind 4
 

@@ -7,7 +7,7 @@
 #   sh check.sh installs         the two install paths of docs/WEB.md in scratch apps; it needs the
 #                                network, so it runs only when named
 #
-#   private    nothing of another application, no person's path or address, no maker's logo; one version
+#   private    nothing of another application, no person's path or address, no maker's logo; one version and one licence
 #   desktop    desktop/check.sh
 #   compiler   marrow's check, tests and lint; the tokens it writes are the committed ones; what it
 #              writes for the example type-checks; the contract matches the kit and the web
@@ -67,12 +67,14 @@ private() {
     found "$tmp/ours" "a person's folder in a binary file" -aE -e '/Users/[A-Za-z]'
     if grep -iE "$makers" "$tmp/files" >&2 || grep -E 'Marks|(^|/)marks\.(json|py)$' "$tmp/files" >&2; then die "a file named as a maker's logo (above)"; fi
 
-    say "private: one version"
+    say "private: one version, one licence"
     version=$(sed -n 's/^pub const VERSION: str = "\([^"]*\)".*/\1/p' desktop/all/marrowkit.blood)
     [ -n "$version" ] || die "desktop/all/marrowkit.blood has no VERSION"
     for m in compiler/package.blood examples/*/*/package.blood; do
         grep -q "^ *version: \"$version\"" "$m" || die "$m is not at version $version"
     done
+    # desktop/ has the licence too, for whoever takes that folder alone; a comment may stand over it there.
+    sed -n '/^MIT License/,$p' desktop/LICENSE.md | diff LICENSE - >&2 || die "LICENSE and desktop/LICENSE.md differ (above)"
     grep -q "^## $version" CHANGELOG.md || die "CHANGELOG.md has no section for $version"
 }
 

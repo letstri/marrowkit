@@ -72,9 +72,8 @@ that primitive's. [Components](/components) lists all of them with what a screen
 
 ## Limits you will meet first
 
-- **Nothing is released.** The registry's address is this repository on GitHub, and the repository
-  is not public yet. Until it is, build the registry from a clone and name its files by their
-  address or their path.
+- **Nothing is released.** The registry's address is this repository on GitHub, as it is today: 0.1.0 has
+  no tag yet.
 - **React first.** UI SDK has other frameworks; the kit's components are written for React.
 - **UI SDK is a beta.** The kit pins one version; [When UI SDK changes](/compare) says what follows.
 

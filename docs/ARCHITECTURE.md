@@ -339,7 +339,7 @@ Order: 0, then 1 ∥ 2 ∥ 3, then 4 ∥ 5, then 6.
 - The shared screens were type-checked against the real kit (`blood check`), not run in a window.
 - Another component's address in a registry item (`letstri/marrowkit/button`) was followed on a local server, not on GitHub.
 - No screen reader was run on the web kit: its roles, names and descriptions are tested, not what one says.
-- The registry was not served from GitHub (nothing was pushed); `--base ui-sdk` exists in the CLI but is not in shadcn's prose docs.
+- The registry's address on GitHub was not tried; `--base ui-sdk` exists in the CLI but is not in shadcn's prose docs.
 - The web look was not compared with the desktop pixel by pixel, nor at fractional device pixel ratios.
 - Motion's `linear()` curves are generated and held to the
   spring's own path by a test, but no component plays one yet.

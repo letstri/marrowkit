@@ -1,8 +1,9 @@
 # The documentation site: plan
 
 For the implementer who builds it and for the owner who decides. It was designed and prototyped
-on the branch `docs-site`; the prototype's source is in [prototype/](prototype/README.md), its last
-state in [pictures/](pictures), and the drafted texts in [drafts/](drafts). Everything under
+on the branch `docs-site`, and the drafted texts are in [drafts/](drafts). The site stands in
+[site/](../../site), so the prototype and its pictures, which this plan names, are only in this
+repository's history. Everything under
 "proved" was run; everything else is a plan and says so.
 
 ## 1. The idea
@@ -410,7 +411,7 @@ The default is taken unless told otherwise.
 | 6 | Show where the desktop and the web differ (a button's padding, a disabled button in the reader's tree) | Show them on the component's page, and open each as a fault to close |
 | 7 | Pages for the desktop kit's own pieces that the web lacks (list, panel, sheet, tile, viewer and others) | Yes, generated, marked "desktop only" |
 | 8 | Versions of the docs | One, the newest, until 1.0; the changelog page says what changed |
-| 9 | Host and address | Static files on GitHub Pages at the repository's address until a domain is chosen; nothing is published by this work |
+| 9 | Host and address | Decided since: static files on Vercel at https://marrowkit.com |
 | 10 | Analytics | None |
 | 11 | The home page's example | The tasks example, as it is in the repository; a second, richer one later |
 
@@ -457,16 +458,3 @@ The default is taken unless told otherwise.
 - Real phones: 375 px was a desktop browser's window. Safari was Playwright's WebKit.
 - The versions and sizes of the proposed dependencies.
 - Intel Macs, Windows, Linux and mobile remain as the READMEs say: not supported or not run.
-
-## 16. The prototype's addresses
-
-The prototype put guides under `/docs/...`; the map above drops that prefix. Its pictures:
-
-| Picture | What it shows |
-|---|---|
-| `home-dark-1440-chromium.png`, `home-light-1440-firefox.png` | The first screen |
-| `home-line-12-dark-webkit.png` | The text field's line picked: both fields outlined and wired |
-| `home-full-light-chromium.png` | The whole home page |
-| `home-light-375-webkit.png` | The home page on a phone's width |
-| `home-no-javascript-light.png` | The first screen with JavaScript off |
-| `button-dark-1440-firefox.png`, `button-full-light-chromium.png`, `button-dark-375-webkit.png` | The component page |

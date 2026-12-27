@@ -31,7 +31,7 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
 - `site/`: a page for every component, package, command and refusal of `marrow`, written at each build from
   the source and its tests, beside the guides. The home page runs the example's desktop app and its web
   app side by side. Every page is also Markdown, listed in `llms.txt`, and the registry is served at `/r`.
-  Not online yet.
+  It is at https://marrowkit.com, as static files.
 
 ### Compiler
 
