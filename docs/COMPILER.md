@@ -117,7 +117,9 @@ It writes three files:
   list = (show: t.Filter): t.ListVm => this.#view({ List: { show } })
 ```
 
-The core's `package.blood` has to name the exports once, and `marrow bind` says so while it does not:
+The core's `package.blood` has to name the exports once. `blood check` passes without it, but Blood
+neither builds nor tests the package, so the line and `wasm.blood` are committed together; `marrow bind`
+says so while it is missing:
 
 ```
 ffi: Ffi { symbols: ["core_open", "core_close", "core_call", "core_read"] }
