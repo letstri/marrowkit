@@ -30,6 +30,8 @@ priv struct Work {
     theme: str = "t",
     core: bool = false,
     back: bool = false,
+    /// The kit calls so far, each with what it became.
+    calls: Vec<Traced> = [],
     /// The line a translation is about.
     line: u64 = 0,
     /// Inside a component that names the field in it, and whether what is read now has a name anyway.
@@ -39,6 +41,11 @@ priv struct Work {
     cond: bool = false,
 }
 
+/// What one kit call became: its line in the source, the component and its module, the words a reader
+/// knows it by (null where a value stands), and the component as it is written.
+@derive(std.Json)
+pub struct Traced { line: u64, call: str, component: str, module: str, name: Vec<Option<str>>, tsx: str }
+
 /// One argument of a call: a value, or a block of views.
 priv enum Arg {
     Value { js: Js, line: u64 }
@@ -46,7 +53,10 @@ priv enum Arg {
 }
 
 /// The screens of `f` in TypeScript.
-pub fn screens_tsx(f: File, contract: Contract, mut faults: Vec<Fault>) -> str {
+pub fn screens_tsx(f: File, contract: Contract, mut faults: Vec<Fault>) -> str { screens_traced(f, contract, mut faults).0 }
+
+/// The same, and what became of each kit call, in the order of the source.
+pub fn screens_traced(f: File, contract: Contract, mut faults: Vec<Fault>) -> (str, Vec<Traced>) {
     let w = Work { contract: contract.clone(), own: [(g.name.clone(), [p.name.clone() for p in g.params[1..std.num.max(g.params.len() - 1, 1)]]) for g in f.fns if draws(g)], path: f.path.clone(), src: f.src.clone(), faults: [] }
     let body = ""
     for g in f.fns {
@@ -57,7 +67,8 @@ pub fn screens_tsx(f: File, contract: Contract, mut faults: Vec<Fault>) -> str {
     for (name, _) in w.own { for (used, module) in w.uses { if variant(name) == used { w.faults.push(f.fault(1, "$name would be the component $used, which is also $module's", "rename the function")) } } }
     faults.append_cloned(w.faults)
     let source = std.path.file_name(f.path) ?? f.path.clone()
-    "$GENERATED$source. Do not edit.\n${imports(w)}$body"
+    w.calls.sort_by({ (a: Traced, b: Traced) -> Ordering => a.line.cmp(b.line) })
+    ("$GENERATED$source. Do not edit.\n${imports(w)}$body", w.calls.clone())
 }
 
 /// Whether `g` draws: a function that takes a view.
@@ -299,8 +310,30 @@ priv fn drawn(mut w: Work, mut r: Reader) -> Js fails { Refused } {
     w.labelled = before
     w.line = line
     for (own, takes) in w.own { if own == name { return own_call(name, takes, given)? } }
-    for c in w.contract.calls { if c.name == name { return kit_call(mut w, c.clone(), given)? } }
+    for c in w.contract.calls { if c.name == name {
+        let made = kit_call(mut w, c.clone(), given)?
+        w.calls.push(Traced { line, call: name.clone(), component: c.tags[c.tags.len() - 1].name.clone(), module: c.module.clone(), name: known_by(made), tsx: laid(js_doc(made), false) })
+        return made
+    } }
     fail Refused { what: "$name is no component", cure: "add its line to the app's routes file" }
+}
+
+/// The words of an element: its name for a screen reader, its title, what it holds, or what a field
+/// shows while it is empty.
+priv fn known_by(made: Js) -> Vec<Option<str>> {
+    let .El { props, kids, .. } = made else { return [] }
+    for name in ["aria-label", "label", "title"] { for p in props { if p.0 == name { return words_of(p.1) } } }
+    if kids.len() == 1 && !holds_el(kids[0]) { return words_of(kids[0]) }
+    for p in props { if p.0 == "placeholder" { return words_of(p.1) } }
+    []
+}
+
+priv fn words_of(x: Js) -> Vec<Option<str>> {
+    match x {
+        Js.Str { text } => [.Some(text.clone())],
+        Js.Mix { parts } => [(if p is .Str { text } { .Some(text.clone()) } else { .None }) for p in parts],
+        _ => [.None],
+    }
 }
 
 /// The arguments up to `)`, and the blocks after it.

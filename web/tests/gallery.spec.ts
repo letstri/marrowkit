@@ -362,6 +362,21 @@ test.describe("the look", () => {
     expect(await inks("Ghost")).toEqual([clear, clear])
   })
 
+  test("a link drawn as a primary button has the button's ink", async ({ page }) => {
+    for (const url of ["/", plain])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme })
+        await open(page, url)
+        const [button, link] = await page.evaluate(() => {
+          const b = document.querySelector("main button[data-variant=primary]")!
+          const a = [...document.querySelectorAll("main a")].find((e) => e.textContent === "A link")!
+          a.className = b.className
+          return [b, a].map((e) => getComputedStyle(e).color)
+        })
+        expect(link).toBe(button)
+      }
+  })
+
   test("an outline button shows the page through it", async ({ page }) => {
     await open(page)
     // The paper, and the button's inside beside its label.

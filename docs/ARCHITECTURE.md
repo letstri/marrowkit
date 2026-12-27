@@ -131,7 +131,8 @@ plan needs from the kit that it lacks (`title`, a semantic `list`, a width limit
 
 ### Starting a project
 
-Desktop (unchanged): a git dependency with `path: "desktop/all"`, and `desktop/install.sh` to copy the kit.
+Desktop (unchanged): a git dependency with `path: "desktop/all"`, and a copy of `desktop/kit` and `desktop/fonts` in
+the app, the kit's files in the app's namespace (`desktop/kit/README.md` has the commands). `desktop/install.sh` installs Blood.
 
 Web only, no Blood at all, with Tailwind (the default):
 

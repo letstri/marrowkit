@@ -34,4 +34,5 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
 - `core.ts` loads the core by `loadCore()`, which can be called again when it failed; Back goes home from a tab's first page;
   a stray query does not unmark the link one is at.
 - `marrow web` finds `wasm-ld` by itself, runs under `blood run` and from any folder, and writes no page file before its core is built.
+- `marrow view --trace` writes what became of each kit call: its line, its component, the words it is known by and its TSX.
 - What it cannot carry over is refused with its file, its line and what to write instead, all in one run.
