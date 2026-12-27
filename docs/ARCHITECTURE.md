@@ -1,0 +1,248 @@
+# MarrowKit: one source, a desktop app and a web app
+
+Status: design, with prototypes measured on 2026-12-27. Nothing here is built in this repository
+yet except `desktop/`. The web side is in [WEB.md](WEB.md), the translator in [COMPILER.md](COMPILER.md).
+
+## The answer in one paragraph
+
+The source is Blood. An app is three things: a **core** (state, messages, effects and the view
+models its screens read: plain Blood with no `ui`), **screens** (functions from a view model to kit
+components, with no logic in them), and a thin **shell** per platform (window, storage, network,
+routes). The desktop compiles the core and the screens as they are. For the web, `marrow`, a small
+tool written in Blood, reads the same files and writes what a web developer would have written by
+hand: `tokens.css` from the theme, TypeScript types from the core's types, a typed binding to the
+core built as WebAssembly, and the screens as readable TSX over a web kit that is shadcn-style
+components on UI SDK, routed by TanStack Router and rendered on the server by TanStack Start.
+Mobile joins the desktop's side: Blood `ui` has iOS and Android hosts, so the core and screens
+compile there as they are.
+
+## What was built and measured
+
+Everything below was run; the prototypes are in the scratch folder named at the end.
+
+| | A. Blood `ui.web` | C. shared core, hand views | B+C. shared core, translated views |
+|---|---|---|---|
+| What is written once (tasks example) | everything | core: 177 lines | core 177 + screens 48 = 225 lines |
+| Written per platform | host page | desktop views 48, web views 62, shells | shells only: web 94 lines (router, 3 route files), desktop about 95 |
+| The page | 4 canvases; an invisible mirror of buttons and inputs | real DOM | real DOM (the same components) |
+| Links, URLs | none (0 `<a>`) | real links, back and forward | the same |
+| Text selection | none: text is painted | native | native |
+| Accessibility tree | buttons with empty names (the name is in `aria-description`) | named controls, links, checkboxes with state | the same |
+| SSR, SSG | none | 6 pages prerendered; readable with JavaScript off | the same |
+| Download (gzip) | 279 KB wasm + 38 KB host JS = 317 KB | 156 KB JS (React, Router, Start, UI SDK) + 42 KB wasm + 7 KB CSS | the same |
+| Ours inside that | all of it | about 6 KB JS + the 42 KB core | the same |
+| Tool cost | none | tokens 161 + types 89 + lexer 116 lines of Blood | + 558 lines for the screens |
+| Looks | the desktop's own pixels (labels clipped, no fonts in the prototype) | CSS; close, not compared pixel by pixel | the same |
+
+A is the least work and is not a web app: no links, no selectable text, no server rendering, and
+317 KB before any font. It stays useful for one thing, a live preview of the desktop kit inside a
+docs page, and is not on the path.
+
+C is the floor: it already removes the expensive duplication (logic, state, types, tokens) and is
+what the web kit needs anyway. B is 558 more lines of Blood on top of C and makes the screens
+single-source too. The translated `screens.tsx` replaced the hand-written views in the prototype and
+passed the same browser test (typing and Enter add a task, Space toggles, links navigate, back
+works, the guard redirects).
+
+So: **C first, B on top of it, in one version.** C alone gives most of the value and is the first
+three directions; if the translator slipped, the version would still be whole.
+
+## The three kinds of file
+
+```
+core.blood      state, Msg, Effect, update, view models     no ui, no kit        shared: compiled natively and to wasm
+screens.blood   fn screen(mut v, m: Vm, t: Theme)           kit calls only       shared: compiled natively, translated to TSX
+shell           window, storage, network, route files       platform code        per platform, small
+```
+
+The rule that keeps the translator small: **a screen computes nothing.** It reads fields of its view
+model, branches and loops on them, and puts messages on controls. Anything computed (a count, a
+filter, a label that depends on state) is a field of the view model, computed in the core, where
+it is tested once. This is also what makes the screens the same on every platform.
+
+A message a control carries is a core `Msg`. Two are navigation and belong to the platform's router:
+`Msg.Go { to: Screen }` and `Msg.Back`. On the desktop the shell hands them to `route`; on the web the
+translator turns `Go` into a TanStack `<Link>` (a real `<a href>`) and `Back` into `router.history.back()`.
+Effects (`Effect.Toast`, `Effect.Save`, later `Effect.Load`) come out of `update` and each shell does them
+with its platform's means: `flow.Resource` and files on the desktop; TanStack Query, `fetch` and the
+UI SDK toaster on the web.
+
+## Escapes
+
+- **A platform screen.** A screen that needs something outside the subset (a canvas, an editor, a
+  drag) is written twice on purpose: `chart.blood` in the desktop app and `chart.tsx` in the web app,
+  both taking the same view model type, which is still generated. The translator never sees it.
+- **A platform component.** A kit component without a web counterpart gets one line in the contract
+  that names a component the web app supplies.
+- **Untranslatable code** is an error with its file and line and what to do instead
+  (`screens.blood: line 5: '.iter()' is not in the portable subset: compute it in the view model`).
+  Nothing is guessed, skipped or stubbed, and no output file is written.
+
+## The repository
+
+```
+workspace.blood            root (Blood reads a fetched repository's workspace only here)
+registry.json              root: makes the repository a shadcn registry, no server, no build
+desktop/                   the Blood kit, as it is: rx route flow edit prim probe snap all/ kit/
+compiler/                  marrow: Blood package, a workspace member, no dependency on desktop/
+web/
+  registry/                the web kit's files, as the registry serves them
+    ui/*.tsx               components over UI SDK
+    styles/marrowkit.css   notch, marks, dither, the Tailwind theme mapping (hand-written)
+    styles/tokens.css      generated by marrow from desktop/kit, committed
+    marrow/react.ts        useCore, useVm (11 lines)
+  contract.marrow          kit function -> web component, one line each (compiler's input)
+  gallery/                 a Start app showing every component in every state; the browser tests run on it
+  package.json             private; only what the gate needs
+examples/tasks/
+  core/                    core.blood, wasm.blood (generated)      workspace member, package `tasks`
+  app/                     screens.blood, main.blood, store.blood  workspace member, the desktop app
+  web/                     the Start app: router.tsx, routes/, generated src/marrow/ and src/screens/
+docs/
+mobile/                    later
+check.sh                   the one gate
+```
+
+`desktop/` is not edited here while its source is still in the application it came from; anything the
+plan needs from the kit that it lacks (`title`, a semantic `list`, a width limit) lives in
+`examples/tasks/app` until that source lands, then moves into `desktop/kit`.
+
+### Starting a project
+
+Desktop (unchanged): a git dependency with `path: "desktop/all"`, and `desktop/install.sh` to copy the kit.
+
+Web only, no Blood at all:
+
+```
+npx shadcn@latest init --base ui-sdk
+npx shadcn@latest add letstri/marrowkit/marrowkit      # tokens, styles, fonts, the Tailwind mapping
+npx shadcn@latest add letstri/marrowkit/button         # each component, by name
+```
+
+Both from one source: the desktop steps, the web steps, and
+
+```
+marrow web core/core.blood app/screens.blood --contract contract.marrow --out web/src
+```
+
+which writes `src/marrow/types.ts`, `src/marrow/core.ts`, `src/marrow/core.wasm` and
+`src/screens/screens.tsx`. `marrow` is built with `blood build compiler` from this repository; a
+project with a shared core has Blood installed already.
+
+No npm package is needed for the first version: components arrive as files, and what `marrow` writes
+are files in the app. On npm `marrowkit` and the scope `@marrowkit` looked free on 2026-12-27 and
+should be reserved by the owner when the repository goes public; the first package that would be
+worth publishing is a Vite plugin that runs `marrow` on change (`@marrowkit/vite`). If the names are
+gone by then, `@letstri/marrowkit-vite`; nothing else in the design carries the name.
+
+### Versions and the gate
+
+One version for the repository, one tag, one changelog (`CHANGELOG.md` at the root, sections
+Desktop, Web, Compiler). A consumer pins the tag on both sides: the Blood dependency's `rev` and the
+registry address's `#tag`. A change to a kit component's parameters is a change to its line in
+`web/contract.marrow` and to its web component in the same commit; the gate fails otherwise.
+
+`check.sh` at the root runs, in order: `desktop/check.sh`; `blood test compiler`; `marrow tokens` and a
+diff against the committed `tokens.css` (stale output fails); `marrow check-contract` (every `pub fn` of
+the kit the contract names exists with that many parameters, every web file it names exists);
+`shadcn registry validate`; the example built both ways (`blood build examples/tasks/app`,
+`marrow web` then `vite build` with prerender); the browser tests on the gallery and the example.
+
+## The layer map
+
+| Layer | Desktop (Blood) | Shared | Web uses as it is | Ours on the web |
+|---|---|---|---|---|
+| Reactivity | `rx` | `rx` inside the core (wasm) | React, `useSyncExternalStore` | `useVm`, 11 lines |
+| Routing | `route` | the `Screen` enum and the routes table | TanStack Router: links, params, search, guards, history, scroll | route files, about 13 lines each |
+| Async data | `flow.Resource`, `flow.Jobs` | `Effect` and `Msg` types | TanStack Query, Router loaders, pending and error components | the effect switch in `router.tsx` |
+| Behaviour | `prim` | none (it is input handling) | UI SDK: focus, roving, typeahead, layers, dismissal, positioning | nothing |
+| Look | `kit/` | the contract (names, variants, sizes) | Tailwind 4 | `web/registry/ui`, 13 to 28 lines a component |
+| Tokens | `kit/theme.blood`, `pixel.blood` | those files are the source | CSS custom properties | none (generated) |
+| Motion | `kit/motion.blood`, `prim.Sprung` | the same tokens | CSS transitions, `linear()` easing, `steps()` | none (generated) |
+| Editor | `edit` + `prim` | none in v1 | `<textarea>`, UI SDK Textarea | nothing; a code editor later is a library's |
+| Docking | `prim` (tiles, the ui-free dock model) | the dock model, through the core, later | UI SDK Resizable for splits | tab groups, later |
+| Lists at size | `prim` windowed list | none | UI SDK `createVirtualizer` | nothing |
+| Tests | `probe`, `snap` | core tests run once, in Blood | Playwright, its accessibility snapshots | the test files |
+| Static pages | the example's `site` | the core | TanStack Start prerender | config, one line |
+
+Motion has room in the tokens as it is designed elsewhere: a spring is `{duration, bounce}` and
+becomes `--mk-<name>-duration` and `--mk-<name>-ease` (a `linear()` curve sampled from the spring); a
+stepped change (`STEP`, `*_STEPS`) becomes a duration and `steps(n)`. The rule "a bitmap changes in
+steps, a box moves on a spring" carries over unchanged. Reduce Motion is `prefers-reduced-motion`.
+
+## Mobile
+
+The default: the same as the desktop. `ui.ios` and `ui.android` are hosts of the same `ui`, so
+`core.blood` and `screens.blood` compile there as they are, with a shell per platform. Not run here.
+If native controls are wanted later, the translator gains a SwiftUI and a Compose target with the
+same contract file, and the core is linked natively (a C ABI over the same JSON calls), which is
+also what removes hand-kept twins of logic in Swift and Kotlin.
+
+## Work, in directions
+
+Each direction owns the paths named and touches no others. Gate for all: `sh check.sh` green.
+
+**0. Skeleton (first, alone).** Owns: root `registry.json`, `check.sh`, `CHANGELOG.md`, the new members in
+`workspace.blood`, empty `compiler/package.blood`, `web/package.json`, `examples/tasks/{core,app,web}` as
+empty packages, `web/registry/styles/tokens.css` copied from the prototype so direction 2 can start.
+Done when: `blood check` passes at the root, `desktop/check.sh` still passes, `check.sh` runs the steps
+that exist and skips, by name, those that do not yet.
+
+**1. Compiler: tokens, types, bind.** Owns `compiler/` except `view.blood` and `contract.blood`. From the
+prototype's `lex`, `tokens`, `types`; adds `bind` (COMPILER.md). Done when: its tests pass; `marrow tokens`
+reproduces every value of `Theme.dark()` and `Theme.light()` and every `GLYPH_`; `marrow bind` output for
+the example type-checks under `tsc --strict`.
+
+**2. Web kit.** Owns `web/registry/`, `web/gallery/`, `web/tests/`, root `registry.json` items. The
+fourteen components of WEB.md, each in the gallery in every variant and state. Done when: the
+browser tests of WEB.md pass in Chromium, WebKit and Firefox; `shadcn registry validate` passes; a
+scratch app made with the three commands above builds.
+
+**3. Example, shared and desktop.** Owns `examples/tasks/core` and `examples/tasks/app`. Moves the tasks
+example to core + screens + shell as in the prototype. Done when: `blood test` passes with the
+example's existing tests ported to the core; the window runs; no `ui` in `core/` (a row in the
+layers test).
+
+**4. Compiler: screens.** After 1; alongside 5. Owns `compiler/view.blood`, `compiler/contract.blood`,
+`web/contract.marrow`. Done when: the example's `screens.blood` translates to TSX that type-checks; a
+test file of refusals yields one error a statement with the right line; golden tests for each
+contract line.
+
+**5. Example, web.** After 1, 2, 3. Owns `examples/tasks/web`. Hand-written screens first, replaced by
+direction 4's output when it lands. Done when: prerender writes every page; the example's browser
+tests pass with no console error (see the open item on hydration in WEB.md).
+
+**6. Words.** Last. Owns `README.md`, `docs/` except these three files' design content. A stranger's
+path: what it is in three sentences, the two-output example, the three start paths, the component
+list with pictures of both platforms.
+
+Order: 0, then 1 ∥ 2 ∥ 3, then 4 ∥ 5, then 6.
+
+## The owner's decisions (the default is taken unless told otherwise)
+
+1. **Where the compiler lives.** Default: `compiler/` in this repository now, moved to its own
+   repository (`letstri/marrow`) once its command line and contract format have gone two releases
+   without a breaking change. Reasons in COMPILER.md.
+2. **React first.** Default: React 19 only. Solid is a second target of the translator later, not a
+   second kit now. Reasons in WEB.md.
+3. **The translator in the first version.** Default: yes, at the subset of COMPILER.md. Without
+   it the version is still whole (C).
+4. **npm.** Default: publish nothing; reserve `marrowkit` and `@marrowkit` (only the owner can).
+5. **UI SDK is a beta.** Default: pin the exact version, raise it deliberately. The exit, if it
+   stalls: Base UI has the same part model and shadcn has a base for it; components are files, so
+   the move is file by file and the translator's output does not change.
+6. **Mobile.** Default: Blood's own hosts, after the web. Native generation only if asked.
+7. **Tailwind.** Default: required (v4). The tokens are plain CSS variables and work without it;
+   the components do not.
+8. **The token prefix.** Default: `--mk-`.
+9. **The web licence.** Default: the same as `desktop/LICENSE.md`.
+
+## Not verified
+
+- `ui.web`'s WebGPU renderer (the prototype fell back to Canvas 2D); `ui.ios` and `ui.android` were read, not run.
+- The shared screens were type-checked against the real kit (`blood check`), not run in a window.
+- The production prerender hydrates with a recoverable mismatch (React error 418); cause not found. WEB.md.
+- The registry was not served from GitHub (nothing was pushed); `--base ui-sdk` exists in the CLI but is not in shadcn's prose docs.
+- The web look was not compared with the desktop pixel by pixel, nor at fractional device pixel ratios.
+- Hot reload through `marrow` was not timed. Motion's `linear()` curves are designed, not generated yet.
+- The npm names were reported free; not checked here.
