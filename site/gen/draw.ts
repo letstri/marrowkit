@@ -1,0 +1,70 @@
+import { Marked } from "marked"
+import { createHighlighter, type ThemeRegistration } from "shiki"
+import type { Block, Page } from "./page.ts"
+import grammar from "./blood.grammar.ts"
+
+// Markdown and code as HTML, once, as the site is built: a reader's browser gets neither library.
+
+/** The site's three inks, and one weight for what is called: its classes in site.css. */
+const inks: Record<string, string[]> = {
+  c: ["comment", "punctuation.definition.comment"],
+  s: ["string", "constant.numeric", "constant.language", "constant.character"],
+  k: ["keyword", "storage", "support.type.primitive", "keyword.operator.new", "punctuation.definition.keyword"],
+  f: ["entity.name.function", "support.function", "entity.name.tag", "support.class.component"],
+}
+const names = Object.keys(inks)
+const colour = (i: number) => "#00000" + (i + 1)
+const theme: ThemeRegistration = { name: "inks", type: "light", fg: "#000000", bg: "#ffffff", settings: names.map((n, i) => ({ scope: inks[n], settings: { foreground: colour(i) } })) }
+const shiki = await createHighlighter({
+  langs: ["tsx", "ts", "css", "json", "sh", "yaml", grammar],
+  themes: [theme],
+})
+
+const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+
+/** Code, a line at a time. */
+export function coloured(code: string, lang: string): string[] {
+  if (!shiki.getLoadedLanguages().includes(lang)) return code.split("\n").map(escape)
+  return shiki.codeToTokensBase(code, { lang: lang as "tsx", theme }).map((line) => {
+    const runs: [string | undefined, string][] = []
+    for (const t of line) {
+      const ink = names[Number(t.color?.slice(-1)) - 1]
+      const last = runs.at(-1)
+      if (last && (last[0] === ink || !t.content.trim())) last[1] += t.content
+      else runs.push([ink, t.content])
+    }
+    return runs.map(([ink, s]) => (ink ? `<span class="${ink}">${escape(s)}</span>` : escape(s))).join("")
+  })
+}
+
+const marked = new Marked({
+  renderer: {
+    // A doc comment's "<title>" is words, not an element.
+    html: (t) => escape(t.text),
+    // A table scrolls in its own room, and so takes the keyboard.
+    table(t) {
+      const row = (cells: typeof t.header, tag: string) => `<tr>${cells.map((c, i) => (tag === "td" && i === 0 ? `<th scope="row">${this.parser.parseInline(c.tokens)}</th>` : `<${tag}${tag === "th" ? ' scope="col"' : ""}>${this.parser.parseInline(c.tokens)}</${tag}>`)).join("")}</tr>`
+      return `<div class="scroll" role="region" aria-label="Table" tabindex="0"><table><thead>${row(t.header, "th")}</thead><tbody>${t.rows.map((r) => row(r, "td")).join("")}</tbody></table></div>`
+    },
+    code: ({ text, lang }) => `<pre class="scroll" tabindex="0"><code>${coloured(text, lang ?? "text").join("\n")}</code></pre>`,
+  },
+})
+export const html = (text: string) => marked.parse(text, { async: false }).trim()
+
+export type Drawn =
+  | { h: 2 | 3; text: string; id: string }
+  | { html: string }
+  | DrawnCode
+  | Extract<Block, { table: unknown } | { facts: unknown } | { pair: unknown } | { index: unknown }>
+  | { fold: string; inside: DrawnCode }
+  | { columns: Drawn[][] }
+export type DrawnCode = { code: string; file?: string; line?: number }
+export type DrawnPage = Omit<Page, "blocks" | "from"> & { blocks: Drawn[]; from: string }
+
+export function drawn(b: Block): Drawn {
+  if ("prose" in b) return { html: html(b.prose) }
+  if ("code" in b) return { code: coloured(b.code, b.lang).join("\n"), file: b.file, line: b.line }
+  if ("fold" in b) return { fold: b.fold, inside: drawn(b.inside) as DrawnCode }
+  if ("columns" in b) return { columns: b.columns.map((c) => c.map(drawn)) }
+  return b
+}
