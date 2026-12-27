@@ -287,9 +287,7 @@ Order: 0, then 1 ∥ 2 ∥ 3, then 4 ∥ 5, then 6.
 
 ## The owner's decisions (the default is taken unless told otherwise)
 
-1. **Where the compiler lives.** Default: `compiler/` in this repository now, moved to its own
-   repository (`letstri/marrow`) once its command line and contract format have gone two releases
-   without a breaking change. Reasons in COMPILER.md.
+1. **Where the compiler lives.** Decided: in `compiler/` of this repository, for good.
 2. **React first.** Default: React 19 only. Solid is a second target of the translator later, not a
    second kit now. Reasons in WEB.md.
 3. **The translator in the first version.** Default: yes, at the subset of COMPILER.md. Without
