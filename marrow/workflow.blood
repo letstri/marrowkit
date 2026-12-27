@@ -7,12 +7,17 @@ pub const WORKFLOW: str = r#"# Builds this app on a Mac in GitHub Actions and ke
 #   by a tag  "git tag v1.2.0 && git push origin v1.2.0": signed, and attached to a draft release
 #
 # Unsigned runs need nothing. Signed ones read five secrets of an environment named "release"
-# (give it required reviewers where your plan has them), into a keychain made for the run and
-# deleted at its end:
+# into a keychain made for the run and deleted at its end:
 #   MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD   your Developer ID Application, exported
 #   NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER         an App Store Connect team key
 # both files as base64. KIT_TOKEN, a repository secret, is a token that can read the
 # repository marrow is fetched from, when that is private. The variable MARROW_RUNNER names a runner of your own.
+#
+# Set that environment up BEFORE it holds a secret: Settings, Environments, release, "Deployment branches and tags",
+# "Selected branches and tags": your default branch and the tag pattern v*, nothing else. Then Settings, Rules: a ruleset
+# for the default branch and one for tags v*, so that few may push either. Nothing in this file can stand in for that: a branch
+# has a copy of its own of it, which may ask for the environment and say anything. Required reviewers for the environment
+# as well, where your plan has them.
 #
 # Whoever starts it for you may give "build", an id of their own: the run then carries it in its name, by
 # which it is found. All inputs may be left out.
@@ -116,18 +121,22 @@ jobs:
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: |
           set -eu
+          umask 077
           keychain="$RUNNER_TEMP/marrow.keychain-db"
+          # Whatever happens here, no key stays behind as a file.
+          trap 'rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"' EXIT
+          # security reads these commands from its input: a password among its words would be in the list of processes,
+          # for every account of the machine to read. printf is the shell's own and is in no list.
           password=$(openssl rand -hex 24)
-          security create-keychain -p "$password" "$keychain"
+          quoted=$(printf '%s' "$CERTIFICATE_PASSWORD" | sed 's/[\\"]/\\&/g')
+          printf 'create-keychain -p %s "%s"\n' "$password" "$keychain" | security -i
           security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
+          printf 'unlock-keychain -p %s "%s"\n' "$password" "$keychain" | security -i
           printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security import "$RUNNER_TEMP/certificate.p12" -P "$CERTIFICATE_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign
-          rm -f "$RUNNER_TEMP/certificate.p12"
-          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          printf 'import "%s" -P "%s" -f pkcs12 -k "%s" -T /usr/bin/codesign\n' "$RUNNER_TEMP/certificate.p12" "$quoted" "$keychain" | security -i
+          printf 'set-key-partition-list -S apple-tool:,apple: -k %s "%s"\n' "$password" "$keychain" | security -i > /dev/null
           printf '%s' "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
           xcrun notarytool store-credentials marrow-notary --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --keychain "$keychain"
-          rm -f "$RUNNER_TEMP/notary.p8"
           identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
           [ -n "$identity" ] || { echo "the certificate is not a Developer ID Application" >&2; exit 1; }
           echo "MARROW_IDENTITY=$identity" >> "$GITHUB_ENV"
@@ -140,9 +149,11 @@ jobs:
           # which reads the token from this step's environment and writes it nowhere.
           if [ -n "$GH_TOKEN" ]; then gh auth setup-git; fi
           ./marrow release --channel "$CHANNEL" --profile marrow-notary --keychain "$RUNNER_TEMP/marrow.keychain-db"
-      - name: Delete the keychain
+      - name: Delete the keychain, and any key a stopped run left
         if: ${{ always() }}
-        run: security delete-keychain "$RUNNER_TEMP/marrow.keychain-db" || true
+        run: |
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
+          security delete-keychain "$RUNNER_TEMP/marrow.keychain-db" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-arm64

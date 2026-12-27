@@ -95,6 +95,12 @@ const linked = marrow("build", "--build-number", "41")
 holds("a link in the bundle is refused", linked.code === 1 && linked.out.includes("the bundle holds links"), linked.out)
 writeFileSync(join(app, "ship.blood"), right)
 holds("a build number that is none", marrow("build", "--build-number", "1.2").code === 2)
+for (const words of [["--channel", "--json"], ["--channel", "--no-timestamp"], ["--channel"], ["--notes", "--rollout", "5"]]) {
+  const r = ran(["./marrow", "config", ...words], app)
+  holds("a flag is never read as another's value: " + words.join(" "), r.code === 2 && r.out.includes(words[0] + " needs a value"), r.out)
+}
+holds("an empty channel is the description's", ran(["./marrow", "config", "--channel", ""], app).out.includes("beta-mac-arm64.json"))
+holds("a channel does not begin with a hyphen", ran(["./marrow", "config", "--channel", "-beta"], app).out.includes('channel: "-beta" is not a channel\'s name'))
 
 // ---- ./marrow: what another program may count on
 
@@ -160,6 +166,36 @@ marrow("release", "--build-number", "41")
 const draft = gh("echo https://github.com/x")
 holds("publish makes a draft", draft.code === 0 && read(join(bin, "gh.asked")).startsWith("release create v0.1.0 --draft "), draft.out)
 same("not signed in and not reached are told apart", [gh("echo 'try gh auth login' >&2; exit 1").code, gh("echo 'could not resolve host' >&2; exit 1").code, gh("echo no >&2; exit 1").code], [3, 4, 1])
+// ---- The workflow's keys: its own step, as it is written, on a keychain made here
+
+{
+  marrow("ci")
+  const step = read(join(app, ".github/workflows/build.yml")).split("- name: A keychain for this run alone\n")[1].split("        run: |\n")[1].split("\n      - ")[0].replace(/^ {10}/gm, "")
+  const temp = join(tmp, "runner"), desk = join(tmp, "desk"), password = "a b\"c\\d'e$f*"
+  for (const d of [temp, desk]) mkdirSync(d)
+  // Each word a program is given stands in the list of processes: these write theirs down.
+  writeFileSync(join(desk, "security"), '#!/bin/sh\necho "$@" >> "$0.words"\ncase "$1" in find-identity) echo \'  1) AB "Developer ID Application: A Maker (ABCDE12345)"\' ;; *) exec /usr/bin/security "$@" ;; esac\n', { mode: 0o755 })
+  writeFileSync(join(desk, "xcrun"), '#!/bin/sh\necho "$@" >> "$0.words"\n[ -s "$RUNNER_TEMP/notary.p8" ] && [ -z "$NO_NOTARY" ]\n', { mode: 0o755 })
+  writeFileSync(join(desk, "cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Stand-in\n[ext]\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n")
+  run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "key", "-out", "crt", "-config", "cnf"], desk)
+  run(["/usr/bin/openssl", "pkcs12", "-export", "-inkey", "key", "-in", "crt", "-out", "p12", "-passout", "env:P"], desk, { P: password })
+  const keychain = join(temp, "marrow.keychain-db")
+  after(() => { ran(["/usr/bin/security", "delete-keychain", keychain]) })
+  const keys = (more: Record<string, string> = {}) => {
+    ran(["/usr/bin/security", "delete-keychain", keychain])
+    const r = ran(["bash", "-e", "-c", step], app, { PATH: desk + ":" + process.env.PATH, RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), CERTIFICATE: run(["base64", "-i", join(desk, "p12")]).trim(), CERTIFICATE_PASSWORD: password, NOTARY_KEY: Buffer.from("a key").toString("base64"), NOTARY_KEY_ID: "K", NOTARY_ISSUER: "I", ...more })
+    same("no key is left as a file", readdirSync(temp).filter((f) => /\.p(8|12)$/.test(f)), [])
+    return r
+  }
+  const good = keys()
+  holds("the workflow's step brings the certificate in", good.code === 0 && read(join(temp, "env")).includes("MARROW_IDENTITY=Developer ID Application: A Maker"), good.out)
+  holds("with its key", run(["/usr/bin/security", "find-certificate", "-c", "Stand-in", keychain]).includes("Stand-in"))
+  const words = read(join(desk, "security.words")) + read(join(desk, "xcrun.words"))
+  holds("and no password is a word of any command", !/ -[pPk] ["']?(a b|[0-9a-f]{48})/.test(words) && !/[0-9a-f]{48}/.test(words) && !words.includes("a b"), words)
+  holds("a password that is not the certificate's stops it", keys({ CERTIFICATE_PASSWORD: "another" }).code !== 0)
+  holds("so does a notary that refuses", keys({ NO_NOTARY: "1" }).code !== 0)
+}
+
 // The local way needs nobody's server: what a command may reach is Apple's notary, and GitHub for those that say so.
 const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
 same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://www.apple.com", "https://account.apple.com", "https://cli.github.com", "https://developer.apple.com"])
