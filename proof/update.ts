@@ -1,0 +1,564 @@
+import { spawn } from "node:child_process"
+import { createHash, randomBytes } from "node:crypto"
+import { closeSync, cpSync, existsSync, openSync, readdirSync, readFileSync, renameSync, symlinkSync, writeSync } from "node:fs"
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import type { AddressInfo } from "node:net"
+import { after, done, holds, join, mkdirSync, ran, read, rmSync, run, same, stand, tmp, writeFileSync } from "./lib.ts"
+
+// An application that updates itself, against a host, a disk and a person that do what they may do to it. Its
+// maker is a stand-in: a certificate made here, in a keychain made here, named to codesign by its path and
+// never put in the search list. The app is started by its program, so Launch Services never hears of it.
+
+const ID = "com.example.stand-in"
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const lists = run(["security", "list-keychains"])
+
+// ---- The makers
+
+const keychain = join(tmp, "proof.keychain-db")
+run(["security", "create-keychain", "-p", "proof", keychain])
+after(() => { ran(["security", "delete-keychain", keychain]) })
+run(["security", "unlock-keychain", "-p", "proof", keychain])
+for (const who of ["Maker", "Other"]) {
+  writeFileSync(join(tmp, "cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Stand-in " + who + "\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n")
+  run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "key", "-out", "crt", "-config", "cnf"])
+  run(["/usr/bin/openssl", "pkcs12", "-export", "-inkey", "key", "-in", "crt", "-out", "p12", "-passout", "pass:x"])
+  run(["security", "import", "p12", "-P", "x", "-f", "pkcs12", "-k", keychain, "-T", "/usr/bin/codesign"])
+}
+for (const f of ["key", "crt", "p12", "cnf"]) rmSync(join(tmp, f))
+run(["security", "set-key-partition-list", "-S", "apple-tool:,apple:", "-k", "proof", keychain])
+
+// ---- The host: a lasting address leads to a short-lived one, good for one ask
+
+type Trick = (req: IncomingMessage, res: ServerResponse, body: Buffer, name: string) => void
+let served: Record<string, Buffer> = {}
+let tricks: Record<string, Trick> = {}
+let asks: { at: string; range: string }[] = []
+let tokens = 0
+const live = new Set<string>()
+const whole = (req: IncomingMessage, res: ServerResponse, body: Buffer, most = Infinity) => {
+  const from = Number(/^bytes=(\d+)-$/.exec(req.headers.range ?? "")?.[1] ?? 0)
+  if (from >= body.length) { res.writeHead(416).end(); return }
+  res.writeHead(from ? 206 : 200, { "content-length": body.length - from, ...(from ? { "content-range": "bytes " + from + "-" + (body.length - 1) + "/" + body.length } : {}) })
+  const part = body.subarray(from)
+  if (part.length <= most) res.end(part)
+  else res.write(part.subarray(0, most), () => setTimeout(() => res.destroy(), 900))
+}
+const redirect = (res: ServerResponse, name: string) => { const t = "/short/" + ++tokens + "/"; live.add(t + name); res.writeHead(302, { location: t + name }).end() }
+const server = createServer((req, res) => {
+  const at = req.url!
+  asks.push({ at, range: req.headers.range ?? "" })
+  const name = decodeURIComponent(at.split("/").pop()!)
+  const body = served[name]
+  if (!body) { res.writeHead(404).end(); return }
+  if (at.startsWith("/short/")) {
+    if (!live.delete(at)) { res.writeHead(403).end("expired"); return }
+    const t = tricks["short"]
+    if (t) t(req, res, body, name); else whole(req, res, body)
+    return
+  }
+  const t = tricks[name.endsWith(".zip") ? "zip" : name.endsWith(".sig") ? "sig" : "feed"]
+  if (t) t(req, res, body, name); else if (name.endsWith(".zip")) redirect(res, name); else whole(req, res, body)
+})
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/d/maker/stand/"
+
+// ---- Two releases, made by marrow as a maker makes them
+
+const tree = stand()
+const text = read(join(tree, "ship.blood")).replace("https://example.com/stand/", () => base).replace('channel: "beta"', 'channel: "latest"')
+writeFileSync(join(tree, "ship.blood"), text)
+const marrow = (...words: string[]) => run(["./marrow", ...words, "--identity", "Stand-in Maker", "--keychain", keychain, "--no-timestamp"], tree)
+function release(build: string, version: string, ...words: string[]) {
+  writeFileSync(join(tree, "package.blood"), read(join(tree, "package.blood")).replace(/(version: ")0\.1\.\d+/, "$1" + version))
+  mkdirSync(join(tree, "art"), { recursive: true })
+  const dist = join(tmp, "dist" + build)
+  marrow("release", "--build-number", build, "--dist", dist, ...words)
+  return dist
+}
+const one = release("41", "0.1.0")
+writeFileSync(join(tree, "notes.txt"), "Faster.\nAnd \"quieter\".\n")
+const two = release("42", "0.1.1", "--notes", "notes.txt", "--rollout", "steps")
+const files = (dist: string): Record<string, Buffer> => Object.fromEntries(readdirSync(dist).filter((f) => /\.(json|sig|zip)$/.test(f)).map((f) => [f, readFileSync(join(dist, f))]))
+const first = files(one), second = files(two)
+const FEED = "latest-mac-arm64.json"
+const zipOf = (s: Record<string, Buffer>) => Object.keys(s).find((f) => f.endsWith(".zip"))!
+same("--rollout steps signs the same feed for each share, all of one date", [5, 25, 50].map((n) => { const f = JSON.parse(String(second["latest-mac-arm64.rollout-" + n + ".json"])); return [f.rollout, f.date, f.build, !!second["latest-mac-arm64.rollout-" + n + ".json.sig"]] }), [5, 25, 50].map((n) => [n, JSON.parse(String(second[FEED])).date, "42", true]))
+
+// ---- Other releases, made from those by hand, for what no maker would make
+
+const app1 = join(one, "Stand In.app")
+let made = 0
+type Made = { build: string; version: string; zip: string }
+const sign = (path: string, who: string, id: string) => run(["codesign", "--force", "--options", "runtime", "--timestamp=none", "--keychain", keychain, "--sign", who, "--identifier", id, path])
+/** An application of another build, with what it does and what else is wrong with it, zipped and served by its name. */
+function build(o: { build: string; version?: string; behaviour?: string; who?: string; id?: string; heavy?: boolean; spoil?: (app: string) => void; zip?: (dir: string, zip: string) => void }): Made {
+  const dir = join(tmp, "made" + ++made)
+  mkdirSync(dir)
+  const app = join(dir, "Stand In.app"), version = o.version ?? "0.1." + (Number(o.build) - 41), id = o.id ?? ID
+  run(["cp", "-Rc", app1, app])
+  for (const [k, v] of [["CFBundleVersion", o.build], ["CFBundleShortVersionString", version], ["CFBundleIdentifier", id]]) run(["plutil", "-replace", k, "-string", v, join(app, "Contents/Info.plist")])
+  if (o.behaviour) writeFileSync(join(app, "Contents/Resources/behaviour"), o.behaviour)
+  if (o.heavy) writeFileSync(join(app, "Contents/Resources/heavy"), randomBytes(4 << 20))
+  if (o.heavy) writeFileSync(join(app, "Contents/Resources/Größe 見本.txt"), "a name that is not ASCII")
+  sign(app, o.who === "ad hoc" ? "-" : "Stand-in " + (o.who ?? "Maker"), id)
+  o.spoil?.(app)
+  const zip = "S-" + made + ".zip"
+  if (o.zip) o.zip(dir, join(dir, zip)); else run(["ditto", "-c", "-k", "--keepParent", app, join(dir, zip)])
+  served[zip] = readFileSync(join(dir, zip))
+  return { build: o.build, version, zip }
+}
+const sum = (b: Buffer) => createHash("sha256").update(b).digest("hex")
+let minute = 0
+/** Serves a feed for m, newer than any before it, signed by who, with changes of over. */
+function announce(m: Made, over: Record<string, unknown> = {}, who = "Maker", signedId = ID) {
+  const b = served[m.zip]
+  const date = new Date(Date.now() + ++minute * 60000).toISOString().slice(0, 19) + "Z"
+  const f = { feed: 1, id: ID, channel: "latest", version: m.version, build: m.build, date, os: "mac", arch: "arm64", min_os: "15.0", rollout: 100, withdrawn: [], notes: "", files: [{ url: base + m.zip, size: b.length, sha256: sum(b) }], ...over }
+  put(Buffer.from(JSON.stringify(f)), who, signedId)
+  return f
+}
+function put(feed: Buffer, who = "Maker", signedId = ID, name = FEED) {
+  const f = join(tmp, "feed")
+  writeFileSync(f, feed)
+  run(["codesign", "--force", "--timestamp=none", "--keychain", keychain, "--sign", "Stand-in " + who, "--identifier", signedId + ".feed." + sum(feed), "--detached", f + ".sig", f])
+  served[name] = feed
+  served[name + ".sig"] = readFileSync(f + ".sig")
+}
+
+// ---- A person's Mac
+
+type Mac = { dir: string; home: string; app: string; up: string }
+let macs = 0
+function mac(from = app1, at?: string): Mac {
+  const dir = at ?? join(tmp, "mac" + ++macs), home = join(dir, "home"), app = join(dir, "Applications/Stand In.app")
+  mkdirSync(join(home, "Library/Application Support"), { recursive: true })
+  mkdirSync(join(home, "stand"), { recursive: true })
+  mkdirSync(join(dir, "Applications"), { recursive: true })
+  run(["cp", "-Rc", from, app])
+  asks = []; tricks = {}
+  return { dir, home, app, up: join(home, "Library/Application Support", ID, "update") }
+}
+const open = (m: Mac, env: Record<string, string> = {}) => { const k = spawn(join(m.app, "Contents/MacOS/stand"), [], { env: { ...process.env, HOME: m.home, ...env }, stdio: "ignore", cwd: "/" }); k.on("error", () => {}); return k }
+const log = (m: Mac) => { try { return read(join(m.home, "stand/log")) } catch { return "" } }
+const tell = (m: Mac, word: string) => { writeFileSync(join(m.home, "stand/word"), word); renameSync(join(m.home, "stand/word"), join(m.home, "stand/do")) }
+async function until(what: string, ok: () => boolean, m: Mac, seconds = 40) {
+  for (let i = 0; i < seconds * 20; i++) { if (ok()) { holds(what, true); return } await sleep(50) }
+  holds(what, false, log(m) + "\nin update: " + (existsSync(m.up) ? readdirSync(m.up) : "none") + "\nasked: " + JSON.stringify(asks.slice(-12)))
+}
+const says = (m: Mac, words: string, what = words, seconds?: number) => until(what, () => log(m).includes(words), m, seconds)
+const running = (m: Mac) => ran(["pgrep", "-f", m.dir + "/"]).out.trim().split("\n").filter(Boolean)
+after(() => { for (const p of ran(["pgrep", "-f", tmp + "/(mac|disk)"]).out.trim().split("\n").filter(Boolean)) ran(["kill", "-9", p]) })
+async function quit(m: Mac) { if (running(m).length) tell(m, "quit"); await until("all that ran is gone", () => running(m).length === 0, m) }
+const buildOf = (m: Mac) => run(["plutil", "-extract", "CFBundleVersion", "raw", join(m.app, "Contents/Info.plist")]).trim()
+const left = (m: Mac) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", ".lock.lock", "feed", "feed.sig"].includes(f)) : [])
+/** The app is as it was: its build, its signature, and nothing left of what was refused. */
+function untouched(what: string, m: Mac, b = "41") {
+  same(what + ": the app is as it was", buildOf(m), b)
+  run(["codesign", "--verify", "--strict", "--deep", m.app])
+  same(what + ": nothing of it is left", left(m), [])
+}
+const NOT_SIGNED = "The download is not signed by this app's maker", ODD = "The download holds something other than this app", NEWS = "The news of updates is not signed by this app's maker"
+async function refused(what: string, says_: string, m = mac(), b = "41") {
+  open(m)
+  await says(m, "starts")
+  tell(m, "check")
+  await says(m, says_, what + " is refused")
+  await quit(m)
+  untouched(what, m, b)
+  return m
+}
+const zipAsks = () => asks.filter((a) => a.at.endsWith(".zip"))
+
+// ---- From 0.1.0 to 0.1.1 by itself, and back
+
+{
+  served = { ...second }
+  const m = mac()
+  open(m, { STAND_FIRST_MS: "300" })
+  await says(m, "Version 0.1.1 is ready. Restart to use it.", "an update is found, fetched and proved with nobody asking")
+  holds("nothing is said before there is something to do", !log(m).includes("Checking") && !log(m).includes("Downloading"), log(m))
+  holds("the maker's words come with it", log(m).includes('And "quieter".'), log(m))
+  same("until it restarts the app is as it was", buildOf(m), "41")
+  tell(m, "restart")
+  await says(m, "0.1.1 starts", "the new build starts in its place")
+  same("it stands where the old one stood", buildOf(m), "42")
+  holds("the old one is kept while the new one is on trial", existsSync(join(m.up, "new")) && existsSync(join(m.up, "trial")))
+  await until("once it is well the old one goes", () => left(m).length === 0, m)
+  await quit(m)
+
+  // The maker takes 42 back: marrow writes and signs the feed.
+  marrow("rollback", "42", "--to", join(one, FEED), "--dist", join(tmp, "back"))
+  served = { ...first, ...files(join(tmp, "back")) }
+  open(m)
+  tell(m, "check")
+  await says(m, "Version 0.1.0 is back in place of this one. Restart to use it.", "a build taken back goes to the one before it")
+  tell(m, "restart")
+  await until("the older build starts", () => log(m).split("0.1.0 starts").length === 3, m)
+  same("and stands there", buildOf(m), "41")
+  tell(m, "quit")
+  await until("a new build that quits at once in good order is well", () => left(m).length === 0 && running(m).length === 0, m)
+  asks = []
+  served = { ...second }
+  open(m)
+  tell(m, "check")
+  await says(m, "This is the newest version.", "a feed from before, served again, is no news")
+  await quit(m)
+  same("and nothing was asked for", zipAsks(), [])
+}
+for (const [what, words, expect] of [["with no --identity", ["rollback", "42", "--to", join(one, FEED)], "believe only a feed"], ["of a build that is not above", ["rollback", "41", "--to", join(one, FEED), "--identity", "Stand-in Maker"], "is not above 41"]] as const) {
+  const r = ran(["./marrow", ...words, "--dist", join(tmp, "back")], tree)
+  holds("a rollback " + what + " is refused", r.code === 2 && r.out.includes(expect), r.out)
+}
+{
+  const f = join(tmp, "changed.json")
+  writeFileSync(f, String(first[FEED]).replace('"rollout": 100', '"rollout": 99'))
+  writeFileSync(f + ".sig", first[FEED + ".sig"])
+  holds("a rollback to a changed feed is refused", ran(["./marrow", "rollback", "42", "--to", f, "--identity", "Stand-in Maker", "--keychain", keychain, "--no-timestamp"], tree).code !== 0)
+}
+
+// ---- A feed that is not the maker's
+
+const good = build({ build: "42", heavy: true })
+{
+  announce(good)
+  served[FEED] = Buffer.from(String(served[FEED]).replace('"rollout":100', '"rollout":101'))
+  const m = await refused("a feed changed on the way", NEWS)
+  same("nothing it names is asked for", zipAsks(), [])
+  void m
+}
+announce(good, {}, "Other"); await refused("a feed another signed", NEWS)
+announce(good, {}, "Maker", "com.example.other"); await refused("a feed signed for another app", NEWS)
+{ announce(good); const sig = served[FEED + ".sig"]; announce(good, { version: "0.1.9" }); served[FEED + ".sig"] = sig; await refused("a feed beside another feed's signature", NEWS) }
+served[FEED + ".sig"] = Buffer.from("x"); await refused("a feed with no signature", NEWS)
+announce(good, { id: "com.example.other" }); await refused("a signed feed for another app", "The feed is for another app.")
+announce(good, { channel: "beta" }); await refused("a signed feed of another channel", "The feed is for another channel")
+announce(good, { build: "42 or true" }); await refused("a signed feed written wrongly", "is not written as it should be")
+announce(good, { min_os: "99.0" }); await refused("a release for a newer macOS", "needs macOS 99.0 or newer")
+for (const url of ["file:///etc/hosts.zip", "../../S.zip", "ftp://127.0.0.1/S.zip"]) { announce(good, { files: [{ url, size: 9, sha256: sum(Buffer.from("x")) }] }); await refused("a file at " + url, "names a file at an address that is not one") }
+announce(good); served[FEED] = Buffer.concat([served[FEED], Buffer.alloc(300000, 32)]); await refused("a feed too large to be one", "could not be reached")
+
+// ---- Older, held back, shared out
+
+announce({ ...good, build: "40" }); await refused("an older build", "This is the newest version.")
+announce({ ...good, build: "40" }, { withdrawn: ["39"] }); await refused("an older build when another was taken back", "This is the newest version.")
+announce(good, { rollout: 0 }); await refused("a release held back", "This is the newest version.")
+{
+  // The install's own number decides, and a person's own check does not wait for it.
+  announce(good, { rollout: 5 })
+  const m = mac()
+  mkdirSync(m.up, { recursive: true, mode: 0o700 })
+  writeFileSync(join(m.up, "kept"), JSON.stringify({ number: (100 + 50 - (42 * 37) % 100) % 100, failed: [], seen: [], last: "" }))
+  open(m, { STAND_FIRST_MS: "200" })
+  await until("it looked", () => asks.some((a) => a.at.endsWith(".sig")), m)
+  await sleep(1500)
+  same("an install outside the share fetches nothing by itself", zipAsks(), [])
+  holds("and says nothing", !log(m).includes("|"), log(m))
+  tell(m, "check")
+  await says(m, "is ready", "a person who asks gets it")
+  await quit(m)
+}
+{
+  put(Buffer.from(JSON.stringify({ ...announce(good), channel: "beta" })), "Maker", ID, "beta-mac-arm64.json")
+  delete served[FEED]
+  const m = mac()
+  open(m, { STAND_CHANNEL: "beta" })
+  tell(m, "check")
+  await says(m, "is ready", "an app that follows another channel reads that one's feed")
+  await quit(m)
+}
+
+// ---- A download that is cut, expires, is changed or never ends
+
+{
+  announce(good)
+  const m = mac()
+  let cut = 0
+  tricks.short = (req, res, body) => whole(req, res, body, cut++ < 2 ? 1500000 : Infinity)
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "a download cut twice is whole in the end")
+  holds("its progress is told", /Downloading 0\.1\.1, \d+%/.test(log(m)), log(m))
+  const lasting = zipAsks().filter((a) => !a.at.startsWith("/short")), short = zipAsks().filter((a) => a.at.startsWith("/short"))
+  holds("each time from the lasting address, for the rest alone", lasting.length === 3 && /^bytes=[1-9]\d+-$/.test(lasting[1].range) && /^bytes=[1-9]\d+-$/.test(lasting[2].range), JSON.stringify(asks))
+  holds("never from a short-lived one again", new Set(short.map((a) => a.at)).size === short.length, JSON.stringify(asks))
+  await quit(m)
+}
+{
+  const m = mac()
+  let cut = 0
+  tricks.short = (req, res, body) => { if (cut++ === 0) whole(req, res, body, 1500000); else res.writeHead(200, { "content-length": body.length }).end(body) }
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "a host that ignores the range has it from the start")
+  await quit(m)
+}
+{
+  const m = mac()
+  tricks.short = (_req, res, body) => { res.writeHead(200, { "content-length": body.length }); res.write(body.subarray(0, 2000000)) }
+  open(m)
+  tell(m, "check")
+  await until("half of it is here", () => left(m).some((f) => f.endsWith(".part")) && log(m).includes("Downloading"), m)
+  await sleep(500)
+  await quit(m)
+  same("an app that quits leaves only what it holds", left(m).length, 1)
+  asks = []; tricks = {}
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "and goes on with it the next time")
+  holds("from where it was", /^bytes=[1-9]\d+-$/.test(zipAsks()[0].range), JSON.stringify(asks))
+  await quit(m)
+  open(m)
+  await until("what is ready is told as the app starts", () => log(m).split("is ready").length === 3, m)
+  await quit(m)
+}
+const changed = (_: IncomingMessage, res: ServerResponse, body: Buffer) => { const b = Buffer.from(body); b[b.length >> 1] ^= 1; res.writeHead(200, { "content-length": b.length }).end(b) }
+{ const m = mac(); tricks.short = changed; await refused("a file changed on the way", "What was downloaded is not what the app's maker signed", m); same("after one more try", zipAsks().filter((a) => a.at.startsWith("/short")).length, 2) }
+{ const m = mac(); tricks.short = (_q, res) => { res.writeHead(200); const more = () => { if (!res.destroyed) res.write(Buffer.alloc(1 << 20), () => setImmediate(more)) }; more() }; await refused("a file that never ends", "What was downloaded is not what the app's maker signed", m) }
+for (const [what, location] of [["a redirect to a file of this Mac", "file:///etc/hosts"], ["a redirect to another scheme", "ftp://127.0.0.1/x.zip"], ["a redirect that goes round", ""]]) {
+  const m = mac()
+  tricks.zip = (_q, res, _b, name) => { res.writeHead(302, { location: location || base + name }).end() }
+  await refused(what, "could not be reached", m)
+}
+{ const m = mac(); tricks.feed = tricks.sig = tricks.zip = (_q, res) => { res.writeHead(503).end() }; await refused("a host that is down", "could not be reached", m) }
+
+// ---- A release the maker signed for, that is not this app
+
+const bad = async (what: string, m: Made, says_: string) => { announce(m); await refused(what, says_) }
+await bad("an application another signed", build({ build: "42", who: "Other" }), NOT_SIGNED)
+await bad("an application signed ad hoc", build({ build: "42", who: "ad hoc" }), NOT_SIGNED)
+await bad("another application of the same maker", build({ build: "42", id: "com.example.other" }), NOT_SIGNED)
+await bad("a build that is not the feed's", { ...build({ build: "40" }), build: "42" }, NOT_SIGNED)
+await bad("an application changed after it was signed", build({ build: "42", spoil: (a) => writeFileSync(join(a, "Contents/Resources/LICENCE"), "mine") }), NOT_SIGNED)
+await bad("a program changed after it was signed", build({ build: "42", spoil: (a) => { const f = join(a, "Contents/MacOS/stand"), b = readFileSync(f); b[b.length >> 1] ^= 1; writeFileSync(f, b) } }), NOT_SIGNED)
+await bad("an application with a file added", build({ build: "42", spoil: (a) => writeFileSync(join(a, "Contents/Resources/more"), "x") }), NOT_SIGNED)
+await bad("an application with a link in it", build({ build: "42", spoil: (a) => symlinkSync("/etc/hosts", join(a, "Contents/Resources/link")) }), ODD)
+await bad("a zip with two things in it", build({ build: "42", zip: (d, z) => { writeFileSync(join(d, "more"), "x"); run(["zip", "-qry", z, "Stand In.app", "more"], d) } }), ODD)
+await bad("a zip that is none", (() => { const x = build({ build: "42" }); served[x.zip] = randomBytes(5000); return x })(), ODD)
+/** The names of a zip's files changed in place: only ones as long, in its list, beside its files, or both. */
+function renamed(from: string, to: string, where: "list" | "files" | "both"): Made {
+  const x = build({ build: "42", zip: (d, z) => { mkdirSync(join(d, "Stand In.app/Contents/Resources/zz"), { recursive: true }); writeFileSync(join(d, "Stand In.app/Contents/Resources/zz/escaped"), "x"); run(["zip", "-qry", z, "Stand In.app"], d) } })
+  const b = served[x.zip]
+  if (from.length !== to.length) throw new Error("not as long: " + to)
+  let n = 0
+  for (let i = b.indexOf(from); i >= 0; i = b.indexOf(from, i + 1)) {
+    const inList = b.readUInt32LE(i - 46) === 0x02014b50
+    if (where === "both" || (where === "list") === inList) { b.write(to, i); n++ }
+  }
+  if (!n) throw new Error("no name changed")
+  return x
+}
+const inside = "Stand In.app/Contents/Resources/zz/escaped"
+const climbs = "Stand In.app/../../../../../../../escaped!".padEnd(inside.length, "!").slice(0, inside.length)
+for (const where of ["both", "list", "files"] as const) {
+  const m = renamed(inside, climbs, where)
+  announce(m)
+  const at = await refused("a zip with a path that climbs out (" + where + ")", "so it was thrown away")
+  same("nothing was written outside the app's own place", run(["find", at.dir, tmp, "-maxdepth", "1", "-name", "escaped*"]), "")
+}
+announce(renamed(inside, ("/" + join(tmp, "x").slice(1) + "/escaped").length <= inside.length ? inside.replace(/^./, "/") : inside.replace(/^./, "/"), "both")); await refused("a zip with a path from the root", ODD)
+
+// ---- Changed between the proof and the use
+
+{
+  announce(good)
+  const m = mac()
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "a release waits")
+  writeFileSync(join(m.up, "new/Stand In.app/Contents/Resources/LICENCE"), "mine")
+  tell(m, "restart")
+  await until("one changed while it waited is not put in place, and the app starts again", () => log(m).split("0.1.0 starts").length === 3, m)
+  await quit(m)
+  untouched("a release changed while it waited", m)
+}
+{
+  const m = mac()
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "a release waits again")
+  // Held open before, written to the moment the swap is announced: after its last proof.
+  const fd = openSync(join(m.up, "new/Stand In.app/Contents/Resources/LICENCE"), "r+")
+  tell(m, "restart")
+  while (!existsSync(join(m.up, "journal"))) await new Promise((r) => setImmediate(r))
+  writeSync(fd, "mine", 0)
+  closeSync(fd)
+  await until("one changed as it is swapped in is proved again where it stands, and swapped out", () => log(m).split("0.1.0 starts").length === 3, m)
+  holds("it was never started", !log(m).includes("0.1.1 starts"), log(m))
+  await quit(m)
+  untouched("a release changed as it was swapped in", m)
+}
+{
+  const m = mac()
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "a release waits once more")
+  const old = { ...served }
+  announce(build({ build: "40" }))
+  for (const f of ["", ".sig"]) writeFileSync(join(m.up, "ready" + f), served[FEED + f])
+  rmSync(join(m.up, "new"), { recursive: true })
+  mkdirSync(join(m.up, "new"))
+  run(["ditto", "-x", "-k", join(tmp, "made" + made, "S-" + made + ".zip"), join(m.up, "new")])
+  tell(m, "restart")
+  await until("an older release of the maker's put where the new one waited is not taken", () => log(m).split("0.1.0 starts").length === 3, m)
+  await quit(m)
+  same("the app is as it was", buildOf(m), "41")
+  served = old
+}
+
+// ---- A new build that does not start well
+
+for (const behaviour of ["crash", "mute"]) {
+  announce(build({ build: "43", behaviour }))
+  const m = mac()
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "a build that will " + behaviour + " is fetched like any")
+  tell(m, "restart")
+  await says(m, "0.1.2 starts", "it starts")
+  if (behaviour === "mute") {
+    await sleep(6000)
+    holds("one that runs on is left alone, on trial still", buildOf(m) === "43" && existsSync(join(m.up, "trial")), log(m))
+    for (const p of ran(["pgrep", "-f", m.app + "/Contents/MacOS/stand$"]).out.trim().split("\n")) ran(["kill", "-9", p])
+  }
+  await says(m, "Version 0.1.2 did not start well, so this one is back.", "the one before is back, and says so")
+  untouched("a build that did not start well", m)
+  asks = []
+  tell(m, "check")
+  await says(m, "it is not tried again", "it is not tried again")
+  same("nor asked for", zipAsks(), [])
+  announce(build({ build: "44" }))
+  tell(m, "check")
+  await says(m, "Version 0.1.3 is ready", "the next one is")
+  await quit(m)
+}
+
+// ---- The power goes while a new build is on trial
+
+for (const behaviour of ["", "crash"]) {
+  announce(build({ build: "43", behaviour: "mute" }))
+  const m = mac()
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "a release waits before the power goes")
+  tell(m, "restart")
+  await says(m, "0.1.2 starts", "it is on trial")
+  for (const p of running(m)) ran(["kill", "-9", p])
+  await until("all is dead", () => running(m).length === 0, m)
+  same("the new build stands there, unproved by use", [buildOf(m), existsSync(join(m.up, "journal"))], ["43", true])
+  if (behaviour === "crash") {
+    // It opens and falls before it is well: the look it began follows it to its end.
+    const k = open(m)
+    await until("its next start is followed", () => ran(["pgrep", "-f", m.dir + "/.*look"]).out.trim() !== "", m)
+    await sleep(700)
+    k.kill("SIGKILL")
+    await says(m, "Version 0.1.2 did not start well", "one that falls then is swapped back")
+    untouched("a build that fell after the power went", m)
+  } else {
+    open(m)
+    await until("its next start is followed too", () => ran(["pgrep", "-f", m.dir + "/.*look"]).out.trim() !== "", m)
+    tell(m, "quit")
+    await until("one that quits then in good order is well", () => left(m).length === 0 && running(m).length === 0, m)
+    same("and stays", buildOf(m), "43")
+  }
+  await quit(m)
+}
+
+{
+  // Between the word that a swap comes and the swap itself.
+  announce(build({ build: "44" }))
+  const m = mac()
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "a release waits before the power goes sooner")
+  await quit(m)
+  writeFileSync(join(m.up, "trial"), "44")
+  writeFileSync(join(m.up, "journal"), JSON.stringify({ bundle: m.app, from: "41", from_version: "0.1.0", to: "44", to_version: "0.1.3" }))
+  open(m)
+  await until("a swap that was never made is forgotten, and the release still waits", () => log(m).split("is ready").length === 3 && !existsSync(join(m.up, "journal")), m)
+  tell(m, "restart")
+  await says(m, "0.1.3 starts", "and is taken as any")
+  await quit(m)
+  same("it stands there", buildOf(m), "44")
+}
+
+// ---- Where an app cannot update itself
+
+const cannot = async (what: string, words: string, m: Mac) => { open(m); tell(m, "check"); await says(m, words, what + ": it says why"); await quit(m); same(what + ": nothing was asked of the network", asks, []) }
+announce(good)
+{ const m = mac(join(tmp, "dist41/Stand In.app")); sign(m.app, "-", ID); await cannot("an ad hoc build", "signed for the Mac that made it", m) }
+{ const m = mac(); writeFileSync(join(m.app, "Contents/Resources/LICENCE"), "mine"); await cannot("an app that was changed", "was changed after its maker signed it", m) }
+{ const m = mac(); run(["chmod", "555", join(m.dir, "Applications")]); await cannot("a person with no right to the folder", "You have no right to change the folder", m); run(["chmod", "755", join(m.dir, "Applications")]); untouched("no right", m) }
+{
+  const m = mac()
+  const away = join(m.dir, "away")
+  mkdirSync(join(m.home, "Library/Application Support", ID), { recursive: true })
+  mkdirSync(away)
+  writeFileSync(join(away, "mine"), "x")
+  symlinkSync(away, m.up)
+  await cannot("a link where its updates are kept", "cannot be written", m)
+  same("and nothing goes through it", readdirSync(away), ["mine"])
+}
+
+// ---- A disk of its own: another than the home folder's, and a full one
+
+const disk = (name: string, size: string, fs: string) => {
+  const at = join(tmp, "disk-" + name)
+  run(["hdiutil", "create", "-quiet", "-size", size, "-fs", fs, "-volname", "Proof " + name, join(tmp, name + ".dmg")])
+  mkdirSync(at)
+  run(["hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", at, join(tmp, name + ".dmg")])
+  after(() => { ran(["hdiutil", "detach", "-quiet", "-force", at]) })
+  return at
+}
+{
+  const at = disk("other", "10m", "HFS+")
+  const m = mac()
+  run(["cp", "-R", m.app, at])
+  await cannot("an app on another disk", "Move the app to the Applications folder", { ...m, app: join(at, "Stand In.app") })
+}
+{
+  const at = disk("full", "20m", "APFS")
+  const m = mac(app1, join(at, "mac"))
+  // What the stand-in says of itself is written elsewhere: it has to be heard with the disk full.
+  rmSync(join(m.home, "stand"), { recursive: true })
+  mkdirSync(join(tmp, "elsewhere"))
+  symlinkSync(join(tmp, "elsewhere"), join(m.home, "stand"))
+  const free = () => Number(run(["df", "-kP", at]).trim().split("\n")[1].split(/\s+/)[3]) * 1024
+  const fill = (leave: number) => { const f = openSync(join(at, "filler"), "a"); try { while (free() > leave + 65536) writeSync(f, Buffer.alloc(65536)) } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOSPC") throw e } closeSync(f) }
+  // Room for the zip as it is asked for, and gone while it comes.
+  tricks.short = (_q, res, body) => { res.writeHead(200, { "content-length": body.length }); fill(1 << 20); res.end(body) }
+  open(m)
+  tell(m, "check")
+  await says(m, "not enough room on the disk", "a disk that fills on the way")
+  same("the app is as it was", buildOf(m), "41")
+  same("and half a file is not left on it", left(m), [])
+  asks = []; tricks = {}
+  tell(m, "dismiss")
+  await sleep(300)
+  writeFileSync(join(m.home, "stand/log"), "")
+  rmSync(join(at, "filler"))
+  fill(2 << 20)
+  tell(m, "check")
+  await says(m, "not enough room on the disk", "a disk already full")
+  same("is found before anything is asked for", zipAsks(), [])
+  rmSync(join(at, "filler"))
+  // Room for the zip and not for what it holds.
+  fill(good.zip ? served[good.zip].length + (1 << 20) : 0)
+  writeFileSync(join(m.home, "stand/log"), "")
+  tell(m, "check")
+  await says(m, "not enough room on the disk", "a disk with room for the zip alone")
+  await quit(m)
+  same("nothing of the release is left", left(m), [])
+  rmSync(join(at, "filler"))
+  open(m)
+  tell(m, "check")
+  await says(m, "is ready", "with room again it is fetched")
+  await quit(m)
+  run(["codesign", "--verify", "--strict", "--deep", m.app])
+}
+
+server.closeAllConnections()
+server.close()
+same("the keychain search list is as it was", run(["security", "list-keychains"]), lists)
+done("an application that updates itself")
+process.exit(0)

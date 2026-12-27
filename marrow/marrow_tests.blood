@@ -94,14 +94,34 @@ test "the files are named by the template, the app's name one word" {
     assert feed_name(app, facts_of()) == "latest-mac-arm64.json"
 }
 
-test "the feed lists each file by its name alone, or under the base address" {
-    let files: Vec<Listed> = [Listed { name: "T-1.2.0-arm64.zip", size: 10, sha256: "ab" }]
-    let text = feed(tasks(), facts_of(), "2026-01-01T00:00:00Z", files)
-    assert text.contains("\"version\": \"1.2.0\"") && text.contains("\"build\": \"41\"") && text.contains("\"rollout\": 100")
-    assert text.contains("{ \"url\": \"T-1.2.0-arm64.zip\", \"size\": 10, \"sha256\": \"ab\" }")
-    let app = tasks()
-    app.base_url = "https://example.com/tasks/"
-    assert feed(app, facts_of(), "", files).contains("\"url\": \"https://example.com/tasks/T-1.2.0-arm64.zip\"")
+priv const SUM: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+priv fn release(app: App) -> update.Feed { feed_of(app, facts_of(), "2026-12-27T10:00:00Z", [Listed { name: "T 1.2.0+41-arm64.zip", size: 10, sha256: SUM.clone() }]) }
+
+test "a feed is written as update reads it, its files by their names or under the base address" {
+    let f = update.Feed { notes: "Faster.\n\"Quoted\" \\ é", withdrawn: ["40"], rollout: 5, ..release(tasks()) }
+    let text = feed(f)
+    assert update.read_feed(text) == .Ok(f.clone())
+    assert text.contains("\"version\": \"1.2.0\"") && text.contains("\"build\": \"41\"") && text.contains("\"rollout\": 5") && text.contains("\"withdrawn\": [\"40\"]")
+    assert f.files[0].url == "T%201.2.0%2B41-arm64.zip"
+    let app = App { base_url: "https://example.com/d/a/tasks/", ..tasks() }
+    assert release(app).files[0].url == "https://example.com/d/a/tasks/T%201.2.0%2B41-arm64.zip"
+    // What update would ask for beside the feed is that file.
+    assert update.address_of(f.files[0].url, app.base_url) == release(app).files[0].url
+}
+
+test "a build is taken back by a newer feed of the release before it" {
+    let f = taken_back(update.Feed { rollout: 5, withdrawn: ["39", "42"], ..release(tasks()) }, ["42", "43"], "2026-12-28T10:00:00Z")
+    assert f is .Ok(g) && g.build == "41" && g.withdrawn == ["39", "42", "43"] && g.rollout == 100 && g.date == "2026-12-28T10:00:00Z"
+    for bad in ["41", "40", "x", "4.2"] { assert taken_back(release(tasks()), [bad.clone()], "2026-12-28T10:00:00Z") is .Err(_) }
+    assert taken_back(release(tasks()), [], "2026-12-28T10:00:00Z") is .Err(_) && taken_back(release(tasks()), ["42"], "2026-12-27T10:00:00Z") is .Err(_)
+}
+
+test "only an app with an address for its feed looks for updates" {
+    let facts = facts_of()
+    assert !info_plist(tasks(), facts).contains("MarrowUpdates")
+    let text = info_plist(App { base_url: "https://example.com/tasks/", channel: "beta", ..tasks() }, facts)
+    assert text.contains("<key>MarrowUpdates</key><string>https://example.com/tasks/</string>") && text.contains("<key>MarrowChannel</key><string>beta</string>")
 }
 
 test "a manifest's values are found" {
@@ -131,4 +151,27 @@ test "the workflow pins its actions and asks for no more than it needs" {
     assert WORKFLOW.contains("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
     assert WORKFLOW.contains("contents: read") && !WORKFLOW.contains("pull_request:")
     assert WORKFLOW.contains("security delete-keychain")
+}
+
+test "the workflow takes five inputs, each of which may be left out, and carries an id in its name" {
+    let at = WORKFLOW.find("    inputs:\n") ?? 0
+    let end = WORKFLOW.find("  push:\n") ?? 0
+    assert at > 0 && end > at
+    let names: Vec<str> = []
+    let types = 0u64
+    let defaults = 0u64
+    for line in WORKFLOW[at..end].trim().split("\n") {
+        if line.starts_with("      ") && !line.starts_with("       ") { names.push(line.trim().replace(":", "")) }
+        if line.starts_with("        type: ") { types += 1 }
+        if line == "        default: ''" || line == "        default: false" { defaults += 1 }
+        assert !line.contains("required")
+    }
+    assert names == ["sign", "publish", "channel", "build", "upload"] && types == 5 && defaults == 5
+    assert WORKFLOW.contains("\nrun-name: $${{ inputs.build && format('build {0}', inputs.build) || '' }}\n")
+    // An input is a stranger's text: a script reads it from its environment and never has it written into itself.
+    let inside = false
+    for line in WORKFLOW.split("\n") {
+        if line.trim().starts_with("run:") { inside = true } else if line.trim().starts_with("- ") || line.trim().starts_with("env:") { inside = false }
+        assert !(inside && line.contains("inputs."))
+    }
 }

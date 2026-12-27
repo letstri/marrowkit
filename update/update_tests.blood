@@ -1,0 +1,106 @@
+namespace update
+
+priv const SHA: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+priv fn me() -> Me { Me { id: "com.example.a", version: "0.1.0", build: "41", channel: "latest", macos: "15.4" } }
+
+priv fn release(build: str) -> Feed {
+    Feed { feed: 1, id: "com.example.a", channel: "latest", version: "0.1.1", build: build.clone(), date: "2026-12-27T10:00:00Z", os: "mac", arch: "arm64", min_os: "15.0", files: [File { url: "A.zip", size: 9, sha256: SHA.clone() }] }
+}
+
+priv fn takes(v: Verdict) -> bool { v is .Take { .. } }
+priv fn why(v: Verdict) -> str { match v { .Not(s) => s.clone(), .Bad(s) => s.clone(), .Take { .. } => "take", .Current => "current" } }
+
+test "only a newer build is taken" {
+    assert judge(release("42"), me(), false) == .Take { file: File { url: "A.zip", size: 9, sha256: SHA.clone() }, down: false }
+    assert judge(release("41"), me(), true) == .Current && judge(release("40"), me(), true) == .Current
+    // Builds are ordered as numbers, not as words.
+    assert takes(judge(release("100"), me(), false)) && judge(release("9"), me(), false) == .Current
+}
+
+test "an older build is taken only when the feed takes back the running one" {
+    assert judge(Feed { withdrawn: ["40"], ..release("39") }, me(), true) == .Current
+    assert judge(Feed { withdrawn: ["40", "41"], ..release("39") }, me(), false) is .Take { down: true, .. }
+    // Everyone leaves a build that was taken back, whatever the share.
+    assert takes(judge(Feed { withdrawn: ["41"], rollout: 0, ..release("39") }, me(), false))
+    assert !takes(judge(Feed { withdrawn: ["41"], rollout: 0, ..release("42") }, me(), false))
+    assert takes(judge(Feed { withdrawn: ["41"], rollout: 1, ..release("42") }, me(), false))
+}
+
+test "a feed for anything else, or from the past, is not believed" {
+    for f in [Feed { id: "com.example.b", ..release("42") }, Feed { channel: "beta", ..release("42") }, Feed { os: "linux", ..release("42") }, Feed { arch: "x86_64", ..release("42") }, Feed { files: [File { url: "A.dmg", size: 9, sha256: SHA.clone() }], ..release("42") }] {
+        assert judge(f, me(), true) is .Bad(_)
+    }
+    assert judge(release("42"), Me { seen: "2026-12-27T10:00:01Z", ..me() }, true) == .Current
+    assert takes(judge(release("42"), Me { seen: "2026-12-27T10:00:00Z", ..me() }, true))
+}
+
+test "a build that failed here, or needs a newer macOS, is said and not taken" {
+    assert why(judge(release("42"), Me { failed: ["42"], ..me() }, true)) == "Version 0.1.1 did not start well on this Mac, so it is not tried again."
+    assert why(judge(Feed { min_os: "26.0", ..release("42") }, me(), true)) == "Version 0.1.1 needs macOS 26.0 or newer."
+}
+
+test "a share of installs takes a release, each release its own share" {
+    let took = 0u64
+    let both = 0u64
+    for n in 0..100u64 {
+        let one = takes(judge(Feed { rollout: 20, ..release("42") }, Me { number: n, ..me() }, false))
+        let two = takes(judge(Feed { rollout: 20, ..release("43") }, Me { number: n, ..me() }, false))
+        if one { took += 1 }
+        if one && two { both += 1 }
+        // One in a share stays in it as the share grows.
+        assert !one || takes(judge(Feed { rollout: 60, ..release("42") }, Me { number: n, ..me() }, false))
+        assert takes(judge(Feed { rollout: 20, ..release("42") }, Me { number: n, ..me() }, true))
+        assert !takes(judge(Feed { rollout: 0, ..release("42") }, Me { number: n, ..me() }, true))
+    }
+    assert took == 20 && both < 20
+}
+
+test "a feed written wrongly is refused whole" {
+    let good = std.json.encode(release("42"))
+    assert read_feed(good) == .Ok(release("42"))
+    // A member it does not know is no mistake: a feed may gain some.
+    assert read_feed(good.replace("{\"feed\":1,", "{\"feed\":1,\"later\":{\"a\":[1]},")) is .Ok(_)
+    let bad: Vec<(str, str)> = [
+        ("\"feed\":1,", "\"feed\":2,"), ("\"feed\":1,", "\"feed\":1,\"feed\":1,"), ("\"42\"", "\"042\""), ("\"42\"", "\"4 2\""), ("\"42\"", "\"-42\""), ("\"42\"", "\"1234567890\""),
+        ("\"0.1.1\"", "\"0.1.1\\\" or true\""), ("2026-12-27T", "2026-12-27 "), ("\"15.0\"", "\"15 or so\""), ("\"rollout\":100", "\"rollout\":101"), ("\"rollout\":100", "\"rollout\":-1"),
+        ("\"withdrawn\":[]", "\"withdrawn\":[\"42\"]"), ("\"withdrawn\":[]", "\"withdrawn\":[\"x\"]"), ("\"notes\":\"\"", "\"notes\":\"\\u001b[2J\""), ("\"size\":9", "\"size\":0"), ("\"size\":9", "\"size\":99999999999"),
+        ("abcdef\"", "abcdeg\"")]
+    for b in bad {
+        assert good.contains(b.0)
+        assert read_feed(good.replace(b.0, b.1)) is .Err(_)
+    }
+    for text in ["", "{}", "[]", "<html>", "${good} x", good[0..good.len() - 1].clone()] { assert read_feed(text) is .Err(_) }
+    assert read_feed(good.replace(SHA, SHA.upper())) is .Err(_)
+}
+
+test "a file is asked of https or beside the feed, never of less than the feed came by" {
+    let far = "https://example.com/a/"
+    let near = "http://127.0.0.1:8080/"
+    assert address_of("A-1.zip", far) == "https://example.com/a/A-1.zip" && address_of("https://files.example.com/A.zip", far) == "https://files.example.com/A.zip"
+    let at = "@"
+    for url in ["../A.zip", "a/b.zip", "/A.zip", ".A.zip", "-o.zip", "", "http://example.com/A.zip", "file:///A.zip", "https:///A.zip", "https://e.com/A.zip?x=1", "https://e.com/A b.zip", "https://me${at}e.com/A.zip", "http://127.0.0.1:8080/A.zip"] { assert address_of(url, far) == "" }
+    assert address_of("http://127.0.0.1:8080/A.zip", near) == "http://127.0.0.1:8080/A.zip"
+    assert is_local(near) && !is_local("http://127.0.0.1:80${at}evil.com/") && !is_local("http://127.0.0.1/") && !is_local("http://127.0.0.1.evil.com:80/") && !is_address("http://example.com/")
+}
+
+test "the app's signer is read from its signature, and an ad hoc one has none" {
+    let apple = "designated => anchor apple generic and identifier \"com.example.a\" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or certificate leaf[subject.OU] = ABCDE12345)"
+    let rule = rule_of("Executable=/A.app/Contents/MacOS/a\n${apple}\n", "com.example.a") ?? ""
+    assert rule == apple[14..apple.len()] && is_apple(rule)
+    assert feed_rule(rule, "com.example.a", SHA).contains("identifier \"com.example.a.feed.${SHA}\" and (certificate")
+    let own = "designated => identifier \"com.example.a\" and certificate leaf = H\"00\""
+    assert rule_of(own, "com.example.a") is .Some(r) && !is_apple(r)
+    assert bundle_rule("x or y", "1.0", "4") == "(x or y) and info [CFBundleShortVersionString] = \"1.0\" and info [CFBundleVersion] = \"4\""
+    // Ad hoc, another app's name, no signer, two rules, none.
+    assert rule_of("# designated => cdhash H\"00\"", "com.example.a") is .None && rule_of("designated => cdhash H\"00\"", "com.example.a") is .None
+    assert rule_of(own, "com.example") is .None && rule_of("designated => identifier \"com.example.a\"", "com.example.a") is .None
+    assert rule_of("${own}\n${own}", "com.example.a") is .None && rule_of("", "com.example.a") is .None
+}
+
+test "an archive holds one application and nothing that leads out of it" {
+    assert app_in("A.app/\nA.app/Contents/\nA.app/Contents/Info.plist\n", "drwxr-xr-x  2.0 unx 0 bx\n-rw-r--r--  2.0 unx 9 bX\n") == .Some("A.app")
+    for names in ["", "A.app/\nB.app/\n", "A.app/x\nREADME\n", "/A.app/x\n", "A.app/../../x\n", "../A.app/x\n", "A.app//x\n", "A.app/./x\n", "A.app\n", ".app/x\n", "A/x\n", "A.app/x\n__MACOSX/A.app/._x\n"] { assert app_in(names, "") is .None }
+    assert app_in("A.app/x\n", "lrwxr-xr-x  2.1 unx 9 bx stor A.app/x\n") is .None
+    assert unpacked("9 files, 123456 bytes uncompressed, 999 bytes compressed:  70.0%\n") == .Some(123456) && unpacked("Empty zipfile.") is .None
+}

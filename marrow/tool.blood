@@ -118,14 +118,14 @@ priv fn bundle(app: App, c: Ctx) -> str { "${c.dist}/${app.name}.app" }
 priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     let within = opt(args, "--in")
     let dir = ask(["pwd"], within).trim()
-    if dir.is_empty() { fail Stop { why: "there is no folder ${within}" } }
-    if !exists("${dir}/package.blood") { fail Stop { why: "${dir} has no package.blood: run it in the app's folder, or name it with --in" } }
+    if dir.is_empty() { fail Stop { why: "there is no folder ${within}", code: 2 } }
+    if !exists("${dir}/package.blood") { fail Stop { why: "${dir} has no package.blood: run it in the app's folder, or name it with --in", code: 2 } }
     let manifest = read("${dir}/package.blood")?
     let exe = quoted(manifest, "name")
     let entry = quoted(manifest, "entry")
     let version = quoted(manifest, "version")
-    if exe.is_empty() || entry.is_empty() { fail Stop { why: "package.blood needs a name and an entry" } }
-    if version.is_empty() { fail Stop { why: "package.blood has no version: add version: \"0.1.0\"" } }
+    if exe.is_empty() || entry.is_empty() { fail Stop { why: "package.blood needs a name and an entry", code: 2 } }
+    if version.is_empty() { fail Stop { why: "package.blood has no version: add version: \"0.1.0\"", code: 2 } }
     let dist = opt(args, "--dist")
     if dist.is_empty() { dist = "${dir}/dist" } else if !dist.starts_with("/") { fail Stop { why: "--dist needs a whole path, from /", code: 2 } }
     Ctx { dir: dir.clone(), dist, exe, entry, version, args: args.clone() }
@@ -340,9 +340,9 @@ priv fn seal(base: Vec<str>, c: Ctx, who: str, entitlements: Vec<Entitlement>, p
 /// hardened runtime; then codesign's own verification. Never --deep to sign: inside out.
 pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
-    if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
+    if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
     let base: Vec<str> = ["codesign", "--force", "--options", "runtime"]
-    base.push(if who == "-" { "--timestamp=none" } else { "--timestamp" })
+    base.push(if who == "-" { "--timestamp=none" } else { stamp(c) })
     let keychain = opt(c.args, "--keychain")
     if !keychain.is_empty() {
         base.push("--keychain")
@@ -372,8 +372,8 @@ priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Process, 
 /// Gatekeeper's own checks.
 pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
-    if profile.is_empty() { fail Stop { why: "notarize needs --profile <name>, a keychain profile made once with: xcrun notarytool store-credentials <name>" } }
-    if !exists(b) { fail Stop { why: "there is no ${b}: build and sign first" } }
+    if profile.is_empty() { fail Stop { why: "notarize needs --profile <name>, a keychain profile made once with: xcrun notarytool store-credentials <name>", code: 2 } }
+    if !exists(b) { fail Stop { why: "there is no ${b}: build and sign first", code: 2 } }
     let zip = "${c.dist}/.marrow/notarize.zip"
     let _ = sh(["ditto", "-c", "-k", "--keepParent", b.clone(), zip.clone()], "")?
     notary(zip, profile, opt(c.args, "--keychain"))?
@@ -387,7 +387,7 @@ pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Proc
 /// notarized and stapled.
 pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
-    if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
+    if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
     let f = facts(app, c)
     let zip = artifact(app, f, "zip")
     let dmg = artifact(app, f, "dmg")
@@ -399,7 +399,7 @@ pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std
     let _ = sh(["ln", "-s", "/Applications", "${stage}/Applications"], "")?
     image(app, c, stage, "${c.dist}/${dmg}")?
     if who != "-" {
-        let words: Vec<str> = ["codesign", "--force", "--timestamp"]
+        let words: Vec<str> = ["codesign", "--force", stamp(c)]
         let keychain = opt(c.args, "--keychain")
         if !keychain.is_empty() {
             words.push("--keychain")
@@ -425,21 +425,7 @@ pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std
         let size = try { std.sys.Fs.lstat("${c.dist}/${name}")?.len } catch { std.sys.IoError { .. } => 0u64 }
         files.push(Listed { name, size, sha256: line[0..at].clone() })
     }
-    let date = ask(["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], "").trim()
-    let feed_file = "${c.dist}/${feed_name(app, f)}"
-    put(feed_file, feed(app, f, date, files))?
-    let _ = sh(["rm", "-f", "${feed_file}.sig"], "")?
-    if who != "-" {
-        // The feed signed apart from whatever serves it, by the identity that signs the app.
-        let words: Vec<str> = ["codesign", "--force", "--timestamp"]
-        let keychain = opt(c.args, "--keychain")
-        if !keychain.is_empty() {
-            words.push("--keychain")
-            words.push(keychain)
-        }
-        for w in ["--sign", who.clone(), "--detached", "${feed_file}.sig", feed_file.clone()] { words.push(w.clone()) }
-        let _ = sh(words, "")?
-    }
+    feeds(app, c, who, files)?
     hooks(app, c, Step.AfterPackage)?
 }
 

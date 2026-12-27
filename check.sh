@@ -14,7 +14,8 @@
 #              its pages as static HTML, and an app started from it as its README says checks and tests
 #   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
 #              back with the system's own tools; an app made by "marrow new" builds from its own folder; then
-#              proof/: a stand-in with every field of the description, each read back, and each mistake told
+#              proof/: a stand-in with every field of the description, each read back, and each mistake told;
+#              and one that updates itself, against a host, an archive, a disk and a maker that do it harm
 #   site       the documentation: the drawings committed for it are what the kit draws now, and it is
 #              built from the repository: what has no page, a sample whose text has moved, a link that
 #              leads nowhere or a page over its weight fails its build; then the browser tests of what
@@ -124,7 +125,7 @@ desktop() {
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;
     #   anything else  a test file of that README's own package, in place of its readme_tests.blood.
-    deps='Dep { name: "rx" }, Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native" }, Dep { name: "marrow" }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }'
+    deps='Dep { name: "rx" }, Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native" }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }'
     tree=$tmp/tree
     mkdir "$tree" "$tree/docs" "$tmp/blocks"
     members=""
@@ -207,6 +208,7 @@ test "one dependency brings every package, by its own name" {
     assert snap.file_of("out", "/docs") == .Some("out/docs/index.html")
     assert native.resources_of("/A.app/Contents/MacOS/a") == "/A.app/Contents/Resources/"
     assert marrow.problems(marrow.App { name: "A", id: "com.example.a" }).is_empty()
+    assert update.earlier("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")
     assert marrowkit.VERSION == "$version"
 }
 EOF
@@ -300,6 +302,10 @@ ship() {
 
     say "ship: every field of the description, and every mistake in it"
     run node proof/ship.ts
+    tail -1 "$tmp/log"
+
+    say "ship: an application that updates itself, and all that is done to stop it or to fool it"
+    run node proof/update.ts
     tail -1 "$tmp/log"
 }
 

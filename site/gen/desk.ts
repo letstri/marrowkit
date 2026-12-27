@@ -46,7 +46,7 @@ export function draw(): Drawn {
   cpSync(join(root, "package.lock"), join(tree, "package.lock"))
   // The app as it is but for its window and what ships it; probe, which only its tests need, is a dependency here.
   for (const f of files("site/desk")) cpSync(join(root, f), join(app, f.split("/").at(-1)!))
-  writeFileSync(join(app, "package.blood"), read("examples/tasks/package.blood").replace(/ *test_deps: .*\n/, "").replace(/ *Dep \{ name: "(marrow|native)" \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "probe" }'))
+  writeFileSync(join(app, "package.blood"), read("examples/tasks/package.blood").replace(/ *test_deps: .*\n/, "").replace(/ *Dep \{ name: "(marrow|native|update)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "probe" }'))
   const names = [...read("site/desk/shown.blood").matchAll(/^ +"([a-z-]+)" => (?:show|part)_/gm)].map((m) => m[1])
   const asked = Object.entries(keys).flatMap(([name, rows]) => rows.map((r) => ({ name, ...r })))
   mkdirSync(out, { recursive: true })

@@ -32,20 +32,28 @@ For other people's Macs (section 4): `./marrow release --identity "Developer ID 
 | `doctor` | what is missing on this Mac and how to get it; opens no keychain |
 | `config` | the description as read, the file names, the Info.plist it will write |
 | `ci` | writes `.github/workflows/build.yml` into an app that has none |
-| `cloud build, status, logs, download` | the same release on a Mac in GitHub Actions (section 8) |
+| `rollback <build> --to <feed>` | signs a feed that has apps of that build go back to the release whose feed is named (section 6) |
+| `launcher` | writes `./marrow` again, as the pinned version has it |
 | `publish` | attaches `dist`'s files to a **draft** release; nothing is uploaded without this command |
 
 Every command prints each command it runs before running it, stops at the first failure with that
 command's own output, and asks no question.
 
 **Where it lives.** `marrow` is a Blood package of the kit, fetched with the kit and pinned by
-`package.lock` like the rest: no npm, no installer. An app has a three-line script `./marrow` that
+`package.lock` like the rest: no npm, no installer. An app has a script `./marrow` of a few lines that
 runs `blood run <app>.ship.main -- "$@"`: a second `main` of the app, in `ship.blood`, which calls
-`marrow.run(App { … })`. The first run compiles it (10 s measured); later ones start in 0.3 s.
+`marrow.run(App { … })`. Its form is a contract, written in [marrow/README.md](../marrow/README.md): how
+another program knows it, asks it `--about --json` without a build, and what its exit codes mean. The first run compiles it (10 s measured); later ones start in 0.3 s.
 The app's own program has its own entry and does not call the tool.
 
+**The universal `marrow`.** One command that installs alike on every system is made elsewhere. It finds
+the project's `./marrow` from the current folder upwards and hands it every local command whole; what
+it does itself is `marrow cloud …`: building on a Mac somewhere else, following a build, fetching what
+it made, releasing it. None of that is planned here. `./marrow` stays the pinned tool of its project.
+
 Rejected: a shell script (the prior art was one: it cannot check a description and grows by
-copying); a global binary (its version drifts from the kit an app is locked to); a `main` inside
+copying); a global binary that does the work (its version drifts from the kit an app is locked to; the universal
+one does none of it); a `main` inside
 the kit's package (Blood refuses a fetched library's `main` that provides a host layer).
 
 Two traps met and handled: a `blood` started by a program that `blood run` runs does not switch to
@@ -152,20 +160,24 @@ that test is the first step when the store is wanted.
 **Recommendation: a small updater of our own, package `update`, built on the system's own tools,
 whose root of trust is the Developer ID that already signs the app.**
 
-- **The feed.** `<channel>-mac-<arch>.json` beside the files (written today): `feed`, `id`, `name`,
-  `channel`, `version`, `build`, `date`, `os`, `arch`, `min_os`, `rollout` and `files` (each `url`,
-  `size`, `sha256`); the updater's step adds `withdrawn` (builds taken back) and `notes`. A file's
-  `url` is its bare name unless the description gives `base_url`, so the feed and its files are
-  served alike by a plain file server, by a release page
-  (`…/releases/latest/download/latest-mac-arm64.json`) or by any host the maker names, and an app
-  need not change when its files move.
-- **A signature apart from the transport.** `<feed>.sig` is a detached code signature of the feed
-  by the same identity (`codesign --sign <identity> --detached`; written today when an identity is
-  given). The app verifies it against its own signer, then holds the downloaded bundle to the
-  feed's size and SHA-256, to **its own designated requirement** (the same identifier, the same
-  signer) and to Gatekeeper (notarized). A feed or a file changed on the way, or signed by anyone
-  else, is refused. The signature and the hash are what is trusted, never the host: HTTPS is used
-  and trusted for nothing.
+- **The feed.** `<channel>-mac-<arch>.json` beside the files: `feed`, `id`, `name`, `channel`,
+  `version`, `build`, `date`, `os`, `arch`, `min_os`, `notes` (plain text), `rollout`, `withdrawn`
+  (builds taken back) and `files` (each `url`, `size`, `sha256`). A file's `url` is its bare name unless
+  the description gives `base_url`, so the feed and its files are served alike by a plain file
+  server or by any host the maker names. The app asks `base_url` + the feed's name: any https folder
+  ending in `/`, of whose path nothing is assumed. `base_url` and `channel` stand in the bundle's
+  Info.plist, under its signature. For trying it on one Mac, `http://127.0.0.1:<port>/` is taken too.
+- **A signature apart from the transport.** `<feed>.sig` is a detached code signature of the feed by
+  the identity that signs the app, under the identifier `<app's id>.feed.<SHA-256 of the feed>`. The
+  app checks it by the rule its own signature sets, with that identifier in place of its own: so it
+  is good for these bytes alone, of this app alone, and an app's signature is no feed's. Then
+  the zip is held to the feed's size and SHA-256, and the bundle to **the app's own designated
+  requirement**, the feed's version and build, and Apple's notary (`codesign --check-notarization`,
+  when the signer is a Developer ID). The host is never trusted: HTTPS is used and relied on for
+  nothing. A host has to serve the feed's bytes unchanged, and the feed and its signature as a pair.
+- **Which feed is news.** The app keeps the date of the newest feed it believed, for each channel. An
+  older one is no news and no alarm: a host that serves an earlier release again stops the newer
+  one from spreading and moves nobody down.
 - **Addresses that last, and redirects.** A feed names lasting addresses. A host may answer one
   with a redirect to a short-lived address (storage that signs its links does); the updater
   follows redirects to any host, since the host proves nothing. A download cut off is taken up
@@ -175,29 +187,63 @@ whose root of trust is the Developer ID that already signs the app.**
 - **The key is the person's.** The Developer ID in their keychain: no second key to make, lose or
   leak, and Apple can revoke it.
 - **Never down by accident.** A build number not above the running one is ignored, unless the
-  signed feed lists the running build as `withdrawn`: that is the maker's rollback
-  (`marrow rollback <build>` rewrites and signs the feed), and it is why the feed itself is signed.
-- **A way back on the Mac.** The old bundle is kept until the new one has started and said it is
-  well; one that does not within its first launch is swapped back by a small watcher the old one
-  left, and that build is not tried again.
-- **Rollout.** `rollout` is a share in a hundred; an install takes the update when its own random
-  number falls under it.
+  signed feed names the running build in `withdrawn`. `marrow rollback 42 --to <the earlier release's
+  feed>` signs such a feed: the earlier release, dated now, for everyone. The earlier files must
+  still be served. It refuses without an identity, or when the earlier feed's own signature does not hold.
+- **A way back on the Mac.** The swap is one atomic exchange of two folders on one disk, so at no
+  moment is the app missing. The old build waits in the new one's place until the new one says it is
+  well: its loop ran for five seconds, or it quit in good order. One that ends before is swapped back
+  by the old build's process, which has watched it, and is not tried again. After a power cut
+  the new build's next start is watched the same way, by a process of its own.
+- **Rollout.** `rollout` is a share in a hundred; an install takes the update by itself when its own
+  random number, kept on the Mac and mixed with the build's, falls under it. `marrow release --rollout
+  steps` signs the feed for 5, 25 and 50 beside the whole (`<channel>-mac-<arch>.rollout-5.json`…), all
+  of one date, so that a host goes from one to the next, or back, by serving another file, with
+  no key. A person who asks is given it at any share but 0, which holds a release back.
 - **Tools.** `/usr/bin/curl` as a child (the system's TLS; `--location`, `--continue-at`),
-  `shasum`, `ditto -x -k`, `codesign`, `spctl` and an atomic rename. None of Blood's own TLS or
+  `shasum`, `zipinfo`, `ditto -x -k`, `codesign` and an atomic exchange. None of Blood's own TLS or
   signature code is used.
 - **Refusals said plainly.** An ad hoc build, an app run from a disk image or a place it cannot
-  write: no update, and one sentence saying why.
+  write: no update, and one sentence saying why, to a person who asked.
+- **Nothing shown until there is something to do.** The package gives a state and small default
+  words; how they look is the app's own.
+
+### What an attacker could and could not do
+
+Each "no" is a test in `proof/update.ts`, against a host, an archive, a disk and a maker made for it.
+
+| Who, and what they try | Could | Could not |
+|---|---|---|
+| On the network, or the host itself: change the feed, the signature or a file | keep the app from updating; have it fetch a wrong file twice, at most the size the signed feed gives | have anything of theirs unpacked or run: the feed fails its signature before a word of it is used, the zip its hash before it is opened |
+| The same: serve an older feed, or none | keep an app at its version unnoticed (the news has no time limit) | move an app down: an older feed is ignored, an older build needs a newer feed that names the running one |
+| The same: another app's feed or signature, or another channel's | nothing | pass: the identifier and the feed's own members both have to agree |
+| A redirect to a file of the Mac, to another scheme, or round and round | nothing | have it followed: https alone, five at most |
+| A file that never ends | up to the feed's size on the disk | more: the size is signed and curl stops at it |
+| The archive: a path that climbs out, a path from the root, a link, a second thing in it, a list that says other than it holds | only the maker could sign for one | write outside the app's own folder: the list is read first, and what was laid out is looked at again |
+| Another maker with a Developer ID, or an ad hoc signature | nothing | take the app's place: the requirement names the maker and the app |
+| The maker's other app, or another build than the feed says | nothing | pass: identifier, version and build are all in the rule |
+| A program of the same person: change the release while it waits, or between the proof and the swap | what it can do anyway: it may already replace the app, or read what the app reads; make a good build look as if it failed | have a changed release started by the updater: it is proved again at the restart, and once more where it stands before it is started |
+| The same: put a link where the updater keeps its files | keep the app from updating | have it write or remove through it |
+| Another user of the Mac | nothing: the folder is the person's alone (0700) | read or change what waits |
+| Whoever has the maker's certificate and the host | everything the maker can, until Apple revokes it | reach a Mac without the notary's look at it, when it is a Developer ID |
+
+And what goes wrong with nobody meaning it: a full disk (found before the download, or as it fills: half a
+file is removed), no right to the folder, another disk, a build that falls as it starts, the power
+cut before the swap or while the new build is on trial. In each the app is as it was, or the next start puts it right.
+
+Known and accepted: between the swap and the last proof, a fraction of a second, a person who opens the app at that
+moment opens it before that proof; a build that starts well and breaks later is the maker's to take back; a copy opened twice goes on
+running the old build in its second window until that is closed.
 
 | Rejected for the first version | Why |
 |---|---|
-| Sparkle 2 | The mature choice, with its own EdDSA key, deltas and phased rollout ([documentation](https://sparkle-project.org/documentation/)). It is a framework to fetch, embed and sign inside out with its XPC services, driven from Objective-C: a binary dependency, a bridge and a second key to keep. Worth it when deltas matter; a download here is 1.4 MB. |
+| Sparkle 2 | The mature choice, with its own EdDSA key, deltas and phased rollout ([documentation](https://sparkle-project.org/documentation/)). It is a framework to fetch, embed and sign inside out with its XPC services, driven from Objective-C: a binary dependency, a bridge and a second key to keep. Worth it when deltas matter; a download here is 1.9 MB. |
 | Homebrew cask | A second channel, not an updater. homebrew/cask asks that an app be notarized and notable ([policy](https://docs.brew.sh/Acceptable-Casks)); a tap of one's own works at once. Later, as a file `release` writes. |
 | None at first | The owner's own products need it now. |
 | A second signing key (Ed25519) | A key file to guard, and signature code that is not Apple's. |
 
 Its risk is the usual one: an updater is the code that replaces the app. So it stays small, asks
-Apple's verifiers instead of imitating them, has a test for each refusal (a changed feed, a changed
-bundle, another signer, an older build), and is reviewed by a second pair of eyes before a product
+Apple's verifiers instead of imitating them, has a test for each refusal, and is reviewed by a second pair of eyes before a product
 ships with it (step 6).
 
 ## 7. What Electron gives an app, and where the kit stands
@@ -214,7 +260,7 @@ means that search found nothing. Step 4 puts a test behind each row.
 | Open and save panels, alerts | none found | `dialog` (in a window) | NSOpenPanel, NSSavePanel | yes |
 | Deep links, open at file | none found | — | what the app was opened with, at launch and while it runs | yes: the description already declares them |
 | Secure storage | none found | — | Keychain generic passwords: set, get, delete | yes |
-| Updates | — | — | package `update` (section 6) | yes |
+| Updates | — | — | package `update` (section 6), written | yes |
 | Single instance | — | — | nothing for a bundle (Launch Services does it) | as is |
 | Notifications | none found | toasts (in a window) | UserNotifications: ask, post, a click's target | later |
 | Dock badge | none found | — | one call | later |
@@ -231,7 +277,7 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
 | Missing | State |
 |---|---|
 | Windows and Linux | large, and not ours: Blood's `ui` has shells for both; nothing of the kit is built or tested there |
-| Updates, signed | small: designed, its checks proved with stand-ins |
+| Updates, signed | written (`update`), proved with a stand-in maker; its review and a real Developer ID are left |
 | Deep links, secure storage, panels | small each |
 | Notifications | small |
 | Intel Macs | small: it builds for x86_64 (section 9), not yet run |
@@ -241,16 +287,18 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
 | Web views | not foreseen |
 | Accessibility, input methods, right-to-left at a product's depth | unknown: held by the kit's own tests only |
 
-## 8. CI and builds in the cloud
+## 8. CI
 
 `marrow new` and `marrow ci` write one workflow, `.github/workflows/build.yml`, which runs the same
 `./marrow release`:
 
-- **Started** by hand (`workflow_dispatch`, two inputs: `sign`, `publish`), by a tag `v*` (signed
-  and drafted), by `gh workflow run build.yml` or by `marrow cloud build`. From a phone: GitHub's
+- **Started** by hand (`workflow_dispatch`, all inputs optional: `sign`, `publish`, `channel`, empty for the
+  description's, `build`, an id its starter gives, which the run then carries in its name, and `upload`, which
+  does nothing yet), by a tag `v*` (signed and drafted) or by `gh workflow run build.yml`. From a phone: GitHub's
   mobile app runs such workflows
   ([changelog, 2024-07-30](https://github.blog/changelog/2024-07-30-run-workflows-set-as-workflow_dispatch-manually/));
-  whether it shows the inputs is not documented, so both default to the safe answer.
+  whether it shows the inputs is not documented, so each defaults to the safe answer. A build
+  carries its channel under its signature, so it cannot be released to another one afterwards.
 - **Result**: the files as the run's artifact, or a **draft** release, whose page opens on a phone.
 - **Jobs**: `mac` (ad hoc, no secrets), `mac-signed` (environment `release`), `draft` (the only one
   with `contents: write`). One platform, because one is proved; another is another job once it is.
@@ -268,25 +316,12 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
   `gh auth setup-git` in that step's environment. **Not proved here**: no private remote was used.
 - **A runner of one's own**: the repository variable `MARROW_RUNNER` names it (section 10).
 
-`marrow cloud`, for people, agents and CI alike:
-
-| | |
-|---|---|
-| `cloud build [--wait] [--sign] [--publish]` | starts the workflow for the **pushed commit** at HEAD. With uncommitted work, or a commit not pushed, it refuses and says so; `--last-pushed` builds without that work |
-| `cloud status`, `logs`, `download [run]` | how it goes, why it failed, the files into `dist/cloud` |
-| Once a commit | a second `cloud build` while that commit's run is going joins it, so an agent that tries again builds once; `--again` forces another |
-| `--wait` | ends with the build's own result |
-| `--json` | stdout is one object: `{ok, command, run: {id, url, status, conclusion, commit}, files, next}`, or `{ok: false, code, error, next}`. Progress goes to stderr. The shape only gains members |
-| Exit codes | 0 done · 1 a step or the build failed · 2 refused before anything ran · 3 not signed in · 4 the other side not reached · 5 a person must confirm |
-| `next` | every message names the command to run next |
-| No question | nothing is ever asked, with a terminal or without |
+Starting such a build from any system and following it is `marrow cloud`, which the universal `marrow` has
+(section 1). `./marrow cloud`, which does it with `gh` alone, was written before that and stays as it
+is, tested against a stand-in `gh`: it grows no further.
 
 Shipping to users stays a person's act: an agent may build and draft; a draft is published on its
 page. A new app's `AGENTS.md` says all of this in a page written for an agent.
-
-On a Linux CI machine only the cloud commands are needed. They use `git` and `gh` and no window, so
-they can be a small Blood program of their own, linked static against musl (Blood names the
-variable for the musl tree; this Mac had none, so that build is step 8, unproved here).
 
 ## 9. Platforms, honestly
 
@@ -339,6 +374,7 @@ From its documentation, release 26 ([docs](https://www.electron.build/)).
 | File associations, protocols | `documents` with the type declared, `schemes` | first |
 | Artifact names by template | `artifact` | first |
 | Version and build number | the version from `package.blood`, the build from commits or a flag | first |
+| Going back to an earlier release | `rollback`, signed; and a build that does not start is swapped back by itself | first |
 | Hooks, a dozen, as functions | four steps, as commands with the facts in their environment | first |
 | Signing: identity, hardened runtime, entitlements, children | by name; the runtime always; helpers first, each with its own entitlements | first |
 | Notarization, from secrets in the environment | from a keychain profile's name: no secret in the environment | first |
@@ -362,9 +398,10 @@ The tasks example, release build, an Apple silicon Mac, 2026-12-27:
 
 | | |
 |---|---|
-| `.app` on disk | 3.2 MB (the program 2.3 MB; fonts and icon the rest) |
-| zip, dmg | 1.4 MB, 1.5 MB |
-| `release`, from clean | 34 s (22 s for the app made by `new`) |
+| `.app` on disk | 3.8 MB (the program 3.0 MB, 0.7 MB of it the updater; fonts and icon the rest) |
+| zip, dmg | 1.9 MB, 2.0 MB |
+| `release` | 17 s; 10 s again with nothing changed; 34 s with nothing in Blood's cache, before the updater |
+| `./marrow --about` | 4 ms |
 | Launch to its window, opened hidden | 837 ms the first time; 256 to 305 ms the next five |
 | Memory with its window, idle | 33 MB footprint (peak 40 MB), 84 MB resident, 9 threads, no CPU |
 
@@ -388,14 +425,17 @@ Proved on this branch, by running it:
   all, and each mistake told by its line (`proof/ship.ts`, in the gate);
 - signing by name with a secure timestamp, from a keychain made for the test and never in the
   search list, with a self-signed stand-in identity: the app, the disk image and the feed;
-- the updater's checks with that stand-in: a changed feed, another signer, a changed bundle and an
-  ad hoc bundle were each refused;
+- the updater, whole (`proof/update.ts`, in the gate): an app goes from 0.1.0 to 0.1.1 and back by itself, and every
+  row of section 6's table; its apps are started by their program, so that Launch Services never hears
+  of them, and `open -n -W`, which it uses otherwise, was tried by hand;
+- `./marrow` as another program sees it: its form, `--about` with no Blood on the Mac, exit codes, signals, the terminal;
 - the notary's path against stand-ins for `xcrun` and `spctl`, and a refusal stopping the release;
 - `cloud` and `publish` against a stand-in `gh`: each exit code, the JSON, the joined run;
 - the workflow reads as YAML. Launch Services and the keychain search list were left as found.
 
 Not proved: a real Developer ID, the real notary, Gatekeeper accepting the result; the workflow on
-GitHub; a private kit fetched in Actions; x86_64 running; the updater itself (only its checks);
+GitHub; a private kit fetched in Actions; x86_64 running; the updater with a Developer ID (macOS may ask the person whether the app may change
+applications) and its start through Launch Services from end to end;
 the icons' places by eye.
 
 ## 14. Steps
@@ -408,14 +448,14 @@ Each for one agent. **W** waits for desktop-only to land; **P** can run beside t
 | 2 done | The description hardened: a `min_macos` below the program's refused; patterns in resources; entitlements per helper and with values; a helper built from its `entry`; a DMG background; the icon's size checked | `marrow/app.blood`, `tool.blood`, `ds.blood` | a fixture app built and read back with `plutil` and `codesign` | each field of `App` has a test that reads the bundle |
 | 3 P | `dev --watch`: restart on a saved source file, saying plainly that state is lost | `marrow/dev.blood` | a file touched | a save restarts within a second |
 | 4 P | `native`: window state, opened-with (URL and file, at launch and running), panels, Keychain | `native/` | one each; a test keychain; a test bundle id unregistered afterwards | each "yes" of section 7 has a test |
-| 5 | The updater: package `update`; `withdrawn` and `notes` in the feed; `marrow rollback` | `update/`, `marrow/feed.blood` | a local file server that redirects to addresses that expire, a stand-in identity in a test keychain; a changed feed, a changed zip, another signer, an older build, a withdrawn build, a download cut and taken up after its address expired, a new build that never says it is well | an app goes from 0.1.0 to 0.1.1 and back by itself and refuses each bad case |
+| 5 done | The updater: package `update`; `withdrawn` and `notes` in the feed; `marrow rollback` | `update/`, `marrow/feed.blood` | a local file server that redirects to addresses that expire, a stand-in identity in a test keychain; a changed feed, a changed zip, another signer, an older build, a withdrawn build, a download cut and taken up after its address expired, a new build that never says it is well | an app goes from 0.1.0 to 0.1.1 and back by itself and refuses each bad case |
 | 6 | Review of step 5 by an agent that has not read its notes, then by the owner | — | — | findings fixed or written here |
 | 7 | The workflow run on GitHub; what the first run shows fixed; minutes measured | `marrow/workflow.blood` | the runs | an unsigned run green; a signed one green with the owner's secrets |
-| 8 P | `cloud`: a key for repeats, logs as JSON, the cloud commands as a static Linux program | `marrow/cloud.blood` | the stand-in `gh` suite kept as a test | an agent goes from a commit to the files reading only JSON |
+| 8 | None: `marrow cloud` is the universal `marrow`'s | — | — | — |
 | 9 P | Intel: the x86_64 build run on GitHub's Intel runner; then `universal` | workflow, `tool.blood` | a run | a window opens on Intel, or why not is written here |
 | 10 | The Mac App Store, when wanted | — | — | — |
 
-Steps 3, 4, 8 and 9 do not depend on each other. 7 needs the owner.
+Steps 3, 4 and 9 do not depend on each other. 7 needs the owner.
 
 ## 15. The owner's decisions, with defaults
 

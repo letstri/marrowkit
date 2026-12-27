@@ -53,8 +53,8 @@ export function stand(): string {
   run(["sips", "-z", "800", "1200", "icon.png", "--out", "ground.png"], app)
   writeFileSync(join(app, "true.c"), "int main(void) { return 0; }\n")
   run(["clang", "-mmacosx-version-min=15.0", "-arch", "arm64", "-o", "true", "true.c"], app)
-  writeFileSync(join(app, "marrow"), '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec blood run stand.ship.main -- "$@"\n', { mode: 0o755 })
   run(["blood", "pkg", "lock"], join(tmp, "tree"))
+  run(["blood", "run", "stand.ship.main", "--", "launcher"], app)
   return app
 }
 export const read = (f: string) => readFileSync(f, "utf8")

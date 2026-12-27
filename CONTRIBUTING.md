@@ -13,7 +13,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 ## How the repository is laid out
 
 - A package is a folder at the root with a `package.blood`: `rx`, `route`, `flow`, `edit`,
-  `prim`, `probe`, `snap`, `native`, `marrow`, and `all`, the umbrella. Its files are flat in the folder, their
+  `prim`, `probe`, `snap`, `native`, `update`, `marrow`, and `all`, the umbrella. Its files are flat in the folder, their
   tests beside them in `*_tests.blood`.
 - `kit/` is not a package: an app copies it. Its files are in namespace `app` here.
 - `examples/tasks` is an app on it, its core apart from its screens, with its own copy of the kit in `examples/tasks/kit`.
@@ -35,7 +35,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 
 ## Rules a change keeps
 
-1. **A package names nothing above it.** The order is `rx`, `route`, `flow`, `native`, `marrow` (`std` only), `edit`
+1. **A package names nothing above it.** The order is `rx`, `route`, `flow`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
    (`ui.doc`), `prim` (`ui`, `edit`), `probe` (`ui`, `prim`), `snap` (`ui`, `html`, `route`), then
    the kit (`ui`, `motion`, `flow`, `prim`, `edit`). `prim` has no ink, font or radius of its
    own: a look is the kit's.
@@ -51,7 +51,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
    written as it would stand in `readme_tests.blood`. Fence what is only a fragment as `text`.
 6. **Lint is silent.** `blood lint` prints nothing for the packages and the examples (their copies of the kit aside). An advice
    answered on purpose is listed in `blood-lint.json`, with the reason in the type's comment.
-7. **One version.** `VERSION` in `all/marrowkit.blood`, `version` in every `package.blood` and
+7. **One version.** `VERSION` in `all/marrowkit.blood` and in `marrow/launcher.blood`, `version` in every `package.blood` and
    a section of `CHANGELOG.md` move together.
 8. **The name is written two ways only**: `marrowkit` where it is an identifier (the umbrella's
    name, an address, a command) and `MarrowKit` in prose.

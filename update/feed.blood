@@ -1,0 +1,204 @@
+namespace update
+
+// What a feed says and whether this app may do it. Nothing here reads a file or a network, and a feed
+// comes here only once its signature was found to be the maker's (trust.blood).
+
+/// One file of a release.
+@derive(std.Json, Eq, Show)
+pub struct File { url: str, size: u64, sha256: str }
+
+/// A release as its feed tells it, <channel>-mac-<arch>.json. Members this does not name are ignored,
+/// so a feed may gain some.
+@derive(std.Json, Eq, Show)
+pub struct Feed {
+    feed: u64
+    id: str
+    name: str = ""
+    channel: str
+    version: str
+    /// A whole number, by which releases are ordered.
+    build: str
+    /// When it was made, 2026-12-27T10:00:00Z. One older than the newest read before is ignored.
+    date: str
+    os: str
+    arch: str
+    min_os: str
+    /// The share of installs, in a hundred, that take it by themselves; 0 is a release held back.
+    rollout: u64 = 100
+    /// Builds taken back: an app that is one of them goes to this feed's build, though it is older.
+    withdrawn: Vec<str> = []
+    /// What is new, in the maker's words.
+    notes: str = ""
+    files: Vec<File>
+}
+
+/// The app that asks: what it is, where it runs, and what it remembers of feeds and builds.
+@derive(Eq)
+pub struct Me {
+    id: str
+    version: str
+    build: str
+    channel: str
+    macos: str
+    arch: str = "arm64"
+    /// The date of the newest feed read.
+    seen: str = ""
+    /// Builds that did not start well here.
+    failed: Vec<str> = []
+    /// This install's own number, 0 to 99, by which a share of installs is told.
+    number: u64 = 0
+}
+
+/// What to do about a feed.
+@derive(Eq, Show)
+pub enum Verdict {
+    /// Take build, whose zip is file; down when it is older and the running one was taken back.
+    Take { file: File, down: bool },
+    /// There is nothing newer for this app.
+    Current,
+    /// There is, and it cannot be taken: why, as a sentence.
+    Not(str),
+    /// The feed is not one this app may believe: why, as a sentence.
+    Bad(str),
+}
+
+/// The most a feed, its notes and a release's zip may be.
+pub const FEED_MOST: u64 = 262144
+pub const NOTES_MOST: u64 = 8192
+pub const ZIP_MOST: u64 = 2147483648
+
+/// Whether every byte of s is a letter, a digit or one of more, and it is not empty.
+priv fn made_of(s: str, more: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || digit(b) { continue }
+        let found = false
+        for j in 0..more.len() { if more.byte(j) == b { found = true } }
+        if !found { return false }
+    }
+    true
+}
+
+priv fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
+
+priv fn digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() { if !digit(s.byte(i)) { return false } }
+    true
+}
+
+/// Whether s is a SHA-256 as shasum writes it.
+pub fn is_sum(s: str) -> bool {
+    if s.len() != 64 { return false }
+    for i in 0..s.len() { if !(digit(s.byte(i)) || (s.byte(i) >= 97 && s.byte(i) <= 102)) { return false } }
+    true
+}
+
+/// s as a build number: a whole number of at most nine digits, written one way only.
+priv fn build_of(s: str) -> Option<u64> {
+    if !digits(s) || s.len() > 9 || (s.len() > 1 && s.byte(0) == 48) { return .None }
+    .Some(std.num.parse_u64(s) ?? return .None)
+}
+
+/// A date's digits as one number, by which two are ordered; .None when s is not written as a feed's is.
+priv fn date_of(s: str) -> Option<u64> {
+    if s.len() != 20 { return .None }
+    let form = "0000-00-00T00:00:00Z"
+    let out = 0u64
+    for i in 0..20u64 {
+        let b = s.byte(i)
+        if form.byte(i) != 48 {
+            if b != form.byte(i) { return .None }
+        } else if digit(b) { out = out * 10 + (b - 48).to_u64() } else { return .None }
+    }
+    .Some(out)
+}
+
+/// Whether date a is before b; "" is before any.
+pub fn earlier(a: str, b: str) -> bool { (date_of(a) ?? 0) < (date_of(b) ?? 0) }
+
+/// Whether version a, digits and dots, is older than b.
+pub fn older(a: str, b: str) -> bool {
+    let x = a.split(".")
+    let y = b.split(".")
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let m = if i < x.len() { std.num.parse_u64(x[i]) ?? 0 } else { 0 }
+        let n = if i < y.len() { std.num.parse_u64(y[i]) ?? 0 } else { 0 }
+        if m != n { return m < n }
+    }
+    false
+}
+
+/// Whether address is on this Mac itself, where a maker tries updates before serving them.
+pub fn is_local(address: str) -> bool {
+    let head = "http://127.0.0.1:"
+    if !address.starts_with(head) { return false }
+    let rest = address[head.len()..address.len()].clone()
+    let cut = rest.find("/") ?? return false
+    cut <= 5 && digits(rest[0..cut].clone())
+}
+
+/// Whether address is one a file may be asked of: https, or this Mac itself.
+pub fn is_address(address: str) -> bool {
+    if !made_of(address, ":/.-_~%+") || address.len() > 2000 { return false }
+    is_local(address) || (address.starts_with("https://") && address.len() > 8 && address.byte(8) != 47)
+}
+
+/// Where a feed's file is: its url when that is a whole address, else that name beside the feed. "" when
+/// it is neither, or leaves https for less than the feed itself came by.
+pub fn address_of(url: str, folder: str) -> str {
+    if url.contains("/") { return if is_address(url) && (!is_local(url) || is_local(folder)) { url.clone() } else { "" } }
+    if !made_of(url, ".-_~%+") || url.starts_with(".") || url.starts_with("-") { return "" }
+    "${folder}${url}"
+}
+
+/// What is wrong with how a feed is written, "" when nothing is.
+priv fn unsound(f: Feed) -> str {
+    if f.feed != 1 { return "it is of a kind this app does not know" }
+    if !made_of(f.version, ".-+") || f.version.len() > 64 { return "its version is not one" }
+    if build_of(f.build) is .None { return "its build is not a number" }
+    if date_of(f.date) is .None { return "its date is not one" }
+    if !made_of(f.min_os, ".") || f.min_os.len() > 16 { return "its least macOS is not a version" }
+    if f.rollout > 100 { return "its share is more than all" }
+    if f.withdrawn.len() > 1000 || f.withdrawn.any(|b| build_of(b) is .None) { return "a build it takes back is not a number" }
+    if f.withdrawn.contains(f.build) { return "it takes back the build it gives" }
+    if f.notes.len() > NOTES_MOST { return "its notes are too long" }
+    for i in 0..f.notes.len() { if (f.notes.byte(i) < 32 && f.notes.byte(i) != 10) || f.notes.byte(i) == 127 { return "its notes are not plain text" } }
+    if f.files.is_empty() || f.files.len() > 20 { return "it lists no files" }
+    for x in f.files {
+        if !is_sum(x.sha256) { return "a file's checksum is not one" }
+        if x.size == 0 || x.size > ZIP_MOST { return "a file's size is not one" }
+    }
+    ""
+}
+
+/// The feed text holds, or why it is none.
+pub fn read_feed(text: str) -> Result<Feed, str> {
+    let f = try { std.json.decode<Feed>(text)? } catch { std.json.Bad { .. } => return .Err("it cannot be read") }
+    let why = unsound(f)
+    if why.is_empty() { .Ok(f) } else { .Err(why) }
+}
+
+/// Whether install number takes a build given to rollout in a hundred. Each build is its own draw, so the
+/// first to get one release are not the first to get the next.
+pub fn in_share(number: u64, build: u64, rollout: u64) -> bool { (number + build * 37) % 100 < rollout }
+
+/// What me should do about f. asked is a person's own check, which does not wait for its share.
+pub fn judge(f: Feed, me: Me, asked: bool) -> Verdict {
+    if f.id != me.id { return .Bad("The feed is for another app.") }
+    if f.channel != me.channel || f.os != "mac" || f.arch != me.arch { return .Bad("The feed is for another channel or another kind of Mac.") }
+    let mine = build_of(me.build) ?? return .Bad("This app's own build is not a number.")
+    let theirs = build_of(f.build) ?? return .Bad("The feed's build is not a number.")
+    // A release held back, or a host that repeats an old feed: either way nothing in it is news.
+    if earlier(f.date, me.seen) { return .Current }
+    let down = theirs < mine && f.withdrawn.contains(me.build)
+    if theirs == mine || (theirs < mine && !down) { return .Current }
+    if me.failed.contains(f.build) { return .Not("Version ${f.version} did not start well on this Mac, so it is not tried again.") }
+    if older(me.macos, f.min_os) { return .Not("Version ${f.version} needs macOS ${f.min_os} or newer.") }
+    if f.rollout == 0 && !down { return .Current }
+    // A build taken back is left by everyone at once.
+    if !asked && !f.withdrawn.contains(me.build) && !in_share(me.number, theirs, f.rollout) { return .Current }
+    for x in f.files { if x.url.ends_with(".zip") { return .Take { file: x.clone(), down } } }
+    .Bad("The feed has no zip.")
+}

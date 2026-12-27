@@ -46,6 +46,11 @@ pub fn info_plist(app: App, f: Facts) -> str {
     if !app.icon.is_empty() { pair(mut out, "CFBundleIconFile", "AppIcon") }
     if !app.category.is_empty() { pair(mut out, "LSApplicationCategoryType", app.category) }
     if !app.copyright.is_empty() { pair(mut out, "NSHumanReadableCopyright", app.copyright) }
+    if !app.base_url.is_empty() {
+        // Where update asks for news of this app, under the signature like all here.
+        pair(mut out, "MarrowUpdates", app.base_url)
+        pair(mut out, "MarrowChannel", app.channel)
+    }
     for u in app.usage { pair(mut out, u.key, u.why) }
     if !app.schemes.is_empty() {
         out.push("\t<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${xml(app.id)}</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key>${strings(app.schemes)}</dict></array>\n")
@@ -84,44 +89,4 @@ pub fn entitlements_plist(list: Vec<Entitlement>) -> str {
 /// become hyphens, so the name is one word in a shell and in an address.
 pub fn artifact(app: App, f: Facts, ext: str) -> str {
     app.artifact.replace("{name}", app.name.replace(" ", "-")).replace("{version}", f.version).replace("{build}", f.build).replace("{arch}", f.arch).replace("{channel}", app.channel).replace("{ext}", ext)
-}
-
-/// The feed's file name: one a channel, a system and an architecture.
-pub fn feed_name(app: App, f: Facts) -> str { "${app.channel}-mac-${f.arch}.json" }
-
-/// One file of a release, as the feed lists it.
-pub struct Listed { name: str, size: u64, sha256: str }
-
-priv fn json(s: str) -> str { std.json.encode(s) }
-
-/// A file's name as a part of an address.
-priv fn url_name(name: str) -> str {
-    let out = ""
-    for i in 0..name.len() {
-        let b = name.byte(i)
-        if lower(b) || upper(b) || digit(b) || b == 45 || b == 46 || b == 95 || b == 126 { out.push(name[i..i + 1]) } else { out.push("%${HEX[(b >> 4).to_u64()]}${HEX[(b & 15).to_u64()]}") }
-    }
-    out
-}
-
-priv const HEX: [str; 16] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
-
-/// The feed: what an updater, a download page or a person reads to learn the newest release of a
-/// channel. A file's url is its name alone unless the description gives base_url, so the feed
-/// and its files move together from one host to another. rollout is the share of installs, in
-/// a hundred, that should take it.
-pub fn feed(app: App, f: Facts, date: str, files: Vec<Listed>) -> str {
-    let out = "{\n  \"feed\": 1,\n"
-    out.push("  \"id\": ${json(app.id)},\n  \"name\": ${json(app.name)},\n  \"channel\": ${json(app.channel)},\n")
-    out.push("  \"version\": ${json(f.version)},\n  \"build\": ${json(f.build)},\n  \"date\": ${json(date)},\n")
-    out.push("  \"os\": \"mac\",\n  \"arch\": ${json(f.arch)},\n  \"min_os\": ${json(f.min_macos)},\n  \"rollout\": 100,\n  \"files\": [")
-    let first = true
-    for x in files {
-        if !first { out.push(",") }
-        first = false
-        let url = "${app.base_url}${url_name(x.name)}"
-        out.push("\n    { \"url\": ${json(url)}, \"size\": ${x.size}, \"sha256\": ${json(x.sha256)} }")
-    }
-    out.push("\n  ]\n}\n")
-    out
 }

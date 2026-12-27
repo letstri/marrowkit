@@ -22,7 +22,9 @@ The first release.
   one assertion.
 - `snap`: a window's frame drawn to a file: `page`, `fragment`, `page_pair`, `site` and `audit`.
 - `native`: where a program's files are, bare and in a bundle, and where it may write.
-- `marrow`: an app built, signed, notarized and packaged from one description, `ship.blood`.
+- `update`: an app that updates itself from a feed its maker signed, and goes back when a build does not start.
+- `marrow`: an app built, signed, notarized and packaged from one description, `ship.blood`; `rollback`; and `./marrow`, whose
+  form another program may count on.
 - The kit: the components listed in its README, in two themes, moving by `motion.blood`'s springs.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page
@@ -31,7 +33,7 @@ The first release.
 ### If you used the repository before 28 December 2026
 
 - The packages, the kit and the fonts stand at the root: a manifest's `path: "desktop/all"` is now `path: "all"`,
-  and what you copy is `kit/` and `fonts/`. The umbrella brings `native` and `marrow` too, so a manifest grants them
+  and what you copy is `kit/` and `fonts/`. The umbrella brings `native`, `update` and `marrow` too, so a manifest grants them
   what the README's does.
 
 ### If you copied the kit before 27 December 2026

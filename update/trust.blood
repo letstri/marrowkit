@@ -1,0 +1,60 @@
+namespace update
+
+// Who may change this app: whoever signs as it is signed. The words of Apple's requirement language that
+// say so, made from the app's own signature, and what an archive may hold. codesign judges them
+// (work.blood); nothing here imitates it.
+
+/// The rule by which macOS knows app id, out of what "codesign --display --requirements -" says of it.
+/// .None when that names no signer: an ad hoc signature is known by its own hash, which no update can have.
+pub fn rule_of(said: str, id: str) -> Option<str> {
+    let head = "designated => "
+    let found: Vec<str> = []
+    for line in said.lines() { if line.starts_with(head) { found.push(line[head.len()..line.len()].clone()) } }
+    if found.len() != 1 { return .None }
+    let rule = found[0].clone()
+    let named = rule.contains("certificate leaf") || rule.contains("anchor ")
+    if !named || rule.contains("cdhash") || rule.split(own_name(id)).len() != 2 { return .None }
+    .Some(rule)
+}
+
+priv fn own_name(id: str) -> str { "identifier \"${id}\"" }
+
+/// Whether rule asks for a certificate Apple gave, so that Apple's notary is asked for too.
+pub fn is_apple(rule: str) -> bool { rule.contains("anchor apple") }
+
+/// What a feed's signature has to be: by the app's signer, and made for these very bytes, whose SHA-256 is
+/// in the name it was signed under. So the bytes read are the bytes signed, whatever happens to the file.
+pub fn feed_rule(rule: str, id: str, sha256: str) -> str { rule.replace(own_name(id), "identifier \"${feed_id(id, sha256)}\"") }
+
+/// The name a feed is signed under.
+pub fn feed_id(id: str, sha256: str) -> str { "${id}.feed.${sha256}" }
+
+/// What the bundle of a release has to be: the app's own rule, and the version and build the feed gave.
+pub fn bundle_rule(rule: str, version: str, build: str) -> str {
+    "(${rule}) and info [CFBundleShortVersionString] = \"${version}\" and info [CFBundleVersion] = \"${build}\""
+}
+
+/// The one application an archive holds, out of "zipinfo -1" (its names) and "zipinfo" (their kinds).
+/// .None when it holds anything beside it, a link, or a name that leads out of it.
+pub fn app_in(names: str, kinds: str) -> Option<str> {
+    let top = ""
+    for name in names.lines() {
+        let parts = name.split("/")
+        if name.is_empty() || name.starts_with("/") { return .None }
+        for i in 0..parts.len() {
+            // A folder's own entry ends in a slash, which leaves one empty part at the end.
+            if parts[i] == ".." || parts[i] == "." || (parts[i].is_empty() && i + 1 < parts.len()) { return .None }
+        }
+        if parts.len() < 2 || !parts[0].ends_with(".app") || parts[0].len() < 5 || (!top.is_empty() && parts[0] != top) { return .None }
+        top = parts[0].clone()
+    }
+    for line in kinds.lines() { if line.starts_with("l") { return .None } }
+    if top.is_empty() { .None } else { .Some(top) }
+}
+
+/// How many bytes an archive takes unpacked, out of "zipinfo -t": "9 files, 1234 bytes uncompressed, …".
+pub fn unpacked(said: str) -> Option<u64> {
+    let words = said.trim().split(" ")
+    for i in 1..words.len() { if words[i] == "bytes" && i + 1 < words.len() && words[i + 1] == "uncompressed," { return .Some(std.num.parse_u64(words[i - 1]) ?? return .None) } }
+    .None
+}

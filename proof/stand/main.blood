@@ -1,15 +1,76 @@
 namespace stand
 
-// A program with no window that stands in for an app: what is built, signed and updated in the
-// proofs is this.
+// A program with no window that stands in for an app: what is built, signed and updated in the proofs is
+// this. With --where it says where it is. Else it lives as an app does, a turn at a time: it writes down each
+// state of its updates, and does what a person would when a word is left in its folder.
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        say("bundled=${native.bundled()} resources=${native.resources()}")
-        0
+        if update.asked() { return update.run() }
+        if std.sys.Env.arg(0) is .Some(a) {
+            if a == "--where" { say("bundled=${native.bundled()} resources=${native.resources()}") }
+            // How it ends is what whoever started it hears.
+            if a == "--seven" { return 7 }
+            if a == "--terminal" {
+                let ask = std.sys.command("/bin/test")
+                std.sys.arg(mut ask, "-t")
+                std.sys.arg(mut ask, "1")
+                ask.stdout = std.sys.Stream.Inherit
+                return try { let _ = std.sys.Process.run(ask)?; 0u8 } catch { std.sys.IoError { .. } => 1u8, std.sys.Nonzero { .. } => 1u8 }
+            }
+            if a == "--wait" {
+                say("waits")
+                std.time.sleep(std.time.seconds(20))
+            }
+            return 0
+        }
+        live()
     }
 }
 
 pub fn say(text: str) needs { std.sys.Stdio } {
     let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("${text}\n"))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn read(path: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(path)?.trim().clone() } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" }
+}
+
+priv fn note(dir: str, text: str) needs { std.sys.Fs, std.sys.Process } {
+    let _ = try { std.sys.write_text("$dir/log", "${read("$dir/log")}\n${version()} $text\n")?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// This build's version, as its bundle says it.
+priv fn version() -> str needs { std.sys.Fs, std.sys.Process } {
+    let after = read("${native.resources()}../Info.plist").split("<key>CFBundleShortVersionString</key>")
+    if after.len() < 2 { return "" }
+    let from = after[1].split("<string>")
+    if from.len() < 2 { return "" }
+    from[1].split("<")[0].clone()
+}
+
+priv fn live() -> u8 needs { std.sys.Host } {
+    let dir = "${std.sys.Env.var("HOME") ?? ""}/stand"
+    // How this build behaves is a file it carries: "crash" ends at once, "mute" runs and never turns its loop.
+    let how = read("${native.resources()}behaviour")
+    note(dir, "starts")
+    if how == "crash" { return 3 }
+    let first = std.num.parse_u64(std.sys.Env.var("STAND_FIRST_MS") ?? "") ?? 100000000
+    let u = update.Updates.open(update.Settings { bare: true, first: first.to_i64() * 1000000, channel: std.sys.Env.var("STAND_CHANNEL") ?? "" }, std.sys.Clock.now().to_i64())
+    // At most two minutes: a proof that fails leaves nothing running.
+    for _ in 0..2400u64 {
+        if how != "mute" && u.tick(std.sys.Clock.now().to_i64()) { note(dir, "${u.state} | ${u.state.words()}") }
+        let word = read("$dir/do")
+        if !word.is_empty() {
+            let _ = try { std.sys.Fs.remove("$dir/do")?; true } catch { std.sys.IoError { .. } => false }
+            if word == "check" { u.check(std.sys.Clock.now().to_i64()) }
+            if word == "dismiss" { u.dismiss() }
+            let leaves = word == "restart" && u.restart()
+            if word == "quit" || leaves { break }
+        }
+        std.time.sleep(std.time.millis(50))
+    }
+    u.close()
+    note(dir, "quits")
+    0
 }

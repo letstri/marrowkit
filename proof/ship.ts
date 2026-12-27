@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process"
 import { existsSync, readdirSync } from "node:fs"
 import { after, done, holds, join, mkdirSync, ran, read, run, same, stand, tmp, writeFileSync } from "./lib.ts"
 
@@ -18,6 +19,7 @@ same("the program, its version and build", [info.CFBundleExecutable, info.CFBund
 same("category", info.LSApplicationCategoryType, "public.app-category.utilities")
 same("min_macos", info.LSMinimumSystemVersion, "15.2")
 same("copyright", info.NSHumanReadableCopyright, "Copyright 2026 A & B")
+same("updates", [info.MarrowUpdates, info.MarrowChannel], ["https://example.com/stand/", "beta"])
 same("schemes", info.CFBundleURLTypes[0].CFBundleURLSchemes, ["stand-in"])
 same("documents", [info.CFBundleDocumentTypes[0].CFBundleTypeName, info.CFBundleDocumentTypes[0].CFBundleTypeRole, info.CFBundleDocumentTypes[0].LSItemContentTypes], ["Stand", "Viewer", ["com.example.stand-in.stand"]])
 same("documents' type", info.UTExportedTypeDeclarations[0].UTTypeTagSpecification["public.filename-extension"], ["stand", "std"])
@@ -28,7 +30,7 @@ const files = run(["find", ".", "-type", "f"], join(bundle, "Contents/Resources"
 same("resources, by name, by pattern and as a folder", files, ["./AppIcon.icns", "./LICENCE", "./pictures/deep/two.txt", "./pictures/one.txt", "./steps", "./whole/art/deep/no.md", "./whole/art/deep/two.txt", "./whole/art/one.txt"])
 same("helpers stand beside the program", readdirSync(join(bundle, "Contents/MacOS")).sort(), ["stand", "stand-sync", "stand-true"])
 holds("a helper built from an entry runs", run([join(bundle, "Contents/MacOS/stand-sync")]).includes("sync, beside " + bundle + "/Contents/Resources/"))
-holds("the program finds its own files", run([join(bundle, "Contents/MacOS/stand")]).includes("bundled=true"))
+holds("the program finds its own files", run([join(bundle, "Contents/MacOS/stand"), "--where"]).includes("bundled=true"))
 
 const entitled = (f: string) => { const x = run(["codesign", "--display", "--entitlements", "-", "--xml", f]).replace(/^Executable=.*\n/m, ""); if (!x.includes("<plist")) return {}; writeFileSync(join(tmp, "e.plist"), x.slice(x.indexOf("<?xml"))); return JSON.parse(run(["plutil", "-convert", "json", "-o", "-", join(tmp, "e.plist")])) }
 same("the app's entitlements, each kind of value", entitled(bundle), { "com.apple.security.device.camera": true, "com.apple.security.temporary-exception.sbpl": "(allow a & b)", "com.apple.security.temporary-exception.mach-lookup.global-name": ["one", "two"] })
@@ -93,5 +95,38 @@ const linked = marrow("build", "--build-number", "41")
 holds("a link in the bundle is refused", linked.code === 1 && linked.out.includes("the bundle holds links"), linked.out)
 writeFileSync(join(app, "ship.blood"), right)
 holds("a build number that is none", marrow("build", "--build-number", "1.2").code === 2)
+
+// ---- ./marrow: what another program may count on
+
+const script = join(app, "marrow")
+same("its first lines say what it is", read(script).split("\n").slice(0, 2).map((l) => l.slice(0, 11)), ["#!/bin/sh", "# marrow 1:"])
+const bare = { PATH: "/usr/bin:/bin" }
+const asked = ran([script, "--about", "--json"], "/", bare)
+const about = JSON.parse(asked.out)
+same("it says its version and program, with no Blood and no build", [asked.code, about.marrow, about.version, about.program], [0, 1, "0.1.0", "stand"])
+same("and every command help lists", about.commands.map((c: { name: string }) => c.name), [...marrow("help").out.matchAll(/^  marrow (\w+)/gm)].map((m) => m[1]))
+holds("with what each does", about.commands.every((c: { args: string; does: string }) => typeof c.args === "string" && c.does.length > 5))
+const none = ran([script, "release"], "/", bare)
+holds("with no Blood it says how to get it", none.code === 2 && none.out.includes("next: "), none.out)
+same("it is found from any folder, and a command there is none of is refused", ran([script, "nonsense"], "/").code, 2)
+same("dev ends as the program ends", ran([script, "dev", "--", "--seven"], "/").code, 7)
+same("dev has the terminal", ran(["sh", "-c", "script -q /dev/null \"$0\" dev -- --terminal < /dev/null", script], "/").code, 0)
+holds("and without one has none", ran([script, "dev", "--", "--terminal"], "/").code !== 0)
+// SIGTERM to ./marrow alone; what a terminal sends goes to all of its group.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  const k = spawn(script, ["dev", "--", "--wait"], { stdio: ["ignore", "pipe", "ignore"], detached: true })
+  await new Promise((r) => k.stdout.once("data", r))
+  const ended = new Promise<unknown>((r) => k.on("exit", (code, by) => r(by ?? code)))
+  const kid = run(["pgrep", "-P", String(k.pid)]).trim()
+  if (signal === "SIGTERM") k.kill(signal); else process.kill(-k.pid!, signal)
+  const how = await ended
+  holds(signal + " ends it, and how is told", how === signal || how === 128 + { SIGTERM: 15, SIGINT: 2, SIGHUP: 1 }[signal], how)
+  for (let i = 0; i < 40 && ran(["kill", "-0", kid]).code === 0; i++) await new Promise((r) => setTimeout(r, 50))
+  holds("and the program with it", ran(["kill", "-0", kid]).code !== 0)
+}
+writeFileSync(script, read(script).replace("# marrow 1:", "# marrow 0:"), { mode: 0o755 })
+holds("an old ./marrow is told", marrow("config").out.includes("./marrow launcher makes it again"))
+marrow("launcher")
+holds("and written again", read(script).includes("# marrow 1:") && !marrow("config").out.includes("makes it again"))
 
 done("the application, field by field")

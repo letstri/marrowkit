@@ -2,8 +2,8 @@
 
 From a program to an application people install: a bundle with its icon and Info.plist, signed, notarized, a zip, a
 disk image, their checksums and the feed an updater reads. A program that calls it, `ship.blood` in the app's folder,
-is the app's own command; what the app is, that file says once. Depends on nothing but `std`, and uses only tools that
-come with macOS and its command line tools.
+is the app's own command; what the app is, that file says once. Depends on `std` and on [update](../update), whose feed it
+writes, and uses only tools that come with macOS and its command line tools.
 
 ## The description
 
@@ -56,8 +56,10 @@ test "the README's refusals" {
 ./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
+./marrow dev         # the program, from its source
 ./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
 ./marrow release --identity "Developer ID Application: …" --profile notes-notary    # for other people's Macs
+./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back
 ```
 
 `./marrow` is a few lines of shell beside `package.blood` that run the program above, so the tool is the one the app's
@@ -65,13 +67,57 @@ test "the README's refusals" {
 way, with what is proved and what is not.
 
 - Each command is printed before it runs. The first that fails stops the rest, with its own output, and nothing is asked.
-- Exit codes: 0 done, 1 a step failed, 2 refused before anything ran, 3 not signed in, 4 the other side not reached,
-  5 a person must confirm. With `--json`, `cloud` prints one object and says the rest on stderr.
 - **No secret passes through.** It takes no password, key or token, and opens no keychain: `--identity` and `--profile` are
   names, which `codesign` and `notarytool` look up.
 - Helpers are signed before the bundle, always with the hardened runtime. With no identity all is signed ad hoc: it opens on
   the Mac that built it and is refused on another until its owner allows it.
 - `publish` makes a draft release. Nobody sees it until a person publishes it on its page.
+
+## The form of ./marrow
+
+Another program may find `./marrow` in a project, ask it what it does and hand it a command. It may count on this, and on
+nothing else of the file:
+
+- The first line is `#!/bin/sh`. The second begins with `# marrow 1:`, where 1 is the form; it goes up only when a caller
+  that knew the one before would be wrong. Read both lines before running it: it is code of the project's.
+- `./marrow --about --json` prints one line of JSON and ends, in a few milliseconds: nothing is built or fetched, and Blood need
+  not be there. Members are only ever added.
+
+  ```text
+  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"dev","args":"[-- args]","does":"run the program from its source"}, …]}
+  ```
+
+- It may be started from any folder; it goes to its own. Pass the arguments whole and in order.
+- It takes no process between: the terminal, standard input and output are the caller's, and `dev` ends with the program's own
+  exit code. SIGTERM sent to it ends it and what it runs. SIGINT and SIGHUP are to reach its process group, as a
+  terminal's do; a step already handed to a tool of macOS may finish by itself.
+- Exit codes:
+
+| Code | Means |
+|---|---|
+| 0 | done |
+| 1 | a step or the build failed; what failed said why |
+| 2 | refused before anything was made: the message says what to change |
+| 3 | not signed in where a command needs it |
+| 4 | the other side was not reached: the same command may be tried again |
+| 5 | a person has to confirm |
+| 128 + n | ended by signal n |
+
+`./marrow launcher` writes the file again as the pinned version has it, and any command says when it is another's.
+
+## The first app on a Mac with nothing installed
+
+`marrow new` makes an app from the kit's own example, so it runs in a clone of the kit. Before it, in order:
+
+1. **Apple's command line tools**: `xcode-select --install`, a window a person answers. They bring `git` and `clang`.
+2. **Access to the kit**, which is private: an account that may read its repository, and a credential `git` finds by itself,
+   since Blood fetches packages with `git` and asks nothing. `gh auth login`, then `gh auth setup-git`.
+3. **The clone**, and **Blood** at the version its `workspace.blood` pins: `sh install.sh --version 0.0.24` in the clone puts it in
+   `~/.blood`, checked against its checksums. `~/.blood/bin` has to be on the `PATH`.
+4. `examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes --kit <the kit's https address>`. It fetches Blood's
+   own packages once. Without `--kit` the new app fetches the kit from that clone, which then has to stay where it is.
+
+No Apple account is needed until an app is for other people. `doctor` says what is still missing.
 
 ## Limits
 
