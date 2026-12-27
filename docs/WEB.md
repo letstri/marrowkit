@@ -286,6 +286,15 @@ ours about 6 KB; the core is 41.7 KB of wasm.
 
 The kit as built is 17 component files, 544 lines, 11 to 63 each; `marrowkit.css` is 156 lines.
 
+As the example is now, a person writes for the site: `client.tsx` 3 lines, `router.tsx` 13, `tasks.ts` 48 (the store,
+the tabs, the effects), `__root.tsx` 35, `{-$show}.tsx` 20, `tasks.$id.tsx` 22, `app.css` 7, shadcn's `utils.ts` 7,
+`routes.marrow` 11 and `vite.config.ts` 37: 203, beside a core of 173 and screens of 50 that the desktop has too. Generated:
+`core.ts` 95, `types.ts` 62, `screens.tsx` 128. The kit's own for it: `react.ts` 20, `start.tsx` 23, `vite.ts` 62.
+
+What `/` loads, bytes and gzip: HTML 7.6 KB, 2.2; CSS 54 KB, 10.0; JavaScript 499 KB, 164.6; the core 107 KB, 40.8.
+Fonts are beside that. With a thousand tasks a letter typed shows in 50 to 110 ms, a task added in 60 to 145 ms and
+a filter in 70 to 115 ms, by browser; every row is drawn, and nothing is windowed.
+
 ## React first
 
 React 19, alone. UI SDK's React adapter is its widest (56 components) and needs React 19; its
@@ -367,6 +376,7 @@ What the shared screens need beyond a prop each:
 - `marrowkit` (`registry:style`): `tokens.css`, `marks.css`, `marrowkit.css`, the dependencies, and
   `css: { "@import \"./styles/marrowkit.css\"": {} }`.
 - `marrowkit-plain` (`registry:item`): `marrowkit.plain.css` and the joining `lib/utils.ts`.
+- `marrow` (`registry:item`): what an app with a core of Blood adds, `react.ts`, `start.tsx` and `vite.ts` under `src/marrow/`.
 - one `registry:ui` item a component. `dialog` and `toaster` are drawn with `button` and name it whole
   (`letstri/marrowkit/button`), since shadcn takes a bare name for its own registry's.
 
@@ -377,16 +387,36 @@ the local server, type-checks and builds the app, and measures the button on its
 
 ## The core in a web app
 
-`marrow bind` writes `core.ts`: the module is compiled once (top-level `await`; the browser streams
+`marrow bind` writes `core.ts`: the module is compiled once (`await loadCore()`; the browser streams
 `core.wasm`, the server has it inside its own bundle, by Vite's `?url&inline`, since a prerender could
 not otherwise find it), and `class Core` has `send(msg: Msg)`, a typed getter for each view model,
 `subscribe` and `onEffect`. View models are cached by call until the next message, so React sees
 stable objects. A call costs microseconds (3.3 µs for the list in Node).
 
-A `Core` belongs to a router: `getRouter()` makes one, so the server has one a request. State crosses
-to the browser through the Router's `dehydrate` and `hydrate` as a `Loaded` message. The URL is the
+A `Core` belongs to a router: `getRouter()` makes one, so the server has one a request. The page the server sent is
+painted first; `start()` (`marrow/start.tsx`, all of the app's `client.tsx`) brings the core in and only then
+hydrates. When the core does not come the page stays, readable and with its links working, under an alert with Try
+again. It asks for the core again and then loads the page anew, since React hears no events on a document in which
+another root was drawn first.
+
+The core is not preloaded by a link: WebKit does not take the preloaded one for the one fetched, and downloads both.
+
+State the server has crosses to the browser through the Router's `dehydrate` and `hydrate` as a `Loaded` message.
+The example's server has none: the tasks are the browser's. So its view models say `ready`, false until the tasks have
+come, and the page that is sent says neither how many there are nor that there are none; the first screen reads them in
+an effect of its own, not the root's, which runs before the screens below it are hydrated. The URL is the
 Router's: a route reads the view model its address names (`core.list(show)`), so a preload changes
-nothing on the page being shown; a guard reads a view model in `beforeLoad` and redirects.
+nothing on the page being shown. The example has no redirect: an address that is none of its own is answered with 404
+and says so (`notFound()` in `beforeLoad`), and a task this browser has not is said by its number, since only the
+browser can know.
+
+### The tasks of the example
+
+They are in `localStorage`, by UI SDK's `createLocalStorage`. What is there and is not a list of tasks is said and never
+written over; a browser that keeps nothing, or has no more room, says so; the page works on in memory. Two tabs hear
+each other: a save in one is read by the others at once, and a tab given back by the back/forward cache reads anew. A
+save writes the whole list, so if two tabs change it within the same few milliseconds, before either has heard, the
+later one counts.
 
 ### The hydration error, found
 
@@ -397,7 +427,7 @@ false`; the HTML's dehydrated match was `{"show":"done"}`. The cause: `crawlLink
 filter links `/?show=open` and `/?show=done`, and a static file has no query, so all three
 addresses were written to the one `index.html`, the last one winning; the page at `/` then carried
 another address's match ids, the Router found none for its own, and started the route from
-nothing. It was neither the wasm's top-level `await` nor code splitting.
+nothing. It was neither how the wasm was loaded nor code splitting.
 
 Two things follow, and the example takes both. A screen that is prerendered must differ from
 another by its *path*: the example's filter becomes `/`, `/open`, `/done`. And the prerender skips
@@ -418,8 +448,10 @@ Playwright, in Chromium, WebKit and Firefox, on the gallery and the example, no 
   innermost layer and focus returns to its opener; arrows move in menus, tabs and radio groups.
 - **Focus:** the ring shows after a key and not after a press; it is not clipped by a notch.
 - **Accessibility:** `ariaSnapshot()` of each gallery section against a committed snapshot.
-- **Behaviour (example):** type and Enter adds; the toast is announced; a filter link changes the
-  URL and the list; a row's link opens its page; Back returns; an unknown id redirects.
+- **The example:** its addresses, prerendered files and links; the filter keeps focus and what is typed; the store kept,
+  damaged, refused and full; two tabs; a core that does not come; all of it by keyboard; its accessibility tree; both
+  schemes, Reduce Motion, 375 and 1280 px, long titles, a thousand tasks. A second file runs the dev server on a copy,
+  saves a screen and the core, and has `marrow` refuse one.
 - **Look:** screenshots of the gallery in both themes against committed ones; **and the gallery
   built without Tailwind must give the same screenshots**, which is what keeps the plain
   stylesheet honest.
@@ -431,7 +463,7 @@ Playwright, in Chromium, WebKit and Firefox, on the gallery and the example, no 
 - **Room:** 320 px wide with nothing off the side (a page at 400%), right to left, a finger's targets.
 - **Console:** no error or warning on any page.
 
-The gallery's are 39 tests in `web/tests/gallery.spec.ts`, the plain example's 4. Two are not run in one
+The gallery's are 39 tests in `web/tests/gallery.spec.ts`, the plain example's 4, the site's 24. Two are not run in one
 browser each: forced colours in WebKit, which has none, and touch in Firefox, for which Playwright has
 none. The committed pictures were taken on macOS; another system draws type differently and takes its
 own. The two builds are compared with each other, so that test holds anywhere; a pixel may be two steps

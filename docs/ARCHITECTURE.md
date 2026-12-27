@@ -64,7 +64,8 @@ it is tested once. This is also what makes the screens the same on every platfor
 
 A message a control carries is a core `Msg`. Two are navigation and belong to the platform's router:
 `Msg.Go { to: Screen }` and `Msg.Back`. On the desktop the shell hands them to `route`; on the web the
-translator turns `Go` into a TanStack `<Link>` (a real `<a href>`) and `Back` into `router.history.back()`.
+translator turns `Go` into a TanStack `<Link>` (a real `<a href>`) and `Back` into `useBack()`: the page before,
+or home from the first page of a tab, where there is none.
 So the address is the only place that says what is shown, and the core keeps no copy of it: a view
 model takes what the address says as an argument (`Core.list(show)`, `Core.one(id)`). A desktop shell
 has messages of its own too (a theme, a toast closed), and wraps each screen in `v.scope`, which
@@ -102,7 +103,9 @@ web/
     styles/marrowkit.plain.css   for everyone else: the same look compiled once, committed
     styles/plain.entry.css       what the gate compiles it from
     lib/utils.ts           the joining `cn` of an app without Tailwind; one with it has shadcn's
-    marrow/react.ts        useCore, useVm (11 lines)
+    marrow/react.ts        useCore, useVm, useBack (20 lines)
+    marrow/start.tsx       starts the page once its core is in, or says that it did not come (23 lines)
+    marrow/vite.ts         the Vite plugin that runs marrow, so that no person has to (62 lines)
   contract.marrow          kit function -> web component, one line each (compiler's input)
   gallery/                 a Start app showing every component in every state; the browser tests run on it,
                            built twice: with Tailwind, and with no Tailwind on the plain stylesheet
@@ -112,7 +115,8 @@ examples/tasks/
   core/                    core.blood, wasm.blood (generated)      workspace member, package `tasks`
   app/                     screens.blood; shell.blood, store.blood, main.blood; parts.blood (what the
                            kit lacks); kit/ (its copy)             workspace member, the desktop app
-  web/                     the Start app: router.tsx, routes/, routes.marrow, generated src/marrow/ and src/screens/
+  web/                     the Start app: router.tsx, client.tsx, tasks.ts (the store and the effects), routes/,
+                           routes.marrow, generated src/marrow/ and src/screens/
 examples/plain/            a small Vite app with no Tailwind installed: the plain stylesheet, one
                            component's look rewritten by hand in CSS, and an override in the app's own CSS
 package.json, pnpm-workspace.yaml, pnpm-lock.yaml    one JavaScript workspace; every version is in the second
@@ -150,21 +154,23 @@ and imports `@ui-sdk/core/layer.css` and `marrowkit.plain.css` once. Both paths 
 4.24.1 against the registry built locally and served over HTTP; the GitHub address form was not,
 since nothing is pushed.
 
-Both from one source: the desktop steps, the web steps, and
+Both from one source: the desktop steps, the web steps, `npx shadcn@latest add letstri/marrowkit/marrow`, and
+one plugin in the site's `vite.config.ts`:
 
-```
-marrow web core/core.blood app/screens.blood --contract contract.marrow --routes routes.marrow --out web/src
+```ts
+marrow({ core: "../core/core.blood", screens: ["../app/screens.blood"], contract: "contract.marrow", routes: "routes.marrow" })
 ```
 
-which writes `src/marrow/types.ts`, `src/marrow/core.ts`, `src/marrow/core.wasm` and
-`src/screens/screens.tsx`. `marrow` is built with `blood build compiler` from this repository; a
-project with a shared core has Blood installed already.
+Nobody runs `marrow` by hand: the plugin does, before a build and in dev at each save (COMPILER.md). It
+writes `src/marrow/types.ts`, `src/marrow/core.ts`, `src/marrow/core.wasm` and
+`src/screens/screens.tsx`. The plugin runs the `marrow` on the PATH, built with
+`blood build compiler` from this repository, or what its option `marrow` names: the example names
+`compiler/` itself, through `blood run`. A project with a shared core has Blood installed already.
 
 No npm package is needed for the first version: components arrive as files, and what `marrow` writes
 are files in the app. On npm `marrowkit` and the scope `@marrowkit` looked free on 2026-12-27 and
-should be reserved by the owner when the repository goes public; the first package that would be
-worth publishing is a Vite plugin that runs `marrow` on change (`@marrowkit/vite`). If the names are
-gone by then, `@letstri/marrowkit-vite`; nothing else in the design carries the name.
+should be reserved by the owner when the repository goes public. The Vite plugin is a file too; it would be
+the first worth publishing (`@marrowkit/vite`, or `@letstri/marrowkit-vite` if the name is gone by then).
 
 ### Versions and the gate
 
@@ -182,7 +188,8 @@ every component with the kit's variants); the
 plain stylesheet compiled again and diffed as the tokens are; `shadcn registry validate`; the gallery
 built both ways and its browser tests, among them its screenshots with Tailwind and without, equal
 to the pixel; the example built both ways (`blood build examples/tasks/app`,
-`marrow web` then `vite build` with prerender) and its browser tests; `examples/plain`, built, tested and
+`marrow web` into a copy, which fails the gate when a committed file is not what the source gives, then
+`vite build` with prerender) and its browser tests, on the built site and on a dev server; `examples/plain`, built, tested and
 with no Tailwind among its packages. The two install paths need the network, so they run only when
 asked: `sh check.sh installs`.
 
@@ -211,9 +218,9 @@ In `CHANGELOG.md` each direction writes under its own heading.
 
 | Layer | Desktop (Blood) | Shared | Web uses as it is | Ours on the web |
 |---|---|---|---|---|
-| Reactivity | `rx` | `rx` inside the core (wasm) | React, `useSyncExternalStore` | `useVm`, 11 lines |
-| Routing | `route` | the `Screen` enum and the routes table | TanStack Router: links, params, search, guards, history, scroll | route files, about 13 lines each |
-| Async data | `flow.Resource`, `flow.Jobs` | `Effect` and `Msg` types | TanStack Query, Router loaders, pending and error components | the effect switch in `router.tsx` |
+| Reactivity | `rx` | `rx` inside the core (wasm) | React, `useSyncExternalStore` | `useVm`, 4 lines |
+| Routing | `route` | the `Screen` enum and the routes table | TanStack Router: links, params, search, guards, history, scroll | route files, about 20 lines each |
+| Async data | `flow.Resource`, `flow.Jobs` | `Effect` and `Msg` types | TanStack Query, Router loaders, pending and error components | the effect switch, `tasks.ts` in the example |
 | Behaviour | `prim` | none (it is input handling) | UI SDK: focus, roving, typeahead, layers, dismissal, positioning | nothing |
 | Look | `kit/` | the contract (names, variants, sizes) | Tailwind 4 by default; nothing at all on the plain stylesheet | `web/registry/ui`, 11 to 63 lines a component, the look one object in each |
 | Tokens | `kit/theme.blood`, `pixel.blood` | those files are the source | CSS custom properties | none (generated) |
@@ -311,6 +318,10 @@ Order: 0, then 1 ∥ 2 ∥ 3, then 4 ∥ 5, then 6.
 - No screen reader was run on the web kit: its roles, names and descriptions are tested, not what one says.
 - The registry was not served from GitHub (nothing was pushed); `--base ui-sdk` exists in the CLI but is not in shadcn's prose docs.
 - The web look was not compared with the desktop pixel by pixel, nor at fractional device pixel ratios.
-- Hot reload was timed to the file `marrow` writes (COMPILER.md), not to the changed page. Motion's `linear()` curves are generated and held to the
+- Motion's `linear()` curves are generated and held to the
   spring's own path by a test, but no component plays one yet.
+- The site was served by Vite's preview, with its server; not from a static host alone, where `/tasks/2` needs the
+  host to answer with a page that is not another's, nor by a hosted server.
+- `letstri/marrowkit/marrow` was not installed into an app of its own.
+- A page a browser keeps alive and gives back (the back/forward cache) reads the tasks again; no test does that.
 - The npm names were reported free; not checked here.
