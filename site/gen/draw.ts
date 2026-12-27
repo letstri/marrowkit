@@ -2,6 +2,7 @@ import { Marked } from "marked"
 import { createHighlighter, type ThemeRegistration } from "shiki"
 import type { Block, Page } from "./page.ts"
 import grammar from "./blood.grammar.ts"
+import { base } from "./files.ts"
 
 // Markdown and code as HTML, once, as the site is built: a reader's browser gets neither library.
 
@@ -16,7 +17,7 @@ const names = Object.keys(inks)
 const colour = (i: number) => "#00000" + (i + 1)
 const theme: ThemeRegistration = { name: "inks", type: "light", fg: "#000000", bg: "#ffffff", settings: names.map((n, i) => ({ scope: inks[n], settings: { foreground: colour(i) } })) }
 const shiki = await createHighlighter({
-  langs: ["tsx", "ts", "css", "json", "sh", "yaml", grammar],
+  langs: [grammar],
   themes: [theme],
 })
 
@@ -41,6 +42,8 @@ const marked = new Marked({
   renderer: {
     // A doc comment's "<title>" is words, not an element.
     html: (t) => escape(t.text),
+    // An address of the site is under the path it is served under.
+    link(t) { return `<a href="${t.href.startsWith("/") ? base : ""}${escape(t.href)}">${this.parser.parseInline(t.tokens)}</a>` },
     // A table scrolls in its own room, and so takes the keyboard.
     table(t) {
       const row = (cells: typeof t.header, tag: string) => `<tr>${cells.map((c, i) => (tag === "td" && i === 0 ? `<th scope="row">${this.parser.parseInline(c.tokens)}</th>` : `<${tag}${tag === "th" ? ' scope="col"' : ""}>${this.parser.parseInline(c.tokens)}</${tag}>`)).join("")}</tr>`
@@ -55,16 +58,14 @@ export type Drawn =
   | { h: 2 | 3; text: string; id: string }
   | { html: string }
   | DrawnCode
-  | Extract<Block, { table: unknown } | { facts: unknown } | { pair: unknown } | { index: unknown }>
-  | { fold: string; inside: DrawnCode }
+  | Extract<Block, { table: unknown } | { frame: unknown } | { index: unknown }>
   | { columns: Drawn[][] }
-export type DrawnCode = { code: string; file?: string; line?: number }
+export type DrawnCode = { code: string; file?: string }
 export type DrawnPage = Omit<Page, "blocks" | "from"> & { blocks: Drawn[]; from: string }
 
 export function drawn(b: Block): Drawn {
   if ("prose" in b) return { html: html(b.prose) }
-  if ("code" in b) return { code: coloured(b.code, b.lang).join("\n"), file: b.file, line: b.line }
-  if ("fold" in b) return { fold: b.fold, inside: drawn(b.inside) as DrawnCode }
+  if ("code" in b) return { code: coloured(b.code, b.lang).join("\n"), file: b.file }
   if ("columns" in b) return { columns: b.columns.map((c) => c.map(drawn)) }
   return b
 }

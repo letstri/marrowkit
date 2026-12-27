@@ -2,7 +2,8 @@ import type { DrawnPage } from "../gen/draw.ts"
 import all from "../.gen/site.json"
 
 export const site = all
-export type Entry = { path: string; title: string; line: string }
+/** An address of the site under the path it is served under. */
+export const at = (path: string) => all.base + path
 
 const files = import.meta.glob<DrawnPage>("../.gen/pages/**/*.json", { import: "default" })
 type Held = Promise<DrawnPage> & { status?: string; value?: DrawnPage }
@@ -32,6 +33,6 @@ export function head(path: string, title: string, line: string) {
       { property: "og:title", content: title }, { property: "og:description", content: line }, { property: "og:url", content: url }, { property: "og:type", content: "website" },
       { property: "og:site_name", content: "MarrowKit" }, { property: "og:image", content: site.site + "/picture.png" }, { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: url }, { rel: "alternate", type: "text/markdown", href: (path === "/" ? "/index" : path) + ".md" }],
+    links: [{ rel: "canonical", href: url }, { rel: "alternate", type: "text/markdown", href: at(path === "/" ? "/index" : path) + ".md" }],
   }
 }

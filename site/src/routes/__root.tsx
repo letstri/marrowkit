@@ -3,13 +3,14 @@ import { Preferences } from "@ui-sdk/react/preferences"
 import { Bar, Foot } from "../chrome"
 import { early } from "../early"
 import { Missing } from "../missing"
+import { at } from "../pages"
 import { theme } from "../theme"
 import "../site.css"
 
 export const Route = createRootRoute({
   head: () => ({
     meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, { name: "color-scheme", content: "light dark" }],
-    links: [{ rel: "icon", type: "image/svg+xml", href: "/icon.svg" }],
+    links: [{ rel: "icon", type: "image/svg+xml", href: at("/icon.svg") }],
   }),
   component: Root,
   notFoundComponent: Missing,
@@ -20,7 +21,7 @@ function Root() {
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: early }} /><HeadContent /></head>
-      <body className="mk-page">
+      <body>
         <Preferences preferences={[theme]}>
           <a className="skip" href="#content">Skip to the page</a>
           <Bar path={path} />

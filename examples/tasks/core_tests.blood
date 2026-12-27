@@ -1,0 +1,97 @@
+namespace tasks
+
+// The core's tests: messages in, effects and view models out, and no window.
+
+/// A core with three tasks loaded, the first done.
+priv fn loaded() -> Core {
+    let c = Core.new()
+    assert c.take(Act.Loaded { tasks: [Task { id: 1, title: "Read the README", done: true }, Task { id: 2, title: "Copy the kit" }, Task { id: 3, title: "Write a view" }] }).is_empty()
+    c
+}
+
+priv fn titles(m: ListVm) -> Vec<str> { [t.title.clone() for t in m.rows] }
+
+test "what is typed is added as a task, kept and said" {
+    let c = loaded()
+    assert !c.list(.All).can_add
+    assert c.take(Act.Draft { text: "  Buy milk " }).is_empty() && c.list(.All).can_add
+    let out = c.take(Act.Add)
+    let m = c.list(.All)
+    assert m.rows[3] == Task { id: 4, title: "Buy milk" } && m.left == 3 && m.draft == "" && !m.can_add
+    assert out == [Effect.Save { tasks: m.rows.clone() }, Effect.Toast { title: "Added" }]
+}
+
+test "a blank title adds nothing" {
+    let c = loaded()
+    for text in ["", "   "] {
+        let _ = c.take(Act.Draft { text: text.clone() })
+        assert !c.list(.All).can_add && c.take(Act.Add).is_empty()
+    }
+    assert c.list(.All).rows.len() == 3
+}
+
+test "the list shows what its filter lets through, and always counts them all" {
+    let c = loaded()
+    assert titles(c.list(.All)) == ["Read the README", "Copy the kit", "Write a view"]
+    assert titles(c.list(.Open)) == ["Copy the kit", "Write a view"]
+    assert titles(c.list(.Done)) == ["Read the README"]
+    for show in [Filter.All, Filter.Open, Filter.Done] { assert c.list(show).left == 2 && c.list(show).show == show }
+}
+
+test "an empty list says what to do about it" {
+    let c = Core.new()
+    // Not before the tasks have come: until then nobody knows that there are none.
+    assert !c.list(.All).ready && !c.one(1).ready
+    let _ = c.take(Act.Loaded { tasks: [] })
+    assert c.list(.All).ready && c.one(1) == OneVm { ready: true, found: false, id: 1, title: "", done: false }
+    assert c.list(.All).rows.is_empty() && c.list(.All).empty == "Add the first task above."
+    assert c.list(.Done).empty == "No task matches this filter."
+}
+
+test "checking a task counts it done everywhere, and keeps it" {
+    let c = loaded()
+    let out = c.take(Act.Toggle { id: 2 })
+    assert c.one(2) == OneVm { ready: true, found: true, id: 2, title: "Copy the kit", done: true } && c.list(.All).left == 1
+    assert out == [Effect.Save { tasks: c.list(.All).rows }]
+    let _ = c.take(Act.Toggle { id: 2 })
+    assert !c.one(2).done && c.list(.All).left == 2
+}
+
+test "a task that is not there is not found" {
+    assert !loaded().one(99).found && !Core.new().one(1).found
+}
+
+test "a new task's id is past every id that was loaded" {
+    let c = Core.new()
+    let _ = c.take(Act.Loaded { tasks: [Task { id: 40, title: "Old" }, Task { id: 7, title: "Older" }] })
+    let _ = c.take(Act.Draft { text: "New" })
+    let _ = c.take(Act.Add)
+    assert c.list(.All).rows[2].id == 41
+}
+
+test "navigation is the window's: the core does nothing with it" {
+    let c = loaded()
+    let before = c.list(.All)
+    assert c.take(Act.Go { to: Screen.One { id: 1 } }).is_empty() && c.take(Act.Back).is_empty()
+    assert c.list(.All) == before
+}
+
+test "after every message the memo is up to date, and typing does not count the tasks again" {
+    let c = loaded()
+    let runs = c.left.runs()
+    for text in ["B", "Bu", "Buy"] {
+        let _ = c.take(Act.Draft { text: text.clone() })
+        assert c.left.fresh(c.r) && c.left.runs() == runs
+    }
+    for m in [Act.Add, Act.Toggle { id: 1 }] {
+        let _ = c.take(m.clone())
+        assert c.left.fresh(c.r)
+    }
+    assert c.left.runs() == runs + 2
+}
+
+test "every screen's address names it again, and is a path with no query" {
+    let all = [(HOME, "/"), (Screen.List { show: Filter.Open }, "/open"), (Screen.List { show: Filter.Done }, "/done"), (Screen.One { id: 7 }, "/tasks/7")]
+    for (at, path) in all { assert route.Route.path<Screen>(at) == path && route.round_trips(at) }
+    for path in ["/late", "/open/2", "/tasks", "/tasks/two", "/tasks/2/3"] { assert route.resolve<Screen>(path) is .None }
+}

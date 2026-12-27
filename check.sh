@@ -1,30 +1,25 @@
 #!/bin/sh
 # The one gate of the repository.
 #
-#   sh check.sh                  every step, in the order below
-#   sh check.sh compiler         the steps of one part; several may be named:
-#                                private desktop compiler web example site
-#   sh check.sh installs         the two install paths of docs/WEB.md in scratch apps; it needs the
-#                                network, so it runs only when named
+#   sh check.sh             every part, in the order below
+#   sh check.sh desktop     one part; several may be named
 #
-#   private    nothing of another application, no person's path or address, no maker's logo; one version and one licence
-#   desktop    desktop/check.sh
-#   compiler   marrow's check, tests and lint; the tokens it writes are the committed ones; what it
-#              writes for the example type-checks; the contract matches the kit and the web
-#   web        the plain stylesheet compiled again is the committed one; the registry is valid and
-#              serves only web/registry; the gallery, built with Tailwind and without, looks the same
-#   example    the tasks example: core, desktop app, then the web app, whose committed files are what
-#              marrow writes from the source; the example with no Tailwind
-#   site       the documentation: written whole from the repository, so what has no page, a sample whose
-#              text has moved, a link that leads nowhere or a page over its weight fails its build
-#   browser    (part of web, example and site) Playwright on each built site
+#   private    nothing of another application, no person's path or address, no maker's logo; one version
+#   desktop    the packages and the kit in a tree of their own, as a stranger's clone would be: they
+#              lock, check, test and lint with no finding; every blood block of every README compiles,
+#              and one with a main and no window is run; an app in another folder, made as the READMEs
+#              say, fetches the umbrella from a Git repository made of that tree, runs, names every
+#              package and builds
+#   example    each example: its copy of the kit is the kit, it checks, tests, lints and builds, writes
+#              its pages as static HTML, and an app started from it as its README says checks and tests
+#   site       the documentation: the drawings committed for it are what the kit draws now, and it is
+#              built from the repository: what has no page, a sample whose text has moved, a link that
+#              leads nowhere or a page over its weight fails its build; then the browser tests of what
+#              was built, on the server it has in production
 #
-# A step whose part is not in the repository yet is skipped and named; it runs by itself once the
-# file it waits for exists, so nobody edits this script to turn one on. Everything is written to a
-# temporary folder or to a folder .gitignore names (.blood, dist, .tanstack, test-results), and each
-# site is served on a free port, so two worktrees can run this at once.
-#
-# It needs Blood (desktop/install.sh), Node and, once a clone: pnpm install
+# Everything is written to a temporary folder or to one .gitignore names, and the site is served on a
+# free port, so two worktrees can run this at once. It needs git, Blood (install.sh brings the version
+# workspace.blood pins) and, for the site, Node with "pnpm install" run once in site/.
 # MK_BROWSERS=all fails when a browser is missing, instead of leaving it out by name.
 set -eu
 LC_ALL=C
@@ -43,228 +38,244 @@ die() { printf 'check: %s\ncheck: FAILED at: %s\n' "$*" "$step" >&2; exit 1; }
 # A command whose output matters only when it fails.
 run() { "$@" > "$tmp/log" 2>&1 || { cat "$tmp/log" >&2; die "did not pass: $*"; }; }
 
-# Every file Git has or would take, without desktop/ files that quote the names they look for.
-files() { git ls-files -co --exclude-standard | while IFS= read -r f; do [ ! -f "$f" ] || printf '%s\n' "$f"; done; }
+toolchain=$(sed -n 's/.*toolchain: *"\([^"]*\)".*/\1/p' workspace.blood)
+version=$(sed -n 's/^pub const VERSION: str = "\([^"]*\)".*/\1/p' all/marrowkit.blood)
+[ -n "$toolchain" ] && [ -n "$version" ] || die "no toolchain pin or VERSION found"
+name_of() { sed -n 's/^ *name: *"\([^"]*\)".*/\1/p' "$1/package.blood" | head -1; }
 
 private() {
     say "private: names, paths, addresses, logos"
     # Each pattern has one letter in brackets, so this file does not match itself.
-    app='(^|[^A-Za-z])Fina[l]([^A-Za-z]|$)|fina[l]-ui|Fina[l]Marks|~/\.fina[l]|[b]loomkit|[-]-bk-'
+    apps='(^|[^A-Za-z])Fina[l]([^A-Za-z]|$)|fina[l]-ui|Fina[l]Marks|~/\.fina[l]|^namespace fina[l]$|[b]loomkit|[-]-bk-'
     makers='claud[e]|code[x]|opena[i]|antigravit[y]|gro[k]|anthropi[c]|postho[g]'
     person='/Users/[A-Za-z]|[/]private/tmp|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z]+'
-    files > "$tmp/files"
-    # desktop/check.sh holds the same patterns plainly; the installer and the font licence are others' texts.
-    grep -vx 'desktop/check\.sh' "$tmp/files" > "$tmp/texts"
-    grep -vxE 'desktop/install\.sh|desktop/fonts/OFL\.txt' "$tmp/texts" > "$tmp/ours"
+    # Every file Git has or would take. The installer and the font licence are others' texts.
+    git ls-files -co --exclude-standard | while IFS= read -r f; do [ ! -f "$f" ] || printf '%s\n' "$f"; done > "$tmp/files"
+    grep -vxE 'install\.sh|fonts/OFL\.txt' "$tmp/files" > "$tmp/ours"
     found() { # <list> <what> <grep flags...>
         list=$1; what=$2; shift 2
         if tr '\n' '\0' < "$list" | xargs -0 grep -n "$@" /dev/null >&2; then die "$what (above)"; fi
     }
-    found "$tmp/texts" "another application's name" -IE -e "$app"
-    found "$tmp/texts" "a maker's name" -IiE -e "$makers"
+    found "$tmp/files" "another application's name" -IE -e "$apps"
+    found "$tmp/files" "a maker's name" -IiE -e "$makers"
     found "$tmp/ours" "a person's folder or address" -IE -e "$person"
-    # Fonts, pictures and wasm too: a build can leave its folder in them.
+    # Fonts and pictures too: a build can leave its folder in them.
     found "$tmp/ours" "a person's folder in a binary file" -aE -e '/Users/[A-Za-z]'
     if grep -iE "$makers" "$tmp/files" >&2 || grep -E 'Marks|(^|/)marks\.(json|py)$' "$tmp/files" >&2; then die "a file named as a maker's logo (above)"; fi
 
-    say "private: one version, one licence"
-    version=$(sed -n 's/^pub const VERSION: str = "\([^"]*\)".*/\1/p' desktop/all/marrowkit.blood)
-    [ -n "$version" ] || die "desktop/all/marrowkit.blood has no VERSION"
-    for m in compiler/package.blood examples/*/*/package.blood; do
+    say "private: one version ($version)"
+    for m in */package.blood examples/*/package.blood; do
         grep -q "^ *version: \"$version\"" "$m" || die "$m is not at version $version"
     done
-    # desktop/ has the licence too, for whoever takes that folder alone; a comment may stand over it there.
-    sed -n '/^MIT License/,$p' desktop/LICENSE.md | diff LICENSE - >&2 || die "LICENSE and desktop/LICENSE.md differ (above)"
     grep -q "^## $version" CHANGELOG.md || die "CHANGELOG.md has no section for $version"
 }
 
-desktop() {
-    say "desktop: desktop/check.sh"
-    sh desktop/check.sh || die "desktop/check.sh did not pass"
+kit_into() { # <folder> <namespace>: the kit as an app copies it
+    mkdir -p "$1"
+    for f in "$root"/kit/*.blood; do sed "1s/^namespace .*/namespace $2/" "$f" > "$1/$(basename "$f")"; done
 }
-
-# Lint of one package, silent but for its findings. The kit copied into an app is linted in desktop/.
+# Lint, silent but for its findings, where it stands. The kit copied into an app is the kit, whose looks are answered there.
 lint() {
-    out=$(blood lint "$1" 2>&1 | grep -E '((advice|warning|error) lint\[|^error)' | grep -v '/kit/' || true)
-    [ -z "$out" ] || { printf '%s\n' "$out" >&2; die "lint has findings in $1; blood-lint.json holds the answered ones"; }
-}
-# A machine that has not built this yet has none of the packages package.lock names; one that has fetches nothing.
-fetched() { [ -n "${got:-}" ] || run blood pkg fetch; got=1; }
-blood_package() { fetched; run blood check "$1"; run blood test "$1"; lint "$1"; }
-
-marrow=$tmp/marrow
-built_marrow() { fetched; [ -x "$marrow" ] || run blood build compiler -o "$marrow"; }
-
-compiler() {
-    say "compiler: blood check, test, lint"
-    if grep 'Dep {' compiler/package.blood | grep -v 'source: \.Blood'; then die "compiler/ depends on a package that is not Blood's own (above)"; fi
-    blood_package compiler
-
-    say "compiler: marrow tokens writes the committed tokens.css"
-    if [ -f compiler/tokens.blood ]; then
-        built_marrow
-        run "$marrow" tokens desktop/kit/theme.blood desktop/kit/motion.blood desktop/kit/pixel.blood -o "$tmp/tokens.css"
-        diff web/registry/styles/tokens.css "$tmp/tokens.css" >&2 || die "web/registry/styles/tokens.css is stale: run marrow tokens"
-    else skip "marrow tokens (waits for compiler/tokens.blood)"; fi
-
-    say "compiler: marrow bind writes TypeScript that checks"
-    if [ ! -f compiler/bind.blood ]; then skip "marrow bind (waits for compiler/bind.blood)"
-    elif ! grep -q '^pub fn update(' examples/tasks/core/*.blood; then skip "marrow bind on the example (waits for update in examples/tasks/core)"
-    else
-        node_ready
-        built_marrow
-        copy_tree
-        mkdir "$tmp/bind"
-        (cd "$tmp/tree" && run "$marrow" types examples/tasks/core/core.blood -o "$tmp/bind/types.ts" && run "$marrow" bind examples/tasks/core/core.blood -o "$tmp/bind")
-        # Beside the web package, whose types it needs; the folder is one .gitignore names.
-        rm -rf web/dist/bind; mkdir -p web/dist/bind; cp -R "$tmp/bind/." web/dist/bind/
-        printf '{ "extends": "../../tsconfig.json", "include": ["."] }\n' > web/dist/bind/tsconfig.json
-        (cd web && run pnpm exec tsc --noEmit -p dist/bind)
-    fi
-
-    say "compiler: marrow check-contract"
-    if [ -f compiler/contract.blood ]; then
-        built_marrow
-        run "$marrow" check-contract web/contract.marrow --kit desktop/kit --web web/registry
-    else skip "marrow check-contract (waits for compiler/contract.blood)"; fi
+    out=$(blood lint "$@" 2>&1 | grep -E '((advice|warning|error) lint\[|^error)' | grep -v '/kit/' || true)
+    [ -z "$out" ] || { printf '%s\n' "$out" >&2; die "lint has findings (above); blood-lint.json holds the answered ones"; }
 }
 
-node_ready() { [ -d node_modules ] && [ -d web/node_modules ] || die "run \"pnpm install\" once in this clone"; }
-
-# The repository as a clone has it, for a command that writes beside its sources.
-copy_tree() {
-    [ ! -d "$tmp/tree" ] || return 0
-    mkdir "$tmp/tree"
-    files > "$tmp/tree.files"
-    tar -cf - -T "$tmp/tree.files" | (cd "$tmp/tree" && tar -xf -)
-}
-
-# A site: built with its pages, type-checked, then Playwright on what was built.
-built_site() { # <package folder>
-    say "$1: vite build, tsc"
-    (cd "$1" && run pnpm run build && run pnpm run typecheck)
-    say "$1: browser tests"
-    (cd "$1" && run pnpm run test)
-    grep '^skip: ' "$tmp/log" | sed 's/^skip: //' | sort -u | while IFS= read -r l; do skip "$1 in $l"; done
-}
-
-web() {
-    node_ready
-    say "web: marrowkit.plain.css is what the components compile to"
-    (cd web && run node plain.mjs "$tmp/plain.css")
-    diff web/registry/styles/marrowkit.plain.css "$tmp/plain.css" >&2 || die "web/registry/styles/marrowkit.plain.css is stale: in web/, pnpm run plain"
-
-    say "web: the registry"
-    run pnpm exec shadcn registry validate
-    node -e '
-const fs = require("fs"), path = require("path"), root = process.cwd(), ours = path.join(root, "web", "registry") + path.sep
-const bad = (m) => { console.error(m); process.exitCode = 1 }
-const r = JSON.parse(fs.readFileSync("registry.json", "utf8"))
-if (r.include) bad("registry.json: \"include\" is not used here: list every item in this file")
-for (const item of r.items) for (const f of item.files ?? []) {
-  const at = path.resolve(root, f.path)
-  if (!fs.existsSync(at)) bad(item.name + ": " + f.path + " does not exist")
-  else if (!fs.realpathSync(at).startsWith(ours)) bad(item.name + ": " + f.path + " is outside web/registry")
-}
-// What a file imports, its item says: pnpm lets an app import only what its package.json names. The app has
-// React and Vite already; the plain look asks the app for two imports of its own, those of examples/plain.
-const needs = (text) => [...text.matchAll(/(?:from|import) "([^"]+)"/g)].map((m) => m[1]).filter((i) => !/^([.@]?\/|\.|node:)/.test(i)).map((i) => i.split("/").slice(0, i[0] === "@" ? 2 : 1).join("/"))
-for (const item of r.items) {
-  const has = [...(item.dependencies ?? []).map((d) => d.replace(/(?!^)@.*/, "")), "react", "react-dom", "vite", "tailwindcss"]
-  const texts = (item.files ?? []).map((f) => fs.readFileSync(f.path, "utf8"))
-  if (item.name === "marrowkit-plain") texts.push(...fs.readFileSync("examples/plain/src/main.tsx", "utf8").split("\n").filter((l) => /\.css"$/.test(l)))
-  for (const i of new Set(texts.flatMap(needs))) if (!has.includes(i)) bad(item.name + " imports " + i + ", and does not list it")
-}' || die "registry.json serves what it should not (above)"
-    built_site web
-}
-
-example() {
-    say "example: the core and the desktop app"
-    # The core is compiled to wasm and shared by every platform: no ui in it.
-    if grep -nE '(^|[^A-Za-z_."])ui\.[A-Za-z]' examples/tasks/core/*.blood | grep -vE '^[^:]*:[0-9]+: *//' >&2 \
-        || grep -nE 'name: "ui[".]' examples/tasks/core/package.blood >&2; then die "examples/tasks/core names ui (above)"; fi
-    blood_package examples/tasks/core
-    blood_package examples/tasks/app
-    if [ -d examples/tasks/app/kit ]; then
-        for f in desktop/kit/*.blood; do
-            sed '1s/^namespace .*/namespace tasks_app/' "$f" | cmp -s - "examples/tasks/app/kit/$(basename "$f")" \
-                || die "examples/tasks/app/kit/$(basename "$f") is not desktop/kit's in the namespace tasks_app"
-        done
-    else skip "the example's copy of the kit is the kit (waits for examples/tasks/app/kit)"; fi
-    run blood build examples/tasks/app -o "$tmp/tasks_app"
-
-    say "example: marrow web writes the committed files"
-    if [ ! -f compiler/view.blood ]; then skip "marrow web (waits for compiler/view.blood)"
-    elif [ ! -f examples/tasks/app/screens.blood ]; then skip "marrow web (waits for examples/tasks/app/screens.blood)"
-    else
-        built_marrow
-        copy_tree
-        (
-            cd "$tmp/tree"
-            run "$marrow" web examples/tasks/core/core.blood examples/tasks/app/screens.blood \
-                --contract web/contract.marrow --routes examples/tasks/web/routes.marrow --out "$tmp/out"
-        )
-        (cd "$tmp/out" && find . -type f) > "$tmp/written"
-        [ -s "$tmp/written" ] || die "marrow web wrote nothing"
-        while IFS= read -r f; do
-            cmp "$tmp/out/$f" "examples/tasks/web/src/$f" >&2 || die "examples/tasks/web/src/$f is stale: run marrow web"
-        done < "$tmp/written"
-        cmp "$tmp/tree/examples/tasks/core/wasm.blood" examples/tasks/core/wasm.blood >&2 || die "examples/tasks/core/wasm.blood is stale: run marrow web"
-    fi
-
-    node_ready
-    built_site examples/tasks/web
-
-    say "example: an app of one's own, as examples/new.mjs makes it"
-    run node examples/new.mjs "$tmp/new"
+# The manifest README.md says an app has, fetching the umbrella from a Git repository made of the
+# packages as they are here: $tmp/app/package.blood, whose app is $app.
+consumer() {
+    [ -z "${app:-}" ] || return 0
+    mkdir "$tmp/repo" "$tmp/app"
+    members=""
+    for m in */package.blood; do
+        p=$(dirname "$m")
+        mkdir "$tmp/repo/$p"
+        cp "$p"/*.blood "$tmp/repo/$p/"
+        members="$members\"$p\", "
+    done
+    printf 'Workspace { members: [%s], toolchain: "%s" }\n' "${members%, }" "$toolchain" > "$tmp/repo/workspace.blood"
     (
-        # Its packages are put beside it, since the commit it would fetch may not be there yet.
-        for p in rx route flow edit prim probe; do cp -R "desktop/$p" "$tmp/new/$p"; done
-        rm -rf "$tmp"/new/*/.blood
-        cd "$tmp/new"
-        grep -q "source: .Git { url: \"https://github.com/letstri/marrowkit.git\", $(cd "$root" && node -p 'require("./package.json").config.ref'), path: \"desktop/rx\" }" core/package.blood || die "core/package.blood fetches rx from somewhere else"
-        for m in core app; do sed 's/, source: \.Git {[^}]*}//' "$m/package.blood" > "$tmp/manifest" && cp "$tmp/manifest" "$m/package.blood"; done
-        sed 's/"core", "app"/&, "rx", "route", "flow", "edit", "prim", "probe"/' workspace.blood > "$tmp/manifest" && cp "$tmp/manifest" workspace.blood
+        cd "$tmp/repo"
+        git init -q .
+        git add -A
+        git -c user.name=check -c user.email=check@localhost commit -qm tree
+    )
+    rev=$(cd "$tmp/repo" && git rev-parse HEAD)
+    awk '/^```blood$/ { on = 1; next } /^```$/ { on = 0 } on && /^Package \{/ { it = 1 } on && it' README.md > "$tmp/consumer.blood"
+    [ -s "$tmp/consumer.blood" ] || die "README.md has no blood block that is the consumer's manifest"
+    sed "s|source: \.Git { url: \"[^\"]*\", [a-z]*: \"[^\"]*\", path: \"all\" }|source: .Git { url: \"file://$tmp/repo\", rev: \"$rev\", path: \"all\" }|" "$tmp/consumer.blood" > "$tmp/app/package.blood"
+    grep -q "file://$tmp/repo" "$tmp/app/package.blood" || die "the README's manifest has no .Git source for the umbrella to point at this tree"
+    grep -q "toolchain: \"$toolchain\"" "$tmp/app/package.blood" || die "the README's manifest does not pin Blood $toolchain"
+    app=$(name_of "$tmp/app")
+    # The package cache is a copy, so the person's own is not written. Its hidden files are what a
+    # fetch running beside this has half made.
+    cache=${BLOOD_PKG_CACHE:-$HOME/.cache/blood/v1/pkgs}
+    mkdir "$tmp/cache"
+    [ ! -d "$cache" ] || cp -R "$cache"/* "$tmp/cache/"
+}
+# Blood in an app made from that manifest.
+as_app() { (export BLOOD_PKG_CACHE="$tmp/cache" BLOOD_PKG_ALLOW_LOCAL=1; run "$@"); }
+
+desktop() {
+    # The tree: every package, and a package for each README block that is an app of its own.
+    #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
+    #   "Package {"    the consumer's manifest;
+    #   anything else  a test file of that README's own package, in place of its readme_tests.blood.
+    deps='Dep { name: "rx" }, Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }'
+    tree=$tmp/tree
+    mkdir "$tree" "$tree/docs" "$tmp/blocks"
+    members=""
+    for m in */package.blood; do
+        p=$(dirname "$m")
+        mkdir "$tree/$p"
+        cp "$p"/*.blood "$tree/$p/"
+        members="$members\"$p\", "
+    done
+    cp blood-lint.json "$tree/"
+    n=0
+    runs=""
+    for readme in README.md */README.md; do
+        rm -f "$tmp"/blocks/*
+        awk -v dir="$tmp/blocks" '/^```blood$/ { k++; on = 1; next } /^```$/ { on = 0 } on { print > (dir "/" k ".blood") }' "$readme"
+        for b in "$tmp"/blocks/*.blood; do
+            [ -f "$b" ] || continue
+            case $(sed -n 1p "$b") in
+                "namespace "*)
+                    n=$((n + 1))
+                    d=$tree/docs/d$n
+                    mkdir "$d"
+                    sed "1s/.*/namespace d$n/" "$b" > "$d/main.blood"
+                    [ "$readme" != kit/README.md ] || kit_into "$d/kit" "d$n"
+                    entry=""
+                    if grep -q '^pub fn main()' "$b"; then
+                        entry="entry: \"d$n.main\", "
+                        grep -q 'ui.WindowHost' "$b" || runs="$runs d$n"
+                    fi
+                    printf 'Package {\n    name: "d%s"\n    %sdeps: [%s]\n}\n' "$n" "$entry" "$deps" > "$d/package.blood"
+                    ;;
+                "Package {"*) ;;
+                *)
+                    p=$(dirname "$readme")
+                    [ -f "$tree/$p/package.blood" ] || die "$readme: a blood block that is not a package's test must begin with a namespace line or Package {"
+                    { printf 'namespace %s\n\n' "$p"; cat "$b"; } > "$tree/$p/readme_tests.blood"
+                    ;;
+            esac
+        done
+    done
+    [ "$n" -gt 0 ] || die "no README block was found"
+    printf 'Workspace { members: [%s"docs/*"], toolchain: "%s" }\n' "$members" "$toolchain" > "$tree/workspace.blood"
+
+    say "desktop: the packages, the kit and $n README programs: lock, check, test, lint"
+    (
+        cd "$tree"
         run blood pkg lock
         run blood check
-        run blood test app
-        run blood build app -o "$tmp/new_app"
-        ln -s "$root/examples/tasks/web/node_modules" web/node_modules
-        cd web
-        run npx --no-install vite build
-        run npx --no-install tsc --noEmit
-        [ -s dist/client/index.html ] || die "the site of a new app was not written"
+        run blood test
+        tail -1 "$tmp/log"
+        lint
+        for d in $runs; do run blood run "$d.main"; done
     )
 
-    say "example: the kit with no Tailwind"
-    if [ -f examples/plain/vite.config.ts ]; then
-        (cd examples/plain && run pnpm list --depth Infinity --parseable && if grep -i tailwind "$tmp/log" >&2; then die "examples/plain depends on Tailwind (above)"; fi)
-        built_site examples/plain
-        if grep -rliE 'tailwindcss|@tailwind' examples/plain/dist >&2; then die "examples/plain was built with Tailwind (above)"; fi
-    else skip "examples/plain (waits for its vite.config.ts)"; fi
+    say "desktop: an app of its own, as the READMEs say"
+    consumer
+    cd "$tmp/app"
+    # The root README's example, run as it says: main.blood beside that manifest.
+    awk '/^```blood$/ { k++; on = k == 1; next } /^```$/ { on = 0 } on' "$root/README.md" > main.blood
+    as_app blood pkg lock
+    as_app blood run
+    # The kit README's steps: the kit in the app's namespace, motion after ui.app, its program.
+    mkdir "$tmp/kitted" && cp package.blood "$tmp/kitted/" && cd "$tmp/kitted"
+    kit_into kit "$app"
+    with motion ui.app
+    awk '/^```blood$/ { on = 1; next } /^```$/ { on = 0 } on' "$root/kit/README.md" > main.blood
+    grep -q "^namespace $app$" main.blood || die "the kit README's program is not in the namespace of the README's manifest"
+    cat > names_tests.blood <<EOF
+namespace $app
+
+test "one dependency brings every package, by its own name" {
+    let r = rx.Reactor.new()
+    let n = r.signal(1u64)
+    assert n.get(mut r) == 1
+    assert route.Pattern.new("/a/:b") is .Some(_)
+    assert flow.Resource<u64> {}.due(5, 1, 1)
+    assert edit.Editor {}.text == ""
+    assert prim.Root {}.caret_on()
+    assert probe.contrast(0x000000, 0xffffff) > 20.0
+    assert snap.file_of("out", "/docs") == .Some("out/docs/index.html")
+    assert marrowkit.VERSION == "$version"
+}
+EOF
+    as_app blood pkg lock
+    as_app blood check
+    as_app blood test names_tests.blood
+    as_app blood build
+    cd "$root"
+}
+# One of Blood's own packages more in ./package.blood, after another there.
+with() { sed "/name: \"$2\"/a\\
+        Dep { name: \"$1\", source: .Blood }
+" package.blood > package.with && mv package.with package.blood; }
+
+example() {
+    # A machine that has not built this yet has none of the packages package.lock names; one that has fetches nothing.
+    run blood pkg fetch
+    if grep -nE '(^|[^A-Za-z_."])(ui|prim|flow|snap)\.[A-Za-z]' examples/tasks/core.blood | grep -vE '^[0-9]+: *//' >&2; then die "examples/tasks/core.blood names what only a window has (above)"; fi
+    for e in examples/*; do
+        name=$(name_of "$e")
+        say "example: $e"
+        kit_into "$tmp/kit-$name" "$name"
+        diff -r "$e/kit" "$tmp/kit-$name" >&2 || die "$e/kit is not the kit: copy kit/*.blood over it, in the namespace $name"
+        run blood check "$e"
+        run blood test "$e"
+        lint "$e"
+        run blood build "$e" -o "$tmp/$name"
+        run blood run "$name.main" -- --site "$tmp/site-$name"
+        [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"
+        if grep -q '<script' "$tmp/site-$name/index.html"; then die "a static page holds a script"; fi
+
+        # Its copy in another namespace, the README's manifest with motion and html more, and the
+        # commands of that section's last block, which take the gallery and the pages out.
+        say "example: an app started from $e as its README says"
+        consumer
+        to=$tmp/start-$name
+        mkdir "$to"
+        cp "$e"/*.blood "$to/"
+        kit_into "$to/kit" "$app"
+        for f in "$to"/*.blood; do sed "1s/^namespace .*/namespace $app/" "$f" > "$tmp/with" && cp "$tmp/with" "$f"; done
+        cp "$tmp/app/package.blood" "$to/package.blood"
+        awk '/^## / { here = $0 == "## Starting from it" } /^```text$/ { if (here) { out = ""; on = 1; next } } /^```$/ { on = 0 } on { out = out $0 "\n" } END { printf "%s", out }' "$e/README.md" > "$tmp/leaner"
+        grep -q '^rm ' "$tmp/leaner" || die "$e/README.md does not say how to leave its gallery and pages out"
+        cd "$to"
+        with motion ui.app
+        with html motion
+        run sh -e "$tmp/leaner"
+        as_app blood pkg lock
+        as_app blood check
+        as_app blood test
+        cd "$root"
+    done
 }
 
 site() {
-    node_ready
-    fetched
-    say "site: the commands its pages show are sound shell"
-    for f in site/samples/*.sh; do run sh -n "$f"; done
-    built_site site
+    [ -d site/node_modules ] || die "run \"pnpm install\" once in site/"
+    run blood pkg fetch
+    cd site
+    say "site: what is committed is what the kit draws now"
+    run node gen/desk.ts --check
+    tail -1 "$tmp/log"
+    say "site: vite build, tsc"
+    run pnpm run build
+    run pnpm run typecheck
+    say "site: browser tests"
+    run pnpm run test
+    grep '^skip: ' "$tmp/log" | sed 's/^skip: //' | sort -u > "$tmp/without"
+    while IFS= read -r l; do skip "the site in $l"; done < "$tmp/without"
+    cd "$root"
 }
 
-installs() {
-    node_ready
-    say "installs: an app with Tailwind and one without"
-    (cd web && node installs.mjs) || die "an install path of docs/WEB.md does not work (above)"
-}
-
-all="private desktop compiler web example site"
-if [ $# -eq 0 ]; then
-    set -- $all
-    skip "the two install paths (they need the network: sh check.sh installs)"
-fi
+all="private desktop example site"
+[ $# -gt 0 ] || set -- $all
 for part in "$@"; do
-    case $part in private | desktop | compiler | web | example | site | installs) ;; *) die "no part named $part: $all installs" ;; esac
+    case $part in private | desktop | example | site) ;; *) die "no part named $part: $all" ;; esac
 done
 for part in "$@"; do "$part"; done
 

@@ -1,0 +1,64 @@
+namespace tasks
+
+// The window. Its fonts are beside it: in the folder it is run from, or in the bundle's Resources.
+
+/// The bundle identifier, which ship.blood gives the application too.
+pub const ID: str = "com.example.marrowkit-tasks"
+
+/// The one window's id, and how long after a failure the file is read again.
+priv const WINDOW: u64 = 0
+priv const RETRY: i64 = 10000000000
+
+pub fn main() -> u8 {
+    // With `--site <folder>` it writes static pages and opens no window (site.blood).
+    provide { std.sys.Host } { if site_asked() is .Some(code) { return code } }
+    provide { std.sys.Host } { if where_asked() is .Some(code) { return code } }
+    provide { ui.WindowHost, std.sys.Host } {
+        let r = ui.app.Runner.open<u64, Msg>()
+        defer r.close()
+        let files = native.resources()
+        for f in FACES { r.font(f.0, "${files}fonts/${f.1}") }
+        let a = App.new()
+        // A bundle cannot write beside itself: its tasks go to the person's Application Support.
+        let store = if native.bundled() { native.support(ID) } else { STORE }
+        // Each turn: `next` draws and hands events to `update`; then the loop does what `update`
+        // cannot, which is to read, write and look at the frame just drawn.
+        while r.next(mut a, { _a, mut sh => sh.window(WINDOW, "Tasks", 560.0, 640.0) }, draw, update) {
+            a.now = std.perf.now_ns().to_i64()
+
+            // Read the tasks once, and again a while after each failure. Write what changed.
+            if a.file.due(a.now, std.i64.MAX, RETRY) {
+                a.file.ask(a.now)
+                let _ = r.send(mut a, WINDOW, read_tasks(store), update)
+            }
+            if a.unsaved is .Some(list) {
+                if !write_tasks(store, list) { let _ = r.send(mut a, WINDOW, Msg.Unsaved, update) }
+                a.unsaved = .None
+            }
+
+            // Let prim read the frame: focus, layers, the caret, tooltips, toasts.
+            let .Some(ix) = r.find_slot(WINDOW) else { continue }
+            let out = prim.FrameOut {}
+            if move r.take_slot(ix) is .Some(lw) {
+                out = a.root.frame(mut lw.session.scene, prim.FrameIn { now: a.now }, layers(a), ui.Id.none())
+                if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
+                r.restore_slot(ix, move lw)
+            }
+            if out.told() is .Some(turn) { let _ = r.send(mut a, WINDOW, Msg.Focused { turn }, update) }
+            if out.again { r.invalidate(WINDOW) }
+            // Sleep until something happens, a toast ends, or it is time to read again.
+            r.set_idle_wait_ms(out.wait_ms(10000))
+        }
+        0
+    }
+}
+
+/// With --where it prints where its files are and whether its fonts are there, and opens no
+/// window: how a build is checked to find what it carries.
+priv fn where_asked() -> Option<u8> needs { std.sys.Host } {
+    if !std.os.args().contains("--where") { return .None }
+    let files = native.resources()
+    let found = try { std.sys.Fs.exists("${files}fonts/${FACES[0].1}")? } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("bundled=${native.bundled()} resources=${files} fonts=${found}\n"))?; true } catch { std.sys.IoError { .. } => false }
+    .Some(if found { 0 } else { 1 })
+}

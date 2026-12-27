@@ -1,5 +1,4 @@
 import { dirname, join, normalize } from "node:path"
-import { addressed, repository } from "./address.ts"
 import { dedent, region } from "./blood.ts"
 import { files, read, there } from "./files.ts"
 import { figure } from "./figures.ts"
@@ -13,28 +12,28 @@ import { slug, type Block, type Page } from "./page.ts"
 //   ```blood file=<path> fence="<start>"    the fence of a document that starts so
 //   {{figure name}}                         a number of gen/figures.ts
 //   {{include <path>#<heading>}}            what a document says under a heading
-//   {{<name>}}                              what gen/index.ts makes: every component, every error
+//   {{<name>}}                              what gen/index.ts makes: every component, a frame of one
 //   {{columns}} .. {{end}}                  side by side, a column a ### heading
 
 /** A fence may hold typed text only when it is one of these. */
-const TYPED = ["tree", "fill"]
+const TYPED = ["tree"]
 /** Which page a document of the repository is, for the links between them. */
 const pageOf = (path: string) => {
-  const pkg = /^desktop\/(?!kit)(\w+)(\/README\.md)?$/.exec(path)?.[1]
-  if (pkg && there(`desktop/${pkg}/README.md`)) return "/packages/" + pkg
-  return ({ "docs/COMPILER.md": "/compiler", "docs/WEB.md": "/guides/theming", "desktop/kit/README.md": "/guides/your-components", "desktop/kit": "/components", "web/registry": "/components", "docs/ARCHITECTURE.md": "/one-source", "CHANGELOG.md": "/changelog", "desktop/README.md": "/start/desktop" } as Record<string, string>)[path]
+  const pkg = /^(\w+)(\/README\.md)?$/.exec(path)?.[1]
+  if (pkg && pkg !== "kit" && pkg !== "examples" && there(`${pkg}/README.md`)) return "/packages/" + pkg
+  return ({ "kit/README.md": "/guides/your-components", kit: "/components", "README.md": "/start" } as Record<string, string>)[path]
 }
 
-/** A document's links, made to work from a page of the site. */
-export function relink(text: string, from: string, top = ""): string {
-  return text.replace(/\]\(([^)\s]+)\)/g, (whole, to: string) => {
+/** A document's links, made to work from a page of the site. One to a file that is no page is its words alone. */
+export function relink(text: string, from: string): string {
+  return text.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, words: string, to: string) => {
     if (/^(https?:|\/)/.test(to)) return whole
-    const [path, anchor] = to.split("#")
-    if (!path) return `](${top}#${anchor})`
+    const [path] = to.split("#")
+    if (!path) return words
     const at = normalize(join(dirname(from), path)).replace(/\/$/, "")
     if (!there(at)) throw new Error(`${from}: its link to ${to} leads nowhere`)
     const page = pageOf(at)
-    return page ? `](${page})` : `](${repository}/blob/main/${at})`
+    return page ? `[${words}](${page})` : words
   })
 }
 
@@ -77,7 +76,7 @@ export function blocks(text: string, from: string, given = false): Block[] {
   const out: Block[] = []
   let prose: string[] = []
   const flush = () => { const t = prose.join("\n").trim(); prose = []; if (t) out.push({ prose: t }) }
-  const lines = addressed(text).split("\n")
+  const lines = text.split("\n")
   for (let i = 0; i < lines.length; i++) {
     const open = /^(`{3,})(\w*) *(.*)$/.exec(lines[i])
     const head = /^(#{2,6}) (.*)$/.exec(lines[i])
@@ -92,7 +91,7 @@ export function blocks(text: string, from: string, given = false): Block[] {
         if (typed) throw new Error(`${from}: a fence that names ${at.file} holds typed code`)
         if (!there(at.file)) throw new Error(`${from}: there is no ${at.file}`)
         const part = at.region ? region(at.file, at.region) : at.line ? line(at.file, at.line, at.to ?? at.until, Boolean(at.until)) : at.fence ? fenced(at.file, at.fence) : { text: read(at.file).trimEnd(), line: 1 }
-        out.push({ code: addressed(part.text), lang, file: at.file, line: part.line })
+        out.push({ code: part.text, lang, file: at.file })
       } else {
         if (!given && !TYPED.includes(at.typed)) throw new Error(`${from}: a fence holds typed code: name a file (file=, region=), or typed=${TYPED.join(" or typed=")}`)
         out.push({ code: typed, lang })
@@ -119,7 +118,7 @@ export function written(parts: Record<string, () => Block[]>): Page[] {
     let aside = 0
     const flush = () => { out.push(...blocks(mine.join("\n").replace(/\{\{figure (\S+)\}\}/g, (_, n: string) => figure(n)), from)); mine = [] }
     for (const l of body.split("\n")) {
-      const part = /^\{\{([\w-]+)\}\}$/.exec(l)?.[1]
+      const part = /^\{\{((?!include )[\w -]+)\}\}$/.exec(l)?.[1]
       if (part === "columns") { flush(); aside = out.length; continue }
       if (part === "end") {
         flush()
@@ -136,7 +135,7 @@ export function written(parts: Record<string, () => Block[]>): Page[] {
       const take = /^\{\{include ([^#}]+)(?:#(.*))?\}\}$/.exec(l)
       if (!take) { mine.push(l); continue }
       flush()
-      out.push(...blocks(relink(section(take[1], take[2]), take[1], path), take[1], true))
+      out.push(...blocks(relink(section(take[1], take[2]), take[1]), take[1], true))
     }
     flush()
     return { order: Number(said.order), path, title: said.title, line: said.line, section: said.section, blocks: out, from }

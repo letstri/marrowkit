@@ -6,11 +6,10 @@ const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.jso
 const paths = ["/", ...site.side.flatMap((s) => s.pages.map((p) => p.path))]
 const tab = (browser: string) => (browser === "webkit" ? "Alt+Tab" : "Tab")
 
-/** What the page logs as wrong; a test ends by asking that it is nothing. Firefox also says when an app in a frame was
-    measured before its sheet was in, as it is here when the window is resized at that moment: that app is out of sight until it runs. */
+/** What the page logs as wrong; a test ends by asking that it is nothing. */
 function listen(page: Page) {
   const wrong: string[] = []
-  page.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning") && !/^\[JavaScript Warning: "Layout was forced before.*\/play\/tasks"/.test(m.text())) wrong.push(m.text()) })
+  page.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning")) wrong.push(m.text()) })
   page.on("pageerror", (e) => wrong.push(e.message))
   return wrong
 }
@@ -29,14 +28,13 @@ const faint = (page: Page) => page.evaluate(() => {
     const papers: string[] = []
     for (let at: Element | null = e; at; at = at.parentElement) {
       papers.unshift(getComputedStyle(at).backgroundColor)
-      const fill = at.classList.contains("notch") ? getComputedStyle(at).getPropertyValue("--mk-fill") : ""
-      if (fill && fill !== "transparent") papers.splice(1, 0, getComputedStyle(at, "::before").backgroundColor)
+      if (at.classList.contains("button")) papers.push(getComputedStyle(at, "::after").backgroundColor)
     }
     const [paper, ink] = [over(papers), over([...papers, getComputedStyle(e).color])]
     const [a, b] = [light(paper), light(ink)].sort((x, y) => y - x)
     const ratio = (a + 0.05) / (b + 0.05)
-    // The kit's own blue under its own white, 4.13 to 1, is desktop/kit/theme.blood's to change.
-    if (ratio < (e.closest("[data-variant=primary]") ? 4.1 : 4.5)) out.add(`${ratio.toFixed(2)} ${walk.currentNode.textContent!.trim().slice(0, 40)}`)
+    // The kit's own blue under its own white, 4.13 to 1, is kit/theme.blood's to change.
+    if (ratio < (e.matches(".button:not(.outline, .ghost)") ? 4.1 : 4.5)) out.add(`${ratio.toFixed(2)} ${walk.currentNode.textContent!.trim().slice(0, 40)}`)
   }
   return [...out]
 })
@@ -63,25 +61,25 @@ for (const [section, some] of [["the home page", ["/"]], ...site.side.map((s) =>
   })
 }
 
-test("a primary button that is a link has the kit's ink, in both themes", async ({ page }) => {
+test("a primary button has the kit's ink, in both themes", async ({ page }) => {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme })
     await page.goto("/")
-    const link = page.getByRole("link", { name: "Start on the desktop" })
+    const link = page.getByRole("link", { name: "Where it stands", exact: true })
     expect(await link.evaluate((e) => { const i = document.createElement("i"); i.style.color = "var(--mk-color-button-fg)"; e.after(i); const [a, b] = [getComputedStyle(e).color, getComputedStyle(i).color]; i.remove(); return a === b })).toBe(true)
   }
 })
 
 test("a chosen theme is there before the page is drawn, and kept", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" })
-  await page.goto("/start/web")
+  await page.goto("/start")
   await page.getByRole("button", { name: /^Theme: system/ }).click()
   await page.getByRole("button", { name: /^Theme: light/ }).click()
   // The first element of the page is parsed with the theme already on it.
   await page.addInitScript(() => {
     new MutationObserver((_, o) => { if (document.querySelector("header")) { (window as { first?: string }).first = document.documentElement.dataset.theme; o.disconnect() } }).observe(document, { childList: true, subtree: true })
   })
-  await page.goto("/core")
+  await page.goto("/limits")
   expect(await page.evaluate(() => (window as { first?: string }).first)).toBe("dark")
   await expect(page.getByRole("button", { name: /^Theme: dark/ })).toBeVisible()
 })
@@ -90,27 +88,27 @@ test.describe("with JavaScript off", () => {
   test.use({ javaScriptEnabled: false })
   test("a page reads whole, and the bar and the list of pages lead on", async ({ page }) => {
     await page.goto("/")
-    await expect(page.getByRole("region", { name: "The desktop app" }).getByText("Tick me and look across").filter({ visible: true })).toBeVisible()
-    await expect(page.getByRole("region", { name: "The web app" }).getByText("Tick me and look across")).toBeVisible()
+    await expect(page.getByRole("region", { name: "The app" }).getByText("Give it the keyboard").filter({ visible: true })).toBeVisible()
+    await expect(page.getByRole("region", { name: "The source" })).toContainText("text_field(")
     await page.getByRole("link", { name: "Search" }).click()
     await expect(page).toHaveURL(/\/components$/)
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto("/components/button")
-    await expect(page.locator('[data-example="button"]').getByRole("button", { name: "Primary" })).toBeVisible()
+    await expect(page.locator('[data-frame="button"]').getByText("Primary").filter({ visible: true })).toBeVisible()
     await page.getByText("All pages").click()
-    await page.getByRole("navigation", { name: "All pages" }).getByRole("link", { name: "Screens" }).click()
-    await expect(page.getByRole("heading", { level: 1, name: "Screens" })).toBeVisible()
+    await page.getByRole("navigation", { name: "All pages" }).getByRole("link", { name: "Routing" }).click()
+    await expect(page.getByRole("heading", { level: 1, name: "Routing" })).toBeVisible()
   })
 })
 
 test("a page's links go without a load, and back returns", async ({ page }) => {
-  await page.goto("/one-source")
+  await page.goto("/guides/routing")
   await page.evaluate(() => { (window as { same?: boolean }).same = true })
-  await page.getByRole("main").getByRole("link", { name: "The subset" }).click()
-  await expect(page.getByRole("heading", { level: 1, name: "The subset" })).toBeVisible()
-  await expect(page).toHaveTitle("The subset · MarrowKit")
+  await page.getByRole("main").getByRole("link", { name: "Package route" }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "route" })).toBeVisible()
+  await expect(page).toHaveTitle("route · MarrowKit")
   await page.goBack()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("How one source becomes two apps")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Routing")
   expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true)
 })
 
@@ -120,7 +118,7 @@ test("an address that leads nowhere says so, with its status", async ({ page }) 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("There is no page at this address.")
 })
 
-test("the search finds a component, a function and an error by the keyboard alone, and is fetched when first asked", async ({ page }) => {
+test("the search finds a component, a function and a word by the keyboard alone, and is fetched when first asked", async ({ page }) => {
   const asked: string[] = []
   page.on("request", (r) => { if (r.url().endsWith("/search.json")) asked.push(r.url()) })
   await page.goto("/", { waitUntil: "networkidle" })
@@ -128,14 +126,8 @@ test("the search finds a component, a function and an error by the keyboard alon
   for (const [words, heading, address] of [
     ["radio group", "Radio group", /\/components\/radio-group$/],
     ["round_trips", "route", /\/packages\/route#round-trips$/],
-    ["works nothing out", "Every error", /\/compiler\/errors#/],
-    // An error as it is printed, of another's file and names; a name as code has it; a word deep in a page; a prop; a token.
-    ["screens.blood:12: a screen works nothing out, and + does: make the result a field of the view model", "Every error", /\/compiler\/errors#a-screen-works-nothing-out/],
-    ["my_widget is in no contract, so it has no component on the web", "Every error", /\/compiler\/errors#date-picker-is-in-no-contract/],
     ["route.Pattern", "route", /\/packages\/route#pattern$/],
-    ["wasm-ld", /./, /\/start\/both(#|$)/],
-    ["pending", "Button", /\/components\/button#on-the-web$/],
-    ["--mk-space-4", "Theming", /\/guides\/theming$/],
+    ["memoised", /./, /\/packages\//],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")
     const field = page.getByRole("combobox", { name: "Search" })
@@ -152,8 +144,8 @@ test("the search finds a component, a function and an error by the keyboard alon
   await expect(page.getByRole("option").first()).toBeVisible()
   await expect.poll(() => page.getByRole("dialog").evaluate((e) => e.getAnimations().length)).toBe(0)
   const opened = await top()
-  await page.keyboard.type("pending")
-  await expect(page.getByRole("option").first()).toContainText("pending")
+  await page.keyboard.type("radio")
+  await expect(page.getByRole("option").first()).toContainText(/radio/i)
   expect(await top()).toBe(opened)
   await page.keyboard.type("nothingofthiskind")
   await expect(page.getByText("Nothing here is called that.")).toBeVisible()
@@ -176,13 +168,6 @@ test("an address that is no page's says so, with a title, no error and no dead l
     await expect(page.getByRole("link", { name: "This page as Markdown" })).toHaveCount(0)
   }
   expect(wrong).toEqual([])
-})
-
-test("a start prints what is there today: a branch and this site's own registry", async ({ page }) => {
-  await page.goto("/start/desktop")
-  await expect(page.locator("main")).toContainText('branch: "main"')
-  await page.goto("/start/web")
-  await expect(page.locator("main")).toContainText("https://marrowkit.com/r/button.json")
 })
 
 for (const [what, late] of [["the index", /search\.json$/], ["the search itself", /\/finder-[^/]+\.js$/], ["every script of the page", /\.js$/]] as const)
@@ -234,7 +219,7 @@ test("a label of a desktop frame stands in the middle of its button", async ({ p
 })
 
 test("Tab reaches every control of a page once, in order, each with a ring", async ({ page, browserName }) => {
-  for (const path of ["/", "/components/checkbox"]) {
+  for (const path of ["/", "/components/checkbox", "/start"]) {
     await page.goto(path, { waitUntil: "networkidle" })
     const stops = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a[href], button, input, summary, [tabindex='0']")].filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !(e as HTMLButtonElement).disabled).map((e, i) => { e.dataset.stop = String(i); return i }))
     const seen: number[] = []
@@ -246,14 +231,13 @@ test("Tab reaches every control of a page once, in order, each with a ring", asy
         // A choice has the ring on its whole row.
         return { stop: e.dataset.stop ?? e.tagName, ring: e.matches("input") || [e, e.closest("label")].some((x) => x && getComputedStyle(x).outlineStyle !== "none"), name: e.outerHTML.slice(0, 80) }
       })
-      if (!at || at.stop === "IFRAME") continue
-      if (!/^\d+$/.test(at.stop)) continue
+      if (!at || !/^\d+$/.test(at.stop)) continue
       expect(at.ring, `${path}: ${at.name}`).toBe(true)
       seen.push(Number(at.stop))
     }
     expect(seen, path).toEqual([...seen].sort((a, b) => a - b))
     expect(new Set(seen).size, path).toBe(seen.length)
-    expect(seen.length, path).toBeGreaterThan(20)
+    expect(seen.length, path).toBeGreaterThan(15)
   }
 })
 
@@ -274,26 +258,36 @@ test("right to left and in forced colours a page still reads", async ({ page, br
   test.skip(browserName === "webkit", "Safari has no forced colours")
   await page.emulateMedia({ forcedColors: "active" })
   await page.goto("/")
-  await expect(page.getByRole("link", { name: "Start on the desktop" })).toBeVisible()
-  expect(await page.getByRole("link", { name: "Start on the desktop" }).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid")
+  await expect(page.getByRole("link", { name: "Where it stands", exact: true })).toBeVisible()
+  expect(await page.getByRole("link", { name: "Where it stands", exact: true }).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid")
 })
 
-test("the host's own files: headers, redirects, the registry", async ({ request }) => {
-  const get = (path: string) => request.get(path, { maxRedirects: 0 })
-  expect((await get("/desk.wasm")).headers()["content-type"]).toBe("application/wasm")
-  expect((await get("/core.md")).headers()["content-type"]).toContain("text/markdown")
-  const leads = async (path: string, host?: string) => { const a = await request.get(path, { maxRedirects: 0, headers: host ? { host } : {} }); return [a.status(), a.headers()["location"]] }
-  expect(await leads("/docs")).toEqual([308, "/start/desktop"])
-  expect(await leads("/core/")).toEqual([308, "/core"])
-  expect(await leads("/core.html")).toEqual([308, "/core"])
-  expect(await leads("/core?a=b", "www.marrowkit.com")).toEqual([308, "https://marrowkit.com/core?a=b"])
-  expect(await leads("/core")).toEqual([200, undefined])
-  expect(await leads("/vercel.json")).toEqual([404, undefined])
+test("the server: headers, types, caching, compression, health", async ({ request }) => {
+  const get = (path: string, headers = {}) => request.get(path, { maxRedirects: 0, headers })
   const page = await get("/")
   expect(page.headers()["content-security-policy"]).toContain("default-src 'none'")
-  const asset = /\/assets\/[^"]+\.js/.exec(await page.text())![0]
-  expect((await get(asset)).headers()["cache-control"]).toContain("immutable")
-  const item = await (await get("/r/button.json")).json()
-  expect(item.files[0].content).toContain("function Button(")
-  expect(paths.length).toBeGreaterThan(50)
+  expect(page.headers()["cache-control"]).toContain("must-revalidate")
+  expect((await get("/limits.md")).headers()["content-type"]).toBe("text/markdown; charset=utf-8")
+  expect((await get("/picture.png")).headers()["content-type"]).toBe("image/png")
+  const asset = await get(/\/assets\/[^"]+\.js/.exec(await page.text())![0], { "accept-encoding": "gzip, br" })
+  expect(asset.headers()).toMatchObject({ "cache-control": "public, max-age=31536000, immutable", "content-encoding": "br", vary: "accept-encoding" })
+  expect((await get("/", { "accept-encoding": "gzip" })).headers()["content-encoding"]).toBe("gzip")
+  expect((await get("/", { "accept-encoding": "identity" })).headers()["content-encoding"]).toBeUndefined()
+  expect((await get("/", { "if-none-match": page.headers().etag })).status()).toBe(304)
+  expect([(await get("/health")).status(), await (await get("/health")).text()]).toEqual([200, "ok\n"])
+  expect([(await request.head("/")).status(), (await (await request.head("/")).body()).length]).toEqual([200, 0])
+  expect((await request.post("/")).status()).toBe(405)
+  expect((await get("/%")).status()).toBe(400)
+  expect(paths.length).toBeGreaterThan(45)
+})
+
+test("the server: addresses that moved, and those that lead nowhere", async ({ request, baseURL }) => {
+  const leads = async (path: string, host?: string) => { const a = await request.get(path, { maxRedirects: 0, headers: host ? { host } : {} }); return [a.status(), a.headers().location] }
+  expect(await leads("/start/web?a=b")).toEqual([308, "/start?a=b"])
+  expect(await leads("/start/")).toEqual([308, "/start"])
+  expect(await leads("/start.html")).toEqual([308, "/start"])
+  expect(await leads("/index.html")).toEqual([308, "/"])
+  expect(await leads("/start?a=b", "www.marrowkit.com")).toEqual([308, "https://marrowkit.com/start?a=b"])
+  expect((await leads(`${baseURL}//nowhere.test/`))[1]).toBe("/nowhere.test")
+  for (const gone of ["/r/button.json", "/play/tasks", "/compiler/errors", "/nope", "/package.json", "/../host.ts", "/%2e%2e/host.ts"]) expect((await leads(gone))[0], gone).toBe(404)
 })

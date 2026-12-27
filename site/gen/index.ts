@@ -1,52 +1,32 @@
-import { readFileSync, rmSync } from "node:fs"
+import { rmSync } from "node:fs"
 import { join } from "node:path"
-import { repository, site } from "./address.ts"
-import { apps } from "./apps.ts"
 import { region } from "./blood.ts"
-import { components, type Frames, type Traced } from "./components.ts"
+import { components } from "./components.ts"
+import { drawn as desk, keys, tokens, type Node } from "./desk.ts"
 import { coloured, drawn } from "./draw.ts"
-import { errors } from "./errors.ts"
 import { figure } from "./figures.ts"
-import { files, out, put, read, root } from "./files.ts"
-import { section, written } from "./markdown.ts"
+import { base, files, put, read, root, site } from "./files.ts"
+import { written } from "./markdown.ts"
 import { packages } from "./packages.ts"
 import { markdown, twin, type Block, type Page } from "./page.ts"
-import { registry } from "./registry.ts"
 import type { Entry } from "../src/finder.tsx"
-import { Desk, type Frame } from "../src/desk.ts"
 
 // Everything the site is made of, written to .gen from the sources of the repository: the pages, what
-// each is as Markdown, the lists for search and for agents, and what the home page shows running.
+// each is as Markdown, the lists for search and for agents, the colours, and the states of the app on
+// the home page.
 
-/** The tasks both apps start with on the home page. */
-const seed = ["Write the screen once", "Run it on the desktop", "Open it on the web", "Tick me and look across"].map((title, i) => ({ id: i + 1, title, done: i === 0 }))
-const SECTIONS = ["Start", "One source", "Guides", "Components", "Packages", "Compiler", "About"]
-/** How tall a frame's window is for what stands at the window's own edges. */
-const TALL: Record<string, number> = { dialog: 200, toaster: 190, viewer: 240 }
+const SECTIONS = ["Start", "Guides", "Components", "Packages", "About"]
 
-export async function make() {
-  await apps()
-  await registry()
-  const trace = JSON.parse(readFileSync(join(out, "trace.json"), "utf8")) as Traced[]
-  const shown = new Desk(await WebAssembly.compile(readFileSync(join(out, "shown.wasm"))))
-  const frames: Frames = {}
-  for (const [, name] of read("site/desk/shown.blood").matchAll(/^ +"([a-z-]+)" => show_/gm)) {
-    const [light, dark] = [false, true].map((d) => shown.show({ name, dark: d, w: 320, h: TALL[name] ?? 700 }))
-    frames[name] = { light, dark }
-  }
-
-  const made = await components(frames, trace)
-  const refused = errors()
-  if (refused.wrong.length) throw new Error(refused.wrong.join("\n"))
-  const index = (c: (typeof made.list)[number]) => ({ path: "/components/" + c.name, title: c.title, line: c.description })
-  const parts: Record<string, () => Block[]> = {
-    components: () => [{ index: made.list.filter((c) => c.file).map(index) }],
-    "desktop-only": () => [{ index: made.list.filter((c) => !c.file).map(index) }],
-    errors: () => refused.blocks,
-    // What two screens could not say, by the names COMPILER.md gives them.
-    unsaid: () => [{ prose: [...section("docs/COMPILER.md", "view").matchAll(/^\d+\. \*\*(.+?)\*\*/gm)].map((m) => `- ${m[1]}`).join("\n") }],
-  }
-  const pages: Page[] = [...written(parts), ...made.pages, ...packages()].sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section))
+export function make() {
+  const all = desk()
+  const parts = components(all.frames.filter((f) => !f.name.startsWith("on-")), keys)
+  const packs = packages()
+  const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, line }) => ({ path, title, line })) }]
+  const pages: Page[] = [...written({
+    components: () => index(parts),
+    packages: () => index(packs),
+    ...Object.fromEntries(all.frames.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.light, dark: f.dark }]])),
+  }), ...parts, ...packs].sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section))
   for (const p of pages) {
     if (p.path !== "/" && !SECTIONS.includes(p.section)) throw new Error(`${p.from}: there is no section ${p.section}`)
     // An anchor is one place of its page.
@@ -57,70 +37,67 @@ export async function make() {
   const kept = new Set<string>()
   const write = (path: string, text: string) => { put(path, text); kept.add(path) }
   for (const p of pages) {
-    const { from, blocks, ...head } = p
-    write(`pages${p.path === "/" ? "/index" : p.path}.json`, JSON.stringify({ ...head, from, blocks: blocks.map(drawn) }))
+    write(`pages${p.path === "/" ? "/index" : p.path}.json`, JSON.stringify({ ...p, blocks: p.blocks.map(drawn) }))
     write("public" + twin(p.path), markdown(p))
   }
 
-  const side = SECTIONS.map((s) => ({ section: s, pages: pages.filter((p) => p.section === s && p.path !== "/").map((p) => ({ path: p.path, title: p.title, line: p.line })) }))
-  write("site.json", JSON.stringify({
-    site, repository, version: figure("version"), blood: figure("blood"), line: pages.find((p) => p.path === "/")!.title,
-    about: pages.find((p) => p.path === "/")!.line, side,
-  }))
-
-  write("public/search.json", JSON.stringify([...pages.flatMap((p) => sought(p, refused.fixed)), ...new Set(read("web/registry/styles/tokens.css").match(/--mk-[\w-]+(?=:)/g))].map((e) => (typeof e === "string" ? { t: e, s: "Theming", p: "/guides/theming", x: "token" } : e))))
-
   const home = pages.find((p) => p.path === "/")!
+  const side = SECTIONS.map((s) => ({ section: s, pages: pages.filter((p) => p.section === s && p.path !== "/").map(({ path, title, line }) => ({ path, title, line })) }))
+  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side }))
+  write("tokens.css", tokens(all.inks) + all.style)
+  write("public/search.json", JSON.stringify(pages.flatMap(sought)))
   const say = side.map((s) => `## ${s.section}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)}): ${p.line}`).join("\n")}`)
   write("public/llms.txt", `# MarrowKit\n\n> ${home.line}\n\n- [Home](${site}/index.md): ${home.title}\n\n${say.join("\n\n")}\n`)
-  write("public/llms-full.txt", pages.map((p) => `<!-- ${site}${p.path === "/" ? "/" : p.path} -->\n\n${markdown(p)}`).join("\n"))
+  write("public/llms-full.txt", pages.map((p) => `<!-- ${site}${p.path} -->\n\n${markdown(p)}`).join("\n"))
   write("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${site}${p.path}</loc></url>`).join("\n")}\n</urlset>\n`)
   write("public/robots.txt", `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`)
-  for (const f of ["vercel.json", "icon.svg"]) write("public/" + f, read("site/" + f))
-  write("specimen.json", JSON.stringify(await specimen(trace)))
+  write("public/icon.svg", read("site/icon.svg"))
+
+  // The home page: the two screens of the example, a line at a time, and the app in every state a press
+  // leads to. A control is given the line that draws it; one of a screen that no line does stops the build.
+  const sources = { list: listing("list_screen"), one: listing("one_screen") }
+  const states = Object.fromEntries(all.states.map(({ key, page, nodes }) => [key, { page, nodes: nodes.map((n) => ({ ...n, line: drawnBy(n, key.split(" ")[1].startsWith("/tasks/") ? sources.one : sources.list) })) }]))
+  const first = (dark: 0 | 1) => { const key = `${dark} / / 1`; return { key, html: all.pages[states[key].page], nodes: states[key].nodes } }
+  write("public/states.json", JSON.stringify({ pages: all.pages, states }))
+  write("specimen.json", JSON.stringify({ file: SCREENS, sources, first: [first(0), first(1)] }))
 
   // A page that is no more leaves nothing behind.
-  for (const f of files("site/.gen/pages")) if (!kept.has(f.slice("site/.gen/".length))) rmSync(join(root, f))
-  for (const f of files("site/.gen/public").filter((f) => f.endsWith(".md"))) if (!kept.has(f.slice("site/.gen/".length))) rmSync(join(root, f))
+  for (const f of files("site/.gen/pages", "site/.gen/public")) if (!kept.has(f.slice("site/.gen/".length)) && !f.endsWith("/states.json")) rmSync(join(root, f))
   return pages.map((p) => p.path)
 }
 
-/** What the search knows of a page: the page, each heading with every word under it, and the props of a component. */
-function sought(p: Page, fixed: Map<string, string[]>): Entry[] {
+const SCREENS = "examples/tasks/screens.blood"
+type Line = { n: number; indent: number; text: string; html: string }
+function listing(screen: string): Line[] {
+  const { text, line } = region(SCREENS, screen)
+  const inks = coloured(text, "blood")
+  return text.split("\n").map((l, i) => ({ n: line + i, indent: l.length - l.trimStart().length, text: l.trim(), html: inks[i].trimStart() }))
+}
+
+/** What the example's screens call for each role a screen reader is told. */
+const CALLS: Record<string, RegExp> = { button: /^button(_named)?\(/, switch: /^(checkbox|switch)\(/, "radio button": /^button_in\(/, "text field": /^text_field\(/ }
+/** The number of the line that draws a control: the one call for its role whose words are its name. */
+function drawnBy(n: Node, lines: Line[]): number | undefined {
+  // The window's own button is above the screen.
+  if (n.says === "Msg.Flip") return
+  const calls = lines.filter((l) => CALLS[n.role].test(l.text))
+  const fits = (l: Line) => [...l.text.matchAll(/"([^"]*)"/g)].some(([, s]) => s &&  new RegExp("^" + s.split(/\$\{[^}]*\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+") + "$").test(n.name))
+  const found = calls.length === 1 ? calls : calls.filter(fits)
+  if (found.length !== 1) throw new Error(`${SCREENS}: ${found.length} lines draw the ${n.role} "${n.name}"`)
+  return found[0].n
+}
+
+/** What the search knows of a page: the page, and each heading with every word under it. */
+function sought(p: Page): Entry[] {
   const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: p.section, p: p.path, x: p.line }]
-  const props = new Set<string>()
   let under = all[0]
   for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) {
-    if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "", ...(p.path === "/compiler/errors" && fixed.has(b.text) && { w: fixed.get(b.text) }) }))
-    else if (!("pair" in b)) under.x += " " + words(b).join(" ")
-    if (p.path.startsWith("/components/") && under.p.endsWith("#on-the-web")) {
-      if ("code" in b) for (const [, n] of b.code.matchAll(/[{;] (\w+)\??:/g)) props.add(n)
-      if ("prose" in b) for (const [, n] of b.prose.matchAll(/`([a-z]\w+)`/g)) props.add(n)
-    }
+    if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "" }))
+    else if (!("frame" in b)) under.x += " " + words(b).join(" ")
   }
   for (const e of all) e.x = [...new Set(e.x.toLowerCase().split(/[^\p{L}\p{N}_@./-]+/u).map((w) => w.replace(/^[./]+|[./-]+$/g, "")))].filter((w) => w.length > 1).join(" ")
-  for (const t of ["className", "children"]) props.delete(t)
-  return [...all, ...[...props].map((t) => ({ t, s: p.title, p: p.path + "#on-the-web", x: "prop" }))]
+  return all
 }
 const words = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(words) : [])
 
-/** The home page's three panes before anything runs: the screen's source, what each line of it draws, and the desktop app's first frame. */
-async function specimen(trace: Traced[]) {
-  const file = "examples/tasks/app/screens.blood"
-  const screen = region(file, "list_screen")
-  const lines = screen.text.split("\n")
-  const inks = coloured(screen.text, "blood")
-  const desk = new Desk(await WebAssembly.compile(readFileSync(join(out, "public/desk.wasm"))))
-  desk.give({ Size: { w: 378, h: 438 } })
-  const poster = (dark: boolean): Frame => { desk.give({ Look: { dark } }); return desk.give({ Msgs: { list: [{ Loaded: { tasks: seed } }] } }) }
-  return {
-    file, seed,
-    lines: lines.map((text, i) => {
-      const t = trace.find((t) => t.line === screen.line + i)
-      return { n: screen.line + i, indent: text.length - text.trimStart().length, html: inks[i].trimStart(), ...(t && { slot: t.component.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase(), name: t.name }) }
-    }),
-    poster: { light: poster(false).html, dark: poster(true).html },
-  }
-}
-
-if (process.argv[1] === import.meta.filename) console.log(`site: ${(await make()).length} pages`)
+if (process.argv[1] === import.meta.filename) console.log(`site: ${make().length} pages`)

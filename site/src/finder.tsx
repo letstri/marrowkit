@@ -1,30 +1,23 @@
 import { useNavigate } from "@tanstack/react-router"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command"
 import { useEffect, useState } from "react"
-import { Dialog, DialogContent } from "@/components/ui/dialog"
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog"
 import { taken } from "./early"
+import { at } from "./pages"
 
-/** A page, a heading or a name: what it is called, where it stands, its address, the words under it, and of a compiler's error its fixed words. */
-export type Entry = { t: string; s: string; p: string; x: string; w?: string[] }
+/** A page, a heading or a name: what it is called, where it stands, its address and the words under it. */
+export type Entry = { t: string; s: string; p: string; x: string }
 const MOST = 40
 let index: Promise<Entry[]> | undefined
-const load = () => (index ??= fetch("/search.json").then((r) => r.json()).catch(() => { index = undefined; return [] }))
+const load = () => (index ??= fetch(at("/search.json")).then((r) => r.json()).catch(() => { index = undefined; return [] }))
 
-/** Whether what is typed is this error as it was printed: its fixed words, in order. */
-function prints(typed: string, fixed: string[]): boolean {
-  let at = 0
-  return fixed.join("").trim().length > 5 && fixed.every((w, i) => { const n = typed.indexOf(w.toLowerCase(), at); at = n + w.length; return i ? n >= 0 : n === 0 })
-}
-
-/** The nearest first: an error as printed, a page by its name, then a heading, then a page's or a heading's words; a start before a middle. */
+/** The nearest first: a page by its name, then a heading, then a page's or a heading's words; a start before a middle. */
 export function rank(all: Entry[], query: string): Entry[] {
-  // An error is pasted with the file and line it was found at.
-  const typed = query.trim().toLowerCase().replace(/^\S+:\d+: /, "")
+  const typed = query.trim().toLowerCase()
   const words = typed.split(/\s+/).filter(Boolean)
-  if (!words.length) return all.filter((e) => !e.p.includes("#") && e.x !== "token").slice(0, MOST)
+  if (!words.length) return all.filter((e) => !e.p.includes("#")).slice(0, MOST)
   const whole = words.join(" ")
   const score = (e: Entry) => {
-    if (e.w && prints(typed, e.w)) return 60 + Math.min(e.w.join("").length, 99) / 100
     // An item of a package is also looked for as code says it: flow.Beats.
     const name = e.t.toLowerCase(), called = `${e.s}.${name}`.toLowerCase()
     const text = `${called} ${e.x}`
@@ -41,21 +34,23 @@ export default function Finder({ open, onOpenChange }: { open: boolean; onOpenCh
   const go = useNavigate()
   const [all, setAll] = useState<Entry[]>()
   const [query, setQuery] = useState("")
-  const [at, setAt] = useState<string | null>(null)
+  const [lit, setLit] = useState<string | null>(null)
   // Enter before the index is in: it holds until what is typed has its results.
   const [held, setHeld] = useState(false)
   // The nearest is picked however late the index came: Enter always has something to open.
   const found = rank(all ?? [], query)
-  const picked = found.some((e) => row(e) === at) ? at : found[0] ? row(found[0]) : null
-  const visit = (p: string) => { onOpenChange(false); void go({ href: p.split(" ")[0] }) }
+  const picked = found.some((e) => row(e) === lit) ? lit : found[0] ? row(found[0]) : null
+  const visit = (p: string) => { onOpenChange(false); const [to, hash] = p.split(" ")[0].split("#"); void go({ to, hash }) }
   useEffect(() => { if (open) void load().then(setAll); else { setQuery(""); setHeld(false) } }, [open])
   useEffect(() => { if (open && held && all) { setHeld(false); if (picked) visit(picked) } })
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Search" className="finder top-[12dvh] mt-0 w-140" finalFocus=".find">
-        <Command query={query} onQueryChange={(q) => { setQuery(q); setAt(null); setHeld(false) }} value={picked} onValueChange={(v, { reason }) => { if (reason === "list-navigation" || reason === "item-hover") setAt(v) }} filter={false} onAction={visit}>
+      <DialogBackdrop className="finder-back" />
+      <DialogContent className="finder" finalFocus=".find">
+        <DialogTitle render={<h2 />}>Search</DialogTitle>
+        <Command query={query} onQueryChange={(q) => { setQuery(q); setLit(null); setHeld(false) }} value={picked} onValueChange={(v, { reason }) => { if (reason === "list-navigation" || reason === "item-hover") setLit(v) }} filter={false} onAction={visit}>
           <CommandInput className="finder-field" onFocus={() => { const was = taken(); if (was.text) setQuery(was.text); if (was.go) setHeld(true) }}
-            onKeyDown={(e) => { if (e.key === "Enter" && !all && !e.nativeEvent.isComposing) setHeld(true) }} aria-label="Search" placeholder="A component, a function, an error's words" />
+            onKeyDown={(e) => { if (e.key === "Enter" && !all && !e.nativeEvent.isComposing) setHeld(true) }} aria-label="Search" placeholder="A component, a function, a word" />
           <CommandList className="finder-list" aria-label="Found">
             {found.map((e) => (
               <CommandItem key={row(e)} value={row(e)} label={e.t} className="finder-item"><span>{e.t}</span><small>{e.s}</small></CommandItem>

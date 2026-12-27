@@ -1,17 +1,17 @@
+import { base } from "./files.ts"
+
 // What a page is: its head, and blocks. A person's page and a generated one are the same thing, drawn
 // by src/blocks.tsx and written as Markdown here.
 
 /** A cell of a table: words, or code. */
 export type Cell = string | { code: string }
-export type Code = { code: string; lang: string; file?: string; line?: number }
+export type Code = { code: string; lang: string; file?: string }
 export type Block =
   | { h: 2 | 3; text: string; id: string }
   | { prose: string }
   | Code
   | { table: { head: string[]; rows: Cell[][] }; label: string }
-  | { facts: [string, string][] }
-  | { pair: { name: string; web: boolean; desktop?: { light: string; dark: string } } }
-  | { fold: string; inside: Code }
+  | { frame: string; light: string; dark: string; label?: true }
   | { columns: Block[][] }
   | { index: { path: string; title: string; line: string }[] }
 export type Page = { path: string; title: string; line: string; section: string; blocks: Block[]; from: string }
@@ -22,7 +22,7 @@ export const h = (text: string, level: 2 | 3 = 2): Block => ({ h: level, text, i
 const cell = (c: Cell) => (typeof c === "string" ? c : c.code && "`" + c.code + "`").replaceAll("|", "\\|").replaceAll("\n", " ")
 const fence = (b: Code) => {
   const marks = "`".repeat(Math.max(3, ...[...b.code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
-  return `${b.file ? `${b.file}${b.line ? `, line ${b.line}` : ""}:\n\n` : ""}${marks}${b.lang}\n${b.code}\n${marks}`
+  return `${b.file ? `${b.file}:\n\n` : ""}${marks}${b.lang}\n${b.code}\n${marks}`
 }
 /** Where the same page is as Markdown. */
 export const twin = (path: string) => (path === "/" ? "/index" : path) + ".md"
@@ -32,12 +32,10 @@ export function markdown(p: Page): string {
   const parts = p.blocks.map(function one(b: Block): string {
     if ("columns" in b) return b.columns.flat().map(one).join("\n\n")
     if ("h" in b) return "#".repeat(b.h) + " " + b.text
-    if ("prose" in b) return b.prose
+    if ("prose" in b) return b.prose.replace(/\]\(\//g, `](${base}/`)
     if ("code" in b) return fence(b)
     if ("table" in b) return [b.table.head, b.table.head.map(() => "---"), ...b.table.rows.map((r) => r.map(cell))].map((r) => `| ${r.join(" | ")} |`).join("\n")
-    if ("facts" in b) return b.facts.map(([k, v]) => `- ${k}: ${v}`).join("\n")
-    if ("fold" in b) return b.fold + "\n\n" + fence(b.inside)
-    if ("index" in b) return b.index.map((i) => `- [${i.title}](${twin(i.path)}): ${i.line}`).join("\n")
+    if ("index" in b) return b.index.map((i) => `- [${i.title}](${base}${twin(i.path)}): ${i.line}`).join("\n")
     return ""
   })
   return [`# ${p.title}`, p.line, ...parts.filter(Boolean)].join("\n\n") + "\n"

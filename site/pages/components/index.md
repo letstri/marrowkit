@@ -1,19 +1,11 @@
 ---
 title: All components
-line: Every component of the kit, and what is on both platforms.
+line: Every component of the kit, with a picture it drew itself.
 section: Components
 order: 30
 ---
 
-A component's page shows it as the desktop draws it and live on the web, with the code of both, its
-parameters, its keys and what a screen reader is given. All of it is made from the sources.
-
-## On both platforms
+A component's page shows a frame in both themes, the code that draws it, its keys, what a screen reader is given, and every
+public item it has. All of it is made from the kit and checked against it.
 
 {{components}}
-
-## On the desktop only
-
-Some of these have no counterpart yet, and some need none, since the browser has it.
-
-{{desktop-only}}

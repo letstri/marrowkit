@@ -1,34 +1,73 @@
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { readFileSync, readdirSync } from "node:fs"
 import { createServer } from "node:http"
-import { extname, join, normalize } from "node:path"
+import { extname, join, relative, sep } from "node:path"
+import { brotliCompressSync, constants, gzipSync } from "node:zlib"
 
-// The built site as its host serves it: the same addresses, redirects and headers, read from the file the
-// host reads, vercel.json, whose patterns here are plain regular expressions. The tests run on it:
-// node host.ts <port>
+// The server of the built site, in production and for the tests: files, all read as it starts, with
+// clean addresses, headers, compression and a 404 page. It needs only Node.
+//
+//   PORT  3000 when it is not said      HOST  0.0.0.0      MK_BASE  the path it was built for, if any
 
-type Rule = { source: string; has?: { type: "host"; value: string }[] }
-const dir = join(import.meta.dirname, "dist/client")
-const says = JSON.parse(readFileSync(join(dir, "vercel.json"), "utf8")) as { cleanUrls: true; trailingSlash: false; redirects: (Rule & { destination: string })[]; headers: (Rule & { headers: { key: string; value: string }[] })[] }
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml", ".woff2": "font/woff2" }
-const whole = (r: Rule) => new RegExp(`^${r.source}$`)
-
-/** Where an address has moved: no .html and no slash at its end, then the file's own list. */
-function moved(host: string, path: string): string | undefined {
-  const clean = path.replace(/(\/index)?\.html$/, "").replace(/(.)\/$/, "$1") || "/"
-  if (clean !== path) return clean
-  const r = says.redirects.find((r) => whole(r).test(path) && (r.has ?? []).every((h) => h.value === host))
-  return r && path.replace(whole(r), r.destination)
+/** Addresses that are no more, and the nearest page to each. */
+export const MOVED: Record<string, string> = {
+  "/docs": "/start", "/start/desktop": "/start", "/start/web": "/start", "/start/both": "/start",
+  "/guides": "/guides/app", "/core": "/guides/app", "/screens": "/guides/app", "/shells": "/guides/app", "/one-source": "/guides/app",
+  "/guides/html-feel": "/guides/behaviour", "/guides/reactivity": "/packages/rx", "/guides/data": "/packages/flow", "/guides/static-pages": "/packages/snap", "/guides/editing": "/packages/edit",
 }
 
-createServer((q, s) => {
-  const url = new URL(q.url ?? "/", "http://site")
-  const path = decodeURIComponent(url.pathname)
-  const to = moved((q.headers.host ?? "").split(":")[0], path)
-  if (to) return void s.writeHead(308, { location: to + url.search }).end()
-  const at = normalize(join(dir, path))
-  const file = [at, at + ".html", join(at, "index.html")].find((f) => f.startsWith(dir) && !/\/(vercel\.json|\.[^/]*)$/.test(f) && existsSync(f) && statSync(f).isFile())
-  const name = file ?? join(dir, "404.html")
-  const heads = says.headers.filter((r) => whole(r).test(path)).flatMap((r) => r.headers.map((h) => [h.key.toLowerCase(), h.value]))
-  s.writeHead(file ? 200 : 404, { "content-type": TYPES[extname(name)] ?? "application/octet-stream", ...Object.fromEntries(heads) })
-  createReadStream(name).pipe(s)
-}).listen(Number(process.argv[2]), "127.0.0.1")
+const HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), geolocation=(), microphone=()",
+  "strict-transport-security": "max-age=31536000",
+  "content-security-policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+}
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
+  ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".xml": "application/xml", ".woff2": "font/woff2",
+}
+
+function serve() {
+  const dir = join(import.meta.dirname, "dist/client"), base = (process.env.MK_BASE ?? "").replace(/\/$/, "")
+  const home = new URL((JSON.parse(readFileSync(join(import.meta.dirname, "package.json"), "utf8")) as { homepage: string }).homepage)
+  const files = new Map(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith(".")).map((f) => {
+    const at = join(f.parentPath, f.name), body = readFileSync(at)
+    return ["/" + relative(dir, at).split(sep).join("/"), { type: TYPES[extname(at)] ?? "application/octet-stream", body, tag: `"${createHash("sha256").update(body).digest("base64url").slice(0, 22)}"`, small: {} as Partial<Record<"br" | "gzip", Buffer>> }]
+  }))
+  const find = (path: string) => [path, path + ".html", path + "index.html"].find((f) => files.has(f))
+
+  return createServer((q, s) => {
+    const end = (status: number, headers: Record<string, string | number> = {}, body?: string | Buffer) => void s.writeHead(status, { ...HEADERS, ...headers }).end(q.method === "HEAD" ? undefined : body)
+    if (q.method !== "GET" && q.method !== "HEAD") return end(405, { allow: "GET, HEAD" })
+    const [asked, search] = /^([^?]*)(.*)$/s.exec(q.url ?? "/")!.slice(1)
+    if (asked === "/health") return end(200, { "content-type": TYPES[".txt"], "cache-control": "no-store" }, "ok\n")
+    let path: string
+    try { path = decodeURIComponent(asked) } catch { return end(400) }
+    if (q.headers.host?.split(":")[0] === "www." + home.host) return end(308, { location: home.origin + asked + search })
+    if (path !== base && !path.startsWith(base + "/")) return end(404)
+    path = path.slice(base.length) || "/"
+    // No .html and no slash at the end of an address.
+    const clean = path.replace(/(\/index)?\.html$/, "").replace(/(.)\/+$/, "$1") || "/"
+    const to = MOVED[clean] ?? clean
+    if (to !== path) return end(308, { location: base + encodeURI(to).replace(/^\/+/, "/") + search })
+
+    const name = find(path) ?? "/404.html", f = files.get(name)!, found = name !== "/404.html"
+    const headers: Record<string, string | number> = { "content-type": f.type, vary: "accept-encoding", "cache-control": !found ? "no-store" : name.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate" }
+    if (found) headers.etag = f.tag
+    if (found && q.headers["if-none-match"]?.split(/, */).some((t) => t.replace("W/", "") === f.tag)) return end(304, headers)
+    let body: Buffer = f.body
+    const takes = String(q.headers["accept-encoding"] ?? "")
+    const how = /^(image\/png|font)/.test(f.type) ? undefined : /\bbr\b/.test(takes) ? "br" : /\bgzip\b/.test(takes) ? "gzip" : undefined
+    if (how) {
+      body = f.small[how] ??= how === "br" ? brotliCompressSync(f.body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }) : gzipSync(f.body)
+      headers["content-encoding"] = how
+    }
+    end(found ? 200 : 404, { ...headers, "content-length": body.length }, body)
+  })
+}
+
+if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+  const server = serve().listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? "0.0.0.0")
+  process.on("SIGTERM", () => { server.close(); server.closeIdleConnections() })
+}

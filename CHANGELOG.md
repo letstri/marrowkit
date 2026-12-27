@@ -1,51 +1,51 @@
 # Changelog
 
-One version for the whole repository. Each part writes under its own heading only.
+Every package carries the repository's version. Until 1.0 any release may change an API; what
+changed is said here.
 
 ## 0.1.0 (unreleased)
 
-### Desktop
+The first release.
 
-What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
+- `rx`: signals, memos and effects by revision, with `Stamp` for the revision of a memoised view.
+- `route`: path patterns, search params, typed routes through the `Route` trait, guards with
+  redirects, and a bounded history with `admit`, `hold` and `land` for data that loads.
+- `flow`: `Resource` with `due` and the suspense phases, `Jobs`, `Kept`, `Beats`.
+- `edit`: the editor's model.
+- `prim`: focus, layers, selection, scrolling, field presses, roving, placement and the rest of
+  the behaviours, with `Root` as their one owner; `Sprung` and `Glide` for what an app moves by
+  hand. `Root.dock` is tabs and splits dragged about a window: `drags`, `seams`, and `Dock.on` for
+  what a drop did; what a press changed there moves to its place (`Dock.shown`), and its model names
+  no `ui`. Page Up, Page Down, Home, End and Space scroll, and a change of `screen` puts the keyboard on its
+  `heading`.
+- `probe`: a headless page for any `ui.App`, readers of a frame, and the interaction model as
+  one assertion.
+- `snap`: a window's frame drawn to a file: `page`, `fragment`, `page_pair`, `site` and `audit`.
+- The kit: the components listed in its README, in two themes, moving by `motion.blood`'s springs.
+- The umbrella package, two example apps, and `check.sh` as the gate.
+- The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page
+  is also Markdown, listed in `llms.txt`.
 
-### Web
+### If you used the repository before 28 December 2026
 
-- The workspace, its pinned versions, the tokens of the desktop kit as CSS, the look for Tailwind and
-  the plain stylesheet compiled from it, both as registry items.
-- Fourteen components on UI SDK (button, checkbox, switch, radio group, text field, field, progress,
-  badge, empty state, alert, dialog, toaster, tabs, menu), `Row`, `Col`, `Spacer`,
-  `Page`, `List`, `Item` and `Title`, each file a registry item; a new page takes the keyboard; a gallery of all of them, tested in Chromium, WebKit and Firefox.
-- An example with no Tailwind, with one button's look written by hand.
-- The tasks example as a site, from the desktop app's core and screens: three prerendered lists, a page a task, kept in the browser.
-- `marrow/`, a registry item: the hooks of a core, the start that says when it did not come, and a Vite plugin that runs
-  `marrow` before a build and at each save.
-- A long word in a `Title` breaks instead of widening the page; Firefox no longer brings back a button's `disabled` after a reload.
-- Marks are drawn (the class `mark-*` wrote no CSS), an outline button shows the page through it, and
-  the box's inks are `--mk-fill` and `--mk-edge`, which a box no longer hands to what is inside it.
+- The packages, the kit and the fonts stand at the root: a manifest's `path: "desktop/all"` is now `path: "all"`,
+  and what you copy is `kit/` and `fonts/`.
 
-- Reading sizes among the tokens: the measure, and the sizes of a page to read (`--mk-text-read` and its kin).
-- The contract covers `title`, `list`, `item`, a field's name and a chosen button, so a shared screen
-  uses them. `--mk-rise` now comes from the desktop's tokens.
-- Each component has one small example of its own, which the gallery and the documentation both run.
+### If you copied the kit before 27 December 2026
 
-### Documentation
+Take the new `kit/` and the packages together: its button, rows and panels need `prim.disabled`.
 
-- `site/`: a page for every component, package, command and refusal of `marrow`, written at each build from
-  the source and its tests, beside the guides. The home page runs the example's desktop app and its web
-  app side by side. Every page is also Markdown, listed in `llms.txt`, and the registry is served at `/r`.
-  It is at https://marrowkit.com, as static files.
-
-### Compiler
-
-- `marrow tokens`: a kit's sizes, times, springs, steps, bitmap marks and themes as CSS custom properties.
-- `marrow types`: TypeScript for every type of a core that derives `std.Json`.
-- `marrow bind`: a core as a typed class for TypeScript, over wasm.
-- `marrow view` and `marrow web`: screens as React components, by a contract that says what each function
-  of the kit is on the web and an app's file with its addresses and its own components.
-- `marrow check-contract`: which line of the contract a change of the kit or of a component left behind.
-- `core.ts` loads the core by `loadCore()`, which can be called again when it failed; Back goes home from a tab's first page;
-  a stray query does not unmark the link one is at.
-- `marrow web` finds `wasm-ld` by itself, runs under `blood run` and from any folder, and writes no page file before its core is built.
-- `marrow view --trace` writes what became of each kit call: its line, its component, the words it is known by and its TSX.
-- `marrow tokens` passes over a theme's control id, which is no colour.
-- What it cannot carry over is refused with its file, its line and what to write instead, all in one run.
+- `text_field` takes the field's name, said by a screen reader, after its key, and no longer
+  `focused`: it reads that from the theme, which `Theme.rooted` gives it.
+- `prim.root` takes a fourth argument, what sends a turn of the focus: `{ turn => Msg.Focused { turn } }`.
+- `State` has `chosen`: a `button_in` with it is one of a few, held filled and heard as a radio button.
+- `tab` and `tab_rename` take a key that is words, not an index. `dock`, `dock_over` and `dock_lines`
+  draw tabs and splits whole; the seams' keyboard is given by `prim.seams`.
+- `CHOICE_LABEL_MAX` is gone: a choice's label wraps whole, and its row is at least `H_CONTROL` tall.
+- A checkbox is heard as a switch, and a switch's name no longer ends in "on" or "off".
+- `dialog_id` is one level deeper, so an id written by hand no longer finds the dialog.
+- `page`, `title`, `list` and `item` are new, in `page.blood`; a page scrolls by Page Up, Page Down, Home, End and Space.
+- What you may have mended yourself: the mark of a checkbox and a radio stands in the middle, labels are
+  not cut, and a control that is off stays in the accessibility tree.
+- `snap` writes see-through inks as the window shows them, on `Options.paper`, and a page cropped to its
+  content is no taller for what a clip hides.
