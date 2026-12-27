@@ -3,7 +3,7 @@
 A command-line tool written in Blood that reads Blood source and writes what another platform needs.
 It is small because it translates only what is declarative. Read [ARCHITECTURE.md](ARCHITECTURE.md) first.
 
-The prototype is 966 lines of Blood (lexer 116, tokens 161, types 89, screens 558, main 42), a
+The prototype is 964 lines of Blood (lexer 116, tokens 161, types 89, screens 556, main 42), a
 468 KB binary, and translated the example in one pass. Its screens translator compiled on the
 fourth try after three syntax slips; the earlier parts took about six rounds for 250 lines, nearly
 all ownership rules (a slice kept in a struct needs `.clone()`).
@@ -34,6 +34,14 @@ Reads `pub const NAME: T = <number>` (the unit by the name's prefix: `SPACE_`, `
 strings, and the fields of `Theme.dark()` and `Theme.light()` written as `ui.Color.from_rgb(0xRRGGBB, a)`.
 A token written any other way is an error naming it, not a silent omission.
 
+What it writes: sizes and times once on `:root` as `--mk-<name>`; colours as `--mk-color-<name>` three
+times over, on `:root, [data-theme="light"]`, on `:root:not([data-theme="light"])` inside
+`prefers-color-scheme: dark`, and on `[data-theme="dark"]`, so the theme follows the system, can be
+set on the page, and can be set on any element for its subtree. `light-dark()` would say it once,
+and was tried: bundlers lower it to a form that is resolved on `:root`, and a nested theme then
+stays the page's. Under `prefers-reduced-motion: reduce` every duration token is `0ms`. All of it
+is inside `@layer marrowkit`.
+
 ### types
 
 Every `struct` and `enum` deriving `std.Json`, as TypeScript in the shape `std.json` writes: a struct is
@@ -59,9 +67,10 @@ The subset, whole:
 
 | Blood | TSX |
 |---|---|
-| `v.col(key, ui.Box { .. }) { mut v => .. }`, `v.row`, `v.row_at(key, id, ..)` | `<div className="flex ..">`, with `key={id}` |
-| `ui.Box` fields `w`, `h` (`.Fill`), `gap`, `pad` (`SPACE_n`), `align` | `w-full`, `gap-n`, `p-n`, `items-*` |
-| `v.spacer(..)` | `<span className="flex-1" />` |
+| `v.col(key, ui.Box { .. }) { mut v => .. }`, `v.row`, `v.row_at(key, id, ..)` | `<Col ..>`, `<Row ..>`, `<Row key={id} ..>` |
+| `ui.Box` fields `w: .Fill`, `gap: SPACE_n`, `align` | the props `fill`, `gap={n}`, `align="center"` |
+| `v.spacer(..)` | `<Spacer />` |
+| a column whose only child is a loop | `<Col as="ul">` and its rows `<Row as="li">` |
 | a kit call named in the contract | its component, by the contract's line |
 | `if c { .. } else { .. }`, `if c { .. }` | `{c ? (..) : (..)}`, `{c && (..)}` |
 | `for x in m.xs { .. }` | `{m.xs.map((x) => (..))}` |
@@ -75,6 +84,11 @@ The subset, whole:
 | `{ move s => Msg.X { text: s } }` | `(s) => core.send({ X: { text: s } })` |
 | `v.on_key(ui.KeyIn.Enter, .., msg)` in a field's block | `onEnter={..}` |
 
+The output carries no class names and no styles. Layout is the kit's `Row`, `Col` and `Spacer`
+(`web/registry/ui/layout.tsx`), whose look is one object like any component's, and a gap is the
+kit's `SPACE_n` by its number on both platforms. So a translated screen runs unchanged with
+Tailwind, on the plain stylesheet, or on a look written by hand.
+
 Everything else is refused: `let`, arithmetic, method calls, closures other than the two shapes
 above, `match`, any other `v.` method. The cure is always one of two: a field in the view model, or
 a platform screen. This is the line that keeps the tool's cost flat: a new kit component is a
@@ -82,8 +96,9 @@ contract line, not compiler code; the subset grows only when a new *shape* is ad
 is a few dozen lines.
 
 Known gaps from the prototype, for direction 4: after an error it must skip to the statement's
-end (it reported one error a token); a list should become `<ul>` and `<li>` (a kit `list` and `item` with
-contract lines, so the web gets list semantics); a width limit (`max_w`) has no class yet; imports
+end (it reported one error a token); the list rule above is done by rewriting text and should be done on the
+statement; a width limit and padding have no prop yet; a column's default alignment must be
+settled against the desktop's; imports
 are sorted by line, not by module.
 
 ### The contract
@@ -96,6 +111,7 @@ button_named(v, key, _, children, aria-label, variant: enum, size: enum, onClick
 checkbox(v, key, children, checked: check, onCheckedChange: msg, t)             Checkbox    @/components/ui/checkbox
 text_field(v, aria-label: name, _, placeholder, value, _, _, _, _, t, onValueChange: send)   TextField   @/components/ui/text-field
 badge(v, key, children, variant: enum, t)                                        Badge       @/components/ui/badge
+title(v, key, children, t)                                                       Title       @/components/ui/title
 default variant=primary size=default variant=plain
 ```
 
