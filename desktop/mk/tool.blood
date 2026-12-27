@@ -5,7 +5,7 @@ namespace mk
 /// Why a step stopped.
 pub struct Stop { why: str }
 
-priv fn say(text: str) needs { std.sys.Host } {
+priv fn say(text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("${text}\n"))?; true } catch { std.sys.IoError { .. } => false }
 }
 
@@ -27,7 +27,7 @@ priv fn command(words: Vec<str>, dir: str) -> std.sys.Command {
 }
 
 /// Runs words in dir, printed first, and gives what they printed; a failure prints it and stops.
-priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Host } fails { Stop } {
+priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     say("  > ${shown(words)}")
     let cmd = command(words, dir)
     cmd.stderr = std.sys.Stream.MergeStdout
@@ -41,7 +41,7 @@ priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Host } fails { Stop
 }
 
 /// Runs words with the terminal as their output, for what takes long and says how it goes.
-priv fn live(words: Vec<str>, dir: str) needs { std.sys.Host } fails { Stop } {
+priv fn live(words: Vec<str>, dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     say("  > ${shown(words)}")
     let cmd = command(words, dir)
     cmd.stdout = std.sys.Stream.Inherit
@@ -53,24 +53,24 @@ priv fn live(words: Vec<str>, dir: str) needs { std.sys.Host } fails { Stop } {
 }
 
 /// What words print, unprinted; "" when they fail. For questions, not for steps.
-priv fn ask(words: Vec<str>, dir: str) -> str needs { std.sys.Host } {
+priv fn ask(words: Vec<str>, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let cmd = command(words, dir)
     cmd.stderr = std.sys.Stream.Null
     try { std.sys.Process.run(cmd)?.stdout } catch { std.sys.IoError { .. } => "", std.sys.Nonzero { .. } => "" }
 }
 
-priv fn exists(path: str) -> bool needs { std.sys.Host } {
+priv fn exists(path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn read(path: str) -> str needs { std.sys.Host } fails { Stop } {
+priv fn read(path: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     try { std.sys.Fs.read_text(path)? } catch {
         std.sys.IoError { .. } => fail Stop { why: "${path} cannot be read" },
         std.Malformed { .. } => fail Stop { why: "${path} is not text" },
     }
 }
 
-priv fn put(path: str, text: str) needs { std.sys.Host } fails { Stop } {
+priv fn put(path: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     say("  > write ${path}")
     try { std.sys.write_text(path, text)? } catch { std.sys.IoError { .. } => fail Stop { why: "${path} cannot be written" } }
     // A file written here is for everyone to read, as one copied is.
@@ -118,7 +118,7 @@ priv fn opt(args: Vec<str>, name: str) -> str {
 
 priv fn bundle(app: App, c: Ctx) -> str { "${c.dist}/${app.name}.app" }
 
-priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Host } fails { Stop } {
+priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let within = opt(args, "--in")
     let dir = ask(["pwd"], within).trim()
     if dir.is_empty() { fail Stop { why: "there is no folder ${within}" } }
@@ -133,7 +133,7 @@ priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Host } fails { Stop } {
 }
 
 /// The description's problems, each with its line in ship.blood, and the files it names.
-priv fn check(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
+priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let found = problems(app)
     for r in app.resources { if !r.from.is_empty() && !exists("${c.dir}/${r.from}") { found.push(Problem { field: "resources", why: "there is no ${r.from}" }) } }
     for h in app.helpers { if !h.file.is_empty() && !exists("${c.dir}/${h.file}") { found.push(Problem { field: "helpers", why: "there is no ${h.file}" }) } }
@@ -154,7 +154,7 @@ priv fn check(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
     fail Stop { why: "the description has ${found.len()} to mend (above)" }
 }
 
-priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Host } {
+priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let build = opt(c.args, "--build-number")
     if build.is_empty() { build = ask(["git", "rev-list", "--count", "HEAD"], c.dir).trim() }
     if build.is_empty() { build = "1" }
@@ -169,7 +169,7 @@ priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Host } {
     Facts { exe: c.exe.clone(), version: c.version.clone(), build, min_macos: min }
 }
 
-priv fn hooks(app: App, c: Ctx, at: Step) needs { std.sys.Host } fails { Stop } {
+priv fn hooks(app: App, c: Ctx, at: Step) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = facts(app, c)
     for h in app.hooks {
         if h.at != at { continue }
@@ -184,7 +184,7 @@ priv const ICON_SIZES: [(u64, str); 10] = [(16, "16x16"), (32, "16x16@2x"), (32,
 
 /// build: the program compiled for release and laid out as <name>.app in dist, with its icon,
 /// resources, helpers and Info.plist, signed ad hoc with the hardened runtime.
-pub fn build(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
+pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     check(app, c)?
     hooks(app, c, Step.BeforeBuild)?
     let b = bundle(app, c)
@@ -232,7 +232,7 @@ priv fn last_name(path: str) -> str {
 }
 
 /// The identity asked for: --identity, else MK_IDENTITY, else "-", ad hoc. A name, never a secret.
-priv fn identity(c: Ctx) -> str needs { std.sys.Host } {
+priv fn identity(c: Ctx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let named = opt(c.args, "--identity")
     if !named.is_empty() { return named }
     let env = std.sys.Env.var("MK_IDENTITY") ?? ""
@@ -241,7 +241,7 @@ priv fn identity(c: Ctx) -> str needs { std.sys.Host } {
 
 /// sign: every helper, then the bundle, with the hardened runtime and the description's
 /// entitlements; then codesign's own verification. Never --deep to sign: inside out.
-pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Host } fails { Stop } {
+pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
     let base: Vec<str> = ["codesign", "--force", "--options", "runtime"]
@@ -273,7 +273,7 @@ pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Host } fails { Stop } {
 }
 
 /// Sends file to Apple's notary with the keychain profile, waits, and stops unless it is accepted.
-priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Host } fails { Stop } {
+priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let words: Vec<str> = ["xcrun", "notarytool", "submit", file.clone(), "--keychain-profile", profile.clone(), "--wait"]
     if !keychain.is_empty() {
         words.push("--keychain")
@@ -288,7 +288,7 @@ priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Host } fa
 
 /// notarize: the bundle zipped and sent, the ticket stapled to it, then stapler's and
 /// Gatekeeper's own checks.
-pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Host } fails { Stop } {
+pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let b = bundle(app, c)
     if profile.is_empty() { fail Stop { why: "notarize needs --profile <name>, a keychain profile made once with: xcrun notarytool store-credentials <name>" } }
     if !exists(b) { fail Stop { why: "there is no ${b}: build and sign first" } }
@@ -303,7 +303,7 @@ pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Host } fails { S
 /// package: the bundle as a zip and as a disk image with its window laid out, their checksums,
 /// and the channel's feed beside them. With an identity the image is signed; with a profile too,
 /// notarized and stapled.
-pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Host } fails { Stop } {
+pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
     let f = facts(app, c)
@@ -353,7 +353,7 @@ pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Host } 
 }
 
 /// text as a binary property list, by way of file.
-priv fn binary(file: str, text: str) -> Vec<u8> needs { std.sys.Host } fails { Stop } {
+priv fn binary(file: str, text: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     put(file, text)?
     let _ = sh(["plutil", "-convert", "binary1", file.clone()], "")?
     try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => fail Stop { why: "${file} cannot be read" } }
@@ -363,7 +363,7 @@ priv struct Need { tool: str, why: str, get: str, must: bool }
 
 /// doctor: what this Mac lacks to build, sign and notarize, and how each is got. It looks at no
 /// keychain: it says how to list the signing identities instead.
-pub fn doctor() -> bool needs { std.sys.Host } {
+pub fn doctor() -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let ok = true
     let arch = ask(["uname", "-m"], "").trim()
     if arch == "arm64" { say("ok       Apple silicon") } else {

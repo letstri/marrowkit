@@ -25,7 +25,7 @@ Every command prints what it runs. mk takes no password, key or token, and reads
 
 /// The whole tool: reads the command line and does what it says with app. An app calls it from
 /// a main of its own, in ship.blood.
-pub fn run(app: App) -> u8 needs { std.sys.Host } {
+pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
     let verb = if args.is_empty() { "help" } else { args[0].clone() }
     let done = try { step(app, verb, args)?; true } catch { Stop { why } => {
@@ -35,7 +35,7 @@ pub fn run(app: App) -> u8 needs { std.sys.Host } {
     if done { 0 } else { 1 }
 }
 
-priv fn step(app: App, verb: str, args: Vec<str>) needs { std.sys.Host } fails { Stop } {
+priv fn step(app: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     if verb == "help" || verb == "--help" || verb == "-h" {
         say(USAGE)
         return
@@ -101,7 +101,7 @@ priv fn step(app: App, verb: str, args: Vec<str>) needs { std.sys.Host } fails {
     }
 }
 
-priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Host } fails { Stop } {
+priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = facts(app, c)
     say("== made, in ${c.dist}")
     say(sh(["du", "-sh", "${app.name}.app", artifact(app, f, "zip"), artifact(app, f, "dmg")], c.dist)?.trim())
@@ -115,7 +115,7 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Host }
     }
 }
 
-priv fn config(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
+priv fn config(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     check(app, c)?
     let f = facts(app, c)
     say("app        ${app.name} (${app.id})")
@@ -132,7 +132,7 @@ priv fn config(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
     say(info_plist(app, f))
 }
 
-priv fn cloud(c: Ctx) needs { std.sys.Host } fails { Stop } {
+priv fn cloud(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     if !exists("${c.dir}/.github/workflows/build.yml") { fail Stop { why: "there is no .github/workflows/build.yml: mk ci writes it; commit and push it first" } }
     let branch = ask(["git", "rev-parse", "--abbrev-ref", "HEAD"], c.dir).trim()
     let words: Vec<str> = ["gh", "workflow", "run", "build.yml", "--ref", branch.clone()]
@@ -155,7 +155,7 @@ priv fn cloud(c: Ctx) needs { std.sys.Host } fails { Stop } {
     say("brought back to ${c.dist}/cloud")
 }
 
-priv fn publish(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
+priv fn publish(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = facts(app, c)
     let words: Vec<str> = ["gh", "release", "create", "v${f.version}", "--draft", "--title", "${app.name} ${f.version}", "--generate-notes"]
     for name in [artifact(app, f, "zip"), artifact(app, f, "dmg"), "SHA256SUMS.txt", feed_name(app, f)] {
@@ -178,7 +178,7 @@ priv fn drop_lines(text: str, holding: str) -> str {
 
 /// new: this app under another name in another folder, without its gallery and pages; from the
 /// kit's own example, an app's start.
-priv fn new_app(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
+priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let dest = if c.args.len() > 1 && !c.args[1].starts_with("--") { c.args[1].clone() } else { fail Stop { why: "mk new <folder>" } }
     if exists(dest) { fail Stop { why: "${dest} is there already" } }
     let pkg = ""
@@ -225,6 +225,11 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
     let _ = sh(["chmod", "+x", "${dest}/mk"], "")?
     put("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
     put("${dest}/.github/workflows/build.yml", WORKFLOW)?
+    // The lock: the kit at that commit and Blood's own packages, fetched once.
+    let lock: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE"]
+    if url.starts_with("file://") { lock.push("BLOOD_PKG_ALLOW_LOCAL=1") }
+    for w in ["blood", "pkg", "lock"] { lock.push(w.clone()) }
+    live(lock, dest)?
     say("")
     say("${title} is in ${dest}. There:")
     say("  ./mk dev        run it")
