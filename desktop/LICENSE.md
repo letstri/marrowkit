@@ -1,5 +1,3 @@
-<!-- Prepared, not chosen: the licence and the holder are the owner's decision. split.sh takes this line out. -->
-
 MIT License
 
 Copyright (c) 2026 Valerii Strilets
