@@ -11,6 +11,7 @@ priv const FLAGS: str = "  --in <folder>           the app's folder, when not th
   --notes <file>          what is new, as plain text in the feed
   --rollout <n>           the share of installs, in a hundred, that take it by themselves; \"steps\" signs a feed
                           for 5, 25 and 50 too, for a host to go through
+  --from <file>           the feed served now, which a rollback has to be newer than, when it is not in dist
   --no-timestamp          sign without Apple's clock, to try things with no network: the notary refuses it
 
 Every command prints what it runs. marrow takes no password, key or token, and needs no account of ours.
@@ -47,8 +48,16 @@ pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
     } }
 }
 
+/// The flags that take a value.
+const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--kit", "--rev"]
+
 priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let app = described.clone()
+    // What stands after a flag that takes a value is that value, never another flag.
+    for i in 0..args.len() {
+        if args[i] == "--" { break }
+        if VALUED.contains(args[i]) && (i + 1 == args.len() || args[i + 1].starts_with("--")) { fail Stop { why: "${args[i]} needs a value", code: 2 } }
+    }
     if !opt(args, "--channel").is_empty() { app.channel = opt(args, "--channel") }
     if verb == "help" || verb == "--help" || verb == "-h" {
         say(usage())
@@ -105,6 +114,8 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
         let _ = sh(["mkdir", "-p", "${c.dir}/.github/workflows"], "")?
         put("${c.dir}/.github/workflows/build.yml", WORKFLOW)?
         say("Commit and push it, then start it on the Actions page or with: gh workflow run build.yml")
+        say("Before the environment \"release\" holds a certificate, let only your default branch and tags v* use it, and say who may push those:")
+        say("whoever can start this workflow from a branch the environment allows can sign as you. The file's first lines say where.")
     } else if verb == "launcher" {
         relaunch(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
         say("wrote ${c.dir}/marrow")

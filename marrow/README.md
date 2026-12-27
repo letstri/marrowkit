@@ -78,7 +78,7 @@ An app that has MarrowKit's umbrella package has `marrow` with it, and needs onl
 ./marrow dev         # the program, from its source
 ./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
 ./marrow release --profile notes-notary    # for other people's Macs, signed by your Developer ID
-./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back
+./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back; --from: the feed served now
 ```
 
 `./marrow` is a few lines of shell beside `package.blood` that run the program above, so the tool is the one the app's

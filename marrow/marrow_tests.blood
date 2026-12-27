@@ -36,6 +36,7 @@ test "each wrong field is named, down to the item, with what is wrong" {
     assert fields(App { entitlements: [Entitlement { key: "com.apple.security.get-task-allow" }], ..plain() }) == ["entitlements[0].key"]
     assert fields(App { helpers: [Helper { name: "h" }, Helper { name: "H", entry: "sync" }, Helper { name: "a b", file: "x", entitlements: [Entitlement { key: "jit" }] }], ..plain() }) == ["helpers[0]", "helpers[1].name", "helpers[1].entry", "helpers[2].name", "helpers[2].entitlements[0].key"]
     assert fields(App { resources: [Res { from: "" }, Res { from: "a", to: "../b" }, Res { from: "/etc/hosts", to: "*" }], ..plain() }) == ["resources[0].from", "resources[1].to", "resources[2].from", "resources[2].to"]
+    assert fields(App { name: "-n", channel: "--json", ..plain() }) == ["name", "channel"] && fields(App { name: "Größe", channel: "2-beta", ..plain() }).is_empty() && fields(App { name: "見本", ..plain() }).is_empty()
     assert fields(App { artifact: "{name}.{ext}", channel: "be ta", base_url: "http://example.com/", ..plain() }) == ["artifact", "channel", "base_url"]
     assert fields(App { artifact: "{name}/{version}.{ext}", base_url: "https://example.com/a?b=/", ..plain() }) == ["artifact", "base_url"]
     assert fields(App { hooks: [Hook { at: Step.AfterSign, run: [] }], ..plain() }) == ["hooks[0].run"]
@@ -111,10 +112,15 @@ test "a feed is written as update reads it, its files by their names or under th
 }
 
 test "a build is taken back by a newer feed of the release before it" {
-    let f = taken_back(update.Feed { rollout: 5, withdrawn: ["39", "42"], ..release(tasks()) }, ["42", "43"], "2026-12-28T10:00:00Z")
+    let f = taken_back(update.Feed { rollout: 5, withdrawn: ["39", "42"], ..release(tasks()) }, release(tasks()), ["42", "43"], "2026-12-28T10:00:00Z")
     assert f is .Ok(g) && g.build == "41" && g.withdrawn == ["39", "42", "43"] && g.rollout == 100 && g.date == "2026-12-28T10:00:00Z"
-    for bad in ["41", "40", "x", "4.2"] { assert taken_back(release(tasks()), [bad.clone()], "2026-12-28T10:00:00Z") is .Err(_) }
-    assert taken_back(release(tasks()), [], "2026-12-28T10:00:00Z") is .Err(_) && taken_back(release(tasks()), ["42"], "2026-12-27T10:00:00Z") is .Err(_)
+    for bad in ["41", "40", "x", "4.2"] { assert taken_back(release(tasks()), release(tasks()), [bad.clone()], "2026-12-28T10:00:00Z") is .Err(_) }
+    let served = update.Feed { build: "43", date: "2026-12-28T10:00:00Z", withdrawn: ["40", "42"], ..release(tasks()) }
+    // Not after the feed it goes back to, nor after the one apps have read since.
+    for date in ["2026-12-27T10:00:00Z", "2026-12-28T09:59:59Z", "2026-12-28T10:00:00Z"] { assert taken_back(release(tasks()), served, ["43"], date) is .Err(_) }
+    // What was taken back already stays so.
+    assert taken_back(release(tasks()), served, ["43"], "2026-12-28T10:00:01Z") is .Ok(g) && g.withdrawn == ["43", "42"]
+    assert taken_back(release(tasks()), release(tasks()), [], "2026-12-28T10:00:00Z") is .Err(_)
 }
 
 test "only an app with an address for its feed looks for updates" {

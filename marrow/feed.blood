@@ -52,8 +52,9 @@ pub fn feed(f: update.Feed) -> str {
     out
 }
 
-/// The feed that takes builds back: earlier's own, made at date, for everyone at once. .Err with why not.
-pub fn taken_back(earlier: update.Feed, builds: Vec<str>, date: str) -> Result<update.Feed, str> {
+/// The feed that takes builds back: earlier's own, made at date, for everyone at once, in place of served, the feed
+/// apps have read by now. .Err with why not.
+pub fn taken_back(earlier: update.Feed, served: update.Feed, builds: Vec<str>, date: str) -> Result<update.Feed, str> {
     let f = update.Feed { rollout: 100, date: date.clone(), ..earlier.clone() }
     if builds.is_empty() { return .Err("name the build to take back: marrow rollback <build> --to <the earlier release's feed>") }
     for b in builds {
@@ -61,7 +62,8 @@ pub fn taken_back(earlier: update.Feed, builds: Vec<str>, date: str) -> Result<u
         if !(number(b) > number(f.build)) { return .Err("build $b is not above ${f.build}, the build to go back to") }
         if !f.withdrawn.contains(b) { f.withdrawn.push(b.clone()) }
     }
-    if !update.earlier(earlier.date, date) { return .Err("this Mac's clock is behind the earlier feed's date, ${earlier.date}, and apps ignore a feed that is older") }
+    for b in served.withdrawn { if number(b) > number(f.build) && !f.withdrawn.contains(b) { f.withdrawn.push(b.clone()) } }
+    for x in [earlier.date.clone(), served.date.clone()] { if !update.earlier(x, date) { return .Err("this Mac's clock says ${date}, which is not after ${x}, the date of a feed apps have read: they would ignore this one") } }
     .Ok(f)
 }
 
@@ -113,7 +115,36 @@ priv fn feeds(app: App, c: Ctx, who: str, files: Vec<Listed>) needs { std.sys.Fs
     issue(c, who, out, "${c.dist}/${feed_name(app, f)}")?
 }
 
-/// rollback: a feed that has every app of the builds named go back to an earlier release, whose feed --to names.
+/// The rule by which macOS, and so every installed app, knows what who signs as this app: read from a signature of
+/// who's made for that.
+priv fn own_rule(app: App, c: Ctx, who: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let probe = "${c.dist}/.marrow/rule"
+    let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
+    put(probe, "whose signature this is\n")?
+    let words: Vec<str> = ["codesign", "--force", "--timestamp=none", "--identifier", app.id.clone()]
+    let keychain = opt(c.args, "--keychain")
+    if !keychain.is_empty() {
+        words.push("--keychain")
+        words.push(keychain)
+    }
+    for w in ["--sign", who.clone(), probe.clone()] { words.push(w.clone()) }
+    let _ = sh(words, "")?
+    update.rule_of(sh(["codesign", "--display", "--requirements", "-", probe], "")?, app.id) ?? fail Stop { why: "${who} signs with no certificate that tells it from others", code: 2 }
+}
+
+/// The feed at path, believed as an installed app believes one: this app's, signed by the very signer rule names.
+priv fn own_feed(app: App, rule: str, path: str) -> update.Feed needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let f = match update.read_feed(read(path)?) { .Ok(f) => f, .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 } }
+    if f.id != app.id || f.channel != app.channel { fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${app.channel}", code: 2 } }
+    let sum = sh(["shasum", "-a", "256", path.clone()], "")?
+    let _ = try { sh(["codesign", "--verify", "--strict", "--detached", "${path}.sig", "-R=${update.feed_rule(rule, app.id, sum[0..64].clone())}", path.clone()], "")? } catch {
+        Stop { .. } => fail Stop { why: "${path} is not signed by who signs now, so no app would believe it and nothing is made of it", code: 2 },
+    }
+    f
+}
+
+/// rollback: a feed that has every app of the builds named go back to an earlier release, whose feed --to names. --from
+/// names the feed served until now, unless it is the one in dist.
 priv fn rollback(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let builds: Vec<str> = []
     for a in c.args.slice(1, c.args.len()) {
@@ -123,15 +154,13 @@ priv fn rollback(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process
     let to = opt(c.args, "--to")
     if to.is_empty() { fail Stop { why: "rollback needs --to <file>, the feed of the release to go back to, its .sig beside it", code: 2 } }
     if !to.starts_with("/") { to = "${c.dir}/${to}" }
+    let name = feed_name(app, facts(app, c))
+    let from = opt(c.args, "--from")
+    if from.is_empty() { from = "${c.dist}/$name" } else if !from.starts_with("/") { from = "${c.dir}/${from}" }
+    if !exists(from) { fail Stop { why: "rollback needs --from <file>, the feed served now, its .sig beside it: apps ignore a feed that is not newer than that", code: 2 } }
     if who == "-" { fail Stop { why: "rollback needs --identity: apps believe only a feed their maker signed", code: 2 } }
-    let text = read(to)?
-    let earlier = match update.read_feed(text) { .Ok(f) => f, .Err(why) => fail Stop { why: "${to} is not a feed: ${why}", code: 2 } }
-    if earlier.id != app.id || earlier.channel != app.channel { fail Stop { why: "${to} is the feed of ${earlier.id} on ${earlier.channel}, not of ${app.id} on ${app.channel}", code: 2 } }
-    let sum = sh(["shasum", "-a", "256", to.clone()], "")?
-    let _ = sh(["codesign", "--verify", "--strict", "--detached", "${to}.sig", "-R=identifier \"${update.feed_id(app.id, sum[0..64].clone())}\"", to.clone()], "")?
-    let f = match taken_back(earlier, builds, now()) { .Ok(f) => f, .Err(why) => fail Stop { why, code: 2 } }
-    let name = "${app.channel}-mac-${f.arch}.json"
-    let _ = sh(["mkdir", "-p", c.dist.clone()], "")?
+    let rule = own_rule(app, c, who)?
+    let f = match taken_back(own_feed(app, rule, to)?, own_feed(app, rule, from)?, builds, now()) { .Ok(f) => f, .Err(why) => fail Stop { why, code: 2 } }
     issue(c, who, f, "${c.dist}/${name}")?
     say("Serve $name and $name.sig in place of the ones there, and keep serving:")
     for x in f.files { say("  ${x.url}") }
