@@ -1,0 +1,90 @@
+namespace marrow
+
+/// A file read with nothing to refuse, for the tests of every command.
+priv fn sound(src: str) -> File {
+    let faults: Vec<Fault> = []
+    let f = read("src/a.blood", src, mut faults)
+    assert faults.is_empty()
+    f
+}
+
+test "constants, with their types and values" {
+    let f = sound("namespace kit.look\n\npub const A: f32 = 2.0\nconst B: Vec<(str, u64)> = [\n    (\"x\", 1),\n]\npriv const C: i64 = A * (3 + 1)\n")
+    assert f.scope == "kit.look"
+    assert [c.name.clone() for c in f.consts] == ["A", "B", "C"]
+    assert [c.public for c in f.consts] == [true, false, false]
+    assert f.consts[1].ty.text() == "Vec<(str, u64)>"
+    assert f.source(f.consts[1].value) == "[ (\"x\", 1), ]"
+    assert f.source(f.consts[2].value) == "A * (3 + 1)"
+    assert f.consts[2].line == 7
+}
+
+test "types with attributes, defaults, generics and documentation" {
+    let f = sound(r#"namespace a
+/// A thing.
+/// Two lines.
+@derive(Eq, std.Json)
+pub struct Thing<T: Eq> {
+    /// Its name.
+    @std.Json(alias: "n") name: str = "x, y",
+    of: Option<T>
+    pub all: Vec<Map<str, T>>
+}
+pub enum Kind {
+    A
+    /// The second.
+    B { x: u64, y: str }
+    C(u64, [str])
+    D = 4
+}
+type Percent = u64 where self <= 100
+"#)
+    let s = f.structs[0]
+    assert f.doc(s.top) == ["A thing.", "Two lines."]
+    assert s.marks[0].keys == ["Eq", "std.Json"]
+    assert s.generics == ["T"]
+    assert [("${x.name}: ${x.ty.text()}") for x in s.fields] == ["name: str", "of: Option<T>", "all: Vec<Map<str, T>>"]
+    assert f.source(s.fields[0].init) == "\"x, y\""
+    assert f.doc(s.fields[0].top) == ["Its name."]
+    let e = f.enums[0]
+    assert [v.name.clone() for v in e.variants] == ["A", "B", "C", "D"]
+    assert [x.name.clone() for x in e.variants[2].fields] == ["0", "1"]
+    assert f.doc(e.variants[1].top) == ["The second."]
+    assert f.ruled[0].name == "Percent"
+}
+
+test "functions, with how each argument is passed and what is in the body" {
+    let f = sound(r#"namespace a
+pub fn Core.list(c: Core, mut out: Vec<str>, move by: |u64| -> str) -> Vec<str> needs { std.sys.Fs } fails { Bad } {
+    if c.x { "}" } else { "{" }
+}
+fn plain() {}
+test "no" { fn_like() }
+"#)
+    assert f.fns.len() == 2
+    let g = f.fns[0]
+    assert g.owner == "Core"
+    assert g.name == "list"
+    assert [p.pass for p in g.params] == [Pass.Borrow, Pass.Mut, Pass.Move]
+    assert g.needs
+    assert g.fails
+    assert f.source(g.body) == "if c.x { \"}\" } else { \"{\" }"
+    assert f.fns[1].owner.is_empty()
+    assert !f.fns[1].public
+    assert f.fns[1].gives.is_none()
+}
+
+test "a record as a value, and what is not one" {
+    let f = sound("namespace a\nconst A: P = P { x: 1, y: f(2, 3) }\nconst B: P = P {\n    x: 1\n    ..A\n}\nconst C: P = A\n")
+    let a = f.literal(f.consts[0].value).get()?
+    assert a.name == "P"
+    assert [name.clone() for (name, _) in a.fields] == ["x", "y"]
+    assert f.source(a.fields[1].1) == "f(2, 3)"
+    assert f.literal(f.consts[1].value).get()?.rest
+    assert f.literal(f.consts[2].value).is_none()
+}
+
+test "a long value is cut in a message" {
+    let f = sound("namespace a\nconst A: str = \"${std.text.repeat("ab", 60)}\"\n")
+    assert f.source(f.consts[0].value).len() == LONGEST + 3
+}

@@ -1,0 +1,53 @@
+namespace marrow
+
+// A spring as CSS plays it. The desktop's springs are `motion.Spring`, a duration and a bounce, and
+// a browser's transition takes a time and a curve: the time is when the spring has settled, and
+// the curve is `linear()` with as few points as keep it on the spring's own path.
+
+pub struct Curve { ms: f64, css: str }
+
+/// Settled: within this much of its way, and moving no faster than would undo it.
+priv const NEAR: f32 = 0.005
+/// How far the drawn curve may leave the spring's: a fifth of a pixel in a move of a hundred.
+priv const OFF: f64 = 0.002
+/// How finely the spring is looked at to choose the curve's points.
+priv const GRID: u64 = 240
+
+pub fn curve(s: motion.Spring) -> Curve {
+    let way = motion.segment(s, 0.0, 0.0, 1.0)
+    let settled = motion.settle_within(way, NEAR, NEAR * motion.omega(s)).to_f64()
+    let ms = std.f64.ceil(settled * 1000.0)
+    // Stretched by the little it is still short of its end, where a browser puts exactly 1.
+    let end = place(way, ms, 1.0)
+    let ys = [place(way, ms, share(k)) / end for k in 0..GRID + 1]
+    let css = "linear(0"
+    let from: u64 = 0
+    while from < GRID {
+        let to = from + 1
+        while to < GRID && straight(ys, from, to + 1) { to += 1 }
+        css.push(if to == GRID { ", 1)" } else { ", ${decimal(ys[to], 3)} ${decimal(share(to) * 100.0, 1)}%" })
+        from = to
+    }
+    Curve { ms, css }
+}
+
+/// Where the spring is, 0 to about 1, after `part` of `ms`.
+priv fn place(way: motion.Segment, ms: f64, part: f64) -> f64 { motion.pose(way, (ms / 1000.0 * part).to_f32()).x.to_f64() }
+
+priv fn share(k: u64) -> f64 { k.to_f64() / GRID.to_f64() }
+
+/// Whether a straight line from point `a` to point `b` stays on the spring's path between them.
+priv fn straight(ys: Vec<f64>, a: u64, b: u64) -> bool {
+    for k in a + 1..b {
+        let on = ys[a] + (ys[b] - ys[a]) * (k - a).to_f64() / (b - a).to_f64()
+        if (on - ys[k]).abs() > OFF { return false }
+    }
+    true
+}
+
+/// `x` with at most `places` after the point.
+pub fn decimal(x: f64, places: u8) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, places)
+    if out == "-0" { "0" } else { out }
+}
