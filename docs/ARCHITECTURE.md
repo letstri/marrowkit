@@ -1,7 +1,7 @@
 # MarrowKit: one source, a desktop app and a web app
 
-Status: design, with prototypes measured on 2026-12-27. Nothing here is built in this repository
-yet except `desktop/`. The web side is in [WEB.md](WEB.md), the translator in [COMPILER.md](COMPILER.md).
+Status: design, with prototypes measured on 2026-12-27. Built in this repository: `desktop/`, and the
+skeleton of the rest (direction 0). The web side is in [WEB.md](WEB.md), the translator in [COMPILER.md](COMPILER.md).
 
 ## The answer in one paragraph
 
@@ -18,7 +18,7 @@ compile there as they are.
 
 ## What was built and measured
 
-Everything below was run; the prototypes are in the scratch folder named at the end.
+Everything below was run, in prototypes that are not in this repository.
 
 | | A. Blood `ui.web` | C. shared core, hand views | B+C. shared core, translated views |
 |---|---|---|---|
@@ -94,10 +94,12 @@ web/
   contract.marrow          kit function -> web component, one line each (compiler's input)
   gallery/                 a Start app showing every component in every state; the browser tests run on it
   package.json             private; only what the gate needs
+examples/plain-css/        a small app on the kit with no Tailwind installed
 examples/tasks/
   core/                    core.blood, wasm.blood (generated)      workspace member, package `tasks`
   app/                     screens.blood, main.blood, store.blood  workspace member, the desktop app
-  web/                     the Start app: router.tsx, routes/, generated src/marrow/ and src/screens/
+  web/                     the Start app: router.tsx, routes/, generated src/marrow/ and src/screens/, routes.marrow
+package.json, pnpm-workspace.yaml, pnpm-lock.yaml    one JavaScript workspace; every version is in the second
 docs/
 mobile/                    later
 check.sh                   the one gate
@@ -122,7 +124,7 @@ npx shadcn@latest add letstri/marrowkit/button         # each component, by name
 Both from one source: the desktop steps, the web steps, and
 
 ```
-marrow web core/core.blood app/screens.blood --contract contract.marrow --out web/src
+marrow web core/core.blood app/screens.blood --contract contract.marrow --routes routes.marrow --out web/src
 ```
 
 which writes `src/marrow/types.ts`, `src/marrow/core.ts`, `src/marrow/core.wasm` and
@@ -147,6 +149,25 @@ diff against the committed `tokens.css` (stale output fails); `marrow check-cont
 the kit the contract names exists with that many parameters, every web file it names exists);
 `shadcn registry validate`; the example built both ways (`blood build examples/tasks/app`,
 `marrow web` then `vite build` with prerender); the browser tests on the gallery and the example.
+
+A step whose part is not here yet is skipped by name and starts by itself when the file it waits for
+exists; the script's header and its messages say which. So no direction edits `check.sh`,
+`workspace.blood`, `pnpm-workspace.yaml` or a `package.json`: what the plan needs is declared already.
+
+### Working in a direction
+
+Once in a new clone or worktree: `pnpm install`. Then, besides `sh check.sh` for everything:
+
+| Direction | Its part of the gate | While working |
+|---|---|---|
+| 1, 4 Compiler | `sh check.sh compiler` | `blood test compiler`, `blood build compiler -o dist/marrow` |
+| 2 Web kit | `sh check.sh web` | in `web/`: `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm test` (on what was built) |
+| 3 Example, desktop | `sh check.sh example` | `blood test examples/tasks/core`, `blood run tasks_app.main` |
+| 5 Example, web | `sh check.sh example` | in `examples/tasks/web/`: the four of `web/` |
+
+`web/registry/styles/tokens.css` is generated, so only the compiler's directions change it, by
+committing what `marrow tokens` writes; its names (`--mk-color-*` for inks) are what the web kit uses.
+In `CHANGELOG.md` each direction writes under its own heading.
 
 ## The layer map
 
@@ -200,8 +221,8 @@ scratch app made with the three commands above builds.
 
 **3. Example, shared and desktop.** Owns `examples/tasks/core` and `examples/tasks/app`. Moves the tasks
 example to core + screens + shell as in the prototype. Done when: `blood test` passes with the
-example's existing tests ported to the core; the window runs; no `ui` in `core/` (a row in the
-layers test).
+example's existing tests ported to the core; the window runs; no `ui` in `core/` (`check.sh`
+holds it).
 
 **4. Compiler: screens.** After 1; alongside 5. Owns `compiler/view.blood`, `compiler/contract.blood`,
 `web/contract.marrow`. Done when: the example's `screens.blood` translates to TSX that type-checks; a

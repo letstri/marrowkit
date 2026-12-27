@@ -23,7 +23,7 @@ marrow tokens <theme.blood> <motion.blood> <pixel.blood> -o tokens.css
 marrow types  <core.blood> -o types.ts
 marrow bind   <core.blood> -o <dir>          wasm.blood beside the core; core.ts in <dir>
 marrow view   <screens.blood> --contract <file> --routes <file> -o screens.tsx
-marrow web    <core.blood> <screens.blood> --contract <file> --out <dir>     all of the above, and the wasm build
+marrow web    <core.blood> <screens.blood> --contract <file> --routes <file> --out <dir>     all of the above, and the wasm build
 marrow check-contract <file> --kit <dir> --web <dir>
 ```
 
