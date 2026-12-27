@@ -1,4 +1,4 @@
-import { registryName } from "./address.ts"
+import { itemAt } from "./address.ts"
 import { items, region, type Item } from "./blood.ts"
 import { files, read, there } from "./files.ts"
 import type { Keys } from "./keys.ts"
@@ -104,7 +104,7 @@ export async function components(frames: Frames, trace: Traced[]): Promise<{ lis
     if (frame) b.push({ code: region("site/desk/shown.blood", "show_" + c.name.replaceAll("-", "_")).text.replace(/^priv fn show_/, "fn "), lang: "blood", file: "The desktop's example" })
 
     b.push(h("Install"))
-    if (file) b.push({ code: `npx shadcn@latest add ${registryName}/${c.name}`, lang: "sh" })
+    if (file) b.push({ code: `npx shadcn@latest add ${itemAt(c.name)}`, lang: "sh" })
     if (kitOf.length) b.push({ prose: `On the desktop it comes with the kit you copy: ${list(kitOf)}.` })
 
     if (mine.length) {

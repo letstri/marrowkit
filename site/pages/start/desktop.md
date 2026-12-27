@@ -13,14 +13,24 @@ There are two things to get. The packages ([rx](/packages/rx), [route](/packages
 [snap](/packages/snap)) come as one dependency fetched from Git. The component kit is not a package:
 you copy its folder into your app and own it, as you would a shadcn component.
 
-> Nothing is released. Until the first tag the address in this manifest fetches nothing. Point the
-> dependency at a clone on your disk, at one of its commits:
-> `source: .Git { url: "file:///path/to/marrowkit", rev: "<commit>", path: "desktop/all" }`, and put
-> `BLOOD_PKG_ALLOW_LOCAL=1` before each `blood` command.
+> {{figure version}} is not tagged yet, so the manifest below follows the branch `main`. `blood pkg lock` writes
+> the commit it found in `package.lock`, and your app stays on it until you run `blood pkg update`.
+
+Clone the repository first, beside where your app will be: the kit is copied out of it in step 3, by the
+path `../marrowkit`.
+
+```sh file=site/samples/start-desktop.sh region=clone
+```
+
+With no Blood yet, the clone installs it, and says at its end what to add to your PATH:
+
+```sh file=site/samples/start-desktop.sh region=blood
+```
 
 ## 1. A package with the dependency
 
-Make a folder and put this in `package.blood`:
+Make a folder beside the clone and put this in `package.blood`. The namespace `myapp` here is the one in
+every file below; change it in all of them or in none.
 
 ```blood file=desktop/README.md fence="Package {"
 ```
@@ -46,7 +56,7 @@ program's last lines are its own assertions.
 
 ## 3. Copy the kit
 
-From a clone of the repository beside your folder, copy the kit and its fonts in, and give the kit's
+In your app's folder, copy the kit and its fonts in, and give the kit's
 files your namespace, so that its names are bare in your code:
 
 ```sh file=site/samples/start-desktop.sh region=kit

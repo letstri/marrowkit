@@ -14,6 +14,8 @@ screen once, in Blood; the desktop compiles it as it is, and `marrow` writes the
 
 The documentation is at https://marrowkit.com. To read it from a clone: `pnpm install`, then `pnpm --filter @marrowkit/site dev`.
 
+To start an app of your own on both: `node examples/new.mjs <folder>` makes one from the example.
+
 To work on it: Blood (`desktop/install.sh` installs the pinned version), Node with `pnpm install`, and, for
 `marrow web`, which links a core as WebAssembly, `wasm-ld` (LLVM's lld, or any Rust toolchain, has it).
 `sh check.sh` is the whole gate.

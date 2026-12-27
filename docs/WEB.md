@@ -96,13 +96,12 @@ components (`styles/plain.entry.css`: Tailwind's theme and utilities without its
 exactly as they are. No build step of ours runs in the app; it is a CSS file, so it works in any
 bundler or with none.
 
-Measured on the prototype's tasks example built both ways, same components, same generated screens:
+The same components, both ways:
 
 | | With Tailwind | Without |
 |---|---|---|
-| Screenshots (dark, light, one task, forced colours) | | identical to the pixel, all four |
-| CSS in the app | 39 KB, 8.4 KB gzip (a bare Vite app after `shadcn init` and one button) | 27.5 KB, 5.5 KB gzip |
-| of which the tokens (colours, sizes, 40-odd glyph masks) | 18 KB, 3.0 KB gzip | the same |
+| How they look | | the same: the gate compares the gallery's pictures |
+| CSS in the app | what the app uses | one file, every component in it |
 | Tailwind in `package.json` | yes | no |
 | The page outside the kit | reset by Tailwind's preflight, the app's own choice | untouched: a bare `<button>` keeps its 2px outset border, an `<h2>` its margin and size |
 
@@ -111,8 +110,7 @@ cannot drift from the default look. The class names in the DOM are Tailwind's (`
 `h-7`), which nobody reads and which are all inside `@layer marrowkit`, so an app's own `.flex` wins
 over ours rather than the reverse. Costs: it defines a few of Tailwind's variables on `:root`
 (`--spacing`, `--font-weight-medium`, `--default-transition-duration`), which an app with the same
-names would see; it holds every component's CSS whether used or not (5.4 KB gzip for eight
-components in the prototype; about 63 KB, 9.5 KB gzip, for the first version's whole kit, 3 KB of it tokens); and a person who wants to *read* the look as CSS reads
+names would see; it holds every component's CSS whether used or not; and a person who wants to *read* the look as CSS reads
 utilities. For that person there is the swap.
 
 ### Rewriting one component's look by hand
@@ -151,7 +149,7 @@ The stylesheet is imported by the component, so it is split with it and server-r
 it. A test there holds the rest of the file to the registry's. CSS modules work the same
 way (`root: s.button`); plain CSS with the data attributes is shown because it needs no bundler
 feature and the selectors are the ones a person overriding from outside would write anyway.
-The hand-written look is an example on one component, not a second kit: the other thirteen are
+The hand-written look is an example on one component, not a second kit: the others are
 not rewritten, and the gate does not hold a hand-written look to the default's pixels.
 
 ## Beside other styles
@@ -198,10 +196,7 @@ object, since the file is the app's.
   generated ones win as `tokens.css` gets them and the block is then deleted.
 - **Forced colours.** A notched box paints its border and fill as backgrounds, which forced colours
   remove; under `forced-colors: active` the notch gives way to a real one-pixel border in
-  `ButtonText` (`GrayText` when disabled) and marks are drawn in `CanvasText`. The prototype's checked
-  box had no mark there because it had none anywhere: Tailwind's `--value(--mk-glyph-*)` reads theme
-  keys only, so `mark-*` wrote no CSS. `plain.mjs` now writes `marks.css`, the bitmaps as theme keys.
-- **Touch.** Under `pointer: coarse` the controls' heights are 36 and 44 px, and a field's text 16 px.
+  `ButtonText` (`GrayText` when disabled) and marks are drawn in `CanvasText`.- **Touch.** Under `pointer: coarse` the controls' heights are 36 and 44 px, and a field's text 16 px.
 - **Focus.** `:focus-visible` on kit elements only, one pixel in `--mk-color-focus`, outside the
   notch because the element itself is never clipped.
 
@@ -231,7 +226,7 @@ With Tailwind:
 
 ```
 npx shadcn@latest init --base ui-sdk --preset nova
-npx shadcn@latest add <registry>/marrowkit <registry>/button <registry>/layout
+npx shadcn@latest add <registry>/marrowkit <registry>/button <registry>/page
 ```
 
 `init` wrote `components.json`, `lib/utils.ts` and shadcn's theme; `add` wrote `styles/tokens.css`,
@@ -253,7 +248,7 @@ command:
 ```
 
 ```
-npx shadcn@latest add <registry>/marrowkit-plain <registry>/button <registry>/layout
+npx shadcn@latest add <registry>/marrowkit-plain <registry>/button <registry>/page
 ```
 
 It wrote `styles/marrowkit.plain.css`, `lib/utils.ts` (a `cn` that only joins: there is nothing to
@@ -262,8 +257,8 @@ app then imports two files once, `@ui-sdk/core/layer.css` and `./styles/marrowki
 and shown in a project with no Tailwind in `package.json`. For someone who will not use the shadcn
 CLI at all, the same files are in `web/registry/` to copy, and the README says which.
 
-`<registry>` was a local build of the registry served over HTTP (`shadcn build`, then item URLs);
-in the repository it is `letstri/marrowkit`. No command of our own is needed.
+`<registry>` was a local build of the registry served over HTTP (`shadcn build`, then item URLs). On the
+documentation site it is that site's own: `https://marrowkit.com/r/button.json`. No command of our own is needed.
 
 ## Ours, measured in the prototype (the tasks example)
 
@@ -441,7 +436,7 @@ client and server builds, and the link in the HTML then points at nothing; impor
 
 ## Browser tests
 
-Playwright, in Chromium, WebKit and Firefox, on the gallery and the example, no extra libraries:
+Playwright, in Chromium, WebKit and Firefox, on the gallery and both examples, with nothing beside it:
 
 - **SSR:** with JavaScript off, each page's text and every link's `href` are present.
 - **Keyboard:** Tab reaches every control once and in order; Space and Enter act; Escape closes the
@@ -463,8 +458,7 @@ Playwright, in Chromium, WebKit and Firefox, on the gallery and the example, no 
 - **Room:** 320 px wide with nothing off the side (a page at 400%), right to left, a finger's targets.
 - **Console:** no error or warning on any page.
 
-The gallery's are 39 tests in `web/tests/gallery.spec.ts`, the plain example's 4, the site's 24. Two are not run in one
-browser each: forced colours in WebKit, which has none, and touch in Firefox, for which Playwright has
+The gallery's are in `web/tests`, each example's in its own `tests`. Two are not run in one browser each: forced colours in WebKit, which has none, and touch in Firefox, for which Playwright has
 none. The committed pictures were taken on macOS; another system draws type differently and takes its
 own. The two builds are compared with each other, so that test holds anywhere; a pixel may be two steps
 of 255 off, which is WebKit's own rounding of the dither from one drawing to the next.

@@ -9,13 +9,18 @@ The web half of the kit is React components on [UI SDK](https://ui-sdk.dev), del
 through the shadcn CLI. You need no Blood for it. A component is one file you own: its structure, and
 its whole look in one object at the top.
 
-You need a React 19 app. The kit is tested with Vite 8 and TanStack Start; nothing in it asks for
-either.
+You need a React 19 app in which `@/` means `src/`: `"paths": { "@/*": ["./src/*"] }` in `tsconfig.json`,
+and the same said to your bundler. In Vite 8 that is `resolve: { tsconfigPaths: true }`. The kit is tested with
+Vite 8 and TanStack Start; nothing in it asks for either.
 
-> {{figure version}} is not tagged yet and nothing is in npm: the address `letstri/marrowkit` is the repository on
-> GitHub as it is today. The commands were run against the registry built from a clone, not from there.
+The components are files of this site, under `/r`, and follow the repository's branch `main`.
+
+> {{figure version}} is not tagged yet and nothing is in npm. The commands were run against the registry served
+> on one machine, not from this address.
 
 ## With Tailwind 4
+
+Tailwind is set up in your app already: its plugin in the bundler, and `@import "tailwindcss"` in your CSS.
 
 ```sh file=site/samples/start-web.sh region=tailwind
 ```
@@ -42,7 +47,8 @@ The same components run on one plain stylesheet. `shadcn init` refuses a project
 ```
 
 It writes `styles/marrowkit.plain.css`, a `cn` that only joins class names, and the components, and
-leaves your CSS alone. Import UI SDK's layer file, the font and the kit's stylesheet once. In your app the last is `./styles/marrowkit.plain.css`; the example here has it from its place in the repository:
+leaves your CSS alone. It installs `@ui-sdk/core`, `@ui-sdk/react`
+and `geist`. Import UI SDK's layer file, the font and the kit's stylesheet once. In your app the last is `./styles/marrowkit.plain.css`; the example here has it from its place in the repository:
 
 ```tsx file=examples/plain/src/main.tsx line='import "@ui-sdk' to='import "../../../web/registry/styles'
 ```

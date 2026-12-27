@@ -1,7 +1,7 @@
 // The two install paths of docs/WEB.md, as a person would take them: an app with Tailwind (shadcn
 // init, then add) and one without (components.json by hand, then add), each in a temporary folder,
 // from this repository's registry built and served on this machine. It downloads packages from npm
-// and shadcn's preset, so the gate runs it only when asked: sh check.sh installs
+// and shadcn's preset with pnpm, so the gate runs it only when asked: sh check.sh installs
 import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
@@ -63,7 +63,9 @@ try {
     put("src/index.css", tailwind ? '@import "tailwindcss";\n' : "")
     const styles = tailwind ? "" : 'import "@ui-sdk/core/layer.css"\nimport "./styles/marrowkit.plain.css"\n'
     put("src/main.tsx", `import { createRoot } from "react-dom/client"\n${styles}import "./index.css"\nimport { Button } from "@/components/ui/button"\ncreateRoot(document.getElementById("root")!).render(<Button>Save</Button>)\n`)
-    await run(app, "npm", "install", "--no-audit", "--no-fund")
+    // pnpm, whose folder holds only what package.json names: an import no item lists fails here. shadcn's
+    // command goes on with it, by the lockfile it leaves.
+    await run(app, "pnpm", "install", "--ignore-workspace")
     if (tailwind) await run(app, shadcn, "init", "--base", "ui-sdk", "--preset", "nova", "--yes")
     else put("components.json", {
       $schema: "https://ui.shadcn.com/schema.json", style: "new-york", rsc: false, tsx: true,

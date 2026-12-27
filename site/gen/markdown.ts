@@ -1,5 +1,5 @@
 import { dirname, join, normalize } from "node:path"
-import { repository } from "./address.ts"
+import { addressed, repository } from "./address.ts"
 import { dedent, region } from "./blood.ts"
 import { files, read, there } from "./files.ts"
 import { figure } from "./figures.ts"
@@ -9,7 +9,7 @@ import { slug, type Block, type Page } from "./page.ts"
 // its numbers are measured, and what a document of the repository says already is taken from it:
 //
 //   ```blood file=<path> region=<name>     an item of the file, or what "sample: name" marks there
-//   ```blood file=<path> line="<start>"     the line of it that starts so; to="<start>" goes on to another
+//   ```blood file=<path> line="<start>"     the line of it that starts so; to="<start>" goes on to another, until="<start>" to before it
 //   ```blood file=<path> fence="<start>"    the fence of a document that starts so
 //   {{figure name}}                         a number of gen/figures.ts
 //   {{include <path>#<heading>}}            what a document says under a heading
@@ -50,17 +50,18 @@ export function section(path: string, heading?: string): string {
     if (lines[to].startsWith("```")) fenced = !fenced
     if (!fenced && heading && new RegExp(`^#{1,${level}} `).test(lines[to])) break
   }
-  return lines.slice(from, to).join("\n").trim()
+  // What a document points at above a part is not above it on a page.
+  return lines.slice(from, to).join("\n").trim().replaceAll(" (above)", "")
 }
 
 /** The lines of a file from the one that starts so to the one that starts as `to` does ("" is the next empty line); one line with no `to`. */
-function line(file: string, start: string, to?: string) {
+function line(file: string, start: string, to?: string, until = false) {
   const all = read(file).split("\n")
   const at = all.findIndex((l) => l.trimStart().startsWith(start))
   if (at < 0) throw new Error(`no line of ${file} starts with ${start}`)
   let end = at
   if (to !== undefined) while (to ? !all[++end].trimStart().startsWith(to) : all[end + 1]?.trim()) { if (to ? end + 1 >= all.length : ++end >= all.length) throw new Error(`${file}: nothing after ${start} starts with ${to}`) }
-  return { text: dedent(all.slice(at, end + 1)), line: at + 1 }
+  return { text: dedent(all.slice(at, until ? end : end + 1)).trimEnd(), line: at + 1 }
 }
 
 /** The fence of a document that starts with a line. */
@@ -76,7 +77,7 @@ export function blocks(text: string, from: string, given = false): Block[] {
   const out: Block[] = []
   let prose: string[] = []
   const flush = () => { const t = prose.join("\n").trim(); prose = []; if (t) out.push({ prose: t }) }
-  const lines = text.split("\n")
+  const lines = addressed(text).split("\n")
   for (let i = 0; i < lines.length; i++) {
     const open = /^(`{3,})(\w*) *(.*)$/.exec(lines[i])
     const head = /^(#{2,6}) (.*)$/.exec(lines[i])
@@ -90,8 +91,8 @@ export function blocks(text: string, from: string, given = false): Block[] {
       if (at.file) {
         if (typed) throw new Error(`${from}: a fence that names ${at.file} holds typed code`)
         if (!there(at.file)) throw new Error(`${from}: there is no ${at.file}`)
-        const part = at.region ? region(at.file, at.region) : at.line ? line(at.file, at.line, at.to) : at.fence ? fenced(at.file, at.fence) : { text: read(at.file).trimEnd(), line: 1 }
-        out.push({ code: part.text, lang, file: at.file, line: part.line })
+        const part = at.region ? region(at.file, at.region) : at.line ? line(at.file, at.line, at.to ?? at.until, Boolean(at.until)) : at.fence ? fenced(at.file, at.fence) : { text: read(at.file).trimEnd(), line: 1 }
+        out.push({ code: addressed(part.text), lang, file: at.file, line: part.line })
       } else {
         if (!given && !TYPED.includes(at.typed)) throw new Error(`${from}: a fence holds typed code: name a file (file=, region=), or typed=${TYPED.join(" or typed=")}`)
         out.push({ code: typed, lang })

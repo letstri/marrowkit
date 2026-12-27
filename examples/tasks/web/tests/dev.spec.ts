@@ -36,7 +36,8 @@ function change(file: string, from: string, to: string) {
 
 test("a save is on the page by itself, and a refusal stands over the last page that was right", async ({ page, browserName }) => {
   const said: string[] = []
-  page.on("console", (m) => { if (["error", "warning"].includes(m.type())) said.push(m.text()) })
+  // That a file was fetched long before it ran says how busy this machine is, not what the page does.
+  page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !m.text().includes("was preloaded using link preload")) said.push(m.text()) })
   page.on("pageerror", (e) => said.push(e.message))
   const at = server.resolvedUrls!.local[0]
   await page.goto(`${at}tasks/1`)

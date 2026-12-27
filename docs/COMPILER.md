@@ -292,8 +292,8 @@ two constants in `tokens.blood`; and in `view.blood` the module of `Row`, `Col` 
 `@/components/ui/layout`, and `@/marrow/react`, `@/marrow/types` and TanStack's `Link` and `useRouter`.
 Another kit would bring its own contract and reuse the tool unchanged.
 
-Targets are the third axis: today one writer, React TSX. A writer is the set of strings in the
-right column of the table above; Solid, and later SwiftUI or Compose, are further writers over the
+Targets are the third axis: today one writer, React TSX. A writer is the set of strings a line of
+Blood becomes; Solid, and later SwiftUI or Compose, are further writers over the
 same reader and the same contract columns.
 
 ## One repository

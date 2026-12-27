@@ -163,6 +163,15 @@ for (const item of r.items) for (const f of item.files ?? []) {
   const at = path.resolve(root, f.path)
   if (!fs.existsSync(at)) bad(item.name + ": " + f.path + " does not exist")
   else if (!fs.realpathSync(at).startsWith(ours)) bad(item.name + ": " + f.path + " is outside web/registry")
+}
+// What a file imports, its item says: pnpm lets an app import only what its package.json names. The app has
+// React and Vite already; the plain look asks the app for two imports of its own, those of examples/plain.
+const needs = (text) => [...text.matchAll(/(?:from|import) "([^"]+)"/g)].map((m) => m[1]).filter((i) => !/^([.@]?\/|\.|node:)/.test(i)).map((i) => i.split("/").slice(0, i[0] === "@" ? 2 : 1).join("/"))
+for (const item of r.items) {
+  const has = [...(item.dependencies ?? []).map((d) => d.replace(/(?!^)@.*/, "")), "react", "react-dom", "vite", "tailwindcss"]
+  const texts = (item.files ?? []).map((f) => fs.readFileSync(f.path, "utf8"))
+  if (item.name === "marrowkit-plain") texts.push(...fs.readFileSync("examples/plain/src/main.tsx", "utf8").split("\n").filter((l) => /\.css"$/.test(l)))
+  for (const i of new Set(texts.flatMap(needs))) if (!has.includes(i)) bad(item.name + " imports " + i + ", and does not list it")
 }' || die "registry.json serves what it should not (above)"
     built_site web
 }
@@ -203,6 +212,27 @@ example() {
 
     node_ready
     built_site examples/tasks/web
+
+    say "example: an app of one's own, as examples/new.mjs makes it"
+    run node examples/new.mjs "$tmp/new"
+    (
+        # Its packages are put beside it, since the commit it would fetch may not be there yet.
+        for p in rx route flow edit prim probe; do cp -R "desktop/$p" "$tmp/new/$p"; done
+        rm -rf "$tmp"/new/*/.blood
+        cd "$tmp/new"
+        grep -q "source: .Git { url: \"https://github.com/letstri/marrowkit.git\", $(cd "$root" && node -p 'require("./package.json").config.ref'), path: \"desktop/rx\" }" core/package.blood || die "core/package.blood fetches rx from somewhere else"
+        for m in core app; do sed 's/, source: \.Git {[^}]*}//' "$m/package.blood" > "$tmp/manifest" && cp "$tmp/manifest" "$m/package.blood"; done
+        sed 's/"core", "app"/&, "rx", "route", "flow", "edit", "prim", "probe"/' workspace.blood > "$tmp/manifest" && cp "$tmp/manifest" workspace.blood
+        run blood pkg lock
+        run blood check
+        run blood test app
+        run blood build app -o "$tmp/new_app"
+        ln -s "$root/examples/tasks/web/node_modules" web/node_modules
+        cd web
+        run npx --no-install vite build
+        run npx --no-install tsc --noEmit
+        [ -s dist/client/index.html ] || die "the site of a new app was not written"
+    )
 
     say "example: the kit with no Tailwind"
     if [ -f examples/plain/vite.config.ts ]; then

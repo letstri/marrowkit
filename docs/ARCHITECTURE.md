@@ -144,8 +144,8 @@ Web only, no Blood at all, with Tailwind (the default):
 
 ```
 npx shadcn@latest init --base ui-sdk --preset nova
-npx shadcn@latest add letstri/marrowkit/marrowkit      # tokens and marrowkit.css, and its @import in your CSS
-npx shadcn@latest add letstri/marrowkit/button         # each component, by name
+npx shadcn@latest add <registry>/marrowkit      # tokens and marrowkit.css, and its @import in your CSS
+npx shadcn@latest add <registry>/button         # each component, by name
 ```
 
 Without Tailwind: `shadcn init` refuses (it was tried: "No Tailwind CSS configuration found"), but
@@ -153,16 +153,31 @@ Without Tailwind: `shadcn init` refuses (it was tried: "No Tailwind CSS configur
 it, 12 lines) and then:
 
 ```
-npx shadcn@latest add letstri/marrowkit/marrowkit-plain    # marrowkit.plain.css and a plain cn
-npx shadcn@latest add letstri/marrowkit/button
+npx shadcn@latest add <registry>/marrowkit-plain    # marrowkit.plain.css and a plain cn
+npx shadcn@latest add <registry>/button
 ```
 
 and imports `@ui-sdk/core/layer.css` and `marrowkit.plain.css` once. Both paths were run with shadcn
-4.24.1 against the registry built locally and served over HTTP; the GitHub address form was not,
-since nothing is pushed.
+4.24.1 against the registry built locally and served over HTTP; the address at marrowkit.com was not.
 
-Both from one source: the desktop steps, the web steps, `npx shadcn@latest add letstri/marrowkit/marrow`, and
-one plugin in the site's `vite.config.ts`:
+Both from one source: an app of one's own is made from the example, outside the repository.
+`examples/new.mjs` copies `examples/tasks` and gives each file the addresses it has there: the packages from
+Git, the kit's components as files, exact npm versions, and `marrow` built into the folder.
+
+```
+git clone https://github.com/letstri/marrowkit.git
+sh marrowkit/desktop/install.sh         # with no Blood yet
+node marrowkit/examples/new.mjs myapp
+cd myapp
+blood pkg lock
+blood run app
+cd myapp/web                            # in another terminal
+npm install
+npm run dev
+```
+
+A site that is there already takes `npx shadcn@latest add <registry>/marrow` and one plugin in its
+`vite.config.ts`:
 
 ```ts
 marrow({ core: "../core/core.blood", screens: ["../app/screens.blood"], contract: "contract.marrow", routes: "routes.marrow" })
@@ -171,8 +186,8 @@ marrow({ core: "../core/core.blood", screens: ["../app/screens.blood"], contract
 Nobody runs `marrow` by hand: the plugin does, before a build and in dev at each save (COMPILER.md). It
 writes `src/marrow/types.ts`, `src/marrow/core.ts`, `src/marrow/core.wasm` and
 `src/screens/screens.tsx`. The plugin runs the `marrow` on the PATH, built with
-`blood build compiler` from this repository, or what its option `marrow` names: the example names
-`compiler/` itself, through `blood run`. A project with a shared core has Blood installed already.
+`blood build compiler` from this repository, or what its option `marrow` names: an app made as above names its own, the example
+names `compiler/` itself, through `blood run`. A project with a shared core has Blood installed already.
 
 No npm package is needed for the first version: components arrive as files, and what `marrow` writes
 are files in the app. On npm `marrowkit` and the scope `@marrowkit` looked free on 2026-12-27 and
@@ -182,7 +197,7 @@ the first worth publishing (`@marrowkit/vite`, or `@letstri/marrowkit-vite` if t
 ### Versions and the gate
 
 One version for the repository, one tag, one changelog (`CHANGELOG.md` at the root, sections
-Desktop, Web, Compiler). A consumer pins the tag on both sides: the Blood dependency's `rev` and the
+Desktop, Web, Compiler). A consumer pins the tag on both sides: the Blood dependency's `tag` and the
 registry address's `#tag`. A change to a kit component's parameters is a change to its line in
 `web/contract.marrow` and to its web component in the same commit; the gate fails otherwise.
 
@@ -215,11 +230,13 @@ npx vercel@latest deploy --cwd site/dist/client --prod   # marrowkit.com
 
 Each build empties the folder, so `link` comes after each. The project is connected to no Git repository.
 
-A step whose part is not here yet is skipped by name and starts by itself when the file it waits for
-exists; the script's header and its messages say which. So no direction edits `check.sh`,
-`workspace.blood`, `pnpm-workspace.yaml` or a `package.json`: what the plan needs is declared already.
+Until the first tag, what a page prints for a Blood manifest is `config.ref` in the root's `package.json`: the
+branch `main`. The day there is a tag, that one line becomes `tag: \"v0.1.0\"`.
 
 ### Working in a direction
+
+A step of `check.sh` whose part is not here yet is skipped by name and starts by itself when the file it waits
+for exists; the script's header and its messages say which.
 
 Once in a new clone or worktree: `pnpm install`. Then, besides `sh check.sh` for everything:
 
@@ -335,16 +352,14 @@ Order: 0, then 1 ∥ 2 ∥ 3, then 4 ∥ 5, then 6.
 
 ## Not verified
 
-- `ui.web`'s WebGPU renderer (the prototype fell back to Canvas 2D); `ui.ios` and `ui.android` were read, not run.
+- Blood's own hosts for the web, iOS and Android (`ui.web`, `ui.ios`, `ui.android`): the kit was not run on them.
 - The shared screens were type-checked against the real kit (`blood check`), not run in a window.
-- Another component's address in a registry item (`letstri/marrowkit/button`) was followed on a local server, not on GitHub.
 - No screen reader was run on the web kit: its roles, names and descriptions are tested, not what one says.
-- The registry's address on GitHub was not tried; `--base ui-sdk` exists in the CLI but is not in shadcn's prose docs.
+- The registry was tried from a server on one machine, not from marrowkit.com nor by its address on GitHub (`letstri/marrowkit/button`).
 - The web look was not compared with the desktop pixel by pixel, nor at fractional device pixel ratios.
 - Motion's `linear()` curves are generated and held to the
   spring's own path by a test, but no component plays one yet.
-- The site was served by Vite's preview, with its server; not from a static host alone, where `/tasks/2` needs the
-  host to answer with a page that is not another's, nor by a hosted server.
-- `letstri/marrowkit/marrow` was not installed into an app of its own.
+- The tasks example was served by Vite's preview, with its server; not by a static host alone, where `/tasks/2` needs
+  the host to answer with a page that is not another's.
+- The registry's `marrow` item was not added to an app of its own with shadcn's command.
 - A page a browser keeps alive and gives back (the back/forward cache) reads the tasks again; no test does that.
-- The npm names were reported free; not checked here.
