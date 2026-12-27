@@ -1,16 +1,23 @@
 namespace app
 
-// The window, run from the folder that holds `fonts`.
+// The window. Its fonts are beside it: in the folder it is run from, or in the bundle's Resources.
+
+/// The bundle identifier, which ship.blood gives the application too.
+pub const ID: str = "com.example.marrowkit-tasks"
 
 pub fn main() -> u8 {
     // With `--site <folder>` it writes static pages and opens no window (site.blood).
     provide { std.sys.Host } { if site_asked() is .Some(code) { return code } }
+    provide { std.sys.Host } { if where_asked() is .Some(code) { return code } }
     provide { ui.WindowHost, std.sys.Host } {
         let r = ui.app.Runner.open<u64, Msg>()
         defer r.close()
-        for f in FACES { r.font(f.0, "fonts/${f.1}") }
+        let files = native.resources()
+        for f in FACES { r.font(f.0, "${files}fonts/${f.1}") }
         let a = App.new()
-        let kept = flow.Kept { dir: STORE }
+        // A bundle cannot write beside itself: its tasks go to the person's Application Support.
+        let store = if native.bundled() { native.support(ID) } else { STORE }
+        let kept = flow.Kept { dir: store.clone() }
         // Each turn: `next` draws and hands events to `update`; then the loop does what `update`
         // cannot, which is to read, write and look at the frame just drawn.
         while r.next(mut a, { _a, mut sh => sh.window(WINDOW, "Tasks", 560.0, 640.0) }, draw, update) {
@@ -19,7 +26,7 @@ pub fn main() -> u8 {
             // Read the tasks once, and again ten seconds after each failure.
             if a.loaded.due(a.now, std.i64.MAX, RETRY) {
                 a.loaded.ask(a.now)
-                let _ = r.send(mut a, WINDOW, read_tasks(STORE), update)
+                let _ = r.send(mut a, WINDOW, read_tasks(store), update)
             }
             if a.unsaved() is .Some(text) { let _ = kept.save("tasks", text) }
 
@@ -44,3 +51,13 @@ pub fn main() -> u8 {
 priv const WINDOW: u64 = 0
 
 priv const RETRY: i64 = 10000000000
+
+/// With --where it prints where its files are and whether its fonts are there, and opens no
+/// window: how a build is checked to find what it carries.
+priv fn where_asked() -> Option<u8> needs { std.sys.Host } {
+    if !std.os.args().contains("--where") { return .None }
+    let files = native.resources()
+    let found = try { std.sys.Fs.exists("${files}fonts/${FACES[0].1}")? } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("bundled=${native.bundled()} resources=${files} fonts=${found}\n"))?; true } catch { std.sys.IoError { .. } => false }
+    .Some(if found { 0 } else { 1 })
+}

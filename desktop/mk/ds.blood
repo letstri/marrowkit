@@ -1,0 +1,138 @@
+namespace mk
+
+// A disk image's window without Finder: the .DS_Store Finder reads when the image is opened,
+// written whole. One leaf of records in a buddy-allocated file, as Finder's own are.
+
+priv fn units(mut out: std.bytes.Bytes, s: str) -> u32 {
+    let n = 0u32
+    for c in s.chars() {
+        if c < 65536 {
+            out.push_u16_be(c.to_u16())
+            n = n + 1
+        } else {
+            let v = c - 65536
+            out.push_u16_be((55296 + (v >> 10)).to_u16())
+            out.push_u16_be((56320 + (v & 1023)).to_u16())
+            n = n + 2
+        }
+    }
+    n
+}
+
+priv fn head(mut out: std.bytes.Bytes, name: str, id: str, kind: str) {
+    let text = std.bytes.Bytes.new()
+    let n = units(mut text, name)
+    out.push_u32_be(n)
+    out.push_bytes(text.view_of())
+    out.push_str(id)
+    out.push_str(kind)
+}
+
+priv fn blob(mut out: std.bytes.Bytes, name: str, id: str, data: [u8]) {
+    head(mut out, name, id, "blob")
+    out.push_u32_be(data.len().to_u32())
+    out.push_bytes(data)
+}
+
+priv fn place(mut out: std.bytes.Bytes, name: str, x: u64, y: u64) {
+    let at = std.bytes.Bytes.new()
+    at.push_u32_be(x.to_u32())
+    at.push_u32_be(y.to_u32())
+    at.push_u32_be(4294967295)
+    at.push_u32_be(4294901760)
+    blob(mut out, name, "Iloc", at.view_of())
+}
+
+priv fn low(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
+
+/// Whether name a sorts before b as Finder sorts a folder's records: by letters, whatever their case.
+pub fn sorts_before(a: str, b: str) -> bool {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        let x = low(a.byte(i))
+        let y = low(b.byte(i))
+        if x != y { return x < y }
+    }
+    a.len() < b.len()
+}
+
+priv fn pad(mut out: std.bytes.Bytes, to: u64) {
+    while out.len() < to { out.push_byte(0) }
+}
+
+/// The window's settings as the property list Finder keeps in its bwsp record.
+pub fn window_plist(d: Dmg) -> str {
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>ContainerShowSidebar</key><false/><key>PreviewPaneVisibility</key><false/><key>ShowPathbar</key><false/><key>ShowSidebar</key><false/><key>ShowStatusBar</key><false/><key>ShowTabView</key><false/><key>ShowToolbar</key><false/><key>SidebarWidth</key><integer>0</integer><key>WindowBounds</key><string>{{200, 120}, {${d.width}, ${d.height}}}</string></dict></plist>\n"
+}
+
+/// The icon view's settings as the property list Finder keeps in its icvp record: a white
+/// ground, no arrangement, the icons' size.
+pub fn icons_plist(d: Dmg) -> str {
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>arrangeBy</key><string>none</string><key>backgroundColorBlue</key><real>1</real><key>backgroundColorGreen</key><real>1</real><key>backgroundColorRed</key><real>1</real><key>backgroundType</key><integer>1</integer><key>gridOffsetX</key><real>0</real><key>gridOffsetY</key><real>0</real><key>gridSpacing</key><real>100</real><key>iconSize</key><real>${d.icon_size}</real><key>labelOnBottom</key><true/><key>showIconPreview</key><true/><key>showItemInfo</key><false/><key>textSize</key><real>12</real><key>viewOptionsVersion</key><integer>1</integer></dict></plist>\n"
+}
+
+/// The .DS_Store of a disk image holding app and a link named Applications: the window (window,
+/// a binary property list of window_plist), the icon view (icons, of icons_plist) and where the
+/// two icons stand.
+pub fn ds_store(d: Dmg, app: str, window: [u8], icons: [u8]) -> Vec<u8> {
+    // The leaf: the folder's own records by their codes' order, then the two icons by name.
+    let leaf = std.bytes.Bytes.new()
+    leaf.push_u32_be(0)
+    leaf.push_u32_be(6)
+    blob(mut leaf, ".", "bwsp", window)
+    head(mut leaf, ".", "icvl", "type")
+    leaf.push_str("icnv")
+    blob(mut leaf, ".", "icvp", icons)
+    head(mut leaf, ".", "vSrn", "long")
+    leaf.push_u32_be(1)
+    if sorts_before(app, "Applications") {
+        place(mut leaf, app, d.app_x, d.app_y)
+        place(mut leaf, "Applications", d.apps_x, d.apps_y)
+    } else {
+        place(mut leaf, "Applications", d.apps_x, d.apps_y)
+        place(mut leaf, app, d.app_x, d.app_y)
+    }
+    let out = std.bytes.Bytes.new()
+    // The file's head: its mark, and where the allocator's own block is (2048, 2048 long).
+    out.push_u32_be(1)
+    out.push_str("Bud1")
+    out.push_u32_be(2048)
+    out.push_u32_be(2048)
+    out.push_u32_be(2048)
+    out.push_u32_be(4108)
+    out.push_u32_be(135)
+    out.push_u32_be(8203)
+    out.push_u32_be(0)
+    // Block 1 at 32: the tree's head. Its root is block 2, one level, six records, one node.
+    out.push_u32_be(2)
+    out.push_u32_be(0)
+    out.push_u32_be(6)
+    out.push_u32_be(1)
+    out.push_u32_be(4096)
+    pad(mut out, 4 + 2048)
+    // Block 0 at 2048: the allocator. Three blocks, each its offset with the power of its size.
+    out.push_u32_be(3)
+    out.push_u32_be(0)
+    out.push_u32_be(2048 + 11)
+    out.push_u32_be(32 + 5)
+    out.push_u32_be(4096 + 12)
+    pad(mut out, 4 + 2048 + 8 + 1024)
+    out.push_u32_be(1)
+    out.push_byte(4)
+    out.push_str("DSDB")
+    out.push_u32_be(1)
+    // What is free, by power of two: what lies between the blocks, then all after them.
+    for n in 0..32u64 {
+        let free = (n >= 6 && n <= 10) || (n >= 13 && n <= 30)
+        if free {
+            out.push_u32_be(1)
+            out.push_u32_be((1u64 << n).to_u32())
+        } else {
+            out.push_u32_be(0)
+        }
+    }
+    pad(mut out, 4 + 4096)
+    out.push_bytes(leaf.view_of())
+    pad(mut out, 4 + 8192)
+    std.bytes.Bytes.into_vec(move out)
+}

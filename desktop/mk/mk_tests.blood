@@ -1,0 +1,101 @@
+namespace mk
+
+priv fn tasks() -> App {
+    App {
+        name: "Task List",
+        id: "com.example.tasks",
+        icon: "icon.png",
+        schemes: ["tasks"],
+        documents: [Document { name: "List", extensions: ["tasklist"], uti: "com.example.tasks.list" }],
+        usage: [Usage { key: "NSCameraUsageDescription", why: "To scan a list & keep it." }],
+    }
+}
+
+priv fn facts_of() -> Facts { Facts { exe: "tasks", version: "1.2.0", build: "41", min_macos: "15.0" } }
+
+test "a whole description has nothing to mend" {
+    assert problems(tasks()).is_empty()
+    assert problems(App { name: "A", id: "com.example.a" }).is_empty()
+}
+
+test "each wrong field is named with what is wrong" {
+    let bad = App {
+        name: "a/b",
+        id: "tasks",
+        icon: "icon.svg",
+        category: "productivity",
+        min_macos: "ventura",
+        schemes: ["1tasks"],
+        usage: [Usage { key: "Camera", why: "" }],
+        entitlements: ["jit"],
+        helpers: [Helper { name: "h" }],
+        artifact: "{name}.{ext}",
+        channel: "be ta",
+        base_url: "http://example.com",
+    }
+    let fields: Vec<str> = []
+    for p in problems(bad) { if !fields.contains(p.field) { fields.push(p.field.clone()) } }
+    assert fields == ["name", "id", "icon", "category", "min_macos", "schemes", "usage", "entitlements", "helpers", "artifact", "channel", "base_url"]
+}
+
+test "Info.plist says who the app is, and escapes what it is told" {
+    let text = info_plist(tasks(), facts_of())
+    assert text.contains("<key>CFBundleIdentifier</key><string>com.example.tasks</string>")
+    assert text.contains("<key>CFBundleExecutable</key><string>tasks</string>")
+    assert text.contains("<key>CFBundleShortVersionString</key><string>1.2.0</string>")
+    assert text.contains("<key>CFBundleVersion</key><string>41</string>")
+    assert text.contains("<key>LSMinimumSystemVersion</key><string>15.0</string>")
+    assert text.contains("<key>CFBundleURLSchemes</key><array><string>tasks</string></array>")
+    assert text.contains("<key>LSItemContentTypes</key><array><string>com.example.tasks.list</string></array>")
+    assert text.contains("<key>public.filename-extension</key><array><string>tasklist</string></array>")
+    assert text.contains("To scan a list &amp; keep it.")
+    assert !info_plist(App { name: "A", id: "com.example.a" }, facts_of()).contains("CFBundleURLTypes")
+}
+
+test "entitlements are keys set true" {
+    assert entitlements_plist(["com.apple.security.cs.allow-jit"]).contains("<key>com.apple.security.cs.allow-jit</key><true/>")
+}
+
+test "the files are named by the template, the app's name one word" {
+    assert artifact(tasks(), facts_of(), "dmg") == "Task-List-1.2.0-arm64.dmg"
+    let app = tasks()
+    app.artifact = "{name}_{channel}_{version}+{build}.{ext}"
+    assert artifact(app, facts_of(), "zip") == "Task-List_latest_1.2.0+41.zip"
+    assert feed_name(app, facts_of()) == "latest-mac-arm64.json"
+}
+
+test "the feed lists each file by its name alone, or under the base address" {
+    let files: Vec<Listed> = [Listed { name: "T-1.2.0-arm64.zip", size: 10, sha256: "ab" }]
+    let text = feed(tasks(), facts_of(), "2026-01-01T00:00:00Z", files)
+    assert text.contains("\"version\": \"1.2.0\"") && text.contains("\"build\": \"41\"") && text.contains("\"rollout\": 100")
+    assert text.contains("{ \"url\": \"T-1.2.0-arm64.zip\", \"size\": 10, \"sha256\": \"ab\" }")
+    let app = tasks()
+    app.base_url = "https://example.com/tasks/"
+    assert feed(app, facts_of(), "", files).contains("\"url\": \"https://example.com/tasks/T-1.2.0-arm64.zip\"")
+}
+
+test "a manifest's values and a description's lines are found" {
+    let manifest = "Package {\n    name: \"tasks\"\n    version: \"1.2.0\"\n    entry: \"tasks.main\"\n}\n"
+    assert quoted(manifest, "name") == "tasks" && quoted(manifest, "version") == "1.2.0" && quoted(manifest, "toolchain") == ""
+    assert line_of("mk.App {\n    name: \"A\",\n    icon: \"x.png\",\n}", "icon") == 3
+    assert line_of("mk.App {}", "icon") == 0
+}
+
+test "a command is shown as it would be typed" {
+    assert shown(["codesign", "--sign", "Developer ID Application: A B (TEAM)", "A.app"]) == "codesign --sign 'Developer ID Application: A B (TEAM)' A.app"
+}
+
+test "the image's layout is a whole store: its mark, its tree, both icons in order" {
+    let d = Dmg {}
+    let b = ds_store(d, "Tasks.app", [1u8, 2, 3], [4u8, 5])
+    assert b.len() == 8196
+    assert b[4] == 66 && b[5] == 117 && b[6] == 100 && b[7] == 49
+    assert sorts_before("Applications", "Tasks.app") && sorts_before("aardvark.app", "Applications") && !sorts_before("Zed.app", "Applications")
+    assert window_plist(d).contains("{{200, 120}, {540, 380}}") && icons_plist(d).contains("<key>iconSize</key><real>96</real>")
+}
+
+test "the workflow pins its actions and asks for no more than it needs" {
+    assert WORKFLOW.contains("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
+    assert WORKFLOW.contains("contents: read") && !WORKFLOW.contains("pull_request:")
+    assert WORKFLOW.contains("security delete-keychain")
+}

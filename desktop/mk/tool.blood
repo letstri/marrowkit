@@ -1,0 +1,402 @@
+namespace mk
+
+// The steps, each a few commands of the system's own tools, printed before they run.
+
+/// Why a step stopped.
+pub struct Stop { why: str }
+
+priv fn say(text: str) needs { std.sys.Host } {
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("${text}\n"))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// words as a person would type them.
+pub fn shown(words: Vec<str>) -> str {
+    let out = ""
+    for w in words {
+        if !out.is_empty() { out.push(" ") }
+        if w.contains(" ") || w.is_empty() { out.push("'${w}'") } else { out.push(w) }
+    }
+    out
+}
+
+priv fn command(words: Vec<str>, dir: str) -> std.sys.Command {
+    let cmd = std.sys.command(words[0])
+    for x in words.slice(1, words.len()) { std.sys.arg(mut cmd, x) }
+    if !dir.is_empty() { std.sys.in_dir(mut cmd, dir) }
+    cmd
+}
+
+/// Runs words in dir, printed first, and gives what they printed; a failure prints it and stops.
+priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Host } fails { Stop } {
+    say("  > ${shown(words)}")
+    let cmd = command(words, dir)
+    cmd.stderr = std.sys.Stream.MergeStdout
+    try { std.sys.Process.run(cmd)?.stdout } catch {
+        std.sys.IoError { path, .. } => fail Stop { why: "${path} could not be started" },
+        std.sys.Nonzero { output } => {
+            say(output.stdout)
+            fail Stop { why: "${words[0]} failed (above)" }
+        },
+    }
+}
+
+/// Runs words with the terminal as their output, for what takes long and says how it goes.
+priv fn live(words: Vec<str>, dir: str) needs { std.sys.Host } fails { Stop } {
+    say("  > ${shown(words)}")
+    let cmd = command(words, dir)
+    cmd.stdout = std.sys.Stream.Inherit
+    cmd.stderr = std.sys.Stream.Inherit
+    try { let _ = std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { path, .. } => fail Stop { why: "${path} could not be started" },
+        std.sys.Nonzero { .. } => fail Stop { why: "${words[0]} failed (above)" },
+    }
+}
+
+/// What words print, unprinted; "" when they fail. For questions, not for steps.
+priv fn ask(words: Vec<str>, dir: str) -> str needs { std.sys.Host } {
+    let cmd = command(words, dir)
+    cmd.stderr = std.sys.Stream.Null
+    try { std.sys.Process.run(cmd)?.stdout } catch { std.sys.IoError { .. } => "", std.sys.Nonzero { .. } => "" }
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Host } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn read(path: str) -> str needs { std.sys.Host } fails { Stop } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => fail Stop { why: "${path} cannot be read" },
+        std.Malformed { .. } => fail Stop { why: "${path} is not text" },
+    }
+}
+
+priv fn put(path: str, text: str) needs { std.sys.Host } fails { Stop } {
+    say("  > write ${path}")
+    try { std.sys.write_text(path, text)? } catch { std.sys.IoError { .. } => fail Stop { why: "${path} cannot be written" } }
+}
+
+/// The first value of key: "value" in a manifest's text.
+pub fn quoted(text: str, key: str) -> str {
+    for line in text.lines() {
+        let t = line.trim()
+        if !t.starts_with("${key}: \"") { continue }
+        let rest = t[key.len() + 3..t.len()].clone()
+        let end = rest.find("\"") ?? return ""
+        return rest[0..end].clone()
+    }
+    ""
+}
+
+/// The 1-based line of the description that sets field, 0 when none does.
+pub fn line_of(text: str, field: str) -> u64 {
+    let n = 0u64
+    for line in text.lines() {
+        n = n + 1
+        if line.trim().starts_with("${field}:") { return n }
+    }
+    0
+}
+
+/// What a run works on.
+pub struct Ctx {
+    /// The app's folder, absolute.
+    dir: str
+    /// Where what is made goes.
+    dist: str
+    exe: str
+    entry: str
+    version: str
+    args: Vec<str>
+}
+
+priv fn opt(args: Vec<str>, name: str) -> str {
+    for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() } }
+    ""
+}
+
+priv fn bundle(app: App, c: Ctx) -> str { "${c.dist}/${app.name}.app" }
+
+priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Host } fails { Stop } {
+    let within = opt(args, "--in")
+    let dir = ask(["pwd"], within).trim()
+    if dir.is_empty() { fail Stop { why: "there is no folder ${within}" } }
+    if !exists("${dir}/package.blood") { fail Stop { why: "${dir} has no package.blood: run it in the app's folder, or name it with --in" } }
+    let manifest = read("${dir}/package.blood")?
+    let exe = quoted(manifest, "name")
+    let entry = quoted(manifest, "entry")
+    let version = quoted(manifest, "version")
+    if exe.is_empty() || entry.is_empty() { fail Stop { why: "package.blood needs a name and an entry" } }
+    if version.is_empty() { fail Stop { why: "package.blood has no version: add version: \"0.1.0\"" } }
+    Ctx { dir: dir.clone(), dist: "${dir}/dist", exe, entry, version, args: args.clone() }
+}
+
+/// The description's problems, each with its line in ship.blood, and the files it names.
+priv fn check(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
+    let found = problems(app)
+    for r in app.resources { if !r.from.is_empty() && !exists("${c.dir}/${r.from}") { found.push(Problem { field: "resources", why: "there is no ${r.from}" }) } }
+    for h in app.helpers { if !h.file.is_empty() && !exists("${c.dir}/${h.file}") { found.push(Problem { field: "helpers", why: "there is no ${h.file}" }) } }
+    if app.icon.ends_with(".png") {
+        if !exists("${c.dir}/${app.icon}") {
+            found.push(Problem { field: "icon", why: "there is no ${app.icon}" })
+        } else {
+            let said = ask(["sips", "-g", "pixelWidth", "-g", "pixelHeight", "${c.dir}/${app.icon}"], "")
+            if !(said.contains("pixelWidth: 1024") && said.contains("pixelHeight: 1024")) { found.push(Problem { field: "icon", why: "${app.icon} is not 1024 by 1024" }) }
+        }
+    }
+    if found.is_empty() { return }
+    let text = try { std.sys.Fs.read_text("${c.dir}/ship.blood")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    for p in found {
+        let n = line_of(text, p.field)
+        if n > 0 { say("ship.blood:${n}: ${p.field}: ${p.why}") } else { say("ship.blood: ${p.field}: ${p.why}") }
+    }
+    fail Stop { why: "the description has ${found.len()} to mend (above)" }
+}
+
+priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Host } {
+    let build = opt(c.args, "--build-number")
+    if build.is_empty() { build = ask(["git", "rev-list", "--count", "HEAD"], c.dir).trim() }
+    if build.is_empty() { build = "1" }
+    let min = app.min_macos.clone()
+    if min.is_empty() {
+        for line in ask(["vtool", "-show-build", "${bundle(app, c)}/Contents/MacOS/${c.exe}"], "").lines() {
+            let t = line.trim()
+            if t.starts_with("minos ") { min = t[6..t.len()].clone() }
+        }
+    }
+    if min.is_empty() { min = "11.0" }
+    Facts { exe: c.exe.clone(), version: c.version.clone(), build, min_macos: min }
+}
+
+priv fn hooks(app: App, c: Ctx, at: Step) needs { std.sys.Host } fails { Stop } {
+    let f = facts(app, c)
+    for h in app.hooks {
+        if h.at != at { continue }
+        let words: Vec<str> = ["/usr/bin/env", "MK_STEP=${at.name()}", "MK_APP=${bundle(app, c)}", "MK_DIST=${c.dist}", "MK_VERSION=${f.version}", "MK_BUILD=${f.build}"]
+        for w in h.run { words.push(w.clone()) }
+        let said = sh(words, c.dir)?
+        if !said.trim().is_empty() { say(said.trim()) }
+    }
+}
+
+priv const ICON_SIZES: [(u64, str); 10] = [(16, "16x16"), (32, "16x16@2x"), (32, "32x32"), (64, "32x32@2x"), (128, "128x128"), (256, "128x128@2x"), (256, "256x256"), (512, "256x256@2x"), (512, "512x512"), (1024, "512x512@2x")]
+
+/// build: the program compiled for release and laid out as <name>.app in dist, with its icon,
+/// resources, helpers and Info.plist, signed ad hoc with the hardened runtime.
+pub fn build(app: App, c: Ctx) needs { std.sys.Host } fails { Stop } {
+    check(app, c)?
+    hooks(app, c, Step.BeforeBuild)?
+    let b = bundle(app, c)
+    let stage = "${c.dist}/.mk"
+    let macos = "${b}/Contents/MacOS"
+    let res = "${b}/Contents/Resources"
+    let _ = sh(["rm", "-rf", b.clone(), "${b}.dSYM", stage.clone()], "")?
+    let _ = sh(["mkdir", "-p", macos.clone(), res.clone(), stage.clone()], "")?
+    live(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "build", c.entry.clone(), "--release", "--symbols", "-o", "${stage}/${c.exe}"], c.dir)?
+    let _ = sh(["cp", "${stage}/${c.exe}", "${macos}/${c.exe}"], "")?
+    if exists("${stage}/${c.exe}.dSYM") { let _ = sh(["mv", "${stage}/${c.exe}.dSYM", "${b}.dSYM"], "")? }
+    let _ = sh(["strip", "-x", "${macos}/${c.exe}"], "")?
+    for h in app.helpers {
+        if h.file.is_empty() {
+            live(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "build", h.entry.clone(), "--release", "-o", "${stage}/${h.name}"], c.dir)?
+            let _ = sh(["cp", "${stage}/${h.name}", "${macos}/${h.name}"], "")?
+            let _ = sh(["strip", "-x", "${macos}/${h.name}"], "")?
+        } else {
+            let _ = sh(["cp", "${c.dir}/${h.file}", "${macos}/${h.name}"], "")?
+        }
+    }
+    if !app.icon.is_empty() {
+        let set = "${stage}/AppIcon.iconset"
+        let _ = sh(["mkdir", "-p", set.clone()], "")?
+        for s in ICON_SIZES {
+            let _ = sh(["sips", "-z", "${s.0}", "${s.0}", "${c.dir}/${app.icon}", "--out", "${set}/icon_${s.1}.png"], "")?
+        }
+        let _ = sh(["iconutil", "-c", "icns", set.clone(), "-o", "${res}/AppIcon.icns"], "")?
+    }
+    for r in app.resources {
+        let to = if r.to.is_empty() { last_name(r.from) } else { r.to.clone() }
+        let _ = sh(["ditto", "${c.dir}/${r.from}", "${res}/${to}"], "")?
+    }
+    put("${b}/Contents/Info.plist", info_plist(app, facts(app, c)))?
+    put("${b}/Contents/PkgInfo", "APPL????")?
+    let _ = sh(["plutil", "-lint", "${b}/Contents/Info.plist"], "")?
+    hooks(app, c, Step.AfterBundle)?
+    sign(app, c, "-")?
+}
+
+priv fn last_name(path: str) -> str {
+    let p = if path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
+    let cut = p.rfind("/") ?? return p
+    p[cut + 1..p.len()].clone()
+}
+
+/// The identity asked for: --identity, else MK_IDENTITY, else "-", ad hoc. A name, never a secret.
+priv fn identity(c: Ctx) -> str needs { std.sys.Host } {
+    let named = opt(c.args, "--identity")
+    if !named.is_empty() { return named }
+    let env = std.sys.Env.var("MK_IDENTITY") ?? ""
+    if env.is_empty() { "-" } else { env }
+}
+
+/// sign: every helper, then the bundle, with the hardened runtime and the description's
+/// entitlements; then codesign's own verification. Never --deep to sign: inside out.
+pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Host } fails { Stop } {
+    let b = bundle(app, c)
+    if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
+    let base: Vec<str> = ["codesign", "--force", "--options", "runtime"]
+    base.push(if who == "-" { "--timestamp=none" } else { "--timestamp" })
+    let keychain = opt(c.args, "--keychain")
+    if !keychain.is_empty() {
+        base.push("--keychain")
+        base.push(keychain)
+    }
+    if !app.entitlements.is_empty() {
+        let file = "${c.dist}/.mk/entitlements.plist"
+        let _ = sh(["mkdir", "-p", "${c.dist}/.mk"], "")?
+        put(file, entitlements_plist(app.entitlements))?
+        base.push("--entitlements")
+        base.push(file)
+    }
+    base.push("--sign")
+    base.push(who.clone())
+    for h in app.helpers {
+        let words = base.clone()
+        words.push("${b}/Contents/MacOS/${h.name}")
+        let _ = sh(words, "")?
+    }
+    let words = base.clone()
+    words.push(b.clone())
+    let _ = sh(words, "")?
+    let _ = sh(["codesign", "--verify", "--strict", "--deep", "--verbose=2", b.clone()], "")?
+    hooks(app, c, Step.AfterSign)?
+}
+
+/// Sends file to Apple's notary with the keychain profile, waits, and stops unless it is accepted.
+priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Host } fails { Stop } {
+    let words: Vec<str> = ["xcrun", "notarytool", "submit", file.clone(), "--keychain-profile", profile.clone(), "--wait"]
+    if !keychain.is_empty() {
+        words.push("--keychain")
+        words.push(keychain.clone())
+    }
+    let said = sh(words, "")?
+    if !said.contains("status: Accepted") {
+        say(said)
+        fail Stop { why: "the notary did not accept ${file}: xcrun notarytool log <id> --keychain-profile ${profile} says why" }
+    }
+}
+
+/// notarize: the bundle zipped and sent, the ticket stapled to it, then stapler's and
+/// Gatekeeper's own checks.
+pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Host } fails { Stop } {
+    let b = bundle(app, c)
+    if profile.is_empty() { fail Stop { why: "notarize needs --profile <name>, a keychain profile made once with: xcrun notarytool store-credentials <name>" } }
+    if !exists(b) { fail Stop { why: "there is no ${b}: build and sign first" } }
+    let zip = "${c.dist}/.mk/notarize.zip"
+    let _ = sh(["ditto", "-c", "-k", "--keepParent", b.clone(), zip.clone()], "")?
+    notary(zip, profile, opt(c.args, "--keychain"))?
+    let _ = sh(["xcrun", "stapler", "staple", b.clone()], "")?
+    let _ = sh(["xcrun", "stapler", "validate", b.clone()], "")?
+    let _ = sh(["spctl", "--assess", "--type", "execute", "--verbose=2", b.clone()], "")?
+}
+
+/// package: the bundle as a zip and as a disk image with its window laid out, their checksums,
+/// and the channel's feed beside them. With an identity the image is signed; with a profile too,
+/// notarized and stapled.
+pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Host } fails { Stop } {
+    let b = bundle(app, c)
+    if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
+    let f = facts(app, c)
+    let zip = artifact(app, f, "zip")
+    let dmg = artifact(app, f, "dmg")
+    let stage = "${c.dist}/.mk/dmg"
+    let _ = sh(["rm", "-rf", stage.clone(), "${c.dist}/${zip}", "${c.dist}/${dmg}"], "")?
+    let _ = sh(["ditto", "-c", "-k", "--keepParent", b.clone(), "${c.dist}/${zip}"], "")?
+    let _ = sh(["mkdir", "-p", stage.clone()], "")?
+    let _ = sh(["ditto", b.clone(), "${stage}/${app.name}.app"], "")?
+    let _ = sh(["ln", "-s", "/Applications", "${stage}/Applications"], "")?
+    let window = binary("${c.dist}/.mk/window.plist", window_plist(app.dmg))?
+    let icons = binary("${c.dist}/.mk/icons.plist", icons_plist(app.dmg))?
+    say("  > write ${stage}/.DS_Store")
+    try { std.sys.Fs.write("${stage}/.DS_Store", ds_store(app.dmg, "${app.name}.app", window, icons))? } catch { std.sys.IoError { .. } => fail Stop { why: "the image's layout cannot be written" } }
+    let _ = sh(["hdiutil", "create", "-quiet", "-volname", app.name.clone(), "-srcfolder", stage.clone(), "-fs", "HFS+", "-format", "UDZO", "-ov", "${c.dist}/${dmg}"], "")?
+    if who != "-" {
+        let words: Vec<str> = ["codesign", "--force", "--timestamp"]
+        let keychain = opt(c.args, "--keychain")
+        if !keychain.is_empty() {
+            words.push("--keychain")
+            words.push(keychain)
+        }
+        words.push("--sign")
+        words.push(who.clone())
+        words.push("${c.dist}/${dmg}")
+        let _ = sh(words, "")?
+        if !profile.is_empty() {
+            notary("${c.dist}/${dmg}", profile, opt(c.args, "--keychain"))?
+            let _ = sh(["xcrun", "stapler", "staple", "${c.dist}/${dmg}"], "")?
+            let _ = sh(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", "${c.dist}/${dmg}"], "")?
+        }
+    }
+    let _ = sh(["hdiutil", "verify", "-quiet", "${c.dist}/${dmg}"], "")?
+    let sums = sh(["shasum", "-a", "256", zip.clone(), dmg.clone()], c.dist)?
+    put("${c.dist}/SHA256SUMS.txt", sums)?
+    let files: Vec<Listed> = []
+    for line in sums.lines() {
+        let at = line.find("  ") ?? continue
+        let name = line[at + 2..line.len()].clone()
+        let size = try { std.sys.Fs.lstat("${c.dist}/${name}")?.len } catch { std.sys.IoError { .. } => 0u64 }
+        files.push(Listed { name, size, sha256: line[0..at].clone() })
+    }
+    let date = ask(["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], "").trim()
+    put("${c.dist}/${feed_name(app, f)}", feed(app, f, date, files))?
+    hooks(app, c, Step.AfterPackage)?
+}
+
+/// text as a binary property list, by way of file.
+priv fn binary(file: str, text: str) -> Vec<u8> needs { std.sys.Host } fails { Stop } {
+    put(file, text)?
+    let _ = sh(["plutil", "-convert", "binary1", file.clone()], "")?
+    try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => fail Stop { why: "${file} cannot be read" } }
+}
+
+priv struct Need { tool: str, why: str, get: str, must: bool }
+
+/// doctor: what this Mac lacks to build, sign and notarize, and how each is got. It looks at no
+/// keychain: it says how to list the signing identities instead.
+pub fn doctor() -> bool needs { std.sys.Host } {
+    let ok = true
+    let arch = ask(["uname", "-m"], "").trim()
+    if arch == "arm64" { say("ok       Apple silicon") } else {
+        say("MISSING  Apple silicon: this Mac is ${arch}, and Blood's ui builds for arm64 only")
+        ok = false
+    }
+    let needs: Vec<Need> = [
+        Need { tool: "blood", why: "the compiler", get: "Blood's install.sh, then blood toolchain install <the pinned version>", must: true },
+        Need { tool: "clang", why: "links the program", get: "xcode-select --install", must: true },
+        Need { tool: "codesign", why: "signs", get: "xcode-select --install", must: true },
+        Need { tool: "strip", why: "drops symbols", get: "xcode-select --install", must: true },
+        Need { tool: "vtool", why: "reads the least macOS", get: "xcode-select --install", must: true },
+        Need { tool: "sips", why: "sizes the icon", get: "part of macOS", must: true },
+        Need { tool: "iconutil", why: "makes the icon", get: "part of macOS", must: true },
+        Need { tool: "plutil", why: "checks Info.plist", get: "part of macOS", must: true },
+        Need { tool: "ditto", why: "copies bundles and zips them", get: "part of macOS", must: true },
+        Need { tool: "hdiutil", why: "makes the disk image", get: "part of macOS", must: true },
+        Need { tool: "shasum", why: "checksums", get: "part of macOS", must: true },
+        Need { tool: "git", why: "counts commits for the build number", get: "xcode-select --install", must: false },
+        Need { tool: "gh", why: "cloud builds and draft releases", get: "https://cli.github.com, then gh auth login", must: false },
+    ]
+    for n in needs {
+        let at = ask(["/bin/sh", "-c", "command -v ${n.tool}"], "").trim()
+        if !at.is_empty() { say("ok       ${n.tool}: ${n.why}") } else if n.must {
+            say("MISSING  ${n.tool}: ${n.why}. Get it: ${n.get}")
+            ok = false
+        } else { say("absent   ${n.tool}: ${n.why}. Get it: ${n.get}") }
+    }
+    for t in ["notarytool", "stapler"] {
+        if ask(["xcrun", "--find", t.clone()], "").trim().is_empty() { say("absent   ${t}: notarization needs Xcode's command line tools 13 or later (xcode-select --install)") } else { say("ok       ${t}: notarization") }
+    }
+    say("")
+    say("Signing for other people's Macs needs two things of yours, made once:")
+    say("  a Developer ID Application certificate in your keychain;  list them: security find-identity -v -p codesigning")
+    say("  a notary profile in your keychain;                        make it:   xcrun notarytool store-credentials <name>")
+    say("mk reads neither: it passes the identity's name to codesign and the profile's name to notarytool.")
+    ok
+}

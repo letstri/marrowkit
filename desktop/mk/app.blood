@@ -1,0 +1,163 @@
+namespace mk
+
+/// What turns a program into an application people install: the one description mk reads. The
+/// program's name, version and entry stay in package.blood; everything here has a default but
+/// its name and id.
+pub struct App {
+    /// The name people see: the bundle's, the menu bar's, the disk image's.
+    name: str
+    /// The bundle identifier, reverse DNS: "com.example.tasks".
+    id: str
+    /// One square PNG, 1024 points a side, from which every size of the icon is made. "" is the
+    /// system's generic icon.
+    icon: str = ""
+    /// An App Store category, "public.app-category.productivity". "" says none.
+    category: str = ""
+    /// The oldest macOS it opens on, "13.0". "" is what the linker recorded in the program.
+    min_macos: str = ""
+    /// The copyright line of the About panel.
+    copyright: str = ""
+    /// Files and folders copied into the bundle's Resources.
+    resources: Vec<Res> = []
+    /// Other programs carried inside the bundle, signed before it.
+    helpers: Vec<Helper> = []
+    /// URL schemes the app opens, without "://".
+    schemes: Vec<str> = []
+    /// Kinds of documents the app opens.
+    documents: Vec<Document> = []
+    /// Why the app asks for something macOS guards, a sentence the person reads.
+    usage: Vec<Usage> = []
+    /// Entitlements set true: exceptions to the hardened runtime.
+    entitlements: Vec<str> = []
+    /// How the files are named: {name} {version} {build} {arch} {channel} {ext}.
+    artifact: str = "{name}-{version}-{arch}.{ext}"
+    /// The disk image's window.
+    dmg: Dmg = Dmg {}
+    /// Commands of the app's own, run at a step.
+    hooks: Vec<Hook> = []
+    /// The channel a release goes out on; its feed is "<channel>-mac-<arch>.json".
+    channel: str = "latest"
+    /// Where the files of a release will be served from, a folder's address ending in "/". ""
+    /// leaves the feed's file names relative to the feed, which a file server and a release
+    /// page serve alike.
+    base_url: str = ""
+}
+
+/// A file or a folder copied to Contents/Resources/<to>; left empty, to is its own last name.
+pub struct Res { from: str, to: str = "" }
+
+/// A program inside the bundle, at Contents/MacOS/<name>: another main of the package built as
+/// the app is (entry), or a program that exists already (file).
+pub struct Helper { name: str, entry: str = "", file: str = "" }
+
+/// A kind of document: its name in Finder, its extensions without the dot, and its type
+/// identifier, which the app declares. An editor writes them too.
+pub struct Document { name: str, extensions: Vec<str>, uti: str, editor: bool = true }
+
+/// A usage string: the key ("NSCameraUsageDescription") and the sentence shown.
+pub struct Usage { key: str, why: str }
+
+/// The disk image's window, written with no script: its size, the icons' size and where the app
+/// and the Applications folder stand, in points from its top left.
+pub struct Dmg {
+    width: u64 = 540
+    height: u64 = 380
+    icon_size: u64 = 96
+    app_x: u64 = 150
+    app_y: u64 = 170
+    apps_x: u64 = 390
+    apps_y: u64 = 170
+}
+
+/// When a hook runs.
+@derive(Copy, Eq)
+pub enum Step { BeforeBuild, AfterBundle, AfterSign, AfterPackage }
+
+/// A command run at a step, in the app's folder, with MK_STEP, MK_APP (the bundle), MK_DIST,
+/// MK_VERSION and MK_BUILD in its environment. One that fails stops the step.
+pub struct Hook { at: Step, run: Vec<str> }
+
+pub fn Step.name(s: Step) -> str {
+    match s {
+        .BeforeBuild => "before-build",
+        .AfterBundle => "after-bundle",
+        .AfterSign => "after-sign",
+        .AfterPackage => "after-package",
+    }
+}
+
+/// What is wrong with a description: the field and why.
+pub struct Problem { field: str, why: str }
+
+priv fn lower(b: u8) -> bool { b >= 97 && b <= 122 }
+priv fn upper(b: u8) -> bool { b >= 65 && b <= 90 }
+priv fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
+
+/// Whether every byte of s is a letter, a digit or one of more, and it is not empty.
+priv fn made_of(s: str, more: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if lower(b) || upper(b) || digit(b) { continue }
+        let found = false
+        for j in 0..more.len() { if more.byte(j) == b { found = true } }
+        if !found { return false }
+    }
+    true
+}
+
+priv fn wrong(mut out: Vec<Problem>, field: str, why: str) { out.push(Problem { field: field.clone(), why: why.clone() }) }
+
+/// Everything wrong with app that needs no file read: an empty list is a description that can
+/// be built.
+pub fn problems(app: App) -> Vec<Problem> {
+    let out: Vec<Problem> = []
+    if app.name.trim().is_empty() || app.name.contains("/") || app.name.contains(":") {
+        wrong(mut out, "name", "a name with no slash or colon is needed")
+    }
+    let parts = app.id.split(".")
+    let id_ok = parts.len() >= 2 && made_of(app.id, ".-")
+    for p in parts { if p.is_empty() { id_ok = false } }
+    if !id_ok { wrong(mut out, "id", "\"${app.id}\" is not a bundle identifier: letters, digits, hyphens and dots, as com.example.app") }
+    if !app.icon.is_empty() && !app.icon.ends_with(".png") { wrong(mut out, "icon", "the icon is one PNG, 1024 a side") }
+    if !app.category.is_empty() && !app.category.starts_with("public.app-category.") {
+        wrong(mut out, "category", "\"${app.category}\" is not one of Apple's categories, which start public.app-category.")
+    }
+    if !app.min_macos.is_empty() && !(made_of(app.min_macos, ".") && digit(app.min_macos.byte(0))) {
+        wrong(mut out, "min_macos", "\"${app.min_macos}\" is not a version such as 13.0")
+    }
+    for s in app.schemes {
+        if !made_of(s, "+-.") || !(lower(s.byte(0)) || upper(s.byte(0))) { wrong(mut out, "schemes", "\"${s}\" is not a URL scheme: a letter, then letters, digits, + - .") }
+    }
+    for d in app.documents {
+        if d.name.is_empty() || d.extensions.is_empty() { wrong(mut out, "documents", "a document kind has a name and at least one extension") }
+        for e in d.extensions { if !made_of(e, "-_") { wrong(mut out, "documents", "\"${e}\" is not an extension: write it without the dot") } }
+        if !made_of(d.uti, ".-") || !d.uti.contains(".") { wrong(mut out, "documents", "\"${d.uti}\" is not a type identifier, as com.example.app.list") }
+    }
+    for u in app.usage {
+        if !(u.key.starts_with("NS") && u.key.ends_with("UsageDescription")) { wrong(mut out, "usage", "\"${u.key}\" is not a usage key, as NSCameraUsageDescription") }
+        if u.why.trim().is_empty() { wrong(mut out, "usage", "${u.key} has no sentence: macOS refuses the request without one") }
+    }
+    for e in app.entitlements {
+        if !made_of(e, ".-") || !e.contains(".") { wrong(mut out, "entitlements", "\"${e}\" is not an entitlement key, as com.apple.security.cs.allow-jit") }
+    }
+    for h in app.helpers {
+        if !made_of(h.name, "-_.") { wrong(mut out, "helpers", "\"${h.name}\" is not a program's name") }
+        if h.entry.is_empty() == h.file.is_empty() { wrong(mut out, "helpers", "${h.name} is either built from an entry or copied from a file, one of the two") }
+    }
+    for r in app.resources {
+        if r.from.is_empty() || r.to.starts_with("/") || r.to.contains("..") { wrong(mut out, "resources", "a resource names a file or folder, and goes inside Resources") }
+    }
+    if !app.artifact.contains("{version}") || !app.artifact.contains("{ext}") {
+        wrong(mut out, "artifact", "the files' name needs {version} and {ext}, or two releases would share a name")
+    }
+    if !made_of(app.channel, "-") { wrong(mut out, "channel", "\"${app.channel}\" is not a channel's name: letters, digits, hyphens") }
+    if !app.base_url.is_empty() && !(app.base_url.starts_with("https://") && app.base_url.ends_with("/")) {
+        wrong(mut out, "base_url", "the files are served over https, from a folder's address ending in /")
+    }
+    for h in app.hooks { if h.run.is_empty() { wrong(mut out, "hooks", "a hook at ${h.at.name()} has no command") } }
+    if app.dmg.width < 300 || app.dmg.height < 200 || app.dmg.icon_size < 16 || app.dmg.icon_size > 512 {
+        wrong(mut out, "dmg", "the window is at least 300 by 200, its icons 16 to 512")
+    }
+    out
+}

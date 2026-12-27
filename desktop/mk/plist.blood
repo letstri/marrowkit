@@ -1,0 +1,108 @@
+namespace mk
+
+/// What a build knows that the description does not say: read from package.blood, git and the
+/// program built.
+pub struct Facts {
+    /// The program's file name: the package's name.
+    exe: str
+    version: str
+    build: str
+    min_macos: str
+    arch: str = "arm64"
+}
+
+/// s as XML text.
+pub fn xml(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+priv fn pair(mut out: str, key: str, value: str) {
+    out.push("\t<key>${key}</key><string>${xml(value)}</string>\n")
+}
+
+priv fn strings(items: Vec<str>) -> str {
+    let out = "<array>"
+    for s in items { out.push("<string>${xml(s)}</string>") }
+    out.push("</array>")
+    out
+}
+
+priv const PLIST_HEAD: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n"
+
+/// The bundle's Info.plist.
+pub fn info_plist(app: App, f: Facts) -> str {
+    let out = PLIST_HEAD.clone()
+    pair(mut out, "CFBundleIdentifier", app.id)
+    pair(mut out, "CFBundleName", app.name)
+    pair(mut out, "CFBundleDisplayName", app.name)
+    pair(mut out, "CFBundleExecutable", f.exe)
+    pair(mut out, "CFBundlePackageType", "APPL")
+    pair(mut out, "CFBundleInfoDictionaryVersion", "6.0")
+    pair(mut out, "CFBundleShortVersionString", f.version)
+    pair(mut out, "CFBundleVersion", f.build)
+    pair(mut out, "LSMinimumSystemVersion", f.min_macos)
+    out.push("\t<key>LSArchitecturePriority</key>${strings([f.arch.clone()])}\n")
+    out.push("\t<key>NSHighResolutionCapable</key><true/>\n")
+    if !app.icon.is_empty() { pair(mut out, "CFBundleIconFile", "AppIcon") }
+    if !app.category.is_empty() { pair(mut out, "LSApplicationCategoryType", app.category) }
+    if !app.copyright.is_empty() { pair(mut out, "NSHumanReadableCopyright", app.copyright) }
+    for u in app.usage { pair(mut out, u.key, u.why) }
+    if !app.schemes.is_empty() {
+        out.push("\t<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${xml(app.id)}</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key>${strings(app.schemes)}</dict></array>\n")
+    }
+    if !app.documents.is_empty() {
+        let kinds = ""
+        let types = ""
+        for d in app.documents {
+            let role = if d.editor { "Editor" } else { "Viewer" }
+            kinds.push("<dict><key>CFBundleTypeName</key><string>${xml(d.name)}</string><key>CFBundleTypeRole</key><string>${role}</string><key>LSHandlerRank</key><string>Owner</string><key>LSItemContentTypes</key>${strings([d.uti.clone()])}</dict>")
+            types.push("<dict><key>UTTypeIdentifier</key><string>${xml(d.uti)}</string><key>UTTypeDescription</key><string>${xml(d.name)}</string><key>UTTypeConformsTo</key>${strings(["public.data"])}<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key>${strings(d.extensions)}</dict></dict>")
+        }
+        out.push("\t<key>CFBundleDocumentTypes</key><array>${kinds}</array>\n")
+        out.push("\t<key>UTExportedTypeDeclarations</key><array>${types}</array>\n")
+    }
+    out.push("</dict>\n</plist>\n")
+    out
+}
+
+/// The entitlements file given to codesign: each key true.
+pub fn entitlements_plist(keys: Vec<str>) -> str {
+    let out = PLIST_HEAD.clone()
+    for k in keys { out.push("\t<key>${xml(k)}</key><true/>\n") }
+    out.push("</dict>\n</plist>\n")
+    out
+}
+
+/// A release's file name for ext, from the description's template. Spaces in the app's name
+/// become hyphens, so the name is one word in a shell and in an address.
+pub fn artifact(app: App, f: Facts, ext: str) -> str {
+    app.artifact.replace("{name}", app.name.replace(" ", "-")).replace("{version}", f.version).replace("{build}", f.build).replace("{arch}", f.arch).replace("{channel}", app.channel).replace("{ext}", ext)
+}
+
+/// The feed's file name: one a channel, a system and an architecture.
+pub fn feed_name(app: App, f: Facts) -> str { "${app.channel}-mac-${f.arch}.json" }
+
+/// One file of a release, as the feed lists it.
+pub struct Listed { name: str, size: u64, sha256: str }
+
+priv fn json(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+
+/// The feed: what an updater, a download page or a person reads to learn the newest release of a
+/// channel. A file's url is its name alone unless the description gives base_url, so the feed
+/// and its files move together from one host to another. rollout is the share of installs, in
+/// a hundred, that should take it.
+pub fn feed(app: App, f: Facts, date: str, files: Vec<Listed>) -> str {
+    let out = "{\n  \"feed\": 1,\n"
+    out.push("  \"id\": ${json(app.id)},\n  \"name\": ${json(app.name)},\n  \"channel\": ${json(app.channel)},\n")
+    out.push("  \"version\": ${json(f.version)},\n  \"build\": ${json(f.build)},\n  \"date\": ${json(date)},\n")
+    out.push("  \"os\": \"mac\",\n  \"arch\": ${json(f.arch)},\n  \"min_os\": ${json(f.min_macos)},\n  \"rollout\": 100,\n  \"files\": [")
+    let first = true
+    for x in files {
+        if !first { out.push(",") }
+        first = false
+        let url = "${app.base_url}${x.name}"
+        out.push("\n    { \"url\": ${json(url)}, \"size\": ${x.size}, \"sha256\": ${json(x.sha256)} }")
+    }
+    out.push("\n  ]\n}\n")
+    out
+}
