@@ -324,8 +324,8 @@ stable objects. A call costs microseconds (3.3 µs for the list in Node).
 
 A `Core` belongs to a router: `getRouter()` makes one, so the server has one a request. State crosses
 to the browser through the Router's `dehydrate` and `hydrate` as a `Loaded` message. The URL is the
-Router's: a loader sends the core what the address says, a guard reads a view model in
-`beforeLoad` and redirects.
+Router's: a route reads the view model its address names (`core.list(show)`), so a preload changes
+nothing on the page being shown; a guard reads a view model in `beforeLoad` and redirects.
 
 ### The hydration error, found
 
