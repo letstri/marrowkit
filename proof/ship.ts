@@ -155,6 +155,11 @@ holds("of several none is guessed", several.code === 2 && several.out.includes("
 holds("with none it is refused before anything is built", with_ids("", "release", "--profile", "notes").code === 2)
 rmSync(join(bin, "security.asked"))
 holds("without a profile a release is ad hoc, and no certificate is looked for", with_ids(one, "config").out.includes("signs as   -") && !existsSync(join(bin, "security.asked")))
+const gh = (says: string) => { writeFileSync(join(bin, "gh"), '#!/bin/sh\necho "$@" > "$0.asked"\n' + says + "\n", { mode: 0o755 }); return ran(["./marrow", "publish", "--build-number", "41", "--dist", dist], app, { PATH: bin + ":" + process.env.PATH }) }
+marrow("release", "--build-number", "41")
+const draft = gh("echo https://github.com/x")
+holds("publish makes a draft", draft.code === 0 && read(join(bin, "gh.asked")).startsWith("release create v0.1.0 --draft "), draft.out)
+same("not signed in and not reached are told apart", [gh("echo 'try gh auth login' >&2; exit 1").code, gh("echo 'could not resolve host' >&2; exit 1").code, gh("echo no >&2; exit 1").code], [3, 4, 1])
 // The local way needs nobody's server: what a command may reach is Apple's notary, and GitHub for those that say so.
 const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
 same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://www.apple.com", "https://account.apple.com", "https://cli.github.com", "https://developer.apple.com"])

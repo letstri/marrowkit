@@ -67,8 +67,8 @@ test "the README's refusals" {
 way, with what is proved and what is not.
 
 - Each command is printed before it runs. The first that fails stops the rest, with its own output, and nothing is asked.
-- **Whole by itself.** It needs no account, no sign-in and no server of anyone's but Apple's notary. `cloud` and `publish`, for whoever
-  wants them, speak to GitHub. The feed and the files go to any host that serves a folder over https.
+- **Whole by itself.** It needs no account, no sign-in and no server of anyone's but Apple's notary. `publish`, for whoever
+  wants it, speaks to GitHub. The feed and the files go to any host that serves a folder over https.
 - **`doctor`** leads from nothing to an app for other people: what is missing, how each is made, and the one command to run next.
 - **The certificate**: with `--profile` and no `--identity` it takes the one Developer ID of this Mac, and guesses none of several.
   With neither, a release is ad hoc, on every Mac alike.
@@ -106,7 +106,7 @@ nothing else of the file:
 | 2 | refused before anything was made: the message says what to change |
 | 3 | not signed in where a command needs it |
 | 4 | the other side was not reached: the same command may be tried again |
-| 5 | a person has to confirm |
+| 5 | a person has to confirm; kept for that, and given by nothing yet |
 | 128 + n | ended by signal n |
 
 `./marrow launcher` writes the file again as the pinned version has it, and any command says when it is another's.
@@ -131,4 +131,4 @@ No Apple account is needed until an app is for other people. `doctor` says what 
 - The icon is one PNG, 1024 a side.
 - A bundle holds no links: a hook that leaves one stops the build.
 - Notarization was tried against stand-ins for Apple's tools, not with a real Developer ID.
-- `cloud` and `publish` need GitHub's command line, `gh`, signed in.
+- `publish` needs GitHub's command line, `gh`, signed in.

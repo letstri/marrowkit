@@ -339,8 +339,7 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
 - **A runner of one's own**: the repository variable `MARROW_RUNNER` names it (section 10).
 
 Starting such a build from any system and following it is `marrow cloud`, which the universal `marrow` has
-(section 1). `./marrow cloud`, which does it with `gh` alone, was written before that and stays as it
-is, tested against a stand-in `gh`: it grows no further.
+(section 1); `./marrow` has nothing of that name.
 
 Shipping to users stays a person's act: an agent may build and draft; a draft is published on its
 page. A new app's `AGENTS.md` says all of this in a page written for an agent.
@@ -452,7 +451,7 @@ Proved on this branch, by running it:
   of them, and `open -n -W`, which it uses otherwise, was tried by hand;
 - `./marrow` as another program sees it: its form, `--about` with no Blood on the Mac, exit codes, signals, the terminal;
 - the notary's path against stand-ins for `xcrun` and `spctl`, and a refusal stopping the release;
-- `cloud` and `publish` against a stand-in `gh`: each exit code, the JSON, the joined run;
+- `publish` against a stand-in `gh`: the draft it asks for, and each exit code (`proof/ship.ts`);
 - the workflow reads as YAML. Launch Services and the keychain search list were left as found.
 
 Not proved: a real Developer ID, the real notary, Gatekeeper accepting the result; the workflow on
