@@ -51,9 +51,10 @@ author's to avoid, and the doc says so).
 
 ### bind
 
-By convention, from the core file: `pub fn update(mut c: Core, move m: Msg) -> Vec<Effect>` is the
-one way in; every `pub fn Core.name(c: Core, <plain args>) -> T` where `T` derives `std.Json` is a view
-model. It writes `wasm.blood` (four exports: `core_open`, `core_close`, `core_call`, `core_read`; a call is
+By convention, from the core file: `pub fn Core.new() -> Core` makes one; `pub fn update(mut c: Core,
+move m: Msg) -> Vec<Effect>` is the one way in; every `pub fn Core.name(c: Core, <plain args>) -> T`
+where `T` derives `std.Json` is a view model. A plain argument is a number, a `bool`, a `str` or a type
+that derives `std.Json` (the example's `list(show: Filter)`). It writes `wasm.blood` (four exports: `core_open`, `core_close`, `core_call`, `core_read`; a call is
 JSON in, JSON out, the answer read into a buffer the caller owns) and `core.ts` (`class Core` with a
 typed method for each). Built with `blood build --emit cdylib --target wasm32-unknown-unknown --opt z`;
 the example's core with `rx`, `route` and `std.json` is 108 KB, 41.7 KB gzip. That build needs `wasm-ld`
