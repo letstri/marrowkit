@@ -6,10 +6,11 @@ const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.jso
 const paths = ["/", ...site.side.flatMap((s) => s.pages.map((p) => p.path))]
 const tab = (browser: string) => (browser === "webkit" ? "Alt+Tab" : "Tab")
 
-/** What the page logs as wrong; a test ends by asking that it is nothing. */
+/** What the page logs as wrong; a test ends by asking that it is nothing. Firefox also says when an app in a frame was
+    measured before its sheet was in, as it is here when the window is resized at that moment: that app is out of sight until it runs. */
 function listen(page: Page) {
   const wrong: string[] = []
-  page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") wrong.push(m.text()) })
+  page.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning") && !/^\[JavaScript Warning: "Layout was forced before.*\/play\/tasks"/.test(m.text())) wrong.push(m.text()) })
   page.on("pageerror", (e) => wrong.push(e.message))
   return wrong
 }
