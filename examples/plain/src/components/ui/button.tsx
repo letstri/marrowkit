@@ -11,12 +11,20 @@ const look = {
   size: { default: "", sm: "", icon: "", "icon-sm": "" },
 }
 
-type Props = ComponentProps<typeof Base> & { className?: string; children?: ReactNode; variant?: keyof typeof look.variant; size?: keyof typeof look.size }
+type Props = ComponentProps<typeof Base> & { className?: string; children?: ReactNode; variant?: keyof typeof look.variant; size?: keyof typeof look.size; chosen?: boolean }
 
-/** A button; a link that looks like one with `render={<Link to="..." />}`. An icon size needs an `aria-label`. */
-function Button({ variant = "primary", size = "default", className, children, ...props }: Props) {
+/** A button; a link that looks like one with `render={<Link to="..." />}`. An icon size needs an `aria-label`.
+    `chosen` is for one of several side by side: a button is heard as pressed or not, a link as the current page. */
+function Button({ variant = "primary", size = "default", chosen, className, children, ...props }: Props) {
   return (
-    <Base data-variant={variant} data-size={size} className={cn(look.root, look.variant[variant], look.size[size], className)} {...props}>
+    <Base
+      data-variant={variant}
+      data-size={size}
+      data-chosen={chosen || undefined}
+      {...(props.render ? { "aria-current": chosen ? "page" : undefined } : { "aria-pressed": chosen })}
+      className={cn(look.root, look.variant[variant], look.size[size], className)}
+      {...props}
+    >
       <span className={look.spinner} />
       {children}
     </Base>

@@ -30,7 +30,7 @@ test("the kit's own dialog has the app's buttons", async ({ page }) => {
   const ask = page.getByRole("alertdialog", { name: "Delete the note?" })
   await expect(ask.getByRole("button", { name: "Cancel" })).toHaveClass(/my-button/)
   await ask.getByRole("button", { name: "Delete" }).click()
-  await expect(page.getByText("Deleted")).toBeVisible()
+  await expect(page.getByRole("listitem", { name: "Deleted" })).toBeVisible()
 })
 
 test("the app's CSS wins over the kit's, and the kit leaves the page alone", async ({ page }) => {

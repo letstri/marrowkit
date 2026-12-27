@@ -140,7 +140,7 @@ The subset, whole:
 | `v.col(key, ui.Box { .. }) { mut v => .. }`, `v.row`, `v.row_at(key, id, ..)` | `<Col ..>`, `<Row ..>`, `<Row key={id} ..>` |
 | `ui.Box` fields `w: .Fill`, `gap: SPACE_n`, `align` | the props `fill`, `gap={n}`, `align="center"` |
 | `v.spacer(..)` | `<Spacer />` |
-| a column whose only child is a loop | `<Col as="ul">` and its rows `<Row as="li">` |
+| a column whose only child is a loop | `<Col as="ul">` and its rows `<Row as="li">`; the kit's `list` and `item` are `<List>` and `<Item>` |
 | a kit call named in the contract | its component, by the contract's line |
 | `if c { .. } else { .. }`, `if c { .. }` | `{c ? (..) : (..)}`, `{c && (..)}` |
 | `for x in m.xs { .. }` | `{m.xs.map((x) => (..))}` |
@@ -167,7 +167,7 @@ is a few dozen lines.
 
 Known gaps from the prototype, for direction 4: after an error it must skip to the statement's
 end (it reported one error a token); the list rule above is done by rewriting text and should be done on the
-statement; a width limit and padding have no prop yet (the page's column is the app's, WEB.md); a box's defaults
+statement; a width limit and padding have no prop yet (the page's column is `<Page>`'s, WEB.md); a box's defaults
 are the desktop's on both sides (`align` start, `w` fill), so only what differs is written; imports
 are sorted by line, not by module.
 

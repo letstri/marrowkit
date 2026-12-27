@@ -103,7 +103,7 @@ cannot drift from the default look. The class names in the DOM are Tailwind's (`
 over ours rather than the reverse. Costs: it defines a few of Tailwind's variables on `:root`
 (`--spacing`, `--font-weight-medium`, `--default-transition-duration`), which an app with the same
 names would see; it holds every component's CSS whether used or not (5.4 KB gzip for eight
-components in the prototype; 61.6 KB, 9.2 KB gzip, for the first version's whole kit, 3 KB of it tokens); and a person who wants to *read* the look as CSS reads
+components in the prototype; about 63 KB, 9.5 KB gzip, for the first version's whole kit, 3 KB of it tokens); and a person who wants to *read* the look as CSS reads
 utilities. For that person there is the swap.
 
 ### Rewriting one component's look by hand
@@ -205,7 +205,7 @@ object, since the file is the app's.
 - **Notched corners.** The utility `notch`: two pseudo-elements, the fill and over it the edge, each
   clipped by a stepped `clip-path: polygon()` and coloured by `--mk-fill` and `--mk-edge`, which variants
   and states set. The edge is a ring (an even-odd polygon), so an outline button shows what is under
-  it. Both properties are registered as not inherited: a card's fill is not its buttons'.
+  it. Every notched box starts both clear, by a rule of no weight, so a card's fill is not its buttons'. (Registering them as not inherited says the same, but Safari then painted some boxes with no fill or edge.)
 - **Pixel marks.** Each `GLYPH_*` bitmap becomes `--mk-glyph-<name>`, a data-URI SVG of its cells;
   `mark-<name>` draws it as a CSS mask in `currentColor`. After `tokens.css` changes, `pnpm run plain` in
   `web/` writes `marks.css` and the plain stylesheet again; the gate fails on a stale one.
@@ -275,8 +275,7 @@ being tailwind-merge inside shadcn's `cn`, which the Tailwind path needs so that
 beats the look's. React, Router and Start are 101 KB of it, UI SDK's chunk for five primitives 44 KB,
 ours about 6 KB; the core is 41.7 KB of wasm.
 
-The kit as built is 16 component files, 497 lines, 11 to 63 each; `marrowkit.css` 162 lines, 40 of them
-the notch and the marks.
+The kit as built is 17 component files, 544 lines, 11 to 63 each; `marrowkit.css` is 156 lines.
 
 ## React first
 
@@ -305,7 +304,8 @@ translator later, with a second set of component files, when a project needs it.
 | `tabs` (plain) | `tabs.tsx` | Tabs | yes |
 | `list` (a menu's rows, sections) | `menu.tsx` | Menu, with its context trigger and typeahead | yes |
 | rows, columns, spacers (`ui`'s own) | `layout.tsx`: Row, Col, Spacer | none | yes |
-| a screen's title | `title.tsx` | none | yes |
+| `page`: title | `title.tsx` | none: an `<h1>` that takes focus from code | yes |
+| `page`: page, list, item | `page.tsx`: Page, List, Item | none | yes |
 | `panel` | `popover.tsx` | Popover | later |
 | `tile` | `tiles.tsx` | RadioGroup, SegmentedControl | later |
 | `chip` | `chip.tsx` | none; Button when it presses | later |
@@ -333,20 +333,23 @@ and `align` is `"start" | "center" | "end" | "baseline"`.
 
 What the shared screens need beyond a prop each:
 
-- **A field's name.** A `TextField` is named by `aria-label` or by the `Field` round it, never by its
-  placeholder or its key. A kit call that has no name to give is an error for the translator to say.
-- **The one chosen.** A choice that is an address is a link, and the Router marks the one the person is
-  at with `aria-current="page"`; give each `<Link>` `activeOptions={{ exact: true }}`, since `/` is also the
-  start of `/open`. A choice kept in place (the gallery's theme) is a button with `aria-pressed`.
-  The `outline` and `ghost` variants are what the eye gets of the same fact.
-- **A list** is `<Col as="ul">` and `<Row as="li">`; `Col` adds `role="list"`, without which Safari reads a
-  list with no markers as none.
-- **The page's column** is the app's, not a screen's: 480 px at most, centred, on the element round the
-  outlet. The document scrolls, so Page Down, End and the Router's scroll restoration are the browser's.
-- **The keyboard after a new screen.** The Router leaves it on `<body>` when the link that was pressed is
-  gone. `Title` takes focus from code (`tabIndex={-1}`), so the app's shell puts it there once:
-  `router.subscribe("onResolved", (e) => e.pathChanged && document.querySelector<HTMLElement>("[data-slot=title]")?.focus())`;
-  a screen reader then reads the new title.
+- **The page.** `<Page>` is the kit's `page`: a `<main>` with a column 480 px at most, centred, `SPACE_4`
+  between its parts. The document scrolls, so Page Down, End and the Router's scroll restoration are the
+  browser's, and there are no fades at the edges.
+- **The keyboard after a new screen.** A `Page` that takes another's place puts the keyboard on its
+  `Title`, else on its first control; not on the first page of all, nor out of a field that stayed. The
+  Router moves no focus and UI SDK has nothing for it, so these lines are ours. A route that keeps its
+  component keeps its `Page`: another filter is not another screen. One route that shows two screens
+  (`/tasks/$id`) gives each its key, `<Page key={id}>`.
+- **A field's name** is its `aria-label` or the `Field` round it; with neither, the browser goes by its
+  placeholder, as the desktop's does.
+- **The one chosen.** `chosen` on a `Button`, the kit's `State.chosen`, keeps the pressed fill. On a link
+  (`render={<Link />}`) it is heard as `aria-current="page"`, on a button as `aria-pressed`. The desktop says
+  a radio button; here that role would promise arrow keys, and a choice with arrow keys is `RadioGroup`.
+  The Router marks a link by itself too, by the start of the address, so give each
+  `activeOptions={{ exact: true }}`: `/` is also the start of `/open`.
+- **A list** is `<List aria-label="…">` with an `<Item>` a row, both in `page.tsx`: `<ul role="list">`, since
+  Safari reads a list with no markers as none. An item is never itself a control.
 
 ## The registry
 
@@ -419,10 +422,10 @@ Playwright, in Chromium, WebKit and Firefox, on the gallery and the example, no 
 - **Room:** 320 px wide with nothing off the side (a page at 400%), right to left, a finger's targets.
 - **Console:** no error or warning on any page.
 
-The gallery's are 36 tests in `web/tests/gallery.spec.ts`, the plain example's 4. Two are not run in one
+The gallery's are 39 tests in `web/tests/gallery.spec.ts`, the plain example's 4. Two are not run in one
 browser each: forced colours in WebKit, which has none, and touch in Firefox, for which Playwright has
 none. The committed pictures were taken on macOS; another system draws type differently and takes its
-own. The two builds are compared with each other, so that test holds anywhere; a pixel may be one step
+own. The two builds are compared with each other, so that test holds anywhere; a pixel may be two steps
 of 255 off, which is WebKit's own rounding of the dither from one drawing to the next.
 
 ## When UI SDK changes
