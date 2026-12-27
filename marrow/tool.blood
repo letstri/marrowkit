@@ -96,16 +96,6 @@ pub fn quoted(text: str, key: str) -> str {
     ""
 }
 
-/// The 1-based line of the description that sets field, 0 when none does.
-pub fn line_of(text: str, field: str) -> u64 {
-    let n = 0u64
-    for line in text.lines() {
-        n = n + 1
-        if line.trim().starts_with("${field}:") { return n }
-    }
-    0
-}
-
 /// What a run works on.
 pub struct Ctx {
     /// The app's folder, absolute.
@@ -141,26 +131,92 @@ priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process } fai
     Ctx { dir: dir.clone(), dist, exe, entry, version, args: args.clone() }
 }
 
-/// The description's problems, each with its line in ship.blood, and the files it names.
-priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let found = problems(app)
-    for r in app.resources { if !r.from.is_empty() && !exists("${c.dir}/${r.from}") { found.push(Problem { field: "resources", why: "there is no ${r.from}" }) } }
-    for h in app.helpers { if !h.file.is_empty() && !exists("${c.dir}/${h.file}") { found.push(Problem { field: "helpers", why: "there is no ${h.file}" }) } }
-    if app.icon.ends_with(".png") {
-        if !exists("${c.dir}/${app.icon}") {
-            found.push(Problem { field: "icon", why: "there is no ${app.icon}" })
-        } else {
-            let said = ask(["sips", "-g", "pixelWidth", "-g", "pixelHeight", "${c.dir}/${app.icon}"], "")
-            if !(said.contains("pixelWidth: 1024") && said.contains("pixelHeight: 1024")) { found.push(Problem { field: "icon", why: "${app.icon} is not 1024 by 1024" }) }
-        }
-    }
+/// Says each problem with its line in ship.blood and stops, unless there is none.
+priv fn told(c: Ctx, found: Vec<Problem>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     if found.is_empty() { return }
     let text = text_of("${c.dir}/ship.blood")
     for p in found {
         let n = line_of(text, p.field)
         if n > 0 { say("ship.blood:${n}: ${p.field}: ${p.why}") } else { say("ship.blood: ${p.field}: ${p.why}") }
     }
-    fail Stop { why: "the description has ${found.len()} to mend (above)" }
+    fail Stop { why: "the description has ${found.len()} to mend (above)", code: 2 }
+}
+
+/// What follows key on the line of said that begins with it, "" when none does.
+priv fn after(said: str, key: str) -> str {
+    for line in said.lines() {
+        let t = line.trim()
+        if t.starts_with(key) { return t[key.len()..t.len()].clone() }
+    }
+    ""
+}
+
+priv fn number(s: str) -> u64 { std.num.parse_u64(s.trim()) ?? 0 }
+
+/// The two sides of a picture in pixels, (0, 0) when it is none.
+priv fn pixels(path: str) -> (u64, u64) needs { std.sys.Process } {
+    let said = ask(["sips", "-g", "pixelWidth", "-g", "pixelHeight", path.clone()], "")
+    (number(after(said, "pixelWidth: ")), number(after(said, "pixelHeight: ")))
+}
+
+/// The description checked whole before anything runs: its values, then the files it names.
+priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let found = problems(app)
+    for i in 0..app.resources.len() {
+        let from = app.resources[i].from.clone()
+        if from.is_empty() { continue }
+        if is_pattern(from) {
+            if named(c.dir, from).is_empty() { wrong(mut found, "resources[$i].from", "no file is named by ${from}") }
+        } else if !exists("${c.dir}/${from}") { wrong(mut found, "resources[$i].from", "there is no ${from}") }
+    }
+    for i in 0..app.helpers.len() {
+        let h = app.helpers[i]
+        if h.name.lower() == c.exe.lower() { wrong(mut found, "helpers[$i].name", "${h.name} is the app's own program") }
+        if h.file.is_empty() { continue }
+        if !exists("${c.dir}/${h.file}") {
+            wrong(mut found, "helpers[$i].file", "there is no ${h.file}")
+        } else if !ask(["lipo", "-archs", "${c.dir}/${h.file}"], "").contains("arm64") { wrong(mut found, "helpers[$i].file", "${h.file} is not a program for Apple silicon") }
+    }
+    if app.icon.ends_with(".png") {
+        if !exists("${c.dir}/${app.icon}") {
+            wrong(mut found, "icon", "there is no ${app.icon}")
+        } else {
+            let (w, h) = pixels("${c.dir}/${app.icon}")
+            if w != 1024 || h != 1024 { wrong(mut found, "icon", "${app.icon} is $w by $h, not 1024 by 1024") }
+        }
+    }
+    let ground = app.dmg.background.clone()
+    if ground.ends_with(".png") {
+        if !exists("${c.dir}/${ground}") {
+            wrong(mut found, "dmg.background", "there is no ${ground}")
+        } else {
+            let (w, h) = pixels("${c.dir}/${ground}")
+            let (x, y) = (app.dmg.width, app.dmg.height)
+            if !(w == x && h == y) && !(w == 2 * x && h == 2 * y) { wrong(mut found, "dmg.background", "${ground} is $w by $h: the window is $x by $y, and a sharp one is twice that") }
+        }
+    }
+    told(c, found)?
+    if !made_of(c.version, ".-+") || !digit(c.version.byte(0)) { fail Stop { why: "package.blood: version: \"${c.version}\" is not a version, as 1.2.0", code: 2 } }
+    let given = opt(c.args, "--build-number")
+    if !given.is_empty() && !(numbered(given) && !given.contains(".")) { fail Stop { why: "--build-number is a whole number of at most nine digits: updates are ordered by it", code: 2 } }
+    if given.is_empty() && ask(["git", "rev-parse", "--is-shallow-repository"], c.dir).trim() == "true" {
+        fail Stop { why: "this clone holds only some of the commits, so counting them would give a build number too low", code: 2, next: "git fetch --unshallow, or --build-number <n>" }
+    }
+}
+
+/// The oldest macOS the linker recorded in the program at path, "" when it says none.
+priv fn least(path: str) -> str needs { std.sys.Process } {
+    after(ask(["vtool", "-show-build", path.clone()], ""), "minos ")
+}
+
+/// The oldest macOS every program of the bundle opens on, "" when there is no bundle yet.
+priv fn floor(app: App, c: Ctx) -> str needs { std.sys.Process } {
+    let most = least("${bundle(app, c)}/Contents/MacOS/${c.exe}")
+    for h in app.helpers {
+        let of = least("${bundle(app, c)}/Contents/MacOS/${h.name}")
+        if older(most, of) { most = of }
+    }
+    most
 }
 
 priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Process } {
@@ -168,15 +224,13 @@ priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Process } {
     if build.is_empty() { build = ask(["git", "rev-list", "--count", "HEAD"], c.dir).trim() }
     if build.is_empty() { build = "1" }
     let min = app.min_macos.clone()
-    if min.is_empty() {
-        for line in ask(["vtool", "-show-build", "${bundle(app, c)}/Contents/MacOS/${c.exe}"], "").lines() {
-            let t = line.trim()
-            if t.starts_with("minos ") { min = t[6..t.len()].clone() }
-        }
-    }
-    if min.is_empty() { min = "11.0" }
+    if min.is_empty() { min = floor(app, c) }
+    if min.is_empty() { min = LEAST.clone() }
     Facts { exe: c.exe.clone(), version: c.version.clone(), build, min_macos: min }
 }
+
+/// The least macOS of a program on Blood's ui, said before there is a build to read it from.
+priv const LEAST: str = "15.0"
 
 priv fn hooks(app: App, c: Ctx, at: Step) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
@@ -206,14 +260,24 @@ pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     let _ = sh(["cp", "${stage}/${c.exe}", "${macos}/${c.exe}"], "")?
     if exists("${stage}/${c.exe}.dSYM") { let _ = sh(["mv", "${stage}/${c.exe}.dSYM", "${b}.dSYM"], "")? }
     let _ = sh(["strip", "-x", "${macos}/${c.exe}"], "")?
-    for h in app.helpers {
+    for i in 0..app.helpers.len() {
+        let h = app.helpers[i]
         if h.file.is_empty() {
-            live(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "build", h.entry.clone(), "--release", "-o", "${stage}/${h.name}"], c.dir)?
+            try { live(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "build", h.entry.clone(), "--release", "-o", "${stage}/${h.name}"], c.dir)? } catch {
+                Stop { .. } => {
+                    let line = line_of(text_of("${c.dir}/ship.blood"), "helpers[$i].entry")
+                    fail Stop { why: "ship.blood:${line}: helpers[$i].entry: ${h.entry} does not build (above)" }
+                },
+            }
             let _ = sh(["cp", "${stage}/${h.name}", "${macos}/${h.name}"], "")?
             let _ = sh(["strip", "-x", "${macos}/${h.name}"], "")?
         } else {
             let _ = sh(["cp", "${c.dir}/${h.file}", "${macos}/${h.name}"], "")?
         }
+    }
+    let needs_macos = floor(app, c)
+    if !app.min_macos.is_empty() && older(app.min_macos, needs_macos) {
+        told(c, [Problem { field: "min_macos", why: "${app.min_macos} is older than the ${needs_macos} its programs were built for" }])?
     }
     if !app.icon.is_empty() {
         let set = "${stage}/AppIcon.iconset"
@@ -224,13 +288,24 @@ pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
         let _ = sh(["iconutil", "-c", "icns", set.clone(), "-o", "${res}/AppIcon.icns"], "")?
     }
     for r in app.resources {
-        let to = if r.to.is_empty() { last_name(r.from) } else { r.to.clone() }
-        let _ = sh(["ditto", "${c.dir}/${r.from}", "${res}/${to}"], "")?
+        if is_pattern(r.from) {
+            let from = split_pattern(r.from).0
+            let to = if r.to.is_empty() { "" } else { "${r.to}/" }
+            for f in named(c.dir, r.from) { let _ = sh(["ditto", "${c.dir}/${from}${f}", "${res}/${to}${f}"], "")? }
+        } else {
+            let to = if r.to.is_empty() { last_name(r.from) } else { r.to.clone() }
+            let _ = sh(["ditto", "${c.dir}/${r.from}", "${res}/${to}"], "")?
+        }
     }
     put("${b}/Contents/Info.plist", info_plist(app, facts(app, c)))?
     put("${b}/Contents/PkgInfo", "APPL????")?
     let _ = sh(["plutil", "-lint", "${b}/Contents/Info.plist"], "")?
     hooks(app, c, Step.AfterBundle)?
+    let links = ask(["find", b.clone(), "-type", "l"], "").trim()
+    if !links.is_empty() {
+        say(links)
+        fail Stop { why: "the bundle holds links (above): an update refuses them, so copy the files themselves" }
+    }
     sign(app, c, "-")?
 }
 
@@ -248,8 +323,21 @@ priv fn identity(c: Ctx) -> str needs { std.sys.Env } {
     if env.is_empty() { "-" } else { env }
 }
 
-/// sign: every helper, then the bundle, with the hardened runtime and the description's
-/// entitlements; then codesign's own verification. Never --deep to sign: inside out.
+/// One program or bundle signed as who, base the words of the command common to all.
+priv fn seal(base: Vec<str>, c: Ctx, who: str, entitlements: Vec<Entitlement>, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let words = base.clone()
+    if !entitlements.is_empty() {
+        let file = "${c.dist}/.marrow/${last_name(path)}.entitlements"
+        let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
+        put(file, entitlements_plist(entitlements))?
+        for w in ["--entitlements", file] { words.push(w.clone()) }
+    }
+    for w in ["--sign", who.clone(), path.clone()] { words.push(w.clone()) }
+    let _ = sh(words, "")?
+}
+
+/// sign: every helper with its own entitlements, then the bundle with the app's, always with the
+/// hardened runtime; then codesign's own verification. Never --deep to sign: inside out.
 pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first" } }
@@ -260,23 +348,8 @@ pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std
         base.push("--keychain")
         base.push(keychain)
     }
-    if !app.entitlements.is_empty() {
-        let file = "${c.dist}/.marrow/entitlements.plist"
-        let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-        put(file, entitlements_plist(app.entitlements))?
-        base.push("--entitlements")
-        base.push(file)
-    }
-    base.push("--sign")
-    base.push(who.clone())
-    for h in app.helpers {
-        let words = base.clone()
-        words.push("${b}/Contents/MacOS/${h.name}")
-        let _ = sh(words, "")?
-    }
-    let words = base.clone()
-    words.push(b.clone())
-    let _ = sh(words, "")?
+    for h in app.helpers { seal(base, c, who, h.entitlements, "${b}/Contents/MacOS/${h.name}")? }
+    seal(base, c, who, app.entitlements, b)?
     let _ = sh(["codesign", "--verify", "--strict", "--deep", "--verbose=2", b.clone()], "")?
     hooks(app, c, Step.AfterSign)?
 }
@@ -324,12 +397,7 @@ pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std
     let _ = sh(["mkdir", "-p", stage.clone()], "")?
     let _ = sh(["ditto", b.clone(), "${stage}/${app.name}.app"], "")?
     let _ = sh(["ln", "-s", "/Applications", "${stage}/Applications"], "")?
-    let window = binary("${c.dist}/.marrow/window.plist", window_plist(app.dmg))?
-    let icons = binary("${c.dist}/.marrow/icons.plist", icons_plist(app.dmg))?
-    say("  > write ${stage}/.DS_Store")
-    try { std.sys.Fs.write("${stage}/.DS_Store", ds_store(app.dmg, "${app.name}.app", window, icons))? } catch { std.sys.IoError { .. } => fail Stop { why: "the image's layout cannot be written" } }
-    let _ = ask(["chmod", "644", "${stage}/.DS_Store"], "")
-    let _ = sh(["hdiutil", "create", "-quiet", "-volname", app.name.clone(), "-srcfolder", stage.clone(), "-fs", "HFS+", "-format", "UDZO", "-ov", "${c.dist}/${dmg}"], "")?
+    image(app, c, stage, "${c.dist}/${dmg}")?
     if who != "-" {
         let words: Vec<str> = ["codesign", "--force", "--timestamp"]
         let keychain = opt(c.args, "--keychain")
@@ -373,6 +441,58 @@ pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std
         let _ = sh(words, "")?
     }
     hooks(app, c, Step.AfterPackage)?
+}
+
+/// The disk image of what stage holds, its window laid out by a .DS_Store written here. A window with
+/// a background names its picture by the numbers the image's own file system gave it, so that image is
+/// first made writable and attached out of sight.
+priv fn image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let make: Vec<str> = ["hdiutil", "create", "-quiet", "-volname", app.name.clone(), "-srcfolder", stage.clone(), "-fs", "HFS+", "-ov"]
+    if app.dmg.background.is_empty() {
+        layout(app, c, "", stage)?
+        for w in ["-format", "UDZO", to.clone()] { make.push(w.clone()) }
+        let _ = sh(make, "")?
+        return
+    }
+    let _ = sh(["mkdir", "-p", "${stage}/.background"], "")?
+    let picture = "${stage}/.background/background.png"
+    let _ = sh(["cp", "${c.dir}/${app.dmg.background}", picture.clone()], "")?
+    // A picture twice the window's size is as large as the window at twice the dots.
+    let dots = if pixels(picture).0 == app.dmg.width { "72" } else { "144" }
+    let _ = sh(["sips", "-s", "dpiWidth", dots.clone(), "-s", "dpiHeight", dots, picture], "")?
+    // Its place is kept by one as long, so that the image has room for it.
+    layout(app, c, "", stage)?
+    let draft = "${c.dist}/.marrow/draft.dmg"
+    let at = "${c.dist}/.marrow/volume"
+    for w in ["-format", "UDRW", draft.clone()] { make.push(w.clone()) }
+    let _ = sh(make, "")?
+    let _ = sh(["mkdir", "-p", at.clone()], "")?
+    let _ = sh(["hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", at.clone(), draft.clone()], "")?
+    let laid = try {
+        let place = Picture {
+            volume: app.name.clone(),
+            made: number(ask(["stat", "-f", "%B", at.clone()], "")),
+            folder: number(ask(["stat", "-f", "%i", "${at}/.background"], "")),
+            file: number(ask(["stat", "-f", "%i", "${at}/.background/background.png"], "")),
+            file_made: number(ask(["stat", "-f", "%B", "${at}/.background/background.png"], "")),
+        }
+        layout(app, c, std.enc.base64_str(alias(place), std.enc.Base64.Standard), at)?
+        ""
+    } catch { Stop { why, .. } => why }
+    let _ = sh(["hdiutil", "detach", "-quiet", at], "")?
+    if !laid.is_empty() { fail Stop { why: laid } }
+    let _ = sh(["hdiutil", "convert", "-quiet", draft.clone(), "-format", "UDZO", "-ov", "-o", to.clone()], "")?
+    let _ = sh(["rm", "-f", draft], "")?
+}
+
+/// Writes the window's .DS_Store into folder; picture is its background's alias in base64, "" with none.
+priv fn layout(app: App, c: Ctx, picture: str, folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let window = binary("${c.dist}/.marrow/window.plist", window_plist(app.dmg))?
+    let icons = binary("${c.dist}/.marrow/icons.plist", icons_plist(app.dmg, picture))?
+    let bytes = ds_store(app.dmg, "${app.name}.app", window, icons) ?? fail Stop { why: "the image's layout does not fit: the app's name is too long" }
+    say("  > write ${folder}/.DS_Store")
+    try { std.sys.Fs.write("${folder}/.DS_Store", bytes)? } catch { std.sys.IoError { .. } => fail Stop { why: "the image's layout cannot be written" } }
+    let _ = ask(["chmod", "644", "${folder}/.DS_Store"], "")
 }
 
 /// text as a binary property list, by way of file.

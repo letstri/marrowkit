@@ -74,7 +74,7 @@ pub fn main() -> u8 {
             schemes: ["notes"],
             documents: [marrow.Document { name: "Note", extensions: ["note"], uti: "com.example.notes.note" }],
             usage: [marrow.Usage { key: "NSCameraUsageDescription", why: "To scan a page into a note." }],
-            entitlements: ["com.apple.security.cs.allow-jit"],
+            entitlements: [marrow.Entitlement { key: "com.apple.security.device.camera" }],
             artifact: "{name}-{version}-{arch}.{ext}",
             hooks: [marrow.Hook { at: marrow.Step.AfterBundle, run: ["sh", "tools/after.sh"] }],
             channel: "latest",
@@ -88,7 +88,9 @@ Only `name` and `id` are required. The build number is the count of commits, or 
 **Checked twice, by line.** Its shape (a misspelt field, a wrong type, a missing brace) is refused
 by Blood's own compiler at its line, before anything runs. Its values (an identifier that is not
 one, a file that is not there, a usage key with no sentence, a scheme with a space) are refused by
-`marrow` as `ship.blood:<line>: <field>: <why>`. `blood show marrow.App` is the schema, with every default.
+`marrow` as `ship.blood:<line>: <field>: <why>`, the field written down to the item (`helpers[1].entry`), all of them at
+once and before anything is built. Two can only be told after the compiler has run: a helper's entry that does not
+build, and a `min_macos` older than what the programs were built for. `blood show marrow.App` is the schema, with every default.
 
 Rejected: TOML or JSON (a second syntax, a parser and a schema to keep, errors to place by hand);
 more fields in `package.blood` (that file is Blood's).
@@ -108,7 +110,12 @@ with macOS and its command line tools are used: `codesign`, `hdiutil`, `ditto`, 
 
 The disk image's window (its size, the icons' size, where the app and Applications stand) is a
 `.DS_Store` written whole by `marrow`, with no Finder scripting, so it is made the same on a
-machine with no desktop. No background picture yet: that needs an alias record (step 2).
+machine with no desktop. A picture behind it (`dmg.background`) is found by an alias record holding the numbers the image's
+own file system gave the picture, so such an image is made writable first, attached out of sight and then compressed.
+
+A helper has its own entitlements and none of the app's. Links are refused anywhere in the bundle, since the updater
+refuses an archive that holds one. The build number is digits only, and a clone with only some of its commits is refused
+unless `--build-number` says one: a number too low would be an update nobody gets.
 
 ## 4. Signing
 
@@ -325,15 +332,15 @@ From its documentation, release 26 ([docs](https://www.electron.build/)).
 | One configuration with defaults and a schema | `ship.blood`: two required fields; the compiler is the schema | first |
 | Targets `dir`, `zip`, `dmg` | the `.app`, a zip and a dmg, always all three | first |
 | DMG window, icon size and places | written as a `.DS_Store`, with no Finder | first |
-| DMG background, licence, other formats | background later; the rest never | later, never |
+| DMG background, licence, other formats | `dmg.background`; the rest never | first, never |
 | `pkg`, `mas` | with the App Store | later |
 | Icon from one image | one 1024 PNG; SVG never (it needs a renderer) | first |
-| Extra resources, with patterns | files and folders; patterns later | first, later |
+| Extra resources, with patterns | files, folders and patterns | first |
 | File associations, protocols | `documents` with the type declared, `schemes` | first |
 | Artifact names by template | `artifact` | first |
 | Version and build number | the version from `package.blood`, the build from commits or a flag | first |
 | Hooks, a dozen, as functions | four steps, as commands with the facts in their environment | first |
-| Signing: identity, hardened runtime, entitlements, children | by name; the runtime always; helpers first; an entitlements set per helper later | first |
+| Signing: identity, hardened runtime, entitlements, children | by name; the runtime always; helpers first, each with its own entitlements | first |
 | Notarization, from secrets in the environment | from a keychain profile's name: no secret in the environment | first |
 | Channels | `channel`, a feed each | first |
 | A feed with sizes and hashes | JSON, sizes and SHA-256, signed | first |
@@ -377,6 +384,8 @@ Proved on this branch, by running it:
 - the image's window: Finder opened it at exactly the size written;
 - the app opened hidden and never in front, its fonts found in the bundle, its file written to
   Application Support; its 112 tests passing in its own folder;
+- every field of `App`, read back with `plutil`, `codesign`, `iconutil` and the mounted image from a stand-in that sets them
+  all, and each mistake told by its line (`proof/ship.ts`, in the gate);
 - signing by name with a secure timestamp, from a keychain made for the test and never in the
   search list, with a self-signed stand-in identity: the app, the disk image and the feed;
 - the updater's checks with that stand-in: a changed feed, another signer, a changed bundle and an
@@ -387,9 +396,7 @@ Proved on this branch, by running it:
 
 Not proved: a real Developer ID, the real notary, Gatekeeper accepting the result; the workflow on
 GitHub; a private kit fetched in Actions; x86_64 running; the updater itself (only its checks);
-the icons' places by eye; a helper built from an `entry` (a copied program stood in). `blood lint`
-is not yet silent for the tool (advice on capabilities named but unused, and four warnings), so
-the repository's gate, run once, stops there; step 1 makes it green.
+the icons' places by eye.
 
 ## 14. Steps
 
@@ -397,8 +404,8 @@ Each for one agent. **W** waits for desktop-only to land; **P** can run beside t
 
 | # | Step | Owns | Tests | Done when |
 |---|---|---|---|---|
-| 1 W | Rename `mk` to `marrow` (package, namespace, script, variables, the `.mk` folder); move with `desktop/` to where it lands; READMEs, CONTRIBUTING's rule of layers, the gate's steps for `marrow` and `native`; lint silent | `marrow/`, `native/`, `all/`, the gate, READMEs | the gate | the gate is green with both packages in it |
-| 2 P | The description hardened: a `min_macos` below the program's refused; patterns in resources; entitlements per helper and with values; a helper built from its `entry`; a DMG background; the icon's size checked | `marrow/app.blood`, `tool.blood`, `ds.blood` | a fixture app built and read back with `plutil` and `codesign` | each field of `App` has a test that reads the bundle |
+| 1 done | Rename `mk` to `marrow` (package, namespace, script, variables, the `.mk` folder); move with `desktop/` to where it lands; READMEs, CONTRIBUTING's rule of layers, the gate's steps for `marrow` and `native`; lint silent | `marrow/`, `native/`, `all/`, the gate, READMEs | the gate | the gate is green with both packages in it |
+| 2 done | The description hardened: a `min_macos` below the program's refused; patterns in resources; entitlements per helper and with values; a helper built from its `entry`; a DMG background; the icon's size checked | `marrow/app.blood`, `tool.blood`, `ds.blood` | a fixture app built and read back with `plutil` and `codesign` | each field of `App` has a test that reads the bundle |
 | 3 P | `dev --watch`: restart on a saved source file, saying plainly that state is lost | `marrow/dev.blood` | a file touched | a save restarts within a second |
 | 4 P | `native`: window state, opened-with (URL and file, at launch and running), panels, Keychain | `native/` | one each; a test keychain; a test bundle id unregistered afterwards | each "yes" of section 7 has a test |
 | 5 | The updater: package `update`; `withdrawn` and `notes` in the feed; `marrow rollback` | `update/`, `marrow/feed.blood` | a local file server that redirects to addresses that expire, a stand-in identity in a test keychain; a changed feed, a changed zip, another signer, an older build, a withdrawn build, a download cut and taken up after its address expired, a new build that never says it is well | an app goes from 0.1.0 to 0.1.1 and back by itself and refuses each bad case |
@@ -408,7 +415,7 @@ Each for one agent. **W** waits for desktop-only to land; **P** can run beside t
 | 9 P | Intel: the x86_64 build run on GitHub's Intel runner; then `universal` | workflow, `tool.blood` | a run | a window opens on Intel, or why not is written here |
 | 10 | The Mac App Store, when wanted | — | — | — |
 
-Steps 2, 3, 4, 8 and 9 do not depend on each other. 5 needs 2. 7 needs the owner.
+Steps 3, 4, 8 and 9 do not depend on each other. 7 needs the owner.
 
 ## 15. The owner's decisions, with defaults
 

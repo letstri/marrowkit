@@ -1,0 +1,61 @@
+import { spawnSync } from "node:child_process"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { isDeepStrictEqual } from "node:util"
+
+// What both proofs stand on: a folder of their own, the stand-in app in it, and commands that say what they did.
+
+export const root = fileURLToPath(new URL("..", import.meta.url))
+export const tmp = realpathSync(mkdtempSync(join(tmpdir(), "marrow-proof-")))
+
+/** Run when the proof ends, however it ends, the last first. */
+const undo: (() => void)[] = [() => rmSync(tmp, { recursive: true, force: true })]
+export const after = (f: () => void) => { undo.push(f) }
+let ended = false
+const end = () => { if (ended) return; ended = true; for (const f of undo.reverse()) try { f() } catch (e) { console.error("proof: not undone:", (e as Error).message) } }
+process.on("exit", end)
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => process.exit(1))
+
+export type Ran = { code: number; out: string }
+/** Runs a command to its end and gives its exit code with all it said. */
+export function ran(words: string[], cwd = tmp, env: Record<string, string> = {}): Ran {
+  const r = spawnSync(words[0], words.slice(1), { cwd, env: { ...process.env, ...env }, encoding: "utf8", maxBuffer: 1 << 28 })
+  if (r.error) throw r.error
+  return { code: r.status ?? 128, out: r.stdout + r.stderr }
+}
+/** A command that has to go well: what it said. */
+export function run(words: string[], cwd = tmp, env: Record<string, string> = {}): string {
+  const r = ran(words, cwd, env)
+  if (r.code !== 0) throw new Error(words.join(" ") + "\n" + r.out)
+  return r.out
+}
+
+let held = 0
+export function holds(what: string, ok: boolean, said: unknown = "") {
+  if (!ok) { console.error("proof: does not hold: " + what + "\n" + String(said)); process.exit(1) }
+  held++
+}
+export const same = (what: string, got: unknown, want: unknown) => holds(what, isDeepStrictEqual(got, want), "got  " + JSON.stringify(got) + "\nwant " + JSON.stringify(want))
+export const done = (what: string) => console.log("proof: " + what + ": " + held + " facts hold")
+
+/** The packages the stand-in needs and the stand-in, in a workspace of their own; gives the stand-in's folder. */
+export function stand(): string {
+  const packages = ["native", "marrow", "update"].filter((p) => read(join(root, "workspace.blood")).includes(JSON.stringify(p)))
+  for (const p of packages) cpSync(join(root, p), join(tmp, "tree", p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
+  const app = join(tmp, "tree/stand")
+  cpSync(join(root, "proof/stand"), app, { recursive: true })
+  const pin = /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0]
+  writeFileSync(join(tmp, "tree/workspace.blood"), "Workspace {\n    members: " + JSON.stringify([...packages, "stand"]) + "\n    " + pin + "\n}\n")
+  // What is made here, not kept twice in the repository: the icon, the picture behind the disk image's window and a program to carry.
+  cpSync(join(root, "examples/tasks/icon.png"), join(app, "icon.png"))
+  run(["sips", "-z", "800", "1200", "icon.png", "--out", "ground.png"], app)
+  writeFileSync(join(app, "true.c"), "int main(void) { return 0; }\n")
+  run(["clang", "-mmacosx-version-min=15.0", "-arch", "arm64", "-o", "true", "true.c"], app)
+  writeFileSync(join(app, "marrow"), '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec blood run stand.ship.main -- "$@"\n', { mode: 0o755 })
+  run(["blood", "pkg", "lock"], join(tmp, "tree"))
+  return app
+}
+export const read = (f: string) => readFileSync(f, "utf8")
+export { join, mkdirSync, writeFileSync, rmSync }

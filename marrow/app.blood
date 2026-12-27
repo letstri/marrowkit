@@ -13,11 +13,12 @@ pub struct App {
     icon: str = ""
     /// An App Store category, "public.app-category.productivity". "" says none.
     category: str = ""
-    /// The oldest macOS it opens on, "13.0". "" is what the linker recorded in the program.
+    /// The oldest macOS it opens on, "15.0". "" is what the linker recorded in the program; one older
+    /// than that is refused.
     min_macos: str = ""
     /// The copyright line of the About panel.
     copyright: str = ""
-    /// Files and folders copied into the bundle's Resources.
+    /// Files and folders copied into the bundle's Resources, by name or by a pattern.
     resources: Vec<Res> = []
     /// Other programs carried inside the bundle, signed before it.
     helpers: Vec<Helper> = []
@@ -27,8 +28,9 @@ pub struct App {
     documents: Vec<Document> = []
     /// Why the app asks for something macOS guards, a sentence the person reads.
     usage: Vec<Usage> = []
-    /// Entitlements set true: exceptions to the hardened runtime.
-    entitlements: Vec<str> = []
+    /// The app's own entitlements: exceptions to the hardened runtime, and what it may reach. A helper
+    /// has its own.
+    entitlements: Vec<Entitlement> = []
     /// How the files are named: {name} {version} {build} {arch} {channel} {ext}.
     artifact: str = "{name}-{version}-{arch}.{ext}"
     /// The disk image's window.
@@ -44,11 +46,24 @@ pub struct App {
 }
 
 /// A file or a folder copied to Contents/Resources/<to>; left empty, to is its own last name.
+///
+/// from may be a pattern: * is any part of one name, ? one character, ** any number of folders.
+/// Then to is a folder, Resources itself when empty, and each file keeps its path from the first
+/// part of the pattern with a mark in it: "art/**/*.png" brings art/a/b.png as a/b.png.
 pub struct Res { from: str, to: str = "" }
 
 /// A program inside the bundle, at Contents/MacOS/<name>: another main of the package built as
-/// the app is (entry), or a program that exists already (file).
-pub struct Helper { name: str, entry: str = "", file: str = "" }
+/// the app is (entry), or a program that exists already (file). It is signed with its own
+/// entitlements and none of the app's.
+pub struct Helper { name: str, entry: str = "", file: str = "", entitlements: Vec<Entitlement> = [] }
+
+/// An entitlement: its key ("com.apple.security.cs.allow-jit") and its value, true unless said.
+/// One that Apple grants to a team (an app group, a key of another maker) needs that team's Developer ID
+/// and profile: macOS does not start a program signed ad hoc with it.
+pub struct Entitlement { key: str, value: Value = Value.Yes }
+
+/// An entitlement's value.
+pub enum Value { Yes, Text(str), List(Vec<str>) }
 
 /// A kind of document: its name in Finder, its extensions without the dot, and its type
 /// identifier, which the app declares. An editor writes them too.
@@ -58,9 +73,10 @@ pub struct Document { name: str, extensions: Vec<str>, uti: str, editor: bool = 
 pub struct Usage { key: str, why: str }
 
 /// The disk image's window, written with no script: its size, the icons' size and where the app
-/// and the Applications folder stand, in points from its top left.
-@derive(Copy)
+/// and the Applications folder stand, in points from its top left. background is a PNG as large as the
+/// window, or twice as large for a sharp screen; "" is a white ground.
 pub struct Dmg {
+    background: str = ""
     width: u64 = 540
     height: u64 = 380
     icon_size: u64 = 96
@@ -87,7 +103,9 @@ pub fn Step.name(s: Step) -> str {
     }
 }
 
-/// What is wrong with a description: the field and why.
+/// What is wrong with a description: where, as a path into it ("id", "schemes[1]",
+/// "helpers[0].entry"), and why.
+@derive(Eq, Show)
 pub struct Problem { field: str, why: str }
 
 priv fn lower(b: u8) -> bool { b >= 97 && b <= 122 }
@@ -107,58 +125,117 @@ priv fn made_of(s: str, more: str) -> bool {
     true
 }
 
+/// Whether s is a version of digits and dots, as 15.0 or 1.2.3.
+priv fn numbered(s: str) -> bool {
+    let parts = s.split(".")
+    for p in parts {
+        if p.is_empty() || p.len() > 9 { return false }
+        for i in 0..p.len() { if !digit(p.byte(i)) { return false } }
+    }
+    parts.len() <= 3
+}
+
+/// Whether version a, digits and dots, is older than b.
+pub fn older(a: str, b: str) -> bool {
+    let x = a.split(".")
+    let y = b.split(".")
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let m = if i < x.len() { std.num.parse_u64(x[i]) ?? 0 } else { 0 }
+        let n = if i < y.len() { std.num.parse_u64(y[i]) ?? 0 } else { 0 }
+        if m != n { return m < n }
+    }
+    false
+}
+
+/// Whether s holds a byte that is no part of a name or a sentence: a line's end, a tab, any other control.
+priv fn controls(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < 32 || s.byte(i) == 127 { return true } }
+    false
+}
+
+/// Whether path leads out of the folder it is read from.
+priv fn leaves(path: str) -> bool { path.starts_with("/") || path.split("/").contains("..") }
+
 priv fn wrong(mut out: Vec<Problem>, field: str, why: str) { out.push(Problem { field: field.clone(), why: why.clone() }) }
+
+priv fn check_entitlements(mut out: Vec<Problem>, at: str, list: Vec<Entitlement>) {
+    for i in 0..list.len() {
+        let key = list[i].key.clone()
+        if !made_of(key, ".-") || !key.contains(".") { wrong(mut out, "${at}[$i].key", "\"${key}\" is not an entitlement key, as com.apple.security.cs.allow-jit") }
+        if key == "com.apple.security.get-task-allow" { wrong(mut out, "${at}[$i].key", "${key} lets any program read this one's memory, and the notary refuses it") }
+        for j in 0..i { if list[j].key == key { wrong(mut out, "${at}[$i].key", "${key} is said twice") } }
+        if match list[i].value { .Yes => false, .Text(s) => s.is_empty() || controls(s), .List(l) => l.is_empty() || l.any(|s| s.is_empty() || controls(s)) } {
+            wrong(mut out, "${at}[$i].value", "${key} has an empty value")
+        }
+    }
+}
 
 /// Everything wrong with app that needs no file read: an empty list is a description that can
 /// be built.
 pub fn problems(app: App) -> Vec<Problem> {
     let out: Vec<Problem> = []
-    if app.name.trim().is_empty() || app.name.contains("/") || app.name.contains(":") {
-        wrong(mut out, "name", "a name with no slash or colon is needed")
+    if app.name.trim() != app.name || app.name.is_empty() || app.name.starts_with(".") || app.name.contains("/") || app.name.contains(":") || controls(app.name) {
+        wrong(mut out, "name", "a name is needed with no slash, colon or line end, no dot first and no space at its ends")
     }
     let parts = app.id.split(".")
-    let id_ok = parts.len() >= 2 && made_of(app.id, ".-")
-    for p in parts { if p.is_empty() { id_ok = false } }
-    if !id_ok { wrong(mut out, "id", "\"${app.id}\" is not a bundle identifier: letters, digits, hyphens and dots, as com.example.app") }
+    if parts.len() < 2 || parts.contains("") || !made_of(app.id, ".-") || app.id.len() > 155 { wrong(mut out, "id", "\"${app.id}\" is not a bundle identifier: letters, digits, hyphens and dots, as com.example.app") }
     if !app.icon.is_empty() && !app.icon.ends_with(".png") { wrong(mut out, "icon", "the icon is one PNG, 1024 a side") }
-    if !app.category.is_empty() && !app.category.starts_with("public.app-category.") {
+    if !app.category.is_empty() && !(app.category.starts_with("public.app-category.") && made_of(app.category, ".-")) {
         wrong(mut out, "category", "\"${app.category}\" is not one of Apple's categories, which start public.app-category.")
     }
-    if !app.min_macos.is_empty() && !(made_of(app.min_macos, ".") && digit(app.min_macos.byte(0))) {
-        wrong(mut out, "min_macos", "\"${app.min_macos}\" is not a version such as 13.0")
+    if !app.min_macos.is_empty() && !numbered(app.min_macos) { wrong(mut out, "min_macos", "\"${app.min_macos}\" is not a version such as 15.0") }
+    if controls(app.copyright) { wrong(mut out, "copyright", "it is one line") }
+    for i in 0..app.schemes.len() {
+        let s = app.schemes[i].clone()
+        if !made_of(s, "+-.") || !(lower(s.byte(0)) || upper(s.byte(0))) { wrong(mut out, "schemes[$i]", "\"${s}\" is not a URL scheme: a letter, then letters, digits, + - .") }
+        if s.lower() is "http" | "https" | "file" | "mailto" { wrong(mut out, "schemes[$i]", "${s} is everyone's: a scheme of the app's own is needed") }
     }
-    for s in app.schemes {
-        if !made_of(s, "+-.") || !(lower(s.byte(0)) || upper(s.byte(0))) { wrong(mut out, "schemes", "\"${s}\" is not a URL scheme: a letter, then letters, digits, + - .") }
+    for i in 0..app.documents.len() {
+        let d = app.documents[i]
+        if d.name.trim().is_empty() || controls(d.name) { wrong(mut out, "documents[$i].name", "a kind of document has a name, which Finder shows") }
+        if d.extensions.is_empty() { wrong(mut out, "documents[$i].extensions", "a kind of document has at least one extension") }
+        for j in 0..d.extensions.len() { if !made_of(d.extensions[j], "-_") { wrong(mut out, "documents[$i].extensions[$j]", "\"${d.extensions[j]}\" is not an extension: write it without the dot") } }
+        if !made_of(d.uti, ".-") || !d.uti.contains(".") { wrong(mut out, "documents[$i].uti", "\"${d.uti}\" is not a type identifier, as com.example.app.list") }
     }
-    for d in app.documents {
-        if d.name.is_empty() || d.extensions.is_empty() { wrong(mut out, "documents", "a document kind has a name and at least one extension") }
-        for e in d.extensions { if !made_of(e, "-_") { wrong(mut out, "documents", "\"${e}\" is not an extension: write it without the dot") } }
-        if !made_of(d.uti, ".-") || !d.uti.contains(".") { wrong(mut out, "documents", "\"${d.uti}\" is not a type identifier, as com.example.app.list") }
+    for i in 0..app.usage.len() {
+        let u = app.usage[i]
+        if !(u.key.starts_with("NS") && u.key.ends_with("UsageDescription") && made_of(u.key, "")) { wrong(mut out, "usage[$i].key", "\"${u.key}\" is not a usage key, as NSCameraUsageDescription") }
+        if u.why.trim().is_empty() || controls(u.why) { wrong(mut out, "usage[$i].why", "${u.key} needs a sentence: macOS refuses the request without one") }
     }
-    for u in app.usage {
-        if !(u.key.starts_with("NS") && u.key.ends_with("UsageDescription")) { wrong(mut out, "usage", "\"${u.key}\" is not a usage key, as NSCameraUsageDescription") }
-        if u.why.trim().is_empty() { wrong(mut out, "usage", "${u.key} has no sentence: macOS refuses the request without one") }
+    check_entitlements(mut out, "entitlements", app.entitlements)
+    for i in 0..app.helpers.len() {
+        let h = app.helpers[i]
+        if !made_of(h.name, "-_.") || h.name.starts_with(".") { wrong(mut out, "helpers[$i].name", "\"${h.name}\" is not a program's name") }
+        for j in 0..i { if app.helpers[j].name.lower() == h.name.lower() { wrong(mut out, "helpers[$i].name", "two helpers are named ${h.name}") } }
+        if h.entry.is_empty() == h.file.is_empty() { wrong(mut out, "helpers[$i]", "${h.name} is either built from an entry or copied from a file, one of the two") }
+        if !h.entry.is_empty() && (!made_of(h.entry, "._") || !h.entry.contains(".")) { wrong(mut out, "helpers[$i].entry", "\"${h.entry}\" is not a main of the package, as app.sync.main") }
+        check_entitlements(mut out, "helpers[$i].entitlements", h.entitlements)
     }
-    for e in app.entitlements {
-        if !made_of(e, ".-") || !e.contains(".") { wrong(mut out, "entitlements", "\"${e}\" is not an entitlement key, as com.apple.security.cs.allow-jit") }
+    for i in 0..app.resources.len() {
+        let r = app.resources[i]
+        if r.from.is_empty() || r.from.starts_with("/") { wrong(mut out, "resources[$i].from", "a resource names a file or a folder from the app's folder") }
+        if leaves(r.to) { wrong(mut out, "resources[$i].to", "\"${r.to}\" is not inside Resources") }
+        if is_pattern(r.to) { wrong(mut out, "resources[$i].to", "\"${r.to}\" is where files go: only from is a pattern") }
     }
-    for h in app.helpers {
-        if !made_of(h.name, "-_.") { wrong(mut out, "helpers", "\"${h.name}\" is not a program's name") }
-        if h.entry.is_empty() == h.file.is_empty() { wrong(mut out, "helpers", "${h.name} is either built from an entry or copied from a file, one of the two") }
-    }
-    for r in app.resources {
-        if r.from.is_empty() || r.to.starts_with("/") || r.to.contains("..") { wrong(mut out, "resources", "a resource names a file or folder, and goes inside Resources") }
-    }
-    if !app.artifact.contains("{version}") || !app.artifact.contains("{ext}") {
-        wrong(mut out, "artifact", "the files' name needs {version} and {ext}, or two releases would share a name")
+    let plain = app.artifact.replace("{name}", "").replace("{version}", "").replace("{build}", "").replace("{arch}", "").replace("{channel}", "").replace("{ext}", "")
+    if !app.artifact.contains("{version}") || !app.artifact.ends_with(".{ext}") {
+        wrong(mut out, "artifact", "the files' name needs {version}, or two releases would share one, and ends in .{ext}")
+    } else if !plain.is_empty() && !made_of(plain, "-_.+") {
+        wrong(mut out, "artifact", "only {name} {version} {build} {arch} {channel} {ext}, letters, digits and - _ . + make a file's name")
     }
     if !made_of(app.channel, "-") { wrong(mut out, "channel", "\"${app.channel}\" is not a channel's name: letters, digits, hyphens") }
-    if !app.base_url.is_empty() && !(app.base_url.starts_with("https://") && app.base_url.ends_with("/")) {
-        wrong(mut out, "base_url", "the files are served over https, from a folder's address ending in /")
+    if !app.base_url.is_empty() && !(app.base_url.starts_with("https://") && app.base_url.ends_with("/") && app.base_url.len() > 9 && made_of(app.base_url, ":/.-_~%+")) {
+        wrong(mut out, "base_url", "the files are served over https, from a folder's address ending in /, with no question mark in it")
     }
-    for h in app.hooks { if h.run.is_empty() { wrong(mut out, "hooks", "a hook at ${h.at.name()} has no command") } }
-    if app.dmg.width < 300 || app.dmg.height < 200 || app.dmg.icon_size < 16 || app.dmg.icon_size > 512 {
-        wrong(mut out, "dmg", "the window is at least 300 by 200, its icons 16 to 512")
-    }
+    for i in 0..app.hooks.len() { if app.hooks[i].run.is_empty() { wrong(mut out, "hooks[$i].run", "a hook at ${app.hooks[i].at.name()} has no command") } }
+    let d = app.dmg
+    if d.width < 300 || d.width > 2000 { wrong(mut out, "dmg.width", "the window is 300 to 2000 wide") }
+    if d.height < 200 || d.height > 1500 { wrong(mut out, "dmg.height", "the window is 200 to 1500 high") }
+    if d.icon_size < 16 || d.icon_size > 512 { wrong(mut out, "dmg.icon_size", "icons are 16 to 512 points") }
+    if d.app_x > d.width { wrong(mut out, "dmg.app_x", "the app's icon stands outside the window") }
+    if d.app_y > d.height { wrong(mut out, "dmg.app_y", "the app's icon stands outside the window") }
+    if d.apps_x > d.width { wrong(mut out, "dmg.apps_x", "the Applications folder stands outside the window") }
+    if d.apps_y > d.height { wrong(mut out, "dmg.apps_y", "the Applications folder stands outside the window") }
+    if !d.background.is_empty() && !d.background.ends_with(".png") { wrong(mut out, "dmg.background", "the background is one PNG") }
     out
 }

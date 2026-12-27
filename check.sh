@@ -13,7 +13,8 @@
 #   example    each example: its copy of the kit is the kit, it checks, tests, lints and builds, writes
 #              its pages as static HTML, and an app started from it as its README says checks and tests
 #   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
-#              back with the system's own tools; an app made by "marrow new" builds from its own folder
+#              back with the system's own tools; an app made by "marrow new" builds from its own folder; then
+#              proof/: a stand-in with every field of the description, each read back, and each mistake told
 #   site       the documentation: the drawings committed for it are what the kit draws now, and it is
 #              built from the repository: what has no page, a sample whose text has moved, a link that
 #              leads nowhere or a page over its weight fails its build; then the browser tests of what
@@ -21,7 +22,7 @@
 #
 # Everything is written to a temporary folder or to one .gitignore names, and the site is served on a
 # free port, so two worktrees can run this at once. It needs git, Blood (install.sh brings the version
-# workspace.blood pins) and, for the site, Node with "pnpm install" run once in site/.
+# workspace.blood pins), Node and, for the site, "pnpm install" run once in site/.
 # MK_BROWSERS=all fails when a browser is missing, instead of leaving it out by name.
 set -eu
 LC_ALL=C
@@ -296,6 +297,10 @@ ship() {
     (cd "$tmp/field-notes" && as_app blood test && run ./marrow release)
     (cd / && "$tmp/field-notes/dist/Field Notes.app/Contents/MacOS/field_notes" --where) | grep -q 'bundled=true.*fonts=true' || die "the new app does not find its fonts"
     unset BLOOD_PKG_CACHE
+
+    say "ship: every field of the description, and every mistake in it"
+    run node proof/ship.ts
+    tail -1 "$tmp/log"
 }
 
 site() {

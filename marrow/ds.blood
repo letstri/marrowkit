@@ -66,15 +66,16 @@ pub fn window_plist(d: Dmg) -> str {
 }
 
 /// The icon view's settings as the property list Finder keeps in its icvp record: a white
-/// ground, no arrangement, the icons' size.
-pub fn icons_plist(d: Dmg) -> str {
-    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>arrangeBy</key><string>none</string><key>backgroundColorBlue</key><real>1</real><key>backgroundColorGreen</key><real>1</real><key>backgroundColorRed</key><real>1</real><key>backgroundType</key><integer>1</integer><key>gridOffsetX</key><real>0</real><key>gridOffsetY</key><real>0</real><key>gridSpacing</key><real>100</real><key>iconSize</key><real>${d.icon_size}</real><key>labelOnBottom</key><true/><key>showIconPreview</key><true/><key>showItemInfo</key><false/><key>textSize</key><real>12</real><key>viewOptionsVersion</key><integer>1</integer></dict></plist>\n"
+/// ground or picture (the background's alias, in base64), no arrangement, the icons' size.
+pub fn icons_plist(d: Dmg, picture: str) -> str {
+    let kind = if picture.is_empty() { "<key>backgroundType</key><integer>1</integer>" } else { "<key>backgroundImageAlias</key><data>${picture}</data><key>backgroundType</key><integer>2</integer>" }
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>arrangeBy</key><string>none</string><key>backgroundColorBlue</key><real>1</real><key>backgroundColorGreen</key><real>1</real><key>backgroundColorRed</key><real>1</real>${kind}<key>gridOffsetX</key><real>0</real><key>gridOffsetY</key><real>0</real><key>gridSpacing</key><real>100</real><key>iconSize</key><real>${d.icon_size}</real><key>labelOnBottom</key><true/><key>showIconPreview</key><true/><key>showItemInfo</key><false/><key>textSize</key><real>12</real><key>viewOptionsVersion</key><integer>1</integer></dict></plist>\n"
 }
 
 /// The .DS_Store of a disk image holding app and a link named Applications: the window (window,
 /// a binary property list of window_plist), the icon view (icons, of icons_plist) and where the
-/// two icons stand.
-pub fn ds_store(d: Dmg, app: str, window: [u8], icons: [u8]) -> Vec<u8> {
+/// two icons stand. .None when they are more than the file's one leaf holds.
+pub fn ds_store(d: Dmg, app: str, window: [u8], icons: [u8]) -> Option<Vec<u8>> {
     // The leaf: the folder's own records by their codes' order, then the two icons by name.
     let leaf = std.bytes.Bytes.new()
     leaf.push_u32_be(0)
@@ -92,6 +93,7 @@ pub fn ds_store(d: Dmg, app: str, window: [u8], icons: [u8]) -> Vec<u8> {
         place(mut leaf, "Applications", d.apps_x, d.apps_y)
         place(mut leaf, app, d.app_x, d.app_y)
     }
+    if leaf.len() > 4096 { return .None }
     let out = std.bytes.Bytes.new()
     // The file's head: its mark, and where the allocator's own block is (2048, 2048 long).
     out.push_u32_be(1)
@@ -134,5 +136,70 @@ pub fn ds_store(d: Dmg, app: str, window: [u8], icons: [u8]) -> Vec<u8> {
     pad(mut out, 4 + 4096)
     out.push_bytes(leaf.view_of())
     pad(mut out, 4 + 8192)
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+/// The background's picture as the image's file system knows it: the volume's name and when it was made,
+/// the numbers of the folder .background and of background.png in it, and when that was made. Times are
+/// in seconds since 1970.
+@derive(Eq)
+pub struct Picture { volume: str, made: u64, folder: u64, file: u64, file_made: u64 }
+
+priv fn tagged(mut out: std.bytes.Bytes, tag: u16, data: [u8]) {
+    out.push_u16_be(tag)
+    out.push_u16_be(data.len().to_u16())
+    out.push_bytes(data)
+    if data.len() % 2 == 1 { out.push_byte(0) }
+}
+
+/// s cut to most bytes, at a character, its length first, then zeros up to most.
+priv fn pascal(mut out: std.bytes.Bytes, s: str, most: u64) {
+    let cut = s.floor_char_boundary(std.num.min(s.len(), most))
+    out.push_byte(cut.to_u8())
+    out.push_str(s[0..cut])
+    for _ in cut..most { out.push_byte(0) }
+}
+
+/// The alias record by which Finder finds that picture: .background/background.png on the volume.
+pub fn alias(p: Picture) -> Vec<u8> {
+    // Seconds since 1904, as the file system counts.
+    let since = 2082844800u64
+    let body = std.bytes.Bytes.new()
+    body.push_u16_be(0)
+    pascal(mut body, p.volume, 27)
+    body.push_u32_be((p.made + since).to_u32())
+    body.push_str("H+")
+    body.push_u16_be(5)
+    body.push_u32_be(p.folder.to_u32())
+    pascal(mut body, "background.png", 63)
+    body.push_u32_be(p.file.to_u32())
+    body.push_u32_be((p.file_made + since).to_u32())
+    for _ in 0..8u64 { body.push_byte(0) }
+    body.push_u32_be(4294967295)
+    for _ in 0..16u64 { body.push_byte(0) }
+    tagged(mut body, 0, std.bytes.of_str(".background"))
+    let number = std.bytes.Bytes.new()
+    number.push_u32_be(p.folder.to_u32())
+    tagged(mut body, 1, number.view_of())
+    tagged(mut body, 2, std.bytes.of_str("${p.volume}:.background:background.png"))
+    let name = std.bytes.Bytes.new()
+    name.push_u16_be(14)
+    let _ = units(mut name, "background.png")
+    tagged(mut body, 14, name.view_of())
+    let text = std.bytes.Bytes.new()
+    let n = units(mut text, p.volume)
+    let volume = std.bytes.Bytes.new()
+    volume.push_u16_be(n.to_u16())
+    volume.push_bytes(text.view_of())
+    tagged(mut body, 15, volume.view_of())
+    tagged(mut body, 18, std.bytes.of_str("/.background/background.png"))
+    tagged(mut body, 19, std.bytes.of_str("/Volumes/${p.volume}"))
+    body.push_u16_be(65535)
+    body.push_u16_be(0)
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(0)
+    out.push_u16_be((body.len() + 8).to_u16())
+    out.push_u16_be(2)
+    out.push_bytes(body.view_of())
     std.bytes.Bytes.into_vec(move out)
 }

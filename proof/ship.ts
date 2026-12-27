@@ -1,0 +1,97 @@
+import { existsSync, readdirSync } from "node:fs"
+import { after, done, holds, join, mkdirSync, ran, read, run, same, stand, tmp, writeFileSync } from "./lib.ts"
+
+// Every field of the description, read back with the system's own tools from the application it made; then
+// every mistake in it, told by line, field and reason before anything is built.
+
+const app = stand()
+const dist = join(tmp, "dist")
+const marrow = (...words: string[]) => ran(["./marrow", ...words, "--dist", dist], app)
+const made = marrow("release", "--build-number", "41")
+holds("the stand-in is built", made.code === 0, made.out)
+
+const bundle = join(dist, "Stand In.app")
+const info = JSON.parse(run(["plutil", "-convert", "json", "-o", "-", join(bundle, "Contents/Info.plist")]))
+same("id", info.CFBundleIdentifier, "com.example.stand-in")
+same("name", [info.CFBundleName, info.CFBundleDisplayName], ["Stand In", "Stand In"])
+same("the program, its version and build", [info.CFBundleExecutable, info.CFBundleShortVersionString, info.CFBundleVersion], ["stand", "0.1.0", "41"])
+same("category", info.LSApplicationCategoryType, "public.app-category.utilities")
+same("min_macos", info.LSMinimumSystemVersion, "15.2")
+same("copyright", info.NSHumanReadableCopyright, "Copyright 2026 A & B")
+same("schemes", info.CFBundleURLTypes[0].CFBundleURLSchemes, ["stand-in"])
+same("documents", [info.CFBundleDocumentTypes[0].CFBundleTypeName, info.CFBundleDocumentTypes[0].CFBundleTypeRole, info.CFBundleDocumentTypes[0].LSItemContentTypes], ["Stand", "Viewer", ["com.example.stand-in.stand"]])
+same("documents' type", info.UTExportedTypeDeclarations[0].UTTypeTagSpecification["public.filename-extension"], ["stand", "std"])
+same("usage", info.NSCameraUsageDescription, "To scan <a page>.")
+same("the icon is every size", run(["iconutil", "-c", "iconset", join(bundle, "Contents/Resources/AppIcon.icns"), "-o", join(tmp, "a.iconset")]) || readdirSync(join(tmp, "a.iconset")).length, 10)
+
+const files = run(["find", ".", "-type", "f"], join(bundle, "Contents/Resources")).trim().split("\n").sort()
+same("resources, by name, by pattern and as a folder", files, ["./AppIcon.icns", "./LICENCE", "./pictures/deep/two.txt", "./pictures/one.txt", "./steps", "./whole/art/deep/no.md", "./whole/art/deep/two.txt", "./whole/art/one.txt"])
+same("helpers stand beside the program", readdirSync(join(bundle, "Contents/MacOS")).sort(), ["stand", "stand-sync", "stand-true"])
+holds("a helper built from an entry runs", run([join(bundle, "Contents/MacOS/stand-sync")]).includes("sync, beside " + bundle + "/Contents/Resources/"))
+holds("the program finds its own files", run([join(bundle, "Contents/MacOS/stand")]).includes("bundled=true"))
+
+const entitled = (f: string) => { const x = run(["codesign", "--display", "--entitlements", "-", "--xml", f]).replace(/^Executable=.*\n/m, ""); if (!x.includes("<plist")) return {}; writeFileSync(join(tmp, "e.plist"), x.slice(x.indexOf("<?xml"))); return JSON.parse(run(["plutil", "-convert", "json", "-o", "-", join(tmp, "e.plist")])) }
+same("the app's entitlements, each kind of value", entitled(bundle), { "com.apple.security.device.camera": true, "com.apple.security.temporary-exception.sbpl": "(allow a & b)", "com.apple.security.temporary-exception.mach-lookup.global-name": ["one", "two"] })
+same("a helper's own", entitled(join(bundle, "Contents/MacOS/stand-sync")), { "com.apple.security.cs.allow-jit": true })
+same("a helper with none", entitled(join(bundle, "Contents/MacOS/stand-true")), {})
+for (const f of ["", "/Contents/MacOS/stand-sync", "/Contents/MacOS/stand-true"]) holds("signed under the hardened runtime: " + f, /flags=.*runtime/.test(run(["codesign", "--display", "--verbose=4", bundle + f])))
+run(["codesign", "--verify", "--strict", "--deep", bundle])
+
+const base = "Stand-In_beta-0.1.0+41-arm64"
+same("artifact names the files, channel the feed", readdirSync(dist).filter((f) => !f.startsWith(".")).sort(), ["SHA256SUMS.txt", "Stand In.app", "Stand In.app.dSYM", base + ".dmg", base + ".zip", "beta-mac-arm64.json"])
+const feed = JSON.parse(read(join(dist, "beta-mac-arm64.json")))
+same("the feed", [feed.id, feed.channel, feed.version, feed.build, feed.min_os, feed.files.map((f: { url: string }) => f.url)], ["com.example.stand-in", "beta", "0.1.0", "41", "15.2", [".zip", ".dmg"].map((x) => "https://example.com/stand/Stand-In_beta-0.1.0%2B41-arm64" + x)])
+same("hooks, in order, with what they are told", read(join(app, "steps")).trim().split("\n").slice(0, 4), ["before-build 41", "after-bundle 0.1.0", "after-sign", "after-package"])
+
+// The disk image: Finder's own reading of its window's picture finds that picture.
+const at = join(tmp, "image")
+mkdirSync(at)
+run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", at, join(dist, base + ".dmg")])
+after(() => { ran(["hdiutil", "detach", "-quiet", at]) })
+run(["diff", "-r", bundle, join(at, "Stand In.app")])
+const store = join(at, ".DS_Store")
+const plist = (kind: string) => {
+  const b = run(["xxd", "-p", store]).replace(/\s/g, "")
+  const i = b.indexOf(Buffer.from(kind + "blob").toString("hex")) + 16
+  const f = join(tmp, kind + ".plist")
+  writeFileSync(f, Buffer.from(b.slice(i + 8, i + 8 + 2 * parseInt(b.slice(i, i + 8), 16)), "hex"))
+  return f
+}
+holds("the window's size", run(["plutil", "-extract", "WindowBounds", "raw", plist("bwsp")]).includes("{600, 400}"))
+same("the icons' size", Number(run(["plutil", "-extract", "iconSize", "raw", plist("icvp")])), 80)
+writeFileSync(join(tmp, "alias.m"), '#import <Foundation/Foundation.h>\nint main(int c, char **v) { NSDictionary *p = [NSDictionary dictionaryWithContentsOfFile:@(v[1])]; NSData *a = p[@"backgroundImageAlias"];\n#pragma clang diagnostic ignored "-Wdeprecated-declarations"\nNSData *b = CFBridgingRelease(CFURLCreateBookmarkDataFromAliasRecord(NULL, (__bridge CFDataRef)a)); BOOL old = NO; NSError *e = nil;\nNSURL *u = b ? [NSURL URLByResolvingBookmarkData:b options:NSURLBookmarkResolutionWithoutUI | NSURLBookmarkResolutionWithoutMounting relativeToURL:nil bookmarkDataIsStale:&old error:&e] : nil; printf("%s\\n", u ? u.path.UTF8String : e.description.UTF8String ?: "no bookmark"); return u ? 0 : 1; }\n')
+run(["clang", "-fobjc-arc", "-framework", "Foundation", "-o", join(tmp, "alias"), join(tmp, "alias.m")])
+const found = run([join(tmp, "alias"), plist("icvp")]).trim()
+same("the window's picture is found by its alias", found, join(at, ".background/background.png"))
+same("the picture is as large as the window, at twice the dots", run(["sips", "-g", "pixelWidth", "-g", "dpiWidth", found]).match(/: (\d+)/g), [": 1200", ": 144"])
+
+// Mistakes. Each is a change to a description that was right.
+const right = read(join(app, "ship.blood"))
+function refused(what: string, from: string, to: string, says: string, ...words: string[]) {
+  holds("the change is made: " + what, right.split(from).length === 2)
+  writeFileSync(join(app, "ship.blood"), right.replace(from, () => to))
+  const line = right.slice(0, right.indexOf(from)).split("\n").length
+  const r = marrow("build", "--build-number", "41", ...words)
+  holds(what + " is told by its line", r.code !== 0 && r.out.includes("ship.blood:" + line + ": " + says), r.out)
+  return r
+}
+const early = (r: { code: number; out: string }) => holds("and nothing ran", r.code === 2 && !r.out.includes("  > "), r.out)
+early(refused("an id that is none", '"com.example.stand-in",', '"stand",', 'id: "stand" is not a bundle identifier'))
+early(refused("a resource that is not there", '"LICENCE"', '"LICENSE.txt"', "resources[0].from: there is no LICENSE.txt"))
+early(refused("a pattern that names nothing", '"art/**/*.txt"', '"art/**/*.jpg"', "resources[1].from: no file is named by art/**/*.jpg"))
+early(refused("a helper that is no program", 'file: "true"', 'file: "LICENCE"', "helpers[1].file: LICENCE is not a program for Apple silicon"))
+early(refused("a helper named as the app", '"stand-true"', '"Stand"', "helpers[1].name: Stand is the app's own program"))
+early(refused("a helper's entitlement", '"com.apple.security.cs.allow-jit"', '"jit"', 'helpers[0].entitlements[0].key: "jit" is not an entitlement key'))
+early(refused("an icon of another size", '"icon.png"', '"ground.png"', "icon: ground.png is 1200 by 800, not 1024 by 1024"))
+early(refused("a background of another size", '"ground.png", width: 600', '"icon.png", width: 600', "dmg.background: icon.png is 1024 by 1024: the window is 600 by 400"))
+refused("a macOS older than the program's", '"15.2"', '"10.13"', "min_macos: 10.13 is older than the")
+refused("an entry that is not there", '"stand.sync.main"', '"stand.sink.main"', "helpers[0].entry: stand.sink.main does not build")
+const typo = (() => { writeFileSync(join(app, "ship.blood"), right.replace("copyright:", "copyrite:")); return marrow("build") })()
+holds("a misspelt field is refused by the compiler at its line", typo.code !== 0 && /ship\.blood:\d+/.test(typo.out) && typo.out.includes("copyrite"), typo.out)
+writeFileSync(join(app, "ship.blood"), right.replace('cp steps', () => 'ln -s /etc/hosts \\"$$MARROW_APP/Contents/Resources/link\\"; cp steps'))
+const linked = marrow("build", "--build-number", "41")
+holds("a link in the bundle is refused", linked.code === 1 && linked.out.includes("the bundle holds links"), linked.out)
+writeFileSync(join(app, "ship.blood"), right)
+holds("a build number that is none", marrow("build", "--build-number", "1.2").code === 2)
+
+done("the application, field by field")

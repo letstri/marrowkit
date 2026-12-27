@@ -30,15 +30,25 @@ pub fn main() -> u8 {
 ```
 
 A misspelt field or a wrong type is refused by the compiler at its line. A wrong value is refused before anything is
-built, as `ship.blood:<line>: <field>: <why>`:
+built, as `ship.blood:<line>: <field>: <why>`, its place named down to the item: `schemes[0]`, `helpers[1].entry`.
 
 ```blood
 test "the README's refusals" {
     let app = App { name: "Notes", id: "notes", schemes: ["my notes"] }
     let found = problems(app)
-    assert found.len() == 2 && found[0].field == "id" && found[1].field == "schemes"
+    assert found.len() == 2 && found[0].field == "id" && found[1].field == "schemes[0]"
 }
 ```
+
+- **Resources** are files, folders or patterns: `*` is any part of one name, `?` one character, `**` any number of
+  folders, and a name that begins with a dot is matched only by a pattern that writes it. A pattern that names nothing
+  is refused. What it names keeps its path below the pattern's own folder.
+- **Helpers** are programs beside the app's: `entry` is another main of the package, `file` a program there is already.
+  Each has its own `entitlements` and none of the app's.
+- **Entitlements** are true, a text or a list. One that Apple grants to a team (an app group, say) needs that team's
+  Developer ID and profile: macOS does not start a program signed ad hoc with it.
+- **`min_macos`** left empty is what the linker recorded. One older than a program of the bundle was built for is refused.
+- **`dmg.background`** is a PNG exactly as large as the disk image's window, or twice that for a sharp screen.
 
 ## The command
 
@@ -67,5 +77,6 @@ way, with what is proved and what is not.
 
 - Apple silicon only, as Blood's `ui` is here. The App Store is not a target.
 - The icon is one PNG, 1024 a side.
+- A bundle holds no links: a hook that leaves one stops the build.
 - Notarization was tried against stand-ins for Apple's tools, not with a real Developer ID.
 - `cloud` and `publish` need GitHub's command line, `gh`, signed in.

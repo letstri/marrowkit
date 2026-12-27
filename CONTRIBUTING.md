@@ -22,6 +22,8 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 - `examples/tasks/ship.blood` says what the example is as an application, and `examples/tasks/marrow` builds it into
   `examples/tasks/dist`: `examples/tasks/marrow release`. How apps are shipped, and what is proved of it, is
   `docs/SHIPPING.md`.
+- `proof/` holds what needs more than one program to prove: `proof/stand` is a windowless app that stands in for a real
+  one, and `node proof/ship.ts` builds it and reads every field of its description back from the application.
 - `examples/panes` is a small one on `prim.Dock` and the kit's `dock`, its copy of the kit made the same
   way, in namespace `panes`.
 - `site/` is the documentation: `pages/` is what a person writes, `gen/` reads the rest out of the

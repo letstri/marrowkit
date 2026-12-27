@@ -1,0 +1,66 @@
+namespace marrow
+
+// The files a pattern names: * is any run of characters in one name, ? one character, and ** any
+// number of folders. A name that begins with a dot is matched only by a pattern that writes the dot.
+
+/// Whether from is a pattern rather than one file or folder.
+pub fn is_pattern(from: str) -> bool { from.contains("*") || from.contains("?") }
+
+priv fn name_matches(p: str, i0: u64, s: str, j0: u64) -> bool {
+    let i = i0
+    let j = j0
+    while i < p.len() {
+        if p.byte(i) == 42 {
+            for k in j..s.len() + 1 { if name_matches(p, i + 1, s, k) { return true } }
+            return false
+        }
+        if j >= s.len() || (p.byte(i) != 63 && p.byte(i) != s.byte(j)) { return false }
+        i += 1
+        j += 1
+    }
+    j == s.len()
+}
+
+priv fn parts_match(p: Vec<str>, i: u64, s: Vec<str>, j: u64) -> bool {
+    if i == p.len() { return j == s.len() }
+    if p[i] == "**" {
+        for k in j..s.len() + 1 {
+            if parts_match(p, i + 1, s, k) { return true }
+            if k < s.len() && s[k].starts_with(".") { return false }
+        }
+        return false
+    }
+    if j == s.len() || (s[j].starts_with(".") && !p[i].starts_with(".")) { return false }
+    name_matches(p[i], 0, s[j], 0) && parts_match(p, i + 1, s, j + 1)
+}
+
+/// Whether path, its parts parted by slashes, is one that pattern names.
+pub fn matches(pattern: str, path: str) -> bool { parts_match(pattern.split("/"), 0, path.split("/"), 0) }
+
+/// The folder a pattern starts from, all before its first part with a mark in it, ending in "/", and the rest.
+pub fn split_pattern(pattern: str) -> (str, str) {
+    let base = ""
+    let rest: Vec<str> = []
+    for part in pattern.split("/") {
+        if rest.is_empty() && !is_pattern(part) {
+            base.push(part)
+            base.push("/")
+        } else { rest.push(part.clone()) }
+    }
+    (base, std.text.join(rest, "/"))
+}
+
+/// Every file under dir, by its path from there, in the order of their names. A link is a file here: it is not followed.
+priv fn walk(dir: str, under: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list("${dir}/${under}")? {
+        if e.kind == std.sys.FileKind.Dir { walk(dir, "${under}${e.name}/", mut out)? } else { out.push("${under}${e.name}") }
+    }
+}
+
+/// The files under dir that pattern names, each by its path from where the pattern starts.
+priv fn named(dir: str, pattern: str) -> Vec<str> needs { std.sys.Fs } {
+    let (base, rest) = split_pattern(pattern)
+    let all: Vec<str> = []
+    let _ = try { walk("${dir}/${base}", "", mut all)?; true } catch { std.sys.IoError { .. } => false }
+    all.filter(|f| matches(rest, f))
+}

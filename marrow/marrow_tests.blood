@@ -18,24 +18,52 @@ test "a whole description has nothing to mend" {
     assert problems(App { name: "A", id: "com.example.a" }).is_empty()
 }
 
-test "each wrong field is named with what is wrong" {
-    let bad = App {
-        name: "a/b",
-        id: "tasks",
-        icon: "icon.svg",
-        category: "productivity",
-        min_macos: "ventura",
-        schemes: ["1tasks"],
-        usage: [Usage { key: "Camera", why: "" }],
-        entitlements: ["jit"],
-        helpers: [Helper { name: "h" }],
-        artifact: "{name}.{ext}",
-        channel: "be ta",
-        base_url: "http://example.com",
-    }
-    let fields: Vec<str> = []
-    for p in problems(bad) { if !fields.contains(p.field) { fields.push(p.field.clone()) } }
-    assert fields == ["name", "id", "icon", "category", "min_macos", "schemes", "usage", "entitlements", "helpers", "artifact", "channel", "base_url"]
+/// The fields an app's problems name, in order, each once.
+priv fn fields(app: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in problems(app) { if !out.contains(p.field) { out.push(p.field.clone()) } }
+    out
+}
+
+priv fn plain() -> App { App { name: "A", id: "com.example.a" } }
+
+test "each wrong field is named, down to the item, with what is wrong" {
+    assert fields(App { name: "a/b", id: "tasks", icon: "icon.svg", category: "productivity", min_macos: "ventura", copyright: "a\nb" }) == ["name", "id", "icon", "category", "min_macos", "copyright"]
+    assert fields(App { schemes: ["ok", "1tasks", "https"], ..plain() }) == ["schemes[1]", "schemes[2]"]
+    assert fields(App { documents: [Document { name: "", extensions: ["ok", ".list"], uti: "list" }, Document { name: "B", extensions: [], uti: "com.example.b" }], ..plain() }) == ["documents[0].name", "documents[0].extensions[1]", "documents[0].uti", "documents[1].extensions"]
+    assert fields(App { usage: [Usage { key: "Camera", why: " " }], ..plain() }) == ["usage[0].key", "usage[0].why"]
+    assert fields(App { entitlements: [Entitlement { key: "com.a.b" }, Entitlement { key: "jit" }, Entitlement { key: "com.a.b", value: Value.List([]) }], ..plain() }) == ["entitlements[1].key", "entitlements[2].key", "entitlements[2].value"]
+    assert fields(App { entitlements: [Entitlement { key: "com.apple.security.get-task-allow" }], ..plain() }) == ["entitlements[0].key"]
+    assert fields(App { helpers: [Helper { name: "h" }, Helper { name: "H", entry: "sync" }, Helper { name: "a b", file: "x", entitlements: [Entitlement { key: "jit" }] }], ..plain() }) == ["helpers[0]", "helpers[1].name", "helpers[1].entry", "helpers[2].name", "helpers[2].entitlements[0].key"]
+    assert fields(App { resources: [Res { from: "" }, Res { from: "a", to: "../b" }, Res { from: "/etc/hosts", to: "*" }], ..plain() }) == ["resources[0].from", "resources[1].to", "resources[2].from", "resources[2].to"]
+    assert fields(App { artifact: "{name}.{ext}", channel: "be ta", base_url: "http://example.com/", ..plain() }) == ["artifact", "channel", "base_url"]
+    assert fields(App { artifact: "{name}/{version}.{ext}", base_url: "https://example.com/a?b=/", ..plain() }) == ["artifact", "base_url"]
+    assert fields(App { hooks: [Hook { at: Step.AfterSign, run: [] }], ..plain() }) == ["hooks[0].run"]
+    assert fields(App { dmg: Dmg { width: 10, height: 10, icon_size: 9, app_x: 400, app_y: 400, apps_x: 4000, apps_y: 4000, background: "a.jpg" }, ..plain() }) == ["dmg.width", "dmg.height", "dmg.icon_size", "dmg.app_x", "dmg.app_y", "dmg.apps_x", "dmg.apps_y", "dmg.background"]
+}
+
+test "a mistake is found at its line, down to the item" {
+    let text = "namespace a.ship\n// App { id: 1 }\npub fn main() -> u8 {\n    marrow.run(marrow.App {\n        name: \"A: id\", id: \"x\",\n        schemes: [\"a\", // one\n            \"b\"],\n        helpers: [\n            marrow.Helper { name: \"h\", file: \"h\" },\n            marrow.Helper {\n                name: \"i\",\n                entry: \"i\",\n                entitlements: [marrow.Entitlement { key: \"k\" },\n                    marrow.Entitlement { key: \"l\" }],\n            },\n        ],\n        dmg: marrow.Dmg { width: 1,\n            height: 2 },\n        icon: ICON,\n    })\n}\n"
+    assert line_of(text, "name") == 5 && line_of(text, "id") == 5
+    assert line_of(text, "schemes") == 6 && line_of(text, "schemes[0]") == 6 && line_of(text, "schemes[1]") == 7
+    assert line_of(text, "helpers[0].file") == 9 && line_of(text, "helpers[1]") == 10
+    assert line_of(text, "helpers[1].entry") == 12 && line_of(text, "helpers[1].entitlements[1].key") == 14
+    assert line_of(text, "dmg.height") == 18
+    // What is not said there: the nearest thing that is.
+    assert line_of(text, "helpers[1].file") == 10 && line_of(text, "icon[2].x") == 19 && line_of(text, "channel") == 4
+    assert line_of("let a = 1", "id") == 0
+}
+
+test "a pattern names files as a shell's does" {
+    assert matches("*.png", "a.png") && !matches("*.png", "a/b.png") && !matches("*.png", ".a.png") && !matches("*.png", "a.pngx")
+    assert matches("**/*.png", "a.png") && matches("**/*.png", "a/b/c.png") && !matches("**/*.png", "a/.b/c.png")
+    assert matches("a/**", "a/b/c") && matches("a?c.*", "abc.d") && !matches("a?c", "ac") && matches(".*", ".a") && matches("*a*b*", "xaybz")
+    assert split_pattern("../art/icons/**/*.png") == ("../art/icons/", "**/*.png") && split_pattern("*.txt") == ("", "*.txt")
+}
+
+test "an older macOS is told by its numbers" {
+    assert older("13.0", "15.0") && older("15", "15.1") && older("9.9", "10.0") && older("", "11.0")
+    assert !older("15.0", "15") && !older("26.0", "15.4")
 }
 
 test "Info.plist says who the app is, and escapes what it is told" {
@@ -52,8 +80,10 @@ test "Info.plist says who the app is, and escapes what it is told" {
     assert !info_plist(App { name: "A", id: "com.example.a" }, facts_of()).contains("CFBundleURLTypes")
 }
 
-test "entitlements are keys set true" {
-    assert entitlements_plist(["com.apple.security.cs.allow-jit"]).contains("<key>com.apple.security.cs.allow-jit</key><true/>")
+test "entitlements are true, a text or a list" {
+    let text = entitlements_plist([Entitlement { key: "com.apple.security.cs.allow-jit" }, Entitlement { key: "com.a.team", value: Value.Text("A&B") }, Entitlement { key: "com.a.groups", value: Value.List(["x", "y"]) }])
+    assert text.contains("<key>com.apple.security.cs.allow-jit</key><true/>")
+    assert text.contains("<key>com.a.team</key><string>A&amp;B</string>") && text.contains("<key>com.a.groups</key><array><string>x</string><string>y</string></array>")
 }
 
 test "the files are named by the template, the app's name one word" {
@@ -74,11 +104,9 @@ test "the feed lists each file by its name alone, or under the base address" {
     assert feed(app, facts_of(), "", files).contains("\"url\": \"https://example.com/tasks/T-1.2.0-arm64.zip\"")
 }
 
-test "a manifest's values and a description's lines are found" {
+test "a manifest's values are found" {
     let manifest = "Package {\n    name: \"tasks\"\n    version: \"1.2.0\"\n    entry: \"tasks.main\"\n}\n"
     assert quoted(manifest, "name") == "tasks" && quoted(manifest, "version") == "1.2.0" && quoted(manifest, "toolchain") == ""
-    assert line_of("marrow.App {\n    name: \"A\",\n    icon: \"x.png\",\n}", "icon") == 3
-    assert line_of("marrow.App {}", "icon") == 0
 }
 
 test "a command is shown as it would be typed" {
@@ -87,11 +115,16 @@ test "a command is shown as it would be typed" {
 
 test "the image's layout is a whole store: its mark, its tree, both icons in order" {
     let d = Dmg {}
-    let b = ds_store(d, "Tasks.app", [1u8, 2, 3], [4u8, 5])
+    let b = ds_store(d, "Tasks.app", [1u8, 2, 3], [4u8, 5]) ?? []
+    assert ds_store(d, "Tasks.app", Vec.filled<u8>(4000, 0), [4u8, 5]) is .None
     assert b.len() == 8196
     assert b[4] == 66 && b[5] == 117 && b[6] == 100 && b[7] == 49
     assert sorts_before("Applications", "Tasks.app") && sorts_before("aardvark.app", "Applications") && !sorts_before("Zed.app", "Applications")
-    assert window_plist(d).contains("{{200, 120}, {540, 380}}") && icons_plist(d).contains("<key>iconSize</key><real>96</real>")
+    assert window_plist(d).contains("{{200, 120}, {540, 380}}") && icons_plist(d, "").contains("<key>iconSize</key><real>96</real>")
+    assert icons_plist(d, "QUI=").contains("<key>backgroundImageAlias</key><data>QUI=</data><key>backgroundType</key><integer>2</integer>")
+    let a = alias(Picture { volume: "Tasks", made: 0, folder: 20, file: 21, file_made: 0 })
+    // Its length is written in it, and it ends as such a record does.
+    assert a[4].to_u64() * 256 + a[5].to_u64() == a.len() && a[7] == 2 && a[a.len() - 4] == 255 && a[a.len() - 1] == 0
 }
 
 test "the workflow pins its actions and asks for no more than it needs" {

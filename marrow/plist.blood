@@ -65,10 +65,17 @@ pub fn info_plist(app: App, f: Facts) -> str {
     out
 }
 
-/// The entitlements file given to codesign: each key true.
-pub fn entitlements_plist(keys: Vec<str>) -> str {
+/// The entitlements file given to codesign.
+pub fn entitlements_plist(list: Vec<Entitlement>) -> str {
     let out = PLIST_HEAD.clone()
-    for k in keys { out.push("\t<key>${xml(k)}</key><true/>\n") }
+    for e in list {
+        let value = match e.value {
+            .Yes => "<true/>",
+            .Text(s) => "<string>${xml(s)}</string>",
+            .List(l) => strings(l),
+        }
+        out.push("\t<key>${xml(e.key)}</key>${value}\n")
+    }
     out.push("</dict>\n</plist>\n")
     out
 }
@@ -85,7 +92,19 @@ pub fn feed_name(app: App, f: Facts) -> str { "${app.channel}-mac-${f.arch}.json
 /// One file of a release, as the feed lists it.
 pub struct Listed { name: str, size: u64, sha256: str }
 
-priv fn json(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+priv fn json(s: str) -> str { std.json.encode(s) }
+
+/// A file's name as a part of an address.
+priv fn url_name(name: str) -> str {
+    let out = ""
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if lower(b) || upper(b) || digit(b) || b == 45 || b == 46 || b == 95 || b == 126 { out.push(name[i..i + 1]) } else { out.push("%${HEX[(b >> 4).to_u64()]}${HEX[(b & 15).to_u64()]}") }
+    }
+    out
+}
+
+priv const HEX: [str; 16] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
 
 /// The feed: what an updater, a download page or a person reads to learn the newest release of a
 /// channel. A file's url is its name alone unless the description gives base_url, so the feed
@@ -100,7 +119,7 @@ pub fn feed(app: App, f: Facts, date: str, files: Vec<Listed>) -> str {
     for x in files {
         if !first { out.push(",") }
         first = false
-        let url = "${app.base_url}${x.name}"
+        let url = "${app.base_url}${url_name(x.name)}"
         out.push("\n    { \"url\": ${json(url)}, \"size\": ${x.size}, \"sha256\": ${json(x.sha256)} }")
     }
     out.push("\n  ]\n}\n")
