@@ -10,7 +10,8 @@
 #              and one with a main and no window is run; an app in another folder, made as the READMEs
 #              say, fetches the umbrella from a Git repository made of that tree, runs, names every
 #              package and builds
-#   example    each example: its copy of the kit is the kit, it checks, tests, lints and builds, writes
+#   example    each example: its copy of the kit is the kit, every component that acts stands on its bench (the table of
+#              behaviours in probe), it checks, tests, lints and builds, writes
 #              its pages as static HTML, and an app started from it as its README says checks and tests
 #   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
 #              back with the system's own tools; an app made by "marrow new" builds from its own folder; a
@@ -238,6 +239,11 @@ example() {
         run blood check "$e"
         run blood test "$e"
         lint "$e"
+        if [ -f "$e/specimens_tests.blood" ]; then
+            for c in $(sed -nE 's/^pub fn ([a-z_]+)<.*(: Msg[,)]|Option<Msg>|Ask<Msg>|-> Msg[,)]).*/\1/p' kit/*.blood); do
+                grep -qE "(^|[^a-z_])$c([^a-z_]|$)" "$e/specimens_tests.blood" || die "kit/: $c takes a message and does not stand on the bench of $e/specimens_tests.blood"
+            done
+        fi
         run blood build "$e" -o "$tmp/$name"
         run blood run "$name.main" -- --site "$tmp/site-$name"
         [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"

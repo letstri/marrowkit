@@ -265,26 +265,30 @@ Cancel button arrive as `Closed` with their own reasons, and the keyboard's retu
 One table of scenarios, written once as data, run against every specimen of a pattern. The twin of UI SDK's
 `mount(…).keys(…)` and `checkPattern(root, pattern)`.
 
-**Where.** `probe/parity.blood`: `Pattern`, `Step`, `Expect`, `Scenario`, the table `PARITY`, and
-`Page.assert_parity(specimens)`. `examples/tasks/specimens.blood`: a gallery **with state** (today's sends `Tap`
-and changes nothing), one specimen a component, each wired as an app would. A specimen says what it is by marks:
-`prim.pattern(mut v, .Menu)` on its root, `prim.part(mut v, .Trigger | .Panel | .Item | .Field | .Thumb)` on
-its parts. A component added later with a pattern's mark is held to every scenario of that pattern with no test of
-its own; one with no mark fails `design`'s check that every interactive kit function has a specimen.
+**Where.** `probe/parity.blood`: `Pattern`, `Step`, `Expect`, `Scenario` and the runner; `probe/scenarios.blood`:
+the table; `examples/tasks/specimens_tests.blood`: a bench **with state**, one specimen a component, each wired as an
+app would, between two buttons ("Before", "After"). A specimen is told by its words (what opens it, its items in
+their order, its field) and not by marks in the kit: the parts are then found by role and name, as a person and a
+screen reader find them, and nothing ships that only a test reads. `check.sh` fails while a component that takes a
+message is not named on the bench, or in its list of those that need not be, with why.
 
 ```text
-pub enum Step { Key { chord: str }, Type { text: str }, Press { on: Part }, Down { on: Part }, Up { on: Part },
-                Hover { on: Part }, Still, Secondary { on: Part }, Wait { ms: u64 }, Away, Front, Rtl }
-pub enum Expect { Focus { on: Part }, Ring { on: bool }, Open { is: bool }, Lit { at: Option<u64> }, Chosen { at: u64 },
-                  Value { is: str }, Said { text: str }, Sent { why: prim.Why }, Stops { n: u64 }, Role { is: str } }
-pub struct Scenario { id: str, pattern: Pattern, from: str = "", steps: Vec<Step>, then: Vec<Expect>, todo: str = "" }
+pub enum Step { Key { chord: str }, Press { on: Part }, Down { on: Part }, Up { on: Part }, Hover { on: Part },
+                Secondary { on: Part }, Wait { ms: u64 }, To { on: Part }, Away, Front }
+pub enum Expect { Focus { on: Part }, Ring { on: bool }, Open { is: bool }, Lit { at: Option<u64> }, Chosen { at: u64 }, On { is: bool },
+                  Value { is: str }, Did { what: str }, Nothing, Sent { why: prim.Why }, Said { text: str },
+                  Shows { text: str, is: bool }, Above { is: bool }, Inside }
+pub struct Leg { steps: Vec<Step>, then: Vec<Expect> }
+pub struct Scenario { id: str, of: Vec<Pattern>, from: str = "", legs: Vec<Leg>, todo: str = "", but: Vec<(str, str)> = [] }
 ```
 
 What is open, lit, chosen and valued is read **from what a screen reader is given** (`probe/read.blood`), so a
-scenario fails when the roles and states are wrong even if the pixels are right. `Said` reads `FrameOut.said`
-(§6, step 5). A scenario with `todo` is expected to fail and names the step that will make it pass; the gate
-fails when a `todo` scenario passes (delete the word) and when one without it fails. So the table is whole from the
-first day and the `todo`s only shrink. `Rtl` runs the specimen again mirrored.
+scenario fails when the roles and states are wrong even if the pixels are right. `Sent` is a reason (`prim.Why`) and
+so is asked only of what remembers (§4.2); what does not is asked what the app was told (`Did`). A scenario with
+`todo` (or `but`, for one component of several) must fail and names the step that will make it pass; the gate fails
+when one passes (delete the word) and when one without it fails. So the table is whole from the first day and the
+words only shrink. `from: "rtl"` stands the bench mirrored. The rows below are the plan; the table in the code is
+what holds.
 
 | id | Pattern | Steps | Then |
 | --- | --- | --- | --- |

@@ -18,8 +18,9 @@ The first release.
   what a drop did; what a press changed there moves to its place (`Dock.shown`), and its model names
   no `ui`. Page Up, Page Down, Home, End and Space scroll, and a change of `screen` puts the keyboard on its
   `heading`.
-- `probe`: a headless page for any `ui.App`, readers of a frame, and the interaction model as
-  one assertion.
+- `probe`: a headless page for any `ui.App`, readers of a frame, the interaction model as
+  one assertion, and a table of what every component does by hand and by keyboard (`parity`), which
+  the kit is held to on a bench of its own.
 - `snap`: a window's frame drawn to a file: `page`, `fragment`, `page_pair`, `site` and `audit`.
 - `native`: where a program's files are, bare and in a bundle, and where it may write.
 - `update`: a Blood app that updates itself from a feed its maker signed, and goes back when a build does not start.

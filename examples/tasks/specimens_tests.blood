@@ -1,0 +1,209 @@
+namespace tasks
+
+// The kit on probe's table of behaviours: every interactive component on a bench of its own, between
+// two buttons, wired as an app wires it. A component added to the kit is added here, and is then held
+// to every scenario of its pattern: check.sh fails while one that takes a message is not named here.
+//
+// Not on the bench, and why:
+//   button, button_named, fold_button, morph_button, float_button: button_in in another dress;
+//   chip_named, icon_chip: chip; aside_row, toggle_row: list_row with a button of its own;
+//   text_field, search_field, title_field, title_edit, tab_rename: a field's keys are ui's;
+//   alert_title, alert_detail, alert_fold, flow, flow_lines, flow_said, flow_tinted, flow_fading,
+//   markdown, markdown_with: words, links and Copy, held by markdown_tests and by probe's walk;
+//   notice_bar, table_sheet, sheet_head, text_preview, file_chip, file_card, ask_card: buttons laid out;
+//   dock, dock_over, tab_strip: held by dock_tests, their tabs and dividers by "tabs" and "seam";
+//   image_viewer: a layer of the app's own keys, held by viewer_tests.
+
+@derive(Eq)
+priv enum Bmsg { Said { what: str }, Toggle, Pick { i: u64 }, Open, Close, Step { s: ui.kit.MenuState }, Take { i: u64 }, Form { on: bool }, Raise, Drop { id: u64 }, Turned { turn: prim.Turn } }
+
+priv struct Bench {
+    name: str,
+    from: str,
+    root: prim.Root = prim.Root {},
+    log: Vec<str> = [],
+    whys: Vec<prim.Why> = [],
+    on: bool = false,
+    at: u64 = 1,
+    menu: ui.kit.MenuState = ui.kit.MenuState {},
+    form: bool = false,
+    raised: u64 = 0,
+}
+
+priv const SEVEN: [str; 7] = ["New Tab", "New File", "Save", "Print", "Share", "Duplicate", "Delete"]
+priv const THREE: [str; 3] = ["Small", "Medium", "Large"]
+
+priv fn seven() -> Vec<ui.kit.MenuEntry> { [ui.kit.MenuEntry.Action { id: s.clone(), label: s.clone(), disabled: s == "Print" } for s in SEVEN] }
+
+priv fn top() -> ui.Id { ui.key("root") }
+priv fn bench_id() -> ui.Id { top().child("page").child("bench") }
+priv fn form_id() -> ui.Id { dialog_id(top(), "form") }
+
+/// Where what opens a list is: in the page, or in a dialog over it.
+priv fn Bench.trigger(b: Bench) -> ui.Id { if b.from == "dialog" { form_id().child("one") } else { bench_id().child("one") } }
+
+priv fn Bench.layers(b: Bench) -> Vec<prim.Layer<Bmsg>> {
+    let out: Vec<prim.Layer<Bmsg>> = []
+    if b.form {
+        let home = match b.name { "alert" => confirm_home(top(), "form"), "dialog" => form_id().child("remember"), _ => ui.Id.none() }
+        out.push(prim.Layer { scope: prim.Scope { root: form_id(), home, modal: true }, close: if b.name == "alert" { Bmsg.Said { what: "no" } } else { Bmsg.Form { on: false } } })
+    }
+    if b.menu.open { out.push(prim.Layer { scope: prim.Scope { root: panel_id(top(), "menu"), home: menu_home(top(), "menu") }, close: Bmsg.Close }) }
+    out
+}
+
+/// The component itself, as it stands on the bench or in a dialog.
+priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
+    let say: Option<Bmsg> = if b.from == "off" { .None } else { .Some(Bmsg.Toggle) }
+    match b.name {
+        "button" => button_in(mut v, "one", "", "Press", .Outline, .Default, State { busy: b.from == "busy" }, if b.from == "off" { .None } else { .Some(Bmsg.Said { what: "press" }) }, t),
+        "chip" => chip(mut v, "one", "", "Press", .None, if b.from == "off" { .None } else { .Some(Bmsg.Said { what: "press" }) }, .None, t),
+        "row" => list_row(mut v, 0, Row { name: "Press", live: b.from != "off" }, if b.from == "off" { .None } else { .Some(Bmsg.Said { what: "press" }) }, 200.0, t),
+        "checkbox" => checkbox(mut v, "one", "Remember", if b.on { .Checked } else { .Unchecked }, say, t),
+        "switch" => switch(mut v, "one", "Remember", b.on, say, t),
+        "radio" => radio_group(mut v, "one", "Size", [s.clone() for s in THREE], b.at, true, t, { i => Bmsg.Pick { i } }),
+        "segments" => segments(mut v, "one", "Size", [s.clone() for s in THREE], b.at, 240.0, { r => Bmsg.Pick { i: stop_at(r, 3) } }, t),
+        "tabs" => v.row("one", ui.Box { gap: TAB_GAP }) { mut v => for i in 0..3u64 { tab(mut v, "$i", Tab { title: THREE[i].clone(), shown: i == b.at, n: i + 1, of: 3 }, tab_width(mut v, THREE[i]), Bmsg.Pick { i }, Bmsg.Said { what: "close $i" }, t) } },
+        "tiles" => v.row("one", ui.Box { gap: TILE_GAP }) { mut v => for i in 0..3u64 { tile(mut v, i, THREE[i], "", "", i == b.at, false, true, Bmsg.Pick { i }, 72.0, t) } },
+        "menu" => {
+            button(mut v, "one", "", "File", .Outline, .Default, .Some(Bmsg.Open), t)
+            prim.anchor(mut v)
+        }
+        "select" => select(mut v, "one", "Action", SEVEN[b.at], "", b.menu.open, 160.0, .Some(Bmsg.Open), t),
+        "dialog" | "alert" => button(mut v, "one", "", "Ask", .Outline, .Default, .Some(Bmsg.Form { on: true }), t),
+        "tooltip" => {
+            button(mut v, "one", "", "Save", .Outline, .Default, .Some(Bmsg.Said { what: "save" }), t)
+            tooltip(mut v, "A tip")
+            button(mut v, "two", "", "Send", .Outline, .Default, .Some(Bmsg.Said { what: "send" }), t)
+            tooltip(mut v, "Another tip")
+        }
+        "toast" => button(mut v, "one", "", "Raise", .Outline, .Default, .Some(Bmsg.Raise), t),
+        "scrubber" => audio_bar(mut v, "one", "Interview", "0:30", 280.0, false, 0.3, Bmsg.Said { what: "body" }, Bmsg.Said { what: "play" }, { _r => Bmsg.Said { what: "seek" } }, t),
+        "long list" => virtual_list(mut v, "one", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 90.0 } }, b.root, 1000, ROW_H, 200.0, t) { mut v, i => list_row(mut v, i, Row { name: "Row $i" }, .Some(Bmsg.Said { what: "row $i" }), 200.0, t) },
+        "seam" => v.stack("one", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 60.0 } }) { mut v =>
+            let ts = prim.Tiles { groups: [prim.Group { id: 1, tabs: ["Notes"] }] }
+            let _ = ts.split(1, prim.Zone.Right, "Plan")
+            prim.seams(mut v, b.root, ts, prim.Area { w: 200.0, h: 60.0 }, { move _e => Bmsg.Said { what: "seam" } })
+        },
+        _ => {},
+    }
+}
+
+impl ui.App<Bmsg> for Bench {
+    fn draw(b: Bench, mut v: ui.View<Bmsg>) {
+        let t = Theme.dark().rooted(b.root)
+        let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
+        v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if b.from == "enter" { v.key(ui.KeyIn.Enter, ui.Mods {}, Bmsg.Said { what: "enter" }) }
+            prim.root(mut v, b.root, b.layers(), { turn => Bmsg.Turned { turn } })
+            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_4), justify: if b.from == "low" { .End } else { .Start } }) { mut v =>
+                button(mut v, "before", "", "Before", .Outline, .Sm, .Some(Bmsg.Said { what: "before" }), t)
+                v.col("bench", ui.Box { w: .Hug, gap: SPACE_2 }) { mut v => if b.from == "dialog" { button(mut v, "form", "", "Form", .Outline, .Default, .Some(Bmsg.Form { on: true }), t) } else { b.one(mut v, t) } }
+                button(mut v, "after", "", "After", .Outline, .Sm, .Some(Bmsg.Said { what: "after" }), t)
+            }
+            if b.form {
+                if b.name == "alert" { confirm(mut v, "form", Confirm { title: "Delete it?", text: "It cannot be brought back.", yes: "Delete", destructive: true }, Bmsg.Said { what: "yes" }, Bmsg.Said { what: "no" }, t) } else {
+                    dialog(mut v, "form", "Settings", DIALOG_W, Bmsg.Form { on: false }, t) { mut v =>
+                        if b.from == "dialog" { b.one(mut v, t) } else {
+                            checkbox(mut v, "remember", "Remember", if b.on { .Checked } else { .Unchecked }, .Some(Bmsg.Toggle), t)
+                            dialog_actions(mut v) { mut v =>
+                                button(mut v, "cancel", "", "Cancel", .Outline, .Default, .Some(Bmsg.Form { on: false }), t)
+                                button(mut v, "save", "", "Save", .Primary, .Default, .Some(Bmsg.Said { what: "save" }), t)
+                            }
+                        }
+                    }
+                }
+            }
+            prim.over(mut v, b.layers())
+            if b.menu.open { if b.root.rect(b.trigger()) is .Some(anchor) { menu(mut v, "menu", anchor, vp, b.root, seven(), b.menu, 180.0, t.body, t, { s => Bmsg.Step { s } }, { i => Bmsg.Take { i } }) } }
+            toasts(mut v, "toasts", b.root.toasts, t, { id => Bmsg.Drop { id } })
+            tip_layer(mut v, b.root, vp, t)
+            if b.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
+        }
+    }
+
+    fn on(mut b: Bench, msg: Bmsg, mut c: ui.Cmds<Bmsg>) {
+        match msg {
+            Bmsg.Turned { turn } => {
+                let _ = b.root.took(turn, mut c)
+            }
+            Bmsg.Said { what } => {
+                b.log.push(what.clone())
+                if what == "no" || what == "yes" || what == "save" { b.form = false }
+            }
+            Bmsg.Toggle => {
+                b.on = !b.on
+                b.log.push("toggle")
+            }
+            Bmsg.Pick { i } => {
+                b.at = i
+                b.log.push("pick $i")
+            }
+            Bmsg.Open => b.menu = if b.name == "select" { menu_opened_at(seven(), b.at) } else { menu_opened(seven()) },
+            Bmsg.Close => b.menu = ui.kit.MenuState {},
+            Bmsg.Step { s } => b.menu = s,
+            Bmsg.Take { i } => {
+                b.at = i
+                b.menu = ui.kit.MenuState {}
+                b.log.push("take $i")
+            }
+            Bmsg.Form { on } => b.form = on,
+            Bmsg.Raise => {
+                b.raised += 1
+                let _ = b.root.toast(.Error, "Toast ${b.raised}", "")
+            }
+            Bmsg.Drop { id } => b.root.untoast(id),
+        }
+    }
+}
+
+impl probe.Bench<Bmsg> for Bench {
+    fn turn(mut b: Bench, mut scene: ui.Scene<Bmsg>, f: prim.FrameIn) -> (Option<Bmsg>, bool) {
+        let layers = b.layers()
+        let out = b.root.frame(mut scene, f, layers, ui.Id.none())
+        (if out.told() is .Some(turn) { .Some(Bmsg.Turned { turn }) } else { .None }, out.again)
+    }
+    fn log(b: Bench) -> Vec<str> { b.log.clone() }
+    fn whys(b: Bench) -> Vec<prim.Why> { b.whys.clone() }
+    fn said(_b: Bench) -> Vec<str> { [] }
+    fn ring(b: Bench) -> ui.Id { b.root.ring }
+}
+
+priv fn bench(name: str, from: str) -> probe.Page<Bench, Bmsg> {
+    let (w, h): (f32, f32) = if from == "small" { (280.0, 240.0) } else { (480.0, 420.0) }
+    let b = Bench { name: name.clone(), from: from.clone(), form: from == "dialog" }
+    probe.open(b, w, h)
+}
+
+priv fn specimens() -> Vec<probe.Specimen> {
+    let three = [s.clone() for s in THREE]
+    let seven = [s.clone() for s in SEVEN]
+    let list = panel_id(top(), "menu")
+    [
+        probe.Specimen { name: "button", of: [.Button], items: ["Press"] },
+        probe.Specimen { name: "chip", of: [.Button], items: ["Press"] },
+        probe.Specimen { name: "row", of: [.Button], items: ["Press"] },
+        probe.Specimen { name: "checkbox", of: [.Checkbox], items: ["Remember"] },
+        probe.Specimen { name: "switch", of: [.Switch], items: ["Remember"] },
+        probe.Specimen { name: "radio", of: [.Radio], items: three.clone() },
+        probe.Specimen { name: "segments", of: [.Segments], items: three.clone(), across: true },
+        probe.Specimen { name: "tiles", of: [.Segments], items: three.clone(), across: true },
+        probe.Specimen { name: "tabs", of: [.Tabs], items: three.clone(), across: true },
+        probe.Specimen { name: "menu", of: [.Menu], trigger: "File", items: seven.clone(), panel: list },
+        probe.Specimen { name: "select", of: [.Select], trigger: "Action", items: seven.clone(), panel: list },
+        probe.Specimen { name: "dialog", of: [.Dialog], trigger: "Ask", items: ["Remember"], panel: form_id() },
+        probe.Specimen { name: "alert", of: [.Alert], trigger: "Ask", items: ["Cancel", "Delete"], panel: form_id() },
+        probe.Specimen { name: "tooltip", of: [.Tooltip], trigger: "Save", items: ["Send"] },
+        probe.Specimen { name: "toast", of: [.Toast], trigger: "Raise", items: ["Dismiss"] },
+        probe.Specimen { name: "scrubber", of: [.Scrubber], trigger: "Interview" },
+        probe.Specimen { name: "long list", of: [.LongList], items: ["Row 0"] },
+        probe.Specimen { name: "seam", of: [.Seam], trigger: "Divider", across: true },
+    ]
+}
+
+test "parity: radios, segments, tabs and toggles are one Tab stop, and their arrows move" { probe.assert_parity([.Radio, .Tabs, .Toggles], specimens(), bench) }
+test "parity: buttons, checkboxes and switches" { probe.assert_parity([.Button, .Checkbox, .Switch], specimens(), bench) }
+test "parity: menus and selects" { probe.assert_parity([.Menu, .Select, .Submenu, .ContextMenu], specimens(), bench) }
+test "parity: dialogs, popovers and what closes them" { probe.assert_parity([.Dialog, .Alert, .Popover], specimens(), bench) }
+test "parity: tooltips and toasts" { probe.assert_parity([.Tooltip, .Toast], specimens(), bench) }
+test "parity: values, lists and dates" { probe.assert_parity([.Slider, .Seam, .Listbox, .LongList, .Command, .Combobox, .Accordion, .Calendar], specimens(), bench) }
