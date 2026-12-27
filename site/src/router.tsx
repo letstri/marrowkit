@@ -1,6 +1,6 @@
 import { createRouter } from "@tanstack/react-router"
 import { routeTree } from "../.tanstack/routeTree.gen"
-import { there } from "./pages"
+import { site, there } from "./pages"
 
 /** An address that is no page's is /404's in the browser too, since the host answers it with that page's file. */
 const known = ({ url }: { url: URL }) => {
@@ -9,7 +9,7 @@ const known = ({ url }: { url: URL }) => {
 }
 
 export function getRouter() {
-  return createRouter({ routeTree, scrollRestoration: true, rewrite: { input: known }, defaultPreload: "intent" })
+  return createRouter({ routeTree, basepath: site.base || "/", scrollRestoration: true, rewrite: { input: known }, defaultPreload: "intent" })
 }
 
 declare module "@tanstack/react-router" {

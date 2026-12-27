@@ -1,25 +1,28 @@
 import { useEffect, useRef } from "react"
 import { Link } from "@tanstack/react-router"
 import { usePreference } from "@ui-sdk/react/preferences"
-import { Button } from "@/components/ui/button"
-import { site } from "./pages"
+import { at, site } from "./pages"
 import { Search } from "./search"
 import { theme } from "./theme"
 
-const DOORS: [string, string][] = [["Docs", "/start/desktop"], ["Components", "/components"], ["Compiler", "/compiler"]]
+/** The parts of the site: a name, where it leads, and the addresses that are of it. */
+const DOORS: { name: string; to: string; of: RegExp }[] = [
+  { name: "Docs", to: "/start", of: /^\/(start|guides|limits)\b/ },
+  { name: "Components", to: "/components", of: /^\/components\b/ },
+  { name: "Packages", to: "/packages/prim", of: /^\/packages\b/ },
+]
 
 export function Bar({ path }: { path: string }) {
-  const at = path.startsWith("/components") ? "Components" : path.startsWith("/compiler") ? "Compiler" : site.side.some((s) => s.pages.some((p) => p.path === path)) ? "Docs" : ""
   return (
     <header className="bar">
       <Link to="/" className="brand"><span className="brand-mark" aria-hidden /><span>MarrowKit</span></Link>
       <nav aria-label="Site" className="nav">
-        {DOORS.map(([name, to]) => <Button key={to} variant="ghost" size="sm" chosen={at === name} render={<Link to={to} />}>{name}</Button>)}
+        {DOORS.map((d) => <Link key={d.to} className="button ghost" to={d.to} aria-current={d.of.test(path) ? "true" : undefined}>{d.name}</Link>)}
       </nav>
       <span className="grow" />
       <Search />
       <Theme />
-      <a className="version" href="/changelog">{site.version}</a>
+      <span className="version">{site.version}</span>
     </header>
   )
 }
@@ -28,9 +31,9 @@ function Theme() {
   const { value } = usePreference(theme)
   const next = theme.values[(theme.values.indexOf(value) + 1) % theme.values.length]
   return (
-    <Button variant="ghost" size="sm" aria-label={`Theme: ${value}. Switch to ${next}`} onClick={() => theme.set(next)}>
+    <button type="button" className="button ghost" aria-label={`Theme: ${value}. Switch to ${next}`} onClick={() => theme.set(next)}>
       <span className="theme-mark" aria-hidden /><span className="theme-word">{value[0].toUpperCase() + value.slice(1)}</span>
-    </Button>
+    </button>
   )
 }
 
@@ -59,11 +62,10 @@ export function Side({ path }: { path: string }) {
 export function Foot({ path }: { path: string }) {
   return (
     <footer className="foot">
-      <span>MarrowKit {site.version}, on Blood {site.blood}. MIT.</span>
+      <span>MarrowKit {site.version}, on Blood {site.blood}.</span>
       <span className="grow" />
-      <a href="/llms.txt">llms.txt</a>
-      {path !== "/404" && <a href={(path === "/" ? "/index" : path) + ".md"}>This page as Markdown</a>}
-      <a href="/changelog">Changelog</a>
+      <a href={at("/llms.txt")}>llms.txt</a>
+      {path !== "/404" && <a href={at(path === "/" ? "/index" : path) + ".md"}>This page as Markdown</a>}
     </footer>
   )
 }

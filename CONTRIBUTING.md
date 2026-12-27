@@ -22,7 +22,10 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 - `examples/panes` is a small one on `prim.Dock` and the kit's `dock`, its copy of the kit made the same
   way, in namespace `panes`.
 - `site/` is the documentation: `pages/` is what a person writes, `gen/` reads the rest out of the
-  repository at each build, `desk/` draws the kit's frames for it. In `site/`, `pnpm install` once, then `pnpm dev`.
+  repository at each build. In `site/`, `pnpm install` once, then `pnpm dev`. `desk/` draws the kit's frames for it, which
+  needs Blood and a Mac, so what it drew is committed: after changing the kit, a package or the tasks example, run
+  `pnpm draw` and commit `drawn.json.gz` and the picture; a build stops without that. `host.ts` serves the built site,
+  for the tests and in production, where the root's `Dockerfile` runs it.
 - `fonts/` holds the kit's fonts and their licence.
 
 ## Rules a change keeps

@@ -1,12 +1,8 @@
 # The gate, started by hand from the Actions page or, for a branch, "gh workflow run gate.yml --ref <branch>".
-# Once a run on the main branch is green in both jobs, add push and pull_request to "on". What a run
-# drew is kept with it: the committed pictures of the gallery were taken on another macOS than the
-# runner's, so there a difference is said and fails nothing (web/tests/gallery.spec.ts).
+# Once a run on the main branch is green in both jobs, add push and pull_request to "on".
 #
-# Blood's own installer (public releases, no secrets) brings the pinned toolchain. It has one for
-# Linux (x86_64, arm64), so the parts that open no window run there; ui's native code, the web's
-# screenshots and the site, which is made from both, need a Mac. wasm-ld is looked for in
-# the machines' Rust.
+# Blood's own installer (public releases, no secrets) brings the pinned toolchain. ui's native code
+# needs a Mac, and so does all that is drawn with it.
 name: gate
 on:
   workflow_dispatch:
@@ -21,8 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { on: ubuntu-24.04, parts: private compiler installs }
-          - { on: macos-15, parts: desktop web example site }
+          - { on: ubuntu-24.04, parts: private }
+          - { on: macos-15, parts: desktop example site }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 60
     env:
@@ -33,15 +29,18 @@ jobs:
         with:
           node-version: 24
       - name: Install the pinned Blood
+        if: runner.os == 'macOS'
         run: |
           version=$(sed -n 's/.*toolchain: *"\([^"]*\)".*/\1/p' workspace.blood)
-          sh desktop/install.sh --version "$version"
+          sh install.sh --version "$version"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Install the pinned packages and browsers
+      - name: Install the site's packages and browsers
+        if: runner.os == 'macOS'
+        working-directory: site
         run: |
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
-          pnpm --filter @marrowkit/web exec playwright install --with-deps
+          pnpm exec playwright install --with-deps
       - name: Gate
         run: sh check.sh ${{ matrix.parts }}
 
@@ -50,8 +49,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results-${{ matrix.on }}
-          path: |
-            **/test-results/
-            !**/node_modules/
+          path: site/test-results/
           if-no-files-found: ignore
           retention-days: 14

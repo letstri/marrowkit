@@ -12,9 +12,10 @@
 #              package and builds
 #   example    each example: its copy of the kit is the kit, it checks, tests, lints and builds, writes
 #              its pages as static HTML, and an app started from it as its README says checks and tests
-#   site       the documentation: written whole from the repository, so what has no page, a sample whose
-#              text has moved, a link that leads nowhere or a page over its weight fails its build;
-#              then the browser tests of what was built
+#   site       the documentation: the drawings committed for it are what the kit draws now, and it is
+#              built from the repository: what has no page, a sample whose text has moved, a link that
+#              leads nowhere or a page over its weight fails its build; then the browser tests of what
+#              was built, on the server it has in production
 #
 # Everything is written to a temporary folder or to one .gitignore names, and the site is served on a
 # free port, so two worktrees can run this at once. It needs git, Blood (install.sh brings the version
@@ -257,9 +258,10 @@ example() {
 site() {
     [ -d site/node_modules ] || die "run \"pnpm install\" once in site/"
     run blood pkg fetch
-    say "site: the commands its pages show are sound shell"
-    for f in site/samples/*.sh; do run sh -n "$f"; done
     cd site
+    say "site: what is committed is what the kit draws now"
+    run node gen/desk.ts --check
+    tail -1 "$tmp/log"
     say "site: vite build, tsc"
     run pnpm run build
     run pnpm run typecheck

@@ -103,7 +103,7 @@ Package {
     entry: "myapp.main"
     toolchain: "0.0.24"
     deps: [
-        Dep { name: "marrowkit", source: .Git { url: "https://github.com/letstri/marrowkit.git", branch: "main", path: "all" } }
+        Dep { name: "marrowkit", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "all" } }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
@@ -131,7 +131,7 @@ package with no window of its own drops the `ui` and `ui.app` lines and adds
 `check.sh` runs the example above from this manifest and then builds the kit's four steps on it,
 against a local repository.
 
-One package alone is its folder: `Dep { name: "rx", source: .Git { url: "https://github.com/letstri/marrowkit.git", branch: "main", path: "rx" } }`,
+One package alone is its folder: `Dep { name: "rx", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "rx" } }`,
 in a `package.blood` that pins `toolchain` too. Add `caps: [.Fs, .Process]` to `flow`'s line and `caps: [.Fs]` to `snap`'s, and keep the `ui`
 line for `prim`, `probe` and `snap`.
 

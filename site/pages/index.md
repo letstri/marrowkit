@@ -1,67 +1,87 @@
 ---
-title: One screen in Blood becomes a desktop app and a web page.
-line: MarrowKit is a kit for building interfaces from one source. You write the logic and the screens once. The desktop compiles them as they are; for the web, marrow, the kit's compiler, writes the React you would have written.
+title: A component kit for native desktop apps in Blood.
+line: Buttons, fields, menus, dialogs and docked tabs, in a dark and a light theme, and under them the behaviour that is easy to leave out: focus, layers, selection, scrolling and motion. For macOS on Apple silicon today.
 section: Home
 order: 0
 ---
 
-[Blood](https://github.com/anomalyco/blood) is a programming language that compiles to native programs. The kit is for
-whoever wants a Mac app and a web page from one source and will write Blood for it. A React developer can take
-the web half alone, with no Blood.
+[Blood](https://github.com/anomalyco/blood) is a programming language that compiles to native programs. The kit
+stands on its `ui` package. It is not open yet: [where it stands](/start).
 
-## Three kinds of file
+## What is in the kit
 
-An app is a core, its screens and a thin shell for each platform. The rule that keeps it small: a
-screen computes nothing. It shows the fields of its view model and puts messages on controls, so
-the same file reads the same on every platform.
-
-| File | Holds | Desktop | Web |
-|---|---|---|---|
-| `core.blood` | State, messages, effects, view models. No window, no page. | compiled | compiled to WebAssembly, with its types as TypeScript |
-| `screens.blood` | Functions from a view model to kit components. | compiled | translated to TSX |
-| shell | Window or router, storage, network. | {{figure desktop.hand.lines}} lines of Blood in the example | {{figure web.hand.lines}} lines by hand in the example |
-
-[How one source becomes two apps](/one-source)
-
-## Start
+Each picture is a frame the kit drew, in both themes. Nothing was redrawn for this page.
 
 {{columns}}
-### On the desktop
+### Components
 
-A Blood package fetched from Git, and the kit copied into your app.
+{{figure components}} of them have a page each, with a picture, the code that draws it, its keys and what a screen
+reader is given.
 
-```blood file=desktop/README.md line="Dep { name:"
-```
+{{frame button}}
 
-[Every step](/start/desktop)
+[All components](/components)
 
-### On the web
+### Docking and splits
 
-Components arrive as files through the shadcn CLI.
-```sh file=site/samples/start-web.sh region=tailwind
-```
+Tabs drag between groups, and a group splits where one is dropped. The layout is a plain value the app keeps.
 
-[Every step, and the way without Tailwind](/start/web)
+{{frame dock}}
+
+[Docking](/guides/docking)
+
+### Focus and keys
+
+A ring for the keyboard and none for a press. Tab reaches each control once, in order.
+
+{{frame on-focus}}
+
+[Behaviour](/guides/behaviour)
+
+### Motion
+
+A mark changes in a few whole steps, as here from left to right; a box moves on a spring that does not bounce. Reduce
+Motion stops what travels.
+
+{{frame on-motion}}
+
+[Motion](/guides/motion)
+
+### Selection
+
+Text on a screen selects by letter, by word and by paragraph, and a drag past the edge scrolls.
+
+{{frame on-selection}}
+
+[Behaviour](/guides/behaviour)
+
+### Layers
+
+Escape and a press outside close the innermost thing open, and the keyboard goes back to what opened it.
+
+{{frame menu}}
+
+[Behaviour](/guides/behaviour)
 {{end}}
+
+## The packages under it
+
+The kit is files an app keeps a copy of. What it stands on is packages, each with its own tests, naming nothing above it.
+
+{{packages}}
 
 ## What is there, and what is not
 
 {{columns}}
 ### Works, with tests
 
-- Desktop: {{figure packages}} packages and a component kit, on macOS on Apple silicon.
-- Web: {{figure components}} components on UI SDK, with Tailwind 4 or on one plain stylesheet, tested in Chromium, WebKit and Firefox.
-- The compiler: tokens, types, a typed binding to the core, and screens as TSX.
-- Dark and light, Reduce Motion, forced colours, right to left, 320 px wide.
+- The components and packages on this site, on macOS on Apple silicon.
+- Dark and light, and Reduce Motion.
+- The keyboard, and names and roles for a screen reader.
 
 ### Not yet
 
-- A release. Version {{figure version}} has no tag and no package in a registry.
-- Mobile. Blood has iOS and Android hosts; nothing here was run on them.
-- Intel Macs, Windows and Linux on the desktop.
-- Some things a shared screen cannot say: [the list](/compiler/subset).
+- A release. Version {{figure version}} is not out.
+- Intel Macs, Windows and Linux.
+- A run with a screen reader: names and roles are tested, not what one says.
 {{end}}
-
-## Components
-
-{{components}}

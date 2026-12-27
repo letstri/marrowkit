@@ -1,3 +1,189 @@
-namespace tasks_app
+namespace tasks
 
-pub fn main() -> u8 { 0 }
+// What the site shows of the kit, drawn by the kit itself: the inks, a frame of every component with
+// what a screen reader is given and what its keys send, and every state of the tasks app that a press
+// on the home page can reach. site/gen/desk.ts puts this in place of the example's own main and runs
+// it: a file of questions in, a file of answers out.
+
+@derive(std.Json)
+priv struct Question { name: str, keys: Vec<str> }
+
+@derive(std.Json)
+priv struct Asked { frames: Vec<str>, keys: Vec<Question> }
+
+/// A control of a frame, as a screen reader has it. On the home page also what a press on it says, and
+/// the state the app is then in.
+@derive(std.Json)
+priv struct Node { role: str, name: str, on: bool, off: bool, x: f32, y: f32, w: f32, h: f32, says: str = "", to: str = "" }
+
+/// An ink of both themes: sRGB and an alpha as `ui` blends it, in linear light.
+@derive(std.Json)
+priv struct Ink { name: str, light: str, dark: str, light_alpha: f32, dark_alpha: f32 }
+
+@derive(std.Json)
+priv struct Frame { name: str, light: str, dark: str, nodes: Vec<Node>, stops: bool, lacks: Vec<str> }
+
+@derive(std.Json)
+priv struct At { key: str, page: u64, nodes: Vec<Node> }
+
+@derive(std.Json)
+priv struct Answers { inks: Vec<Ink>, frames: Vec<Frame>, sent: Vec<Vec<str>>, pages: Vec<str>, states: Vec<At> }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        try {
+            let asked = std.json.decode<Asked>(std.sys.Fs.read_text(args[0])?)?
+            std.sys.write_text(args[1], std.json.encode(answered(asked)))?
+            0
+        } catch { _ => 1 }
+    }
+}
+
+priv fn answered(asked: Asked) -> Answers {
+    let frames: Vec<Frame> = []
+    for name in asked.frames {
+        let (light, dark) = (shown(name, false, []), shown(name, true, []))
+        frames.push(Frame { name: name.clone(), light: light.html, dark: dark.html, nodes: light.nodes, stops: shown(name, false, ["Tab"]).stops, lacks: light.lacks })
+    }
+    let (pages, states) = every_state()
+    Answers { inks: inks(), frames, sent: [shown(q.name, false, q.keys).sent.clone() for q in asked.keys], pages, states }
+}
+
+// The inks
+
+priv fn hex(c: ui.Color) -> str { "#${std.text.to_hex([ui.linear_to_srgb_u8(c.r), ui.linear_to_srgb_u8(c.g), ui.linear_to_srgb_u8(c.b)])}" }
+
+priv fn inks() -> Vec<Ink> {
+    let (l, d) = (Theme.light(), Theme.dark())
+    let all: Vec<(str, ui.Color, ui.Color)> = [
+        ("body", l.body, d.body), ("surface", l.surface, d.surface), ("input", l.input, d.input), ("fg", l.fg, d.fg),
+        ("muted", l.muted, d.muted), ("faint", l.faint, d.faint), ("accent", l.accent, d.accent), ("selected", l.selected, d.selected),
+        ("button", l.button, d.button), ("button-fg", l.button_fg, d.button_fg), ("button-hover", l.button_hover, d.button_hover), ("button-press", l.button_press, d.button_press),
+        ("hairline", l.hairline, d.hairline), ("hairline-hover", l.hairline_hover, d.hairline_hover), ("focus", l.focus, d.focus), ("thumb", l.thumb, d.thumb),
+        ("grain", l.grain, d.grain), ("shadow", l.shadow, d.shadow), ("selection", l.selection, d.selection),
+    ]
+    [Ink { name: i.0.clone(), light: hex(i.1), dark: hex(i.2), light_alpha: i.1.a, dark_alpha: i.2.a } for i in all]
+}
+
+// A frame as HTML in the page's own Geist, and its accessibility nodes
+
+priv const PAGE_SANS: str = "Geist, system-ui, sans-serif"
+priv const PAGE_MONO: str = "'Geist Mono', ui-monospace, monospace"
+
+priv fn opts(dark: bool) -> snap.Options {
+    let faces: Vec<snap.Face> = [snap.Face { slot: MONO, family: PAGE_MONO }]
+    for (slot, weight) in [(SANS, 400u64), (SANS_TABULAR, 400u64), (SANS_MEDIUM, 500u64), (SANS_SEMIBOLD, 600u64)] { faces.push(snap.Face { slot, family: PAGE_SANS, weight }) }
+    snap.Options { theme: if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, font: PAGE_SANS, mono: PAGE_MONO, paper: .Some((if dark { Theme.dark() } else { Theme.light() }).body), faces }
+}
+
+priv fn nodes_of<M>(scene: ui.Scene<M>) -> Vec<Node> {
+    let out: Vec<Node> = []
+    let roles: Vec<ui.engine.Role> = [.Button, .TextField, .Switch, .RadioButton]
+    for role in roles {
+        for n in probe.all(scene, role) { out.push(Node { role: n.role.name(), name: n.name.clone(), on: n.checked(), off: n.disabled(), x: n.rect.x, y: n.rect.y, w: n.rect.w, h: n.rect.h }) }
+    }
+    out
+}
+
+priv fn key_named(name: str) -> ui.KeyIn {
+    match name {
+        "Enter" => .Enter,
+        "Tab" => .Tab,
+        "Escape" => .Escape,
+        "Left" => .Left,
+        "Right" => .Right,
+        "Up" => .Up,
+        "Down" => .Down,
+        _ => .Space,
+    }
+}
+
+// The tasks app in every state the home page can bring it to
+
+/// The window of the home page.
+priv const HOME_W: f32 = 378.0
+priv const HOME_H: f32 = 438.0
+priv const TITLES: [str; 3] = ["Draw a window", "Give it the keyboard", "Write a test"]
+
+/// Which theme, where the app is, where Back goes from there, and which tasks are done, a bit each.
+@derive(Copy, Eq)
+priv struct Stand { dark: bool, at: Screen, from: Screen, done: u64 }
+
+/// "0 /tasks/2 /open 1".
+priv fn Stand.key(s: Stand) -> str { "${if s.dark { "1" } else { "0" }} ${route.Route.path<Screen>(s.at)} ${route.Route.path<Screen>(s.from)} ${s.done}" }
+
+priv fn Stand.app(s: Stand) -> App {
+    let a = App { dark: s.dark, ..App.new() }
+    a.file.got(TITLES.len(), a.now)
+    a.act(Act.Loaded { tasks: [Task { id: i + 1, title: TITLES[i].clone(), done: (s.done >> i) & 1 == 1 } for i in 0..TITLES.len()] })
+    if s.from != HOME { a.act(Act.Go { to: s.from }) }
+    if s.at != s.from { a.act(Act.Go { to: s.at }) }
+    a
+}
+
+/// How an app stands after a press. A list goes back to nowhere here: only a task's page has Back.
+priv fn stand_of(a: App) -> Stand {
+    let at = a.nav.now().to_owned()
+    let done: u64 = 0
+    for t in a.core.list(.All).rows { if t.done { done |= 1u64 << (t.id - 1) } }
+    let from = at
+    if at is Screen.One { .. } {
+        let before = a.nav.clone()
+        let _ = before.back()
+        from = before.now().to_owned()
+    }
+    Stand { dark: a.dark, at, from, done }
+}
+
+priv struct Host { app: App, says: str = "" }
+
+impl ui.App<Msg> for Host {
+    fn draw(h: Host, mut v: ui.View<Msg>) { draw(0, h.app, mut v) }
+    fn on(mut h: Host, msg: Msg, mut c: ui.Cmds<Msg>) {
+        if msg is Msg.Core { act } { h.says = "$act" }
+        if msg is Msg.Flip { h.says = "Msg.Flip" }
+        update(mut h.app, msg.clone(), mut c)
+    }
+}
+
+priv fn every_state() -> (Vec<str>, Vec<At>) {
+    let pages: Vec<str> = []
+    let states: Vec<At> = []
+    let next: Vec<Stand> = [Stand { dark: false, at: HOME, from: HOME, done: 1 }, Stand { dark: true, at: HOME, from: HOME, done: 1 }]
+    let n = 0u64
+    while n < next.len() {
+        let s = next[n]
+        n += 1
+        let host = Host { app: s.app() }
+        let scene = opened(host)
+        let nodes = nodes_of(scene)
+        for i in 0..nodes.len() {
+            // Typing would lead to more states than can be drawn, so the field stands still on the page.
+            if nodes[i].off || nodes[i].role == "text field" { continue }
+            let after = Host { app: s.app() }
+            let other = opened(after)
+            let (x, y) = (nodes[i].x + nodes[i].w / 2.0, nodes[i].y + nodes[i].h / 2.0)
+            other.input(mut after, .Move { x, y })
+            other.input(mut after, .Down { x, y })
+            other.input(mut after, .Up { x, y })
+            let to = stand_of(after.app)
+            nodes[i].says = after.says.clone()
+            nodes[i].to = to.key()
+            if !next.contains(to) { next.push(to) }
+        }
+        let html = snap.fragment(scene, opts(s.dark)).into_str()
+        let page = pages.find_index(|p| p == html) ?? pages.len()
+        if page == pages.len() { pages.push(html) }
+        states.push(At { key: s.key(), page, nodes })
+    }
+    (pages, states)
+}
+
+priv fn opened(h: Host) -> ui.Scene<Msg> {
+    let scene = ui.Scene.new<Msg>(HOME_W, HOME_H)
+    let shell = ui.Window.headless(ui.tokens.Theme.Dark)
+    scene.prefer(.Instant)
+    for _ in 0..2 { let _ = scene.step(h, mut shell, GeistText {}) }
+    scene
+}

@@ -1,8 +1,8 @@
-import { createFileRoute, notFound } from "@tanstack/react-router"
+import { Link, createFileRoute, notFound } from "@tanstack/react-router"
 import { Suspense, use } from "react"
 import { Blocks } from "../blocks"
 import { Side } from "../chrome"
-import { head, page, site } from "../pages"
+import { at, head, page, site } from "../pages"
 
 const clean = (splat = "") => "/" + splat.replace(/\/$/, "")
 const every = site.side.flatMap((s) => s.pages)
@@ -25,12 +25,12 @@ function Doc({ path }: { path: string }) {
         <h1>{p.title}</h1>
         <p className="lead">{p.line}</p>
         <Blocks blocks={p.blocks} />
-        {next && <p className="next">Next: <a href={next.path}>{next.title}</a></p>}
+        {next && <p className="next">Next: <Link to={next.path}>{next.title}</Link></p>}
       </main>
       <nav className="toc" aria-label="On this page">
         {heads.length > 1 && <><h2>On this page</h2><ul>{heads.map((h) => <li key={h.id}><a href={"#" + h.id}>{h.text}</a></li>)}</ul></>}
         <h2>This page</h2>
-        <ul><li><a href={path + ".md"}>As Markdown</a></li><li><a href={`${site.repository}/blob/main/${p.from}`}>Its source</a></li></ul>
+        <ul><li><a href={at(path) + ".md"}>As Markdown</a></li></ul>
       </nav>
     </>
   )
