@@ -27,7 +27,9 @@ marrow check-contract <file> --kit <dir> --web <dir>        writes nothing
 `marrow --help` says what each reads and writes. `web` is the one an app runs: into its source folder it
 writes `marrow/types.ts`, `marrow/core.ts`, `marrow/core.wasm` and `screens/<file>.tsx` for each file of
 screens. A file that would say the same is left alone ("as it was: .."), so nothing that watches it
-starts over. The app brings `@/marrow/react`, which gives `useCore()`. A command writes nothing until it has read everything and refused nothing: then it
+starts over; the page's files wait for a new core to be built, so that none is ever beside another's wasm,
+and a core that Blood refuses leaves them all as they were. `@/marrow/react`, from the registry, gives `useCore()`
+and `useBack()`. A command writes nothing until it has read everything and refused nothing: then it
 exits 0 and names each file it wrote. When it refuses, it says all it found, one to a line, in the form
 editors and terminals turn into a link, and exits 1 (2 when the command itself is wrong):
 
@@ -124,9 +126,13 @@ says so while it is missing:
 ffi: Ffi { symbols: ["core_open", "core_close", "core_call", "core_read"] }
 ```
 
-Then `blood build <core's folder> --emit cdylib --target wasm32-unknown-unknown --opt z -o <dir>/core.wasm`
-puts the core beside `core.ts`. The example's, with `rx`, `route` and `std.json`, is 107 KB, 41 KB gzip.
-That build needs `wasm-ld` on the machine, or `BLOOD_WASM_LD` naming one, as a Rust toolchain ships it.
+`core.ts` has `loadCore()` too: it brings `core.wasm` in, and a `Core` is made after it. When it does not come
+that fails, and calling it again asks again, so a page can say so and try once more.
+
+`marrow web` then builds the core beside `core.ts`, as
+`blood build <core> --emit cdylib --target wasm32-unknown-unknown --opt z -o <dir>/core.wasm` would. The example's, with `rx`, `route` and `std.json`, is 107 KB, 41 KB gzip.
+That build links with `wasm-ld`: the one `BLOOD_WASM_LD` names, one on the PATH, the one inside a Rust
+toolchain, or Homebrew's. With none, `marrow` says in one line what to install.
 
 ### view
 
@@ -156,8 +162,8 @@ The subset, whole:
 | `Type.Variant`, `Type.Variant { .. }` | the `std.json` shape, so it equals what the core sends |
 | `.Some(Msg..)` on a control | `onClick={() => core.send(..)}` |
 | `.None` / `if c { .Some(..) } else { .None }` | `disabled` / `disabled={!c}` and the handler |
-| `Msg.Go { to: Screen.X { .. } }` | `render={<Link to=".." params={..} />}` from the routes file; `activeOptions={{ exact: true }}` where the address begins another |
-| `Msg.Back` | `router.history.back()` |
+| `Msg.Go { to: Screen.X { .. } }` | `render={<Link to=".." params={..} />}` from the routes file; `activeOptions={{ exact: true, includeSearch: false }}` where the address begins another (the second when it has no `?q` of its own, so that a stray query does not unmark the link) |
+| `Msg.Back` | `back()`, from `useBack()`: the page before, or home from the first of a tab |
 | `{ move s => Msg.X { text: s } }` | `(s) => core.send({ X: { text: s } })` |
 | `v.on_key(ui.KeyIn.Enter, .., msg)` in a field's block | `onEnter={..}` |
 
@@ -285,23 +291,22 @@ Targets are the third axis: today one writer, React TSX. A writer is the set of 
 right column of the table above; Solid, and later SwiftUI or Compose, are further writers over the
 same reader and the same contract columns.
 
-## One repository or two
+## One repository
 
-Two, later. Today the contract format and the subset move with every component added, so a change
-is one commit touching `compiler/`, `web/contract.marrow` and a component; across two repositories
-that is two commits and a pin bump each time, for no reader's benefit yet. `compiler/` is written to
-leave: it depends on nothing in `desktop/` or `web/`, takes everything of the kit's as files, and has
-its own tests with their own fixtures. It moves to its own repository when its command line and
-both file formats have gone two releases unchanged; from then MarrowKit pins it by tag in
-`check.sh`, and the contract file states the format version it is written for
-(`format 1` as its first line), which `marrow` refuses when it is newer than itself.
+The compiler lives here, in `compiler/`, and stays here. The contract format and the subset move with
+every component added, so a change is one commit touching `compiler/`, `web/contract.marrow` and a
+component, and the three always fit each other. It still depends on nothing in `desktop/` or
+`web/`, takes everything of the kit's as files, and has its own tests with their own fixtures.
 
 ## Hot reload and debugging
 
 The generated files are ordinary source in the web app, so Vite's hot reload and the browser's
-debugger work on them as on hand-written ones; a Blood edit needs `marrow web` run again (a watcher,
-later the Vite plugin). From saving a file of screens to its TSX being written is 6 ms, on an Apple
-laptop; the command goes on for about a second and a half while Blood builds the core, and leaves
-`core.wasm` alone when nothing in it changed. `marrow view` alone is 11 ms from start to end. A core
-edit is in `core.wasm` after 0.8 s, and reloads the page. Both are medians of runs on the example. Each generated file's first line names its source. A bug in a screen is fixed in
+debugger work on them as on hand-written ones. Nobody runs `marrow` for them: the Vite plugin
+`web/registry/marrow/vite.ts` does, before a build and, in dev, whenever the core, a file of screens, the contract
+or the routes is saved (any `.blood` file beside the core or the screens counts). A build stops at what `marrow`
+refuses; in dev it is Vite's overlay, with the file, the line and the cure, over the last page that was right,
+and goes when the source is right again. A changed screen keeps the page's state; a changed core loads the page again.
+From a save to the changed page took 0.8 s for a screen and 0.8 to 1.8 s for the core, on an Apple laptop with
+little else at work, in the three browsers, with the compiler run from its source (`tests/dev.spec.ts` of the example prints it).
+`marrow` reads shapes, not types: a field that is not there passes it, and `tsc` and `blood check` in the gate say so. Each generated file's first line names its source. A bug in a screen is fixed in
 `screens.blood`; a bug in logic is tested in Blood, once.

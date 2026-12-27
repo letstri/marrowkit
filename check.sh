@@ -13,8 +13,8 @@
 #              writes for the example type-checks; the contract matches the kit and the web
 #   web        the plain stylesheet compiled again is the committed one; the registry is valid and
 #              serves only web/registry; the gallery, built with Tailwind and without, looks the same
-#   example    the tasks example: core, desktop app, then the web app from what marrow writes; the
-#              example with no Tailwind
+#   example    the tasks example: core, desktop app, then the web app, whose committed files are what
+#              marrow writes from the source; the example with no Tailwind
 #   browser    (part of web and of example) Playwright on each built site
 #
 # A step whose part is not in the repository yet is skipped and named; it runs by itself once the
@@ -133,16 +133,6 @@ copy_tree() {
     tar -cf - -T "$tmp/tree.files" | (cd "$tmp/tree" && tar -xf -)
 }
 
-# Blood links wasm with wasm-ld: the one named or on the PATH, else the copy a Rust toolchain has.
-wasm_linker() {
-    [ -z "${BLOOD_WASM_LD:-}" ] || return 0
-    if command -v wasm-ld >/dev/null 2>&1; then return 0; fi
-    for l in "$(rustc --print sysroot 2>/dev/null)"/lib/rustlib/*/bin/rust-lld "${RUSTUP_HOME:-$HOME/.rustup}"/toolchains/*/lib/rustlib/*/bin/rust-lld; do
-        if [ -x "$l" ]; then ln -s "$l" "$tmp/wasm-ld"; BLOOD_WASM_LD=$tmp/wasm-ld; export BLOOD_WASM_LD; return 0; fi
-    done
-    die "no wasm-ld: install LLVM's lld or a Rust toolchain, or name one in BLOOD_WASM_LD"
-}
-
 # A site: built with its pages, type-checked, then Playwright on what was built.
 site() { # <package folder>
     say "$1: vite build, tsc"
@@ -192,7 +182,6 @@ example() {
     if [ ! -f compiler/view.blood ]; then skip "marrow web (waits for compiler/view.blood)"
     elif [ ! -f examples/tasks/app/screens.blood ]; then skip "marrow web (waits for examples/tasks/app/screens.blood)"
     else
-        wasm_linker
         built_marrow
         copy_tree
         (

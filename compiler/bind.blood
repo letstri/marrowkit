@@ -188,9 +188,18 @@ type Exports = {
   core_read: (core: bigint, at: number, bytes: number) => number
 }
 
-// Compiled once, for every Core. A browser fetches the file; a server has it inside its own bundle.
-const source = import.meta.env.SSR ? (await import("./core.wasm?url&inline")).default : wasmUrl
-const wasm = await WebAssembly.compileStreaming(fetch(source))
+let coming: Promise<WebAssembly.Module> | undefined
+let wasm: WebAssembly.Module
+
+/**
+ * Brings core.wasm in, once for every Core, and each is made after it. A browser fetches the file; a
+ * server has it inside its own bundle. When it does not come this fails, and the next call asks again.
+ */
+export async function loadCore(): Promise<void> {
+  coming ??= source().then((url) => WebAssembly.compileStreaming(fetch(url)))
+  try { wasm = await coming } catch (why) { coming = undefined; throw why }
+}
+const source = async () => import.meta.env.SSR ? (await import("./core.wasm?url&inline")).default : wasmUrl
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()

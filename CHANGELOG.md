@@ -16,6 +16,10 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
   badge, empty state, alert, dialog, toaster, tabs, menu), `Row`, `Col`, `Spacer`,
   `Page`, `List`, `Item` and `Title`, each file a registry item; a new page takes the keyboard; a gallery of all of them, tested in Chromium, WebKit and Firefox.
 - An example with no Tailwind, with one button's look written by hand.
+- The tasks example as a site, from the desktop app's core and screens: three prerendered lists, a page a task, kept in the browser.
+- `marrow/`, a registry item: the hooks of a core, the start that says when it did not come, and a Vite plugin that runs
+  `marrow` before a build and at each save.
+- A long word in a `Title` breaks instead of widening the page; Firefox no longer brings back a button's `disabled` after a reload.
 - Marks are drawn (the class `mark-*` wrote no CSS), an outline button shows the page through it, and
   the box's inks are `--mk-fill` and `--mk-edge`, which a box no longer hands to what is inside it.
 
@@ -27,4 +31,7 @@ What changed is in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
 - `marrow view` and `marrow web`: screens as React components, by a contract that says what each function
   of the kit is on the web and an app's file with its addresses and its own components.
 - `marrow check-contract`: which line of the contract a change of the kit or of a component left behind.
+- `core.ts` loads the core by `loadCore()`, which can be called again when it failed; Back goes home from a tab's first page;
+  a stray query does not unmark the link one is at.
+- `marrow web` finds `wasm-ld` by itself, runs under `blood run` and from any folder, and writes no page file before its core is built.
 - What it cannot carry over is refused with its file, its line and what to write instead, all in one run.

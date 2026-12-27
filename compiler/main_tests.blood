@@ -1,8 +1,14 @@
 namespace marrow
 
 /// Runs one command on files kept in memory: its exit code, what it said, and what it said was wrong.
-priv fn ran(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs } fails { std.Malformed } {
-    provide { std.sys.Stdio.Capture, std.sys.Process.Test } { (run(args), std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?) }
+priv fn ran(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs } fails { std.Malformed } { ran_in("BLOOD_WASM_LD", "/ld", args)? }
+
+/// The same, with one variable set.
+priv fn ran_in(name: str, value: str, args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs } fails { std.Malformed } {
+    provide { std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.Env.Test } {
+        std.sys.Env.Test.set(name, value)
+        (run(args), std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?)
+    }
 }
 
 test "tokens, written into a folder that is not there yet" {
@@ -109,12 +115,26 @@ test "web writes all an app needs, and the second time only what changed" {
         a_project()?
         let (code, said, wrong) = ran(web_command())?
         assert code == 0 && wrong == ""
-        assert said.starts_with("wrote core/wasm.blood\nwrote web/marrow/types.ts\nwrote web/marrow/core.ts\nwrote web/screens/one.tsx\nwrote web/marrow/core.wasm\nview models: open_tasks, find\n")
+        assert said.starts_with("wrote core/wasm.blood\nwrote web/marrow/core.wasm\nwrote web/marrow/types.ts\nwrote web/marrow/core.ts\nwrote web/screens/one.tsx\nview models: open_tasks, find\n")
         assert std.sys.Fs.read_text("web/screens/one.tsx")?.contains("export function OneScreen")
         std.sys.write_text("one.blood", SCREEN.replace("One", "Two"))?
         std.sys.write_text("web/marrow/core.wasm.next", "wasm")?
         assert ran(web_command())?.1.starts_with("as it was: core/wasm.blood\nas it was: web/marrow/types.ts\nas it was: web/marrow/core.ts\nwrote web/screens/one.tsx\nas it was: web/marrow/core.wasm\n")
         assert !std.sys.Fs.exists("web/marrow/core.wasm.next")?
+    }
+}
+
+test "wasm-ld is found where a Rust toolchain has it; with none, what to install is said and the page keeps its files" {
+    provide { std.sys.MemFs } {
+        a_project()?
+        let (code, said, wrong) = ran_in("HOME", "/me", web_command())?
+        assert code == 1 && said == "wrote core/wasm.blood\n" && !std.sys.Fs.exists("web/marrow/types.ts")?
+        assert wrong.starts_with("marrow: Blood links wasm with wasm-ld, and there is none here: install ") && wrong.ends_with("in BLOOD_WASM_LD\n")
+        let bin = "/me/.rustup/toolchains/stable/lib/rustlib/a-host/bin/gcc-ld"
+        std.sys.Fs.make_dir_all(bin)?
+        std.sys.write_text("$bin/wasm-ld", "")?
+        assert ran_in("HOME", "/me", web_command())?.0 == 0
+        assert std.sys.Fs.exists("web/marrow/types.ts")?
     }
 }
 

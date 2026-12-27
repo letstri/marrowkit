@@ -21,6 +21,9 @@ const look = {
   },
 }
 
+// Firefox gives a button back, after a reload, the `disabled` it had before, and React then finds not what the server sent.
+const asSent = { autoComplete: "off" }
+
 type Props = ComponentProps<typeof Base> & { className?: string; children?: ReactNode; variant?: keyof typeof look.variant; size?: keyof typeof look.size; chosen?: boolean }
 
 /** A button; a link that looks like one with `render={<Link to="..." />}`. An icon size needs an `aria-label`.
@@ -31,7 +34,7 @@ function Button({ variant = "primary", size = "default", chosen, className, chil
       data-variant={variant}
       data-size={size}
       data-chosen={chosen || undefined}
-      {...(props.render ? { "aria-current": chosen ? "page" : undefined } : { "aria-pressed": chosen })}
+      {...(props.render ? { "aria-current": chosen ? "page" : undefined } : { "aria-pressed": chosen, ...asSent })}
       className={cn(look.root, look.variant[variant], look.size[size], className)}
       {...props}
     >

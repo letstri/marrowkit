@@ -178,11 +178,11 @@ priv fn pressed(mut w: Work, name: str, how: How, js: Js) -> Vec<(str, Js)> fail
 priv fn is_none(js: Js) -> bool { if js is .Case { name, .. } { name == "None" } else { false } }
 priv fn inside_some(js: Js) -> Js { if js is .Case { name, fields: .Some(fields), .. } && name == "Some" { fields[0].1.clone() } else { js.clone() } }
 
-/// `() => core.send(..)`. Going back is the browser's.
+/// `() => core.send(..)`. Going back is the router's, by the app's `useBack`.
 priv fn handler(mut w: Work, arg: str, msg: Js) -> Js fails { Refused } {
     if msg is .Case { name, fields: .None, .. } && name == "Back" {
-        w.router = true
-        return Js.Arrow { arg: arg.clone(), body: [Js.Call { of: "${ROUTER_HOOK}.history.back", args: [] }] }
+        w.back = true
+        return Js.Arrow { arg: arg.clone(), body: [Js.Call { of: BACK_HOOK, args: [] }] }
     }
     if goes(msg) { fail Refused { what: "a message that goes to a screen, where it cannot be a link", cure: "let a button of its own go there" } }
     if !(msg is .Case { .. } | .Op { .. }) { fail Refused { what: "this is not a message", cure: "write one of the core's: Msg.Name { field: value }" } }
@@ -219,8 +219,13 @@ priv fn link(mut w: Work, fields: Vec<(str, Js)>) -> Js fails { Refused } {
     let props: Vec<(str, Js)> = [("to", js_str(route.path))]
     if !params.is_empty() { props.push(("params", Js.Obj { fields: params })) }
     if !search.is_empty() { props.push(("search", Js.Obj { fields: search })) }
-    // The router marks the link the person is at, and takes a longer address for the same place.
-    if begins_another(w.contract.routes, route) { props.push(("activeOptions", Js.Obj { fields: [("exact", js_raw("true"))] })) }
+    // The router marks the link the person is at, and takes a longer address for the same place; or, told
+    // not to, only the very same one, where a query the screen knows nothing of would make it another.
+    if begins_another(w.contract.routes, route) {
+        let only: Vec<(str, Js)> = [("exact", js_raw("true"))]
+        if route.search.is_empty() { only.push(("includeSearch", js_raw("false"))) }
+        props.push(("activeOptions", Js.Obj { fields: only }))
+    }
     Js.El { tag: "Link", props, kids: [] }
 }
 
