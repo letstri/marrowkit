@@ -2,7 +2,7 @@ namespace marrow
 
 /// Runs one command on files kept in memory: its exit code, what it said, and what it said was wrong.
 priv fn ran(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs } fails { std.Malformed } {
-    provide { std.sys.Stdio.Capture } { (run(args), std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?) }
+    provide { std.sys.Stdio.Capture, std.sys.Process.Test } { (run(args), std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?) }
 }
 
 test "tokens, written into a folder that is not there yet" {
@@ -78,12 +78,82 @@ test "a command misused says how and shows the usage" {
             (["tokens", "-o", "x"], "marrow tokens takes the token files"),
             (["types", "a", "b", "-o", "x"], "marrow types takes one file, the core"),
             (["types", "a"], "say where to write, with -o"),
-            (["types", "a", "-o"], "-o is not an option of marrow's, or has nothing after it"),
+            (["types", "a", "-o"], "-o is not an option of marrow types, or has nothing after it"),
         ] {
             let (code, _, wrong) = ran(args.clone())?
             assert code == 2
             assert wrong.starts_with("marrow: $why\n\nmarrow reads Blood source")
         }
         assert ran(["--help"])? == (0u8, "$USAGE\n", "")
+    }
+}
+
+priv const SCREEN: str = "namespace app\npub fn one_screen(mut v: ui.View<todo.Msg>, m: todo.Vm, t: Theme) { title(mut v, \"a\", \"One\", t) }\n"
+priv const TITLE: str = "format 1\nTitle  @/components/ui/title\n  title(v, key, text as children, t)\n"
+
+/// What `marrow web` needs, and what the compiler would have built the core to.
+priv fn a_project() needs { std.sys.Fs } fails { std.sys.IoError } {
+    for d in ["core", "web/marrow", "kit"] { std.sys.Fs.make_dir_all(d)? }
+    std.sys.write_text("core/core.blood", CORE)?
+    std.sys.write_text("core/package.blood", "Package { name: \"todo\", $SYMBOLS }")?
+    std.sys.write_text("one.blood", SCREEN)?
+    std.sys.write_text("contract.marrow", TITLE)?
+    std.sys.write_text("routes.marrow", "format 1\nHome  /\n")?
+    std.sys.write_text("web/marrow/core.wasm.next", "wasm")?
+}
+
+priv fn web_command() -> Vec<str> { ["web", "core/core.blood", "one.blood", "--contract", "contract.marrow", "--routes", "routes.marrow", "--out", "web"] }
+
+test "web writes all an app needs, and the second time only what changed" {
+    provide { std.sys.MemFs } {
+        a_project()?
+        let (code, said, wrong) = ran(web_command())?
+        assert code == 0 && wrong == ""
+        assert said.starts_with("wrote core/wasm.blood\nwrote web/marrow/types.ts\nwrote web/marrow/core.ts\nwrote web/screens/one.tsx\nwrote web/marrow/core.wasm\nview models: open_tasks, find\n")
+        assert std.sys.Fs.read_text("web/screens/one.tsx")?.contains("export function OneScreen")
+        std.sys.write_text("one.blood", SCREEN.replace("One", "Two"))?
+        std.sys.write_text("web/marrow/core.wasm.next", "wasm")?
+        assert ran(web_command())?.1.starts_with("as it was: core/wasm.blood\nas it was: web/marrow/types.ts\nas it was: web/marrow/core.ts\nwrote web/screens/one.tsx\nas it was: web/marrow/core.wasm\n")
+        assert !std.sys.Fs.exists("web/marrow/core.wasm.next")?
+    }
+}
+
+test "view writes one file; one fault in any file and web writes none" {
+    provide { std.sys.MemFs } {
+        a_project()?
+        assert ran(["view", "one.blood", "--contract", "contract.marrow", "--routes", "routes.marrow", "-o", "one.tsx"])? == (0u8, "wrote one.tsx\n", "")
+        std.sys.write_text("contract.marrow", "format 1\nTitle\n")?
+        std.sys.write_text("one.blood", SCREEN.replace("title(", "heading("))?
+        let (code, said, wrong) = ran(web_command())?
+        assert code == 1 && said == ""
+        assert wrong.starts_with("contract.marrow:2: Title has nothing after it: ") && wrong.contains("\none.blood:2: heading is in no contract") && wrong.ends_with("marrow: 2 errors, nothing written\n")
+        assert !std.sys.Fs.exists("web/screens/one.tsx")?
+    }
+}
+
+test "two files of screens that would be one" {
+    provide { std.sys.MemFs } {
+        a_project()?
+        std.sys.Fs.make_dir_all("more")?
+        std.sys.write_text("more/one.blood", SCREEN)?
+        let args = web_command()
+        args.insert(3, "more/one.blood")?
+        assert ran(args)?.2.starts_with("more/one.blood:1: another file of screens is called one too, and both would be web/screens/one.tsx: rename one")
+    }
+}
+
+test "check-contract, for a contract that fits and one that is out of date" {
+    provide { std.sys.MemFs } {
+        a_project()?
+        std.sys.write_text("contract.marrow", TITLE)?
+        std.sys.write_text("kit/title.blood", "namespace app\npub fn title<Msg>(mut v: ui.View<Msg>, key: str, text: str, t: Theme) {}\n")?
+        std.sys.Fs.make_dir_all("web/ui")?
+        std.sys.write_text("web/ui/title.tsx", "export function Title() {}\n")?
+        let args: Vec<str> = ["check-contract", "contract.marrow", "--kit", "kit", "--web", "web"]
+        assert ran(args)? == (0u8, "1 line fits the kit and the web\n", "")
+        std.sys.write_text("kit/title.blood", "namespace app\npub fn title<Msg>(mut v: ui.View<Msg>, key: str, words: str, t: Theme) {}\n")?
+        let (code, _, wrong) = ran(args)?
+        assert code == 1
+        assert wrong.ends_with("write title(v, key, words as ?, t)\nmarrow: 1 error, the contract is out of date\n")
     }
 }

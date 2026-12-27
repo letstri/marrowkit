@@ -1,0 +1,172 @@
+namespace marrow
+
+// Text laid out in lines of at most WIDTH characters, as prettier does it: what is written says
+// where it may break, a group breaks at all of its places or at none, and the outermost breaks
+// first. So what marrow writes is what a web project's formatter leaves alone.
+
+pub const WIDTH: i64 = 80
+
+pub enum Doc {
+    Text { text: str }
+    /// A space, or the end of the line in a group that breaks.
+    Line
+    /// Nothing, or the end of the line.
+    Soft
+    /// The end of the line, which breaks every group around it.
+    Hard
+    Cat { docs: Vec<Doc> }
+    Group { docs: Vec<Doc>, broken: bool }
+    /// Two spaces deeper, from the next line on.
+    Indent { docs: Vec<Doc> }
+    /// A group and what follows it, which is as deep as the group's inside when that breaks.
+    Chain { docs: Vec<Doc>, then: Vec<Doc> }
+    /// `text` in a group that breaks, nothing in one that does not.
+    Broken { text: str }
+    /// Words that break one by one, each where the line is full.
+    Fill { words: Vec<str> }
+}
+
+pub fn txt(text: str) -> Doc { Doc.Text { text: text.clone() } }
+
+/// Whether something in these always ends its line.
+priv fn has_break(docs: Vec<Doc>) -> bool {
+    for d in docs {
+        let does = match d {
+            Doc.Hard => true,
+            Doc.Cat { docs: inner } => has_break(inner),
+            Doc.Indent { docs: inner } => has_break(inner),
+            Doc.Chain { then, .. } => has_break(then),
+            Doc.Group { broken, .. } => broken,
+            _ => false,
+        }
+        if does { return true }
+    }
+    false
+}
+
+/// A group, which breaks when it holds a Hard or does not fit on its line.
+pub fn group(move docs: Vec<Doc>) -> Doc {
+    let broken = has_break(docs)
+    Doc.Group { docs, broken }
+}
+
+/// `docs` with `between` between each two.
+pub fn joined(move docs: Vec<Doc>, between: Vec<Doc>) -> Vec<Doc> {
+    let out: Vec<Doc> = []
+    for d in move docs {
+        if !out.is_empty() { for b in between { out.push(b.clone()) } }
+        out.push(move d)
+    }
+    out
+}
+
+/// What is still to be written: how deep, whether on one line, and what.
+priv struct Left { depth: u64, flat: bool, doc: Doc }
+
+priv fn width(text: str) -> i64 {
+    let n: i64 = 0
+    for _c in text.chars() { n += 1 }
+    n
+}
+
+/// The text `d` makes, laid out; `one_line`, on one line whatever its length.
+pub fn laid(move d: Doc, one_line: bool) -> str {
+    let out = ""
+    let at: i64 = 0
+    let left: Vec<Left> = [Left { depth: 0, flat: one_line, doc: move d }]
+    while !left.is_empty() {
+        let Left { depth, flat, doc } = left.pop() ?? break
+        match move doc {
+            Doc.Text { text } => {
+                out.push(text)
+                at += width(text)
+            }
+            Doc.Line => {
+                if flat {
+                    out.push(" ")
+                    at += 1
+                } else { at = new_line(mut out, depth) }
+            }
+            Doc.Soft => { if !flat { at = new_line(mut out, depth) } }
+            Doc.Hard => { at = new_line(mut out, depth) }
+            Doc.Broken { text } => {
+                if !flat {
+                    out.push(text)
+                    at += width(text)
+                }
+            }
+            Doc.Cat { docs } => put(mut left, move docs, depth, flat),
+            Doc.Indent { docs } => put(mut left, move docs, depth + 2, flat),
+            Doc.Group { docs, broken } => {
+                let fits = flat || (!broken && fits_line(docs, left, WIDTH - at))
+                put(mut left, move docs, depth, fits)
+            }
+            Doc.Chain { docs, then } => {
+                let then_len = then.len()
+                put(mut left, move then, depth, flat)
+                let fits = flat || fits_line(docs, left, WIDTH - at)
+                if !fits { for i in 0..then_len { left[left.len() - 1 - i].depth = depth + 2 } }
+                put(mut left, move docs, depth, fits)
+            }
+            Doc.Fill { words } => {
+                for i in 0..words.len() {
+                    let n = width(words[i])
+                    if i > 0 && !flat && at + 1 + n > WIDTH { at = new_line(mut out, depth) } else if i > 0 {
+                        out.push(" ")
+                        at += 1
+                    }
+                    out.push(words[i])
+                    at += n
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn new_line(mut out: str, depth: u64) -> i64 {
+    out.push("\n${std.text.repeat(" ", depth)}")
+    depth.to_i64()
+}
+
+priv fn put(mut left: Vec<Left>, move docs: Vec<Doc>, depth: u64, flat: bool) {
+    docs.reverse()
+    for d in move docs { left.push(Left { depth, flat, doc: move d }) }
+}
+
+/// Whether `docs` on one line, and what stands after them on it, fit in `room`.
+priv fn fits_line(docs: Vec<Doc>, after: Vec<Left>, room: i64) -> bool {
+    let left = room
+    if any_ends(docs, true, mut left) { return left >= 0 }
+    for i in 0..after.len() {
+        let at = after.len() - 1 - i
+        if left < 0 || line_ends(after[at].doc, after[at].flat, mut left) { return left >= 0 }
+    }
+    left >= 0
+}
+
+/// Takes the width of `d` from `left`, up to the first end of a line in it: whether there was one.
+priv fn line_ends(d: Doc, flat: bool, mut left: i64) -> bool {
+    match d {
+        Doc.Text { text } => { left -= width(text) }
+        Doc.Line => {
+            if !flat { return true }
+            left -= 1
+        }
+        Doc.Soft => return !flat,
+        Doc.Hard => return true,
+        Doc.Broken { text } => { if !flat { left -= width(text) } }
+        Doc.Cat { docs } => return any_ends(docs, flat, mut left),
+        Doc.Indent { docs } => return any_ends(docs, flat, mut left),
+        Doc.Group { docs, broken } => return any_ends(docs, flat && !broken, mut left),
+        Doc.Chain { docs, then } => return any_ends(docs, flat, mut left) || any_ends(then, flat, mut left),
+        Doc.Fill { words } => { for w in words { left -= width(w) + 1 } }
+    }
+    false
+}
+
+/// The same for several, stopping as soon as there is no room left.
+priv fn any_ends(docs: Vec<Doc>, flat: bool, mut left: i64) -> bool {
+    for d in docs { if left < 0 || line_ends(d, flat, mut left) { return true } }
+    false
+}

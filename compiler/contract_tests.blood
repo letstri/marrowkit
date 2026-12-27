@@ -1,0 +1,105 @@
+namespace marrow
+
+priv const LINES: str = r###"format 1
+
+// A comment, and a component with two functions.
+Button  @/components/ui/button  variant=primary
+  button(v, key, symbol as nothing, label as children, kind as variant: enum, msg as onClick: press, t)
+  link(v, key, label as children, msg as onClick: press, t)
+Dialog(open,as="x") > Card  @/components/ui/dialog
+  dialog(v, key, title as title, w as ignored, close as Dialog.onOpenChange: change, t, body as children)
+List  /{-$show}?page  show=All page=First
+One   /tasks/$id
+"###
+
+priv fn read_all(text: str) -> (Contract, str) {
+    let faults: Vec<Fault> = []
+    let c = Contract {}
+    c.read("c.marrow", text, mut faults)
+    (c, std.text.join([f.message() for f in faults], "\n"))
+}
+
+test "a component's line, its functions, and addresses" {
+    let (c, wrong) = read_all(LINES)
+    assert wrong == ""
+    assert c.calls.len() == 3
+    assert c.calls[0].module == "@/components/ui/button" && c.calls[0].line == 5 && c.calls[1].line == 6
+    assert c.calls[0].slots[2] == (Slot { name: "symbol", role: .Nothing })
+    assert c.calls[0].slots[4] == (Slot { name: "kind", role: .Prop { tag: 0, name: "variant", how: .Enum } })
+    assert c.calls[0].defaults == [("variant", "primary")]
+    assert c.calls[2].tags == [Tag { name: "Dialog", fixed: [("open", ""), ("as", "\"x\"")] }, Tag { name: "Card", fixed: [] }]
+    assert c.calls[2].slots[4] == (Slot { name: "close", role: .Prop { tag: 0, name: "onOpenChange", how: .Change } })
+    assert c.calls[2].slots[6] == (Slot { name: "body", role: .Prop { tag: 1, name: "children", how: .Value } })
+    assert c.routes[0] == (Route { screen: "List", path: "/{-$$show}", params: ["show"], search: ["page"], omits: [("show", "All"), ("page", "First")], line: 9 })
+    assert c.routes[1].params == ["id"]
+}
+
+test "a later file has the last word" {
+    let (c, _) = read_all(LINES)
+    let faults: Vec<Fault> = []
+    c.read("app.marrow", "format 1\nOwn  ../own\n  button(v, key, t)\nOne  /one\n", mut faults)
+    assert faults.is_empty() && c.calls.len() == 3 && c.routes.len() == 2
+    assert c.calls[2].module == "../own" && c.calls[2].path == "app.marrow" && c.routes[1].path == "/one"
+}
+
+test "what is wrong with a line, and what to write" {
+    for (text, said) in [
+        ("", "c.marrow:1: the file is empty: start it with a line that is: format 1"),
+        ("\n// x\nButton  @/b\n", "c.marrow:3: the file does not say its format: start it with a line that is: format 1"),
+        ("format 2\n", "c.marrow:1: the file is written for format 2, and this marrow reads format 1: use a newer marrow"),
+        ("format 1\n  button(v)\n", "c.marrow:2: this function stands under no component: write the component's line over it: Button  @/components/ui/button"),
+        ("format 1\nButton\n", "c.marrow:2: Button has nothing after it: write where it is: a component's module, or a screen's address"),
+        ("format 1\nbutton  @/b\n", "c.marrow:2: button is not a component: write its name, and in brackets the props it always has: Dialog(open)"),
+        ("format 1\nA >\n", "c.marrow:2: the component has no module: write what it is imported from: @/components/ui/button"),
+        ("format 1\nA  @/a  size\n", "c.marrow:2: size is not a default: write the prop and its value: size=default"),
+        ("format 1\nA  @/a\n  a(v, label)\n", "c.marrow:3: a does not say what label becomes: write: label as a prop, label as children, label as nothing, or label as ignored"),
+        ("format 1\nA  @/a\n  a(v, label as x: text)\n", "c.marrow:3: there is no kind text: use enum, check, name, press, change, send or enter; a text, a number and a bool need none"),
+        ("format 1\nA  @/a\n  a(v, label is x)\n", "c.marrow:3: label is x is not a parameter: write: label as a prop, or label as a prop: its kind"),
+        ("format 1\nA > B  @/a\n  a(v, label as C.x)\n", "c.marrow:3: a has no component C: name one of its line's: A, B"),
+        ("format 1\nA  @/a\n  a\n", "c.marrow:3: a is not a function: write it on one line with all its parameters: badge(v, key, text as children, t)"),
+        ("format 1\nOne  /$$id  id=1\n", "c.marrow:2: id cannot be left out of /$$id: write {-$$id} there, which the router takes for one that may be missing"),
+        ("format 1\nOne  /  q=1\n", "c.marrow:2: q cannot be left out of /: write {-$$q} in the address, or q after a ? at its end"),
+        ("format 1\nOne  /  q\n", "c.marrow:2: q is not what an address leaves out: write the param and its value: show=All"),
+    ] { assert read_all(text).1 == said }
+}
+
+priv const KIT: str = r#"namespace app
+pub enum Kind { Primary, IconSm }
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, name: str, kind: Kind, move msg: Option<Msg>, t: Theme) {}
+pub fn field<Msg>(mut v: ui.View<Msg>, key: str, value: str, on: bool, send: |move str| -> Msg, body: |mut ui.View<Msg>| -> ()) {}
+"#
+
+/// What check-contract says of `line` against KIT and a web that has one button.
+priv fn held_to(line: str) -> str {
+    let faults: Vec<Fault> = []
+    let c = Contract {}
+    c.read("c.marrow", "format 1\nButton  @/ui/button\n  $line\n", mut faults)
+    let kit = read("kit/button.blood", KIT, mut faults)
+    let web: Vec<Component> = [Component { module: "@/ui/button", path: "web/button.tsx", text: "const look = { variant: { primary: \"\", \"icon-sm\": \"\" } }\nexport { Button, type Props }\n" }]
+    check_contract(c, [kit], web, mut faults)
+    std.text.join([f.message() for f in faults], "\n")
+}
+
+test "a contract that fits" {
+    assert held_to("button(v, key, label as children, name as aria-label: name, kind as variant: enum, msg as onClick: press, t)") == ""
+    assert held_to("field(v, key, value as value, on as checked, send as onValueChange: send, body as children)") == ""
+    assert held_to("field(v, key, value as nothing, on as ignored, send as onValueChange: send, body as onEnter: enter)") == ""
+}
+
+test "a parameter that changed is said with the line to write" {
+    assert held_to("button(v, key, symbol as nothing, label as children, kind as variant: enum, msg as onClick: press, t)") ==
+        "c.marrow:3: button takes v, key, label, name, kind, msg, t (kit/button.blood:3), and this line has v, key, symbol, label, kind, msg, t: write button(v, key, label as children, name as ?, kind as variant: enum, msg as onClick: press, t)"
+}
+
+test "a function, a kind, a component and a variant that are not there" {
+    assert held_to("gone(v)") == "c.marrow:3: the kit has no function gone: take the line out, or write it for what took its place"
+    assert held_to("field(v, key, value as value: enum, on as checked, send as onValueChange, body as children)") ==
+        "c.marrow:3: field's value is str (kit/button.blood:4), and : enum is for something else: write value as value, or value as value: name\nc.marrow:3: field's send is a function (kit/button.blood:4), which has to have a kind here: write send as onValueChange: send"
+    let faults: Vec<Fault> = []
+    let c = Contract {}
+    c.read("c.marrow", "format 1\nBadge  @/ui/badge\n  button(v, key, label as children, name as aria-label: name, kind as variant: enum, msg as onClick: press, t)\nCard  @/ui/card\n  field(v, key, value as value, on as checked, send as onValueChange: send, body as children)\n", mut faults)
+    let web: Vec<Component> = [Component { module: "@/ui/badge", path: "web/badge.tsx", text: "variant: { primary: \"\" }\nexport function Card() {}\n" }, Component { module: "@/ui/card", path: "", text: "web/card.tsx" }]
+    check_contract(c, [read("kit/button.blood", KIT, mut faults)], web, mut faults)
+    assert std.text.join([f.message() for f in faults], "\n") ==
+        "c.marrow:3: Badge has no variant \"icon-sm\", which the kit's Kind has: add it to web/badge.tsx\nc.marrow:3: web/badge.tsx exports no Badge: export it there, or correct the line over this one\nc.marrow:5: there is no file for @/ui/card: write it, or correct the module; looked for web/card.tsx"
+}

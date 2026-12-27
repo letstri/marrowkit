@@ -1,0 +1,231 @@
+namespace marrow
+
+// Each line of a contract, each shape a screen may have, and each thing it may not.
+
+priv const CONTRACT: str = r###"format 1
+Badge  @/components/ui/badge  variant=plain
+  badge(v, key, text as children, kind as variant: enum, t)
+Button  @/components/ui/button  variant=primary size=default
+  button(v, key, symbol as nothing, label as children, kind as variant: enum, size as size: enum, msg as onClick: press, t)
+  button_named(v, key, symbol as nothing, label as children, name as aria-label: name, kind as variant: enum, size as size: enum, msg as onClick: press, t)
+Checkbox  @/components/ui/checkbox  checked=false
+  checkbox(v, key, label as children, state as checked: check, msg as onCheckedChange: change, t)
+Dialog(open) > DialogContent  @/components/ui/dialog
+  dialog(v, key, title as title, w as ignored, close as Dialog.onOpenChange: change, t, body as children)
+EmptyState  @/components/ui/empty-state
+  empty_state(v, key, bits as nothing, title as title, text as children, t, body as action)
+Field  @/components/ui/field  hint= error=
+  labelled(v, key, label as label, hint as hint, error as error, t, body as children)
+Progress  @/components/ui/progress
+  progress(v, key, name as aria-label: name, share as value, w as ignored, t)
+TextField  @/components/ui/text-field  variant=outline placeholder=
+  text_field(v, key, name as aria-label: name, placeholder as placeholder, value as value, kind as variant: enum, clear as nothing, t, send as onValueChange: send, keys as onEnter: enter)
+Title  @/components/ui/title
+  title(v, key, text as children, t)
+Page  @/components/ui/page
+  page(v, key, scrolls as ignored, t, body as children)
+Col(as="ul")  @/components/ui/layout
+  list(v, key, label as aria-label: name, t, body as children)
+Row(as="li")  @/components/ui/layout
+  item(v, id as key, body as children)
+List  /{-$show}  show=All
+Find  /find?q&page  page=First
+One   /tasks/$id
+Edit  /tasks/$id/edit
+"###
+
+priv fn translated(src: str) -> (str, Vec<Fault>) {
+    let faults: Vec<Fault> = []
+    let c = Contract {}
+    c.read("c.marrow", CONTRACT, mut faults)
+    let out = screens_tsx(read("app/s.blood", src, mut faults), c, mut faults)
+    (out, faults)
+}
+
+/// What a screen that holds `body` gives back, without the lines around it.
+priv fn drawn_as(body: str) -> str {
+    let (out, faults) = translated("namespace app\npub fn one_screen(mut v: ui.View<core.Msg>, m: core.Vm, t: Theme) {\n$body\n}\n")
+    if !faults.is_empty() { return refusal(faults) }
+    let from = (out.find("  return ") ?? 0) + 9
+    out[from..out.len() - 3].clone()
+}
+
+test "a line for each kit call" {
+    for (body, tsx) in [
+        (r#"badge(mut v, "k", "${m.left} left", .Plain, t)"#, "<Badge>{m.left} left</Badge>"),
+        (r#"badge(mut v, "k", m.name, if m.done { .Done } else { .Strong }, t)"#, r#"<Badge variant={m.done ? "done" : "strong"}>{m.name}</Badge>"#),
+        (r#"button(mut v, "k", "", "Add", .Primary, .Default, .Some(core.Msg.Add), t)"#, r#"<Button onClick={() => core.send("Add")}>Add</Button>"#),
+        (r#"button(mut v, "k", "", "Add", ButtonKind.Ghost, .IconSm, .None, t)"#, "(\n    <Button variant=\"ghost\" size=\"icon-sm\" disabled>\n      Add\n    </Button>\n  )"),
+        (r#"button(mut v, "k", "", "Add", .Primary, .Default, if m.can { .Some(core.Msg.Set { id: m.id, to: .Some(3), was: .None }) } else { .None }, t)"#, "(\n    <Button\n      disabled={!m.can}\n      onClick={() => core.send({ Set: { id: m.id, to: 3, was: null } })}\n    >\n      Add\n    </Button>\n  )"),
+        (r#"button_named(mut v, "k", "", "X", "Close ${m.name}", .Primary, .Default, .Some(core.Msg.Back), t)"#, "(\n    <Button\n      aria-label={`Close $${m.name}`}\n      onClick={() => router.history.back()}\n    >\n      X\n    </Button>\n  )"),
+        (r#"checkbox(mut v, "k", "Done", if m.some { .Indeterminate } else if m.done { .Checked } else { .Unchecked }, .Some(core.Msg.Add), t)"#, "(\n    <Checkbox\n      checked={m.some ? \"indeterminate\" : m.done}\n      onCheckedChange={() => core.send(\"Add\")}\n    >\n      Done\n    </Checkbox>\n  )"),
+        (r#"dialog(mut v, "k", "Sure?", 360.0, core.Msg.No, t) { mut v => title(mut v, "h", "One", t) }"#, "(\n    <Dialog open onOpenChange={() => core.send(\"No\")}>\n      <DialogContent title=\"Sure?\">\n        <Title>One</Title>\n      </DialogContent>\n    </Dialog>\n  )"),
+        (r#"empty_state(mut v, "k", "", "Nothing", "", t) { mut _v => }"#, r#"<EmptyState title="Nothing" />"#),
+        (r#"empty_state(mut v, "k", "", "Nothing", m.why, t) { mut v => title(mut v, "h", "One", t) }"#, "(\n    <EmptyState title=\"Nothing\" action={<Title>One</Title>}>\n      {m.why}\n    </EmptyState>\n  )"),
+        (r#"labelled(mut v, "k", "Name", "", m.wrong, t) { mut v => badge(mut v, "b", "x", .Plain, t) }"#, "(\n    <Field label=\"Name\" error={m.wrong}>\n      <Badge>x</Badge>\n    </Field>\n  )"),
+        (r#"progress(mut v, "k", "Copying", 0.50, 200.0, t)"#, r#"<Progress aria-label="Copying" value={0.5} />"#),
+        (r#"text_field(mut v, "k", "Name", "", m.name, .Outline, .None, t, { move s => core.Msg.Name { text: s } }) { mut _v => }"#, "(\n    <TextField\n      aria-label=\"Name\"\n      value={m.name}\n      onValueChange={(s) => core.send({ Name: { text: s } })}\n    />\n  )"),
+        (r#"text_field(mut v, "k", "Name", "Any", "", .Filled, .None, t, { s => core.Msg.Name { text: s } }) { mut v => v.on_key(ui.KeyIn.Enter, ui.Mods {}, core.Msg.Add) }"#, "(\n    <TextField\n      aria-label=\"Name\"\n      placeholder=\"Any\"\n      value=\"\"\n      variant=\"filled\"\n      onValueChange={(s) => core.send({ Name: { text: s } })}\n      onEnter={() => core.send(\"Add\")}\n    />\n  )"),
+        (r#"title(mut v, "k", r"\d {x}", t)"#, r#"<Title>{"\\d {x}"}</Title>"#),
+        (r#"page(mut v, "k", m.scrolls, t) { mut v => title(mut v, "h", "One", t) }"#, "(\n    <Page>\n      <Title>One</Title>\n    </Page>\n  )"),
+        (r#"list(mut v, "k", "Tasks", t) { mut v => for row in m.rows { item(mut v, row.id) { mut v => title(mut v, "h", row.name, t) } } }"#, "(\n    <Col as=\"ul\" aria-label=\"Tasks\">\n      {m.rows.map((row) => (\n        <Row key={row.id} as=\"li\">\n          <Title>{row.name}</Title>\n        </Row>\n      ))}\n    </Col>\n  )"),
+    ] { assert drawn_as(body) == tsx }
+}
+
+test "boxes, and a loop in one is a list" {
+    assert drawn_as(r#"v.col("a", ui.Box { w: .Hug, align: .Center, gap: SPACE_12 }) { mut v => v.spacer("s", .Fill, .Hug) }"#) == "(\n    <Col fill={false} gap={12} align=\"center\">\n      <Spacer />\n    </Col>\n  )"
+    assert drawn_as(r#"v.row("a", ui.Box { w: .Fill, h: .Hug, align: .Start, gap: 0.0 }) { mut v => }"#) == "<Row />"
+    assert drawn_as("v.col(\"a\", ui.Box {}) { mut v =>\nfor row in m.rows {\nv.row_at(\"r\", row.id, ui.Box { gap: SPACE_1 }) { mut v =>\ntitle(mut v, \"h\", row.name, t)\n}\n}\n}") == "(\n    <Col as=\"ul\">\n      {m.rows.map((row) => (\n        <Row key={row.id} as=\"li\" gap={1}>\n          <Title>{row.name}</Title>\n        </Row>\n      ))}\n    </Col>\n  )"
+}
+
+test "if, as what is drawn and as a value" {
+    assert drawn_as("if m.a { title(mut v, \"h\", \"One\", t) }") == "m.a && <Title>One</Title>"
+    assert drawn_as("if m.a {} else { title(mut v, \"h\", \"One\", t) }") == "!m.a && <Title>One</Title>"
+    assert drawn_as("if m.rows.is_empty() && !m.a || m.n >= 2 { title(mut v, \"h\", \"One\", t) }") == "((m.rows.length === 0 && !m.a) || m.n >= 2) && <Title>One</Title>"
+    assert drawn_as("if !m.rows.is_empty() { title(mut v, \"h\", \"One\", t)\ntitle(mut v, \"i\", \"Two\", t) } else if m.show == core.Show.All { badge(mut v, \"b\", if m.n == 1 { \"one\" } else { \"$${m.n} of $${m.of}\" }, .Plain, t) } else { v.spacer(\"s\", .Fill, .Hug) }") == "m.rows.length > 0 ? (\n    <>\n      <Title>One</Title>\n      <Title>Two</Title>\n    </>\n  ) : m.show === \"All\" ? (\n    <Badge>{m.n === 1 ? \"one\" : `$${m.n} of $${m.of}`}</Badge>\n  ) : (\n    <Spacer />\n  )"
+}
+
+test "a message to a screen is a link to its address" {
+    assert drawn_as(going("One { id: m.id }")) == "(\n    <Button\n      render={\n        <Link\n          to=\"/tasks/$$id\"\n          params={{ id: m.id }}\n          activeOptions={{ exact: true }}\n        />\n      }\n    >\n      Go\n    </Button>\n  )"
+    assert drawn_as(going("Edit { id: 1 }")) == "(\n    <Button render={<Link to=\"/tasks/$$id/edit\" params={{ id: 1 }} />}>\n      Go\n    </Button>\n  )"
+    assert drawn_as(going("Find { q: \"a b\", page: .First }")) == "<Button render={<Link to=\"/find\" search={{ q: \"a b\" }} />}>Go</Button>"
+    assert drawn_as(going("List { show: .NotYet }")).contains("params={{ show: \"not-yet\" }}")
+    assert drawn_as(going("List { show: core.Show.All }")).contains("params={{ show: undefined }}")
+}
+
+priv fn going(to: str) -> str { "button(mut v, \"k\", \"\", \"Go\", .Primary, .Default, .Some(core.Msg.Go { to: core.Screen.$to }), t)" }
+
+test "a whole file" {
+    let (out, faults) = translated(r#"namespace app
+
+/// The first.
+pub fn first_screen(mut view: ui.View<core.Msg>, m: core.FirstVm, rows: Vec<core.Row>, core: u64, theme: Theme) {
+    row_part(mut view, m.row, core, theme)
+}
+
+priv fn row_part(mut v: ui.View<core.Msg>, row: core.Row, n: u64, t: Theme) {
+    title(mut v, "h", row.r#type, t)
+    badge(mut v, "b", "$n", .Plain, t)
+}
+
+fn not_drawn(n: u64) -> u64 { n + 1 }
+"#)
+    assert faults.is_empty()
+    assert out == r#"// Generated by marrow from s.blood. Do not edit.
+import { Badge } from "@/components/ui/badge"
+import { Title } from "@/components/ui/title"
+import type { FirstVm, Row as RowType } from "@/marrow/types"
+
+/** The first. */
+export function FirstScreen({
+  m,
+  rows,
+  core_,
+}: {
+  m: FirstVm
+  rows: RowType[]
+  core_: number
+}) {
+  return <RowPart row={m.row} n={core_} />
+}
+
+function RowPart({ row, n }: { row: RowType; n: number }) {
+  return (
+    <>
+      <Title>{row.type}</Title>
+      <Badge>{n}</Badge>
+    </>
+  )
+}
+"#
+}
+
+/// Every statement here is wrong, once; what is said of each is in the test.
+priv const REFUSED: str = r##"namespace app
+pub fn bad_screen(mut v: ui.View<core.Msg>, m: core.Vm, t: Theme) {
+    let n = m.left + 1
+    title(mut v, "a", "$n", t)
+    title(mut v, "b", m.name.trim(), t)
+    title(mut v, "c", label(m), t)
+    title(mut v, "d", now, t)
+    title(mut v, "e", "${m.left * 2} left", t)
+    title(mut v, "f", m.names[0], t)
+    badge(mut v, "g", "x", m.kind, t)
+    badge(
+        mut v,
+        "h",
+        "x",
+        .Plain,
+        m.extra,
+        t,
+    )
+    date_picker(mut v, "i", m.day, { move d => core.Msg.Day { d } }, t)
+    v.canvas("j", 10.0) { mut c => c.fill(1) }
+    v.col("k", ui.Box { w: .Fixed { pt: 200.0 } }) { mut v =>
+        title(mut v, "l", m.a + m.b, t)
+        v.row("m", ui.Box { justify: .End }) { mut v => v.text("n", "x", 1) }
+    }
+    match m.show {
+        .All => title(mut v, "o", "All", t),
+        _ => {}
+    }
+    if m.note is .Some(note) { title(mut v, "p", note, t) }
+    if m.count() > 1 { title(mut v, "q", m.gone(), t) } else { title(mut v, "r", PAGE_W, t) }
+    for i in 0..3 { title(mut v, "s$i", "x", t) }
+    for row in m.rows { title(mut v, "t", row.name, t) }
+    button(mut v, "u", "gear", "Set", .Primary, .Default, .Some(core.Msg.Add), t)
+    button(mut v, "w", "", "Go", .Primary, .Default, .Some(core.Msg.Go { to: core.Screen.Lost }), t)
+    button(mut v, "x", "", "Go", .Primary, .Default, if m.can { .Some(core.Msg.Go { to: core.Screen.One { id: 1 } }) } else { .None }, t)
+    checkbox(mut v, "y", "Go", .Checked, .Some(core.Msg.Go { to: core.Screen.One { id: 1 } }), t)
+    text_field(mut v, "z", "", "Name", m.name, .Outline, .None, t, { move s => core.Msg.Name { text: s } }) { mut _v => }
+    text_field(mut v, "z", "Name", "", m.name, .Outline, .None, t, { move s => core.Msg.Name { text: s } }) { mut v => v.on_key(ui.KeyIn.Escape, ui.Mods {}, core.Msg.Add) }
+    v.on_key(ui.KeyIn.Enter, ui.Mods {}, core.Msg.Add)
+    button(mut v, "u", "", "Set", .Primary, .Default, .Some(core.Msg.Set(m.id)), t)
+    button(mut v, "u", "", "Set", .Primary, .Default, .Some(core.Msg.Go { to: core.Screen.List { show: m.show } }), t)
+    v.col("k", ui.Box { gap: 3.0 }) { mut v => }
+    n += 1
+}
+pub fn odd<Msg>(mut v: ui.View<Msg>, key: str, t: Theme) {}
+pub fn desktop_screen(mut v: ui.View<core.Msg>, m: ui.Rect, t: Theme) {}
+"##
+
+priv const SAID: str = r##"app/s.blood:3: a screen works nothing out, and this names something it did: make it a field of the view model
+app/s.blood:5: a screen works nothing out, and m.name.trim(..) does: make the result a field of the view model
+app/s.blood:6: a screen works nothing out, and label(..) does: make the result a field of the view model
+app/s.blood:7: now is not something this screen was given: use the view model's fields; what the platform knows is the shell's
+app/s.blood:8: a screen works nothing out, and * does: make the result a field of the view model
+app/s.blood:9: a screen takes nothing out of a list by its place: make it a field of the view model
+app/s.blood:10: a kind or a size that is not named here: write its name, or an if between two of them
+app/s.blood:11: badge is given 6 arguments here, and c.marrow:3 has 5: change that line to the parameters badge has now
+app/s.blood:19: date_picker is in no contract, so it has no component on the web: add its line to the app's routes file, under the component it is, or make this a platform screen
+app/s.blood:20: v.canvas is the desktop's own: use a kit call, or make this a platform screen
+app/s.blood:21: a box here is as wide as its room or as its children: write w: .Fill or w: .Hug; a width of its own is a component's
+app/s.blood:22: a screen works nothing out, and + does: make the result a field of the view model
+app/s.blood:23: a box here puts its children at its start: put v.spacer(key, .Fill, .Hug) before what goes to the end
+app/s.blood:23: v.text is the desktop's own: use a kit call, or make this a platform screen
+app/s.blood:25: match is not carried over: write an if for each case, or make what it chooses a field of the view model
+app/s.blood:29: an if here asks a yes or no, and is takes a value apart: make the answer a bool of the view model, and what it holds a field beside it
+app/s.blood:30: a screen works nothing out, and m.count(..) does: make the result a field of the view model
+app/s.blood:30: a screen works nothing out, and m.gone(..) does: make the result a field of the view model
+app/s.blood:30: PAGE_W is a constant, which the web does not have: write the value, or make it a field of the view model
+app/s.blood:31: a loop over numbers draws the same thing again: loop over a list in the view model
+app/s.blood:32: what this loop draws is not one box with an id of its own, so neither the desktop nor React can tell its items apart: put it in v.row_at("row", row.id, ..)
+app/s.blood:33: the web's Button has nothing like the symbol of button: leave it empty, or make this a platform screen
+app/s.blood:34: the screen Lost has no address: add its line to the routes file: Lost  /lost
+app/s.blood:35: a link that is sometimes disabled: draw it only when it leads somewhere: if can { .. }
+app/s.blood:36: this control goes to a screen, and only a button can be a link: use a button, or a message of the core's
+app/s.blood:37: this text_field has no name, so a screen reader cannot say what it is: write its name
+app/s.blood:38: a key other than Enter alone: leave it to the platform: the app's shell binds its own keys
+app/s.blood:39: a key is bound outside a field: bind it in a text field's block, or in the app's shell
+app/s.blood:40: core.Msg.Set is given its fields without their names: write core.Msg.Set { field: value }
+app/s.blood:41: the address leaves show out when it is All, and here it is not said which it is: write the value: one link for each
+app/s.blood:42: a gap that is not one of the kit's: write SPACE_1 to SPACE_12, as theme.blood has them
+app/s.blood:43: n draws nothing: a screen holds only boxes, kit calls, if and for; the rest belongs in the core
+app/s.blood:45: odd draws and is not a screen: write it: fn odd(mut v: ui.View<Msg>, m: Vm, t: Theme); a piece any app could use is a component of its own, with a line in the contract
+app/s.blood:46: a screen takes ui.Rect, which is not the core's: give it a view model, or a part of one: a struct of the core that derives std.Json
+marrow: 34 errors, nothing written"##
+
+test "each statement that cannot be carried over is one error, on its line" {
+    let (_, faults) = translated(REFUSED)
+    assert refusal(faults) == SAID
+}

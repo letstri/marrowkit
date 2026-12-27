@@ -1,0 +1,452 @@
+namespace marrow
+
+// Screens as React components. A screen is a function that shows a view model:
+//
+//     pub fn list_screen(mut v: ui.View<tasks.Msg>, m: tasks.ListVm, t: Theme)
+//
+// and what it may hold is the list in docs/COMPILER.md: boxes, kit calls named in the contract, `if`,
+// `for`, and values without arithmetic. Everything else is refused, once a statement, and the rest of
+// the screen is still read. Which component a call is, and what its arguments become, is all in the
+// contract: nothing here knows a button.
+
+/// The names a screen's React code has for itself.
+priv const CORE_HOOK: str = "core"
+priv const ROUTER_HOOK: str = "router"
+
+/// One file being translated.
+priv struct Work {
+    contract: Contract,
+    /// The file's own functions that draw, each a component, with the names of what it takes.
+    own: Vec<(str, Vec<str>)>,
+    path: str,
+    src: str,
+    faults: Vec<Fault>,
+    /// The components used, each with its module.
+    uses: Vec<(str, str)> = [],
+    types: Vec<str> = [],
+    /// Of the function being read: what it can name, its view and its theme, and which hooks it needs.
+    names: Vec<str> = [],
+    v: str = "v",
+    theme: str = "t",
+    core: bool = false,
+    router: bool = false,
+    /// The line a translation is about.
+    line: u64 = 0,
+    /// In the test of an `if`, where `{` starts its block.
+    cond: bool = false,
+}
+
+/// One argument of a call: a value, or a block of views.
+priv enum Arg {
+    Value { js: Js, line: u64 }
+    Block { kids: Vec<Js>, line: u64 }
+}
+
+/// The screens of `f` in TypeScript.
+pub fn screens_tsx(f: File, contract: Contract, mut faults: Vec<Fault>) -> str {
+    let w = Work { contract: contract.clone(), own: [(g.name.clone(), [p.name.clone() for p in g.params[1..std.num.max(g.params.len() - 1, 1)]]) for g in f.fns if draws(g)], path: f.path.clone(), src: f.src.clone(), faults: [] }
+    let body = ""
+    for g in f.fns {
+        if !draws(g) { continue }
+        body.push("\n${jsdoc(f, "", g.top)}${component(mut w, f, g)}")
+    }
+    if w.own.is_empty() { w.faults.push(f.fault(1, "there is no screen in this file", "write one: pub fn name(mut v: ui.View<Msg>, m: Vm, t: Theme)")) }
+    for (name, _) in w.own { for (used, module) in w.uses { if variant(name) == used { w.faults.push(f.fault(1, "$name would be the component $used, which is also $module's", "rename the function")) } } }
+    faults.append_cloned(w.faults)
+    let source = std.path.file_name(f.path) ?? f.path.clone()
+    "$GENERATED$source. Do not edit.\n${imports(w)}$body"
+}
+
+/// Whether `g` draws: a function that takes a view.
+priv fn draws(g: Fn) -> bool { !g.params.is_empty() && (g.params[0].ty.name == "ui.View" || g.params[0].ty.name == "View") }
+
+/// The imports, one a module: other packages first, then the app's, each by name.
+priv fn imports(w: Work) -> str {
+    let modules: Vec<str> = []
+    for (_, m) in w.uses { if !modules.contains(m) { modules.push(m.clone()) } }
+    modules.sort()
+    let ordered = [m.clone() for m in modules if !m.starts_with("@/")]
+    ordered.append_cloned([m.clone() for m in modules if m.starts_with("@/")])
+    let out = ""
+    for m in ordered {
+        let names = [n.clone() for (n, of) in w.uses if of == m]
+        names.sort()
+        names.dedup()
+        out.push(import_line("import", names, m))
+    }
+    let types = w.types.clone()
+    types.sort()
+    types.dedup()
+    if !types.is_empty() { out.push(import_line("import type", types, "@/marrow/types")) }
+    out
+}
+
+priv fn import_line(word: str, names: Vec<str>, module: str) -> str {
+    let inside = joined([txt(n) for n in names], [txt(","), Doc.Line])
+    let doc = group([txt("$word {"), Doc.Indent { docs: [Doc.Line, Doc.Cat { docs: inside }] }, Doc.Broken { text: "," }, Doc.Line, txt("} from \"$module\"")])
+    "${laid(doc, false)}\n"
+}
+
+priv fn component(mut w: Work, f: File, g: Fn) -> str {
+    w.line = g.line
+    let last = g.params.len() - 1
+    if !g.generics.is_empty() || last == 0 || g.params[last].ty.name != "Theme" {
+        w.faults.push(f.fault(g.line, "${g.name} draws and is not a screen", "write it: fn ${g.name}(mut v: ui.View<Msg>, m: Vm, t: Theme); a piece any app could use is a component of its own, with a line in the contract"))
+        return ""
+    }
+    w.names = []
+    w.v = g.params[0].name.clone()
+    w.theme = g.params[last].name.clone()
+    w.core = false
+    w.router = false
+    let given: Vec<str> = []
+    let typed: Vec<str> = []
+    for p in g.params[1..last] {
+        w.names.push(p.name.clone())
+        given.push(local(p.name))
+        typed.push("${local(p.name)}: ${prop_type(mut w, f, p.ty)}")
+    }
+    let r = Reader { toks: [f.toks[i].clone() for i in g.body.from..g.body.to], at: 0 }
+    r.toks.push(Tok { kind: .End, text: "", line: if g.body.to < f.toks.len() { f.toks[g.body.to].line } else { g.line }, at: 0 })
+    let kids: Vec<Js> = []
+    while !r.ended() { if statement(mut w, mut r) is .Some(x) { kids.push(x) } }
+    no_keys(mut w, kids)
+    let hooks = ""
+    if w.core {
+        hooks.push("  const ${CORE_HOOK} = useCore()\n")
+        w.uses.push(("useCore", "@/marrow/react"))
+    }
+    if w.router {
+        hooks.push("  const ${ROUTER_HOOK} = useRouter()\n")
+        w.uses.push(("useRouter", "@tanstack/react-router"))
+    }
+    if !hooks.is_empty() { hooks.push("\n") }
+    let one = "{ ${std.text.join(given, ", ")} }: { ${std.text.join(typed, "; ")} }"
+    let export = if g.public { "export " } else { "" }
+    let head = "${export}function ${variant(g.name)}(${if given.is_empty() { "" } else { one }}) {"
+    if head.len() > 80 { head = "${export}function ${variant(g.name)}({\n  ${std.text.join(given, ",\n  ")},\n}: {\n  ${std.text.join(typed, "\n  ")}\n}) {" }
+    let shown = if kids.is_empty() { js_raw("null") } else { together(kids, true) }
+    let doc = if shown is .El { .. } { bracketed(shown) } else { js_doc(shown) }
+    "$head\n$hooks${laid(Doc.Indent { docs: [txt("  return "), doc] }, false)}\n}\n"
+}
+
+/// A name of the screen's as a JavaScript one: not a word JavaScript or the hooks have taken.
+priv fn local(name: str) -> str { if name == CORE_HOOK || name == ROUTER_HOOK { "${name}_" } else { argument(name) } }
+
+/// The TypeScript of a screen's parameter: a type of the core's, by its name there.
+priv fn prop_type(mut w: Work, f: File, t: Type) -> str {
+    match t.name {
+        "str" => return "string",
+        "bool" => return "boolean",
+        "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => return "number",
+        "Vec" => { if t.args.len() == 1 { return "${prop_type(mut w, f, t.args[0])}[]" } }
+        _ => {}
+    }
+    if t.args.is_empty() && t.name.contains(".") && !t.name.starts_with("ui.") {
+        let own = t.name[(t.name.rfind(".") ?? 0) + 1..].clone()
+        // A core has a Row as often as not, and so has the kit.
+        let taken = own is "Row" | "Col" | "Spacer" | "Link" || w.own.any(|o| variant(o.0) == own) || w.contract.calls.any(|c| c.tags.any(|x| x.name == own))
+        w.types.push(if taken { "$own as ${own}Type" } else { own.clone() })
+        return if taken { "${own}Type" } else { own }
+    }
+    w.faults.push(f.fault(w.line, "a screen takes ${t.text()}, which is not the core's", "give it a view model, or a part of one: a struct of the core that derives std.Json"))
+    "never"
+}
+
+/// Several nodes where one is wanted.
+priv fn together(kids: Vec<Js>, alone: bool) -> Js {
+    if kids.len() == 1 && !(alone && kids[0] is .Call { .. } | .Str { .. } | .Mix { .. } | .Raw { .. }) { return kids[0].clone() }
+    Js.El { tag: "", props: [], kids: kids.clone() }
+}
+
+/// Goes past `{` and what a closure takes, and reads its views up to `}`.
+priv fn block(mut w: Work, mut r: Reader) -> Vec<Js> {
+    let _ = r.take("{")
+    let before = w.v.clone()
+    if r.sees("=>", 2) {
+        let _ = r.take("mut")
+        w.v = r.dotted()
+        let _ = r.take("=>")
+    }
+    let out: Vec<Js> = []
+    while !r.sees("}") && !r.ended() { if statement(mut w, mut r) is .Some(x) { out.push(x) } }
+    let _ = r.take("}")
+    w.v = before
+    out
+}
+
+/// One statement: what it draws, or nothing and a fault. Either way the place is after it.
+priv fn statement(mut w: Work, mut r: Reader) -> Option<Js> {
+    let start = r.at
+    w.line = 0
+    if r.take("if") { return choice(mut w, mut r) }
+    if r.take("for") { return repeated(mut w, mut r) }
+    try { .Some(drawn(mut w, mut r)?) } catch { Refused { what, cure } => {
+        w.faults.push(fault_at(w.path, if w.line > 0 { w.line } else { r.line() }, what, cure))
+        // To the end of the statement; what is drawn inside it is read for its own faults.
+        r.at = start
+        r.skip_to(["("], true)
+        if r.take("(") {
+            r.skip_to([], false)
+            let _ = r.take(")")
+            while r.sees("{") { if r.sees("mut", 1) && r.sees(w.v, 2) { let _ = block(mut w, mut r) } else { past_block(mut r) } }
+        }
+        if r.at == start || r.line() == r.toks[r.at - 1].line { r.skip_to([], true) }
+        if r.at == start { r.at += 1 }
+        .None
+    } }
+}
+
+priv fn past_block(mut r: Reader) {
+    let _ = r.take("{")
+    r.skip_to([], false)
+    let _ = r.take("}")
+}
+
+/// The rest of an `if`: what is drawn when, or a fault.
+priv fn choice(mut w: Work, mut r: Reader) -> Option<Js> {
+    let start = r.at
+    let cond: Option<Js> = .None
+    w.cond = true
+    try {
+        let x = value(mut w, mut r)?
+        if !r.sees("{") { fail unread(r) }
+        cond = .Some(x)
+    } catch { Refused { what, cure } => {
+        w.faults.push(fault_at(w.path, r.line(), what, cure))
+        // What `is .Some(x)` names is known in the block, so that it is one fault.
+        if r.sees("is") { while !r.sees("{") && !r.ended() {
+            if r.toks[r.at].kind == Kind.Name { w.names.push(r.toks[r.at].text.clone()) }
+            r.at += 1
+        } }
+        r.at = start
+        r.skip_to(["{"], false)
+    } }
+    w.cond = false
+    let yes = block(mut w, mut r)
+    let no: Vec<Js> = []
+    if r.take("else") { if r.take("if") { if choice(mut w, mut r) is .Some(x) { no.push(x) } } else { no = block(mut w, mut r) } }
+    no_keys(mut w, yes)
+    no_keys(mut w, no)
+    let .Some(c) = cond else { return .None }
+    if yes.is_empty() && no.is_empty() { return .None }
+    if no.is_empty() { return .Some(op("&&", [c, together(yes, true)])) }
+    if yes.is_empty() { return .Some(op("&&", [negated(c), together(no, true)])) }
+    .Some(op("?", [c, together(yes, true), together(no, true)]))
+}
+
+/// The rest of a `for`.
+priv fn repeated(mut w: Work, mut r: Reader) -> Option<Js> {
+    let start = r.at
+    let line = r.line()
+    let known = w.faults.len()
+    let item = r.dotted()
+    let over = ""
+    w.cond = true
+    try {
+        if item.is_empty() || !r.take("in") { fail Refused { what: "a loop here gives one name to each item", cure: "write for row in m.rows; what it takes apart is a field in the view model" } }
+        let list = value(mut w, mut r)?
+        if r.sees("..") { fail Refused { what: "a loop over numbers draws the same thing again", cure: "loop over a list in the view model" } }
+        if list is .Raw { text } { over = text.clone() } else { fail Refused { what: "a loop goes over a list of the view model's", cure: "make what it goes over a field of it" } }
+    } catch { Refused { what, cure } => {
+        w.faults.push(fault_at(w.path, r.line(), what, cure))
+        r.at = start
+        r.skip_to(["{"], false)
+    } }
+    w.cond = false
+    w.names.push(item.clone())
+    let kids = block(mut w, mut r)
+    let _ = w.names.pop() ?? ""
+    no_keys(mut w, kids)
+    if w.faults.len() > known { return .None }
+    let keyed = if kids.len() == 1 && kids[0] is .El { props, .. } { props.any(|p| p.0 == "key") } else { false }
+    if !keyed {
+        w.faults.push(fault_at(w.path, line, "what this loop draws is not one box with an id of its own, so neither the desktop nor React can tell its items apart", "put it in v.row_at(\"${item}\", ${item}.id, ..)"))
+        return .None
+    }
+    .Some(Js.Call { of: "$over.map", args: [Js.Arrow { arg: local(item), body: kids }] })
+}
+
+/// A call that draws.
+priv fn drawn(mut w: Work, mut r: Reader) -> Js fails { Refused } {
+    let name = r.dotted()
+    match name {
+        "let" => {
+            // Known from here on, so what uses it is not a second fault.
+            let own = r.dotted()
+            if !own.is_empty() { w.names.push(own) }
+            w.line = r.line()
+            fail Refused { what: "a screen works nothing out, and this names something it did", cure: "make it a field of the view model" }
+        }
+        "match" => fail Refused { what: "match is not carried over", cure: "write an if for each case, or make what it chooses a field of the view model" },
+        "while" | "loop" => fail Refused { what: "$name is not carried over", cure: "write for over a list of the view model" },
+        "return" => fail Refused { what: "a screen is drawn to its end", cure: "put the rest in the else of an if" },
+        _ => {}
+    }
+    if name.is_empty() || !r.take("(") { fail Refused { what: "${if name.is_empty() { "${r.toks[r.at].text}" } else { name }} draws nothing", cure: "a screen holds only boxes, kit calls, if and for; the rest belongs in the core" } }
+    let line = r.toks[r.at - 1].line
+    if name.starts_with("${w.v}.") { return boxed(mut w, mut r, name[w.v.len() + 1..].clone(), line)? }
+    let ours = w.own.any(|o| o.0 == name) || w.contract.calls.any(|c| c.name == name)
+    if !ours { fail Refused { what: "$name is in no contract, so it has no component on the web", cure: "add its line to the app's routes file, under the component it is, or make this a platform screen" } }
+    let given = arguments(mut w, mut r)?
+    w.line = line
+    for (own, takes) in w.own { if own == name { return own_call(name, takes, given)? } }
+    for c in w.contract.calls { if c.name == name { return kit_call(mut w, c.clone(), given)? } }
+    fail Refused { what: "$name is no component", cure: "add its line to the app's routes file" }
+}
+
+/// The arguments up to `)`, and the blocks after it.
+priv fn arguments(mut w: Work, mut r: Reader) -> Vec<Arg> fails { Refused } {
+    let out: Vec<Arg> = []
+    while !r.sees(")") && !r.ended() {
+        out.push(argument_at(mut w, mut r)?)
+        if !r.take(",") && !r.sees(")") { fail unread(r) }
+    }
+    let _ = r.take(")")
+    while r.sees("{") { out.push(argument_at(mut w, mut r)?) }
+    out
+}
+
+priv fn argument_at(mut w: Work, mut r: Reader) -> Arg fails { Refused } {
+    let line = r.line()
+    if r.take("mut") {
+        let _ = r.dotted()
+        return Arg.Value { js: js_raw(""), line }
+    }
+    if r.take(w.theme) { return Arg.Value { js: js_raw(""), line } }
+    if !r.sees("{") { return Arg.Value { js: value(mut w, mut r)?, line } }
+    if r.sees("mut", 1) || r.sees("_v", 1) { return Arg.Block { kids: block(mut w, mut r), line } }
+    let _ = r.take("{")
+    let _ = r.take("move")
+    let name = r.dotted()
+    if name.is_empty() || !r.take("=>") { fail Refused { what: "this closure is not one that makes a message", cure: "write { move s => Msg.Name { field: s } }" } }
+    w.names.push(name.clone())
+    let body = value(mut w, mut r)?
+    let _ = w.names.pop() ?? ""
+    if !r.take("}") { fail unread(r) }
+    Arg.Value { js: Js.Arrow { arg: local(name), body: [body] }, line }
+}
+
+/// Why the token at the place does not go on with a value.
+priv fn unread(r: Reader) -> Refused {
+    let it = r.toks[r.at].text.clone()
+    match it {
+        "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" => Refused { what: "a screen works nothing out, and $it does", cure: "make the result a field of the view model" },
+        "is" => Refused { what: "an if here asks a yes or no, and is takes a value apart", cure: "make the answer a bool of the view model, and what it holds a field beside it" },
+        "[" => Refused { what: "a screen takes nothing out of a list by its place", cure: "make it a field of the view model" },
+        _ => Refused { what: "$it does not go on with what is before it here", cure: "make the value a field of the view model" },
+    }
+}
+
+/// A box, the room between, or what else is asked of the view itself. The place is after `(`.
+priv fn boxed(mut w: Work, mut r: Reader, what: str, line: u64) -> Js fails { Refused } {
+    if what == "spacer" {
+        let given = arguments(mut w, mut r)?
+        w.line = line
+        if given.len() != 3 || !is_case(given[1], "Fill") || !is_case(given[2], "Hug") { fail Refused { what: "a spacer of a size of its own", cure: "write v.spacer(key, .Fill, .Hug), or give the box round it a gap" } }
+        w.uses.push(("Spacer", LAYOUT))
+        return Js.El { tag: "Spacer", props: [], kids: [] }
+    }
+    if what == "on_key" {
+        let given = arguments(mut w, mut r)?
+        w.line = line
+        if given.len() == 3 && given[2] is .Value { js, .. } && is_case(given[0], "Enter") && given[1] is .Value { js: mods, .. } && mods == (Js.Obj { fields: [] }) { return Js.El { tag: KEYS, props: [("Enter", js.clone()), ("line", js_raw("$line"))], kids: [] } }
+        fail Refused { what: "a key other than Enter alone", cure: "leave it to the platform: the app's shell binds its own keys" }
+    }
+    if !(what is "row" | "col" | "row_at" | "col_at") { fail Refused { what: "${w.v}.$what is the desktop's own", cure: "use a kit call, or make this a platform screen" } }
+    let props: Vec<(str, Js)> = []
+    let _ = argument_at(mut w, mut r)?
+    let _ = r.take(",")
+    if what.ends_with("_at") {
+        props.push(("key", value(mut w, mut r)?))
+        let _ = r.take(",")
+    }
+    props.append_cloned(box_props(mut r)?)
+    let _ = r.take(",")
+    let _ = r.take(")")
+    if !r.sees("{") { fail Refused { what: "a box whose inside is somewhere else", cure: "write its block here: { mut v => .. }" } }
+    let kids = block(mut w, mut r)
+    no_keys(mut w, kids)
+    let tag = if what.starts_with("row") { "Row" } else { "Col" }
+    w.uses.push((tag.clone(), LAYOUT))
+    // A box that holds a loop of boxes and nothing else is a list, and a screen reader says how long.
+    if kids.len() == 1 && kids[0] is .Call { of, args } && args[0] is .Arrow { arg, body } && body[0] is .El { tag: inner, props: own, kids: inside } && inner is "Row" | "Col" && !own.any(|p| p.0 == "as") {
+        let item: Vec<(str, Js)> = [("as", js_str("li"))]
+        for p in own { item.push(p.clone()) }
+        item.sort_by({ (a: (str, Js), b: (str, Js)) -> Ordering => (b.0 == "key").cmp(a.0 == "key") })
+        let at = if !props.is_empty() && props[0].0 == "key" { 1u64 } else { 0u64 }
+        props.insert(at, ("as", js_str("ul"))) ?? ()
+        let list = Js.Call { of: of.clone(), args: [Js.Arrow { arg: arg.clone(), body: [Js.El { tag: inner.clone(), props: item, kids: inside.clone() }] }] }
+        return Js.El { tag, props, kids: [list] }
+    }
+    Js.El { tag, props, kids }
+}
+
+/// Where the boxes are on the web.
+pub const LAYOUT: str = "@/components/ui/layout"
+
+/// What stands for a field's keys until the field takes them.
+priv const KEYS: str = "keys"
+
+/// A fault for a key that is bound outside a field.
+priv fn no_keys(mut w: Work, kids: Vec<Js>) {
+    for k in kids {
+        if k is .El { tag, props, .. } && tag == KEYS && props[1].1 is .Raw { text } { w.faults.push(fault_at(w.path, text.parse_u64() ?? 1, "a key is bound outside a field", "bind it in a text field's block, or in the app's shell")) }
+    }
+}
+
+priv fn is_case(a: Arg, name: str) -> bool { if a is .Value { js, .. } && js is .Case { name: own, .. } { own == name } else { false } }
+
+/// `ui.Box { w: .Fill, gap: SPACE_2, align: .Center }` as props, without what a box is anyway.
+priv fn box_props(mut r: Reader) -> Vec<(str, Js)> fails { Refused } {
+    if !(r.dotted() is "ui.Box" | "") || !r.take("{") { fail Refused { what: "a box is not written here", cure: "write ui.Box { .. } in place, with w, gap and align" } }
+    let out: Vec<(str, Js)> = []
+    while !r.sees("}") && !r.ended() {
+        let name = r.dotted()
+        if !r.take(":") { fail unread(r) }
+        let dot = r.take(".")
+        let said = r.toks[r.at].text.clone()
+        r.at += 1
+        if !(r.sees(",") || r.sees("}") || r.line() > r.toks[r.at - 1].line) { r.at -= 1; fail box_not(name) }
+        match name {
+            "w" => {
+                if !dot || !(said is "Fill" | "Hug") { r.at -= 1; fail box_not(name) }
+                if said == "Hug" { out.push(("fill", js_raw("false"))) }
+            }
+            "h" => if !dot || said != "Hug" { r.at -= 1; fail box_not(name) },
+            "gap" => {
+                let step = if said.starts_with("SPACE_") { said[6..].clone() } else { "" }
+                if !step.is_empty() { out.push(("gap", js_raw(step))) } else if !(said is "0" | "0.0") { r.at -= 1; fail Refused { what: "a gap that is not one of the kit's", cure: "write SPACE_1 to SPACE_12, as theme.blood has them" } }
+            }
+            "align" => { if said != "Start" { out.push(("align", js_str(std.text.ascii_lower_str(said)))) } }
+            "justify" => if said != "Start" { r.at -= 1; fail box_not(name) },
+            _ => { r.at -= 1; fail box_not(name) }
+        }
+        let _ = r.take(",")
+    }
+    let _ = r.take("}")
+    out.sort_by({ (a: (str, Js), b: (str, Js)) -> Ordering => place_of(a.0).cmp(place_of(b.0)) })
+    out
+}
+
+/// The order a person writes a box's props in.
+priv fn place_of(name: str) -> u64 { match name { "fill" => 0, "gap" => 1, _ => 2 } }
+
+priv fn box_not(name: str) -> Refused {
+    match name {
+        "justify" => Refused { what: "a box here puts its children at its start", cure: "put v.spacer(key, .Fill, .Hug) before what goes to the end" },
+        "w" => Refused { what: "a box here is as wide as its room or as its children", cure: "write w: .Fill or w: .Hug; a width of its own is a component's" },
+        "h" => Refused { what: "a box here is as tall as its children", cure: "leave h out; a height of its own is a component's" },
+        "style" | "pad" => Refused { what: "a screen has no look of its own, and $name is one", cure: "use a kit call that looks so, or make this a component" },
+        _ => Refused { what: "ui.Box's $name has nothing like it in a screen on the web", cure: "leave it out, or make this a component of its own" },
+    }
+}
+
+/// A call of another function of the same file.
+priv fn own_call(name: str, takes: Vec<str>, given: Vec<Arg>) -> Js fails { Refused } {
+    let props: Vec<(str, Js)> = []
+    for i in 0..takes.len() {
+        if i + 1 < given.len() && given[i + 1] is .Value { js, .. } { props.push((local(takes[i]), js.clone())) } else { fail Refused { what: "$name is not given its ${takes[i]} here", cure: "give it a value" } }
+    }
+    Js.El { tag: variant(name), props, kids: [] }
+}
