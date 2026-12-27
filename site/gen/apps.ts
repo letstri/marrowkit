@@ -13,7 +13,7 @@ const blood = (dir: string) => files(dir).filter((f) => f.endsWith(".blood") && 
 export async function apps() {
   await Promise.all([
     made("play", ["site/play.config.ts", "pnpm-lock.yaml", "web/contract.marrow", ...files("examples/tasks", "web/registry", "compiler")], play),
-    made("desk", ["workspace.blood", "package.lock", ...files("site/desk"), ...PACKAGES.flatMap(blood), ...blood("examples/tasks")], desk),
+    made("desk", ["site/gen/apps.ts", "workspace.blood", "package.lock", ...files("site/desk"), ...PACKAGES.flatMap(blood), ...blood("examples/tasks")], desk),
     made("trace", ["web/contract.marrow", "examples/tasks/web/routes.marrow", "examples/tasks/app/screens.blood", ...blood("compiler")], trace),
   ])
 }
@@ -40,6 +40,10 @@ async function desk() {
   const toolchain = /toolchain: "[^"]+"/.exec(read("workspace.blood"))![0]
   writeFileSync(join(tree, "workspace.blood"), `Workspace {\n    members: ${JSON.stringify([...PACKAGES, "examples/tasks/core", "examples/tasks/app"])}\n    ${toolchain}\n}\n`)
   cpSync(join(root, "package.lock"), join(tree, "package.lock"))
+  // The kit's check mark lies in its box's corner: `ui` places a stack's children there whatever its align
+  // says, and a row's in the middle. To be mended in desktop/kit/check.blood; until then, here.
+  const check = join(app, "kit/check.blood")
+  writeFileSync(check, readFileSync(check, "utf8").replaceAll('v.stack("box"', 'v.row("box"'))
   // The app as it is but for its window: site/desk's main, and its manifest, stand in for them.
   for (const f of files("site/desk")) if (!f.endsWith("shown.blood")) cpSync(join(root, f), join(app, f.split("/").at(-1)!))
   mkdirSync(join(out, "public"), { recursive: true })
