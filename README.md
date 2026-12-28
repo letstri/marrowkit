@@ -101,7 +101,7 @@ the commit you got. To work from a clone on your own disk, write
 Package {
     name: "myapp"
     entry: "myapp.main"
-    toolchain: "0.0.24"
+    toolchain: "0.0.25"
     deps: [
         Dep { name: "marrowkit", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "all" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
@@ -169,7 +169,7 @@ Each folder has a README: how it is used, the rules worth knowing and what is le
 
 ## Known limits
 
-- **Blood is young and so is this.** It is pinned to Blood 0.0.24 and tested on macOS on Apple
+- **Blood is young and so is this.** It is pinned to Blood 0.0.25 and tested on macOS on Apple
   silicon only. Any 0.x release of either may break an API. `rx`, `route`, `probe`, `snap`, `native`, `update`, `marrow` and
   `prim.Root` are new in this release; `flow`, `edit`, the rest of `prim` and part of the kit
   were taken out of one application. That application runs on `flow`, `edit`, `prim`, the older
