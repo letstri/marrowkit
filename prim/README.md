@@ -5,7 +5,7 @@ leaves to the app. Focus and its ring (ringed only when the keyboard brought it,
 text), focus given back when a press leaves it on a button or a layer closes, layers that close
 on Escape and on a press outside, text selection, the caret's blink, the pointer's shape,
 scroll views read back and scrolled by Page Down, Page Up, Home, End and Space, the keyboard put on
-a new screen, roving arrows, tooltips' timing, placement of panels against their
+a new screen, a group as one Tab stop with arrows in it, tooltips' timing, placement of panels against their
 controls. Every ink, font and radius is a parameter: looks are a kit's.
 
 It is on by default through one value and three calls (a fourth where a panel opens over a dialog).
@@ -30,8 +30,16 @@ lives (`ui.Id.none()` if nowhere). The complete program is in kit/README.md.
 
 A dialog's scrim lies over everything drawn before it, so a modal layer binds its own Escape (the
 kit's `dialog` does), and an app whose dialog opens a panel over itself (a select in a form)
-calls `prim.over(mut v, layers(a))` after its dialogs and before those panels: Escape and a press
-outside then close the panel, not the dialog.
+calls `prim.over(mut v, a.root, layers(a), { turn => Msg.Focused { turn } })` after its dialogs and
+before those panels: Escape and a press outside then close the panel, not the dialog, and a group in
+the dialog is one Tab stop there too.
+
+A composite is one Tab stop, and the arrows go about in it: `prim.group(mut v)` on what holds the
+items, `prim.current(mut v)` on the one chosen, where Tab comes, and `prim.picks(mut v, i, n, arrows, pick)`
+on each: an arrow picks (radios, tabs) and the keyboard goes along as the app takes the pick. A row whose
+arrows only move (toggles) says `prim.group(mut v, .Some(.Across))` and needs no `picks`; Tab comes back to
+the item it left. A control inside an item (a tab's close button) is not stopped at, so give it a
+key; a screen reader finds it as ever. A Tab or an arrow the app binds itself is the app's.
 
 With nothing open over the window Page Up, Page Down, Home, End and Space scroll: the innermost scroll
 view round what has the keyboard that can go further, else the largest. A key the app binds itself
@@ -202,11 +210,12 @@ state, and no other file here does. An upgrade of Blood that breaks `prim` break
 - **What `ui` remembers between frames** (`Scene.eph`): how far a view is scrolled (and moving it),
   whether a press brought the focus, where the pointer is, a field's caret and selection.
 - **Its routes** (`Scene.routing`, `Scene.latch`): the Tab stops, and where each letter of a field is.
-- **The keys bound** (`View.key`), to leave the app its own, and which node lies in which.
+- **The keys bound** (`View.key`), to leave the app its own, and which node lies in which. `ui` has no
+  control that takes the keyboard and is no Tab stop, so where a group shows the root binds Tab itself.
 - **Roles** `ui` gives no public way to: `View.describe_switch` does nothing on a row (`switches`), a
   one-line field's name is its placeholder (`named`), and a list must know its count before its rows
   are drawn (`listed` counts them after). A control given no press leaves the accessibility tree, so
   `disabled` keeps it there, named, by a drag it does not take.
-- **A mark of its own** (`MARK_PRIM`): `reads`, `link`, `quiet`, `types`, `anchor`, `tips`, `screen` and `heading` ask `ui`
+- **A mark of its own** (`MARK_PRIM`): `reads`, `link`, `quiet`, `types`, `anchor`, `tips`, `screen`, `heading`, `group` and `current` ask `ui`
   for a traversal mark, the one kind that finds the node just declared, and make it theirs.
 - **A field's letter stops** (`field_stops`), written into the view being declared.

@@ -1,0 +1,214 @@
+namespace prim
+
+// Composites on `ui` alone: a group is one Tab stop, the arrows go about in it, and the keyboard goes
+// with what is picked, in a page and in a dialog over it.
+
+@derive(Eq)
+priv enum Gm { Pick { i: u64 }, Tap, Shut, Turned { turn: Turn }, Mine }
+
+priv struct Gs { at: u64 = 1, n: u64 = 3, held: bool = false, modal: bool = false, mine: bool = false, none: bool = false, taps: u64 = 0, shuts: u64 = 0, own: u64 = 0, root: Root = Root {} }
+
+priv fn g_page() -> ui.Id { ui.key("root").child("page") }
+priv fn g_pick(i: u64) -> ui.Id { g_page().child("picks").index(i) }
+priv fn g_move(i: u64) -> ui.Id { g_page().child("moves").index(i) }
+
+priv fn g_layers(s: Gs) -> Vec<Layer<Gm>> {
+    if s.modal { [Layer { scope: Scope { root: ui.key("root").child("scrim").child("card"), home: ui.key("root").child("scrim").child("card").child("yes"), modal: true }, close: Gm.Shut }] } else { [] }
+}
+
+priv fn g_box(mut v: ui.View<Gm>, i: u64, move msg: Gm, inner: bool) {
+    v.row_ix(i, ui.Box { w: .Fixed { pt: 60.0 }, h: .Fixed { pt: 20.0 } }) { mut v =>
+        v.on_click(move msg)
+        if inner { v.button("x", "x", Gm.Shut) }
+    }
+}
+
+priv fn g_draw(s: Gs, mut v: ui.View<Gm>) {
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        root(mut v, s.root, g_layers(s), { turn => Gm.Turned { turn } })
+        if s.mine { v.key(.Tab, ui.Mods {}, Gm.Mine) }
+        v.col("page", ui.Box { gap: 4.0 }) { mut v =>
+            v.button("before", "Before", Gm.Tap)
+            if !s.none {
+                v.row("picks", ui.Box {}) { mut v =>
+                    group(mut v)
+                    for i in 0..s.n {
+                        g_box(mut v, i, Gm.Pick { i }, true)
+                        if i == s.at { current(mut v) }
+                        picks(mut v, i, s.n, .Across, { j => Gm.Pick { i: j } })
+                        v.on_key(.Delete, ui.Mods {}, Gm.Shut)
+                    }
+                }
+                v.row("moves", ui.Box {}) { mut v =>
+                    group(mut v, .Some(Arrows.Across))
+                    for i in 0..3u64 { g_box(mut v, i, Gm.Tap, false) }
+                }
+            }
+            v.button("after", "After", Gm.Tap)
+        }
+        if s.modal {
+            v.stack("scrim", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: true }), w: .Fill, h: .Fill }) { mut v =>
+                v.col("card", ui.Box { gap: 4.0 }) { mut v =>
+                    v.button("yes", "Yes", Gm.Tap)
+                    v.row("picks", ui.Box {}) { mut v =>
+                        group(mut v, .Some(Arrows.Both))
+                        for i in 0..2u64 { g_box(mut v, i, Gm.Tap, false) }
+                    }
+                    v.button("no", "No", Gm.Tap)
+                }
+            }
+        }
+        over(mut v, s.root, g_layers(s), { turn => Gm.Turned { turn } })
+    }
+}
+
+priv fn g_heard(mut s: Gs, move msg: Gm, move cmds: ui.Cmds<Gm>) -> ui.Cmds<Gm> {
+    match msg {
+        Gm.Pick { i } => if !s.held { s.at = i },
+        Gm.Tap => s.taps += 1,
+        // The item goes, as a tab closed by its key does.
+        Gm.Shut => {
+            s.shuts += 1
+            s.n -= 1
+            if s.at >= s.n { s.at = s.n - 1 }
+        }
+        Gm.Mine => s.own += 1,
+        Gm.Turned { turn } => {
+            let _ = s.root.took(turn, mut cmds)
+        }
+    }
+    move cmds
+}
+
+/// One turn of a window's loop: a frame, what it asks for, and the frame after.
+priv fn g_turn(mut w: ui.Scene<Gm>, mut s: Gs) {
+    let sh = ui.Window.headless(.Dark)
+    for _ in 0..3u64 {
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, g_draw)
+        let layers = g_layers(s)
+        let out = s.root.frame(mut w, FrameIn { now: 0 }, layers, ui.Id.none())
+        if !out.turn.ask.is_none() { w.input_with(mut s, .Focus { id: out.turn.ask }, g_draw, g_heard) }
+    }
+}
+
+priv fn g_open(move given: Gs) -> (ui.Scene<Gm>, Gs) {
+    let w = ui.Scene.open<Gm>(64u64, 400.0, 300.0)
+    w.prefer(.Instant)
+    let s = move given
+    g_turn(mut w, mut s)
+    (w, s)
+}
+
+priv fn g_key(mut w: ui.Scene<Gm>, mut s: Gs, key: ui.KeyIn, shift: bool = false) {
+    w.input_with(mut s, .Key { key, mods: ui.Mods { shift } }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+}
+
+test "group: Tab takes a group as one stop, on the item chosen or the one it left, and rings it" {
+    let (w, s) = g_open(Gs {})
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == g_page().child("before")
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == g_pick(1) && s.root.ring == g_pick(1)
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == g_move(0)
+    g_key(mut w, mut s, .Right)
+    assert w.focused() == g_move(1) && s.root.ring == g_move(1) && s.taps == 0
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == g_page().child("after")
+    g_key(mut w, mut s, .Tab, true)
+    assert w.focused() == g_move(1)
+    g_key(mut w, mut s, .Tab, true)
+    assert w.focused() == g_pick(1)
+    g_key(mut w, mut s, .Tab, true)
+    assert w.focused() == g_page().child("before")
+    // Round, both ways.
+    g_key(mut w, mut s, .Tab, true)
+    assert w.focused() == g_page().child("after")
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == g_page().child("before")
+}
+
+test "group: the arrows pick with the keyboard going along; a pick not taken keeps it" {
+    let (w, s) = g_open(Gs {})
+    w.input_with(mut s, .Focus { id: g_pick(1) }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+    g_key(mut w, mut s, .Right)
+    assert s.at == 2 && w.focused() == g_pick(2) && s.root.ring == g_pick(2)
+    g_key(mut w, mut s, .Right)
+    assert s.at == 0 && w.focused() == g_pick(0)
+    g_key(mut w, mut s, .End)
+    assert s.at == 2 && w.focused() == g_pick(2)
+    g_key(mut w, mut s, .Down)
+    assert s.at == 2 && w.focused() == g_pick(2)
+    s.held = true
+    g_key(mut w, mut s, .Home)
+    assert s.at == 2 && w.focused() == g_pick(2)
+    // From elsewhere a pick moves nothing: the keyboard is not in the group.
+    s.held = false
+    w.input_with(mut s, .Focus { id: g_page().child("after") }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+    s.at = 0
+    g_turn(mut w, mut s)
+    assert w.focused() == g_page().child("after")
+}
+
+test "group: an item that goes under the keyboard leaves it to the one chosen then" {
+    let (w, s) = g_open(Gs { at: 2 })
+    w.input_with(mut s, .Focus { id: g_pick(2) }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+    g_key(mut w, mut s, .Delete)
+    assert s.shuts == 1 && w.focused() == g_pick(1) && s.root.ring == g_pick(1)
+}
+
+test "group: what lies inside an item is no stop, and Tab from it leaves the group" {
+    let (w, s) = g_open(Gs {})
+    let deep = [x for x in s.root.stops if x.deep]
+    assert deep.len() == 3
+    w.input_with(mut s, .Focus { id: g_pick(0).child("x") }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == g_move(0)
+}
+
+test "group: two Tabs before a frame go two stops, two arrows two items" {
+    let (w, s) = g_open(Gs {})
+    w.input_with(mut s, .Focus { id: g_page().child("before") }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+    w.input_with(mut s, .Key { key: .Tab }, g_draw, g_heard)
+    w.input_with(mut s, .Key { key: .Tab }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+    assert w.focused() == g_move(0)
+    w.input_with(mut s, .Key { key: .Right }, g_draw, g_heard)
+    w.input_with(mut s, .Key { key: .Right }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+    assert w.focused() == g_move(2)
+}
+
+test "group: in a dialog too, and Tab stays in it" {
+    let (w, s) = g_open(Gs { modal: true })
+    let card = ui.key("root").child("scrim").child("card")
+    assert w.focused() == card.child("yes")
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == card.child("picks").index(0)
+    g_key(mut w, mut s, .Down)
+    assert w.focused() == card.child("picks").index(1)
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == card.child("no")
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == card.child("yes")
+    g_key(mut w, mut s, .Tab, true)
+    assert w.focused() == card.child("no")
+}
+
+test "group: an app's own Tab stays its own, and with no group ui's Tab is left alone" {
+    let (w, s) = g_open(Gs { mine: true })
+    g_key(mut w, mut s, .Tab)
+    assert s.own == 1 && w.focused().is_none()
+    let (w, s) = g_open(Gs { none: true })
+    assert s.root.stops.is_empty()
+    g_key(mut w, mut s, .Tab)
+    g_key(mut w, mut s, .Tab)
+    assert w.focused() == g_page().child("after")
+}

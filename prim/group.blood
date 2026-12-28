@@ -1,0 +1,132 @@
+namespace prim
+
+// A composite is one Tab stop: a group of radios, a strip of tabs, a row of toggles. Tab goes to it
+// and past it, and the arrows go about in it, as on the web. `ui` makes every control a stop of its
+// own and gives an app no way to take one out, so the root binds Tab where a group shows (a window's
+// binding comes before `ui`'s own) and goes itself: it asks for the next stop there would be if each
+// group were one. A screen reader still finds every item, each with its place.
+
+/// Which arrows go about in a group: Left and Right, Up and Down, or all four (a radio group's).
+/// Home and End go to its ends with any of them.
+@derive(Copy, Eq, Show)
+pub enum Arrows { Across, Down, Both }
+
+/// A group, how its arrows move the keyboard when they only move it, and the item chosen in one.
+/// (The bits under these are `root.blood`'s and `dock_ui.blood`'s.)
+const GROUP: u32 = 16384u32
+const GROUP_ACROSS: u32 = 32768u32
+const GROUP_DOWN: u32 = 65536u32
+const CURRENT: u32 = 131072u32
+
+/// The target node is a composite: Tab stops at it once, on the item marked `current`, else the one
+/// that had the keyboard last, else its first. With `moves` the arrows (and Home and End) take the
+/// keyboard from item to item and press nothing, as in a row of toggles; without it the items pick by
+/// the arrows (`picks`) and the keyboard follows the current one. A control inside an item (a tab's
+/// close button) is no stop: give what it does a key.
+pub fn group<Msg>(mut v: ui.View<Msg>, moves: Option<Arrows> = .None) {
+    let by = match moves {
+        .None => 0u32,
+        .Some(a) => (if a == Arrows.Down { 0u32 } else { GROUP_ACROSS }) | (if a == Arrows.Across { 0u32 } else { GROUP_DOWN }),
+    }
+    mark(mut v, GROUP | by, 0u32)
+}
+
+/// The target node, an item of a group, is the one chosen there: where Tab comes.
+pub fn current<Msg>(mut v: ui.View<Msg>) { mark(mut v, CURRENT, 0u32) }
+
+/// The target node is item `i` of a group of `n` whose arrows pick as they go (radios, tabs): each
+/// of `arrows`, and Home and End, sends `pick` of the item it goes to, round past either end. The
+/// keyboard follows once that item is the `current` one; an app that does not take the pick keeps it.
+@inline
+pub fn picks<Msg>(mut v: ui.View<Msg>, i: u64, n: u64, arrows: Arrows, pick: |u64| -> Msg) {
+    for k in GROUP_KEYS { if goes(k, i, n, arrows) is .Some(to) { v.on_key(k, ui.Mods {}, pick(to)) } }
+}
+
+pub const GROUP_KEYS: [ui.KeyIn; 6] = [ui.KeyIn.Left, ui.KeyIn.Right, ui.KeyIn.Up, ui.KeyIn.Down, ui.KeyIn.Home, ui.KeyIn.End]
+
+/// Where `key` goes from item `at` of `n` in a group of these arrows (`rove`).
+pub fn goes(key: ui.KeyIn, at: u64, n: u64, arrows: Arrows) -> Option<u64> {
+    let side = key is ui.KeyIn.Left | ui.KeyIn.Right
+    if side && arrows == Arrows.Down { return .None }
+    rove(key, at, n, side || arrows == Arrows.Across)
+}
+
+/// A control Tab could stop at, as the last frame showed it: the group it is an item of (0: none), or
+/// lies inside an item of (`deep`), whether it is the chosen one, and how the group's arrows move.
+@derive(Copy, Eq, Show)
+pub struct Stop { id: ui.Id, group: u64 = 0, deep: bool = false, current: bool = false, moves: Option<Arrows> = .None }
+
+/// The arrows a group's mark says move the keyboard in it.
+fn moves_of(bits: u32) -> Option<Arrows> {
+    let (across, down) = (bits & GROUP_ACROSS != 0u32, bits & GROUP_DOWN != 0u32)
+    if across && down { .Some(Arrows.Both) } else if across { .Some(Arrows.Across) } else if down { .Some(Arrows.Down) } else { .None }
+}
+
+priv fn stop_of(stops: Vec<Stop>, id: ui.Id) -> Option<Stop> {
+    if id.is_none() { return .None }
+    for s in stops { if s.id == id { return .Some(s) } }
+    .None
+}
+
+/// Where the keyboard comes into group `g`: the item chosen, else the one it left, else the first.
+/// Where the arrows only move, the one it left comes before the one chosen.
+priv fn Root.entry(r: Root, g: u64) -> ui.Id {
+    let items = [s for s in r.stops if s.group == g && !s.deep]
+    let chosen = items.find_index(|s| s.current)
+    let left = items.find_index(|s| r.left.contains(s.id))
+    if items.is_empty() { return ui.Id.none() }
+    let (first, then) = if items[0].moves is .None { (chosen, left) } else { (left, chosen) }
+    items[first ?? (then ?? 0)].id
+}
+
+/// The stop Tab goes to from where the keyboard is (before it, going `back`), each group one stop;
+/// round past the last. None with no group in the frame, when `ui`'s own Tab is right as it is.
+pub fn Root.tab_to(r: Root, back: bool) -> ui.Id {
+    let n = r.stops.len()
+    let from = if r.going.is_none() { r.focus.at } else { r.going }
+    let at = r.stops.find_index(|s| s.id == from)
+    let here = if at is .Some(i) { r.stops[i].group } else { 0 }
+    for k in 1..=n {
+        let j = match at { .Some(i) => (i + (if back { n - k } else { k })) % n, .None => if back { n - k } else { k - 1 } }
+        let s = r.stops[j]
+        if s.group == 0 { return s.id }
+        if s.group != here { return r.entry(s.group) }
+    }
+    if here == 0 { ui.Id.none() } else { r.entry(here) }
+}
+
+/// Where an arrow takes the keyboard in the group it is in, when that group's arrows only move it.
+pub fn Root.step_to(r: Root, key: ui.KeyIn) -> ui.Id {
+    let .Some(s) = stop_of(r.stops, if r.going.is_none() { r.focus.at } else { r.going }) else { return ui.Id.none() }
+    let .Some(arrows) = s.moves else { return ui.Id.none() }
+    let items = [x.id for x in r.stops if x.group == s.group && !x.deep]
+    let .Some(at) = items.find_index(|x| x == s.id) else { return ui.Id.none() }
+    if goes(key, at, items.len(), arrows) is .Some(to) { items[to] } else { ui.Id.none() }
+}
+
+/// After a frame, before focus is read: the stops there are now, the item each group had the
+/// keyboard on, and the keyboard along with a pick. When the item it was on is no more (a tab
+/// closed by its key) the group keeps it, on the item chosen now.
+fn Root.regroup<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id) -> bool {
+    let was = r.stops.clone()
+    r.stops = group_stops(scene)
+    r.going = ui.Id.none()
+    if stop_of(r.stops, focused) is .Some(s) && s.group != 0 && !s.deep && !r.left.contains(focused) {
+        let same = [x.id for x in r.stops if x.group == s.group]
+        r.left = [x for x in r.left if !same.contains(x)]
+        r.left.push(focused)
+        // Those of groups gone from the page are let go in the end.
+        if r.left.len() > GROUPS_KEPT { r.left = r.left[1..].to_vec() }
+    }
+    let at = r.focus.at
+    if r.focus.ask.is_none() && stop_of(was, at) is .Some(s) && s.group != 0 {
+        let gone = focused.is_none() && scene.rect_of(at) is .None && !from_pointer(scene)
+        let to = r.entry(s.group)
+        let follows = focused == at && s.current && s.moves is .None && stop_of(r.stops, to) is .Some(c) && c.current
+        if (gone || follows) && !to.is_none() && to != focused { r.give(to) }
+    }
+    was != r.stops
+}
+
+/// How many groups the item last on is kept of.
+priv const GROUPS_KEPT: u64 = 64

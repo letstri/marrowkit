@@ -12,7 +12,7 @@ The first release.
   redirects, and a bounded history with `admit`, `hold` and `land` for data that loads.
 - `flow`: `Resource` with `due` and the suspense phases, `Jobs`, `Kept`, `Beats`.
 - `edit`: the editor's model.
-- `prim`: focus, layers, selection, scrolling, field presses, roving, placement and the rest of
+- `prim`: focus, layers, selection, scrolling, field presses, groups that are one Tab stop with arrows in them, placement and the rest of
   the behaviours, with `Root` as their one owner; `Sprung` and `Glide` for what an app moves by
   hand. `Root.dock` is tabs and splits dragged about a window: `drags`, `seams`, and `Dock.on` for
   what a drop did; what a press changed there moves to its place (`Dock.shown`), and its model names
@@ -38,6 +38,21 @@ The first release.
 - The packages, the kit and the fonts stand at the root: a manifest's `path: "desktop/all"` is now `path: "all"`,
   and what you copy is `kit/` and `fonts/`. The umbrella brings `native`, `update` and `marrow` too, so a manifest grants them
   what the README's does.
+
+### If you copied the kit before 29 December 2026
+
+Take the new `kit/` and the packages together.
+
+- Every group is one Tab stop and its arrows go about in it: radios, segments, tabs, tiles and the new
+  `toggles`. `prim.group`, `prim.current` and `prim.picks` say it of your own; `prim.roving` is gone, `prim.rove` stays.
+- `radio_id` is gone, and so is the `root.give(radio_id(…))` you called for it: the keyboard follows the pick.
+- `segments(mut v, key, name, labels, at, w, t, { i => … })`: a pick of a label where there was a share of the
+  track, and the theme before it. It is a group of radios with arrows; it no longer drags. `stop_at` is gone.
+- Tabs you lay out yourself: `prim.group(mut v)` first inside the row (`tab_strip` does it), and
+  `prim.picks(mut v, i, n, .Across, …)` after each `tab`. Delete closes a tab; its close button is the pointer's.
+- `prim.over(mut v, root, layers, { turn => Msg.Focused { turn } })` takes the root and the turn's message, and
+  belongs after every dialog, not only one that opens a panel.
+- An app with no `prim.root` in its `draw` needs one now for Tab to take a group whole.
 
 ### If you copied the kit before 27 December 2026
 

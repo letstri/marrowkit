@@ -127,9 +127,11 @@ priv fn show_toaster(mut v: ui.View<Did>, t: Theme) {
 /// A strip of tabs, each with a button that closes it.
 priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
     v.row("strip", ui.Box { gap: TAB_GAP, align: .Center }) { mut v =>
+        prim.group(mut v)
         let names = ["Overview", "Activity", "Billing"]
         for i in 0..names.len() {
             tab(mut v, "$i", Tab { title: names[i].clone(), shown: i == 0, n: i + 1, of: names.len() }, tab_width(mut v, names[i]), Did.Take { i }, Did.Close, t)
+            prim.picks(mut v, i, names.len(), .Across, { to => Did.Take { i: to } })
         }
     }
 }
@@ -264,10 +266,19 @@ priv fn show_suspense(mut v: ui.View<Did>, t: Theme) {
 priv fn show_tile(mut v: ui.View<Did>, t: Theme) {
     let w = tile_width(SHOW_W)
     v.row("tiles", ui.Box { gap: TILE_GAP }) { mut v =>
+        prim.group(mut v)
         let names = ["Small", "Medium", "Large"]
-        for i in 0..names.len() { tile(mut v, i, names[i], "${(i + 1) * 8} px", "", i == 1, false, true, Did.Take { i }, w, t) }
+        for i in 0..names.len() {
+            tile(mut v, i, names[i], "${(i + 1) * 8} px", "", i == 1, false, true, Did.Take { i }, w, t)
+            prim.picks(mut v, i, names.len(), .Both, { to => Did.Take { i: to } })
+        }
     }
-    segments(mut v, "scale", "Density", ["Low", "Medium", "High"], 1, SHOW_W, { to => Did.Seek { to } }, t)
+    segments(mut v, "scale", "Density", ["Low", "Medium", "High"], 1, SHOW_W, t, { i => Did.Take { i } })
+}
+
+/// A few things each on or off by itself, side by side.
+priv fn show_toggles(mut v: ui.View<Did>, t: Theme) {
+    toggles(mut v, "style", "Style", ["Bold", "Italic", "Underline"], [true, false, true], SHOW_W, true, t, { i => Did.Take { i } })
 }
 
 /// An image over the whole window, with its actions in a bar.
@@ -339,6 +350,7 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "shown" => show_shown(mut v, t),
         "suspense" => show_suspense(mut v, t),
         "tile" => show_tile(mut v, t),
+        "toggles" => show_toggles(mut v, t),
         "viewer" => show_viewer(mut v, t),
         "on-focus" => part_focus(mut v, t),
         "on-selection" => part_selection(mut v, t),
@@ -365,6 +377,7 @@ impl ui.App<Did> for Stage {
     fn draw(s: Stage, mut v: ui.View<Did>) {
         let t = (if s.dark { Theme.dark() } else { Theme.light() }).rooted(s.root)
         v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            prim.root(mut v, s.root, [], { turn => Did.Focused { turn } })
             // A row stands on a panel's paper, which its notched corners are cut into.
             if s.name is "virtual-list" | "row" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
             if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
@@ -386,10 +399,13 @@ priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
     let shell = ui.Window.headless(ui.tokens.Theme.Dark)
     scene.prefer(.Instant)
     for _ in 0..2 { let _ = scene.step(s, mut shell, GeistText {}) }
+    let _ = s.root.frame(mut scene, prim.FrameIn { now: 1 }, [], ui.Id.none())
+    scene.invalidate()
+    let _ = scene.step(s, mut shell, GeistText {})
     // The one on the home page is shown with the keyboard in it.
     let given: Vec<str> = if name == "on-focus" { ["Tab", "Tab"] } else { keys.clone() }
     for k in given {
-        scene.input(mut s, .Key { key: key_named(k) })
+        scene.input(mut s, .Key { key: key_named(k), mods: ui.Mods { shift: k.starts_with("Shift+") } })
         let _ = scene.step(s, mut shell, GeistText {})
         let out = s.root.frame(mut scene, prim.FrameIn { now: 1 }, [], ui.Id.none())
         if out.told() is .Some(turn) { ui.dispatch(mut scene, mut s, Did.Focused { turn }) }

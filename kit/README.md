@@ -26,7 +26,7 @@ to be called for it.
 The base set, a file a family: `check.blood` (checkbox, switch, radio group), `panel.blood` (the
 pop-up panel, menu, select, tooltip), `dialog.blood` (dialog, confirmation), `form.blood` (a field
 with its label and error, progress, badge, empty state, rule), `toast.blood`, `list.blood` (a long
-list that builds only the rows in view). Their state machines are Blood's own (`ui.kit.MenuState`,
+list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are Blood's own (`ui.kit.MenuState`,
 `CheckState`, `TooltipState`, `ToastQueue`); their behaviour is `prim`'s, through one
 `prim.Root` in the app's state, connected as the program below does. With it every control here
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
@@ -83,20 +83,26 @@ When to use which: an error belongs beside what caused it (`labelled`'s error li
 a toast is for something that happened elsewhere and needs no answer; a `confirm` only before
 what cannot be undone. A component that takes a `body` is `@inline`, and a new one must be too.
 
-A menu that opens over a dialog needs `prim.over(mut v, layers)` after the dialog; a radio
-group's pick moves the keyboard with `Root.give(radio_id(group, i))`; a menu taller than the
+A group of radios, a row of segments or of toggles and a strip of tabs is one Tab stop each, and the
+arrows go about in it: nothing is to be called for it but `prim.root`. Tiles, tabs and buttons of a
+choice an app lays out itself are a group once it says so: `prim.group(mut v)` first inside what
+holds them, `prim.picks` after each.
+
+An app with a dialog calls `prim.over(mut v, root, layers, focused)` after it, for the same keys
+inside it and for a menu that opens over it; a menu taller than the
 window scrolls, its lit row kept in sight by `menu_lit`. An icon button's tooltip is for the eye
 only: its own label is what a screen reader hears.
 
 A field finds out for itself whether it has the keyboard, from `Theme.rooted`, and takes a name for
 a screen reader apart from its placeholder. One of several buttons says whether it is the one chosen
 with `button_in(…, State { chosen: .Some(on) }, …)`: its pressed fill holds, and a screen reader
-hears a radio button. `segments` is the other choice among a few, one control on one track.
+hears a radio button. `segments` is the other choice among a few, on one track; `toggles` are a few
+things each on or off by itself.
 
 What a screen reader hears is `ui`'s to say, and it has no role for some of these: a checkbox is a
 switch, which macOS announces as a checkbox, both with their state; a tab, a menu's row and a select
-are buttons, with what they are in their words ("tab, 2 of 5") or their state; `segments` is a button
-with its value; a menu and progress are groups.
+are buttons, with what they are in their words ("tab, 2 of 5") or their state; `segments` are radio
+buttons and `toggles` switches; a menu and progress are groups.
 
 ## Starting an app on it
 

@@ -14,7 +14,7 @@ Most of it is what people know from a browser, where every page has it.
 | The keyboard back where it was when a menu closes | `prim.Root`, from the list of layers |
 | Escape and a press outside close the innermost layer | the same list |
 | Selecting text by letter, word and paragraph | `prim.reads`, `prim.Selection` |
-| Arrows inside a group, one Tab stop | `prim.rove` |
+| Arrows inside a group, one Tab stop | `prim.group`, `prim.current`, `prim.picks` |
 | A panel under its button, flipped when there is no room | `prim.place_at` |
 | Where a scroll was left | `prim.Scrolls` |
 

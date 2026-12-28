@@ -194,7 +194,7 @@ InputChange, ClearPress, Shortcut, Back, Drag, StepKey, TrackPress, Swipe, Handl
 | Value | Remembers | Users (two at least) | Replaces |
 | --- | --- | --- | --- |
 | `prim.Root` + `RootMsg { Turn, Press, Thumb, Untoast }` | as now | every app | `Msg.Focused` + `took`, `Msg.Press` + `press`, the thumb's and the toast's own messages: one `Msg.Root { e }`, one `a.root.on(e, mut c)` |
-| `prim.Rove` | the lit or focused item, the typeahead buffer and its clock | radio group, segments, tabs, toggle group, menu, select, listbox, toolbar, tree; `Finder` for its steps | `rove` (stays, pure), `roving`, `ui.kit.MenuState`, `Finder.step` |
+| `prim.Rove` | the lit item, the typeahead buffer and its clock | menu, select, listbox, tree; `Finder` for its steps | `ui.kit.MenuState`, `Finder.step` (`rove` stays, pure; `roving` went in step 1) |
 | `prim.Popup` | open, what opened it and how (key, pointer, hover), its anchor | menu, select, popover, combobox, date picker, dialog, drawer | the app's open flag, its `Layer` literal (`popup.layer(root, home, wrap)`), the anchor lookup |
 | `prim.Menu` = `Popup` + `Rove` + its open submenu | | menu, context menu, select | `menu_opened`, `menu_opened_at`, `menu_lit`, `menu_home`, four messages |
 | `prim.Finder` (`components`) | text, hits, highlight | command, combobox | gets `FinderMsg`, `on`, `FinderDid` as the rest |
@@ -207,11 +207,19 @@ No value for: button, checkbox, switch, collapsible, accordion (the open set is 
 `Layer` changes by one field: `close: Msg` becomes `esc: Msg, out: Msg` (the two reasons the root itself
 sends), built by `popup.layer`; `Layer { scope, esc, out, pass }` by hand still works for an app's own panel.
 
-One Tab stop a composite, while `ui` has no way to take a control out of the Tab order (§8): the container is
-marked `prim.group(mut v)` and its current item `prim.current(mut v)`. In `Root.frame`, a Tab that lands on a
-group's item from outside is sent on to the current one; a Tab from one item of a group to another is sent on to
-the first stop past the group (before it, going back), by `inside.tab_stops`. The ring is not drawn while such a
-move is pending, so nothing flickers. When `ui` gains the switch, this becomes one line in `inside.blood`.
+One Tab stop a composite, while `ui` has no way to take a control out of the Tab order (§8): what holds the items
+is marked `prim.group(mut v)` and the chosen item `prim.current(mut v)`. A window's own binding comes before
+`ui`'s Tab (`step.blood`, `input_begin`: the focused control's `on_key`, then `View.key`, then `ui`'s own; held by
+`group_tests.blood`), so where a frame shows a group `prim.root` binds Tab and Shift+Tab and goes straight to the stop there
+would be, from the list `Root.frame` read: nothing lands on the way, so there is nothing to hide. `prim.over` binds
+the same over a dialog, whose scrim gates the window's keys. An app that binds Tab itself keeps it. A screen
+reader finds every item as before. When `ui` gains the switch, the binding goes and `group_stops` with it.
+
+The arrows are of two kinds. Where they pick (radios, segments, tabs, tiles) each item binds them to the app's
+own message (`prim.picks`) and the root moves the keyboard to the item that is `current` in the next frame, so a pick refused
+keeps it. Where they only move (toggles, a toolbar) the group says so (`prim.group(mut v, .Some(.Across))`) and the root binds
+them. Neither needs a value, so `prim.Rove` waits for the first behaviour with something to remember: the
+menu's typeahead (step 4).
 
 ### 4.4 Three of them, before and after
 
@@ -250,7 +258,7 @@ are the value's, once.
 
 **A radio group.** Before: `radio_group(mut v, "radio", "Size", names, s.radio, true, t, { i => Msg.Pick { i } })`
 and in `update` `Msg.Pick { i } => { s.radio = i; s.root.give(radio_id(root.child("page").child("radio"), i)) }`,
-every radio a Tab stop. After: the same draw call with `s.root` before `t` (for the group's marks), and
+every radio a Tab stop. After: the same draw call, and
 `Msg.Pick { i } => s.radio = i`. A radio group remembers nothing but what the app already holds (the picked
 one is the current one), so it has no value: the root moves the keyboard to the group's current item itself.
 
@@ -375,9 +383,9 @@ Sizes: S about a day, M two or three, L four or five.
 | # | Step | A person feels | Size | Breaks |
 | --- | --- | --- | --- | --- |
 | 0 | The parity table and the specimens, every scenario above in, most `todo` | nothing yet | S | nothing |
-| 1 | **One Tab stop, arrows everywhere**: `prim.group`, `prim.current`, the root's redirect; `prim.Rove`; radio group, segments (as a radio group, with keys), tab strip, toggle group, tile group on it | Tab crosses a form in a few presses; arrows work in every group | M | `radio_group` takes the root, the app drops `root.give`; `segments(seek)` becomes `segments(pick)`; `roving` goes |
+| 1 | **One Tab stop, arrows everywhere**: `prim.group`, `prim.current`, `prim.picks`, the root's own Tab; radio group, segments (as a radio group, with keys), tab strip, toggle group, tile group on it | Tab crosses a form in a few presses; arrows work in every group | M | the app drops `root.give`; `segments(seek)` becomes `segments(pick)`; `prim.over` takes the root; `roving` goes |
 | 2 | **Enter and Space**: Enter never toggles a checkbox, switch or radio and goes to the window; a dialog's default button; Cmd+.; pending buttons | Enter in a dialog does the dialog's thing, not the checkbox's | S | `dialog` takes its default's message |
-| 3 | **Popup, with reasons**: `prim.Why`, `prim.Popup`, `Layer { esc, out }`, outside press on the way down, press through for non-modal, Tab leaving closes, the window behind closes, parent closes children; `RootMsg` and `Root.on` | a popover closes the moment the press lands, and the thing pressed is pressed | M | `Layer.close`; `Msg.Focused` + `took` (kept one release as an alias) |
+| 3 | **Popup, with reasons**: `prim.Why`, `prim.Popup`, `Layer { esc, out }`, outside press on the way down, press through for non-modal, Tab leaving closes, the window behind closes, parent closes children; `RootMsg` and `Root.on` | a popover closes the moment the press lands, and the thing pressed is pressed | M | `Layer.close`; `Msg.Focused` + `took` |
 | 4 | **Menu**: `prim.Menu`; typeahead with its buffer; Page keys; pointer opens with nothing lit; the pointer lights rows; press, drag, release; Tab closes; checkbox and radio rows; submenus and the safe triangle; the select's closed keys; the context menu from `components` on it | menus feel like menus | L | `menu`, `select` signatures; `menu_opened`, `menu_lit`, `menu_home` go |
 | 5 | **Hover, time, speech**: tooltip 600 / at once on focus / warm 400, Escape, window behind; `Root.rests` for other delays; toasts pause, three at a time, Escape, assertive errors; `Root.say` and `FrameOut.said`, which the app's loop gives `Window.a11y_announce`; "N results", "Loading" | tooltips stop arriving early; a screen reader hears results | M | `TIP_WARM_MS`; the loop passes `out.said` on |
 | 6 | **Dialog family**: Tab round inside; first focus by rule; `popover` as a component (trigger, flow, hover); non-modal dialog; a close that waits; drawer from `components` | a dialog holds the keyboard without a flicker | M | `dialog`, `confirm` take a `Popup` |
@@ -434,7 +442,7 @@ fails until their copies match).
 | 5 | Shift+F10 or Ctrl+Return for a context menu from the keyboard | none |
 | 6 | Tooltip delay: UI SDK's 600 ms, ours 450, or a Mac's (well over a second)? | 600 |
 | 7 | Keep Home and End in a radio group (UI SDK has none)? | keep |
-| 8 | Break `Layer.close` and `Root.took` now, or keep aliases for a release? | aliases for one release |
+| 8 | Break `Layer.close` and `Root.took` now, or keep aliases for a release? | break them: nobody outside uses the kit |
 | 9 | Follow UI SDK's next beta where it changes a default (the combobox lights its first match)? | yes |
 | 10 | Step 10 (segmented dates, the caret list, hover card) | not until asked |
 
@@ -443,7 +451,5 @@ fails until their copies match).
 - Nothing of UI SDK was run: its behaviour is from its docs and from reading its compiled source, parts of it
   only by search. About sixty of its ninety-five queued changes were not read.
 - Our kit's tests were read, not run (`prim`'s ran). No VoiceOver was listened to, on either side.
-- Whether `ui` presses on key down with repeats, and whether a window-level Tab binding can come before `ui`'s
-  own: the redirect of §4.3 assumes neither.
 - That `NSMenu` does not go round and skips disabled rows is from memory of the Mac, not from a test.
 - `components` held only `prim/finder.blood` and `prim/match.blood`, uncommitted, when read.
