@@ -112,11 +112,11 @@ consumer() {
     grep -q "file://$tmp/repo" "$tmp/app/package.blood" || die "the README's manifest has no .Git source for the umbrella to point at this tree"
     grep -q "toolchain: \"$toolchain\"" "$tmp/app/package.blood" || die "the README's manifest does not pin Blood $toolchain"
     app=$(name_of "$tmp/app")
-    # The package cache is a copy, so the person's own is not written. Its hidden files are what a
-    # fetch running beside this has half made.
+    # The package cache is a copy, so the person's own is not written. Its hidden files, and those that
+    # end in .blood-tmp-, are what a fetch running beside this has half made.
     cache=${BLOOD_PKG_CACHE:-$HOME/.cache/blood/v1/pkgs}
     mkdir "$tmp/cache"
-    [ ! -d "$cache" ] || cp -R "$cache"/* "$tmp/cache/"
+    [ ! -d "$cache" ] || rsync -a --exclude='*.blood-tmp-*' "$cache"/* "$tmp/cache/"
 }
 # Blood in an app made from that manifest.
 as_app() { (export BLOOD_PKG_CACHE="$tmp/cache" BLOOD_PKG_ALLOW_LOCAL=1; run "$@"); }
