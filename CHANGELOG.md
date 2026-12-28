@@ -154,6 +154,12 @@ Take the new `kit/` and the packages together.
 - A popover opened from one of a group (a button of a toolbar) is left by Tab past the whole group, and Shift-Tab goes back to
   that button; a group no longer needs taking apart while one is open.
 
+- `prim.within` goes by what is in a layer, not by the box it is drawn in: a modal layer over the whole window
+  takes the keyboard from a field under it, so a layer's `root` has to hold what the layer draws. A toast has the keyboard by the same rule.
+- What a click opens is the pointer's however quick the click was: its home is not ringed, and Escape gives the
+  keyboard to the window's home. Give `FrameIn.press`: a modal layer drawn over what was pressed leaves no other trace of it.
+- A layer a key opens gives the keyboard back to the field it was in, though a press put the caret there.
+
 ### If you copied the kit before 28 December 2026
 
 - `list_row` and its kin show no hover: the list's one highlight (`lit`) follows the pointer (`prim.row_under`). A row

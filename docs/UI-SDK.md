@@ -98,7 +98,7 @@ yet (§8).
 | Layers: Escape | `prim.Layer`, `dismiss`, `root`, `over` | [=] innermost only, a press a level · [=] a modal one keeps it from what is under · [∅] something inside may take Escape first (a field with text) by rule, not by luck of binding order · [∅] not while composing text |
 | Layers: outside press | `prim.Popup`, `Layer.out` | [=] menus, popovers: on press **down** · [=] non-modal popover: the press also reaches what it hit · [=] a menu swallows it · [≠] a dialog counts the whole click, so a selection dragged out does not close it · [=] one press closes every non-modal level |
 | Layers: reasons | `prim.Why` | [=] every close says why (Escape, outside, focus left, window behind, item taken, trigger) · [∅] a layer that may not be dismissed, and its refused attempt told |
-| Layers: focus | `Focus.sync`, `Opened` | [=] opened by key: home ringed; by pointer: unringed · [=] closed: back to the opener when a key opened it and it is still there · [ours 3] pointer-opened: to the home below · [=] modal: Tab **goes round inside** · [=] non-modal: Tab leaving closes it (`FocusOut`) · [=] window behind closes menus · [=] where focus first lands: an autofocus mark (`prim.first`), else the first control, a group's being its one stop; with neither nothing in it (theirs: the panel) · [∅] opener gone: what had the keyboard before · [=] closing a parent closes its children |
+| Layers: focus | `Focus.sync`, `Opened` | [=] opened by key: home ringed; by pointer: unringed · [=] closed: back to the opener when a key opened it, or it is text one was typing in, and it is still there · [ours 3] pointer-opened: to the home below · [=] modal: Tab **goes round inside** · [=] non-modal: Tab leaving closes it (`FocusOut`) · [=] window behind closes menus · [=] where focus first lands: an autofocus mark (`prim.first`), else the first control, a group's being its one stop; with neither nothing in it (theirs: the panel) · [∅] opener gone: what had the keyboard before · [=] closing a parent closes its children |
 | Hover intent | `Root.tip`, `TIP_MS`, `TIP_WARM_MS`, `Layer.rest` | [=] tooltip after 600 ms · [=] warm window 400 ms after one closed · [=] the next in the window at once · [=] keyboard focus shows it at once · [=] a press hides it until the pointer leaves and returns · [=] Escape hides it and closes nothing else · [=] the window going behind hides it, and coming back does not bring it · [=] a submenu after 100 ms · [=] a popover after 300 ms, gone at once (`Manner.Peek`) · [∅] a hover card, 600/300 · [≠] a key pressed on its control hides it (ours: a press does; Enter that a button takes is not seen by the root) · [=] the bridge: trigger and panel each 4 pt larger, the pointer may cross between · [=] the safe triangle for submenus |
 | Placement | `prim.place_at`, `place` | [=] four sides, three alignments · [=] flips only to the opposite side · [≠] only when that side overflows strictly less (ours: when it does not fit and the other has more room; same in effect, hold it by a scenario) · [=] shifts inside 8 pt of the edges · [≠] never shifted off its anchor · [∅] lies over its anchor when neither side fits · [=] a menu's height capped to its room, scrolling inside · [=] sides named by reading direction (`place_at`'s `rtl`) · [∅] an arrow |
 | Presence, reduced motion | `kit/motion`, `FrameIn.still` | [ours 11] · [=] under Reduce Motion nothing moves |
@@ -160,7 +160,7 @@ yet (§8).
 Ours and not UI SDK's: the dock (tabs and splits), text selection across blocks, the editor, Markdown, the
 image viewer, the question card. They keep their behaviour and join the family of §4.
 
-**Counts** (marks in the two tables above): 188 same, 13 different and to follow, 18 different and ours stays, 29 missing, 8 rows not to be copied. The parity table has 131 scenarios, all held, and 7 of them hold ours to the Mac.
+**Counts** (marks in the two tables above): 188 same, 13 different and to follow, 18 different and ours stays, 29 missing, 8 rows not to be copied. The parity table has 134 scenarios, all held, and 7 of them hold ours to the Mac.
 
 ## 4. The composition
 
@@ -376,6 +376,8 @@ what holds.
 | layer-escape-field-first | command, a field with Clear in a popover | type, Escape | text empty, layer open |
 | layer-returns | every layer | focus trigger, Enter, Escape | Focus Trigger, ringed |
 | layer-returns-pointer | every layer | Press trigger, Escape | focus at home, no ring (§2.3) |
+| layer-press-home, layer-click-home | every layer, the image viewer too, in a window whose home is a field | from the field, Press trigger, or a click quicker than a frame; Escape | open, no ring; focus on the field |
+| viewer-takes-keyboard | image viewer, dialog, alert | from a field its box covers, Press trigger; Tab, Tab | focus inside it |
 | dialog-tab-round | dialog, alert | open, Tab × (stops + 1) | focus on its first stop, never outside |
 | dialog-first-focus | dialog | open by key | its autofocus mark, else its first control |
 | dialog-first-marked | dialog | open one whose last button is marked | focus on that |
