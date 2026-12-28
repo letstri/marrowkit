@@ -51,7 +51,7 @@ app has a window.
 ### Not yet
 
 - Signing up. A login that no organisation has let in is refused.
-- Intel Macs, Windows and Linux, and programs without a window.
+- Builds for Linux: the command line makes them, on Linux. Intel Macs, Windows, and programs without a window: neither does.
 - Signing with a certificate that the cloud keeps for you.
 - The `marrow` program, which uses the cloud from a terminal. It cannot be downloaded.
 - MarrowKit for everybody. A build takes `marrow` from its private repository, so only those who can read that can set an app up:

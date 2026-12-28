@@ -2,7 +2,8 @@
 
 How a Blood app becomes an application people install: built, signed, packaged, released and updated. A Blood
 app is any app written in Blood, with MarrowKit's components or without; today that is one with a window, for macOS on
-Apple silicon. Every figure and citation below was read on 2026-12-27.
+Apple silicon and for Linux on x86_64 and arm64. What is said of a Mac below is said of Linux in section 17. Every figure and citation below was read on 2026-12-27, those
+of Linux on 2026-12-28.
 
 The command is `marrow`, a script beside an app's `package.blood`, and the package `marrow` it runs.
 
@@ -33,6 +34,7 @@ this Mac; where there are several, `--identity` names one.
 | `build` | `dist/<Name>.app`: release build, icon, resources, helpers, Info.plist, hooks, ad hoc signature with the hardened runtime |
 | `sign` | signs again as `--identity`, helpers first, then verifies |
 | `notarize` | the notary with `--profile`, staple, `stapler validate`, `spctl` |
+| `key` | makes the key Linux releases are signed with, once, and writes its public half into `ship.blood` (section 17) |
 | `package` | the zip, the disk image with its window laid out, checksums, the feed and its signature |
 | `release` | build, sign, notarize, package, in that order; ad hoc when no identity is given |
 | `doctor` | whether the project has a window, what is missing on this Mac, how to get it, and the command to run next; asks the keychain and the notary only when `--profile` or `--identity` names something |
@@ -309,7 +311,7 @@ feeds of one date that were signed together. It is told no version, install or p
 | Sparkle 2 | The mature choice, with its own EdDSA key, deltas and phased rollout ([documentation](https://sparkle-project.org/documentation/)). It is a framework to fetch, embed and sign inside out with its XPC services, driven from Objective-C: a binary dependency, a bridge and a second key to keep. Worth it when deltas matter; a download here is 1.9 MB. |
 | Homebrew cask | A second channel, not an updater. homebrew/cask asks that an app be notarized and notable ([policy](https://docs.brew.sh/Acceptable-Casks)); a tap of one's own works at once. Later, as a file `release` writes. |
 | None at first | The owner's own products need it now. |
-| A second signing key (Ed25519) | A key file to guard, and signature code that is not Apple's. |
+| A second signing key (Ed25519) | On a Mac: a key file to guard, and signature code that is not Apple's. On Linux there is no other way (section 17). |
 
 Its risk is the usual one: an updater is the code that replaces the app. So it stays small, asks
 Apple's verifiers instead of imitating them, has a test for each refusal, and is reviewed by a second pair of eyes before a product
@@ -345,7 +347,8 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
 
 | Missing | State |
 |---|---|
-| Windows and Linux | large, and not ours: Blood's `ui` has shells for both; nothing of the kit is built or tested there |
+| Windows | large, and not ours: Blood's `ui` has a shell for it; nothing of the kit is built or tested there |
+| Linux | built, packaged and opened (section 17); what `native` has yet to give, it has yet to give there too |
 | Updates, signed | written (`update`), proved with a stand-in maker; its review and a real Developer ID are left |
 | Deep links, secure storage, panels | small each |
 | Notifications | small |
@@ -374,7 +377,7 @@ How a person sets it up, with each secret and how to make it, is one page: [GITH
   artifact of their own, so that no release carries them.
 - **Jobs**: `mac` (ad hoc, no secrets), `mac-signed` (environment `release`), `draft` (the only one
   with `contents: write`), `give` (the only one with `id-token: write`: it runs when `upload` is given, checks out one script
-  and runs no program of the app's). One platform, because one is proved; another is another job once it is.
+  and runs no program of the app's). An app for Linux has `linux` and `linux-signed` too, each for two processors (section 17).
 - **The machine** is `macos-26`: how macOS draws a window goes by the SDK the app was linked with, and an older image has an older one.
 - **A new machine has nothing**: the version of Blood is read from `workspace.blood`, the app's or one above it, else from
   `package.blood`; `blood pkg fetch` comes before the first `blood run`, which refuses packages it has not fetched.
@@ -420,11 +423,9 @@ page. A new app's `AGENTS.md` says all of this in a page written for an agent.
   (the assembler failure known before is gone) and `lipo` joins the two into one universal
   program of 4.7 MB. It was **not run**: this Mac has no Rosetta. GitHub has Intel Mac runners
   until its macOS 15 image retires. Step 9 runs it there before `universal` is offered.
-- **Linux**: a program with no window is said to build static against musl, given a musl tree.
-  The example with its window does not cross-build from a Mac (its Linux shell's C refused).
-- **Windows**: the same refusal from a Mac. Nothing here was tried on Windows itself.
-- What would have to be true for either: this repository's gate green on that system's runner, a window
-  opened and driven there, and that system's own installer and signing. Not now.
+- **Linux**: section 17. It is built on Linux: the example does not cross-build from a Mac.
+- **Windows**: refused from a Mac, and nothing was tried on Windows itself. What would have to be true: this repository's gate
+  green on its runner, a window opened and driven there, and that system's own installer and signing. Not now.
 
 ## 10. What building costs, at one organisation's size
 
@@ -572,3 +573,66 @@ Steps 3, 4 and 9 do not depend on each other. 7 needs the owner.
 4. `./marrow doctor --profile <name>`, then the command it ends with, `./marrow release --profile <name>`; then `spctl --assess --type execute -vv dist/<Name>.app` should say Notarized Developer ID.
 5. For CI: export the certificate as a `.p12`, create a team key with the Developer role, and put the five secrets in the `release` environment of the app's repository; `KIT_TOKEN` as a repository secret.
 6. Run it: `gh workflow run build.yml`, then `gh run watch`; signed: `gh workflow run build.yml -f sign=true -f publish=true`.
+
+## 17. Linux
+
+`systems: [.Mac, .Linux]` in `ship.blood` makes an app Linux's too; `[.Linux]` its alone. Left out, an app is a Mac's, as before.
+Each system's release is made on itself: `./marrow release` on Linux, for the processor it runs on. Nothing of GitHub's or of a cloud's
+is needed.
+
+```text
+./marrow ci                              # on any machine: writes .github/install-linux.sh, with the workflow
+sudo sh .github/install-linux.sh         # what a window is built with, on Debian and Ubuntu, 22.04 or newer
+./marrow key                             # once in an app's life
+./marrow release                         # dist/Notes-0.1.0-x64.AppImage, .deb, SHA256SUMS-linux-x64.txt, the feed and its .sig
+```
+
+**Two files.** An **AppImage**: one file that runs where it is put, on any distribution, with no right to install anything, and the one kind
+that can take its own next version. A **.deb**: for Debian, Ubuntu and what is made of them the way a system knows, with
+the menu, the icon and the documents, and removed by the system. It runs no script as it is installed, and never updates
+itself: the system does that, with a newer .deb. Both hold the same tree, `usr/lib/<program>` with the program, its helpers, `resources/`
+and `start`. No Flatpak, Snap or rpm: each is a store or a format of its own, and the AppImage opens on those systems.
+
+**Where it opens.** glibc 2.34 or newer, by the feed's `min_os`, which is read from the programs themselves: Ubuntu 22.04, Debian 12,
+Fedora 35, RHEL 9 and after. That is what the drawing library Blood uses asks for; an older system to build on would not lower it, and
+a newer one raises it, so the workflow builds in a container of Ubuntu 22.04 whatever machine is under it. It draws with Vulkan: with a
+graphics card's driver, or on the processor by Mesa's, 23 or later. Debian 12 without a graphics card has an older one, and a newer
+in its backports.
+
+**What `start` is for.** It runs before the program and says what the program cannot. No Vulkan driver, or one that would leave the window empty: a
+dialog (zenity, kdialog or xmessage, whichever is there) and the terminal name the package to install. No display: one sentence. A Wayland desktop
+that draws no title bars: the app opens as an X11 window, which has one.
+
+**Who is trusted.** Linux has no notary, and nobody vouches for makers. So an app knows its maker by one Ed25519 key. `./marrow key` makes it from the system's
+randomness, keeps the private half in `~/.config/marrow/<id>.pem`, readable by its owner alone, and writes the public half in `ship.blood`, from
+where it goes into every copy. Three things are signed, each in words that say what it is, so that one never passes for another:
+
+- the **AppImage**, by a seal in its last 512 bytes: the app's id, version, build and the SHA-256 of all before it;
+- the **feed**, by `<feed>.sig`: the app's id and the feed's SHA-256;
+- the feeds for each share, and the one of a rollback, in the same way.
+
+The .deb is held by its checksum in the signed feed. An installed app proves its own file, the feed, the download, and that file again where it stands,
+as on a Mac, and the old one before it goes back. Two have to agree each time: the system's OpenSSL and Blood's own Ed25519, which nobody has audited.
+Without the key a release is made and says **NOT SIGNED**, has no `.sig`, and no app takes it. An app with a `base_url` is not released at all before it has a key.
+
+What is weaker than on a Mac, and cannot be otherwise: nobody can revoke a key, as Apple can a certificate, and nobody has looked at the app. A key that leaks gives
+whoever has it and the host every install; one that is lost ends updates for every copy there is. So it is kept twice, and not where the app is built:
+
+**Building and signing are two steps.** `./marrow release --key -` builds and signs nothing. `./marrow sign` takes `dist`, on that machine or another, holds
+each file to the feed made for it, and signs. It compiles `ship.blood` and nothing of the app. The workflow does it so: the job that builds has no key, and the job that has the key builds nothing.
+
+**The workflow.** `linux` builds for x86_64 and arm64 beside each other, on GitHub's machines of each; `linux-signed` signs what each made. One that fails takes nothing
+from the other, nor from the Mac's. A Linux app alone has no Mac job. The key is the secret `MARROW_LINUX_KEY` of the environment `release`.
+
+**Proved** by `sh proof/linux.sh`, which needs Docker and is apart from `check.sh`, on arm64: a stand-in app released, sealed, installed, updated from a host on
+127.0.0.1, taken back, and each forgery refused; then the tasks example's .deb and AppImage opened under a virtual display in clean Debian 12, Ubuntu 22.04 and 24.04, the AppImage in Fedora 43 too, each
+window looked at. RHEL 9 follows from its glibc and was not opened. **Not proved**: a real graphics card or desktop, a real run on GitHub, and what is written of x86_64 in the next line.
+
+{x64}
+
+**Known limits**
+
+- An AppImage mounts itself, which needs `fusermount`: desktops have it, bare containers do not.
+- A window takes its name for the desktop from its title as it opens. An app whose first title is not its `name` stands in the dock without its icon.
+- A URL or a document the system opens the app with is handed over as an argument; Blood's `ui` gives no event for it.
+- The AppImage makes no entry in the menu by itself; the .deb does.

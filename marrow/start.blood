@@ -43,16 +43,36 @@ static void tell(const char *text) {
     }
 }
 
-// Whether a Vulkan driver here has anything to draw with, a graphics card or the processor.
-static int draws(void) {
+struct instance { uint32_t type; const void *next; uint32_t flags; const void *app; uint32_t layers; const void *layer; uint32_t extensions; const void *extension; };
+struct app { uint32_t type; const void *next; const char *name; uint32_t version; const char *engine; uint32_t engine_version; uint32_t api; };
+struct halves { uint32_t type; void *next; uint32_t float16, int8; };
+struct features { uint32_t type; void *next; uint32_t all[64]; };
+
+enum draws { NOTHING, TOO_OLD, WELL };
+// What Vulkan has here to draw with: a graphics card, or the processor by Mesa's driver, which has to know 16-bit floats:
+// one before Mesa 23 does not, and a window would open and stay empty.
+static enum draws draws(void) {
     void *lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
-    if (!lib) return 0;
-    struct { uint32_t type; const void *next; uint32_t flags; const void *app; uint32_t layers; const void *layer; uint32_t extensions; const void *extension; } ask = { .type = 1 };
+    if (!lib) return NOTHING;
     int32_t (*create)(const void *, const void *, void **) = (int32_t (*)(const void *, const void *, void **))dlsym(lib, "vkCreateInstance");
-    int32_t (*list)(void *, uint32_t *, void *) = (int32_t (*)(void *, uint32_t *, void *))dlsym(lib, "vkEnumeratePhysicalDevices");
-    void *instance = NULL;
-    uint32_t many = 0;
-    return create && list && create(&ask, NULL, &instance) == 0 && list(instance, &many, NULL) == 0 && many > 0;
+    int32_t (*list)(void *, uint32_t *, void **) = (int32_t (*)(void *, uint32_t *, void **))dlsym(lib, "vkEnumeratePhysicalDevices");
+    void (*about)(void *, void *) = (void (*)(void *, void *))dlsym(lib, "vkGetPhysicalDeviceProperties");
+    void (*able)(void *, void *) = (void (*)(void *, void *))dlsym(lib, "vkGetPhysicalDeviceFeatures2");
+    struct app app = { .type = 0, .api = 1u << 22 | 2u << 12 };
+    struct instance ask = { .type = 1, .app = &app };
+    void *instance = NULL, *devices[16];
+    uint32_t many = 16;
+    if (!create || !list || !about || create(&ask, NULL, &instance) != 0 || list(instance, &many, devices) < 0 || many == 0) return NOTHING;
+    for (uint32_t i = 0; i < many; i++) {
+        uint32_t what[1024] = { 0 };
+        about(devices[i], what);
+        if (what[4] != 4 || !able) return WELL;
+        struct halves halves = { .type = 1000082000 };
+        struct features features = { .type = 1000059000, .next = &halves };
+        able(devices[i], &features);
+        if (halves.float16) return WELL;
+    }
+    return TOO_OLD;
 }
 
 struct listener { void (*global)(void *, void *, uint32_t, const char *, uint32_t); void (*gone)(void *, void *, uint32_t); };
@@ -103,7 +123,12 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (said("DISPLAY") && said("WAYLAND_DISPLAY") && !decorates()) unsetenv("WAYLAND_DISPLAY");
-        if (!draws()) {
+        enum draws with = draws();
+        if (with == TOO_OLD) {
+            tell("This computer has no graphics card that Vulkan knows, and the driver that draws in its place is too old for the app.\n\nInstall a newer Mesa, 23 or later, and open the app again.\nDebian 12 has one in its backports: sudo apt install -t bookworm-backports mesa-vulkan-drivers");
+            return 1;
+        }
+        if (with == NOTHING) {
             tell("This computer has no Vulkan driver, which the app draws with.\n\nInstall one and open the app again:\nDebian, Ubuntu: sudo apt install mesa-vulkan-drivers\nFedora: sudo dnf install mesa-vulkan-drivers vulkan-loader\nArch: sudo pacman -S vulkan-swrast vulkan-icd-loader");
             return 1;
         }

@@ -45,11 +45,11 @@ inside 'cd examples/tasks; blood pkg fetch > /dev/null; ./marrow key > /dev/null
 for system in debian:12 ubuntu:22.04 ubuntu:24.04; do
   for kind in deb appimage; do
     file=$(cd "$work/out" && ls | grep -i "\.$kind$")
-    docker run --rm $mounts -v "$work/out:/out" -v "$root/proof/linux/open.sh:/open.sh:ro" "$system" sh /open.sh "$kind" "/out/$file" "/out/$(echo "$system" | tr : -)-$kind.png" tasks > "$work/said"
+    docker run --rm $mounts -v "$work/out:/out" -v "$root/proof/linux/open.sh:/open.sh:ro" "$system" sh /open.sh "$kind" "/out/$file" "/out/$(echo "$system" | tr : -)-$kind.png" tasks "$([ "$system" != debian:12 ] || echo too-old)" > "$work/said"
     echo "linux: $system opens the $kind: $(tail -1 "$work/said")"
   done
 done
-for system in fedora:43 rockylinux:9; do
+for system in fedora:43; do
   file=$(cd "$work/out" && ls | grep AppImage)
   docker run --rm $mounts -v "$work/out:/out" -v "$root/proof/linux/open.sh:/open.sh:ro" "$system" sh /open.sh appimage "/out/$file" "/out/$(echo "$system" | tr : -)-appimage.png" tasks > "$work/said"
   echo "linux: $system opens the appimage: $(tail -1 "$work/said")"

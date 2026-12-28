@@ -2,7 +2,9 @@
 # Run in a clean container of some system by proof/linux.sh: installs what a person would, opens the application under a
 # virtual display and gives a picture of its window.
 #
-#   open.sh deb|appimage <file> <the picture> <the program's name>
+#   open.sh deb|appimage <file> <the picture> <the program's name> [too-old]
+#
+# With too-old the system's driver cannot draw the window: that has to be said, and with the newer one of Debian's backports it opens.
 set -eu
 kind=$1 file=$2 picture=$3 name=$4
 export DEBIAN_FRONTEND=noninteractive
@@ -22,6 +24,12 @@ Xvfb :7 -screen 0 1280x860x24 > /dev/null 2>&1 &
 export DISPLAY=:7
 sleep 1
 if [ "$kind" = deb ]; then program=$name; else cp "$file" /tmp/app.AppImage; chmod 755 /tmp/app.AppImage; program=/tmp/app.AppImage; fi
+if [ "${5:-}" = too-old ]; then
+  if "$program" > /tmp/said 2>&1; then echo "it opened with a driver that cannot draw it" >&2; exit 1; fi
+  grep -q 'Install a newer Mesa' /tmp/said || { cat /tmp/said >&2; exit 1; }
+  echo 'deb http://deb.debian.org/debian bookworm-backports main' > /etc/apt/sources.list.d/backports.list
+  { apt-get update -q && apt-get install -qy --no-install-recommends -t bookworm-backports mesa-vulkan-drivers; } > /tmp/install.log 2>&1 || { tail -30 /tmp/install.log >&2; exit 1; }
+fi
 "$program" > /tmp/said 2>&1 &
 i=0
 until xdotool search --onlyvisible --class . > /tmp/windows 2> /dev/null && [ -s /tmp/windows ]; do

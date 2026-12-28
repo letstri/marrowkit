@@ -2,7 +2,7 @@
 
 A Blood app that updates itself: it asks an address for news, fetches a release while it runs, proves that the same maker
 signed it for this very app, and takes its place at the next restart. One that does not start well is swapped back. It is
-built on what macOS brings (`curl`, `codesign`, `ditto`) and on `std`, and draws nothing: it gives a state and a few words, so an app of any look, MarrowKit's or its own, shows them its own way.
+built on what the system brings (`curl`, `codesign`, `ditto`; on Linux `curl` and `openssl`) and on `std`, and draws nothing: it gives a state and a few words, so an app of any look, MarrowKit's or its own, shows them its own way.
 
 ## Two places
 
@@ -54,6 +54,12 @@ them are served from that folder. Nothing is assumed of the folder's path, nor o
 
 What an attacker can do to it, and what not, is in [docs/SHIPPING.md](../docs/SHIPPING.md), section 6, which says what of it
 `proof/update.ts` holds.
+
+## On Linux
+
+The same two places in the app, and the same words. What changes hands is the AppImage, one file for one file. Its maker is known by the key in
+`ship.blood` in place of a Developer ID: the AppImage ends with a seal, the feed has its `.sig`, and the system's OpenSSL and Blood's own
+Ed25519 both have to agree to each. A copy installed as a .deb says that the system updates it, and asks nothing.
 
 ## Limits
 

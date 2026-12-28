@@ -25,13 +25,14 @@ In an app that has it:
 ./marrow ci
 ```
 
-Both write the same three files at the top of the repository, wherever in it the app stands. Commit and push them.
+Both write the same files at the top of the repository, wherever in it the app stands. Commit and push them.
 
 | File | What it is |
 |---|---|
-| `.github/workflows/build.yml` | the workflow: it runs `./marrow release` on a Mac of GitHub's |
+| `.github/workflows/build.yml` | the workflow: it runs `./marrow release` on a Mac of GitHub's, and on its Linux machines when `ship.blood` says the app is for Linux |
 | `.github/install-blood.sh` | Blood's own installer, for the version the app pins in `workspace.blood` or `package.blood` |
 | `.github/give-files.sh` | gives the files to [MarrowKit Cloud](https://marrowkit.com/cloud) in a run that it started, and is not run in any other |
+| `.github/install-linux.sh` | only for an app that is for Linux: what a window is built with there. A person may run it on a machine of theirs |
 
 A repository that has a `build.yml` of its own keeps it: marrow's is then `marrow.yml`, and that is the name in the commands below.
 
@@ -58,8 +59,23 @@ secret is needed even so, `KIT_TOKEN` (below).
 | a tag, with the variable `MARROW_UNSIGNED` set to `true` | no | a draft release |
 
 A draft is seen by nobody else until you publish it on its page. It is named by the `version` in `package.blood`, not by the
-tag, so change that first. Each run keeps its crash symbols too, as `mac-arm64-symbols`, for 90 days: put those of a
+tag, so change that first. Each run keeps its crash symbols too, as `mac-arm64-symbols` and the like, for 90 days: put those of a
 release away with it.
+
+## Linux as well
+
+`systems: [.Mac, .Linux]` in `ship.blood`, then `./marrow ci` again. The run builds an AppImage and a .deb for x86_64 and for arm64, beside the Mac's files;
+`[.Linux]` alone needs no Mac. The files are `linux-x64` and `linux-arm64` of the run. To build some of them only: `-f targets=linux-x64,linux-arm64`.
+
+Before the first signed run, on your own machine, a Mac or not:
+
+```text
+./marrow key
+gh secret set MARROW_LINUX_KEY --env release < ~/.config/marrow/<the app's id>.pem
+```
+
+The first makes the key that installed apps will know you by, and writes its public half in `ship.blood`: commit that. Put the file in your password manager too. If
+it is lost, copies already installed can never be updated again. [Shipping](SHIPPING.md), section 17, is how it works.
 
 ## With MarrowKit Cloud
 
@@ -81,6 +97,7 @@ Every command here reads it from a file or asks for it without showing it, and G
 | `NOTARY_KEY_P8` | the same | to sign |
 | `NOTARY_KEY_ID` | the same | to sign |
 | `NOTARY_ISSUER` | the same | to sign |
+| `MARROW_LINUX_KEY` | the same | to sign for Linux: `./marrow key` makes it |
 
 ### First the environment, then what it holds
 
@@ -154,7 +171,7 @@ commands without `--env release`), and then **everyone who may push any branch c
 
 ## With no Developer ID
 
-Leave the five out. The button works as it is. For tags, say once that they are not to be signed, as a variable of the repository, which is no secret:
+Leave the five out. (An app for Linux alone needs none of them: its key is its own.) The button works as it is. For tags, say once that they are not to be signed, as a variable of the repository, which is no secret:
 
 ```text
 gh variable set MARROW_UNSIGNED --body true
@@ -170,14 +187,14 @@ What differs from one app to another is said outside the file, so that it can be
 - **Another machine** is the repository's variable `MARROW_RUNNER`, a runner of your own or an image of GitHub's. Without it the Mac is `macos-26`: how macOS
   draws an app's window goes by the SDK it was linked with, and an older image has an older one.
 
-A line may be changed all the same. Each of the three files ends with a line that holds a sum of what `marrow ci` wrote, so when it is run again, after an update of
+A line may be changed all the same. Each of the files ends with a line that holds a sum of what `marrow ci` wrote, so when it is run again, after an update of
 MarrowKit, it can tell:
 
 | The file | `./marrow ci` |
 |---|---|
 | is not there, or nobody changed it | writes it |
 | was changed by you, and marrow's own is what it was | keeps yours |
-| was changed by you, and marrow's own is new | writes none of the three, shows what it would take from yours (`-`) and bring (`+`), and ends with code 2 |
+| was changed by you, and marrow's own is new | writes none of them, shows what it would take from yours (`-`) and bring (`+`), and ends with code 2 |
 
 After the last, commit yours and run `./marrow ci --force`, which writes marrow's; or take over the lines you want by hand. A workflow written before
 these files had that line, or by hand, is shown in the same way.

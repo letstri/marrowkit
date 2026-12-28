@@ -24,6 +24,8 @@ The first release.
 - `snap`: a window's frame drawn to a file: `page`, `fragment`, `page_pair`, `site` and `audit`.
 - `native`: where a program's files are, bare and in a bundle, and where it may write.
 - `update`: a Blood app that updates itself from a feed its maker signed, and goes back when a build does not start.
+- Linux: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), `update` takes an AppImage by it, the workflow
+  builds them, and shortcuts are named as the system names them (`prim.chord_on`): `docs/SHIPPING.md`, section 17.
 - `marrow`: any Blood app, with the kit or without, built, signed, notarized and packaged from one description, `ship.blood`; `rollback`; and `./marrow`, whose
   form another program may count on. `marrow add` gives it to an app that exists, and `marrow ci` writes its GitHub workflow,
   again when it is run again: `docs/GITHUB.md`.
