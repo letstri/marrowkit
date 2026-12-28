@@ -153,7 +153,7 @@ test "text selects across blocks and copies as it reads, or as it is written" {
     p.chord(.Char { ch: 'c' }, ui.Mods { cmd: true })
     assert p.app.state.did == [.Copy { text: "One two three.\n\n- first\n- second\n\na\tb\n1\t2", source: p.app.state.m.src.clone() }]
     // From inside the first block to inside the list.
-    let list = p.app.state.m.leaves(ui.key("page").child("text"))[2]
+    let list = ui.key("page").child("text").index(2).child("f").child("b").child("body").child("w").child("text")
     let .Some(at) = p.scene.rect_of(list) else { assert false; return }
     // A frame between, as a hand is slower than one.
     p.give(.Move { x: at.x + at.w + 20.0, y: at.y + 4.0 })
@@ -289,12 +289,270 @@ test "links, tasks, copy buttons and wide blocks answer the keyboard and the poi
     p.assert_model(probe.Model { drags: [ui.key("page").child("text")] })
 }
 
-test "a cut is found as bytes of the text its lines were laid from" {
-    let v = ui.View.new<u64>(16u64, 400.0, 100.0)
-    let text = "one two\nthree four"
-    let lines = lay(mut v, [Span { text: text.clone() }], plain_inks(), 400.0)
-    let (a, b) = cut_bytes(mut v, lines, plain_inks(), prim.Cut { on: true, from_line: 0, from_x: -1000.0, to_line: 1, to_x: 1000.0 })
-    assert text[a..b] == text
-    let (c, d) = cut_bytes(mut v, lines, plain_inks(), prim.Cut { on: true, from_line: 1, from_x: -1000.0, to_line: 1, to_x: 1000.0 })
-    assert text[c..d] == "three four"
+/// A transcript as an app keeps one: rows of texts that read on from one to the next, of which only those near
+/// the view are built, and a Copy of its own over all of them.
+@derive(Eq) priv enum Trm { On { row: u64, m: MarkdownMsg }, Root { e: prim.RootMsg }, Copy }
+priv struct TrRow { n: u64, text: Markdown }
+priv struct Tr { rows: Vec<TrRow> = [], column: prim.Column = prim.Column {}, root: prim.Root = prim.Root {}, copied: str = "", apart: bool = false }
+
+priv fn tr_text(n: u64) -> ui.Id { ui.key("page").child("rows").child("r$n").child("in").child("t") }
+
+/// The text of block `j` of row `n`.
+priv fn tr_leaf(n: u64, j: u64) -> ui.Id { tr_text(n).index(j).child("f").child("b").child("body").child("w").child("text") }
+
+priv fn tr_draw(s: Tr, mut v: ui.View<Trm>) {
+    let t = Theme.dark().rooted(s.root)
+    if !s.apart && !s.root.sel.empty() { prim.copy_key(mut v, Trm.Copy) }
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("rows", ui.Box { w: .Fill }) { mut v =>
+            let y: f32 = 0.0
+            for j in 0..s.rows.len() {
+                let n = s.rows[j].n
+                let (how, h) = s.column.row(j, y, n, 40.0)
+                y += h
+                if how == .Gap { v.spacer("gap$n", .Fill, .Fixed { pt: h }) } else {
+                    v.col("r$n", ui.Box { w: .Fill }) { mut v =>
+                        v.col("in", ui.Box { w: .Fill, pad: ui.Insets { bottom: 10.0 } }) { mut v => markdown(mut v, "t", s.rows[j].text, 340.0, s.root, t, { m => Trm.On { row: n, m: m.clone() } }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl ui.App<Trm> for Tr {
+    fn draw(s: Tr, mut v: ui.View<Trm>) { tr_draw(s, mut v) }
+    fn on(mut s: Tr, m: Trm, mut c: ui.Cmds<Trm>) {
+        match m {
+            .On { row, m } => for i in 0..s.rows.len() {
+                if s.rows[i].n != row { continue }
+                let did = s.rows[i].on(m, mut s.root, mut c)
+                if did is .Copy { text, .. } { s.copied = "alone: $text" }
+            },
+            .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
+            .Copy => {
+                let out: Vec<str> = []
+                for g in s.root.sel.groups() { for r in s.rows { if tr_text(r.n) == g { if r.text.taken(s.root.sel.span(g)) is .Copy { text, .. } { out.push(text.clone()) } } } }
+                s.copied = std.text.join(out, " | ")
+            }
+        }
+    }
+}
+
+/// A row's text hears what was done to it. (Blood takes no closure in a call on what is in a `Vec`, so the row makes it.)
+priv fn TrRow.on(mut r: TrRow, m: MarkdownMsg, mut root: prim.Root, mut c: ui.Cmds<Trm>) -> MarkdownDid {
+    let row = r.n
+    r.text.on(m, mut root, mut c, { m => Trm.On { row, m: m.clone() } })
+}
+
+/// Rows `from` to `to`, each of two blocks.
+priv fn tr_rows(from: u64, to: u64) -> Vec<TrRow> { [TrRow { n, text: Markdown.of("Row $n says one.\n\nAnd $n ends here.") } for n in from..to] }
+
+priv fn tr_open(n: u64) -> probe.Page<Tr, Trm> {
+    let p = probe.open(Tr { rows: tr_rows(0, n) }, 360.0, 300.0)
+    tr_along(mut p)
+    tr_loop(mut p, false)
+    p
+}
+
+priv fn tr_along(mut p: probe.Page<Tr, Trm>) { p.app.state.root.sel.along([tr_text(r.n) for r in p.app.state.rows]) }
+
+/// Finds which rows are near the view.
+priv fn tr_column(mut s: Tr, mut scene: ui.Scene<Trm>) -> bool {
+    let c = std.mem.replace(mut s.column, prim.Column {})
+    let rows = ui.key("page").child("rows")
+    let again = c.frame(mut scene, rows, s.rows.len(), { j => (rows.child("r${s.rows[j].n}").child("in"), 0.0, s.rows[j].n, 40.0) })
+    s.column = c
+    again
+}
+
+/// What the app's loop does after a frame, the button down or not.
+priv fn tr_loop(mut p: probe.Page<Tr, Trm>, held: bool) {
+    for _ in 0..4u64 {
+        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), held }, [], ui.Id.none())
+        let more = tr_column(mut p.app.state, mut p.scene)
+        if out.again || more { p.redraw() }
+    }
+}
+
+/// The point just inside the start of block `j` of row `n`, or past the end of its words.
+priv fn tr_at(p: probe.Page<Tr, Trm>, n: u64, j: u64, end: bool) -> (f32, f32) {
+    let r = p.scene.rect_of(tr_leaf(n, j).index(0)) ?? ui.Rect.zero()
+    (if end { r.x + r.w + 60.0 } else { r.x + 0.5 }, r.y + 4.0)
+}
+
+/// Whether a point in each block of the first three rows is on what is selected.
+priv fn tr_on(p: probe.Page<Tr, Trm>) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for n in 0..3u64 { for j in 0..2u64 {
+        let (x, y) = tr_at(p, n, j, false)
+        out.push(p.app.state.root.sel.covers(p.scene, x + 5.0, y))
+    } }
+    out
+}
+
+priv fn tr_down(mut p: probe.Page<Tr, Trm>, at: (f32, f32), clicks: u64 = 1, shift: bool = false) {
+    p.give(.Move { x: at.0, y: at.1 })
+    for i in 0..clicks {
+        if i > 0 { p.give(.Up { x: at.0, y: at.1 }) }
+        p.give_with(.Down { x: at.0, y: at.1 }, .Left, ui.Mods { shift })
+    }
+    tr_loop(mut p, true)
+}
+
+priv fn tr_up(mut p: probe.Page<Tr, Trm>, at: (f32, f32)) {
+    p.give(.Move { x: at.0, y: at.1 })
+    tr_loop(mut p, true)
+    p.give(.Up { x: at.0, y: at.1 })
+    tr_loop(mut p, false)
+}
+
+/// What ⌘C puts on the clipboard.
+priv fn tr_copy(mut p: probe.Page<Tr, Trm>) -> str {
+    p.app.state.copied = ""
+    p.chord(.Char { ch: 'c' }, ui.Mods { cmd: true })
+    p.app.state.copied.clone()
+}
+
+test "texts that read on from one to the next select as one, either way, by words and by blocks" {
+    let p = tr_open(4)
+    tr_down(mut p, tr_at(p, 0, 1, false))
+    tr_up(mut p, tr_at(p, 2, 0, true))
+    assert tr_copy(mut p) == "And 0 ends here. | Row 1 says one.\n\nAnd 1 ends here. | Row 2 says one."
+    // Upwards the same is taken.
+    tr_down(mut p, tr_at(p, 2, 0, true))
+    tr_up(mut p, tr_at(p, 0, 1, false))
+    assert tr_copy(mut p) == "And 0 ends here. | Row 1 says one.\n\nAnd 1 ends here. | Row 2 says one."
+    // Shift goes on from where it began, in another text too, and back across it.
+    tr_down(mut p, tr_at(p, 1, 0, false))
+    tr_up(mut p, tr_at(p, 1, 0, true))
+    tr_down(mut p, tr_at(p, 3, 0, true), 1, true)
+    tr_up(mut p, tr_at(p, 3, 0, true))
+    assert tr_copy(mut p) == "Row 1 says one.\n\nAnd 1 ends here. | Row 2 says one.\n\nAnd 2 ends here. | Row 3 says one."
+    tr_down(mut p, tr_at(p, 0, 1, false), 1, true)
+    tr_up(mut p, tr_at(p, 0, 1, false))
+    assert tr_copy(mut p) == "And 0 ends here. | "
+    // An end just moved is not known by what the frame before the move drew, the last nor the first.
+    for back in [false, true] {
+        p.app.state.root.sel.clear()
+        p.redraw()
+        tr_down(mut p, tr_at(p, 0, 1, back))
+        tr_up(mut p, tr_at(p, 0, 1, !back))
+        assert p.app.state.root.sel.span(tr_text(0)).known
+        let (x, y) = tr_at(p, 0, 1, false)
+        p.app.state.root.sel.press(prim.Press { push: .Down, x: x + 30.0, y, group: tr_text(0), owner: tr_text(0), extend: true })
+        for _ in 0..2u64 { let _ = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), held: true }, [], ui.Id.none()) }
+        assert !p.app.state.root.sel.span(tr_text(0)).known
+        assert p.app.state.rows[0].text.taken(p.app.state.root.sel.span(tr_text(0))) is .Nothing
+        p.redraw()
+        tr_loop(mut p, true)
+        assert p.app.state.root.sel.span(tr_text(0)).known
+    }
+    p.app.state.root.sel.clear()
+    p.redraw()
+    tr_down(mut p, tr_at(p, 0, 1, false))
+    tr_up(mut p, tr_at(p, 0, 1, true))
+    // What is under a point is the selection only on a line of it.
+    assert tr_on(p) == [false, true, false, false, false, false]
+    tr_down(mut p, tr_at(p, 0, 1, false))
+    tr_up(mut p, tr_at(p, 2, 0, true))
+    assert tr_on(p) == [false, true, true, true, true, false]
+    // By words, whole ones at both ends; a double click on a word's very start has that word.
+    let start = tr_at(p, 1, 0, false)
+    tr_down(mut p, start, 2)
+    tr_up(mut p, start)
+    assert tr_copy(mut p) == "Row"
+    let word = tr_at(p, 0, 1, false)
+    tr_down(mut p, (word.0 + 8.0, word.1), 2)
+    tr_up(mut p, (word.0 + 8.0, word.1 + 40.0))
+    assert tr_copy(mut p) == "And 0 ends here. | Row"
+    // By blocks, whole ones.
+    tr_down(mut p, (word.0 + 60.0, word.1), 3)
+    tr_up(mut p, (word.0 + 8.0, word.1 + 40.0))
+    assert tr_copy(mut p) == "And 0 ends here. | Row 1 says one."
+    // Everything (⌘A) is the text's that has the keyboard, alone.
+    p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    tr_loop(mut p, false)
+    assert tr_copy(mut p) == "Row 0 says one.\n\nAnd 0 ends here."
+}
+
+test "texts the app does not say read on select each alone, and copy themselves" {
+    let p = tr_open(3)
+    p.app.state.apart = true
+    p.app.state.root.sel.along([])
+    p.redraw()
+    tr_down(mut p, tr_at(p, 0, 1, false))
+    // The button is down and nothing is selected yet: Copy leaves the clipboard as it is.
+    assert tr_copy(mut p) == ""
+    tr_up(mut p, tr_at(p, 2, 0, true))
+    assert tr_copy(mut p) == "alone: And 0 ends here."
+    // Dragged into texts that do read on, one that is not among them still selects alone.
+    p.app.state.root.sel.along([tr_text(1), tr_text(2)])
+    p.redraw()
+    tr_down(mut p, tr_at(p, 0, 1, false))
+    tr_up(mut p, tr_at(p, 2, 0, true))
+    assert tr_copy(mut p) == "alone: And 0 ends here." && p.app.state.root.sel.groups() == [tr_text(0)]
+}
+
+test "a drag goes on when the row it began in has left the window, and its Copy has every row built or not" {
+    let p = tr_open(400)
+    tr_down(mut p, tr_at(p, 0, 1, false))
+    // A little scrolled under the still pointer: what came under it is taken, the row that heard the press still there.
+    let still = tr_at(p, 3, 0, true)
+    p.give(.Move { x: still.0, y: still.1 })
+    tr_loop(mut p, true)
+    let was = p.app.state.root.sel.to
+    // Moved by the app's own hand, as at an edge: no event of the pointer's comes with it.
+    p.app.state.root.reveal(ui.key("page"), tr_leaf(6, 1))
+    p.redraw()
+    tr_loop(mut p, true)
+    assert !(p.scene.rect_of(tr_text(0)) is .None) && was == tr_text(3) && p.app.state.root.sel.to != was
+    // Scrolled far, as past an edge: the first row is built no more.
+    p.wheel(100.0, 150.0, 9000.0)
+    tr_loop(mut p, true)
+    assert p.scene.rect_of(tr_text(0)) is .None && p.app.state.root.sel.dragging
+    let shown = [n for n in 0..400 if p.scene.rect_of(tr_leaf(n, 0)) is .Some(r) && r.y >= 40.0 && r.y < 200.0]
+    let last = shown[shown.len() - 1]
+    tr_up(mut p, tr_at(p, last, 0, true))
+    assert !p.app.state.root.sel.dragging && last > 60
+    let got = tr_copy(mut p)
+    assert got.starts_with("And 0 ends here. | Row 1 says one.\n\nAnd 1 ends here. | ") && got.ends_with(" | Row $last says one.")
+    assert got.split(" | ").len() == last + 1
+    // Let go, it follows the pointer no more.
+    p.give(.Move { x: 20.0, y: 10.0 })
+    tr_loop(mut p, false)
+    assert tr_copy(mut p) == got
+    // With neither end built, and rows come before them, it is the same.
+    p.wheel(100.0, 150.0, 4000.0)
+    tr_loop(mut p, false)
+    assert p.scene.rect_of(tr_text(last)) is .None && tr_copy(mut p) == got
+    for r in tr_rows(1000, 1005) { p.app.state.rows.insert(0, TrRow { n: r.n, text: Markdown.of(r.text.src) })? }
+    tr_along(mut p)
+    p.redraw()
+    tr_loop(mut p, false)
+    assert tr_copy(mut p) == got
+    // The row an end is in gone, so is the selection.
+    p.app.state.rows = tr_rows(1, 400)
+    tr_along(mut p)
+    assert p.app.state.root.sel.empty()
+}
+
+test "a word selected and scrolled away is whole from either side" {
+    let p = tr_open(400)
+    p.wheel(100.0, 150.0, 6000.0)
+    tr_loop(mut p, false)
+    let shown = [n for n in 0..400 if p.scene.rect_of(tr_leaf(n, 1)) is .Some(r) && r.y >= 40.0 && r.y < 200.0]
+    let n = shown[0]
+    let at = tr_at(p, n, 1, false)
+    tr_down(mut p, (at.0 + 8.0, at.1), 2)
+    tr_up(mut p, (at.0 + 8.0, at.1))
+    assert tr_copy(mut p) == "And"
+    p.wheel(100.0, 150.0, -9000.0)
+    tr_loop(mut p, false)
+    assert p.scene.rect_of(tr_text(n)) is .None
+    let to = tr_at(p, 1, 1, false)
+    tr_down(mut p, (to.0 + 8.0, to.1), 1, true)
+    tr_up(mut p, (to.0 + 8.0, to.1))
+    let got = tr_copy(mut p)
+    assert got.starts_with("And 1 ends here. | Row 2") && got.ends_with(" | Row $n says one.\n\nAnd")
 }
