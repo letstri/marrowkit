@@ -102,7 +102,7 @@ if (elsewhere) {
   writeFileSync(join(app, "main.blood"), main)
   writeFileSync(join(app, "package.blood"), manifest)
   const inside = (script: string) => ran(["sh", elsewhere, tmp, app, "sh", "-c", script], app)
-  const bent = inside("echo >> ~/.cache/marrow/macos-*/clang && ./marrow build --for macos --dist " + dist)
+  const bent = inside("for f in ~/.cache/marrow/macos-*/clang; do echo >> $f; done && ./marrow build --for macos --dist " + dist)
   holds("parts that were changed are thrown away and not used", bent.code !== 0 && bent.out.includes("were changed, so they were thrown away") && !bent.out.includes("blood build"), bent.out)
   const strange = inside("tar -czf /tmp/other.tar.gz ship.blood && ./marrow build --for macos --parts /tmp/other.tar.gz --dist " + dist)
   holds("an archive marrow does not know is not taken", strange.code === 2 && strange.out.includes("is not the archive of parts marrow knows"), strange.out)
