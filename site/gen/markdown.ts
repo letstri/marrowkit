@@ -21,7 +21,7 @@ const TYPED = ["tree"]
 const pageOf = (path: string) => {
   const pkg = /^(\w+)(\/README\.md)?$/.exec(path)?.[1]
   if (pkg && pkg !== "kit" && pkg !== "examples" && there(`${pkg}/README.md`)) return "/packages/" + pkg
-  return ({ "kit/README.md": "/guides/your-components", kit: "/components", "README.md": "/start" } as Record<string, string>)[path]
+  return ({ "kit/README.md": "/guides/your-components", kit: "/components", "README.md": "/start", "docs/GITHUB.md": "/guides/github" } as Record<string, string>)[path]
 }
 
 /** A document's links, made to work from a page of the site. One to a file that is no page is its words alone. */

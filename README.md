@@ -138,7 +138,8 @@ against a local repository.
 
 One package alone is its folder: `Dep { name: "rx", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "rx" } }`,
 in a `package.blood` that pins `toolchain` too. Add `caps: [.Fs, .Process]` to `flow`'s line and `caps: [.Fs]` to `snap`'s; `marrow`'s are in
-[its README](marrow/README.md#adding-it-to-an-app). Keep the `ui`
+[its README](marrow/README.md#adding-it-to-an-app), with the one command that writes them; builds and releases on GitHub are
+[a page](docs/GITHUB.md). Keep the `ui`
 line for `prim`, `probe` and `snap`.
 
 The kit is not a package. Copy [kit/](kit) from a clone of this repository into your app, give its
