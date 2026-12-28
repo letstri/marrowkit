@@ -1,0 +1,88 @@
+namespace marrow
+
+// A Mac's icon file, made without a Mac: a list of pictures, each under four letters that say its size.
+
+/// What each size of ICON_SIZES is called in the file: the two smallest hold their dots as they are, the rest a PNG.
+priv const ICON_KINDS: [str; 10] = ["ic04", "ic11", "ic05", "ic12", "ic07", "ic13", "ic08", "ic14", "ic09", "ic10"]
+
+/// Dots of four bytes, red, green, blue and how solid, as the file holds the small ones: each of the four apart, the
+/// solidness first, a run of like bytes shortened.
+pub fn icon_dots(rgba: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("ARGB")
+    for plane in [3u64, 0, 1, 2] {
+        let row: Vec<u8> = []
+        for i in 0..rgba.len() / 4 { row.push(rgba[4 * i + plane]) }
+        shortened(mut out, row)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// row, a run of 3 to 130 like bytes as its length and the byte, all else as it is after its length.
+priv fn shortened(mut out: std.bytes.Bytes, row: Vec<u8>) {
+    let at = 0u64
+    let from = 0u64
+    while at < row.len() {
+        let n = 1u64
+        while n < 130 && at + n < row.len() && row[at + n] == row[at] { n += 1 }
+        if n < 3 {
+            at += n
+            continue
+        }
+        as_is(mut out, row, from, at)
+        out.push_byte((n + 125).to_u8())
+        out.push_byte(row[at])
+        at += n
+        from = at
+    }
+    as_is(mut out, row, from, at)
+}
+
+priv fn as_is(mut out: std.bytes.Bytes, row: Vec<u8>, start: u64, end: u64) {
+    let at = start
+    while at < end {
+        let n = std.num.min(end - at, 128)
+        out.push_byte((n - 1).to_u8())
+        for i in at..at + n { out.push_byte(row[i]) }
+        at += n
+    }
+}
+
+/// The file of pictures, one for each size of ICON_SIZES in its order.
+pub fn icon_file(pictures: Vec<Vec<u8>>) -> Vec<u8> {
+    let all = 8u64
+    for p in pictures { all += 8 + p.len() }
+    let out = std.bytes.Bytes.new()
+    out.push_str("icns")
+    out.push_u32_be(all.to_u32())
+    for i in 0..pictures.len() {
+        out.push_str(ICON_KINDS[i])
+        out.push_u32_be((8 + pictures[i].len()).to_u32())
+        out.push_bytes(pictures[i])
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The icon file at to, of the folder of pictures at set, on a system that has no iconutil.
+priv fn icon_here(set: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let pictures: Vec<Vec<u8>> = []
+    for i in 0..ICON_SIZES.len() {
+        let one = "${set}/icon_${ICON_SIZES[i].1}.png"
+        let small = i == 0 || i == 2
+        if small {
+            let dots = "${to}.dots"
+            let _ = sh([drawing(), one.clone(), "-depth", "8", "rgba:${dots}"], "")?
+            let raw = bytes_of(dots)?
+            let _ = ask(["rm", "-f", dots], "")
+            if raw.len() != 4 * ICON_SIZES[i].0 * ICON_SIZES[i].0 { fail Stop { why: "${one} did not give its dots" } }
+            pictures.push(icon_dots(raw))
+        } else { pictures.push(bytes_of(one)?) }
+    }
+    say("  > write ${to}")
+    try { std.sys.Fs.write(to, icon_file(pictures))? } catch { std.sys.IoError { .. } => fail Stop { why: "${to} cannot be written" } }
+    let _ = ask(["chmod", "644", to.clone()], "")
+}
+
+priv fn bytes_of(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Stop { why: "${path} cannot be read" } }
+}

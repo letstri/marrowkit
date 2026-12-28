@@ -1,0 +1,90 @@
+namespace marrow
+
+/// A property list of one level, written as text, in the binary form Finder keeps one in: what "plutil -convert binary1"
+/// makes, on a system that has no plutil. .None for a text that holds anything else.
+pub fn binary_plist(text: str) -> Option<Vec<u8>> {
+    let from = text.find("<dict>") ?? return .None
+    let to = text.find("</dict>") ?? return .None
+    let rest = text[from + 6..to].clone()
+    let keys: Vec<Vec<u8>> = []
+    let values: Vec<Vec<u8>> = []
+    while !rest.trim().is_empty() {
+        rest = rest.trim().clone()
+        if !rest.starts_with("<key>") { return .None }
+        let end = rest.find("</key>") ?? return .None
+        keys.push(lettered(rest[5..end]))
+        rest = rest[end + 6..rest.len()].trim().clone()
+        if rest.starts_with("<true/>") || rest.starts_with("<false/>") {
+            let yes = rest.starts_with("<true/>")
+            values.push([if yes { 9 } else { 8 }])
+            rest = rest[(if yes { 7u64 } else { 8u64 })..rest.len()].clone()
+            continue
+        }
+        let open = rest.find(">") ?? return .None
+        let tag = rest[1..open].clone()
+        let shut = rest.find("</${tag}>") ?? return .None
+        let said = rest[open + 1..shut].clone()
+        rest = rest[shut + tag.len() + 3..rest.len()].clone()
+        let one = std.bytes.Bytes.new()
+        match tag {
+            "string" => values.push(lettered(said)),
+            "integer" => {
+                one.push_byte(19)
+                one.push_u64_be(std.num.parse_u64(said) ?? return .None)
+                values.push(std.bytes.Bytes.into_vec(move one))
+            },
+            "real" => {
+                one.push_byte(35)
+                one.push_u64_be((std.num.parse_f64(said) ?? return .None).to_bits())
+                values.push(std.bytes.Bytes.into_vec(move one))
+            },
+            "data" => {
+                let bytes = try { std.enc.base64_decode_vec(std.bytes.of_str(said), std.enc.Base64.Standard)? } catch { _ => return .None }
+                counted(mut one, 64, bytes.len())
+                one.push_bytes(bytes)
+                values.push(std.bytes.Bytes.into_vec(move one))
+            },
+            _ => return .None,
+        }
+    }
+    // The dictionary first, then its keys and its values, each named by its place, in two bytes.
+    let out = std.bytes.Bytes.new()
+    out.push_str("bplist00")
+    let at: Vec<u64> = [8]
+    counted(mut out, 208, keys.len())
+    for i in 0..2 * keys.len() { out.push_u16_be((i + 1).to_u16()) }
+    for list in [keys, values] { for x in list {
+        at.push(out.len())
+        out.push_bytes(x)
+    } }
+    let table = out.len()
+    for x in at { out.push_u32_be(x.to_u32()) }
+    zeros(mut out, 6)
+    out.push_byte(4)
+    out.push_byte(2)
+    for n in [at.len(), 0u64, table] { out.push_u64_be(n) }
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+/// What a thing of n parts begins with; kind is the upper half of its first byte.
+priv fn counted(mut out: std.bytes.Bytes, kind: u8, n: u64) {
+    if n < 15 { out.push_byte(kind + n.to_u8()) } else {
+        out.push_byte(kind + 15)
+        out.push_byte(18)
+        out.push_u32_be(n.to_u32())
+    }
+}
+
+/// Text as such a list holds it: a byte a letter where all are ASCII, else two.
+priv fn lettered(s: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    if std.bytes.of_str(s).all(|b| b < 128) {
+        counted(mut out, 80, s.len())
+        out.push_str(s)
+    } else {
+        let wide = letters(s)
+        counted(mut out, 96, wide.len() / 2)
+        out.push_bytes(wide)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}

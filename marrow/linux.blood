@@ -111,14 +111,14 @@ priv fn png_sides(path: str) -> (u64, u64) needs { std.sys.Fs } {
 priv fn four(b: Vec<u8>, i: u64) -> u64 { b[i].to_u64() * 16777216 + b[i + 1].to_u64() * 65536 + b[i + 2].to_u64() * 256 + b[i + 3].to_u64() }
 
 /// build on Linux: the program compiled for release and laid out with what it needs as <Name>.AppDir in dist.
-priv fn build_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn build_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let b = bundle(app, c)
     let stage = "${c.dist}/.marrow"
     let at = inside(app, c)
     let _ = sh(["rm", "-rf", b.clone(), "${c.dist}/${app.name}.debug", stage.clone()], "")?
     let _ = sh(["mkdir", "-p", stage.clone(), "${at}/resources", "${b}/usr/share/applications"], "")?
     compile(app, c, c.entry, ["--symbols", "-o", "${stage}/${c.exe}"])?
-    links_window("${stage}/${c.exe}")?
+    links_window(c, "${stage}/${c.exe}")?
     let _ = sh(["objcopy", "--only-keep-debug", "${stage}/${c.exe}", "${c.dist}/${app.name}.debug"], "")?
     trimmed("${stage}/${c.exe}", "${at}/${c.exe}")?
     for i in 0..app.helpers.len() {
@@ -221,7 +221,7 @@ priv fn package_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std
 
 /// The checksums of files in dist, written beside them and given as a feed lists them.
 priv fn summed_files(c: Ctx, f: Facts, names: Vec<str>) -> Vec<Listed> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let words: Vec<str> = if f.system == .Linux { ["sha256sum"] } else { ["shasum", "-a", "256"] }
+    let words: Vec<str> = if on_linux() { ["sha256sum"] } else { ["shasum", "-a", "256"] }
     for n in names { words.push(n.clone()) }
     let sums = sh(words, c.dist)?
     put("${c.dist}/${sums_name(f)}", sums)?
@@ -241,10 +241,9 @@ pub fn sums_name(f: Facts) -> str { if f.system == .Mac { "SHA256SUMS.txt" } els
 /// The AppImage runtime for a processor, fetched once and kept in the person's cache, and what it has to be each time.
 priv fn runtime(arch: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let sum = if arch == "x64" { RUNTIME_X64 } else { RUNTIME_ARM64 }
-    let home = std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.cache"
-    let to = "${home}/marrow/appimage-runtime-${sum[0..16]}"
+    let to = "${cache()}/appimage-runtime-${sum[0..16]}"
     if !exists(to) {
-        let _ = sh(["mkdir", "-p", "${home}/marrow"], "")?
+        let _ = sh(["mkdir", "-p", cache()], "")?
         try { let _ = sh(["curl", "-fsSL", "--proto", "=https", "--retry", "3", "-o", "${to}.part", "${RUNTIME}${if arch == "x64" { "x86_64" } else { "aarch64" }}"], "")? } catch {
             Stop { .. } => fail Stop { why: "the AppImage runtime could not be fetched from github.com", code: 4, next: "the same command again" },
         }

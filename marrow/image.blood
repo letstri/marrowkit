@@ -1,0 +1,447 @@
+namespace marrow
+
+// A Mac's disk image made without a Mac: an HFS+ volume written whole, for reading alone, and around it the form in which
+// macOS keeps such a volume compressed. Both forms are in the open: Apple's Technical Note 1150 for the volume; the
+// image's as its readers on other systems describe it. No Mac's tool is imitated further than one file needs.
+
+/// One thing of a volume. The folder it is in comes before it, by its place in the list; ROOT for the top.
+pub struct Item { name: str, within: u64 = ROOT, kind: Held, mode: u32 = 493 }
+
+/// What an item is: a folder, a link and where it leads, or a file of len bytes, read from a file or given.
+pub enum Held { Folder, Link(str), File { from: str, len: u64 }, Given(Vec<u8>) }
+
+/// The top of the volume, as a place in its list.
+pub const ROOT: u64 = 18446744073709551615
+
+/// The number an item has on the volume: macOS keeps those below 16 for itself.
+pub fn number_of(place: u64) -> u32 { if place == ROOT { 2 } else { (place + 16).to_u32() } }
+
+priv const BLOCK: u64 = 4096
+priv const NODE: u64 = 8192
+/// Seconds from 1904, where the volume's clock begins, to 1970.
+priv const SINCE_1904: u64 = 2082844800
+
+priv fn blocks(bytes: u64) -> u64 { (bytes + BLOCK - 1) / BLOCK }
+
+priv fn zeros(mut out: std.bytes.Bytes, n: u64) { for _ in 0..n { out.push_byte(0) } }
+
+priv fn size_of(h: Held) -> u64 { match h { .Folder => 0, .Link(to) => to.len(), .File { len, .. } => len, .Given(b) => b.len() } }
+
+/// Name's letters as the volume keeps them. What is not ASCII has to be taken apart first (decomposed in tool.blood).
+priv fn letters(name: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let _ = units(mut out, name)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// A record's key: the folder's number, then the name.
+priv fn key(folder: u32, name: str) -> Vec<u8> {
+    let text = letters(name)
+    let out = std.bytes.Bytes.new()
+    out.push_u16_be((6 + text.len()).to_u16())
+    out.push_u32_be(folder)
+    out.push_u16_be((text.len() / 2).to_u16())
+    out.push_bytes(text)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Whether key a stands before b: by the folder's number, then by the letters' own numbers, as a volume that tells large
+/// letters from small ones sorts them.
+priv fn before(a: Vec<u8>, b: Vec<u8>) -> bool {
+    // The length of the key, and of the name, take no part.
+    for i in 2..6u64 { if a[i] != b[i] { return a[i] < b[i] } }
+    let n = std.num.min(a.len(), b.len())
+    for i in 8..n { if a[i] != b[i] { return a[i] < b[i] } }
+    a.len() < b.len()
+}
+
+priv struct Record { key: Vec<u8>, data: Vec<u8> }
+
+/// Where a fork's bytes lie: one piece, always.
+priv fn fork(mut out: std.bytes.Bytes, len: u64, start: u64) {
+    let n = blocks(len)
+    out.push_u64_be(len)
+    out.push_u32_be(BLOCK.to_u32())
+    out.push_u32_be(n.to_u32())
+    out.push_u32_be(if n == 0 { 0 } else { start.to_u32() })
+    out.push_u32_be(n.to_u32())
+    zeros(mut out, 56)
+}
+
+/// What every folder and file says first: its kind, flags, how many are in it, its number, its dates, whose it is.
+priv fn about_item(mut out: std.bytes.Bytes, kind: u16, flags: u16, held: u32, id: u32, date: u32, mode: u32) {
+    out.push_u16_be(kind)
+    out.push_u16_be(flags)
+    out.push_u32_be(held)
+    out.push_u32_be(id)
+    for _ in 0..4u64 { out.push_u32_be(date) }
+    out.push_u32_be(0)
+    // Nobody's in particular: the reader's own, as with any image that says 99.
+    out.push_u32_be(99)
+    out.push_u32_be(99)
+    out.push_u16_be(0)
+    out.push_u16_be(mode.to_u16())
+    out.push_u32_be(1)
+}
+
+priv fn thread(id: u32, kind: u16, folder: u32, name: str) -> Record {
+    let text = letters(name)
+    let out = std.bytes.Bytes.new()
+    out.push_u16_be(kind)
+    out.push_u16_be(0)
+    out.push_u32_be(folder)
+    out.push_u16_be((text.len() / 2).to_u16())
+    out.push_bytes(text)
+    Record { key: key(id, ""), data: std.bytes.Bytes.into_vec(move out) }
+}
+
+priv fn folder_record(within: u32, name: str, id: u32, held: u64, folders: u64, date: u32, mode: u32) -> Record {
+    let out = std.bytes.Bytes.new()
+    // It says how many folders are among them, as this kind of volume asks.
+    about_item(mut out, 1, 16, held.to_u32(), id, date, 16384 + mode)
+    zeros(mut out, 36)
+    out.push_u32_be(folders.to_u32())
+    Record { key: key(within, name), data: std.bytes.Bytes.into_vec(move out) }
+}
+
+priv fn file_record(within: u32, i: Item, id: u32, date: u32, start: u64) -> Record {
+    let out = std.bytes.Bytes.new()
+    let link = i.kind is .Link(_)
+    about_item(mut out, 2, 2, 0, id, date, if link { 40960 + i.mode } else { 32768 + i.mode })
+    if link { out.push_str("slnkrhap") } else { zeros(mut out, 8) }
+    zeros(mut out, 32)
+    fork(mut out, size_of(i.kind), start)
+    fork(mut out, 0, 0)
+    Record { key: key(within, i.name), data: std.bytes.Bytes.into_vec(move out) }
+}
+
+/// One node of a tree: its place among its row, its records, and at its end where each begins.
+priv fn node(mut out: std.bytes.Bytes, size: u64, next: u64, last: u64, kind: u8, height: u8, records: Vec<Vec<u8>>) {
+    let from = out.len()
+    out.push_u32_be(next.to_u32())
+    out.push_u32_be(last.to_u32())
+    out.push_byte(kind)
+    out.push_byte(height)
+    out.push_u16_be(records.len().to_u16())
+    out.push_u16_be(0)
+    let at: Vec<u64> = []
+    for r in records {
+        at.push(out.len() - from)
+        out.push_bytes(r)
+    }
+    at.push(out.len() - from)
+    zeros(mut out, size - (out.len() - from) - 2 * at.len())
+    for n in 0..at.len() { out.push_u16_be(at[at.len() - 1 - n].to_u16()) }
+}
+
+/// The first node of a tree, which says how the others stand.
+priv fn head_node(mut out: std.bytes.Bytes, size: u64, depth: u64, top: u64, records: u64, first: u64, last: u64, nodes: u64, most_key: u16, compare: u8, attributes: u32) {
+    let r = std.bytes.Bytes.new()
+    r.push_u16_be(depth.to_u16())
+    r.push_u32_be(top.to_u32())
+    r.push_u32_be(records.to_u32())
+    r.push_u32_be(first.to_u32())
+    r.push_u32_be(last.to_u32())
+    r.push_u16_be(size.to_u16())
+    r.push_u16_be(most_key)
+    r.push_u32_be(nodes.to_u32())
+    r.push_u32_be(0)
+    r.push_u16_be(0)
+    r.push_u32_be(size.to_u32())
+    r.push_byte(0)
+    r.push_byte(compare)
+    r.push_u32_be(attributes)
+    zeros(mut r, 64)
+    let user = std.bytes.Bytes.new()
+    zeros(mut user, 128)
+    let map = std.bytes.Bytes.new()
+    used(mut map, nodes, 8 * (size - 256))
+    node(mut out, size, 0, 0, 1, 0, [std.bytes.Bytes.into_vec(move r), std.bytes.Bytes.into_vec(move user), std.bytes.Bytes.into_vec(move map)])
+}
+
+/// A map of all bits of which the first n are taken.
+priv fn used(mut out: std.bytes.Bytes, n: u64, all: u64) {
+    for i in 0..all / 8 { out.push_byte(if n >= 8 * i + 8 { 255 } else if n <= 8 * i { 0 } else { (256 - (1u64 << (8 - (n - 8 * i)))).to_u8() }) }
+}
+
+/// The catalog: every record by its key, in leaves, and above them the rows that lead there. .None for more than its first
+/// node can count.
+priv fn catalog(move records: Vec<Record>) -> Option<Vec<u8>> {
+    let sorted = records
+    sorted.sort_by { (a: Record, b: Record) -> Ordering => if before(a.key, b.key) { .Less } else { .Greater } }
+    let count = sorted.len()
+    // Each row is cut into nodes; the row above holds the first key of each.
+    let rows: Vec<Vec<Vec<Vec<u8>>>> = []
+    let row: Vec<(Vec<u8>, Vec<u8>)> = []
+    for r in sorted { row.push((r.key.clone(), whole(r.key, r.data))) }
+    let next = 1u64
+    let starts: Vec<u64> = []
+    loop () {
+        let nodes: Vec<Vec<Vec<u8>>> = []
+        let above: Vec<(Vec<u8>, Vec<u8>)> = []
+        let here: Vec<Vec<u8>> = []
+        let filled = 14u64
+        let first: Vec<u8> = []
+        for x in row {
+            // Its bytes, where it begins, and the end of the last.
+            if !here.is_empty() && filled + x.1.len() + 2 * (here.len() + 2) > NODE {
+                above.push((first.clone(), whole(first, four_bytes(next + nodes.len()))))
+                nodes.push(here.clone())
+                here = []
+                filled = 14
+            }
+            if here.is_empty() { first = x.0.clone() }
+            filled += x.1.len()
+            here.push(x.1.clone())
+        }
+        above.push((first.clone(), whole(first, four_bytes(next + nodes.len()))))
+        nodes.push(here)
+        starts.push(next)
+        next += nodes.len()
+        let done = nodes.len() == 1
+        rows.push(nodes)
+        row = above
+        if done { break }
+        continue()
+    }
+    if next > 8 * (NODE - 256) { return .None }
+    let out = std.bytes.Bytes.new()
+    head_node(mut out, NODE, rows.len(), next - 1, count, 1, rows[0].len(), next, 516, 188, 6)
+    for h in 0..rows.len() {
+        let n = rows[h].len()
+        for i in 0..n { node(mut out, NODE, if i + 1 < n { starts[h] + i + 1 } else { 0 }, if i > 0 { starts[h] + i - 1 } else { 0 }, if h == 0 { 255 } else { 0 }, (h + 1).to_u8(), rows[h][i]) }
+    }
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+priv fn whole(a: Vec<u8>, b: Vec<u8>) -> Vec<u8> {
+    let out = a.clone()
+    for x in b { out.push(x) }
+    // A record begins at an even place.
+    if out.len() % 2 == 1 { out.push(0) }
+    out
+}
+
+priv fn four_bytes(n: u64) -> Vec<u8> { [(n >> 24).to_u8(), ((n >> 16) & 255).to_u8(), ((n >> 8) & 255).to_u8(), (n & 255).to_u8()] }
+
+/// A volume laid out: all that stands before the files' own bytes, where each file's begin, and how long the whole is.
+pub struct Volume { front: Vec<u8>, blocks: u64, tail: Vec<u8> }
+
+/// The volume called name that holds items, made at date, in seconds since 1970. .None when it holds too many.
+pub fn volume(name: str, items: Vec<Item>, date: u64) -> Option<Volume> {
+    let when = (date + SINCE_1904).to_u32()
+    // The catalog's length does not hang on where the files lie, so it is made twice: to be measured, and to be kept.
+    let sized = catalog(records_of(name, items, when, 0))?
+    let data = 0u64
+    for i in items { data += blocks(size_of(i.kind)) }
+    let fixed = 1 + 1 + sized.len() / BLOCK + 1
+    let map = 1u64
+    while (map * BLOCK * 8) < fixed + map + data { map += 1 }
+    let all = fixed + map + data
+    let tree = 1 + map + 1
+    let first = tree + sized.len() / BLOCK
+    let kept = catalog(records_of(name, items, when, first))?
+    let folders = items.filter(|i| i.kind is .Folder).len()
+    let v = std.bytes.Bytes.new()
+    v.push_str("HX")
+    v.push_u16_be(5)
+    // Closed as it should be, and never to be written.
+    v.push_u32_be(256)
+    v.push_str("10.0")
+    v.push_u32_be(0)
+    v.push_u32_be(when)
+    v.push_u32_be(when)
+    v.push_u32_be(0)
+    v.push_u32_be(when)
+    v.push_u32_be((items.len() - folders).to_u32())
+    v.push_u32_be(folders.to_u32())
+    v.push_u32_be(BLOCK.to_u32())
+    v.push_u32_be(all.to_u32())
+    v.push_u32_be(0)
+    v.push_u32_be(0)
+    v.push_u32_be(65536)
+    v.push_u32_be(65536)
+    v.push_u32_be(number_of(items.len()))
+    v.push_u32_be(1)
+    v.push_u64_be(1)
+    zeros(mut v, 32)
+    fork(mut v, map * BLOCK, 1)
+    fork(mut v, BLOCK, 1 + map)
+    fork(mut v, kept.len(), tree)
+    fork(mut v, 0, 0)
+    fork(mut v, 0, 0)
+    let said = std.bytes.Bytes.into_vec(move v)
+    let out = std.bytes.Bytes.new()
+    zeros(mut out, 1024)
+    out.push_bytes(said)
+    zeros(mut out, BLOCK - out.len())
+    used(mut out, all, map * BLOCK * 8)
+    head_node(mut out, BLOCK, 0, 0, 0, 0, 0, 1, 10, 0, 2)
+    out.push_bytes(kept)
+    // The same words again, a thousand and twenty-four bytes from the end.
+    let tail = std.bytes.Bytes.new()
+    zeros(mut tail, BLOCK - 1024)
+    tail.push_bytes(said)
+    zeros(mut tail, BLOCK - tail.len())
+    .Some(Volume { front: std.bytes.Bytes.into_vec(move out), blocks: all, tail: std.bytes.Bytes.into_vec(move tail) })
+}
+
+priv fn held(items: Vec<Item>, of: u64) -> u64 { items.count(|i| i.within == of) }
+
+priv fn folders_in(items: Vec<Item>, of: u64) -> u64 { items.count(|i| i.within == of && i.kind is .Folder) }
+
+priv fn records_of(name: str, items: Vec<Item>, when: u32, first: u64) -> Vec<Record> {
+    let out: Vec<Record> = [folder_record(1, name, 2, held(items, ROOT), folders_in(items, ROOT), when, 493), thread(2, 3, 1, name)]
+    let at = first
+    for n in 0..items.len() {
+        let i = items[n]
+        let within = number_of(i.within)
+        let id = number_of(n)
+        if i.kind is .Folder {
+            out.push(folder_record(within, i.name, id, held(items, n), folders_in(items, n), when, i.mode))
+            out.push(thread(id, 3, within, i.name))
+        } else {
+            out.push(file_record(within, i, id, when, at))
+            out.push(thread(id, 4, within, i.name))
+            at += blocks(size_of(i.kind))
+        }
+    }
+    out
+}
+
+// ---- The image around it
+
+/// Of the volume a quarter of a megabyte at a time is compressed.
+priv const PIECE: u64 = 262144
+priv const SECTOR: u64 = 512
+
+/// The sum an image is checked by, CRC-32, a table of which is made once.
+pub struct Sum { table: Vec<u32>, now: u32 }
+
+pub fn Sum.new() -> Sum {
+    let table: Vec<u32> = []
+    for n in 0..256u32 {
+        let c = n
+        for _ in 0..8u64 { c = if c & 1 == 1 { (c >> 1) ^ 3988292384 } else { c >> 1 } }
+        table.push(c)
+    }
+    Sum { table, now: 4294967295 }
+}
+
+pub fn Sum.add(mut s: Sum, bytes: [u8]) {
+    let c = s.now
+    for b in bytes { c = s.table[((c ^ b.to_u32()) & 255).to_u64()] ^ (c >> 8) }
+    s.now = c
+}
+
+pub fn Sum.value(s: Sum) -> u32 { s.now ^ 4294967295 }
+
+/// An image being written: what is compressed so far, the piece being filled, and where each piece went.
+pub struct Image { out: std.bytes.Bytes, piece: std.bytes.Bytes, runs: Vec<(u32, u64, u64, u64, u64)>, sector: u64, raw: Sum }
+
+pub fn Image.new() -> Image { Image { out: std.bytes.Bytes.new(), piece: std.bytes.Bytes.new(), runs: [], sector: 0, raw: Sum.new() } }
+
+/// The volume's next bytes.
+pub fn Image.add(mut i: Image, bytes: [u8]) {
+    let at = 0u64
+    while at < bytes.len() {
+        let n = std.num.min(PIECE - i.piece.len(), bytes.len() - at)
+        i.piece.push_bytes(bytes[at..at + n])
+        at += n
+        if i.piece.len() == PIECE { i.flush() }
+    }
+}
+
+/// Zeros up to the end of a block.
+pub fn Image.fill(mut i: Image, len: u64) { let short = (BLOCK - len % BLOCK) % BLOCK
+    zeros(mut i.piece, short)
+    if i.piece.len() >= PIECE { i.flush() } }
+
+priv fn Image.flush(mut i: Image) {
+    if i.piece.len() == 0 { return }
+    let all = i.piece.view_of()
+    let sectors = all.len() / SECTOR
+    i.raw.add(all)
+    let from = i.out.len()
+    if all.all(|b| b == 0) { i.runs.push((2, i.sector, sectors, from, 0)) } else {
+        let small = std.compress.deflate.deflate_zlib(all)
+        if small.len() < all.len() {
+            i.out.push_bytes(small)
+            i.runs.push((2147483653, i.sector, sectors, from, small.len()))
+        } else {
+            i.out.push_bytes(all)
+            i.runs.push((1, i.sector, sectors, from, all.len()))
+        }
+    }
+    i.sector += sectors
+    i.piece = std.bytes.Bytes.new()
+}
+
+/// A sum as an image holds one: its kind, its length in bits, and room for longer ones.
+priv fn sum_said(mut out: std.bytes.Bytes, value: u32) {
+    out.push_u32_be(2)
+    out.push_u32_be(32)
+    out.push_u32_be(value)
+    zeros(mut out, 124)
+}
+
+/// The image whole: the pieces, the list of them, and at the end what says where both are.
+pub fn Image.done(move i: Image) -> Vec<u8> {
+    let i = i
+    i.flush()
+    let list = std.bytes.Bytes.new()
+    list.push_str("mish")
+    list.push_u32_be(1)
+    list.push_u64_be(0)
+    list.push_u64_be(i.sector)
+    list.push_u64_be(0)
+    // As much as the reader needs at a time, and a little over; and that this is the volume whole, not a part of a disk.
+    list.push_u32_be((PIECE / SECTOR + 8).to_u32())
+    list.push_u32_be(4294967294)
+    zeros(mut list, 24)
+    let raw = i.raw.value()
+    sum_said(mut list, raw)
+    list.push_u32_be((i.runs.len() + 1).to_u32())
+    for r in i.runs {
+        list.push_u32_be(r.0)
+        list.push_u32_be(0)
+        for n in [r.1, r.2, r.3, r.4] { list.push_u64_be(n) }
+    }
+    list.push_u32_be(4294967295)
+    list.push_u32_be(0)
+    for n in [i.sector, 0u64, i.out.len(), 0u64] { list.push_u64_be(n) }
+    let packed = Sum.new()
+    packed.add(i.out.view_of())
+    let every = Sum.new()
+    every.add(four_bytes(raw.to_u64()))
+    // A list of the disk's parts, which a reader asks for though there are none.
+    let empty = std.bytes.Bytes.new()
+    zeros(mut empty, 1032)
+    let words = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>resource-fork</key>\n\t<dict>\n\t\t<key>blkx</key>\n\t\t<array>\n\t\t\t<dict>\n\t\t\t\t<key>Attributes</key>\n\t\t\t\t<string>0x0050</string>\n\t\t\t\t<key>CFName</key>\n\t\t\t\t<string>whole disk (Apple_HFSX : 0)</string>\n\t\t\t\t<key>Data</key>\n\t\t\t\t<data>${std.enc.base64_str(list.view_of(), std.enc.Base64.Standard)}</data>\n\t\t\t\t<key>ID</key>\n\t\t\t\t<string>0</string>\n\t\t\t\t<key>Name</key>\n\t\t\t\t<string>whole disk (Apple_HFSX : 0)</string>\n\t\t\t</dict>\n\t\t</array>\n\t\t<key>plst</key>\n\t\t<array>\n\t\t\t<dict>\n\t\t\t\t<key>Attributes</key>\n\t\t\t\t<string>0x0050</string>\n\t\t\t\t<key>Data</key>\n\t\t\t\t<data>${std.enc.base64_str(empty.view_of(), std.enc.Base64.Standard)}</data>\n\t\t\t\t<key>ID</key>\n\t\t\t\t<string>0</string>\n\t\t\t\t<key>Name</key>\n\t\t\t\t<string></string>\n\t\t\t</dict>\n\t\t</array>\n\t</dict>\n</dict>\n</plist>\n"
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(i.out.view_of())
+    let len = out.len()
+    out.push_str(words)
+    out.push_str("koly")
+    out.push_u32_be(4)
+    out.push_u32_be(512)
+    out.push_u32_be(1)
+    out.push_u64_be(0)
+    out.push_u64_be(0)
+    out.push_u64_be(len)
+    out.push_u64_be(0)
+    out.push_u64_be(0)
+    out.push_u32_be(1)
+    out.push_u32_be(1)
+    // A name for this image, out of what it holds.
+    for n in [raw, packed.value(), every.value(), len.to_u32()] { out.push_u32_be(n) }
+    sum_said(mut out, packed.value())
+    out.push_u64_be(len)
+    out.push_u64_be(words.len())
+    zeros(mut out, 120)
+    sum_said(mut out, every.value())
+    out.push_u32_be(2)
+    out.push_u64_be(i.sector)
+    zeros(mut out, 12)
+    std.bytes.Bytes.into_vec(move out)
+}

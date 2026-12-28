@@ -1,0 +1,57 @@
+namespace marrow
+
+/// What a Mac's program says of itself in its head: the oldest macOS it opens on, and the libraries it names.
+pub struct Built { least: str, libraries: Vec<str> }
+
+/// Read from the bytes of a program for Apple silicon, alone or among others; .None for anything else. Its form is in
+/// the open: mach-o/loader.h of Darwin's own sources.
+pub fn built_of(b: [u8]) -> Option<Built> {
+    let at = 0u64
+    if b.len() < 32 { return .None }
+    if be(b, 0) == 3405691582 {
+        // Several processors' programs in one file.
+        let n = std.num.min(be(b, 4), 16)
+        for i in 0..n { if 8 + 20 * i + 20 <= b.len() && be(b, 8 + 20 * i) == ARM64 { at = be(b, 16 + 20 * i) } }
+        if at == 0 || at + 32 > b.len() { return .None }
+    }
+    if le(b, at) != 4277009103 || le(b, at + 4) != ARM64 { return .None }
+    let out = Built { least: "", libraries: [] }
+    let next = at + 32
+    let end = next + le(b, at + 20)
+    if end > b.len() { return .None }
+    for _ in 0..le(b, at + 16) {
+        if next + 8 > end { return .None }
+        let size = le(b, next + 4)
+        if size < 8 || next + size > end { return .None }
+        match le(b, next) {
+            // LC_BUILD_VERSION, of macOS.
+            50 => if size >= 24 && le(b, next + 8) == 1 {
+                let v = le(b, next + 12)
+                out.least = "${v >> 16}.${(v >> 8) & 255}"
+                if v & 255 > 0 { out.least.push(".${v & 255}") }
+            },
+            // LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB.
+            12 | 2147483672 | 2147483679 => {
+                let from = le(b, next + 8)
+                let name = ""
+                for i in next + from..next + size {
+                    if b[i] == 0 { break }
+                    std.text.push_char(mut name, std.text.Char(b[i].to_u32()))
+                }
+                out.libraries.push(name)
+            },
+            _ => {},
+        }
+        next += size
+    }
+    .Some(out)
+}
+
+/// built_of the file at path, .None when it cannot be read too.
+priv fn built_at(path: str) -> Option<Built> needs { std.sys.Fs } { built_of(try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .None }) }
+
+priv const ARM64: u64 = 16777228
+
+priv fn be(b: [u8], i: u64) -> u64 { b[i].to_u64() * 16777216 + b[i + 1].to_u64() * 65536 + b[i + 2].to_u64() * 256 + b[i + 3].to_u64() }
+
+priv fn le(b: [u8], i: u64) -> u64 { b[i].to_u64() + b[i + 1].to_u64() * 256 + b[i + 2].to_u64() * 65536 + b[i + 3].to_u64() * 16777216 }

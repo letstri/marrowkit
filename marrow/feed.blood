@@ -87,6 +87,10 @@ priv fn issue(app: App, c: Ctx, who: str, f: update.Feed, path: str) needs { std
     put(path, text)?
     let _ = sh(["rm", "-f", "${path}.sig"], "")?
     if who == "-" { return }
+    if c.makes == .Mac && on_linux() {
+        let sum = sh(["sha256sum", path.clone()], "")?[0..64].clone()
+        return sign_feed_here(app, c, who, update.feed_id(f.id, sum), sum, path)?
+    }
     if on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?
         return put("${path}.sig", "${update.feed_id(f.id, sum[0..64].clone())}\n${signature(app, c, who, update.feed_words(f.id, sum[0..64].clone()))?}\n")?
@@ -141,6 +145,12 @@ priv fn own_rule(app: App, c: Ctx, who: str) -> str needs { std.sys.Fs, std.sys.
 priv fn own_feed(app: App, c: Ctx, rule: str, path: str) -> update.Feed needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = match update.read_feed(read(path)?) { .Ok(f) => f, .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 } }
     if f.id != app.id || f.channel != app.channel { fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${app.channel}", code: 2 } }
+    if c.makes == .Mac && on_linux() {
+        let sum = sh(["sha256sum", path.clone()], "")?[0..64].clone()
+        let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
+        if !feed_is_ours(c, maker(c, rule)?, update.feed_id(app.id, sum), sum, path) { fail Stop { why: "${path} is not signed by the certificate that signs now, so nothing is made of it here", code: 2, next: "with another certificate of the same maker, roll back on a Mac" } }
+        return f
+    }
     if on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
@@ -169,8 +179,9 @@ priv fn rollback(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process
     let from = opt(c.args, "--from")
     if from.is_empty() { from = "${c.dist}/$name" } else if !from.starts_with("/") { from = "${c.dir}/${from}" }
     if !exists(from) { fail Stop { why: "rollback needs --from <file>, the feed served now, its .sig beside it: apps ignore a feed that is not newer than that", code: 2 } }
-    if on_linux() { usable(app, who)? } else if who == "-" { fail Stop { why: "rollback needs --identity: apps believe only a feed their maker signed", code: 2 } }
-    let rule = if on_linux() { app.linux.key.clone() } else { own_rule(app, c, who)? }
+    if c.makes == .Linux { usable(app, who)? } else if who == "-" { fail Stop { why: "rollback needs --identity: apps believe only a feed their maker signed", code: 2 } }
+    // For macOS on Linux the rule is the certificate itself.
+    let rule = if c.makes == .Linux { app.linux.key.clone() } else if on_linux() { who.clone() } else { own_rule(app, c, who)? }
     let f = match taken_back(own_feed(app, c, rule, to)?, own_feed(app, c, rule, from)?, builds, now()) { .Ok(f) => f, .Err(why) => fail Stop { why, code: 2 } }
     issue(app, c, who, f, "${c.dist}/${name}")?
     say("Serve $name and $name.sig in place of the ones there, and keep serving:")

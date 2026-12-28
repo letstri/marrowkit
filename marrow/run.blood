@@ -6,6 +6,10 @@ priv const FLAGS: str = "  --in <folder>           the app's folder, when not th
                           of this Mac; else ad hoc
   --key <file>            Linux: the key that signs, else MARROW_KEY, else the one ./marrow key made here
   --profile <name>        the notary's keychain profile, made with: xcrun notarytool store-credentials <name>
+  --for macos             Linux: make the macOS app here. Then --identity is a .p12 file and --profile a file of
+                          an App Store Connect key, both of yours alone
+  --password-file <file>  with it: the file that holds the .p12's password, else MARROW_PASSWORD_FILE
+  --parts <file>          with it, once: the archive of what only a Mac may make, else MARROW_PARTS
   --keychain <path>       the keychain that holds them, when not the login keychain
   --build-number <n>      else the count of commits
   --channel <name>        the channel released to, when not the description's
@@ -51,7 +55,7 @@ pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
 }
 
 /// The flags that take a value.
-const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--kit", "--rev"]
+const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--for", "--password-file", "--parts", "--kit", "--rev"]
 
 priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let app = described.clone()
@@ -69,19 +73,29 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
         let within = opt(args, "--in")
         let kind = windowed(if within.is_empty() { "." } else { within })?
         say(if kind == .Window { "ok       window: ui.app" } else { "unseen   window: this project has C or Objective-C of its own, so the built program will tell" })
-        let fine = if on_linux() { doctor_linux(key_path(app, context(args)?)) } else { doctor(opt(args, "--profile"), opt(args, "--identity"), opt(args, "--keychain")) }
+        let for_mac = made_for(args)? == .Mac
+        let fine = if for_mac && on_linux() { doctor_here(context(args)?)? } else if on_linux() { doctor_linux(key_path(app, context(args)?)) } else { doctor(opt(args, "--profile"), opt(args, "--identity"), opt(args, "--keychain")) }
         if !fine { fail Stop { why: "this machine cannot build yet (above)", code: 2 } }
         if args.contains("--json") { say("{\"ok\": true, \"kind\": ${quote(kind.name())}}") }
         return
     }
     let c = context(args)?
     if verb == "key" { return make_key(app, c)? }
-    if ["build", "sign", "notarize", "package", "release", "publish", "rollback"].any(|x| x == verb) { made_here(app)? }
-    if verb == "build" || verb == "release" { let _ = windowed(c.dir)? }
-    let who = if on_linux() { key_path(app, c) } else { identity(c) }
+    if ["build", "sign", "notarize", "package", "release", "publish", "rollback"].any(|x| x == verb) { made_here(app, c)? }
+    if verb == "build" || verb == "release" {
+        let _ = windowed(c.dir)?
+        if c.makes == .Mac && on_linux() {
+            let why = needs_mac(read("${c.dir}/package.blood")?)
+            if !why.is_empty() { fail Stop { why, code: 2, next: "build it on a Mac, or on a runner that is one: ./marrow ci writes the workflow" } }
+        }
+    }
+    let away = c.makes == .Mac && on_linux()
+    let who = if c.makes == .Linux { key_path(app, c) } else { identity(c) }
+    if away && who != "-" && !who.starts_with("/") { who = "${c.dir}/${who}" }
     let profile = opt(args, "--profile")
     // What only a Developer ID can do takes the one there is. Nothing else looks for one: without a profile a
     // release is ad hoc, on every Mac alike.
+    if away && who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") { fail Stop { why: "that needs --identity, the .p12 file of a Developer ID", code: 2 } }
     if !on_linux() && who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") {
         if opt(args, "--identity") == "-" { fail Stop { why: "the notary refuses, and apps do not believe, what no Developer ID signed", code: 2 } }
         who = the_one(c)?
@@ -92,21 +106,22 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
         fail Stop { why: "dev is done by ./marrow itself", code: 2, next: "./marrow launcher, then ./marrow dev" }
     } else if verb == "build" {
         build(app, c)?
-        say("made ${bundle(app, c)}${if on_linux() { "" } else { ", signed ad hoc" }}")
+        say("made ${bundle(app, c)}${if c.makes == .Linux { "" } else { ", signed ad hoc" }}")
     } else if verb == "sign" {
-        if on_linux() { sign_linux(app, c, who)? } else { sign(app, c, who)? }
+        if c.makes == .Linux { sign_linux(app, c, who)? } else { sign_mac(app, c, who)? }
     } else if verb == "notarize" {
-        if on_linux() { fail Stop { why: "Linux has no notary: ./marrow sign with the app's key is all there is", code: 2 } }
-        notarize(app, c, profile)?
+        if c.makes == .Linux { fail Stop { why: "Linux has no notary: ./marrow sign with the app's key is all there is", code: 2 } }
+        notarize_mac(app, c, profile)?
     } else if verb == "package" {
-        if on_linux() { package_linux(app, c)? } else { package(app, c, who, profile)? }
-        summary(app, c, if on_linux() { "-" } else { who }, profile)?
+        if c.makes == .Linux { package_linux(app, c)? } else { package_mac(app, c, who, profile)? }
+        summary(app, c, if c.makes == .Linux { "-" } else { who }, profile)?
     } else if verb == "release" {
         // A key that cannot sign is told before the minutes a build takes.
-        if on_linux() && who != "-" { usable(app, who)? }
+        if c.makes == .Linux && who != "-" { usable(app, who)? }
+        if away && who != "-" { let _ = maker(c, who)? }
         say("== build")
         build(app, c)?
-        if on_linux() {
+        if c.makes == .Linux {
             say("== package")
             package_linux(app, c)?
             if who != "-" {
@@ -117,14 +132,14 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
         }
         if who != "-" {
             say("== sign as ${who}")
-            sign(app, c, who)?
+            sign_mac(app, c, who)?
             if !profile.is_empty() {
                 say("== notarize")
-                notarize(app, c, profile)?
+                notarize_mac(app, c, profile)?
             }
         }
         say("== package")
-        package(app, c, who, profile)?
+        package_mac(app, c, who, profile)?
         summary(app, c, who, profile)?
     } else if verb == "rollback" {
         rollback(app, c, who)?
@@ -149,9 +164,17 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
     }
 }
 
-/// Stops unless marrow makes packages of this system and the app is for it.
-priv fn made_here(app: App) fails { Stop } {
-    let here = this_system() ?? fail Stop { why: "marrow makes applications on macOS and on Linux, each on itself", code: 2 }
+// The Mac's steps, by the tools of the system they run on.
+
+priv fn sign_mac(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } { if on_linux() { sign_here(app, c, who)? } else { sign(app, c, who)? } }
+
+priv fn notarize_mac(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } { if on_linux() { notarize_here(app, c, profile)? } else { notarize(app, c, profile)? } }
+
+priv fn package_mac(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } { if on_linux() { package_here(app, c, who, profile)? } else { package(app, c, who, profile)? } }
+
+/// Stops unless the app is for the system it is to be made for.
+priv fn made_here(app: App, c: Ctx) fails { Stop } {
+    let here = c.makes
     if app.systems.contains(here) { return }
     let (name, field) = if here == .Mac { ("macOS", ".Mac") } else { ("Linux", ".Linux") }
     fail Stop { why: "ship.blood does not say that this app is for $name", code: 2, next: "add it there: systems: [${std.text.join(app.systems.map(|s| if s == .Mac { ".Mac" } else { ".Linux" }), ", ")}, $field]" }

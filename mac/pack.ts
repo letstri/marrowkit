@@ -2,6 +2,8 @@
 //
 //   node mac/pack.ts <folder> [<a program built on a Mac> …]
 //
+// It leaves the folder and beside it <folder>.tar.gz, which marrow takes with --parts.
+//
 // Blood's ui is drawn by four files of C and Objective-C, which only a Mac may compile, since they read Apple's headers.
 // Blood compiles them here, as it does for any application, and what comes out is kept. A program is then linked from them
 // on this Mac, and its own table of what it takes from macOS is read: for each name, the library. Those lines are written
@@ -10,7 +12,7 @@
 // Each program named after the folder adds what it takes from libSystem, so that more of Blood's std is known.
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -77,6 +79,8 @@ for (const o of taken.sort()) {
   lines.push(`object ${o} ${sum(readFileSync(join(out, "objects", o)))} from ${sum(readFileSync(source))} ${flags.join(" ")}`)
 }
 run(["clang", "-c", "--target=" + target, "-O2", "-std=c17", "-Wall", "-Werror", "-o", join(out, "objects/versions.o"), join(root, "mac/versions.c")])
+cpSync(join(root, "mac/cc.sh"), join(out, "cc"))
+chmodSync(join(out, "cc"), 0o755)
 lines.push(`object versions.o ${sum(readFileSync(join(out, "objects/versions.o")))} ours`)
 
 // ---- What they, and Blood's std, take from macOS, and from which library
@@ -101,21 +105,17 @@ int main(void) { char l[256]; Dl_info i; while (fgets(l, 256, stdin)) { l[strcsp
 run(["clang", "-o", "has", "has.c"])
 for (const w of list(run([join(tmp, "has")], tmp, process.env, [...words].join("\n") + "\n"))) wanted.add(w)
 
-const linkLine = run(["sh", "-c", "true"]) + ""
 const frameworks = [...new Set(list(run(["otool", "-L", join(tmp, "packed")])).flatMap((l) => /\/(\w+)\.framework\//.exec(l)?.[1] ?? []))]
+// What the objects call in the program they are for: Blood's own exports, which this one lacks.
+const calls = [...new Set(objects.flatMap((o) => undefinedIn(o).map((u) => u.name)).filter((n) => !ours.has(n) && n.startsWith("_blood_")))].map((n) => "-Wl,-U," + n)
 let names = [...wanted].filter((n) => n !== "dyld_stub_binder").sort()
 for (;;) {
   writeFileSync(join(tmp, "all.s"), ".section __DATA,__data\n.p2align 3\n.globl _main\n_main:\n" + names.map((n) => `.quad "${n}"`).join("\n") + "\n")
-  const r = ran(["clang", "--target=" + target, "-o", "all", "all.s", ...objects.filter((o) => !/versions\.o$/.test(o) || true), "-Wl,-U,_none", "-Wl,-undefined,error", ...frameworks.flatMap((f) => ["-framework", f]), "-lobjc", ...stubless()])
+  const r = ran(["clang", "--target=" + target, "-o", "all", "all.s", ...objects, "-Wl,-undefined,error", ...frameworks.flatMap((f) => ["-framework", f]), "-lobjc", ...calls])
   if (r.code === 0) break
   const missing = [...r.err.matchAll(/^  "([^"]+)", referenced from:/gm)].map((m) => m[1])
   if (!missing.length || missing.some((m) => !names.includes(m))) throw new Error("the names do not link:\n" + r.err)
   names = names.filter((n) => !missing.includes(n))
-}
-/** What the objects call in the program they are for: Blood's own exports, which this one lacks. */
-function stubless() {
-  const calls = [...new Set(objects.flatMap((o) => undefinedIn(o).map((u) => u.name)).filter((n) => !ours.has(n) && n.startsWith("_blood_")))]
-  return calls.map((n) => "-Wl,-U," + n)
 }
 
 // ---- The stubs: for each library its name, its numbers and what was asked of it, as our own program states them
@@ -132,6 +132,14 @@ for (const lib of libs) {
 }
 writeFileSync(join(out, "imports.txt"), table.map((u) => `${u.name} ${u.from}${u.weak ? " weak" : ""}`).sort().join("\n") + "\n")
 writeFileSync(join(out, "manifest"), [`blood ${blood}`, `ui ${pkg}`, `target ${target}`, `sdk ${sdk}`, `made with ${run(["clang", "--version"]).split("\n")[0]}`, ...lines, ...run(["find", "sysroot", "-type", "f"], out).trim().split("\n").sort().map((f) => `stub ${f} ${sum(readFileSync(join(out, f)))}`)].join("\n") + "\n")
-void linkLine; void existsSync
+// ---- One file of it all, the same for the same parts: marrow knows it by its sum (PACK in marrow/elsewhere.blood)
+
+const files = run(["find", ".", "-type", "f"], out).trim().split("\n").map((f) => f.slice(2)).sort()
+writeFileSync(join(out, "sums"), files.map((f) => `${sum(readFileSync(join(out, f)))}  ${f}\n`).join(""))
+run(["sh", "-c", "find . -exec touch -h -t 200001010000 {} +"], out)
+const archive = `${out}.tar`
+run(["tar", "--format", "ustar", "--uid", "0", "--gid", "0", "--uname", "", "--gname", "", "-cf", archive, "manifest", "sums", "imports.txt", "cc", ...files.filter((f) => f.includes("/"))], out, { ...process.env, COPYFILE_DISABLE: "1" })
+run(["gzip", "-9nf", archive])
 console.log(read(join(out, "manifest")))
+console.log(`${archive}.gz ${sum(readFileSync(`${archive}.gz`))}`)
 console.log(`${table.length} names of ${libs.length} libraries`)

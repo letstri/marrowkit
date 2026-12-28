@@ -2,11 +2,11 @@
 # What Blood takes for its compiler (BLOOD_CC) when marrow makes a macOS program on Linux. Everything is clang's own
 # work but two things: the C and Objective-C of Blood's ui, which need Apple's headers, are not compiled but taken from
 # the pack, objects made on a Mac from the very same source with the very same flags; and a link is given the pack's
-# stubs in place of a Mac's libraries. MARROW_PACK is the pack's folder.
+# stubs in place of a Mac's libraries. It stands in the pack's own folder (mac/pack.ts put it there).
 set -eu
 clang=${MARROW_CLANG:-clang}
 case " $* " in *" --target=arm64-apple-macosx"*) ;; *) exec "$clang" "$@" ;; esac
-pack=$MARROW_PACK
+pack=${0%/*}
 # Blood keeps a compiler's words to itself, so why is also written where marrow reads it.
 no() { echo "$1" >&2; [ -z "${MARROW_WHY:-}" ] || echo "$1" > "$MARROW_WHY"; exit 1; }
 for last; do :; done

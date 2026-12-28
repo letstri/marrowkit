@@ -1,0 +1,191 @@
+namespace marrow
+
+// Who signs a macOS application on a system that has no codesign. rcodesign signs programs, bundles and images; what it
+// has no word for is written here: the signature that stands apart from a feed, and the rule a certificate not of
+// Apple's is known by. The forms are those of Darwin's own open sources (Security, cs_blobs.h).
+
+/// Who signs: the certificate and its key in one file, the file of its password, and what the certificate says.
+pub struct Maker { file: str, password: str, name: str, sha1: str, apple: bool }
+
+priv fn length(mut out: std.bytes.Bytes, n: u64) {
+    if n < 128 {
+        out.push_byte(n.to_u8())
+        return
+    }
+    let bytes = 1u64
+    while n >> (8 * bytes) > 0 { bytes += 1 }
+    out.push_byte((128 + bytes).to_u8())
+    for i in 0..bytes { out.push_byte(((n >> (8 * (bytes - 1 - i))) & 255).to_u8()) }
+}
+
+/// A DER value of bytes under tag.
+priv fn der(tag: u8, bytes: Vec<u8>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(tag)
+    length(mut out, bytes.len())
+    out.push_bytes(bytes)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Where the value at i of b has its contents, and where it ends. .None when it does not fit b.
+priv fn der_at(b: Vec<u8>, i: u64) -> Option<(u64, u64)> {
+    if i + 2 > b.len() { return .None }
+    let n = b[i + 1].to_u64()
+    let from = i + 2
+    if n >= 128 {
+        let more = n - 128
+        if more == 0 || more > 4 || from + more > b.len() { return .None }
+        n = 0
+        for k in 0..more { n = n * 256 + b[from + k].to_u64() }
+        from += more
+    }
+    if from + n > b.len() { return .None }
+    .Some((from, from + n))
+}
+
+/// Where the last value inside the one at i begins.
+priv fn last_in(b: Vec<u8>, i: u64) -> Option<u64> {
+    let (at, end) = der_at(b, i)?
+    let last = at
+    while at < end {
+        last = at
+        at = der_at(b, at)?.1
+    }
+    .Some(last)
+}
+
+/// The value at i of b with more at the end of its last value's last value, levels down.
+priv fn grown(b: Vec<u8>, i: u64, levels: u64, more: Vec<u8>) -> Option<Vec<u8>> {
+    let (from, end) = der_at(b, i)?
+    let cut = if levels == 0 { end } else { last_in(b, i)? }
+    let inside: Vec<u8> = b[from..cut].to_vec()
+    for x in if levels == 0 { more.clone() } else { grown(b, cut, levels - 1, more)? } { inside.push(x) }
+    .Some(der(b[i], inside))
+}
+
+/// The signature itself, out of a signed message of one signer with nothing after it.
+pub fn signature_in(message: Vec<u8>) -> Option<Vec<u8>> {
+    let at = 0u64
+    for _ in 0..5u64 { at = last_in(message, at)? }
+    let (from, end) = der_at(message, at)?
+    if message[at] != 4 { return .None }
+    .Some(message[from..end].to_vec())
+}
+
+/// A signed message with the word of a clock added to it: the token a timestamp authority gave for its signature.
+pub fn stamped(message: Vec<u8>, token: Vec<u8>) -> Option<Vec<u8>> {
+    // 1.2.840.113549.1.9.16.2.14, signatureTimeStampToken.
+    let kind: Vec<u8> = [6, 11, 42, 134, 72, 134, 247, 13, 1, 9, 16, 2, 14]
+    for x in der(49, token) { kind.push(x) }
+    grown(message, 0, 4, der(161, der(48, kind)))
+}
+
+/// What is signed of a file apart from it: the name it is signed under and its SHA-256, len bytes in all. codesign calls
+/// it a code directory, here of one page that is the whole file.
+pub fn directory(id: str, sha256: Vec<u8>, len: u64) -> Vec<u8> {
+    let name = 48u64
+    let hashes = name + id.len() + 1
+    let out = std.bytes.Bytes.new()
+    for n in [4208856066u64, hashes + 32, 131328, 0, hashes, name, 0, 1, len] { out.push_u32_be(n.to_u32()) }
+    // A hash of 32 bytes, SHA-256; no platform; pages without end.
+    for n in [32u8, 2, 0, 0] { out.push_byte(n) }
+    for _ in 0..2u64 { out.push_u32_be(0) }
+    out.push_str(id)
+    out.push_byte(0)
+    out.push_bytes(sha256)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The signature that stands beside a file: what was signed, and the signed message.
+pub fn apart(directory: Vec<u8>, message: Vec<u8>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let first = 28u64
+    for n in [4208856256u64, first + directory.len() + 8 + message.len(), 2, 0, first, 65536, first + directory.len()] { out.push_u32_be(n.to_u32()) }
+    out.push_bytes(directory)
+    out.push_u32_be(4208855809)
+    out.push_u32_be((8 + message.len()).to_u32())
+    out.push_bytes(message)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The two parts again out of what apart made.
+pub fn apart_of(b: Vec<u8>) -> Option<(Vec<u8>, Vec<u8>)> {
+    if b.len() < 36 || four(b, 0) != 4208856256 || four(b, 4) != b.len() || four(b, 8) != 2 { return .None }
+    let (one, two) = (four(b, 16), four(b, 24))
+    if one != 28 || two < one + 8 || two + 8 > b.len() { return .None }
+    .Some((b[one..two].to_vec(), b[two + 8..b.len()].to_vec()))
+}
+
+/// The signed message in the signature of a disk image, whose last 512 bytes say where that is.
+pub fn message_in(image: Vec<u8>) -> Option<Vec<u8>> {
+    if image.len() < 512 { return .None }
+    // The place is given in eight bytes, of which the first four are nothing for an image of this size.
+    let at = four(image, image.len() - 212)
+    if at + 12 > image.len() || four(image, at) != 4208856256 { return .None }
+    for i in 0..std.num.min(four(image, at + 8), 16) {
+        if four(image, at + 12 + 8 * i) != 65536 { continue }
+        let from = at + four(image, at + 16 + 8 * i)
+        return .Some(image[from + 8..from + four(image, from + 4)].to_vec())
+    }
+    .None
+}
+
+/// The rule of a program called id signed with a certificate that is nobody's but its maker's: that very one, by its
+/// SHA-1. What macOS itself writes for such a certificate; of Apple's certificates rcodesign writes the rule.
+pub fn leaf_rule(id: str, sha1: Vec<u8>) -> Vec<u8> {
+    let rule = std.bytes.Bytes.new()
+    // and: the identifier; the first certificate's hash.
+    for n in [1u64, 6, 2] { rule.push_u32_be(n.to_u32()) }
+    rule.push_u32_be(id.len().to_u32())
+    rule.push_str(id)
+    zeros(mut rule, (4 - id.len() % 4) % 4)
+    for n in [4u64, 0, 20] { rule.push_u32_be(n.to_u32()) }
+    rule.push_bytes(sha1)
+    let out = std.bytes.Bytes.new()
+    // One rule, the designated one, at byte 20.
+    for n in [4208856065u64, 20 + 8 + rule.len(), 1, 3, 20, 4208856064, 8 + rule.len()] { out.push_u32_be(n.to_u32()) }
+    out.push_bytes(rule.view_of())
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Bytes written as pairs of hexadecimal digits, with colons or without.
+pub fn unhex(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let half = 0u8
+    let open = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let v = if digit(b) { b - 48 } else if b >= 65 && b <= 70 { b - 55 } else if b >= 97 && b <= 102 { b - 87 } else { continue }
+        if open { out.push(half * 16 + v) } else { half = v }
+        open = !open
+    }
+    out
+}
+
+/// A file that holds a secret, "" when it can be used, else why not.
+priv fn guarded(path: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if !exists(path) { return "there is no ${path}" }
+    let mode = ask(["stat", "-c", "%a", path.clone()], "").trim()
+    if !mode.ends_with("00") { return "${path} can be read by others (mode ${mode}): chmod 600 ${path}" }
+    ""
+}
+
+/// The maker whose certificate is in the file named by --identity or MARROW_IDENTITY, its password in the file named by
+/// --password-file or MARROW_PASSWORD_FILE.
+priv fn maker(c: Ctx, file: str) -> Maker needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    let password = opt(c.args, "--password-file")
+    if password.is_empty() { password = std.sys.Env.var("MARROW_PASSWORD_FILE") ?? "" }
+    if password.is_empty() { fail Stop { why: "${file} needs its password, in a file of its own named by --password-file", code: 2 } }
+    if !password.starts_with("/") { password = "${c.dir}/${password}" }
+    for f in [file.clone(), password.clone()] {
+        let why = guarded(f)
+        if !why.is_empty() { fail Stop { why, code: 2 } }
+    }
+    // Keychain Access writes such a file in an old way, which openssl reads only when told.
+    let facts = ask(["sh", "-c", "openssl pkcs12 -legacy -in \"$$0\" -passin \"file:$$1\" -nokeys -clcerts | openssl x509 -noout -subject -issuer -fingerprint -sha1 -nameopt sep_multiline,utf8", file.clone(), password.clone()], "")
+    let name = after(facts, "CN=")
+    if name.is_empty() { fail Stop { why: "${file} did not open with that password, or holds no certificate", code: 2 } }
+    // Whether Apple gave it is for its issuer to say; that the issuer is Apple's own, rcodesign and the notary judge.
+    let apple = name.starts_with("Developer ID Application: ") && facts.contains("CN=Developer ID Certification Authority")
+    Maker { file: file.clone(), password, name, sha1: after(facts, "sha1 Fingerprint="), apple }
+}
