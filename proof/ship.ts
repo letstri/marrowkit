@@ -45,12 +45,21 @@ const feed = JSON.parse(read(join(dist, "beta-mac-arm64.json")))
 same("the feed", [feed.id, feed.channel, feed.version, feed.build, feed.min_os, feed.files.map((f: { url: string }) => f.url)], ["com.example.stand-in", "beta", "0.1.0", "41", "15.2", [".zip", ".dmg"].map((x) => "https://example.com/stand/Stand-In_beta-0.1.0%2B41-arm64" + x)])
 same("hooks, in order, with what they are told", read(join(app, "steps")).trim().split("\n").slice(0, 4), ["before-build 41", "after-bundle 0.1.0", "after-sign", "after-package"])
 
-// The disk image: Finder's own reading of its window's picture finds that picture.
+// The disk image: Finder's own reading of its window's picture finds that picture. It is found by the volume's name, and
+// another run of this on the same Mac has a volume too: so this one's is named for the run.
+const volume = "Stand In " + process.pid
+const imaged = join(tmp, "imaged")
+mkdirSync(imaged)
+run(["ditto", bundle, join(imaged, volume + ".app")])
+const description = read(join(app, "ship.blood"))
+writeFileSync(join(app, "ship.blood"), description.replace('name: "Stand In"', () => 'name: "' + volume + '"'))
+run(["./marrow", "package", "--build-number", "41", "--dist", imaged], app)
+writeFileSync(join(app, "ship.blood"), description)
 const at = join(tmp, "image")
 mkdirSync(at)
-run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", at, join(dist, base + ".dmg")])
+run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", at, join(imaged, readdirSync(imaged).find((f) => f.endsWith(".dmg"))!)])
 after(() => { ran(["hdiutil", "detach", "-quiet", at]) })
-run(["diff", "-r", bundle, join(at, "Stand In.app")])
+run(["diff", "-r", bundle, join(at, volume + ".app")])
 const store = join(at, ".DS_Store")
 const plist = (kind: string) => {
   const b = run(["xxd", "-p", store]).replace(/\s/g, "")
