@@ -13,6 +13,8 @@ pub struct App {
     unsaved: Option<Vec<Task>> = .None,
     /// Focus, tooltips and toasts (prim).
     root: prim.Root = prim.Root {},
+    /// What stands beside the screens and over them (panels.blood).
+    panels: Panels = Panels {},
     /// What there is to say of updates, nothing most of the time, and whether its button was pressed.
     news: News = News {},
     answered: bool = false,
@@ -41,6 +43,7 @@ pub enum Msg {
     Answer
     /// The other theme.
     Flip
+    Panel { m: PanelMsg }
     /// What the root has to say: the keyboard moved, or should, or a toast is dismissed.
     Root { e: prim.RootMsg }
 }
@@ -59,18 +62,23 @@ pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
         Msg.News { news } => a.news = move news,
         Msg.Answer => a.answered = true,
         Msg.Flip => a.dark = !a.dark,
+        Msg.Panel { m } => a.panel(move m),
         Msg.Root { e } => {
-            let _ = a.root.on(move e, mut c)
+            let did = a.root.on(move e, mut c)
+            a.left_field(did)
         }
     }
 }
 
 /// Navigation is the shell's; the rest is the core's, and its effects are done here.
 fn App.act(mut a: App, move act: Act) {
-    if act is Act.Go { to } { return go(a.core, mut a.nav, to) }
+    if act is Act.Go { to } {
+        go(a.core, mut a.nav, to)
+        return a.show_due()
+    }
     if act is Act.Back {
         let _ = a.nav.back()
-        return
+        return a.show_due()
     }
     for e in a.core.take(move act) {
         match e {
@@ -89,30 +97,32 @@ priv fn go(core: Core, mut nav: route.History<Screen>, to: Screen) {
     }
 }
 
-/// The panels open over the window, outermost first: none here. One with a menu or a dialog lists
-/// it, and Escape and a press outside then close it.
-pub fn layers(_a: App) -> Vec<prim.Layer<Msg>> { [] }
+/// The page on screen, by its address. The list filtered is the same page, so a filter pressed keeps the keyboard.
+fn App.page_key(a: App) -> str { if a.nav.now() is Screen.List { .. } { "/" } else { route.Route.path(a.nav.now()) } }
 
 pub fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
     let t = (if a.dark { Theme.dark() } else { Theme.light() }).rooted(a.root)
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) }) { mut v =>
         // `prim.root` comes first in the window; toasts, tooltips and the focus ring come last.
         prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
-        v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            // Its end is the end of the page's column under it, however wide the window is.
-            v.row("bar", ui.Box { w: .Fill, justify: .Center, pad: ui.Insets { left: SPACE_8, top: SPACE_4, right: SPACE_8 } }) { mut v =>
-                v.row("column", ui.Box { w: .Fill, max_w: PAGE_W, justify: .End, align: .Center, gap: SPACE_2 }) { mut v =>
-                    if !a.news.words.is_empty() {
-                        v.text_box("news", a.news.words, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_SM, SANS), color: .Some(t.muted) }))
-                        button(mut v, "answer", "", if a.news.ready { "Restart" } else { "Dismiss" }, .Outline, .Sm, .Some(Msg.Answer), t)
+        v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Msg.Panel { m: PanelMsg.Find })
+        beside(mut v, a, t) { mut v, w =>
+            v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                // Its end is the end of the page's column under it, however wide the window is.
+                v.row("bar", ui.Box { w: .Fill, justify: .Center, pad: ui.Insets { left: SPACE_8, top: SPACE_4, right: SPACE_8 } }) { mut v =>
+                    v.row("column", ui.Box { w: .Fill, max_w: PAGE_W, justify: .End, align: .Center, gap: SPACE_2 }) { mut v =>
+                        if !a.news.words.is_empty() {
+                            v.text_box("news", a.news.words, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_SM, SANS), color: .Some(t.muted) }))
+                            button(mut v, "answer", "", if a.news.ready { "Restart" } else { "Dismiss" }, .Outline, .Sm, .Some(Msg.Answer), t)
+                        }
+                        button(mut v, "theme", "", if a.dark { "Light" } else { "Dark" }, .Outline, .Sm, .Some(Msg.Flip), t)
                     }
-                    button(mut v, "theme", "", if a.dark { "Light" } else { "Dark" }, .Outline, .Sm, .Some(Msg.Flip), t)
                 }
+                // Another page puts the keyboard on its title.
+                page(mut v, a.page_key(), a.root.scrolls, t) { mut v => screen(mut v, a, w, t) }
             }
-            // Another page puts the keyboard on its title. The list filtered is the same page, so a filter pressed keeps it.
-            let now = a.nav.now()
-            page(mut v, if now is Screen.List { .. } { "/" } else { route.Route.path(now) }, a.root.scrolls, t) { mut v => screen(mut v, a, t) }
         }
+        panels_over(mut v, a, t)
         toasts(mut v, "toasts", a.root, t, { move e => Msg.Root { e } })
         tip_layer(mut v, a.root, ui.Rect.new(0.0, 0.0, v.width(), v.height()), t)
         if a.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
@@ -120,21 +130,19 @@ pub fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
 }
 
 /// The screen the app is at, or what stands in its place until the file is read: nothing for a
-/// moment, then bars, or why it could not be. A screen's messages are the core's; `scope` makes
-/// each one of the window's.
+/// moment, then bars, or why it could not be. `w` is the room beside the lists.
 @inline
-priv fn screen(mut v: ui.View<Msg>, a: App, t: Theme) {
+priv fn screen(mut v: ui.View<Msg>, a: App, w: f32, t: Theme) {
     let phase = a.file.phase(a.now)
     if phase != .Shown {
-        suspense(mut v, "wait", phase, std.f32.min(PAGE_W, v.width() - SPACE_8 * 2.0), 96.0, t.still, t) { mut v =>
+        suspense(mut v, "wait", phase, std.f32.min(PAGE_W, w - SPACE_8 * 2.0), 96.0, t.still, t) { mut v =>
             v.text_box("why", "The tasks could not be read: ${a.file.why()}", .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_MD, SANS), color: .Some(t.muted) }))
         }
         return
     }
-    v.scope("screen", |move act: Act| -> Msg { Msg.Core { act } }) { mut v =>
-        match a.nav.now() {
-            Screen.List { show } => list_screen(mut v, a.core.list(show), t),
-            Screen.One { id } => one_screen(mut v, a.core.one(id), t),
-        }
+    match a.nav.now() {
+        // The lists are the filter wherever they show.
+        Screen.List { show } => list_screen(mut v, a.core.list(show), !a.panels.side.shown(v.width()), a.panels.row, t),
+        Screen.One { id } => one_screen(mut v, a.core.one(id), a.panels.due, t),
     }
 }

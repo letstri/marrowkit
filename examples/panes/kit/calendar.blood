@@ -1,0 +1,67 @@
+namespace panes
+
+// A month of days to pick one from, or a range of them.
+
+/// A day's cell, and how wide the seven of a week are.
+pub const DAY_W: f32 = 32.0
+pub const DAY_H: f32 = H_CONTROL
+pub const CALENDAR_W: f32 = DAY_W * 7.0
+/// How tall a calendar is, whatever the month: its head, the days' names and six weeks.
+pub const CALENDAR_H: f32 = H_CONTROL + SPACE_4 + H_SM + DAY_H * 6.0
+
+/// The month of `c.day`: its name between the two buttons that turn it, the days of the week, and six weeks. The
+/// day picked is ink with its number in the paper's colour, the days of a range a band between two such; today
+/// has a short line under its number; a day off is dimmed, and so are those past `c.least` and
+/// `c.most`; the days of the months beside it are muted, and a press on one turns there. The days are one Tab
+/// stop, ringed on the day the keyboard is on, whose arrows go a day and a week, Home and End to the week's
+/// ends, Page Up and Page Down a month, with Shift a year; Enter and Space pick, and each press of a range's two
+/// ends shows what it would be. A screen reader hears the day in full, whether it is today, picked or cannot be,
+/// and the month as it turns. `words` are the app's language.
+pub fn calendar<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Calendar, words: prim.DateWords, t: Theme, send: |prim.CalendarMsg| -> Msg) {
+    let rtl = v.rtl()
+    v.col(key, ui.Box { w: .Fixed { pt: CALENDAR_W } }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: H_CONTROL }, align: .Center }) { mut v =>
+            button(mut v, "back", if rtl { "chevron.right" } else { "chevron.left" }, "Month before", .Ghost, .Icon, if c.turns(false) { .Some(send(.Step { by: .MonthBack })) } else { Option<Msg>.None }, t)
+            v.row("name", ui.Box { w: .Fill, justify: .Center }) { mut v =>
+                v.text("month", prim.ellipsize(mut v, words.month(c.day), ui.Font.sized(TEXT_MD, SANS_MEDIUM), CALENDAR_W - H_CONTROL * 2.0), ink(mut v, TEXT_MD, SANS_MEDIUM, t.fg))
+            }
+            button(mut v, "on", if rtl { "chevron.left" } else { "chevron.right" }, "Month after", .Ghost, .Icon, if c.turns(true) { .Some(send(.Step { by: .MonthOn })) } else { Option<Msg>.None }, t)
+        }
+        v.row("week", ui.Box { w: .Fill, h: .Fixed { pt: SPACE_4 + H_SM }, align: .Center, pad: ui.Insets { top: SPACE_4 } }) { mut v =>
+            for i in 0..7u64 { v.row_ix(i, ui.Box { w: .Fixed { pt: DAY_W }, justify: .Center }) { mut v => v.text("day", words.short((c.starts + i) % 7), ink(mut v, TEXT_XS, SANS, t.muted)) } }
+        }
+        v.decorative()
+        let bad = c.off(c.day)
+        v.col("days", ui.Box { w: .Fill }) { mut v => for week in 0..6u64 {
+            v.row_ix(week, ui.Box { w: .Fill, h: .Fixed { pt: DAY_H } }) { mut v => for i in 0..7u64 {
+                let d = c.cell(week * 7 + i)
+                day_cell(mut v, i, c, d, !c.has(d) || c.off(d), t)
+            } }
+            v.decorative()
+        } }
+        v.on_input({ move e => if c.input(e, DAY_W, DAY_H, rtl) is .Some(m) { ui.Reply.Send(send(m)) } else { ui.Reply.Pass } })
+        let picked = c.span() is .Some((a, b)) && c.day >= a && c.day <= b
+        v.describe(0u8, "${words.full(c.day)}${if c.day == c.today { ", today" } else { "" }}${if picked { ", chosen" } else { "" }}${if bad { ", not available" } else { "" }}")
+    }
+}
+
+priv fn day_cell<Msg>(mut v: ui.View<Msg>, i: u64, c: prim.Calendar, d: std.time.Date, off: bool, t: Theme) {
+    let (first, last, within) = if c.span() is .Some((a, b)) { (d == a, d == b, d > a && d < b) } else { (false, false, false) }
+    let end = first || last
+    // A range not picked yet is a band alone past its first end.
+    let sure = end && (c.half is .None || c.half == .Some(d))
+    let out = d.month != c.day.month
+    let over = c.over == .Some(d) && !off
+    let bg: Option<ui.Color> = if sure { .Some(t.fg) } else if within || end { .Some(t.selected) } else if over { .Some(t.accent) } else { .None }
+    let fg = if sure { t.body } else if out { t.muted } else { t.fg }
+    v.stack_ix(i, ui.Box { style: v.style(ui.Style { bg, radius: if within { 0.0 } else { NOTCH_RADIUS }, opacity: if off { t.dim } else { 1.0 } }), w: .Fixed { pt: DAY_W }, h: .Fixed { pt: DAY_H } }) { mut v =>
+        if d == c.day { prim.rings(mut v) }
+        v.row("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("n", "${d.day.to_u64()}", ink(mut v, TEXT_SM, if sure { SANS_MEDIUM } else { SANS_TABULAR }, if off { t.muted } else { fg })) }
+        if d == c.today {
+            v.col("today", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: SPACE_2 } }) { mut v => v.rect("line", ui.Box { style: v.style(ui.Style { bg: .Some(fg) }), w: .Fixed { pt: SPACE_4 }, h: .Fixed { pt: HAIRLINE } }) }
+        }
+    }
+}
+
+/// What has the keyboard while the days of calendar `key` under `under` do.
+pub fn calendar_days(under: ui.Id, key: str) -> ui.Id { under.child(key).child("days") }

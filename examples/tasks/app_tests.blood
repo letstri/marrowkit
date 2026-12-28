@@ -9,8 +9,8 @@ impl ui.App<Msg> for App {
 }
 
 /// A page on the app with these tasks read from the file.
-priv fn page_of(list: Vec<Task>) -> probe.Page<App, Msg> {
-    let p = probe.open(App.new(), 560.0, 640.0)
+priv fn page_of(list: Vec<Task>, w: f32 = 760.0) -> probe.Page<App, Msg> {
+    let p = probe.open(App.new(), w, 640.0)
     p.send(Msg.Read { list: list.clone() })
     p.redraw()
     p
@@ -35,8 +35,8 @@ test "a task is added by typing its title and pressing Add, or Enter" {
     assert p.app.state.core.list(.All).rows.len() == 5
 }
 
-test "the filter is part of the address, and the list follows it" {
-    let p = page_of(three())
+test "in a narrow window the filter is over the list, part of the address, and the list follows it" {
+    let p = page_of(three(), 460.0)
     p.click_on(.RadioButton, "Open")
     assert path(p) == "/open" && p.get(.RadioButton, "Open").checked() && !p.get(.RadioButton, "All").checked() && !probe.shows(p.scene, "Read the README") && probe.shows(p.scene, "Copy the kit")
     p.click_on(.RadioButton, "Done")
@@ -73,7 +73,7 @@ test "the guard sends a task that is not there to the list" {
 }
 
 test "with no tasks each filter says so" {
-    let p = page_of([])
+    let p = page_of([], 460.0)
     assert probe.shows(p.scene, "Nothing here") && probe.shows(p.scene, "Add the first task above.")
     p.click_on(.RadioButton, "Done")
     assert probe.shows(p.scene, "No task matches this filter.")
@@ -83,13 +83,14 @@ test "the page's column stands in the middle, and is no wider than a page" {
     let p = page_of(three())
     let field = p.get(.TextField, "What needs doing?").rect
     let open = p.get(.Button, "Open Copy the kit").rect
-    assert field.x >= 40.0 && field.x <= 60.0 && open.x + open.w <= 520.0
+    // The lists are 200 wide beside it.
+    assert field.x >= 240.0 && field.x <= 260.0 && open.x + open.w <= 720.0
 }
 
 test "a long list scrolls, and its last task is reached" {
     let p = page_of([Task { id, title: "Task $id" } for id in 1..301u64])
     assert probe.shows(p.scene, "300 left") && probe.shows(p.scene, "Task 1") && !probe.shows(p.scene, "Task 300")
-    p.wheel(280.0, 400.0, 100000.0)
+    p.wheel(480.0, 400.0, 100000.0)
     p.settle(3000)
     assert probe.shows(p.scene, "Task 300")
     p.click_on(.Button, "Open Task 300")
@@ -122,9 +123,11 @@ impl ui.App<Msg> for Held {
 test "every screen answers the keyboard and the pointer as people expect" {
     let done = Screen.List { show: .Done }
     for h in [Held { list: three(), draft: "Buy milk" }, Held { list: [] }, Held { list: three(), at: done }, Held { list: three(), at: .One { id: 2 }, dark: false }] {
-        let p = probe.open(h.clone(), 560.0, 640.0)
-        let w = p.walk(probe.Model {})
-        assert w.report() == "" && w.unreached.is_empty() && w.stops > 1
+        for w in [460.0f32, 760.0f32] {
+            let p = probe.open(h.clone(), w, 640.0)
+            let walked = p.walk(probe.Model { drags: [ui.key("root").child("side").child("hold").child("pane").child("grip")] })
+            assert walked.report() == "" && walked.unreached.is_empty() && walked.stops > 1
+        }
     }
 }
 
@@ -155,6 +158,14 @@ test "the tasks written are read back the same, whatever is in a title" {
     }
 }
 
+test "tasks written before they had a day are read" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("d")?
+        std.sys.write_text("d/tasks.json", "[{\"id\":1,\"title\":\"Old\",\"done\":true}]")?
+        assert read_tasks("d") == Msg.Read { list: [Task { id: 1, title: "Old", done: true }] }
+    }
+}
+
 test "no file is no tasks; one that holds something else is a failure, not an empty list" {
     provide { std.sys.MemFs } {
         assert read_tasks("d") == Msg.Read { list: [] }
@@ -176,7 +187,7 @@ priv fn turn(mut p: probe.Page<App, Msg>) {
 }
 
 test "another screen puts the keyboard on its title, and Tab goes on into it; the filter is the same screen" {
-    let p = page_of(three())
+    let p = page_of(three(), 460.0)
     turn(mut p)
     p.click_on(.RadioButton, "Open")
     for _ in 0..3u64 { turn(mut p) }
@@ -186,4 +197,58 @@ test "another screen puts the keyboard on its title, and Tab goes on into it; th
     assert probe.node(p.scene, p.scene.focused()) is .Some(at) && at.role == .Heading && at.name == "Copy the kit"
     p.tab()
     assert probe.node(p.scene, p.scene.focused()) is .Some(next) && next.role == .Switch && next.name == "Done"
+}
+
+/// Turns of the loop, until what a message opened has the keyboard.
+priv fn turns(mut p: probe.Page<App, Msg>) { for _ in 0..4u64 { turn(mut p) } }
+
+test "the lists stand beside the page in a window with room, and are its filter" {
+    let p = page_of(three())
+    assert probe.all(p.scene, .RadioButton).is_empty()
+    p.click_on(.Button, "Done")
+    assert path(p) == "/done" && !probe.shows(p.scene, "Copy the kit")
+}
+
+test "Command-K finds a task by a word of it, and Enter goes there" {
+    let p = page_of(three())
+    turns(mut p)
+    p.chord(.Char { ch: 'k' }, ui.Mods { cmd: true })
+    turns(mut p)
+    p.write("view")
+    p.key(.Enter)
+    assert path(p) == "/tasks/3"
+    assert !p.app.state.panels.find.open
+}
+
+test "a secondary press on a task has its menu: it is marked done, and deleted" {
+    let p = page_of(three())
+    for (item, left) in [("Mark as done", "1 left"), ("Delete", "1 left")] {
+        turns(mut p)
+        let at = p.get(.Switch, "Copy the kit").rect
+        p.press_with(at.x + 40.0, at.y + 10.0, .Right, ui.Mods {})
+        turns(mut p)
+        p.click_on(.Button, item)
+        assert probe.shows(p.scene, left)
+    }
+    assert !probe.shows(p.scene, "Copy the kit") && p.app.state.core.list(.All).rows.len() == 2
+}
+
+test "a task is due on the day typed or picked, which its row then says; no such day is refused" {
+    let p = page_of(three())
+    p.click_on(.Button, "Open Copy the kit")
+    turns(mut p)
+    p.fill("Due", "32 October 2026")
+    p.key(.Enter)
+    assert probe.shows(p.scene, "No such day") && p.app.state.core.one(2).due == ""
+    p.fill("Due", "1 Oct 2026")
+    p.key(.Enter)
+    assert p.app.state.core.one(2).due == "2026-10-01" && p.get(.TextField, "Due").value == "1 October 2026"
+    turns(mut p)
+    p.click_on(.Button, "Choose Due, Thursday, 1 October 2026")
+    turns(mut p)
+    p.key(.Right)
+    p.key(.Enter)
+    assert p.app.state.core.one(2).due == "2026-10-02" && !p.app.state.panels.due.open
+    p.click_on(.Button, "Back")
+    assert probe.shows(p.scene, "2026-10-02")
 }

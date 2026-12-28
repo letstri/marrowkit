@@ -33,6 +33,16 @@ fn put_mark<Msg>(mut v: ui.View<Msg>, bits: u32, stamp: u32) -> Option<u64> {
     .None
 }
 
+/// The event a node drawn now is asked about, kept before its `View.on_input` takes it, for `pass_on`.
+pub fn event_of<Msg>(v: ui.View<Msg>) -> Option<ui.engine.InputRequest> { if v.input_request is .Some(r) { .Some(ui.engine.InputRequest { key: r.key, event: r.event.clone() }) } else { .None } }
+
+/// Gives the event kept by `event_of` to the next that listens to the node just closed, when the `View.on_input`
+/// between the two passed it. `ui` gives a node's events to its first handler alone; with this a row that
+/// takes its own Enter can have a context menu too.
+pub fn pass_on<Msg>(mut v: ui.View<Msg>, move was: Option<ui.engine.InputRequest>) {
+    if v.input_request is .None && v.input_reply == ui.engine.INPUT_REPLY_PASS { v.input_request = move was }
+}
+
 /// The target node, any control, is a switch, `on` or off: a screen reader hears which, as it does of
 /// a checkbox (`ui` has the one role for both). `View.describe_switch` does this for `ui`'s own
 /// buttons only, and nothing for a row that takes a press.
@@ -59,6 +69,16 @@ pub fn named<Msg>(mut v: ui.View<Msg>, name: str) {
     if v.decl.marks[k].field_label is .None || v.decl.marks[k].node.to_u64() + 1 != v.decl.len() { return }
     v.decl.marks[k].field_label = .Some((v.decl.bytes.len().to_u32(), name.len().to_u32()))
     v.decl.bytes.push_bytes(name)
+}
+
+/// The target node, one that takes input, is a text field to a screen reader, `name` its name and `value`
+/// what it holds: for an editor drawn here, which `ui` does not know for a field. `flags` as
+/// `View.describe` has them (`READ_ONLY`, `DISABLED`).
+pub fn writes<Msg>(mut v: ui.View<Msg>, name: str, value: str, flags: u8) {
+    let .Some(k) = put_mark(mut v, 0u32, 0u32) else { return }
+    v.decl.marks[k].field_label = .Some((v.decl.bytes.len().to_u32(), name.len().to_u32()))
+    v.decl.bytes.push_bytes(name)
+    v.describe(flags, value)
 }
 
 /// A column a screen reader hears as a list, each node `body` declares straight in it one of its
@@ -149,6 +169,19 @@ fn marked_parts<Msg>(scene: ui.Scene<Msg>, bits: u32) -> Vec<(u32, u32, ui.Rect)
     for mk in d.marks {
         if mk.extra != MARK_PRIM || mk.aux0 & bits == 0u32 { continue }
         if scene.rect_of(d.id[mk.node.to_u64()]) is .Some(at) { out.push((mk.aux0, mk.aux1, at)) }
+    }
+    out
+}
+
+/// The words left on every node marked with any of `bits` in the last frame, each with its box as far as it shows.
+fn marked_words<Msg>(scene: ui.Scene<Msg>, bits: u32) -> Vec<(str, ui.Rect)> {
+    let d = scene.slab.v.decl
+    let out: Vec<(str, ui.Rect)> = []
+    let bytes: [u8] = d.bytes.view_of()
+    for mk in d.marks {
+        if mk.extra != MARK_PRIM || mk.aux0 & bits == 0u32 { continue }
+        let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
+        if hi <= bytes.len() && shown_box(scene, d.id[mk.node.to_u64()]) is .Some(at) { out.push((std.text.from_utf8_lossy(bytes[lo..hi]), at)) }
     }
     out
 }

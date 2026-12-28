@@ -119,19 +119,24 @@ fn Root.regroup<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id, layers: 
     r.hung = ui.Id.none()
     // A panel is drawn after the page: its controls come after the one it hangs from.
     for l in layers {
-        if l.from.is_none() { continue }
+        // One that hangs from nothing (a context menu) is left for what had the keyboard as it opened.
+        let from = if !l.from.is_none() { l.from } else if l.scope.modal { ui.Id.none() } else if r.focus.open.find_index(|o| o.scope.root == l.scope.root) is .Some(i) { r.focus.open[i].opener } else { ui.Id.none() }
+        if from.is_none() { continue }
         let its = [s.id for s in r.stops if nested(scene, s.id, l.scope.root)]
         let rest = [s for s in r.stops if !its.contains(s.id)]
-        let .Some(k) = rest.find_index(|s| s.id == l.from) else { continue }
+        // What it hangs from may be a box with several: it comes after the last.
+        let k = rest.len()
+        while k > 0 && !nested(scene, rest[k - 1].id, from) { k -= 1 }
+        if k == 0 { continue }
         if !l.pass {
+            r.hung = rest[k - 1].id
             r.stops = rest
-            r.hung = l.from
             continue
         }
         let own = [s for s in r.stops if its.contains(s.id)]
-        r.stops = rest[0..k + 1].to_vec()
+        r.stops = rest[0..k].to_vec()
         for s in own { r.stops.push(s) }
-        for s in rest[k + 1..] { r.stops.push(s) }
+        for s in rest[k..] { r.stops.push(s) }
     }
     r.going = ui.Id.none()
     if stop_of(r.stops, focused) is .Some(s) && s.group != 0 && !s.deep && !r.left.contains(focused) {

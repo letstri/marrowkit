@@ -1,0 +1,187 @@
+namespace tasks
+
+/// A section of a `sidebar_list`: its key, its words (none: its rows stand with no head), how many rows
+/// it has and what stands at the end of its head (a count).
+@derive(Eq)
+pub struct SideSection { key: str, label: str = "", n: u64, end: str = "" }
+
+/// A row of a `sidebar_list`: its key, a list's `Row` of one line, and the name of the button at its end
+/// ("Archive Plan"; none, it has no button).
+pub struct SideRow { key: str, row: Row, aside: str = "" }
+
+/// The room round a sidebar's rows.
+pub const SIDE_PAD: f32 = SPACE_2
+
+/// How far an arrow moves a sidebar's edge, and one with Shift.
+pub const SIDE_STEP: f32 = 16.0
+pub const SIDE_LEAP: f32 = 80.0
+
+/// A page `w` by `h` with a sidebar at its side, keyed `key` and named `name`: `side` draws what is in it
+/// at the width it is given (a search, a `sidebar_list`, a foot), `main` the page at the width left. Its edge
+/// drags and takes the arrow keys, and Enter hides it. In a window too narrow for both it stands over the page,
+/// a layer (`sidebar_layer`), once it is asked for. Hidden, nothing of it is there. `send` takes its events.
+@inline
+pub fn sidebar<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, name: str, s: prim.Sidebar, w: f32, h: f32, r: prim.Root, t: Theme, send: |move prim.SidebarMsg| -> Msg, side: |mut ui.View<Msg>, f32| -> (), main: |mut ui.View<Msg>, f32| -> ()) {
+    let narrow = s.narrow(w)
+    let shown = s.shown(w)
+    let wide = std.f32.min(s.w, std.f32.max(0.0, w - H_ROW))
+    let room = if shown && !narrow { wide } else { 0.0 }
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        // Its edge stays under the pointer that drags it shut.
+        if shown || s.began is .Some(_) {
+            let from: Option<f32> = if r.opened_by_key(v.scope_id().child("hold")) { .None } else { .Some(0.0) }
+            let hold = v.style(if narrow { comes(from, t.still, ui.Style { overlay: true, blocks_input: true, clip_children: true }) } else { ui.Style {} })
+            let pane = v.style(ui.Style { bg: .Some(t.input), corners: .Sharp })
+            v.stack("hold", ui.Box { style: hold, w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+                if narrow {
+                    let close = send(prim.SidebarMsg.Toggle { narrow })
+                    v.key(ui.KeyIn.Escape, ui.Mods {}, close.clone())
+                    v.key(ui.KeyIn.Char { ch: '.' }, ui.Mods { cmd: true }, close.clone())
+                    v.canvas_static("dim", ui.Size { w, h }, |mut c| { prim.dither_box(mut c, 0.0, 0.0, w, h, CELL, SCRIM_LEVEL, t.shadow) })
+                    v.decorative()
+                    v.rect("off", ui.Box { w: .Fill, h: .Fill })
+                    v.on_click(move close)
+                    v.decorative()
+                }
+                v.stack("pane", ui.Box { style: pane, w: .Fixed { pt: if shown { wide } else { 0.0 } }, h: .Fixed { pt: h } }) { mut v =>
+                    v.describe(0u8, name)
+                    if narrow {
+                        v.describe_pane_title(name)
+                        v.rect("in", ui.Box { w: .Fill, h: .Fill })
+                        v.on_click(send(prim.SidebarMsg.Stay))
+                        v.decorative()
+                    }
+                    if shown {
+                        v.col("side", ui.Box { w: .Fixed { pt: wide - HAIRLINE }, h: .Fill }) { mut v => side(mut v, wide - HAIRLINE) }
+                        v.row("edge", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.rect("line", ui.Box { style: v.style(ui.Style { bg: .Some(t.hairline), corners: .Sharp }), w: .Fixed { pt: HAIRLINE }, h: .Fill }) }
+                        v.decorative()
+                    }
+                    if !narrow { side_edge(mut v, name, wide, t, send) }
+                }
+            }
+        }
+        v.row("beside", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.spacer("room", .Fixed { pt: room }, .Fixed { pt: 0.0 })
+            v.col("main", ui.Box { w: .Fixed { pt: w - room }, h: .Fill }) { mut v => main(mut v, w - room) }
+        }
+    }
+}
+
+/// What a sidebar is taken by to change its width, inside its edge.
+priv fn side_edge<Msg: std.Clone>(mut v: ui.View<Msg>, name: str, w: f32, t: Theme, send: |move prim.SidebarMsg| -> Msg) {
+    let rtl = v.rtl()
+    let lit = t.at == v.scope_id().child("grip").child("seam")
+    let keys: Vec<(ui.KeyIn, ui.Mods, Msg)> = []
+    for shift in [false, true] {
+        let by = if shift { SIDE_LEAP } else { SIDE_STEP }
+        for (key, wider) in [(ui.KeyIn.Left, rtl), (ui.KeyIn.Right, !rtl)] { keys.push((key, ui.Mods { shift }, send(prim.SidebarMsg.Resize { by: if wider { by } else { 0.0 - by } }))) }
+    }
+    let hide = send(prim.SidebarMsg.Toggle { narrow: false })
+    v.row("grip", ui.Box { w: .Fixed { pt: std.f32.max(w, prim.SEAM_HIT) }, h: .Fill, justify: .End }) { mut v =>
+        v.row("seam", ui.Box { w: .Fixed { pt: prim.SEAM_HIT }, h: .Fill, justify: .End }) { mut v =>
+            // The keyboard on it draws the edge in ink, as a divider's between groups.
+            if lit { v.rect("lit", ui.Box { style: v.style(ui.Style { bg: .Some(t.primary), corners: .Sharp }), w: .Fixed { pt: SPACE_1 }, h: .Fill }) }
+        }
+        v.on_drag({ e => .Some(send(prim.SidebarMsg.Drag { step: prim.step_of(e.kind), dx: if rtl { e.start_x - e.x } else { e.x - e.start_x } })) })
+        for (k, m, msg) in keys { v.on_key(k, m, msg.clone()) }
+        v.on_key(ui.KeyIn.Enter, ui.Mods {}, move hide)
+        prim.quiet(mut v, .Some(true))
+        v.describe(0u8, "${name}'s edge, ${w.to_i64()} points wide")
+    }
+}
+
+/// The button that hides and shows a sidebar, for a title strip: `shown` as `Sidebar.shown` says. Its key
+/// (⌘\\ or ⌃⌘S on a Mac) is the app's to bind to the same message.
+pub fn sidebar_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, name: str, s: prim.Sidebar, w: f32, t: Theme, send: |move prim.SidebarMsg| -> Msg) {
+    let shown = s.shown(w)
+    button_in(mut v, key, "sidebar.left", if shown { "Hide $name" } else { "Show $name" }, .Ghost, .Icon, State { open: shown }, .Some(send(prim.SidebarMsg.Toggle { narrow: s.narrow(w) })), t)
+}
+
+/// The scopes `side` and `main` of sidebar `key` under `under` draw in.
+pub fn sidebar_side(under: ui.Id, key: str) -> ui.Id { under.child(key).child("hold").child("pane").child("side") }
+pub fn sidebar_main(under: ui.Id, key: str) -> ui.Id { under.child(key).child("beside").child("main") }
+
+/// The layer of sidebar `key` under `under` while it stands over a page `w` wide, for `prim.layers`: Escape, Cmd+.
+/// and a press beside it hide it, and the keyboard comes to `home` (its search, a row).
+pub fn sidebar_layer<Msg>(under: ui.Id, key: str, s: prim.Sidebar, w: f32, home: ui.Id, send: |move prim.SidebarMsg| -> Msg) -> Option<prim.Layer<Msg>> {
+    prim.Popup { open: s.narrow(w) && s.over }.layer(.Dialog, under.child(key).child("hold"), home, ui.Id.none(), { _e => send(prim.SidebarMsg.Toggle { narrow: true }) })
+}
+
+/// The rows of a sidebar in `sections` that fold, `w` by `h`: `row` gives row `i` of section `k`, asked for
+/// those in sight alone, so there may be thousands. The one whose key is `at` is the one shown in the page.
+/// The list is one Tab stop, at the row shown: Up and Down go from row to row, Home and End to the ends, with Left
+/// and Right a section folds and opens, and Backspace or Delete presses a row's button.
+pub fn sidebar_list<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: prim.Sidebar, sections: Vec<SideSection>, at: str, w: f32, h: f32, r: prim.Root, t: Theme, send: |move prim.SidebarMsg| -> Msg, row: |u64, u64| -> SideRow) {
+    let list = sidebar_scroll(v.scope_id(), key)
+    let rtl = v.rtl()
+    let room = w - SIDE_PAD * 2.0
+    // Where each section starts among the rows that show, and how many there are.
+    let starts: Vec<u64> = []
+    let n: u64 = 0
+    for x in sections {
+        starts.push(n)
+        n += (if x.label.is_empty() { 0 } else { 1 }) + (if s.shut.contains(x.key) { 0 } else { x.n })
+    }
+    let last = std.num.max(n, 1) - 1
+    let head = v.style(row_surface(t, true, false))
+    v.col(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        prim.group(mut v)
+        virtual_list(mut v, "rows", ui.Box { w: .Fill, h: .Fixed { pt: h }, pad: ui.Insets.all(SIDE_PAD) }, r, n, ROW_H, w, t) { mut v, i =>
+            let (k, at_row) = side_spot(sections, starts, i)
+            let x = sections[k]
+            let open = !s.shut.contains(x.key)
+            // The keys of a row, each with where it goes.
+            let keys: Vec<(ui.KeyIn, Msg)> = []
+            for (press, to) in [(ui.KeyIn.Up, std.num.max(i, 1) - 1), (ui.KeyIn.Down, std.num.min(i + 1, last)), (ui.KeyIn.Home, 0u64), (ui.KeyIn.End, last)] {
+                let (kk, j) = side_spot(sections, starts, to)
+                let node = if j is .Some(j) { sidebar_node(list, row(kk, j).key, false) } else { sidebar_node(list, sections[kk].key, true) }
+                keys.push((press, send(prim.SidebarMsg.Go { row: node, y: to.to_f32() * ROW_H + SIDE_PAD })))
+            }
+            let (on, back) = if rtl { (ui.KeyIn.Left, ui.KeyIn.Right) } else { (ui.KeyIn.Right, ui.KeyIn.Left) }
+            if at_row is .Some(j) {
+                let e = row(k, j)
+                if !x.label.is_empty() { keys.push((back, send(prim.SidebarMsg.Go { row: sidebar_node(list, x.key, true), y: starts[k].to_f32() * ROW_H + SIDE_PAD }))) }
+                let id = ui.key(e.key).bits
+                let here = e.key == at
+                let aside: Option<Msg> = if e.aside.is_empty() { .None } else { .Some(send(prim.SidebarMsg.Aside { key: e.key.clone() })) }
+                if aside is .Some(_) { for k in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { keys.push((k, send(prim.SidebarMsg.Aside { key: e.key.clone() }))) } }
+                aside_row(mut v, id, Row { lit: here || e.row.lit, loose: true, focus: t.at, ..e.row }, .Some(send(prim.SidebarMsg.Take { key: e.key.clone() })), aside, e.aside, room, t)
+                v.describe(if here { ui.SELECTED } else { 0u8 }, "")
+                if here { prim.current(mut v) }
+            } else {
+                if !open { keys.push((on, send(prim.SidebarMsg.Fold { section: x.key.clone(), open: true }))) } else {
+                    keys.push((back, send(prim.SidebarMsg.Fold { section: x.key.clone(), open: false })))
+                    if x.n > 0 { keys.push((on, send(prim.SidebarMsg.Go { row: sidebar_node(list, row(k, 0).key, false), y: (i + 1).to_f32() * ROW_H + SIDE_PAD }))) }
+                }
+                v.row_ix(ui.key("section ${x.key}").bits, ui.Box { style: head, w: .Fill, h: .Fixed { pt: ROW_H }, gap: ROW_GAP, align: .Center, pad: ui.Insets { left: MENU_ROW_PAD, right: MENU_ROW_PAD } }) { mut v =>
+                    v.on_click(send(prim.SidebarMsg.Fold { section: x.key.clone(), open: !open }))
+                    v.describe(if open { ui.EXPANDED } else { 0u8 }, if x.end.is_empty() { x.label.clone() } else { "${x.label}, ${x.end}" })
+                    mark_glyph(mut v, "chevron", if open { "chevron.down" } else if rtl { "chevron.left" } else { "chevron.right" }, 16.0, 10.0, 1u8, t.muted, t.muted)
+                    let end_w = if x.end.is_empty() { 0.0 } else { v.measure_text(x.end, ui.Font.sized(TEXT_SM, SANS_TABULAR)) + ROW_GAP }
+                    v.text("label", prim.ellipsize(mut v, x.label, ui.Font.sized(TEXT_SM, SANS_MEDIUM), room - MENU_ROW_PAD * 2.0 - 16.0 - ROW_GAP - end_w), ink(mut v, TEXT_SM, SANS_MEDIUM, t.muted))
+                    v.row("gap", ui.Box { w: .Fill }) { mut _v => }
+                    if !x.end.is_empty() { v.text("end", x.end, ink(mut v, TEXT_SM, SANS_TABULAR, t.muted)) }
+                }
+                prim.pressed_once(mut v, t.at == list.index(ui.key("section ${x.key}").bits), send(prim.SidebarMsg.Fold { section: x.key.clone(), open: !open }))
+            }
+            for (press, msg) in keys { v.on_key(press, ui.Mods {}, msg.clone()) }
+        }
+    }
+}
+
+/// The section row `i` of those that show is in, and its place there; none, it is the section's head.
+priv fn side_spot(sections: Vec<SideSection>, starts: Vec<u64>, i: u64) -> (u64, Option<u64>) {
+    let k = sections.len() - 1
+    while k > 0 && starts[k] > i { k -= 1 }
+    let headed: u64 = if sections[k].label.is_empty() { 0 } else { 1 }
+    (k, if i - starts[k] < headed { .None } else { .Some(i - starts[k] - headed) })
+}
+
+priv fn sidebar_node(list: ui.Id, key: str, section: bool) -> ui.Id { list.index(ui.key(if section { "section $key" } else { key }).bits) }
+
+/// The scroll view of `sidebar_list` `key` under `under`, and the row there whose key is `row`.
+pub fn sidebar_scroll(under: ui.Id, key: str) -> ui.Id { under.child(key).child("rows").child("list") }
+pub fn sidebar_row(under: ui.Id, key: str, row: str) -> ui.Id { sidebar_node(sidebar_scroll(under, key), row, false) }
+
+/// Does what `m` says to the sidebar whose `sidebar_list` `key` is under `under`, for `update`.
+pub fn sidebar_on(mut s: prim.Sidebar, m: prim.SidebarMsg, mut r: prim.Root, under: ui.Id, key: str) -> prim.SidebarDid { s.on(m, mut r, sidebar_scroll(under, key), ROW_H) }

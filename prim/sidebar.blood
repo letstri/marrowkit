@@ -1,0 +1,101 @@
+namespace prim
+
+// A pane at a window's side: how wide it is, whether it shows, which of its sections are folded and
+// where the keyboard goes in it, with no look. The kit's `sidebar` and `sidebar_list` draw it.
+
+/// What a sidebar heard.
+@derive(Eq)
+pub enum SidebarMsg {
+    /// A row pressed, or Enter on it; its `Aside`, the button at its end.
+    Take { key: str },
+    Aside { key: str },
+    Fold { section: str, open: bool },
+    /// An arrow, to the row whose node is `row`, `y` points down the list.
+    Go { row: ui.Id, y: f32 },
+    /// Its button, or the app's own key: hides or shows it. `narrow`, the window has no room beside the page (`Sidebar.narrow`).
+    Toggle { narrow: bool },
+    /// Its divider dragged `dx` wider, or stepped.
+    Drag { step: DragStep, dx: f32 },
+    Resize { by: f32 },
+    /// A press on nothing of it while it stands over the page.
+    Stay,
+}
+
+/// `Changed`: what an app keeps from one launch to the next (`w`, `open`, `shut`) is another.
+@derive(Eq)
+pub enum SidebarDid { Nothing, Took { key: str }, Aside { key: str }, Changed }
+
+/// The least a page keeps beside a sidebar; with less, the sidebar opens over it.
+pub const BESIDE_LEAST: f32 = 320.0
+
+pub struct Sidebar {
+    w: f32 = 240.0,
+    least: f32 = 180.0,
+    most: f32 = 400.0,
+    open: bool = true,
+    /// The keys of the sections folded.
+    shut: Vec<str> = [],
+    /// Open over the page of a narrow window, which it goes from with the first row taken.
+    over: bool = false,
+    /// What it was as its divider was taken, while it is held.
+    began: Option<(f32, bool)> = .None,
+}
+
+/// Whether a window `w` wide has no room for it beside the page.
+pub fn Sidebar.narrow(s: Sidebar, w: f32) -> bool { w - s.w < BESIDE_LEAST }
+
+/// Whether it shows in a window `w` wide.
+pub fn Sidebar.shown(s: Sidebar, w: f32) -> bool { if s.narrow(w) { s.over } else { s.open } }
+
+/// Does what `m` says. `list` is the scroll view its rows are in, each `row_h` tall.
+pub fn Sidebar.on(mut s: Sidebar, m: SidebarMsg, mut r: Root, list: ui.Id, row_h: f32) -> SidebarDid {
+    match m {
+        .Take { key } => {
+            s.over = false
+            .Took { key: key.clone() }
+        }
+        .Stay => .Nothing,
+        .Aside { key } => .Aside { key: key.clone() },
+        .Fold { section, open } => {
+            if open == !s.shut.contains(section) { return .Nothing }
+            if open { s.shut = s.shut.filter(|k| k != section) } else { s.shut.push(section.clone()) }
+            .Changed
+        }
+        .Go { row, y } => {
+            r.reveal_at(list, y, row_h)
+            r.give(row)
+            .Nothing
+        }
+        .Toggle { narrow } => {
+            if narrow {
+                s.over = !s.over
+                return .Nothing
+            }
+            s.open = !s.open
+            .Changed
+        }
+        .Resize { by } => {
+            let to = std.f32.max(s.least, std.f32.min(s.most, s.w + by))
+            if to == s.w { return .Nothing }
+            s.w = to
+            .Changed
+        }
+        .Drag { step, dx } => {
+            if step == .Start { s.began = .Some((s.w, s.open)) }
+            let (w, open) = s.began ?? return .Nothing
+            if step == .Cancel {
+                s.w = w
+                s.open = open
+                s.began = .None
+                return .Nothing
+            }
+            // Under its least it holds there, then past half of it goes in one step.
+            let to = w + dx
+            s.open = to >= s.least / 2.0
+            s.w = if s.open { std.f32.max(s.least, std.f32.min(s.most, to)) } else { w }
+            if step != .End { return .Nothing }
+            s.began = .None
+            if s.w != w || s.open != open { .Changed } else { .Nothing }
+        }
+    }
+}

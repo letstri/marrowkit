@@ -1,0 +1,104 @@
+namespace prim
+
+// A menu of what can be done with the thing under the pointer. The areas that have one are marked in
+// `draw` (`context`); one value in the app's state says which is open, on what and where. What it does
+// once it is open is `Menu`'s.
+
+/// What a person does about context menus: `Open` asks for the one of thing `on` at a point of the
+/// window, pressed at the time `down` (none: the keyboard asked, so the first item is lit), `Again` is a
+/// secondary press while one is open, and `Menu` is what they do in it.
+@derive(Eq)
+pub enum ContextMsg { Open { on: str, x: f32, y: f32, down: Option<u64> }, Again { x: f32, y: f32, down: u64 }, Menu { e: MenuMsg } }
+
+/// What it comes to: item `at` of the menu of `on` taken; or closed with nothing taken.
+@derive(Eq, Show)
+pub enum ContextDid { Nothing, Opened, Took { on: str, at: u64 }, Closed { why: Why } }
+
+/// The context menu open, if one is: on what (`on`, the key its area was marked with), at which point
+/// of the window, and the menu itself.
+@derive(Eq)
+pub struct Context { on: str = "", x: f32 = 0.0, y: f32 = 0.0, menu: Menu = Menu {} }
+
+pub fn Context.open(c: Context) -> bool { c.menu.open() }
+
+/// The thing whose menu `m` is about, for the entries that `on` is given with it; "" when there is none.
+pub fn Context.about(c: Context, m: ContextMsg, r: Root) -> str {
+    match m {
+        ContextMsg.Open { on, .. } => on.clone(),
+        ContextMsg.Again { x, y, .. } => r.context_at(x, y) ?? "",
+        ContextMsg.Menu { .. } => c.on.clone(),
+    }
+}
+
+/// Does what `m` says. `items` are the entries of the menu it is about (`about`), `panel` the root of the menu's layer.
+pub fn Context.on(mut c: Context, move m: ContextMsg, items: [Entry], mut r: Root, panel: ui.Id) -> ContextDid {
+    match move m {
+        ContextMsg.Open { on, x, y, down } => c.opens_on(on, x, y, down, items, mut r),
+        ContextMsg.Again { x, y, down } => if r.context_at(x, y) is .Some(on) {
+            r.anew = panel
+            c.opens_on(on, x, y, .Some(down), items, mut r)
+        } else {
+            c.menu = Menu { rests: c.menu.rests }
+            .Closed { why: .OutsidePress }
+        }
+        ContextMsg.Menu { e } => {
+            // Let go where it was pressed is no choice, however long it was held: the menu came to the pointer.
+            let still = e is MenuMsg.Up { x, y, .. } && std.f32.abs(x - c.x) + std.f32.abs(y - c.y) <= HOLD_PT
+            if still {
+                c.menu.down = .None
+                return .Nothing
+            }
+            match c.menu.on(move e, items, mut r) {
+                MenuDid.Took { at, .. } => .Took { on: c.on.clone(), at },
+                MenuDid.Closed { why } => .Closed { why },
+                _ => .Nothing,
+            }
+        }
+    }
+}
+
+priv fn Context.opens_on(mut c: Context, on: str, x: f32, y: f32, down: Option<u64>, items: [Entry], mut r: Root) -> ContextDid {
+    c = Context { on: on.clone(), x, y, menu: Menu { rests: c.menu.rests } }
+    let held: Option<(f32, f32, u64)> = if down is .Some(at) { .Some((x, y, at)) } else { .None }
+    let _ = c.menu.on(MenuMsg.Open { why: .TriggerPress, from: ui.Id.none(), lit: if down is .Some(_) { .None } else { .First }, down: held }, items, mut r)
+    .Opened
+}
+
+/// The node just closed has a context menu, `on` its key among the app's things: a secondary press on
+/// it (the right button, or Control with the left) and, while the keyboard is on it, Control-Return,
+/// the Mac's own key for it, or Shift-F10, ask for it with `ContextMsg.Open`. The press may be held and let go
+/// on a row. An area inside another has its own. It is no Tab stop by itself. `c` is the app's.
+@inline
+pub fn context<Msg>(mut v: ui.View<Msg>, on: str, c: Context, wrap: |move ContextMsg| -> Msg) {
+    let was = event_of(v)
+    let held = c.menu.down is .Some(_)
+    v.on_input({ move e =>
+        let m = if held { context_held(e) } else { context_asked(e, on) }
+        if move m is .Some(m) { ui.Reply.Send(wrap(m)) } else { ui.Reply.Pass }
+    })
+    pass_on(mut v, move was)
+    context_mark(mut v, on)
+}
+
+/// What a secondary press still held does over the menu it opened (`c.menu.down`), heard by the node it went down on.
+pub fn context_held(e: ui.InputEvent) -> Option<ContextMsg> {
+    let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+    match e.kind {
+        ui.InputKind.Move => .Some(.Menu { e: MenuMsg.Over { x, y } }),
+        ui.InputKind.Up { .. } => .Some(.Menu { e: MenuMsg.Up { x, y, at: e.time_ns, home: false } }),
+        _ => .None,
+    }
+}
+
+/// Marks the target node as thing `on`'s, so a secondary press on it while another menu is open opens its own.
+pub fn context_mark<Msg>(mut v: ui.View<Msg>, on: str) { if put_mark(mut v, CONTEXT, 0u32) is .Some(k) { word_mark(mut v, k, on) } }
+
+/// The message with which event `e` asks for the context menu of `on`, if it does.
+pub fn context_asked(e: ui.InputEvent, on: str) -> Option<ContextMsg> {
+    match e.kind {
+        ui.InputKind.Down { button, .. } => if button == ui.Button.Right || (button == ui.Button.Left && e.mods.ctrl) { .Some(.Open { on: on.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y, down: .Some(e.time_ns) }) } else { .None },
+        // From the keyboard it opens under the start of the thing itself.
+        ui.InputKind.Key { key, .. } => if (key == ui.KeyIn.Enter && e.mods == ui.Mods { ctrl: true }) || (key == ui.KeyIn.F { n: 10 } && e.mods == ui.Mods { shift: true }) { .Some(.Open { on: on.clone(), x: e.rect.x, y: e.rect.y + e.rect.h, down: .None }) } else { .None },
+        _ => .None,
+    }
+}

@@ -1,0 +1,126 @@
+namespace tasks
+
+// What stands beside the screens and over them: the lists at the side, the command menu, a task's own menu and
+// the day it is due. Each is a value of prim's in the app's state, a message and a part of the kit; an app that
+// wants none of one takes it out of the four places it is named in here.
+
+/// How wide the lists are.
+priv const LISTS_W: f32 = 200.0
+
+/// The name each has over the window, and the scope the page is drawn in.
+priv fn root_at() -> ui.Id { ui.key("root") }
+
+pub struct Panels {
+    side: prim.Sidebar = prim.Sidebar { w: LISTS_W, least: 160.0, most: 280.0 },
+    find: prim.Command = prim.Command {},
+    /// The menu of the task it was asked for on.
+    row: prim.Context = prim.Context {},
+    /// The day of the task on screen. Which day it is today, the window loop says.
+    due: prim.DatePicker = prim.DatePicker.new(prim.Calendar.on_day(std.time.civil_from_days(0)), .None, prim.DateWords {}),
+}
+
+@derive(Eq)
+pub enum PanelMsg {
+    Side { m: prim.SidebarMsg }
+    /// Open the command menu; and what is done in it.
+    Find
+    Command { m: prim.CommandMsg }
+    Row { m: prim.ContextMsg }
+    Due { m: prim.DateMsg }
+}
+
+priv fn to_panel(move m: PanelMsg) -> Msg { Msg.Panel { m } }
+
+/// Where the page's own controls are drawn, for a panel that hangs from one.
+priv fn page_at(a: App) -> ui.Id { page_column(sidebar_main(root_at(), "side").child("window"), a.page_key()).child("one").child("when") }
+
+/// Those open, outermost first: Escape, and a press outside, close the last.
+pub fn layers(a: App) -> Vec<prim.Layer<Msg>> {
+    prim.layers([
+        command_layer(root_at(), "find", a.panels.find, { move m => to_panel(PanelMsg.Command { m }) }),
+        context_layer(root_at(), "row", a.panels.row, { move m => to_panel(PanelMsg.Row { m }) }),
+        date_picker_layer(root_at(), "month", a.panels.due, date_picker_box(page_at(a), "due"), { move m => to_panel(PanelMsg.Due { m }) }),
+    ])
+}
+
+/// Does what is `asked`.
+pub fn App.panel(mut a: App, move asked: PanelMsg) {
+    match move asked {
+        PanelMsg.Side { m } => if sidebar_on(mut a.panels.side, m, mut a.root, sidebar_side(root_at(), "side"), "lists") is prim.SidebarDid.Took { key } { a.run(key) },
+        PanelMsg.Find => a.panels.find.show(commands(a)),
+        PanelMsg.Command { m } => if a.panels.find.on(m, mut a.root, command_dialog_rows(root_at(), "find")) is prim.CommandDid.Took { key } {
+            a.panels.find.hide()
+            a.run(key)
+        },
+        PanelMsg.Row { m } => {
+            let entries = task_entries(a.core.one(a.panels.row.about(m, a.root).parse_u64() ?? 0))
+            if context_on(mut a.panels.row, move m, entries, mut a.root, root_at(), "row") is prim.ContextDid.Took { on, at } {
+                let id = on.parse_u64() ?? 0
+                a.act(if at == 0 { Act.Go { to: Screen.One { id } } } else if at == 1 { Act.Toggle { id } } else { Act.Remove { id } })
+            }
+        }
+        PanelMsg.Due { m } => {
+            let did = a.panels.due.on(move m, mut a.root)
+            a.dated(did)
+        }
+    }
+}
+
+/// What the root did, for the field of a day: leaving it is taking what is typed there.
+pub fn App.left_field(mut a: App, did: prim.RootDid) {
+    let read = date_picker_heard(mut a.panels.due, did, page_at(a), "due")
+    a.dated(read)
+}
+
+priv fn App.dated(mut a: App, did: prim.DateDid) {
+    if did == .Changed && a.nav.now() is Screen.One { id } { a.act(Act.Due { id, day: if a.panels.due.value is .Some(d) { "$d" } else { "" } }) }
+}
+
+/// The day of the task a screen came for, in its field.
+pub fn App.show_due(mut a: App) {
+    if a.nav.now() is Screen.One { id } {
+        let day = a.core.one(id).due
+        a.panels.due.set(try { .Some(std.time.parse_date(day)?) } catch { std.Malformed { .. } => .None })
+    }
+}
+
+/// What the lists and the command menu ask for, by its key: an address, or one of the window's own.
+priv fn App.run(mut a: App, key: str) {
+    if key == "theme" { a.dark = !a.dark } else if route.resolve<Screen>(key) is .Some(to) { a.act(Act.Go { to }) }
+}
+
+/// Everything the command menu finds: the lists, the tasks, and what the window can do.
+priv fn commands(a: App) -> Vec<prim.Find> {
+    let all = [prim.Find { key: "/", label: "All tasks", group: "Go to" }, prim.Find { key: "/open", label: "Open tasks", group: "Go to" }, prim.Find { key: "/done", label: "Done tasks", group: "Go to" }]
+    for task in a.core.list(.All).rows { all.push(prim.Find { key: route.Route.path<Screen>(Screen.One { id: task.id }), label: task.title.clone(), group: "Tasks", detail: task.due.clone() }) }
+    all.push(prim.Find { key: "theme", label: if a.dark { "Light theme" } else { "Dark theme" }, group: "Window" })
+    all
+}
+
+priv fn task_entries(m: OneVm) -> Vec<prim.Entry> {
+    [prim.Entry { label: "Open" }, prim.Entry { label: if m.done { "Mark as open" } else { "Mark as done" } }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
+}
+
+/// The page with the lists at its side, in a window with room for both.
+@inline
+pub fn beside(mut v: ui.View<Msg>, a: App, t: Theme, main: |mut ui.View<Msg>, f32| -> ()) {
+    let h = v.vp().h
+    sidebar(mut v, "side", "Lists", a.panels.side, v.width(), h, a.root, t, { move m => to_panel(PanelMsg.Side { m }) }, { mut v, w =>
+        v.col("top", ui.Box { w: .Fill, h: .Fixed { pt: H_BAR }, justify: .Center, pad: ui.Insets { left: SPACE_2, right: SPACE_2 } }) { mut v =>
+            button(mut v, "find", "", "Find ${prim.chord(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true })}", .Ghost, .Sm, .Some(to_panel(PanelMsg.Find)), t)
+        }
+        sidebar_list(mut v, "lists", a.panels.side, [SideSection { key: "lists", n: 3 }], route.Route.path<Screen>(a.nav.now()), w, h - H_BAR, a.root, t, { move m => to_panel(PanelMsg.Side { m }) }) { _k, i =>
+            let show = [Filter.All, Filter.Open, Filter.Done][i]
+            let n = a.core.list(show).rows.len()
+            SideRow { key: route.Route.path<Screen>(Screen.List { show }), row: Row { name: ["All", "Open", "Done"][i].clone(), end: "$n" } }
+        }
+    }, { mut v, w => main(mut v, w) })
+}
+
+/// The panels over the window, drawn last in its root stack.
+pub fn panels_over(mut v: ui.View<Msg>, a: App, t: Theme) {
+    let vp = ui.Rect.new(0.0, 0.0, v.width(), v.vp().h)
+    if a.panels.due.open && a.root.rect(date_picker_box(page_at(a), "due")) is .Some(at) { date_picker_panel(mut v, "month", a.panels.due, at, vp, a.root, t.body, t, { move m => to_panel(PanelMsg.Due { m }) }) }
+    if a.panels.row.open() { context_menu(mut v, "row", a.panels.row, task_entries(a.core.one(a.panels.row.on.parse_u64() ?? 0)), vp, a.root, t.body, t, { move m => to_panel(PanelMsg.Row { m }) }) }
+    if a.panels.find.open { command_dialog(mut v, "find", a.panels.find, "Find a task or a command", NoneFound {}, a.root, t, { move m => to_panel(PanelMsg.Command { m }) }) }
+}

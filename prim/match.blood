@@ -1,0 +1,146 @@
+namespace prim
+
+// Finding by typing: how well a text answers what was typed, and which of its letters answered.
+// Case and the accents of Latin letters are ignored, so "resume" finds "Résumé".
+
+/// How typed words find a text: `Contains` them as they are, or `Fuzzy`, where the letters in
+/// their order are enough ("gp" finds "Git push") and a better answer comes first. `Given` finds all there is, as it
+/// is: the app asked something else (a server) and gives what that found.
+@derive(Copy, Eq, Show)
+pub enum Match { Contains, Fuzzy, Given }
+
+/// A run of a text's bytes, `from` to `to`, that answered what was typed.
+@derive(Copy, Eq, Show)
+pub struct Lit { from: u64, to: u64 }
+
+/// A text as it is compared: its letters small and without accents, and the byte each began at in
+/// the text, its length last.
+pub struct Folded { chars: Vec<u32> = [], at: Vec<u64> = [0] }
+
+/// Each Latin letter, then the accented ones read as it.
+priv const ACCENTS: [str; 21] = ["aàáâãäåāăąǎạảấầẩẫậắằẳẵặ", "cçćĉċč", "dďđ", "eèéêëēĕėęěẹẻẽếềểễệ", "gĝğġģǧ", "hĥħ", "iìíîïĩīĭįıǐỉị", "jĵ", "kķ", "lĺļľŀł", "nñńņňŉ", "oòóôõöøōŏőơǒọỏốồổỗộớờởỡợ", "rŕŗř", "sśŝşšș", "tţťŧț", "uùúûüũūŭůűųưǔụủứừửữự", "wŵẁẃẅ", "yýÿŷỳỵỷỹ", "zźżž", "еѐё", "иѝ"]
+
+priv fn plain_letter(c: u32) -> u32 {
+    if c < 0xc0u32 || (c > 0x1b0u32 && c < 0x1cdu32) { return c }
+    for group in ACCENTS {
+        let first: u32 = 0u32
+        let i: u64 = 0
+        while i < group.len() {
+            let d = std.text.decode_char(group, i)
+            let one = d.c.to_u64().to_u32()
+            if first == 0u32 { first = one } else if one == c { return first }
+            i += d.len
+        }
+    }
+    c
+}
+
+/// `text` ready to be compared. A mark that joins the letter before it (U+0300 to U+036F) is left out.
+pub fn fold(text: str) -> Folded {
+    let f = Folded { chars: Vec.with_capacity<u32>(text.len()), at: Vec.with_capacity<u64>(text.len() + 1) }
+    let i: u64 = 0
+    while i < text.len() {
+        let d = std.text.decode_char(text, i)
+        if !(d.c >= 0x300u32 && d.c < 0x370u32) {
+            f.chars.push(if d.c < 0x80u32 { if d.c >= 0x41u32 && d.c <= 0x5au32 { d.c + 32u32 } else { d.c } } else { plain_letter(std.text.fold_char(d.c)) })
+            f.at.push(i)
+        }
+        i += d.len
+    }
+    f.at.push(text.len())
+    f
+}
+
+/// Whether letter `i` starts a word: the first, or after a space or a mark that parts words.
+priv fn starts_word(f: Folded, i: u64) -> bool { i == 0 || parting(f.chars[i - 1]) }
+
+priv fn parting(c: u32) -> bool {
+    for p in PARTING { if p == c { return true } }
+    false
+}
+
+/// ` -_/.:,()[]@#`
+priv const PARTING: [u32; 13] = [32u32, 45u32, 95u32, 47u32, 46u32, 58u32, 44u32, 40u32, 41u32, 91u32, 93u32, 64u32, 35u32]
+
+/// Where `q` first stands whole in `f` at or after `from`.
+priv fn whole_at(f: Folded, q: Folded, from: u64) -> Option<u64> {
+    let (n, m) = (f.chars.len(), q.chars.len())
+    let i = from
+    while i + m <= n {
+        let k: u64 = 0
+        while k < m && f.chars[i + k] == q.chars[k] { k += 1 }
+        if k == m { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Where `q` stands whole in `f`: at the start of a word when it does anywhere, else the first.
+priv fn best_at(f: Folded, q: Folded) -> Option<u64> {
+    let first = whole_at(f, q, 0)?
+    let at = first
+    loop {
+        if starts_word(f, at) { return .Some(at) }
+        let .Some(next) = whole_at(f, q, at + 1) else { return .Some(first) }
+        at = next
+    }
+}
+
+/// How well `f` answers what was typed, `q` (both folded, `q` with no space at its ends): 0 not at
+/// all, 1 when they are the same or nothing was typed. By `Contains` it does or does not. By
+/// `Fuzzy` words at its start come before those at the start of a word, then those inside one,
+/// each the better the more of it they are; then letters found in their order, the better the
+/// more of them start words or stand together.
+pub fn score(f: Folded, q: Folded, how: Match) -> f32 {
+    if q.chars.is_empty() || how == Match.Given { return 1.0 }
+    if how == Match.Contains { return if whole_at(f, q, 0) is .Some(_) { 1.0 } else { 0.0 } }
+    if best_at(f, q) is .Some(at) {
+        if f.chars.len() == q.chars.len() { return 1.0 }
+        let share = 0.09 * q.chars.len().to_f32() / f.chars.len().to_f32()
+        return (if at == 0 { 0.9 } else if starts_word(f, at) { 0.75 } else { 0.6 }) + share
+    }
+    let (from, letters, good): (u64, u64, u64) = (0, 0, 0)
+    for c in q.chars {
+        if c == 32u32 { continue }
+        let i = from
+        while i < f.chars.len() && f.chars[i] != c { i += 1 }
+        if i == f.chars.len() { return 0.0 }
+        if starts_word(f, i) { good += 1 }
+        if letters > 0 && i == from { good += 1 }
+        letters += 1
+        from = i + 1
+    }
+    if letters == 0 { 0.0 } else { 0.1 + 0.4 * good.to_f32() / (2 * letters).to_f32() }
+}
+
+/// The runs of `f`'s text that answered `q`, for a row to show why it is there: the words typed
+/// where they stand whole, else, by `Fuzzy`, each letter found.
+pub fn lit_by(f: Folded, q: Folded, how: Match) -> Vec<Lit> {
+    if q.chars.is_empty() { return [] }
+    let whole = if how != Match.Fuzzy { whole_at(f, q, 0) } else { best_at(f, q) }
+    if whole is .Some(at) { return [Lit { from: f.at[at], to: f.at[at + q.chars.len()] }] }
+    if how != Match.Fuzzy { return [] }
+    let out: Vec<Lit> = []
+    let i: u64 = 0
+    for c in q.chars {
+        if c == 32u32 { continue }
+        while i < f.chars.len() && f.chars[i] != c { i += 1 }
+        if i == f.chars.len() { return [] }
+        let run = Lit { from: f.at[i], to: f.at[i + 1] }
+        if !out.is_empty() && out[out.len() - 1].to == run.from { out[out.len() - 1].to = run.to } else { out.push(run) }
+        i += 1
+    }
+    out
+}
+
+/// Whether `text` can be drawn in pieces side by side and read as it does whole: not a script whose
+/// letters join or run from the right (Arabic, Hebrew, the Indic ones).
+pub fn parts(text: str) -> bool {
+    let i: u64 = 0
+    while i < text.len() {
+        let d = std.text.decode_char(text, i)
+        if (d.c >= 0x590u32 && d.c < 0x1100u32) || (d.c >= 0x1780u32 && d.c < 0x1ab0u32) || (d.c >= 0xfb1du32 && d.c < 0xff00u32) { return false }
+        i += d.len
+    }
+    true
+}

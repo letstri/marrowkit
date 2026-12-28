@@ -11,6 +11,9 @@ export default defineConfig(() => ({
   base: base + "/",
   publicDir: at(".gen/public"),
   build: { chunkSizeWarningLimit: 700 },
+  // The pages are asked of a preview server in this same process, which answers nothing while it renders. By a name
+  // of two addresses Node drops the first after half a second, and no one listens at the other: so, by an address.
+  preview: { host: "127.0.0.1" },
   plugins: [
     again(),
     tanstackStart({

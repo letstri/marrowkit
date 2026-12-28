@@ -24,6 +24,11 @@ pub const TIP: u32 = 256u32
 pub const SCREEN: u32 = 512u32
 pub const HEADING: u32 = 1024u32
 const KEYS: u32 = 2048u32
+/// A thing with a context menu, its words the thing's key (`context`).
+pub const CONTEXT: u32 = 4096u32
+
+/// What the ring goes round in place of the control it is in (`rings`).
+pub const RINGS: u32 = 8192u32
 
 /// Leaves a mark on the target node (the container open, the one just closed, or the leaf just
 /// declared, as `View.describe` picks it): `bits` what it is, `stamp` a number that changes when
@@ -32,6 +37,9 @@ pub fn mark<Msg>(mut v: ui.View<Msg>, bits: u32, stamp: u32) { let _ = put_mark(
 
 /// The target node is text one reads: the pointer is the I-beam over it.
 pub fn reads<Msg>(mut v: ui.View<Msg>) { mark(mut v, READS, 0u32) }
+
+/// While the control it is in has the ring, the ring goes round the target node: a slider's thumb.
+pub fn rings<Msg>(mut v: ui.View<Msg>) { mark(mut v, RINGS, 0u32) }
 
 /// The target node is a link: the pointer is the hand over it.
 pub fn link<Msg>(mut v: ui.View<Msg>) { mark(mut v, LINK, 0u32) }
@@ -115,6 +123,8 @@ pub struct Root {
     by_key: bool = true,
     /// The box of every node marked an anchor, as the last frame laid it out, and the ring's.
     rects: Vec<(u64, ui.Rect)> = [],
+    /// Every thing with a context menu, by the key the app marked it with, as the last frame laid it out.
+    contexts: Vec<(str, ui.Rect)> = [],
     ring_at: Option<ui.Rect> = .None,
     /// The tooltip's timing, the control it is for, and the wall time of the frame before.
     tip: ui.kit.TooltipState = ui.kit.TooltipState.Hidden,
@@ -132,6 +142,8 @@ pub struct Root {
     saying: Vec<Said> = [],
     pends: Vec<(u64, i64)> = [],
     pending_words: str = "Loading",
+    /// What waits for typing to rest, and since when (-1: not seen by a frame yet).
+    later: Option<(str, i64)> = .None,
     last: i64 = 0,
     /// What is dragged about a `Tiles` layout, its seams and its strips.
     dock: Dock = Dock {},
@@ -153,6 +165,8 @@ pub struct Root {
     down: bool = false,
     /// The pointer went down on the window under a layer (`catcher`) since then, even if it is up again.
     off: bool = false,
+    /// The layer a press has just opened again somewhere else (`Context.on`): the same press does not close it.
+    anew: ui.Id = ui.Id.none(),
     /// Whether what has the keyboard leaves Enter to the window (`turned_once`).
     turns: bool = false,
     /// The rows of the menu open, by their marks, with what shows of each; the one a key lit last; and what a
@@ -172,9 +186,10 @@ priv const PAGE_KEYS: [(ui.KeyIn, bool, Page); 6] = [(ui.KeyIn.PageUp, false, Pa
 priv const ROOT_KEYS: [(ui.KeyIn, bool); 13] = [(ui.KeyIn.PageUp, false), (ui.KeyIn.PageDown, false), (ui.KeyIn.Home, false), (ui.KeyIn.End, false), (ui.KeyIn.Space, true), (ui.KeyIn.Space, false), (ui.KeyIn.Tab, false), (ui.KeyIn.Tab, true), (ui.KeyIn.Left, false), (ui.KeyIn.Right, false), (ui.KeyIn.Up, false), (ui.KeyIn.Down, false), (ui.KeyIn.Enter, false)]
 
 /// A row asked into sight: its scroll view, where the row was before the last scroll, and how many
-/// more frames it is tried for (a row that no scroll moves is let go).
+/// more frames it is tried for (a row that no scroll moves is let go); or `at`, how far down the list it is
+/// and how tall, for one not drawn.
 @derive(Copy, Eq, Show)
-pub struct Reveal { list: ui.Id, row: ui.Id, seen: f32 = std.f32.MAX, tries: u64 = REVEAL_TRIES }
+pub struct Reveal { list: ui.Id, row: ui.Id, seen: f32 = std.f32.MAX, tries: u64 = REVEAL_TRIES, at: Option<(f32, f32)> = .None }
 
 pub const REVEAL_TRIES: u64 = 30
 
@@ -210,6 +225,8 @@ pub struct FrameOut {
     cleared: bool = false,
     /// The window just went behind another: let hover go.
     left: bool = false,
+    /// The one-line field the pointer just pressed, whether or not it had the keyboard.
+    field: ui.Id = ui.Id.none(),
     /// The layers a person just meant to close, by their roots, and why (`sends`).
     shut: Vec<(ui.Id, Why)> = [],
     /// The innermost layer has waited for what it asked to (`Layer.rest`).
@@ -234,12 +251,16 @@ pub fn FrameOut.sends<Msg: std.Clone>(o: FrameOut, layers: Vec<Layer<Msg>>, wrap
         let m = wrap(RootMsg.Turn { turn })
         out.push(m.clone())
     }
+    if !o.field.is_none() {
+        let m = wrap(RootMsg.Field { field: o.field })
+        out.push(m.clone())
+    }
     for (root, why) in o.shut { for l in layers { if l.scope.root == root { if l.says(why) is .Some(m) { out.push(m.clone()) } } } }
     if o.rested && !layers.is_empty() && layers[layers.len() - 1].rest is .Some(w) { out.push(w.msg.clone()) }
     out
 }
 
-/// The turn, when it says something: a move of focus or a focus to ask for.
+/// The turn, when it says something: a move of focus, or a focus to ask for.
 fn FrameOut.told(o: FrameOut) -> Option<Turn> { if o.turn.moved is .Some(_) || !o.turn.ask.is_none() { .Some(o.turn) } else { .None } }
 
 /// What the control with the keyboard is: text when `ui` knows it as a field or a primitive marked
@@ -287,6 +308,10 @@ pub fn Root.give(mut r: Root, id: ui.Id) { r.focus.to(id) }
 /// Asks scroll view `list` to bring `row` into sight, the least it takes, over the next frames.
 pub fn Root.reveal(mut r: Root, list: ui.Id, row: ui.Id) { r.show = .Some(Reveal { list, row }) }
 
+/// Asks scroll view `list` to bring what is `y` points down it, `h` tall, into sight: for a row of a long
+/// list, which is not drawn until it shows (`window`).
+pub fn Root.reveal_at(mut r: Root, list: ui.Id, y: f32, h: f32) { r.show = .Some(Reveal { list, row: ui.Id.none(), at: .Some((y, h)) }) }
+
 /// After each frame, with the scene its events are in: reads it once and does, in the one right
 /// order, what a browser does for a page. The scroll views are read back (fades, followed ends,
 /// a row asked into sight); the selection's point is found; focus is read by difference (the blur,
@@ -324,6 +349,17 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
             // Its list opens with this very step: drawn in a frame or two.
             r.show = .Some(Reveal { tries: s.tries - 1, ..s })
             out.again = true
+        } else if s.at is .Some((y, h)) {
+            if scene.rect_of(list) is .Some(view) && scene.scroll_range_for(list.bits) is .Some(range) {
+                let (now, m) = (scroll_at(scene, list), std.f32.min(REVEAL_MARGIN, std.f32.max(0.0, (view.h - h) / 2.0)))
+                let to = if y < now + m { y - m } else if y + h > now + view.h - m { y + h - view.h + m } else { now }
+                if to != now { scroll_move(mut scene, list, std.f32.max(0.0, std.f32.min(range.most, to)) - now, range.most) }
+                if scroll_at(scene, list) != now {
+                    for i in 0..r.scrolls.ids.len() { if r.scrolls.ids[i] == list.bits { r.scrolls.at[i].pinned = true } }
+                    let _ = sync_scrolls(mut scene, mut r.scrolls, f.now, f.own)
+                    out.again = true
+                }
+            }
         } else if s.tries > 0 && scene.rect_of(list) is .Some(view) && scene.rect_of(row) is .Some(at) && scene.scroll_range_for(list.bits) is .Some(range) {
             if at.y == s.seen {
                 // Laid out as it was before the scroll: the frame drawn next shows where it went.
@@ -390,7 +426,8 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         out.again = true
     }
     r.bound_for = ui.Id.none()
-    out.shut = shutting(scene, layers, [o.scope.root for o in open], Heard { pressed, moved: went, behind: out.left }, { id => boxes.any(|b| b.0 == id.bits) && scene.rect_of(id) is .None })
+    out.shut = shutting(scene, layers, [o.scope.root for o in open if o.scope.root != r.anew], Heard { pressed, moved: went, behind: out.left }, { id => boxes.any(|b| b.0 == id.bits) && scene.rect_of(id) is .None })
+    r.anew = ui.Id.none()
     r.down = down
     let waits: Option<(u64, i64)> = .None
     if !layers.is_empty() && layers[layers.len() - 1].rest is .Some(w) {
@@ -413,7 +450,9 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         out.again = true
     }
     // 5. One-line fields: words, lines and drags.
+    let came = r.field_press.due is .Some(_)
     if r.field_press.sync(mut scene, f.press, f.held) { out.again = true }
+    if came { out.field = r.field_press.took }
     // A press just come is taken a frame later.
     if r.field_press.due is .Some(_) { out.wake(1) }
     // 6. The caret: lit from each move, away between blinks and while there is a selection.
@@ -436,7 +475,9 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         r.rects = rects
         out.again = true
     }
-    let ring_at = shown_box(scene, r.ring)
+    r.contexts = marked_words(scene, CONTEXT)
+    let round = if r.ring.is_none() { r.ring } else { first_marked(scene, RINGS, r.ring) }
+    let ring_at = shown_box(scene, if round.is_none() { r.ring } else { round })
     if ring_at != r.ring_at {
         r.ring_at = ring_at
         out.again = true
@@ -482,6 +523,8 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     r.say_toasts()
     let pends = r.say_pending(scene, f.now)
     if pends > 0 { out.wake(pends) }
+    let rests = r.say_rested(f.now)
+    if rests > 0 { out.wake(rests) }
     out.said = r.said()
     // 9. What is dragged about a layout, and its seams; another app in front ends a drag.
     if out.left && r.dock.dragging() is .Some(_) {
@@ -575,10 +618,11 @@ priv fn Root.turn_page<Msg>(mut r: Root, scene: ui.Scene<Msg>, to: Page) {
 /// What has the keyboard, or what is being given it.
 pub fn Root.wanted(r: Root) -> ui.Id { if r.focus.ask.is_none() { r.focus.at } else { r.focus.ask } }
 
-/// What the root sends: its turns (from `root` and `Root.frame`), the pointer down off what is open (`Off`), a press over selectable text
+/// What the root sends: its turns (from `root` and `Root.frame`), a one-line field pressed (`Field`, for what a
+/// press in it opens: `Combo.heard`), the pointer down off what is open (`Off`), a press over selectable text
 /// (`select_input`), a drag of a scroller's thumb (`scroller`, of scroll view `list`), a toast dismissed, the tooltip put away.
 @derive(Eq)
-pub enum RootMsg { Turn { turn: Turn }, Off, Press { p: Press }, Thumb { list: ui.Id, kind: ui.DragKind, dy: f32 }, Untoast { id: u64 }, Untip }
+pub enum RootMsg { Turn { turn: Turn }, Field { field: ui.Id }, Off, Press { p: Press }, Thumb { list: ui.Id, kind: ui.DragKind, dy: f32 }, Untoast { id: u64 }, Untip }
 
 /// What `Root.on` did that an app may act on: the keyboard moved, for it to end what a blur ends there.
 @derive(Copy, Eq, Show)
@@ -589,6 +633,7 @@ pub enum RootDid { Nothing, Moved { moved: Moved } }
 pub fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid {
     match move e {
         RootMsg.Turn { turn } => return r.took(turn, mut cmds),
+        RootMsg.Field { .. } => (),
         RootMsg.Off => r.off = true,
         RootMsg.Press { p } => r.press(p),
         RootMsg.Thumb { list, kind, dy } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].drag(kind, dy) },
@@ -616,6 +661,20 @@ priv fn Root.took<Msg>(mut r: Root, turn: Turn, mut cmds: ui.Cmds<Msg>) -> RootD
 pub fn Root.rect(r: Root, id: ui.Id) -> Option<ui.Rect> {
     for p in r.rects { if p.0 == id.bits { return .Some(p.1) } }
     .None
+}
+
+/// The innermost thing with a context menu at a point of the window, by its key.
+pub fn Root.context_at(r: Root, x: f32, y: f32) -> Option<str> {
+    let on: Option<str> = .None
+    let least: f32 = 0.0
+    for (key, at) in r.contexts {
+        if x < at.x || x >= at.x + at.w || y < at.y || y >= at.y + at.h { continue }
+        if on is .None || at.w * at.h <= least {
+            on = .Some(key.clone())
+            least = at.w * at.h
+        }
+    }
+    on
 }
 
 /// The tooltip to show now: its words and the box of the control it is for. None while none shows.
@@ -693,7 +752,8 @@ pub fn window(n: u64, row_h: f32, y: f32, view: f32, over: u64) -> Window {
 pub fn Root.caret_on(r: Root) -> bool { !r.caret.off }
 
 /// In `draw`, once, first in the window's root: a press off the top layer's panel closes it and
-/// reaches nothing under it, unless that layer lets presses through (`Layer.pass`), and Escape
+/// reaches nothing under it, unless that layer lets presses through (`Layer.pass`: then it closes by
+/// a press on nothing, and what else is pressed takes its press), and Escape
 /// closes the innermost layer. Declared before the panels, so their own presses are theirs. With
 /// nothing open Page Up, Page Down, Home, End and Space scroll as they do in a browser
 /// (`Root.turn_page`), each unless the app binds it itself; a field keeps those it edits by, and

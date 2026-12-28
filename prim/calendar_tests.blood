@@ -1,0 +1,110 @@
+namespace prim
+
+priv fn d(year: i32, month: u8, day: u8) -> std.time.Date { std.time.Date { year, month: std.time.Month(month), day: std.time.Day(day) } }
+
+test "date: a day is read as a person types one, in the language's own order, and written so that it reads back" {
+    let today = d(2026, 10, 15)
+    let w = DateWords {}
+    for (text, to) in [("1 October 2026", d(2026, 10, 1)), ("1 oct", d(2026, 10, 1)), ("1st of October".replace(" of", ""), d(2026, 10, 1)), ("Thu, 1 Oct 26", d(2026, 10, 1)), ("October 1, 2026", d(2026, 10, 1)), ("1.10.26", d(2026, 10, 1)), ("1/10", d(2026, 10, 1)), ("2026-10-01", d(2026, 10, 1)), ("01102026", d(2026, 10, 1)), ("20261001", d(2026, 10, 1)), ("011026", d(2026, 10, 1)), ("29.2.2024", d(2024, 2, 29)), ("1.1.46", d(2046, 1, 1)), ("1.1.47", d(1947, 1, 1))] {
+        assert w.read(text, today) == .Some(to)
+    }
+    for text in ["", "soon", "1", "32.1.2026", "29.2.2026", "1.13.2026", "October 2026 1 2", "1.2.3.4", "1 Octember", "12345", "99999999999999999999", "0.1.2026", "1 ma"] { assert w.read(text, today) is .None }
+    assert (DateWords { order: .MonthDayYear }).read("10/1/2026", today) == .Some(d(2026, 10, 1))
+    assert (DateWords { order: .YearMonthDay }).read("26.10.1", today) == .Some(d(2026, 10, 1))
+    for order in [DateOrder.DayMonthYear, DateOrder.MonthDayYear, DateOrder.YearMonthDay] {
+        let w = DateWords { order }
+        for x in [d(2026, 1, 31), d(1999, 12, 1), d(2024, 2, 29)] { assert w.read(w.write(x), today) == .Some(x) }
+    }
+    let uk = DateWords { months: ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"], days: ["понеділок", "вівторок", "середа", "четвер", "п’ятниця", "субота", "неділя"] }
+    assert uk.read("1 жов", today) == .Some(d(2026, 10, 1))
+    assert uk.full(d(2026, 10, 1)) == "четвер, 1 жовтня 2026" && uk.short(3) == "че"
+    assert w.full(d(2026, 10, 1)) == "Thursday, 1 October 2026" && w.month(d(2026, 10, 1)) == "October 2026"
+}
+
+test "calendar: the keys go a day, a week, a month and a year, to the week's ends, and never past the bounds" {
+    let c = Calendar.on_day(d(2026, 1, 31))
+    for (by, to) in [(DayStep.On, d(2026, 2, 1)), (DayStep.Back, d(2026, 1, 30)), (DayStep.Down, d(2026, 2, 7)), (DayStep.Up, d(2026, 1, 24)), (DayStep.WeekStart, d(2026, 1, 26)), (DayStep.WeekEnd, d(2026, 2, 1)), (DayStep.MonthOn, d(2026, 2, 28)), (DayStep.MonthBack, d(2025, 12, 31)), (DayStep.YearOn, d(2027, 1, 31)), (DayStep.YearBack, d(2025, 1, 31))] { assert c.step(by) == to }
+    // A week that starts on Sunday.
+    let s = Calendar { starts: 6, ..c.clone() }
+    assert s.step(.WeekStart) == d(2026, 1, 25) && s.step(.WeekEnd) == d(2026, 1, 31)
+    let b = Calendar { least: d(2026, 1, 20), most: d(2026, 2, 10), ..c.clone() }
+    assert b.step(.MonthOn) == d(2026, 2, 10) && b.step(.YearBack) == d(2026, 1, 20)
+    assert b.turns(true) && !b.turns(false)
+    // The ends of what can be counted.
+    let last = Calendar.on_day(d(9999, 12, 31))
+    assert last.step(.On) == d(9999, 12, 31) && last.step(.YearOn) == d(9999, 12, 31) && !last.turns(true)
+    let first = Calendar.on_day(d(1, 1, 1))
+    assert first.step(.Back) == d(1, 1, 1) && first.step(.YearBack) == d(1, 1, 1) && !first.turns(false)
+}
+
+test "calendar: six weeks show, from the week's first day, the month's first in the first of them" {
+    for starts in 0..7u64 {
+        for m in 1u8..=12u8 {
+            let c = Calendar { starts, ..Calendar.on_day(d(2026, m, 15)) }
+            assert week_day(c.cell(0)) == starts
+            assert c.cell(0) <= d(2026, m, 1) && c.cell(6) >= d(2026, m, 1)
+            assert c.cell(CALENDAR_CELLS - 1) >= std.time.add_days(std.time.add_months(d(2026, m, 1), 1), -1)
+        }
+    }
+}
+
+priv fn press(mut c: Calendar, x: std.time.Date) -> CalendarDid {
+    let _ = c.does(.Press { day: x })
+    c.does(.Drop { day: .Some(x) })
+}
+
+test "calendar: a day off keeps the keyboard and is not picked, one past the bounds takes nothing" {
+    let c = Calendar { least: d(2026, 10, 2), off_week: [6], off_days: [d(2026, 11, 5)], ..Calendar.on_day(d(2026, 10, 15)) }
+    assert press(mut c, d(2026, 10, 18)) == .Nothing && c.day == d(2026, 10, 18) && c.from is .None
+    assert press(mut c, d(2026, 10, 1)) == .Nothing && c.day == d(2026, 10, 18)
+    assert press(mut c, d(2026, 11, 3)) == .Picked && c.from == .Some(d(2026, 11, 3)) && c.day == d(2026, 11, 3)
+    assert press(mut c, d(2026, 11, 5)) == .Nothing && c.day == d(2026, 11, 5)
+    // Let go over another day, or outside: nothing.
+    let _ = c.does(.Press { day: d(2026, 11, 4) })
+    assert c.does(.Drop { day: .Some(d(2026, 11, 5)) }) == .Nothing
+    let _ = c.does(.Press { day: d(2026, 11, 4) })
+    assert c.does(.Drop { day: .None }) == .Nothing && c.from == .Some(d(2026, 11, 3))
+}
+
+test "calendar: a range is picked by its ends in either order, shown on the way, and Escape lets go of the first" {
+    let c = Calendar { range: true, ..Calendar.on_day(d(2026, 10, 15)) }
+    assert c.does(.Take) == .Half && c.from is .None
+    let _ = c.does(.Step { by: .Up })
+    assert c.span() == .Some((d(2026, 10, 8), d(2026, 10, 15)))
+    let _ = c.does(.Point { day: .Some(d(2026, 10, 20)) })
+    assert c.span() == .Some((d(2026, 10, 15), d(2026, 10, 20)))
+    let _ = c.does(.Escape)
+    assert c.half is .None && c.span() is .None
+    let _ = c.does(.Take)
+    let _ = c.does(.Step { by: .WeekStart })
+    assert c.does(.Take) == .Picked && c.from == .Some(d(2026, 10, 5)) && c.to == .Some(d(2026, 10, 8))
+}
+
+test "calendar: a month it turns to is said, a day in it is not" {
+    let (c, r) = (Calendar.on_day(d(2026, 12, 15)), Root {})
+    let _ = c.on(.Step { by: .On }, DateWords {}, mut r)
+    assert r.said().is_empty()
+    let _ = c.on(.Step { by: .MonthOn }, DateWords {}, mut r)
+    assert r.said() == [Said { text: "January 2027" }]
+    let _ = c.on(.Press { day: d(2027, 2, 1) }, DateWords {}, mut r)
+    let _ = c.on(.Drop { day: .Some(d(2027, 2, 1)) }, DateWords {}, mut r)
+    assert r.said() == [Said { text: "February 2027" }]
+}
+
+test "date picker: what is typed is read as the field is left, kept as it is where it names no day there is" {
+    let p = DatePicker.new(Calendar { least: d(2026, 10, 1), off_week: [6], ..Calendar.on_day(d(2026, 10, 15)) }, .None, DateWords {})
+    let r = Root {}
+    let _ = p.on(.Typed { text: "20.10" }, mut r)
+    assert p.value is .None && p.on(.Commit, mut r) == .Changed && p.value == .Some(d(2026, 10, 20)) && p.text == "20 October 2026"
+    assert p.on(.Commit, mut r) == .Nothing
+    for bad in ["soon", "18.10", "1.9.2026"] {
+        let _ = p.on(.Typed { text: bad.clone() }, mut r)
+        assert p.on(.Commit, mut r) == .Nothing && p.refused && p.text == bad && p.value == .Some(d(2026, 10, 20))
+    }
+    let _ = p.on(.Flip, mut r)
+    assert p.open && p.cal.day == d(2026, 10, 20)
+    let _ = p.on(.Day { m: .Step { by: .On } }, mut r)
+    assert p.on(.Day { m: .Take }, mut r) == .Changed && !p.open && !p.refused && p.text == "21 October 2026"
+    let _ = p.on(.Typed { text: " " }, mut r)
+    assert p.on(.Commit, mut r) == .Changed && p.value is .None
+}

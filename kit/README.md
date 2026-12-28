@@ -57,6 +57,127 @@ A press outside a popover still does what it does there, Tab goes from its contr
 control out of it, which closes it, and it stays while another app is in front. A menu takes the press, and
 closes at Tab and as the window goes behind. A dialog closes by Escape, Cmd+. and its own buttons alone.
 
+`finder.blood` is the command menu and the combobox: a field over a list that finds as one types, one
+behaviour (`prim.Finder`) under both. The keyboard never leaves the field. An app keeps a
+`prim.Command` or a `prim.Combo`, and one message carries all a person does to it:
+
+    // In the app's state.
+    menu: prim.Command = prim.Command {}
+    a.menu.show([prim.Find { key: "new", label: "New note", group: "Notes", chord: .Some((ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })) }])
+
+    // In draw, in the window's root stack; and its layer among the app's (`prim.layers`).
+    if a.menu.open { command_dialog(mut v, "menu", a.menu, "Type a command", NoneFound {}, a.root, t, { move m => Msg.Menu { m } }) }
+    command_layer(ui.key("root"), "menu", a.menu, { move m => Msg.Menu { m: move m } })
+
+    // In update: what a command does is the app's, and so is closing the menu, or `push` for a page further in.
+    if a.menu.on(m, mut a.root, command_dialog_rows(ui.key("root"), "menu")) is prim.CommandDid.Took { key } { a.menu.hide() }
+
+A `prim.Combo` goes the same way with `combobox`, `combobox_list` and `combobox_layer`; what `Root.on`
+is given goes to `combobox_heard` too, which opens the list on a press in the field. Answers from somewhere else: give `Finder` `Match.Given` and `set` what
+came for the text of `Typed`. Thousands of things build only the rows in view.
+
+`sidebar.blood` is a page with a sidebar at its side, and the list of folding sections most have in one.
+`prim.Sidebar` is its width, whether it is open and what is folded, which an app keeps when `Changed` says:
+
+    sidebar(mut v, "side", "Projects", a.side, v.width(), h, a.root, t, { move m => Msg.Side { m: move m } }, { mut v, w =>
+        sidebar_list(mut v, "list", a.side, sections, a.shown, w, h, a.root, t, { move m => Msg.Side { m: move m } }) { k, i => side_row(a, k, i) }
+    }, { mut v, w => page(mut v, a, w) })
+
+    match sidebar_on(mut a.side, m, mut a.root, sidebar_side(ui.key("root"), "side"), "list") { .Took { key } => a.shown = key, … }
+
+Only the rows in sight are asked for, so there may be thousands, each one line. Bind the app's key for it
+(⌃⌘S on a Mac) to `SidebarMsg.Toggle`, and put `sidebar_layer` among the app's layers, for a narrow
+window. The list is one Tab stop; a row's own button is the pointer's, and Backspace or Delete the
+keyboard's way to it. A search or a foot goes above or under the list in the same closure.
+
+`slider.blood` is a value along a line, or a range by its two ends. `says` puts a value in words for a
+screen reader, and `Change` comes at every move, `Commit` once what moved is let go:
+
+    slider(mut v, "volume", ["Volume"], a.volume, LOUD, [], 240.0, .Write, t, { x => "${x.to_i64()} percent" }, { move m => Msg.Volume { m: move m } })
+
+    if slider_on(mut a.volume, m, LOUD, mut a.root, ui.key("root"), "volume") == .Commit { save(a.volume.value()) }
+
+It lies across. `audio_bar`'s scrubber is one with a thinner look: `a.at.follow(player.seconds())` once a
+frame keeps it where the sound is, but while a hand or a key has it, and `audio_on` says `Commit` when to seek.
+
+`textarea.blood` is a text of several lines, `edit.Editor` in a field's box. It grows with what it holds
+between `least` and `most` lines, then scrolls, and needs its width to break its lines by:
+
+    // In draw. Its label, help and error are `labelled`'s, and a count is the app's words there.
+    labelled(mut v, "note", "Note", "${a.note.text().len()} of 200", error, t) { mut v =>
+        textarea(mut v, "text", Textarea { name: "Note", enter: .CmdSubmits }, a.note, 320.0, a.root, t, { move m => Msg.Note { m: move m } })
+    }
+
+    // In update: `Copy` and `Paste` are the app's to do, for the clipboard is.
+    match textarea_on(mut a.note, m, mut a.root, ui.key("root").child("note"), "text") { … }
+
+`context.blood` is `menu` at the pointer, its rows the same `prim.Entry`. The things that have one are marked, and one
+`prim.Context` says which is open:
+
+    // In draw, right after each thing; then, last in the root stack, the menu of the one open.
+    prim.context(mut v, file.path, a.context, { move m => Msg.Context { m } })
+    if a.context.open() { context_menu(mut v, "context", a.context, actions(a.context.on), vp, a.root, t.body, t, { move m => Msg.Context { m } }) }
+
+    // Among the app's layers.
+    context_layer(ui.key("root"), "context", a.context, { move m => Msg.Context { m: move m } })
+
+    // In update.
+    let rows = actions(a.context.about(m, a.root))
+    let did = context_on(mut a.context, m, rows, mut a.root, ui.key("root"), "context")
+    if did is prim.ContextDid.Took { on, at } { … }
+
+An app that would rather show the system's own menu, which on a Mac is often right, takes
+`ContextMsg.Open` itself: it has the thing and the point, and `ui` opens no such menu, so the app
+brings the few lines of Objective-C that do.
+
+`accordion.blood` is what folds. Which are open is the app's state: `collapsible` takes a bool and the app's own
+message, `accordion` an `ui.kit.AccordionState` and a message with the part's place, for `a.parts.toggle(i)`. It opens
+and closes at once, as a list does; closing it from elsewhere while the keyboard is inside, `Root.give(fold_line(…))`.
+
+`card.blood` is raised paper with a title and a foot of buttons, and nothing one can press; `avatar.blood` a picture
+or a name's letters in a hue of its own (the app loads the picture and passes `ui.ImageId.none()` till it has one),
+and `avatar_group` several with "+3". `breadcrumb.blood` gives way in its middle to one "…", whose menu lists every place above the page:
+
+    breadcrumb(mut v, "path", a.path, 320.0, a.up, t, { move e => Msg.Up { e } }) { i => Msg.Go { i } }
+    menu(mut v, "up", a.up, crumb_entries(a.path), vp, a.root, 180.0, t.body, t, { move e => Msg.Up { e } })
+
+    if a.up.on(move e, crumb_entries(a.path), mut a.root) is prim.MenuDid.Took { at, .. } { go(mut a, at) }
+
+`calendar.blood` is a month of days, `date_picker.blood` a field for one with a calendar beside it. They are days and
+not moments: `std.time.Date`, and what day it is today is the app's to say. `prim.Calendar` has the bounds, the days
+off and the first day of the week, `prim.DateWords` the names of an app's language and the order it writes a date in:
+
+    // In the app's state.
+    due: prim.DatePicker = prim.DatePicker.new(prim.Calendar { least: today, off_week: [5, 6], ..prim.Calendar.on_day(today) }, .None, prim.DateWords {})
+
+    // In draw; then in the window's root stack, and its layer in the app's list of layers.
+    date_picker(mut v, "due", "Due", "1 October 2026", a.due, 240.0, t, { move m => Msg.Due { m } })
+    if a.due.open && a.root.rect(date_picker_box(page, "due")) is .Some(at) { date_picker_panel(mut v, "due-month", a.due, at, vp, a.root, t.body, t, { move m => Msg.Due { m } }) }
+    date_picker_layer(ui.key("root"), "due-month", a.due, date_picker_box(page, "due"), { move m => Msg.Due { m } })
+
+    // In update; and what `Root.on` came to, for a field that is left.
+    if a.due.on(m, mut a.root) == .Changed { save(a.due.value) }
+    if date_picker_heard(mut a.due, a.root.on(e, mut c), page, "due") == .Changed { save(a.due.value) }
+
+`table.blood` is the app's rows in columns. `prim.Table` has the order they show in, how they are sorted and which are
+picked, each by its number among the app's; what is in a cell, words or a badge, the app draws:
+
+    table(mut v, "birds", "Birds", [TableColumn { name: "Bird", w: 160.0 }, TableColumn { name: "Seen", w: 60.0, right: true }], a.table, w, h, a.root, t,
+        { m => Msg.Row { m } }, { i => a.birds[i].name.clone() }, { mut v, i, k, w => table_words(mut v, a.birds[i].cell(k), w, k > 0, t) })
+
+    match table_on(mut a.table, m, mut a.root, page, "birds") {
+        .Sort => a.table.show(if a.table.sort is .Some((k, down)) { prim.rows_by([b.cell(k) for b in a.birds], down) } else { [i for i in 0..a.birds.len()] }),
+        .Pick => {}                              // a.table.picked
+        .Open => {}                              // a.table.row()
+        .Nothing => {}
+    }
+
+A filter is `show` too, with fewer rows, and rows that no longer show are no longer picked. There are no boxes to tick:
+a Mac's lists are picked by ⌘ and Shift. `sheet.blood` is the still kind, a few rows of a file.
+
+There is no drawer: on a Mac what comes over a window and waits is a `dialog`, and what stands at its edge is the
+`sidebar`, which goes over the page where a window is narrow.
+
 `markdown.blood` is Markdown (GFM). The app keeps a `Markdown`, which holds the text already read,
 and draws it by one call:
 
