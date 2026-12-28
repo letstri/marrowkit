@@ -125,8 +125,8 @@ test("the search finds a component, a function and a word by the keyboard alone,
   expect(asked).toEqual([])
   for (const [words, heading, address] of [
     ["radio group", "Radio group", /\/components\/radio-group$/],
-    ["round_trips", "route", /\/packages\/route\/all#round-trips$/],
-    ["route.Pattern", "route", /\/packages\/route#pattern$/],
+    ["round_trips", "All of route", /\/packages\/route\/all#round-trips$/],
+    ["route.Pattern", "All of route", /\/packages\/route\/all#pattern$/],
     ["memoised", /./, /\/packages\//],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")

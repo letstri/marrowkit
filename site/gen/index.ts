@@ -106,7 +106,7 @@ function sought(p: Page): Entry[] {
   let under = all[0]
   for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) {
     if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "" }))
-    else if ("items" in b) for (const { id, name, ...rest } of b.items) all.push({ t: name, s: all[0].t, p: `${p.path}#${id}`, x: words(rest).join(" ") })
+    else if ("items" in b) for (const { id, name, ...rest } of b.items) all.push({ t: name, s: all[0].t.replace(/^All of /, ""), p: `${p.path}#${id}`, x: words(rest).join(" ") })
     else if (!("frame" in b)) under.x += " " + words(b).join(" ")
   }
   for (const e of all) e.x = [...new Set(e.x.toLowerCase().split(/[^\p{L}\p{N}_@./-]+/u).map((w) => w.replace(/^[./]+|[./-]+$/g, "")))].filter((w) => w.length > 1).join(" ")
