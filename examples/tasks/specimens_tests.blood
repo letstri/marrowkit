@@ -15,7 +15,7 @@ namespace tasks
 //   image_viewer: a layer of the app's own keys, held by viewer_tests.
 
 @derive(Eq)
-priv enum Bmsg { Said { what: str }, Toggle, Pick { i: u64 }, Menu { e: prim.MenuMsg }, Form { e: prim.PopupMsg }, Pop { e: prim.PopupMsg }, Child { e: prim.PopupMsg }, Raise, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, Root { e: prim.RootMsg } }
+priv enum Bmsg { Said { what: str }, Toggle, Pick { i: u64 }, Menu { e: prim.MenuMsg }, Form { e: prim.PopupMsg }, Pop { e: prim.PopupMsg }, Child { e: prim.PopupMsg }, Raise, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, List { e: prim.ListMsg }, Write { text: str }, Root { e: prim.RootMsg } }
 
 priv struct Bench {
     name: str,
@@ -35,7 +35,32 @@ priv struct Bench {
     raised: u64 = 0,
     count: prim.Number = prim.Number { value: .Some(30.0), text: "30" },
     width: prim.Divider = prim.Divider { size: 240.0 },
+    list: prim.Listing = prim.Listing { chosen: [1] },
+    /// The rows of the tree that are open, by their places in `NODES`; and a field's words.
+    unfolded: Vec<u64> = [0],
+    words: str = "ab",
 }
+
+/// The tree whole: each row's words, how far in it is, and whether it holds others.
+priv const NODES: [(str, u64, bool); 7] = [("src", 0, true), ("main", 1, false), ("lib", 1, true), ("deep", 2, false), ("docs", 0, true), ("guide", 1, false), ("readme", 0, false)]
+
+/// The rows of the list on the bench.
+fn Bench.rows(b: Bench) -> Vec<prim.Item> {
+    if b.name == "long list" { return [prim.Item { key: i, label: "Row $i" } for i in 0..1000u64] }
+    if b.name != "tree" { return [prim.Item { key: i, label: SEVEN[i].clone(), off: i == 3 } for i in 0..7u64] }
+    let out: Vec<prim.Item> = []
+    let shut: Option<u64> = .None
+    for i in 0..7u64 {
+        let (label, level, holds) = NODES[i]
+        if shut is .Some(l) { if level > l { continue } }
+        let open = b.unfolded.contains(i)
+        shut = if holds && !open { .Some(level) } else { .None }
+        out.push(prim.Item { key: i, label: label.clone(), level, open: if holds { .Some(open) } else { .None } })
+    }
+    out
+}
+
+fn Bench.list_kind(b: Bench) -> prim.ListKind { prim.ListKind { several: b.from == "several" || b.from == "checks", manual: b.from == "checks", opens: b.from == "opens", tree: b.name == "tree" } }
 
 priv const COUNTED: prim.Steps = prim.Steps { least: 0.0, most: 100.0 }
 priv const WIDE: prim.Room = prim.Room { least: 160.0, most: 400.0, folds: true }
@@ -118,7 +143,22 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
         }
         "toast" => button(mut v, "one", "", "Raise", .Outline, .Default, .Some(Bmsg.Raise), t),
         "scrubber" => audio_bar(mut v, "one", "Interview", "0:30", 280.0, false, 0.3, Bmsg.Said { what: "body" }, Bmsg.Said { what: "play" }, { _r => Bmsg.Said { what: "seek" } }, t),
-        "long list" => virtual_list(mut v, "one", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 90.0 } }, b.root, 1000, ROW_H, 200.0, t) { mut v, i => list_row(mut v, i, Row { name: "Row $i" }, .Some(Bmsg.Said { what: "row $i" }), 200.0, t) },
+        "listbox" | "long list" => listbox(mut v, "one", "Rows", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 130.0 } }, b.list, b.rows(), b.list_kind(), b.root, 200.0, t, { move e => Bmsg.List { e } }),
+        "tree" => tree(mut v, "one", "Files", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 200.0 } }, b.list, b.rows(), b.list_kind(), b.root, 200.0, t, { move e => Bmsg.List { e } }),
+        "toolbar" => toolbar(mut v, "one", "Tools") { mut v =>
+            for i in 0..3u64 {
+                if b.from == "field" && i == 1 {
+                    v.col("room", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v =>
+                        text_field(mut v, "find", "Find", "", "", b.words, .Outline, false, .None, t, { move text => Bmsg.Write { text } }) { mut v => prim.steps_out(mut v, b.root, { move e => Bmsg.Root { e } }) }
+                    }
+                    continue
+                }
+                button_in(mut v, "$i", "", THREE[i], .Ghost, .Sm, State {}, .Some(Bmsg.Said { what: "toggle $i" }), t)
+            }
+        },
+        "panels" => tabbed(mut v, "one", "Settings", [s.clone() for s in THREE], b.at, b.from == "press", 240.0, t, { i => Bmsg.Pick { i } }) { mut v =>
+            button(mut v, "in", "", "Panel ${THREE[b.at]}", .Outline, .Default, .Some(Bmsg.Said { what: "panel" }), t)
+        },
         "number" => number_field(mut v, "one", "Count", b.count, COUNTED, NUMBER_W, false, t, { move e => Bmsg.Count { e } }),
         "divider" => divider(mut v, "one", "Width of the list", b.width, WIDE, .Across, false, 60.0, t, { e => Bmsg.Width { e } }),
         "seam" => v.stack("one", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 60.0 } }) { mut v =>
@@ -193,6 +233,17 @@ impl ui.App<Bmsg> for Bench {
                 let did = b.width.on(e, WIDE, false)
                 if did != .Nothing { b.log.push("${if did == .Change { "w" } else { "kept" }} ${b.width.size.to_f64().to_i64()}") }
             }
+            Bmsg.Write { text } => b.words = text.clone(),
+            Bmsg.List { e } => match b.list.on(e, b.rows(), b.list_kind()) {
+                .Nothing | .Moved => (),
+                .Chose => b.log.push("chosen ${std.text.join(["$k" for k in b.list.chosen], " ")}"),
+                .Took { key } => b.log.push("took $key"),
+                .Fold { keys, open, .. } => {
+                    b.log.push("${if open { "open" } else { "shut" }} ${std.text.join(["$k" for k in keys], " ")}")
+                    b.unfolded = [k for k in b.unfolded if !keys.contains(k)]
+                    if open { for k in keys { b.unfolded.push(k) } }
+                }
+            },
             Bmsg.Toggle => {
                 b.on = !b.on
                 b.log.push("toggle")
@@ -281,14 +332,18 @@ priv fn specimens() -> Vec<probe.Specimen> {
         probe.Specimen { name: "scrubber", of: [.Scrubber], trigger: "Interview" },
         probe.Specimen { name: "number", of: [.Number], items: ["Decrease Count", "Increase Count"], field: "Count" },
         probe.Specimen { name: "divider", of: [.Divider], trigger: "Width of the list", across: true },
-        probe.Specimen { name: "long list", of: [.LongList], items: ["Row 0"] },
+        probe.Specimen { name: "long list", of: [.LongList], items: ["Row 0", "Row 999", "Row 1"] },
+        probe.Specimen { name: "listbox", of: [.Listbox], items: seven.clone() },
+        probe.Specimen { name: "tree", of: [.Tree], items: [n.0.clone() for n in NODES] },
+        probe.Specimen { name: "toolbar", of: [.Toolbar], items: three.clone(), field: "Find", across: true },
+        probe.Specimen { name: "panels", of: [.Panels], items: three.clone(), trigger: "Panel Medium", across: true },
         probe.Specimen { name: "seam", of: [.Seam], trigger: "Divider", across: true },
     ]
 }
 
-test "parity: radios, segments, tabs and toggles are one Tab stop, and their arrows move" { probe.assert_parity([.Radio, .Tabs, .Toggles], specimens(), bench) }
+test "parity: radios, segments, tabs and toggles are one Tab stop, and their arrows move" { probe.assert_parity([.Radio, .Tabs, .Toggles, .Toolbar, .Panels], specimens(), bench) }
 test "parity: buttons, checkboxes and switches" { probe.assert_parity([.Button, .Checkbox, .Switch], specimens(), bench) }
 test "parity: menus and selects" { probe.assert_parity([.Menu, .Select, .Submenu, .ContextMenu], specimens(), bench) }
 test "parity: dialogs, popovers and what closes them" { probe.assert_parity([.Dialog, .Alert, .Beside, .Popover, .Peek], specimens(), bench) }
 test "parity: tooltips and toasts" { probe.assert_parity([.Tooltip, .Toast], specimens(), bench) }
-test "parity: values, lists and dates" { probe.assert_parity([.Slider, .Number, .Divider, .Seam, .Listbox, .LongList, .Command, .Combobox, .Accordion, .Calendar], specimens(), bench) }
+test "parity: values, lists and dates" { probe.assert_parity([.Slider, .Number, .Divider, .Seam, .Listbox, .Tree, .LongList, .Command, .Combobox, .Accordion, .Calendar], specimens(), bench) }

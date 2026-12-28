@@ -108,6 +108,9 @@ Take the new `kit/` and the packages together.
 - `State.open` is heard as expanded. `State.on` is for a button that stays on or off.
 - New: `number_field` (`prim.Number`), `divider` (`prim.Divider`) and `meter`; `prim.Steps` and `prim.step_key` for a
   value of your own.
+- New: `listbox` and `tree` (`prim.Listing`), of one row chosen, several or checks; `toolbar` and `rule_up`, and `prim.steps_out`
+  for a field in one; `tabbed`, tabs over the panel each shows. `Row` has `indent` and `state`.
+- `virtual_list` takes the rows it always builds before the theme: `[]`, or `listing.keeps(items)` where the keyboard goes about in it.
 - `prim.scroller` takes `{ m => … }` with a `prim.ScrollMsg`, handed to `scrolled.on(m)` where `scrolled.drag(kind, dy)` was;
   `RootMsg.Thumb` is `RootMsg.Scroll { list, m }`. A press on its track pages, and Escape puts a drag of its thumb back.
 

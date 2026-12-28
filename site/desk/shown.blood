@@ -6,7 +6,7 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, Dock { e: prim.DockMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
+priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, List { e: prim.ListMsg }, Dock { e: prim.DockMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
@@ -23,6 +23,18 @@ priv fn Did.words(d: Did) -> str {
         Did.Seek { .. } => "seek",
         Did.Count { e } => match e { prim.NumberMsg.Type { .. } => "type", prim.NumberMsg.Keep => "keep", prim.NumberMsg.Step { to } => "${to}".lower().replace("stepto.", ""), _ => "hold" },
         Did.Width { e } => match e { prim.DividerMsg.Step { to } => "${to}".lower().replace("stepto.", ""), prim.DividerMsg.Fold => "fold", _ => "drag" },
+        Did.List { e } => match e.act {
+            .Go { to, .. } => "${to}".lower().replace("listto.", ""),
+            .Press { .. } => "press",
+            .Space { .. } => "space",
+            .Enter => "take",
+            .Type { .. } => "type",
+            .All => "all",
+            .In { deep } => if deep { "open all" } else { "in" },
+            .Out { deep } => if deep { "shut all" } else { "out" },
+            .Beside => "beside",
+            .Twist => "fold",
+        },
         Did.Dock { .. } => "dock",
         Did.Close => "close",
         Did.Root { e } => if e is prim.RootMsg.Untoast { id } { "dismiss $id" } else { "focus" },
@@ -218,8 +230,38 @@ priv fn show_markdown(mut v: ui.View<Did>, t: Theme) {
 
 /// A list of thousands of rows that builds only those in view.
 priv fn show_virtual_list(mut v: ui.View<Did>, t: Theme) {
-    virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 4.0 } }, prim.Root {}, 10000, ROW_H, 240.0, t) { mut v, i =>
+    virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 4.0 } }, prim.Root {}, 10000, ROW_H, 240.0, [], t) { mut v, i =>
         list_row(mut v, i, Row { name: "Row $i of 10,000", loose: true }, .Some(Did.Take { i }), 240.0, t)
+    }
+}
+
+/// Rows to choose from by keyboard: one, several, or checks.
+priv fn show_listbox(mut v: ui.View<Did>, t: Theme) {
+    let days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+    let items = [prim.Item { key: i, label: days[i].clone(), off: i == 3 } for i in 0..5u64]
+    listbox(mut v, "days", "Days", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 5.0 } }, prim.Listing.of([1, 2]), items, prim.ListKind { several: true, opens: true }, prim.Root {}, 240.0, t, { move e => Did.List { e } })
+}
+
+/// A list whose rows hold others, opened and shut in place.
+priv fn show_tree(mut v: ui.View<Did>, t: Theme) {
+    let items = [prim.Item { key: 0, label: "src", open: .Some(true) }, prim.Item { key: 1, label: "main.blood", level: 1 }, prim.Item { key: 2, label: "view", level: 1, open: .Some(false) }, prim.Item { key: 3, label: "docs", open: .Some(false) }, prim.Item { key: 4, label: "README.md" }]
+    tree(mut v, "files", "Files", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 5.0 } }, prim.Listing.of([0]), items, prim.ListKind { opens: true }, prim.Root {}, 240.0, t, { move e => Did.List { e } })
+}
+
+/// A page's tools on one line and one Tab stop.
+priv fn show_toolbar(mut v: ui.View<Did>, t: Theme) {
+    toolbar(mut v, "format", "Format") { mut v =>
+        button_in(mut v, "bold", "", "Bold", .Ghost, .Sm, State { on: .Some(true) }, .Some(Did.Take { i: 0 }), t)
+        button_in(mut v, "italic", "", "Italic", .Ghost, .Sm, State { on: .Some(false) }, .Some(Did.Take { i: 1 }), t)
+        rule_up(mut v, "rule", t)
+        button(mut v, "link", "", "Link", .Ghost, .Sm, .Some(Did.Take { i: 2 }), t)
+    }
+}
+
+/// Tabs over the panel each shows, for a page or a dialog.
+priv fn show_tabbed(mut v: ui.View<Did>, t: Theme) {
+    tabbed(mut v, "settings", "Settings", ["General", "Accounts", "Advanced"], 0, false, 280.0, t, { i => Did.Take { i } }) { mut v =>
+        switch(mut v, "login", "Open at login", true, .Some(Did.Press), t)
     }
 }
 
@@ -391,6 +433,10 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "inline" => show_inline(mut v, t),
         "markdown" => show_markdown(mut v, t),
         "virtual-list" => show_virtual_list(mut v, t),
+        "listbox" => show_listbox(mut v, t),
+        "tree" => show_tree(mut v, t),
+        "toolbar" => show_toolbar(mut v, t),
+        "tabbed" => show_tabbed(mut v, t),
         "page" => show_page(mut v, t),
         "list" => show_list(mut v, t),
         "title" => show_title(mut v, t),
@@ -439,7 +485,7 @@ impl ui.App<Did> for Stage {
         v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             prim.root(mut v, s.root, s.layers(), { move e => Did.Root { e } })
             // A row stands on a panel's paper, which its notched corners are cut into.
-            if s.name is "virtual-list" | "row" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
+            if s.name is "virtual-list" | "listbox" | "tree" | "row" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
             if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
         }
     }

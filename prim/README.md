@@ -56,7 +56,7 @@ A composite is one Tab stop, and the arrows go about in it: `prim.group(mut v)` 
 items, `prim.current(mut v)` on the one chosen, where Tab comes, and `prim.picks(mut v, i, n, arrows, pick)`
 on each: an arrow picks (radios, tabs) and the keyboard goes along as the app takes the pick. A row whose
 arrows only move (toggles) says `prim.group(mut v, .Some(.Across))` and needs no `picks`; Tab comes back to
-the item it left. A control inside an item (a tab's close button) is not stopped at, so give it a
+the item it left; a field in it says `prim.steps_out(mut v, a.root, wrap)`, and keeps Left and Right but at its text's ends. A control inside an item (a tab's close button) is not stopped at, so give it a
 key; a screen reader finds it as ever. A Tab or an arrow the app binds itself is the app's.
 
 With nothing open over the window Page Up, Page Down, Home, End and Space scroll: the innermost scroll
@@ -119,6 +119,13 @@ The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim
 `prim.rove`, `prim.place_at`, `prim.window` (equal rows of which only those in view are built),
 `prim.Column` (the same for rows of any height), `prim.Tiles`, the editor's layout and drawing.
 `Root` is those, called in the one order that is right.
+
+## Lists
+
+`Listing` is the row the keyboard is on and those chosen. Mark what holds the rows `prim.group(mut v)`, put
+`prim.list_item` on each row, and take its message with `listing.on(m, items, kind)`, which says what came of it: `Chose`,
+`Took`, `Fold`. `ListKind` is how it behaves: one or `several`, the arrows choosing or `manual` (checks), rows that `opens`, a
+`tree`. Where only the rows in view are built, build `listing.keeps(items)` too: the keyboard is on them.
 
 ## Values
 

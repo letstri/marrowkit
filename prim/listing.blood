@@ -1,0 +1,289 @@
+namespace prim
+
+// A list a person goes about in by keyboard: a listbox, of one chosen or several, and a tree. One value in the
+// app's state (`Listing`), one message (`ListMsg`), one `on`, and what came of it (`ListDid`). It is one Tab stop;
+// the keyboard is on a row, which a screen reader hears, and goes to rows no frame has built yet, for the draw
+// builds the one it is on (the kit's `listbox` does).
+
+/// A row in the order shown: its own `key`, which stays its as rows come and go, the words typing finds it by, and
+/// whether it cannot be chosen (`off`). In a tree also how far in it is, and, for one that holds others, whether it is `open`.
+@derive(Eq, Show)
+pub struct Item { key: u64, label: str = "", off: bool = false, level: u64 = 0, open: Option<bool> = .None }
+
+/// How a list behaves. `several`: more than one row may be chosen. `manual`: the arrows choose nothing, Space or a press turns a
+/// row on or off (a list of checks); else what the keyboard comes to is chosen, as in the Mac's own lists.
+/// `opens`: Enter and a double click take a row; else Enter is the window's, or the dialog's default button's. `tree`: Left and Right fold.
+@derive(Copy, Eq, Show)
+pub struct ListKind { several: bool = false, manual: bool = false, opens: bool = false, tree: bool = false }
+
+/// The row the keyboard is on, and those chosen, by their keys.
+@derive(Eq, Show)
+pub struct Listing {
+    at: Option<u64> = .None,
+    chosen: Vec<u64> = [],
+    /// Where a range starts, and what was chosen as it did.
+    anchor: Option<u64> = .None,
+    base: Vec<u64> = [],
+    typed: Typed = Typed {},
+    /// The row it was on before: the keyboard is on it still until a frame has shown the next.
+    was: Option<u64> = .None,
+    /// A key moved it: the row is brought into sight. A press leaves the list where it is.
+    seek: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub enum ListTo { Up, Down, PageUp, PageDown, First, Last }
+
+/// What row `row` heard.
+@derive(Eq, Show)
+pub struct ListMsg { row: u64, act: ListAct }
+
+/// `extend` is Shift, `add` Command or Control.
+@derive(Eq, Show)
+pub enum ListAct {
+    Go { to: ListTo, extend: bool, add: bool },
+    Press { extend: bool, add: bool, twice: bool },
+    Space { extend: bool, add: bool },
+    Enter,
+    Type { text: str, at: u64 },
+    All,
+    /// In a tree: into the row (it opens, or the keyboard goes to its first), out of it, all under it (`deep`), and every
+    /// row beside it opened.
+    In { deep: bool },
+    Out { deep: bool },
+    Beside,
+    /// Its mark pressed.
+    Twist,
+}
+
+/// What came of it: the keyboard on another row, other rows chosen, one to open, rows to fold or unfold (each `keys`, and
+/// all under them when `deep`), which are the app's to keep.
+@derive(Eq, Show)
+pub enum ListDid { Nothing, Moved, Chose, Took { key: u64 }, Fold { keys: Vec<u64>, open: bool, deep: bool } }
+
+/// How many rows Page Up and Page Down go.
+pub const LIST_PAGE: u64 = 10
+
+pub fn Listing.of(chosen: Vec<u64>) -> Listing { Listing { chosen: chosen.clone() } }
+
+/// Whether row `key` is chosen.
+pub fn Listing.has(l: Listing, key: u64) -> bool { l.chosen.contains(key) }
+
+/// The place of the row Tab comes to: the one the keyboard is on or left, else the first chosen, else the first there is.
+pub fn Listing.place(l: Listing, items: [Item]) -> u64 {
+    if l.at is .Some(k) { if items.find_index(|i| i.key == k) is .Some(at) { return at } }
+    items.find_index(|i| l.chosen.contains(i.key) && !i.off) ?? (items.find_index(|i| !i.off) ?? 0)
+}
+
+/// The places the draw builds wherever the list is scrolled: the row the keyboard is on and the one it comes from.
+pub fn Listing.keeps(l: Listing, items: [Item]) -> Vec<u64> {
+    let out: Vec<u64> = [l.place(items)]
+    if l.was is .Some(k) { if items.find_index(|i| i.key == k) is .Some(j) { if j > out[0] { out.push(j) } else if j < out[0] { out = [j, out[0]] } } }
+    out
+}
+
+/// From `at` the way `to` says: round no end, as a list on the Mac, past the rows that cannot be chosen.
+priv fn led(items: [Item], at: u64, to: ListTo) -> u64 {
+    let last = items.len() - 1
+    let back = to is ListTo.Up | ListTo.PageUp | ListTo.Last
+    let by = if to is ListTo.PageUp | ListTo.PageDown { LIST_PAGE } else { 1 }
+    let want = match to { .First => 0, .Last => last, _ => if back { if at > by { at - by } else { 0 } } else { std.num.min(at + by, last) } }
+    let far = to is ListTo.First | ListTo.Last
+    // On past those that cannot be, else back toward where it was.
+    let j = want
+    loop {
+        if !items[j].off { return j }
+        if (back && j == 0) || (!back && j == last) { break }
+        j = if back { j - 1 } else { j + 1 }
+    }
+    if far { return at }
+    j = want
+    while j != at {
+        if !items[j].off { return j }
+        j = if back { j + 1 } else { j - 1 }
+    }
+    at
+}
+
+priv fn Listing.choose(mut l: Listing, next: Vec<u64>) -> ListDid {
+    if l.chosen == next { return .Nothing }
+    l.chosen = next.clone()
+    .Chose
+}
+
+/// Only `key`, or `key` turned on or off beside the rest; the next range starts there.
+priv fn Listing.pick(mut l: Listing, key: u64, turn: bool) -> ListDid {
+    let next: Vec<u64> = if !turn { [key] } else if l.chosen.contains(key) { [k for k in l.chosen if k != key] } else { [] }
+    if turn && !l.chosen.contains(key) {
+        next = l.chosen.clone()
+        next.push(key)
+    }
+    let did = l.choose(next)
+    l.anchor = .Some(key)
+    l.base = l.chosen.clone()
+    did
+}
+
+/// The rows from where the range starts (`from`, with none begun) to `to`; with `add` beside what was chosen before.
+priv fn Listing.extend(mut l: Listing, items: [Item], from: u64, to: u64, add: bool) -> ListDid {
+    let start = if l.anchor is .Some(k) { items.find_index(|i| i.key == k) } else { Option<u64>.None }
+    if start is .None {
+        l.anchor = .Some(items[from].key)
+        l.base = l.chosen.clone()
+    }
+    let a = start ?? from
+    let next: Vec<u64> = if add { l.base.clone() } else { [] }
+    for i in std.num.min(a, to)..std.num.max(a, to) + 1 { if !items[i].off && !next.contains(items[i].key) { next.push(items[i].key) } }
+    l.choose(next)
+}
+
+/// The keyboard on row `j`; whether it was on another.
+priv fn Listing.stands(mut l: Listing, items: [Item], j: u64, seek: bool) -> bool {
+    let key = items[j].key
+    l.seek = seek
+    if l.at == .Some(key) { return false }
+    l.was = l.at
+    l.at = .Some(key)
+    true
+}
+
+/// The keyboard to row `j`, which is chosen too where the arrows choose.
+priv fn Listing.to(mut l: Listing, items: [Item], kind: ListKind, j: u64) -> ListDid {
+    let moved = l.stands(items, j, true)
+    let did = if kind.manual { ListDid.Nothing } else { l.pick(items[j].key, false) }
+    if did == .Nothing && moved { .Moved } else { did }
+}
+
+/// Does what `m` says in a list of `items`, the rows as they were drawn.
+pub fn Listing.on(mut l: Listing, m: ListMsg, items: [Item], kind: ListKind) -> ListDid {
+    if items.is_empty() { return .Nothing }
+    // From the row that heard it, but one the keyboard is only just leaving.
+    let heard = items.find_index(|i| i.key == m.row)
+    let from = l.place(items)
+    if m.act is ListAct.Press { .. } | ListAct.Twist { if heard is .Some(j) { if items[j].off && m.act != ListAct.Twist { return .Nothing } } }
+    if heard is .Some(j) { if l.was != .Some(m.row) || l.at is .None { let _ = l.stands(items, j, l.seek) } }
+    let at = l.place(items)
+    let it = items[at].key
+    if !(m.act is ListAct.Type { .. }) { l.typed = Typed {} }
+    match m.act {
+        .Go { to, extend, add } => {
+            let j = led(items, at, to)
+            if extend && kind.several {
+                let moved = l.stands(items, j, true)
+                let did = l.extend(items, at, j, add || kind.manual)
+                return if did == .Nothing && moved { .Moved } else { did }
+            }
+            l.to(items, if add { ListKind { manual: true, ..kind } } else { kind }, j)
+        }
+        .Press { extend, add, twice } => {
+            let .Some(j) = heard else { return .Nothing }
+            let _ = l.stands(items, j, false)
+            if twice && kind.opens { return .Took { key: m.row } }
+            if extend && kind.several { l.extend(items, from, j, add || kind.manual) } else { l.pick(m.row, kind.several && (add || kind.manual)) }
+        }
+        .Space { extend, add } => {
+            if items[at].off { return .Nothing }
+            if extend && kind.several { return l.extend(items, at, at, add || kind.manual) }
+            l.pick(it, kind.several && (add || kind.manual || kind.tree))
+        }
+        .Enter => {
+            if items[at].off { return .Nothing }
+            if !kind.manual && !l.chosen.contains(it) { let _ = l.pick(it, false) }
+            .Took { key: it }
+        }
+        .Type { text, at: now } => {
+            let rows = [Entry { label: i.label.clone(), off: i.off } for i in items]
+            let places = [i for i in 0..items.len()]
+            if l.typed.goes(text, now, rows, places, .Some(at)) is .Some(j) { l.to(items, kind, j) } else { .Nothing }
+        }
+        .All => {
+            if !kind.several { return .Nothing }
+            let every = [i.key for i in items if !i.off]
+            // All of them already: none.
+            if every.all(|k| l.chosen.contains(k)) { l.choose([k for k in l.chosen if !every.contains(k)]) } else {
+                let next = l.chosen.clone()
+                for k in every { if !next.contains(k) { next.push(k) } }
+                l.choose(next)
+            }
+        }
+        .Twist => {
+            let .Some(j) = heard else { return .Nothing }
+            let _ = l.stands(items, j, false)
+            if items[j].open is .Some(open) { .Fold { keys: [m.row], open: !open, deep: false } } else { .Nothing }
+        }
+        .In { deep } => {
+            let open = items[at].open ?? { return .Nothing }
+            if deep || !open { return if items[at].off { .Nothing } else { .Fold { keys: [it], open: true, deep } } }
+            if at + 1 < items.len() && items[at + 1].level > items[at].level { l.to(items, kind, at + 1) } else { .Nothing }
+        }
+        .Out { deep } => {
+            if items[at].open is .Some(open) && !items[at].off && (open || deep) { return .Fold { keys: [it], open: false, deep } }
+            if holder(items, at) is .Some(j) { l.to(items, kind, j) } else { .Nothing }
+        }
+        .Beside => {
+            let over = holder(items, at)
+            let keys = [items[j].key for j in 0..items.len() if items[j].open == .Some(false) && !items[j].off && items[j].level == items[at].level && holder(items, j) == over]
+            if keys.is_empty() { .Nothing } else { .Fold { keys, open: true, deep: false } }
+        }
+    }
+}
+
+/// The row that holds row `at`.
+priv fn holder(items: [Item], at: u64) -> Option<u64> {
+    let j = at
+    while j > 0 {
+        j -= 1
+        if items[j].level < items[at].level { return .Some(j) }
+    }
+    .None
+}
+
+/// What a screen reader hears after a row's words: how far in it is, whether it is shut, and its place.
+pub fn Item.said(it: Item, at: u64, of: u64) -> str { "${if it.open == .Some(false) { "shut, " } else { "" }}${if it.level > 0 || it.open is .Some(_) { "level ${it.level + 1}, " } else { "" }}${at + 1} of $of" }
+
+/// The row just closed is item `it` of `l`, `current` where Tab comes (`Listing.place`): it hears the list's keys, and
+/// a press, which on its first `twist` points folds it. The rows lie in one `prim.group`.
+@inline
+pub fn list_item<Msg>(mut v: ui.View<Msg>, l: Listing, it: Item, now: bool, kind: ListKind, twist: f32, wrap: |move ListMsg| -> Msg) {
+    if now {
+        current(mut v)
+        if l.seek { mark(mut v, SOUGHT, 0u32) }
+    }
+    let rtl = v.rtl()
+    v.on_input({ move e => if list_hears(e, it, kind, l.typed, twist, rtl) is .Some(act) { ui.Reply.Send(wrap(ListMsg { row: it.key, act })) } else { ui.Reply.Pass } })
+}
+
+fn list_hears(e: ui.InputEvent, it: Item, kind: ListKind, typed: Typed, twist: f32, rtl: bool) -> Option<ListAct> {
+    let (extend, add) = (e.mods.shift, e.mods.cmd || e.mods.ctrl)
+    if e.kind is ui.InputKind.Down { button, clicks } {
+        if !(button is .Left) || (e.mods.ctrl && !e.mods.cmd) { return .None }
+        let x = if rtl { e.rect.w - e.x } else { e.x }
+        if it.open is .Some(_) && x < twist { return .Some(.Twist) }
+        return .Some(.Press { extend, add, twice: clicks == 2 && !extend && !add })
+    }
+    if letters(e) is .Some(text) {
+        if text == "*" && kind.tree { return .Some(.Beside) }
+        return .Some(.Type { text, at: e.time_ns })
+    }
+    let .Key { key, .. } = e.kind else { return .None }
+    let bare = !e.mods.cmd && !e.mods.opt
+    let a: u32 = 'a'
+    if key is ui.KeyIn.Char { ch } { return if ch == a && e.mods.cmd && !e.mods.shift && !e.mods.opt && !e.mods.ctrl && kind.several { .Some(.All) } else { .None } }
+    if key is ui.KeyIn.Left | ui.KeyIn.Right {
+        if !kind.tree || extend || add { return .None }
+        return if key is ui.KeyIn.Right && !rtl || key is ui.KeyIn.Left && rtl { .Some(.In { deep: e.mods.opt }) } else { .Some(.Out { deep: e.mods.opt }) }
+    }
+    if !bare { return .None }
+    let to = match key {
+        .Up => ListTo.Up,
+        .Down => ListTo.Down,
+        .Home => ListTo.First,
+        .End => ListTo.Last,
+        .PageUp => ListTo.PageUp,
+        .PageDown => ListTo.PageDown,
+        .Space => return if typed.going(e.time_ns) { .Some(.Type { text: " ", at: e.time_ns }) } else { .Some(.Space { extend, add }) },
+        .Enter => return if kind.opens && !extend && !add { .Some(.Enter) } else { .None },
+        _ => return .None,
+    }
+    .Some(.Go { to, extend, add })
+}

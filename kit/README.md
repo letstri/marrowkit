@@ -26,7 +26,7 @@ to be called for it.
 The base set, a file a family: `check.blood` (checkbox, switch, radio group), `panel.blood` (the
 pop-up panel, popover, menu, select, tooltip), `dialog.blood` (dialog, one beside the page, confirmation), `form.blood` (a field
 with its label and error, progress, meter, badge, empty state, rule), `number.blood` (a number typed or stepped to), `divider.blood` (the line between two panes, outside a dock), `toast.blood`, `list.blood` (a long
-list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are `prim`'s (`Menu`, `Popup`, `Toasts`, `Number`, `Divider`) and Blood's own
+list that builds only the rows in view), `listbox.blood` (a list to choose from by keyboard, and a tree), `tabbed.blood` (tabs over their panels), `toolbar.blood`, `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are `prim`'s (`Menu`, `Popup`, `Toasts`, `Number`, `Divider`, `Listing`) and Blood's own
 (`CheckState`, `TooltipState`); their behaviour is `prim`'s, through one
 `prim.Root` in the app's state, connected as the program below does. With it every control here
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
@@ -52,6 +52,18 @@ Its rows are one list of `prim.Entry`: a `Submenu` holds the rows right after it
 `at` says which row was taken however far in it is. A `Check` or a `Radio` that was taken is the app's to turn.
 It is a menu as the Mac has them: a press opens it as it goes down, with nothing lit, and may be held and let go on
 a row; the arrows pass rows that cannot be taken and stop at the ends; Escape leaves it whole.
+
+A list to choose from is a `prim.Listing` in the app's state, its rows `prim.Item` in the order they show, each with a key of its own:
+
+    listbox(mut v, "files", "Files", b, a.files, items, prim.ListKind { several: true, opens: true }, a.root, w, t, { move e => Msg.Files { e } })
+
+    Msg.Files { e } => match a.files.on(e, items, prim.ListKind { several: true, opens: true }) {
+        prim.ListDid.Took { key } => open(mut a, key),
+        _ => (),
+    }
+
+What is chosen is `a.files.chosen`. In a `tree` an item has a `level` and, when it holds others, whether it is `open`; the app
+hands it only those that show, and `ListDid.Fold` says which to open or shut.
 
 A press outside a popover still does what it does there, Tab goes from its control into it and past its last
 control out of it, which closes it, and it stays while another app is in front. A menu takes the press, and
@@ -147,8 +159,8 @@ hears a radio button. `segments` is the other choice among a few, on one track; 
 things each on or off by itself.
 
 What a screen reader hears is `ui`'s to say, and it has no role for some of these: a checkbox is a
-switch, which macOS announces as a checkbox, both with their state; a tab, a menu's row and a select
-are buttons, with what they are in their words ("tab, 2 of 5") or their state; `segments` are radio
+switch, which macOS announces as a checkbox, both with their state; a tab, a menu's row, a list's or a tree's and a select
+are buttons, with what they are in their words ("tab, 2 of 5", "shut, level 2, 3 of 7") or their state; `segments` are radio
 buttons and `toggles` switches; a menu, progress and a meter are groups. A number field is a text field, its two buttons no Tab stops, as its arrows do the same.
 
 ## Starting an app on it

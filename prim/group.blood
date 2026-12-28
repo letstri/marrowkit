@@ -42,6 +42,21 @@ pub fn picks<Msg>(mut v: ui.View<Msg>, i: u64, n: u64, arrows: Arrows, pick: |u6
     for k in GROUP_KEYS { if goes(k, i, n, arrows) is .Some(to) { v.on_key(k, ui.Mods {}, pick(to)) } }
 }
 
+/// The field just closed is an item of a group whose arrows move (a toolbar's search): it keeps its keys, and lets
+/// Left and Right go on to the item beside it only from its text's ends. `wrap` is the root's message.
+@inline
+pub fn steps_out<Msg>(mut v: ui.View<Msg>, r: Root, wrap: |move RootMsg| -> Msg) {
+    let rtl = v.rtl()
+    v.on_input({ move e => if r.out_of(e, rtl) is .Some(m) { ui.Reply.Send(wrap(move m)) } else { ui.Reply.Pass } })
+}
+
+fn Root.out_of(r: Root, e: ui.InputEvent, rtl: bool) -> Option<RootMsg> {
+    let .Key { key, .. } = e.kind else { return .None }
+    if e.mods != (ui.Mods {}) { return .None }
+    let ends = if key is ui.KeyIn.Left { if rtl { r.at_end } else { r.at_start } } else if key is ui.KeyIn.Right { if rtl { r.at_start } else { r.at_end } } else { false }
+    if ends && !r.step_to(key).is_none() { .Some(RootMsg.Turn { turn: Turn { step: .Some(key) } }) } else { .None }
+}
+
 pub const GROUP_KEYS: [ui.KeyIn; 6] = [ui.KeyIn.Left, ui.KeyIn.Right, ui.KeyIn.Up, ui.KeyIn.Down, ui.KeyIn.Home, ui.KeyIn.End]
 
 /// Where `key` goes from item `at` of `n` in a group of these arrows (`rove`).
@@ -145,10 +160,18 @@ fn Root.regroup<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id, layers: 
     if r.focus.ask.is_none() && stop_of(was, at) is .Some(s) && s.group != 0 {
         let gone = focused.is_none() && scene.rect_of(at) is .None && !from_pointer(scene)
         let to = r.entry(s.group)
-        let follows = focused == at && s.current && s.moves is .None && stop_of(r.stops, to) is .Some(c) && c.current
+        // Along with a pick, also from an item a screen reader put it on; one out of sight still (a long list scrolls to it)
+        // is asked for until it can take it.
+        let follows = focused == at && s.moves is .None && picked_of(was, s.group) != picked_of(r.stops, s.group) && stop_of(r.stops, to) is .Some(c) && c.current
         if (gone || follows) && !to.is_none() && to != focused { r.give(to) }
     }
     was != r.stops
+}
+
+/// The item of group `g` chosen in `stops`.
+priv fn picked_of(stops: [Stop], g: u64) -> ui.Id {
+    for s in stops { if g != 0 && s.group == g && s.current { return s.id } }
+    ui.Id.none()
 }
 
 /// Puts back among the stops those a panel hides whole, each after the one it came after.

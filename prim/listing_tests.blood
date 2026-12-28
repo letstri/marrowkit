@@ -1,0 +1,150 @@
+namespace prim
+
+priv const LISTED: [str; 7] = ["New Tab", "New File", "Save", "Print", "Share", "Duplicate", "Delete"]
+
+priv fn seven_rows() -> Vec<Item> { [Item { key: 10 + i, label: LISTED[i].clone(), off: i == 3 } for i in 0..7u64] }
+
+/// src (open): main, lib (open): deep; docs (shut); readme.
+priv fn leaves() -> Vec<Item> {
+    [Item { key: 0, label: "src", open: .Some(true) }, Item { key: 1, label: "main", level: 1 }, Item { key: 2, label: "lib", level: 1, open: .Some(true) }, Item { key: 3, label: "deep", level: 2 }, Item { key: 4, label: "docs", open: .Some(false) }, Item { key: 5, label: "guide", open: .Some(false) }, Item { key: 6, label: "readme" }]
+}
+
+/// `act` heard by the row the keyboard is on.
+priv fn does(mut l: Listing, move act: ListAct, items: Vec<Item>, kind: ListKind) -> ListDid {
+    let row = items[l.place(items)].key
+    let did = l.on(ListMsg { row, act }, items, kind)
+    // A frame has shown it.
+    l.was = .None
+    did
+}
+
+priv fn going_to(to: ListTo, extend: bool) -> ListAct { .Go { to, extend, add: false } }
+
+test "listing: Tab comes to the row left, else the first chosen, else the first that can be" {
+    let items = seven_rows()
+    assert Listing {}.place(items) == 0
+    assert Listing.of([15, 12]).place(items) == 2
+    assert Listing { chosen: [12], at: .Some(14) }.place(items) == 4
+    // A row that is gone is no place.
+    assert Listing { chosen: [12], at: .Some(99) }.place(items) == 2
+    // One that cannot be chosen is not come to.
+    assert Listing.of([13]).place(items) == 0
+}
+
+test "listing: the arrows choose, pass a row that cannot be, and stop at the ends" {
+    let items = seven_rows()
+    let l = Listing.of([12])
+    let one = ListKind {}
+    assert does(mut l, going_to(.Down, false), items, one) == .Chose && l.chosen == [14]
+    assert does(mut l, going_to(.Up, false), items, one) == .Chose && l.chosen == [12]
+    assert does(mut l, going_to(.First, false), items, one) == .Chose && does(mut l, going_to(.Up, false), items, one) == .Nothing && l.chosen == [10]
+    assert does(mut l, going_to(.PageDown, false), items, one) == .Chose && does(mut l, going_to(.Down, false), items, one) == .Nothing && l.chosen == [16]
+    let long: Vec<Item> = [Item { key: i } for i in 0..100u64]
+    let far = Listing.of([5])
+    let _ = does(mut far, going_to(.PageDown, false), long, one)
+    assert far.chosen == [5 + LIST_PAGE]
+    // None at the end that can be: it stays.
+    let ends: Vec<Item> = [Item { key: 0 }, Item { key: 1, off: true }]
+    let e = Listing.of([0])
+    assert does(mut e, going_to(.Last, false), ends, one) == .Nothing
+    let none = Listing {}
+    assert none.on(ListMsg { row: 0, act: .All }, [], one) == .Nothing
+}
+
+test "listing: Shift chooses from where it began, and back, and Command keeps the rest" {
+    let items = seven_rows()
+    let many = ListKind { several: true }
+    let l = Listing.of([11])
+    assert does(mut l, going_to(.Down, true), items, many) == .Chose && l.chosen == [11, 12]
+    assert does(mut l, going_to(.Up, true), items, many) == .Chose && does(mut l, going_to(.Up, true), items, many) == .Chose && l.chosen == [10, 11]
+    assert does(mut l, .Press { extend: false, add: true, twice: false }, items, many) == .Chose && l.chosen == [11]
+    let p = Listing.of([10])
+    assert p.on(ListMsg { row: 14, act: .Press { extend: false, add: true, twice: false } }, items, many) == .Chose && p.chosen == [10, 14]
+    assert p.on(ListMsg { row: 16, act: .Press { extend: true, add: true, twice: false } }, items, many) == .Chose && p.chosen == [10, 14, 15, 16]
+    assert p.on(ListMsg { row: 12, act: .Press { extend: true, add: false, twice: false } }, items, many) == .Chose && p.chosen == [12, 14]
+    // Of one chosen, Shift is only an arrow.
+    let one = Listing.of([10])
+    assert does(mut one, going_to(.Down, true), items, ListKind {}) == .Chose && one.chosen == [11]
+}
+
+test "listing: all, then none, and what the list does not show is left as it was" {
+    let items = seven_rows()
+    let many = ListKind { several: true }
+    let l = Listing.of([99, 12])
+    assert does(mut l, .All, items, many) == .Chose && l.chosen == [99, 12, 10, 11, 14, 15, 16]
+    assert does(mut l, .All, items, many) == .Chose && l.chosen == [99]
+    assert does(mut l, .All, items, ListKind {}) == .Nothing
+}
+
+test "listing: a list of checks goes about choosing nothing, and Space turns a row" {
+    let items = seven_rows()
+    let checks = ListKind { several: true, manual: true }
+    let l = Listing.of([11])
+    assert does(mut l, going_to(.Down, false), items, checks) == .Moved && l.chosen == [11]
+    assert does(mut l, .Space { extend: false, add: false }, items, checks) == .Chose && l.chosen == [11, 12]
+    assert does(mut l, .Space { extend: false, add: false }, items, checks) == .Chose && l.chosen == [11]
+}
+
+test "listing: Enter and a double click take a row only where rows are opened" {
+    let items = seven_rows()
+    let l = Listing.of([11])
+    assert does(mut l, .Enter, items, ListKind { opens: true }) == .Took { key: 11 }
+    let twice: ListAct = .Press { extend: false, add: false, twice: true }
+    assert l.on(ListMsg { row: 12, act: twice }, items, ListKind { opens: true }) == .Took { key: 12 }
+    assert l.on(ListMsg { row: 14, act: .Press { extend: false, add: false, twice: true } }, items, ListKind {}) == .Chose
+    // One that cannot be chosen is not taken, nor gone to.
+    assert l.on(ListMsg { row: 13, act: .Press { extend: false, add: false, twice: true } }, items, ListKind { opens: true }) == .Nothing && l.at == .Some(14)
+}
+
+test "listing: a key goes on from the row that heard it, but not from the one just being left" {
+    let items = seven_rows()
+    let l = Listing.of([10])
+    // The keyboard was put on another row by a screen reader.
+    assert l.on(ListMsg { row: 15, act: going_to(.Down, false) }, items, ListKind {}) == .Chose && l.chosen == [16]
+    // Two keys before a frame has shown the first: the second goes on.
+    let q = Listing.of([10])
+    let _ = q.on(ListMsg { row: 10, act: going_to(.Down, false) }, items, ListKind {})
+    let _ = q.on(ListMsg { row: 10, act: going_to(.Down, false) }, items, ListKind {})
+    assert q.chosen == [12]
+    assert q.keeps(items) == [1, 2]
+}
+
+test "listing: a tree's Right opens and goes in, Left shuts and goes out, and Option means all under it" {
+    let items = leaves()
+    let tree = ListKind { tree: true }
+    let l = Listing.of([4])
+    assert does(mut l, .In { deep: false }, items, tree) == .Fold { keys: [4], open: true, deep: false }
+    assert does(mut l, .Beside, items, tree) == .Fold { keys: [4, 5], open: true, deep: false }
+    l = Listing.of([0])
+    assert does(mut l, .In { deep: false }, items, tree) == .Chose && l.chosen == [1]
+    assert does(mut l, .In { deep: false }, items, tree) == .Nothing
+    assert does(mut l, .Out { deep: false }, items, tree) == .Chose && l.chosen == [0]
+    assert does(mut l, .In { deep: true }, items, tree) == .Fold { keys: [0], open: true, deep: true }
+    assert does(mut l, .Out { deep: true }, items, tree) == .Fold { keys: [0], open: false, deep: true }
+    l = Listing.of([3])
+    assert does(mut l, .Out { deep: false }, items, tree) == .Chose && l.chosen == [2]
+    assert l.on(ListMsg { row: 5, act: .Twist }, items, tree) == .Fold { keys: [5], open: true, deep: false } && l.at == .Some(5) && l.chosen == [2]
+    assert items[4].said(4, 7) == "shut, level 1, 5 of 7" && items[3].said(3, 7) == "level 3, 4 of 7" && Item { key: 1 }.said(0, 2) == "1 of 2"
+}
+
+test "listing: what a row hears, and right to left Left goes in" {
+    let row = Item { key: 1, open: .Some(false) }
+    let tree = ListKind { tree: true, several: true }
+    let none = Typed {}
+    assert list_hears(row_down(10.0, ui.Mods {}, 1), row, tree, none, 24.0, false) == .Some(.Twist)
+    assert list_hears(row_down(190.0, ui.Mods {}, 1), row, tree, none, 24.0, true) == .Some(.Twist)
+    assert list_hears(row_down(60.0, ui.Mods { shift: true }, 2), row, tree, none, 24.0, false) == .Some(.Press { extend: true, add: false, twice: false })
+    // Control with a press is a menu's.
+    assert list_hears(row_down(60.0, ui.Mods { ctrl: true }, 1), row, tree, none, 24.0, false) == .None
+    assert list_hears(row_key(.Right, ui.Mods {}), row, tree, none, 0.0, false) == .Some(.In { deep: false })
+    assert list_hears(row_key(.Right, ui.Mods { opt: true }), row, tree, none, 0.0, true) == .Some(.Out { deep: true })
+    // Fields and the window keep the rest: Left and Right in a plain list, Option with an arrow, Command and Enter.
+    assert list_hears(row_key(.Right, ui.Mods {}), row, ListKind {}, none, 0.0, false) == .None
+    assert list_hears(row_key(.Down, ui.Mods { opt: true }), row, tree, none, 0.0, false) == .None
+    assert list_hears(row_key(.Enter, ui.Mods { cmd: true }), row, ListKind { opens: true }, none, 0.0, false) == .None
+    assert list_hears(row_key(.Char { ch: 'a' }, ui.Mods { cmd: true }), row, tree, none, 0.0, false) == .Some(.All)
+    assert list_hears(row_key(.Char { ch: 'a' }, ui.Mods { cmd: true }), row, ListKind {}, none, 0.0, false) == .None
+}
+
+priv fn row_down(x: f32, mods: ui.Mods, clicks: u64) -> ui.InputEvent { ui.InputEvent { kind: .Down { button: .Left, clicks: clicks.to_u32() }, x, y: 5.0, rect: ui.Rect.new(0.0, 0.0, 200.0, 30.0), mods, time_ns: 1 } }
+priv fn row_key(key: ui.KeyIn, mods: ui.Mods) -> ui.InputEvent { ui.InputEvent { kind: .Key { key, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 200.0, 30.0), mods, time_ns: 1 } }
