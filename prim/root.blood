@@ -430,7 +430,15 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: V
         r.inside = inside
         out.again = true
     }
+    // A modal layer drawn at once over what was pressed takes the keyboard from it, and the scene keeps no
+    // trace of the press: the loop's word for it, and the paper's, are the only ones.
+    if f.press is .Some(_) || f.held || r.off { r.focus.down = true }
     out.turn = r.focus.sync(scene, f.key, kind, scopes)
+    // What shows no ring shows no other mark of the keyboard either.
+    if !focused.is_none() && kind != Kind.Text && r.focus.came == Came.Pointer && !from_pointer(scene) {
+        as_pressed(mut scene)
+        out.again = true
+    }
     // A layer opened from one that closed as it did (a dialog from a menu's action): what opened
     // that one opened this one, for the menu is gone and cannot take the keyboard back.
     for i in 0..r.focus.open.len() {
@@ -439,7 +447,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: V
         r.focus.open[i].at_once = r.by_key
         for was in open {
             if was.scope.root.is_none() || r.focus.open.any(|now| now.scope.root == was.scope.root) { continue }
-            if scene.rect_of(o.opener) is .None { r.focus.open[i] = Opened { opener: was.opener, keys: was.keys, at_once: r.by_key, ..o } }
+            if scene.rect_of(o.opener) is .None { r.focus.open[i] = Opened { opener: was.opener, keys: was.keys, back: was.back, at_once: r.by_key, ..o } }
         }
     }
     r.ring = out.turn.ring
@@ -478,7 +486,10 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: V
     if out.turn.moved is .Some(_) || was != (r.focus.key, r.ring) || f.still != r.still { out.again = true }
     r.key = f.key
     r.still = f.still
-    r.by_key = !f.held && !pointer_held(scene) && out.near.is_none()
+    // A click quicker than a frame leaves nothing held: what it opens is drawn next, so it is told now.
+    r.by_key = !down && !pressed && out.near.is_none()
+    if pressed && !down { out.again = true }
+    r.focus.down = down
     // 4. A press that started no selection of its own clears the one there is.
     if f.press is .Some(_) && !r.sel.empty() && !r.sel.fresh && !r.sel.dragging && press_clears(scene, scene.hovered()) {
         r.sel.clear()
@@ -559,7 +570,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: V
             out.again = true
         }
     }
-    if f.press is .Some(_) || pointer_held(scene) { r.tip.on_pointer_down() }
+    if pressed || pointer_held(scene) { r.tip.on_pointer_down() }
     if r.toasting && r.toasts.tick(dt) { out.again = true }
     r.toasting = !r.toasts.items.is_empty() && !r.toasts_wait(scene)
     if r.toasting { out.wake(TOAST_TICK) }

@@ -6,7 +6,7 @@ namespace prim
 @derive(Eq)
 priv enum Nm { Text { s: str }, Tap, Off, CloseA, CloseB }
 
-priv struct Nl { v: str = "", a: bool = false, b: bool = false, modal: bool = false, wide: bool = false, hung: bool = false, root: Root = Root {} }
+priv struct Nl { v: str = "", a: bool = false, b: bool = false, modal: bool = false, wide: bool = false, flat: bool = false, hung: bool = false, root: Root = Root {} }
 
 priv fn nl_a() -> ui.Id { ui.key("root").child("a") }
 priv fn nl_b() -> ui.Id { ui.key("root").child("b") }
@@ -29,7 +29,7 @@ priv fn nl_draw(s: Nl, mut v: ui.View<Nm>) {
         }
         if s.a {
             // Laid over the page from its top left, as a dialog over a page is: 300 by 300 when wide.
-            v.col("a", ui.Box { w: .Fixed { pt: if s.wide { 300.0 } else { 140.0 } }, h: if s.wide { .Fixed { pt: 300.0 } } else { .Hug }, gap: 4.0, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+            v.col("a", ui.Box { w: .Fixed { pt: if s.wide { 300.0 } else { 140.0 } }, h: if s.wide { .Fixed { pt: 300.0 } } else { .Hug }, gap: 4.0, style: v.style(ui.Style { overlay: !s.flat }) }) { mut v =>
                 v.field("find", "Find", s.v, ui.FieldSpec {}, { move t => Nm.Text { s: t } })
                 v.button("pick", "Pick", Nm.Tap)
                 anchor(mut v)
@@ -158,6 +158,29 @@ test "layers: one layer taking another's place gives the keyboard back to what o
     assert w.focused() == nl_page().child("ok")
 }
 
+test "layers: one a key opens in the place of one a press opened gives the keyboard home, as that one would" {
+    let (w, sh, s) = nl_open()
+    let home = nl_page().child("name")
+    let r = w.rect_of(nl_page().child("ok")) ?? ui.Rect.zero()
+    w.input_with(mut s, .Down { x: r.x + 4.0, y: r.y + 4.0 }, nl_draw, nl_heard)
+    w.input_with(mut s, .Up { x: r.x + 4.0, y: r.y + 4.0 }, nl_draw, nl_heard)
+    nl_settle(mut w, mut sh, mut s, ui.Id.none())
+    s.a = true
+    nl_redraw(mut w, mut sh, s)
+    nl_settle(mut w, mut sh, mut s, ui.Id.none())
+    w.input_with(mut s, .Key { key: .Tab }, nl_draw, nl_heard)
+    nl_settle(mut w, mut sh, mut s, ui.Id.none())
+    s.a = false
+    s.b = true
+    nl_redraw(mut w, mut sh, s)
+    nl_settle(mut w, mut sh, mut s, ui.Id.none())
+    assert w.focused() == nl_b().child("find")
+    s.b = false
+    nl_redraw(mut w, mut sh, s)
+    nl_settle(mut w, mut sh, mut s, home)
+    assert w.focused() == home
+}
+
 test "layers: a modal layer takes the keyboard back from a control that lies under its box" {
     let (w, sh, s) = nl_open()
     let home = nl_page().child("name")
@@ -183,6 +206,40 @@ test "layers: a layer that opens over its opener still takes the keyboard to its
     nl_redraw(mut w, mut sh, s)
     nl_settle(mut w, mut sh, mut s, home)
     assert w.focused() == nl_a().child("find")
+}
+
+test "layers: a modal layer over the whole window takes the keyboard from a field its box holds and it does not" {
+    let (w, sh, s) = nl_open()
+    let home = nl_page().child("name")
+    s.modal = true
+    s.wide = true
+    // Not on `ui`'s overlay, which would take the keyboard from what it covers by itself.
+    s.flat = true
+    nl_on_ok(mut w, mut sh, mut s)
+    s.a = true
+    nl_redraw(mut w, mut sh, s)
+    nl_settle(mut w, mut sh, mut s, home)
+    assert w.focused() == nl_a().child("find")
+    // Nor does what lies under it get it back, asked for or reached.
+    w.input_with(mut s, .Focus { id: nl_page().child("ok") }, nl_draw, nl_heard)
+    nl_settle(mut w, mut sh, mut s, home)
+    assert w.focused() == nl_a().child("find")
+}
+
+test "layers: Tab goes about in a modal layer and never in the window under it, on `ui`'s overlay or off it" {
+    for flat in [false, true] {
+        let (w, sh, s) = nl_open()
+        s.modal = true
+        s.flat = flat
+        s.a = true
+        nl_redraw(mut w, mut sh, s)
+        nl_settle(mut w, mut sh, mut s, nl_page().child("name"))
+        let (find, pick) = (nl_a().child("find"), nl_a().child("pick"))
+        assert w.focused() == find && s.root.tab_to(false) == pick && s.root.tab_to(true) == pick
+        w.input_with(mut s, .Focus { id: pick }, nl_draw, nl_heard)
+        nl_settle(mut w, mut sh, mut s, nl_page().child("name"))
+        assert s.root.tab_to(false) == find && s.root.tab_to(true) == find
+    }
 }
 
 test "layers: the focused control leaving inside an open layer puts the keyboard on the layer's home, and its blur is told once" {

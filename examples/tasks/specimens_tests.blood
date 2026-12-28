@@ -12,7 +12,7 @@ namespace tasks
 //   markdown, markdown_with: words, links and Copy, held by markdown_tests and by probe's walk;
 //   notice_bar, table_sheet, sheet_head, text_preview, file_chip, file_card, ask_card: buttons laid out;
 //   dock, dock_over, tab_strip: held by dock_tests, their tabs and dividers by "tabs" and "seam";
-//   image_viewer: a layer of the app's own keys, held by viewer_tests.
+//   image_viewer's own keys: held by viewer_tests.
 //   command, combobox_list, date_picker_panel, context_menu: drawn by what is here;
 //   textarea: an editor's keys, held by textarea_tests; table: held by table_tests;
 //   sidebar_list, sidebar_button: held by sidebar_tests, as what closes it
@@ -111,7 +111,7 @@ priv fn Bench.trigger(b: Bench) -> ui.Id { if b.from == "dialog" { form_id().chi
 priv fn Bench.layers(b: Bench) -> Vec<prim.Layer<Bmsg>> {
     let inner = popover_in(top(), "pop").child("more")
     prim.layers([
-        b.form.layer(if b.name == "beside" { .Beside } else { .Dialog }, if b.name == "beside" { beside_id(top(), "form") } else { form_id() }, ui.Id.none(), { e => Bmsg.Form { e } }),
+        b.form.layer(if b.name == "beside" { .Beside } else { .Dialog }, if b.name == "beside" { beside_id(top(), "form") } else if b.name == "viewer" { top().child("viewer") } else { form_id() }, ui.Id.none(), { e => Bmsg.Form { e } }),
         b.pop.layer(if b.name == "peek" { .Peek } else { .Popover }, panel_id(top(), "pop"), b.trigger(), { e => Bmsg.Pop { e } }),
         command_layer(top(), "find", b.find, { move m => Bmsg.Find { m: move m } }),
         combobox_layer(top(), "combo-list", b.combo, combobox_box(bench_id(), "one"), { move m => Bmsg.Combo { m: move m } }),
@@ -167,7 +167,7 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
             prim.anchor(mut v)
             button(mut v, "paste", "", "Paste", .Outline, .Default, .Some(Bmsg.Said { what: "paste" }), t)
         },
-        "dialog" | "alert" | "beside" => button(mut v, "one", "", "Ask", .Outline, .Default, .Some(Bmsg.Form { e: .Toggle }), t),
+        "dialog" | "alert" | "beside" | "viewer" => button(mut v, "one", "", "Ask", .Outline, .Default, .Some(Bmsg.Form { e: .Toggle }), t),
         "tooltip" => {
             button(mut v, "one", "", "Save", .Outline, .Default, .Some(Bmsg.Said { what: "save" }), t)
             tooltip(mut v, "A tip")
@@ -225,9 +225,16 @@ impl ui.App<Bmsg> for Bench {
                 button(mut v, "before", "", "Before", .Outline, .Sm, .Some(Bmsg.Said { what: "before" }), t)
                 v.col("bench", ui.Box { w: .Hug, gap: SPACE_2 }) { mut v => if b.from == "dialog" { button(mut v, "form", "", "Form", .Outline, .Default, .Some(Bmsg.Form { e: .Toggle }), t) } else { b.one(mut v, t) } }
                 button(mut v, "after", "", "After", .Outline, .Sm, .Some(Bmsg.Said { what: "after" }), t)
+                if b.from == "typing" { v.col("typing", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v => text_field(mut v, "draft", "Draft", "", "", b.words, .Outline, false, .None, t, { move text => Bmsg.Write { text } }) { mut _v => } } }
             }
             if b.name == "beside" {
                 dialog_beside(mut v, "form", "Find in the page", (220.0, 120.0), 220.0, b.form, vp, b.root, t, { e => Bmsg.Form { e } }) { mut v => button(mut v, "next", "", "Next", .Outline, .Default, .Some(Bmsg.Said { what: "next" }), t) }
+            } else if b.name == "viewer" {
+                // Over the whole window, on no overlay of `ui`'s; modal, so it has its own Escape.
+                if b.form.open {
+                    v.key(ui.KeyIn.Escape, ui.Mods {}, Bmsg.Form { e: .Close { why: .EscapeKey } })
+                    image_viewer(mut v, "viewer", Viewing { caption: "Chart", shown: true }, vp.w, vp.h, 0.0, |_a| Bmsg.Form { e: .Close { why: .ClosePress } }, t)
+                }
             } else if b.form.open {
                 if b.name == "alert" { confirm(mut v, "form", Confirm { title: "Delete it?", text: "It cannot be brought back.", yes: "Delete", destructive: true }, b.form, t, { e => Bmsg.Form { e } }) } else {
                     dialog(mut v, "form", "Settings", DIALOG_W, b.form, .Some(Bmsg.Said { what: "save" }), t, { e => Bmsg.Form { e } }) { mut v =>
@@ -369,7 +376,7 @@ impl ui.App<Bmsg> for Bench {
 impl probe.Bench<Bmsg> for Bench {
     fn turn(mut b: Bench, mut scene: ui.Scene<Bmsg>, f: prim.FrameIn) -> (Vec<Bmsg>, bool) {
         let layers = b.layers()
-        let out = b.root.frame(mut scene, f, layers, ui.Id.none())
+        let out = b.root.frame(mut scene, f, layers, if b.from == "typing" { top().child("page").child("typing").child("draft").child("field") } else { ui.Id.none() })
         for s in out.said { b.said.push(if s.loud { "!${s.text}" } else { s.text.clone() }) }
         (out.sends(layers, { move e => Bmsg.Root { e } }), out.again)
     }
@@ -406,6 +413,7 @@ priv fn specimens() -> Vec<probe.Specimen> {
         probe.Specimen { name: "select", of: [.Select], trigger: "Action", items: seven.clone(), panel: list },
         probe.Specimen { name: "dialog", of: [.Dialog], trigger: "Ask", items: ["Remember"], panel: form_id() },
         probe.Specimen { name: "alert", of: [.Alert], trigger: "Ask", items: ["Cancel", "Delete"], panel: form_id() },
+        probe.Specimen { name: "viewer", of: [.Viewer], trigger: "Ask", panel: top().child("viewer") },
         probe.Specimen { name: "popover", of: [.Popover], trigger: "Size", panel: panel_id(top(), "pop") },
         probe.Specimen { name: "tool popover", of: [.Popover], trigger: "Size", panel: panel_id(top(), "pop") },
         probe.Specimen { name: "peek", of: [.Popover, .Peek], trigger: "Size", panel: panel_id(top(), "pop") },
@@ -435,7 +443,7 @@ priv fn specimens() -> Vec<probe.Specimen> {
 test "parity: radios, segments, tabs and toggles are one Tab stop, and their arrows move" { probe.assert_parity([.Radio, .Tabs, .Toggles, .Toolbar, .Panels], specimens(), bench) }
 test "parity: buttons, checkboxes and switches" { probe.assert_parity([.Button, .Checkbox, .Switch], specimens(), bench) }
 test "parity: menus and selects" { probe.assert_parity([.Menu, .Select, .Submenu, .ContextMenu], specimens(), bench) }
-test "parity: dialogs, popovers and what closes them" { probe.assert_parity([.Dialog, .Alert, .Beside, .Popover, .Peek], specimens(), bench) }
+test "parity: dialogs, popovers and what closes them" { probe.assert_parity([.Dialog, .Alert, .Beside, .Viewer, .Popover, .Peek], specimens(), bench) }
 test "parity: tooltips and toasts" { probe.assert_parity([.Tooltip, .Toast], specimens(), bench) }
 test "parity: values, lists and dates" { probe.assert_parity([.Slider, .Scrubber, .Collapsible, .Number, .Divider, .Seam, .Listbox, .Tree, .LongList, .Command, .Combobox, .Accordion, .Calendar], specimens(), bench) }
 

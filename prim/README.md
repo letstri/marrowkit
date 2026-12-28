@@ -78,8 +78,9 @@ against the frame before.
 
 What the app tells it (`FrameIn`): the time, whether the window has the keys, Reduce Motion, and,
 if it can know them, a press's click count and whether the button is held. Without the last two,
-a press on nothing does not clear a text selection and a double click in a field does not select
-a word; everything else works.
+a press on nothing does not clear a text selection, a double click in a field does not select
+a word, and a modal layer that a click quicker than a frame opens counts as a key's (its home is ringed);
+everything else works.
 
 What a view leaves for it, each one call after the node: `prim.reads(mut v)` (text one reads: the
 I-beam), `prim.link(mut v)` (the hand), `prim.quiet(mut v, resize)` (keeps the keyboard, never
