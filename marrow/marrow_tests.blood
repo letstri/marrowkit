@@ -11,7 +11,7 @@ priv fn tasks() -> App {
     }
 }
 
-priv fn facts_of() -> Facts { Facts { exe: "tasks", version: "1.2.0", build: "41", min_macos: "15.0" } }
+priv fn facts_of() -> Facts { Facts { exe: "tasks", version: "1.2.0", build: "41", min_os: "15.0" } }
 
 test "a manifest says whether the project has a window" {
     assert kind_of("Package { deps: [Dep { name: \"ui\" }, Dep { name: \"ui.app\", source: .Blood }] }") == .Window
@@ -164,7 +164,7 @@ test "the image's layout is a whole store: its mark, its tree, both icons in ord
 }
 
 test "the workflow pins its actions and asks for no more than it needs" {
-    let text = workflow("")
+    let text = workflow("", [System.Mac])
     for line in text.split("\n") {
         let at = line.find("uses: ") ?? continue
         // The commit, whole, and beside it the release it is.
@@ -178,7 +178,7 @@ test "the workflow pins its actions and asks for no more than it needs" {
 
 /// One job of the workflow, from its name to the next.
 priv fn job(name: str) -> str {
-    let from = workflow("").split("\n  $name:\n")[1].clone()
+    let from = workflow("", [System.Mac]).split("\n  $name:\n")[1].clone()
     let out = ""
     for line in from.split("\n") {
         if line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(":") { break }
@@ -189,7 +189,7 @@ priv fn job(name: str) -> str {
 
 test "only the last job may ask GitHub for a word, and nothing of the app runs in it" {
     let give = job("give")
-    assert workflow("").split("id-token: write").len() == 2 && give.contains("      contents: read\n      id-token: write\n")
+    assert workflow("", [System.Mac]).split("id-token: write").len() == 2 && give.contains("      contents: read\n      id-token: write\n")
     assert give.contains("inputs.upload != ''") && give.contains("sparse-checkout: .github/give-files.sh\n") && give.contains("persist-credentials: false")
     assert give.split("run: ").len() == 2 && give.contains("run: sh .github/give-files.sh files\n") && !give.contains("secrets.")
     assert job("draft").contains("contents: write") && !job("draft").contains("checkout")
@@ -207,8 +207,8 @@ test "a signed run signs the feed for each share, and both runs fetch the packag
 }
 
 test "an app in a folder of its repository is built there" {
-    let text = workflow("apps/notes/")
-    assert text.split("        working-directory: \"apps/notes\"\n").len() == 3 && !workflow("").contains("working-directory")
+    let text = workflow("apps/notes/", [System.Mac])
+    assert text.split("        working-directory: \"apps/notes\"\n").len() == 3 && !workflow("", [System.Mac]).contains("working-directory")
     assert text.contains("            apps/notes/dist/*.zip\n") && text.contains("path: \"apps/notes/dist/*.dSYM\"") && !text.contains("            dist/")
 }
 
@@ -219,11 +219,11 @@ test "a file marrow wrote is told from one a person changed" {
     assert standing(mine, "a: 1\n") == .Kept && standing(mine, "a: 2\n") == .Changed
     // One written by hand, and one with more after marrow's last line.
     assert standing("a: 1\n", "a: 1\n") == .Changed && standing("${old}b: 2\n", "a: 1\n") == .Kept && standing("${old}b: 2\n", "a: 2\n") == .Changed
-    for text in [workflow(""), INSTALLER.clone(), GIVE.clone()] { assert standing(summed(text), text) == .Same }
+    for text in [workflow("", [System.Mac]), INSTALLER.clone(), GIVE.clone()] { assert standing(summed(text), text) == .Same }
 }
 
 test "a repository's own build.yml is left to it" {
-    assert workflow_file("") == "build.yml" && workflow_file(workflow("")) == "build.yml" && workflow_file("jobs:\n  test:\n    run: make\n") == "marrow.yml"
+    assert workflow_file("") == "build.yml" && workflow_file(workflow("", [System.Mac])) == "build.yml" && workflow_file("jobs:\n  test:\n    run: make\n") == "marrow.yml"
 }
 
 test "a manifest is given a line, and the rest of it stays" {
@@ -245,7 +245,7 @@ test "the icon and the optimization are said in the ways there are" {
 }
 
 test "the workflow takes five inputs, each of which may be left out, and carries an id in its name" {
-    let text = workflow("")
+    let text = workflow("", [System.Mac])
     let at = text.find("    inputs:\n") ?? 0
     let end = text.find("  push:\n") ?? 0
     assert at > 0 && end > at
@@ -266,4 +266,59 @@ test "the workflow takes five inputs, each of which may be left out, and carries
         if line.trim().starts_with("run:") { inside = true } else if line.trim().starts_with("- ") || line.trim().starts_with("env:") || (line.starts_with("  ") && !line.starts_with("   ")) { inside = false }
         assert !(inside && line.contains("inputs."))
     }
+}
+/// The example's description for Linux as well, with a key.
+priv fn both() -> App { App { systems: [System.Mac, System.Linux], linux: Linux { key: KEY.clone(), maker: "A <a@example.com>", summary: "Keeps your tasks" }, ..tasks() } }
+
+/// RFC 8032's first test key, its public half.
+priv const KEY: str = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
+
+priv fn on_x64() -> Facts { Facts { exe: "tasks", version: "1.2.0-beta", build: "41", min_os: "2.35", arch: "x64", system: System.Linux } }
+
+priv fn wrong_in(a: App, field: str) -> bool { problems(a).any(|p| p.field == field) }
+
+test "an app for Linux names the key its updates are known by" {
+    assert problems(both()).is_empty()
+    assert wrong_in(App { linux: Linux {}, base_url: "https://example.com/", ..both() }, "linux.key")
+    assert wrong_in(App { linux: Linux { key: "abc" }, ..both() }, "linux.key")
+    assert wrong_in(App { icon: "a.icns", ..both() }, "icon") && wrong_in(App { artifact: "{name}-{version}.{ext}", ..both() }, "artifact")
+    assert wrong_in(App { systems: [], ..both() }, "systems")
+}
+
+test "a Linux package says to the system what the app is" {
+    let entry = desktop_entry(both(), "tasks")
+    assert entry.starts_with("[Desktop Entry]\nType=Application\nName=${both().name}\n") && entry.contains("\nStartupWMClass=${both().name}\n") && entry.contains("\nIcon=${both().id}\n")
+    let control = deb_control(both(), on_x64(), 900)
+    // A version that is not yet out sorts before the one that is.
+    assert control.contains("\nVersion: 1.2.0~beta-41\n") && control.contains("\nArchitecture: amd64\n") && control.contains("libc6 (>= 2.35)") && control.contains("mesa-vulkan-drivers")
+    assert deb_name("My_App") == "my-app"
+    assert feed_name(both(), on_x64()).ends_with("-linux-x64.json") && sums_name(on_x64()) == "SHA256SUMS-linux-x64.txt"
+}
+
+test "the newest glibc asked for is the one that counts" {
+    assert newest_glibc("a (GLIBC_2.9) b\nc GLIBC_2.34 d\ne GLIBC_2.17\nGLIBC_PRIVATE") == "2.34" && newest_glibc("") == ""
+}
+
+test "a key's file is read back, and its public half goes into the description once" {
+    let seed: [u8; 32] = [7; 32]
+    assert seed_of(private_file(seed)) is .Some(s) && s == seed
+    assert seed_of("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----") is .None
+    let plain = "    marrow.run(marrow.App {\n        id: \"a.b\"\n        name: \"A\"\n    })\n"
+    let given = with_key(plain, "K=")
+    assert given.contains("linux: marrow.Linux { key: \"K=\" }") && given.contains("name: \"A\"")
+    assert with_key(given, "M=") == given.replace("K=", "M=")
+    assert with_key("App { id: \"a.b\", linux: marrow.Linux { maker: \"x\" } }", "K=") == "App { id: \"a.b\", linux: marrow.Linux { key: \"K=\", maker: \"x\" } }"
+    assert with_key("nothing", "K=").is_empty()
+}
+
+test "an app for Linux is built on Linux, and signed where nothing is built" {
+    let text = workflow("", both().systems)
+    for hole in ["{start}", "{fetch}", "{keep}", "{legs}", "{within}", "{at}", "{jobs}", "{files}", "{all}", "{signed}", "{signed-in}", "{asked}", "{targets}", "{secrets}", "{runner}", "{where}", "{when}"] { assert !text.contains(hole) }
+    let build = text.split("\n  linux:\n")[1].split("\n  linux-signed:\n")[0].clone()
+    assert !build.contains("secrets.MARROW_LINUX_KEY") && build.contains("container: ubuntu:22.04") && build.contains("fail-fast: false")
+    assert text.split("secrets.MARROW_LINUX_KEY").len() == 2 && text.contains("\n      targets:\n") && text.contains("runs-on: $${{ vars.MARROW_RUNNER")
+    let alone = workflow("", [System.Linux])
+    assert !alone.contains("macos-26") && !alone.contains("NOTARY") && alone.contains("needs: [linux, linux-signed]") && alone.contains("MARROW_LINUX_KEY")
+    let mac = workflow("", [System.Mac])
+    assert !mac.contains("linux") && !mac.contains("Linux") && !mac.contains("targets")
 }

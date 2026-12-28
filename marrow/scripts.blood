@@ -704,6 +704,59 @@ main() {
 main "$@"
 "#
 
+/// What a window is built with on Linux, fetched by the workflow, or by a person on a machine of theirs.
+pub const LINUX_TOOLS: str = r#"#!/bin/sh
+# What an app in Blood with a window is built and packaged with on Debian and Ubuntu, 22.04 or newer: clang, the headers of
+# the system's window libraries, wgpu-native, which draws, and what makes an AppImage and a .deb. ./marrow doctor says
+# what is there. Run it as root:
+#
+#   sudo sh .github/install-linux.sh
+#
+# A program runs on the system it was built on and on newer ones: Ubuntu 22.04 is where to build what others open.
+set -eu
+[ "$(id -u)" = 0 ] || { echo "install-linux.sh installs packages, so it is run as root: sudo sh $0" >&2; exit 2; }
+command -v apt-get > /dev/null || { echo "install-linux.sh knows Debian's packages alone; ./marrow doctor names what is needed" >&2; exit 2; }
+export DEBIAN_FRONTEND=noninteractive
+case "$(uname -m)" in
+  x86_64) cpu=x86_64 sum=95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a ;;
+  aarch64) cpu=aarch64 sum=015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a ;;
+  *) echo "Blood's window is built for x86_64 and arm64 alone, and this is $(uname -m)" >&2; exit 2 ;;
+esac
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+apt-get update -q
+apt-get install -qy --no-install-recommends ca-certificates curl git gzip openssl unzip xz-utils binutils \
+  libc6-dev libdbus-1-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev libvulkan1 libwayland-dev libxcb1-dev \
+  libxcb-randr0-dev libxkbcommon-dev imagemagick patchelf squashfs-tools
+
+# Blood compiles C with a clang newer than an old system has: LLVM's own packages, its key known by its checksum.
+if ! clang --version 2> /dev/null | grep -Eq 'version (19|[2-9][0-9])'; then
+  codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+  curl -fsSL --proto '=https' --retry 3 -o "$work/llvm.asc" https://apt.llvm.org/llvm-snapshot.gpg.key
+  echo "8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  $work/llvm.asc" | sha256sum -c -
+  install -m 644 "$work/llvm.asc" /etc/apt/trusted.gpg.d/llvm.asc
+  echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-19 main" > /etc/apt/sources.list.d/llvm.list
+  apt-get update -q
+  apt-get install -qy --no-install-recommends clang-19 lld-19
+  ln -sf /usr/bin/clang-19 /usr/local/bin/clang
+  ln -sf /usr/bin/ld.lld-19 /usr/local/bin/ld.lld
+fi
+
+if ! echo "$sum  /usr/local/share/marrow/wgpu.zip" | sha256sum -c - > /dev/null 2>&1; then
+  curl -fsSL --proto '=https' --retry 3 -o "$work/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-$cpu-release.zip"
+  echo "$sum  $work/wgpu.zip" | sha256sum -c -
+  unzip -q "$work/wgpu.zip" -d "$work/wgpu"
+  mkdir -p /usr/local/include/webgpu /usr/local/lib /usr/local/share/marrow
+  cp "$work"/wgpu/include/webgpu/*.h /usr/local/include/webgpu/
+  install -m 644 "$work/wgpu/lib/libwgpu_native.so" /usr/local/lib/libwgpu_native.so
+  # Kept last: what is there in full is not fetched again.
+  install -m 644 "$work/wgpu.zip" /usr/local/share/marrow/wgpu.zip
+  ldconfig
+fi
+echo "ready: ./marrow doctor"
+"#
+
 /// What gives a run's files to MarrowKit Cloud, when that started the run. No program of the app runs beside it.
 pub const GIVE: str = r#"#!/bin/sh
 # What the workflow's last job does in a run that MarrowKit Cloud started: it gives the build's files to the address
@@ -711,7 +764,8 @@ pub const GIVE: str = r#"#!/bin/sh
 #
 #   UPLOAD=<the address> BUILD=<the id> sh give-files.sh <the folder of the files>
 #
-# It needs curl, jq and shasum, which GitHub's macOS and Linux machines have. No token is ever among
+# It needs curl, jq and shasum, which GitHub's macOS and Linux machines have. A folder in that one is
+# a target by its name, as linux-x64; files in none are the Mac's. No token is ever among
 # a program's words, where the list of processes would show it.
 set -eu
 cd "$1"
@@ -727,19 +781,22 @@ quietly -H "@$work/github" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=${UPLOAD%/api
 printf 'authorization: Bearer %s' "$(quietly --json "@$work/run" "$UPLOAD/v1/oidc" | jq -r .token)" > "$work/build"
 
 : > "$work/files"
-for file in *.zip *.dmg *.json *.json.sig SHA256SUMS.txt; do
+for file in *.zip *.dmg *.json *.json.sig SHA256SUMS.txt \
+  */*.zip */*.dmg */*.AppImage */*.deb */*.json */*.json.sig */SHA256SUMS*.txt; do
   [ -f "$file" ] || continue
+  name=${file##*/}
+  case "$file" in */*) target=${file%%/*} ;; *) target=mac-arm64 ;; esac
   hash=$(shasum -a 256 < "$file" | cut -d ' ' -f 1)
   size=$(wc -c < "$file" | tr -d ' ')
-  jq -n --arg name "$file" --arg sha256 "$hash" --argjson size "$size" '
+  jq -n --arg name "$name" --arg platform "${target%%-*}" --arg arch "${target#*-}" --arg sha256 "$hash" --argjson size "$size" '
     {name: $name, sha256: $sha256, size: $size}
-    + if $name == "SHA256SUMS.txt" then {} else {target: {arch: "arm64", platform: "mac"}} end' > "$work/ask"
+    + if $name == "SHA256SUMS.txt" then {} else {target: {arch: $arch, platform: $platform}} end' > "$work/ask"
   # The address is the store's: it is given the headers that came with it, and never our token.
   quietly -H "@$work/build" --json "@$work/ask" "$UPLOAD/v1/builds/$BUILD/uploads" > "$work/place"
   jq -r '.headers | to_entries[] | "\(.key): \(.value)"' "$work/place" > "$work/headers"
   quietly -o /dev/null -H "@$work/headers" -T "$file" "$(jq -r .url "$work/place")"
   jq -c '{name, sha256}' "$work/ask" >> "$work/files"
-  echo "gave $file"
+  echo "gave $name"
 done
 jq -s '{files: .}' "$work/files" > "$work/all"
 quietly -H "@$work/build" --json "@$work/all" "$UPLOAD/v1/builds/$BUILD/complete"

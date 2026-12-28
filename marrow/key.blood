@@ -1,0 +1,190 @@
+namespace marrow
+
+// The key a maker signs Linux releases with. Linux has nobody who vouches for makers, so an app knows its own by one
+// Ed25519 key: the private half stays with the maker, the public half is in ship.blood and so in every copy of the app.
+
+/// Where the maker's key for app is: --key, else MARROW_KEY, both a file's path, else the one ./marrow key made here; "-"
+/// when there is none.
+priv fn key_path(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Env } {
+    let named = opt(c.args, "--key")
+    if named.is_empty() { named = std.sys.Env.var("MARROW_KEY") ?? "" }
+    if !named.is_empty() { return if named.starts_with("/") { named } else { "${c.dir}/${named}" } }
+    let own = own_key(app)
+    if exists(own) { own } else { "-" }
+}
+
+/// Where ./marrow key keeps app's key.
+priv fn own_key(app: App) -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if !home.starts_with("/") { home = "${std.sys.Env.var("HOME") ?? ""}/.config" }
+    "${home}/marrow/${app.id}.pem"
+}
+
+/// What stands before the 32 bytes of a private key in the file OpenSSL reads (RFC 8410).
+priv const PRIVATE_HEAD: [u8; 16] = [48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32]
+
+/// A seed as a private key's file.
+pub fn private_file(seed: [u8; 32]) -> str {
+    let all: Vec<u8> = []
+    for b in PRIVATE_HEAD { all.push(b) }
+    for b in seed { all.push(b) }
+    "-----BEGIN PRIVATE KEY-----\n${std.enc.base64_str(all, std.enc.Base64.Standard)}\n-----END PRIVATE KEY-----\n"
+}
+
+/// The seed a private key's file holds, as private_file writes it and as OpenSSL does.
+pub fn seed_of(text: str) -> Option<[u8; 32]> {
+    let body = text.trim().replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").trim()
+    let all = try { std.enc.base64_decode_vec(std.bytes.of_str(body), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => return .None }
+    if all.len() != 48 { return .None }
+    for i in 0..16u64 { if all[i] != PRIVATE_HEAD[i] { return .None } }
+    let seed: [u8; 32] = [0; 32]
+    for i in 0..32u64 { seed[i] = all[16 + i] }
+    .Some(seed)
+}
+
+/// The public half of the key in a private key's file, as a description gives it.
+priv fn public_of(text: str) -> Option<str> {
+    let seed = seed_of(text) ?? return .None
+    .Some(std.enc.base64_str(std.crypto.ed25519_public(seed), std.enc.Base64.Standard))
+}
+
+/// ship.blood's text with the public half of a key in it; "" when its description cannot be read for that.
+pub fn with_key(text: str, key: str) -> str {
+    let toks = tokens(text)
+    let app = for i in 0..toks.len() {
+        if toks[i].text == "App" && i + 1 < toks.len() && toks[i + 1].text == "{" { break i }
+    } else { return "" }
+    if field(toks, app, "linux") is .Some(l) {
+        // Linux { ... }: its key's own value, or a first member.
+        let open = for i in l..toks.len() { if toks[i].text == "{" { break i } } else { return "" }
+        if field(toks, l, "key") is .Some(k) {
+            if k + 2 >= toks.len() || !toks[k + 2].quoted { return "" }
+            return "${text[0..toks[k + 1].end]} \"${key}\"${text[toks[k + 2].end..text.len()]}"
+        }
+        let more = if open + 1 < toks.len() && toks[open + 1].text == "}" { " " } else { "," }
+        return "${text[0..toks[open].end]} key: \"${key}\"${more}${text[toks[open].end..text.len()]}"
+    }
+    let id = field(toks, app, "id") ?? return ""
+    if id + 2 >= toks.len() || !toks[id + 2].quoted { return "" }
+    let at = toks[id + 2].end
+    // On a line of its own where the description has one a member.
+    let from = (text[0..at].rfind("\n") ?? 0) + 1
+    let lead = text[from..at].clone()
+    let alone = lead.trim_start().starts_with("id:")
+    let gap = if alone { "\n${lead[0..lead.len() - lead.trim_start().len()]}" } else { " " }
+    "${text[0..at]},${gap}linux: marrow.Linux { key: \"${key}\" }${text[at..text.len()]}"
+}
+
+/// Writes text at path in a file of this person's alone, before a byte of it is there; whether it did.
+priv fn kept_private(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let file = try { std.sys.AtomicFile.create(path, 384)? } catch { std.sys.IoError { .. } => return false }
+    let whole = try { file.write_all(std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
+    if !whole {
+        (move file).abort()
+        return false
+    }
+    try { (move file).commit_durable(std.os.SyncMode.Stable)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// key: makes the key once, keeps the private half in a file of this person's alone and writes the public half into
+/// ship.blood. Run again it writes the public half of the key there is.
+priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let path = opt(c.args, "--key")
+    if path.is_empty() { path = own_key(app) } else if !path.starts_with("/") { path = "${c.dir}/${path}" }
+    let there = exists(path)
+    if !there {
+        if !app.linux.key.is_empty() {
+            fail Stop { why: "ship.blood has a key already, and its private half is not at ${path}: installed apps take updates from that key alone", code: 2, next: "bring that file here, or name it with --key; to begin anew, take linux.key out of ship.blood first" }
+        }
+        let folder = path[0..path.rfind("/") ?? 0].clone()
+        let _ = sh(["mkdir", "-p", "-m", "700", folder], "")?
+        say("  > write ${path}")
+        // From the system's own randomness.
+        let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(ask(["sh", "-c", "head -c 32 /dev/urandom | base64"], "").trim()), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => [] }
+        if raw.len() != 32 { fail Stop { why: "this system gave no random bytes to make a key of" } }
+        let seed: [u8; 32] = [0; 32]
+        for i in 0..32u64 { seed[i] = raw[i] }
+        let made = kept_private(path, private_file(seed))
+        if !made { fail Stop { why: "${path} cannot be written" } }
+    }
+    let public = public_of(read(path)?) ?? fail Stop { why: "${path} is not an Ed25519 private key", code: 2 }
+    if app.linux.key != public {
+        if !app.linux.key.is_empty() { fail Stop { why: "ship.blood has another key than ${path}: installed apps take updates from that one alone", code: 2, next: "take linux.key out of ship.blood first, if that is what you want" } }
+        let ship = "${c.dir}/ship.blood"
+        let text = with_key(read(ship)?, public)
+        if text.is_empty() { say("Write this in ship.blood yourself: linux: marrow.Linux { key: \"${public}\" }") } else { put(ship, text)? }
+    }
+    say("The private half: ${path}")
+    say("Keep a copy of it somewhere safe. Whoever has it can give your users an update; with it lost, installed apps can never be updated again.")
+    say("For GitHub, in the environment \"release\": gh secret set MARROW_LINUX_KEY --env release < ${path}")
+}
+
+/// words signed with the key at path, in base64, and proved as an installed app proves it.
+priv fn signature(app: App, c: Ctx, path: str, words: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let work = "${c.dist}/.marrow/sign"
+    let _ = sh(["rm", "-rf", work.clone()], "")?
+    let _ = sh(["mkdir", "-p", "-m", "700", work.clone()], "")?
+    put("${work}/words", words)?
+    let _ = sh(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", path.clone(), "-in", "${work}/words", "-out", "${work}/signature"], "")?
+    let raw = try { std.sys.Fs.read("${work}/signature")? } catch { std.sys.IoError { .. } => fail Stop { why: "openssl gave no signature" } }
+    let s = std.enc.base64_str(raw, std.enc.Base64.Standard)
+    if !update.signed_by(app.linux.key, words, s, work) { fail Stop { why: "${path} is not the key ship.blood names, so no installed app would believe what it signs", code: 2, next: "./marrow key" } }
+    s
+}
+
+/// Stops unless the key at path is there, this person's alone, and named by the description.
+priv fn usable(app: App, path: str) needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    if path == "-" { fail Stop { why: "there is no key to sign with", code: 2, next: "./marrow key makes one, or --key <file>" } }
+    if !exists(path) { fail Stop { why: "there is no key at ${path}", code: 2, next: "./marrow key makes one" } }
+    if app.linux.key.is_empty() { fail Stop { why: "ship.blood names no key, so no app would know who signed", code: 2, next: "./marrow key writes it there" } }
+    let mode = ask(["stat", "-c", "%a", path.clone()], "").trim()
+    if !mode.ends_with("00") { fail Stop { why: "${path} can be read by others (mode ${mode})", code: 2, next: "chmod 600 ${path}" } }
+}
+
+/// sign on Linux: the AppImage of each processor there is in dist sealed with the key, then the checksums and the feeds,
+/// signed too. It needs nothing but dist, the description and the key, so what one machine built another may sign.
+priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    usable(app, key)?
+    let signed = 0u64
+    for arch in ["x64", "arm64"] {
+        let named = Facts { exe: c.exe.clone(), version: c.version.clone(), build: "", min_os: "", arch: arch.clone(), system: System.Linux }
+        let path = "${c.dist}/${feed_name(app, named)}"
+        if !exists(path) { continue }
+        let f = match update.read_feed(read(path)?) { .Ok(f) => f, .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 } }
+        if f.id != app.id || f.channel != app.channel { fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${app.channel}", code: 2 } }
+        let of = Facts { version: f.version.clone(), build: f.build.clone(), min_os: f.min_os.clone(), ..named }
+        let names: Vec<str> = [artifact(app, of, "AppImage"), artifact(app, of, "deb")]
+        for i in 0..names.len() {
+            // What is signed is what was built: the feed told of these bytes.
+            let sum = ask(["sha256sum", "${c.dist}/${names[i]}"], "")
+            if i >= f.files.len() || !sum.starts_with(f.files[i].sha256) { fail Stop { why: "dist/${names[i]} is not the file its feed was made for", code: 2, next: "./marrow package makes both again" } }
+        }
+        sealed(app, c, key, of, "${c.dist}/${names[0]}")?
+        let files = summed_files(c, of, names)?
+        let whole = feed_of(app, of, f.date, files)
+        for n in STEPS {
+            let step = "${c.dist}/${step_name(app, of, n)}"
+            if exists(step) { issue(app, c, key, update.Feed { rollout: n, notes: f.notes.clone(), ..whole.clone() }, step)? }
+        }
+        issue(app, c, key, update.Feed { rollout: f.rollout, notes: f.notes.clone(), withdrawn: f.withdrawn.clone(), ..whole }, path)?
+        signed += 1
+    }
+    if signed == 0 { fail Stop { why: "there is nothing to sign in ${c.dist}: package first", code: 2 } }
+    hooks(app, c, Step.AfterSign)?
+}
+
+/// Ends the AppImage at path with its seal, in place of one it may have.
+priv fn sealed(app: App, c: Ctx, key: str, f: Facts, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let size = number(ask(["stat", "-c", "%s", path.clone()], ""))
+    if size > update.SEAL && update.read_seal(ask(["tail", "-c", "${update.SEAL}", path.clone()], "")) is .Some(_) {
+        size -= update.SEAL
+        let _ = sh(["truncate", "-s", "${size}", path.clone()], "")?
+    }
+    let sum = sh(["sha256sum", path.clone()], "")?
+    let text = update.seal_text(update.Seal { id: app.id.clone(), version: f.version.clone(), build: f.build.clone(), signature: signature(app, c, key, update.app_words(app.id, f.version, f.build, sum[0..64].clone()))? })
+    if text.is_empty() { fail Stop { why: "the id and the version are too long to be signed", code: 2 } }
+    let work = "${c.dist}/.marrow/sign"
+    put("${work}/seal", text)?
+    let _ = sh(["sh", "-c", "cat \"$$0\" >> \"$$1\"", "${work}/seal", path.clone()], "")?
+    if update.sealed_by(app.linux.key, path, work) is .None { fail Stop { why: "${path} does not prove as it was signed" } }
+}

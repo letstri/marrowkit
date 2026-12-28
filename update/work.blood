@@ -8,7 +8,8 @@ namespace update
 //   install <pid> <channel> <how>   once the app is gone: proof again, the swap, the start, and the way back
 //   well                            the new build says it started well
 //
-// All it writes is in Application Support/<id>/update, and the one swap of the app's own bundle. Two locks keep
+// All it writes is in update in the app's own folder of data (Application Support/<id>, ~/.local/share/<id>), and the one
+// swap of the app itself, a bundle or an AppImage. Two locks keep
 // the roles of one app apart, of every copy and every start of it: "lock" for what stands there and for the swap,
 // never held while the network is asked; "net" for one download at a time.
 
@@ -31,8 +32,9 @@ priv struct Seen { channel: str, date: str }
 @derive(std.Json, Eq)
 priv struct Journal { bundle: str, from: str, from_version: str, to: str, to_version: str }
 
-/// Where the running app is and what it is.
-priv struct Here { bundle: str, program: str, dir: str, folder: str, me: Me }
+/// Where the running app is and what it is. bundle is what is swapped, program what is started: on Linux both are the
+/// AppImage, and key is the maker's, which on a Mac the app's signature names.
+priv struct Here { bundle: str, program: str, dir: str, folder: str, name: str, key: str = "", me: Me }
 
 /// Whether the program was started for a role: then main returns run() and does nothing else.
 pub fn asked() -> bool needs { std.sys.Env } { (std.sys.Env.arg(0) ?? "") == WORD }
@@ -98,11 +100,17 @@ priv fn tell(t: Told) -> bool needs { std.sys.Stdio } {
 
 priv const CODESIGN: str = "/usr/bin/codesign"
 
+/// Whether this is a Linux build. Every other that gets here is a Mac's: `place` finds nothing anywhere else.
+priv fn linux() -> bool { std.os.target() == .Linux }
+
+/// The system's own SHA-256 of the file at path, "-" for what it is given.
+priv fn summing(path: str) -> Vec<str> { if linux() { ["/usr/bin/sha256sum", path.clone()] } else { ["/usr/bin/shasum", "-a", "256", path.clone()] } }
+
 /// words as a command with nothing of the app's environment but where its files go.
 priv fn command(words: Vec<str>) -> std.sys.Command needs { std.sys.Env } {
     let cmd = std.sys.command(words[0])
     for x in words.slice(1, words.len()) { std.sys.arg(mut cmd, x) }
-    let env: Vec<str> = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=en_US.UTF-8", "HOME=${std.sys.Env.var("HOME") ?? "/"}", "TMPDIR=${std.sys.Env.var("TMPDIR") ?? "/tmp"}"]
+    let env: Vec<str> = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=${if linux() { "C.UTF-8" } else { "en_US.UTF-8" }}", "HOME=${std.sys.Env.var("HOME") ?? "/"}", "TMPDIR=${std.sys.Env.var("TMPDIR") ?? "/tmp"}"]
     cmd.env = .Some(env)
     std.sys.in_dir(mut cmd, "/")
     cmd.stderr = std.sys.Stream.Null
@@ -162,7 +170,7 @@ priv fn size_of(path: str) -> u64 needs { std.sys.Fs } { if stat_of(path) is .So
 
 /// The SHA-256 of text held here, so that no file is read twice.
 priv fn sum_of(text: str) -> str needs { std.sys.Process, std.sys.Env } {
-    let kid = try { std.sys.spawn_stdin(command(["/usr/bin/shasum", "-a", "256"]))? } catch { std.sys.IoError { .. } => return "" }
+    let kid = try { std.sys.spawn_stdin(command(summing("-")))? } catch { std.sys.IoError { .. } => return "" }
     let _ = try { kid.write_all(std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
     let out = try { kid.close()? } catch { std.sys.IoError { .. } => return "" }
     first_sum(out.stdout)
@@ -180,44 +188,118 @@ priv const SOURCE: str = "This copy runs from its source, so it does not update 
 priv const ALONE: str = "This copy is signed for the Mac that made it, so it does not update itself."
 priv const NO_FEED: str = "This copy was made without an address for updates."
 priv const AWAY: str = "Move the app to the Applications folder and open it there: where it is now it cannot update itself."
-priv const NO_RIGHT: str = "You have no right to change the folder the app is in, so whoever looks after this Mac has to update it."
+priv const NO_RIGHT: str = "You have no right to change the folder the app is in, so whoever looks after this computer has to update it."
 priv const CHANGED: str = "This copy was changed after its maker signed it. Download it again."
-priv const NO_PLACE: str = "The app's folder in Application Support cannot be written."
+priv const NO_PLACE: str = "The app's own folder of data cannot be written."
+priv const BY_SYSTEM: str = "This copy was installed as a package of the system, which updates it: install the newer package from where you got this one."
+priv const NO_KEY: str = "This copy was made without its maker's key, so it does not update itself."
+priv const NO_TOOLS: str = "Updates need curl and openssl, and one of them is not installed."
+priv const FAR: str = "Move the app to a folder of yours, on the disk your home folder is on: where it is now it cannot update itself."
+
+/// What a Linux package says of itself, beside its program: marrow writes it.
+@derive(std.Json, Eq)
+pub struct About {
+    id: str
+    name: str
+    version: str
+    build: str
+    channel: str = ""
+    updates: str = ""
+    /// The public half of the maker's key, in base64; "" for none.
+    key: str = ""
+    /// What it was packed as: "appimage" or "deb".
+    packed: str
+}
+
+/// What the Linux package of the program at program says of itself.
+priv fn about_of(program: str) -> Option<About> needs { std.sys.Fs } {
+    let cut = program.rfind("/") ?? return .None
+    if !program[0..cut].ends_with("/lib${program[cut..program.len()]}") { return .None }
+    try { .Some(std.json.decode<About>(text_of("${program[0..cut]}/about.json", 65536))?) } catch { std.json.Bad { .. } => .None }
+}
+
+/// The AppImage the program at program was started from, by the word of its runtime.
+priv fn image_of(program: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let file = std.sys.Env.var("APPIMAGE") ?? return .None
+    let mount = std.sys.Env.var("APPDIR") ?? return .None
+    if !file.starts_with("/") || mount.is_empty() || !program.starts_with("${mount}/") { return .None }
+    let at = try { std.sys.Fs.resolve(file)? } catch { std.sys.IoError { .. } => return .None }
+    if stat_of(at) is .Some(s) && s.kind == std.sys.FileKind.File { .Some(at) } else { .None }
+}
 
 /// A key's text in the bundle's Info.plist, told as JSON.
 priv fn value_of(info: str, key: str) -> str {
     try { std.json.Cursor.new(std.bytes.of_str(info)).str_or(key, "")? } catch { std.json.Bad { .. } => return "" }
 }
 
-/// The bundle this program is in, and the program.
-priv fn place() -> Option<(str, str)> needs { std.sys.Fs, std.sys.Process } {
+/// What is to be swapped, and what is started: a Mac's bundle and the program in it, or an AppImage twice.
+priv fn place() -> Option<(str, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let program = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return .None }
+    if linux() {
+        let file = image_of(program) ?? return .None
+        return .Some((file.clone(), file))
+    }
     let cut = program.rfind("/Contents/MacOS/") ?? return .None
     let bundle = program[0..cut].clone()
     if bundle.ends_with(".app") { .Some((bundle, program)) } else { .None }
 }
 
-priv fn here(channel: str) -> Result<Here, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let (bundle, program) = place() ?? return .Err(SOURCE.clone())
-    let info = ran(["/usr/bin/plutil", "-convert", "json", "-o", "-", "${bundle}/Contents/Info.plist"]).1
-    let id = value_of(info, "CFBundleIdentifier")
-    if !made_of(id, ".-") || !id.contains(".") || id.contains("..") { return .Err(SOURCE.clone()) }
-    let folder = value_of(info, "MarrowUpdates")
-    if !is_address(folder) || !folder.ends_with("/") { return .Err(NO_FEED.clone()) }
-    let line = if channel.is_empty() { value_of(info, "MarrowChannel") } else { channel.clone() }
-    if !made_of(line, "-") || line.starts_with("-") { return .Err(NO_FEED.clone()) }
-    // The part of the program that runs: an Intel build is Intel's wherever it runs.
-    let arch = if std.os.host_arch() is .Some(a) && a is .X86_64 { "x86_64" } else { "arm64" }
+/// Where this app keeps what it writes, made if it is not there.
+priv fn dir_of(id: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? ""
-    if !home.starts_with("/") { return .Err(NO_PLACE.clone()) }
-    let support = "${home}/Library/Application Support/${id}"
-    for d in [support.clone(), "${support}/update"] {
+    if !home.starts_with("/") { return .None }
+    let above = "${home}/Library/Application Support"
+    if linux() {
+        above = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+        if !above.starts_with("/") { above = "${home}/.local/share" }
+        // A new account has none yet.
+        let _ = does(["/bin/mkdir", "-p", above.clone()])
+    }
+    for d in ["${above}/${id}", "${above}/${id}/update"] {
         let _ = try { std.sys.Fs.create_dir_mode(d, 448)?; true } catch { std.sys.IoError { .. } => false }
         // A link there would have the app write, and remove, somewhere else.
-        if !(stat_of(d) is .Some(s) && s.kind == std.sys.FileKind.Dir) { return .Err(NO_PLACE.clone()) }
+        if !(stat_of(d) is .Some(s) && s.kind == std.sys.FileKind.Dir) { return .None }
     }
-    let me = Me { id, version: value_of(info, "CFBundleShortVersionString"), build: value_of(info, "CFBundleVersion"), channel: line, macos: ran(["/usr/bin/sw_vers", "-productVersion"]).1.trim().clone(), arch }
-    let h = Here { bundle, program, dir: "${support}/update", folder, me }
+    .Some("${above}/${id}/update")
+}
+
+/// What the app says of itself: a Linux package's own word, or a bundle's Info.plist as the same.
+priv fn about(program: str, bundle: str) -> Option<About> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if linux() { return about_of(program) }
+    if bundle.is_empty() { return .None }
+    let info = ran(["/usr/bin/plutil", "-convert", "json", "-o", "-", "${bundle}/Contents/Info.plist"]).1
+    .Some(About {
+        id: value_of(info, "CFBundleIdentifier"),
+        name: bundle[(bundle.rfind("/") ?? 0) + 1..bundle.len() - 4].clone(),
+        version: value_of(info, "CFBundleShortVersionString"),
+        build: value_of(info, "CFBundleVersion"),
+        channel: value_of(info, "MarrowChannel"),
+        updates: value_of(info, "MarrowUpdates"),
+        packed: "app",
+    })
+}
+
+/// The version of the system a feed's least is judged by: macOS's, or the C library's, "glibc 2.35".
+priv fn system_of() -> str needs { std.sys.Process, std.sys.Env } {
+    if linux() { ran(["/usr/bin/getconf", "GNU_LIBC_VERSION"]).1.trim().replace("glibc ", "") } else { ran(["/usr/bin/sw_vers", "-productVersion"]).1.trim().clone() }
+}
+
+priv fn here(channel: str) -> Result<Here, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let program = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return .Err(SOURCE.clone()) }
+    let at = place()
+    let a = about(program, if at is .Some(p) { p.0.clone() } else { "" }) ?? return .Err(SOURCE.clone())
+    if a.packed == "deb" { return .Err(BY_SYSTEM.clone()) }
+    let (bundle, start) = at ?? return .Err(SOURCE.clone())
+    if !made_of(a.id, ".-") || !a.id.contains(".") || a.id.contains("..") { return .Err(SOURCE.clone()) }
+    if !is_address(a.updates) || !a.updates.ends_with("/") { return .Err(NO_FEED.clone()) }
+    let line = if channel.is_empty() { a.channel.clone() } else { channel.clone() }
+    if !made_of(line, "-") || line.starts_with("-") { return .Err(NO_FEED.clone()) }
+    // The part of the program that runs: an Intel build is Intel's wherever it runs.
+    let intel = std.os.host_arch() is .Some(cpu) && cpu is .X86_64
+    let arch = if !intel { "arm64" } else if linux() { "x64" } else { "x86_64" }
+    let dir = dir_of(a.id) ?? return .Err(NO_PLACE.clone())
+    let me = Me { id: a.id.clone(), version: a.version.clone(), build: a.build.clone(), channel: line, os: if linux() { "linux" } else { "mac" }, system: system_of(), arch }
+    let h = Here { bundle, program: start, dir, folder: a.updates.clone(), name: a.name.clone(), key: a.key.clone(), me }
     h.me = remembering(h.me, kept(h))
     .Ok(h)
 }
@@ -235,21 +317,32 @@ priv fn kept(h: Here) -> Kept needs { std.sys.Fs } {
 
 priv fn keep(h: Here, k: Kept) -> bool needs { std.sys.Fs } { put("${h.dir}/kept", std.json.encode(k)) }
 
-/// The rule the app's own signature sets for whatever takes its place, or why it can take nothing.
+/// The rule the app's own signature sets for whatever takes its place, on Linux the maker's key, or why it can take nothing.
 priv fn rule(h: Here) -> Result<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let r = signer(h)?
+    let away = if linux() { FAR } else { AWAY }
+    // The swap is one rename, which only a single disk can do.
+    let .Some(a) = stat_of(h.bundle) else { return .Err(away.clone()) }
+    let .Some(b) = stat_of(h.dir) else { return .Err(NO_PLACE.clone()) }
+    if a.dev != b.dev { return .Err(away.clone()) }
+    let above = h.bundle[0..h.bundle.rfind("/") ?? 0].clone()
+    if !does(["/bin/test", "-w", above]) || !does(["/bin/test", "-w", h.bundle.clone()]) { return .Err(NO_RIGHT.clone()) }
+    .Ok(r)
+}
+
+/// Who signed the app as it stands, or why nobody did.
+priv fn signer(h: Here) -> Result<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if linux() {
+        if h.key.is_empty() { return .Err(NO_KEY.clone()) }
+        if !there("/usr/bin/curl") || !there("/usr/bin/openssl") { return .Err(NO_TOOLS.clone()) }
+        return if sealed(h, h.bundle, h.key, "", "") { .Ok(h.key.clone()) } else { .Err(CHANGED.clone()) }
+    }
     if h.bundle.contains("/AppTranslocation/") { return .Err(AWAY.clone()) }
     let cmd = command([CODESIGN.clone(), "--display", "--requirements", "-", h.bundle.clone()])
     cmd.stderr = std.sys.Stream.MergeStdout
     let said = try { std.sys.Process.run_status(cmd)?.stdout } catch { std.sys.IoError { .. } => return .Err(CHANGED.clone()) }
     let r = rule_of(said, h.me.id) ?? return .Err(ALONE.clone())
-    if !does([CODESIGN.clone(), "--verify", "--strict", "-R=${r}", h.bundle.clone()]) { return .Err(CHANGED.clone()) }
-    // The swap is one rename, which only a single disk can do.
-    let .Some(a) = stat_of(h.bundle) else { return .Err(AWAY.clone()) }
-    let .Some(b) = stat_of(h.dir) else { return .Err(NO_PLACE.clone()) }
-    if a.dev != b.dev { return .Err(AWAY.clone()) }
-    let above = h.bundle[0..h.bundle.rfind("/") ?? 0].clone()
-    if !does(["/bin/test", "-w", above]) || !does(["/bin/test", "-w", h.bundle.clone()]) { return .Err(NO_RIGHT.clone()) }
-    .Ok(r)
+    if does([CODESIGN.clone(), "--verify", "--strict", "-R=${r}", h.bundle.clone()]) { .Ok(r) } else { .Err(CHANGED.clone()) }
 }
 
 // ---- Proof
@@ -258,28 +351,35 @@ priv fn rule(h: Here) -> Result<str, str> needs { std.sys.Fs, std.sys.Process, s
 priv fn believed(h: Here, rule: str, path: str) -> Result<Feed, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let text = text_of(path, FEED_MOST)
     let sum = if text.is_empty() { "" } else { sum_of(text) }
-    if sum.is_empty() || !does([CODESIGN.clone(), "--verify", "--strict", "--detached", "${path}.sig", "-R=${feed_rule(rule, h.me.id, sum)}", path.clone()]) {
+    let good = if sum.is_empty() { false } else if linux() { signed_by(rule, feed_words(h.me.id, sum), text_of("${path}.sig", 1024).trim(), h.dir) } else { does([CODESIGN.clone(), "--verify", "--strict", "--detached", "${path}.sig", "-R=${feed_rule(rule, h.me.id, sum)}", path.clone()]) }
+    if !good {
         return .Err("The news of updates is not signed by this app's maker, so nothing was taken from it.")
     }
     match read_feed(text) { .Ok(f) => .Ok(f), .Err(why) => .Err("The news of updates is not written as it should be: ${why}.") }
 }
 
-/// Whether bundle keeps to rule (trust.blood's bundle_rule: this app, of one version and build, by its signer)
-/// and is whole, every program in it too. Nothing is asked of the network.
-priv fn sealed(bundle: str, rule: str) -> bool needs { std.sys.Process, std.sys.Env } {
-    does([CODESIGN.clone(), "--verify", "--strict", "--deep", "-R=${rule}", bundle.clone()])
+/// Whether app is this app by its signer, of one version and build unless they are "", and is whole, every program in it
+/// too. Nothing is asked of the network.
+priv fn sealed(h: Here, app: str, rule: str, version: str, build: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if linux() {
+        let s = sealed_by(rule, app, h.dir) ?? return false
+        return s.id == h.me.id && (version.is_empty() || (s.version == version && s.build == build))
+    }
+    let whole = if version.is_empty() { rule.clone() } else { bundle_rule(rule, version, build) }
+    does([CODESIGN.clone(), "--verify", "--strict", "--deep", "-R=${whole}", app.clone()])
 }
 
 /// Whether Apple's notary knows bundle, when its signer is one Apple vouches for. Asked once, as a release is laid
 /// out: by the time of the swap the app is gone, and is not to wait for a network.
 priv fn vouched(bundle: str, rule: str) -> bool needs { std.sys.Process, std.sys.Env } {
-    !is_apple(rule) || does([CODESIGN.clone(), "--verify", "-R=notarized", "--check-notarization", bundle.clone()])
+    linux() || !is_apple(rule) || does([CODESIGN.clone(), "--verify", "-R=notarized", "--check-notarization", bundle.clone()])
 }
 
 /// The application laid out in folder, "" when it does not hold one and nothing else.
 priv fn laid(h: Here, folder: str) -> str needs { std.sys.Fs } {
     let all = try { std.sys.Fs.list("${h.dir}/$folder")? } catch { std.sys.IoError { .. } => return "" }
-    if all.len() != 1 || all[0].kind != std.sys.FileKind.Dir || !all[0].name.ends_with(".app") { return "" }
+    let (kind, ending) = if linux() { (std.sys.FileKind.File, ".AppImage") } else { (std.sys.FileKind.Dir, ".app") }
+    if all.len() != 1 || all[0].kind != kind || !all[0].name.ends_with(ending) { return "" }
     "${h.dir}/$folder/${all[0].name}"
 }
 
@@ -290,6 +390,7 @@ priv fn clear(h: Here) needs { std.sys.Fs } { for f in ["ready", "ready.sig", "n
 
 priv const NO_ROOM: str = "There is not enough room on the disk for the update."
 priv const UNREACHED: str = "The update could not be reached. It is tried again later."
+priv const UNSIGNED: str = "The download is not signed by this app's maker, so it was thrown away."
 priv const UNKNOWN: str = "Apple could not be asked about the update, or does not know it. It is tried again later."
 priv const ODD: str = "The download holds something other than this app, so it was thrown away."
 
@@ -386,7 +487,7 @@ priv fn weigh(h: Here, rule: str, f: Feed, by_person: bool) -> Result<(File, boo
     }
     // What an earlier check left here is this release: only its feed is newer.
     let waiting = laid(h, "new")
-    if !waiting.is_empty() && sealed(waiting, bundle_rule(rule, f.version, f.build)) { return .Err(if made_ready(h) { ready(f, down) } else { no("failed", NO_ROOM) }) }
+    if !waiting.is_empty() && sealed(h, waiting, rule, f.version, f.build) { return .Err(if made_ready(h) { ready(f, down) } else { no("failed", NO_ROOM) }) }
     settle(h)
     .Ok((file.clone(), down))
 }
@@ -398,7 +499,7 @@ priv fn listed(dir: str) -> Vec<str> needs { std.sys.Fs } {
 
 /// The channel's feed as it is served now, believed, or why not.
 priv fn news(h: Here, rule: str) -> Result<Feed, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let from = "${h.folder}${h.me.channel}-mac-${h.me.arch}.json"
+    let from = "${h.folder}${h.me.channel}-${h.me.os}-${h.me.arch}.json"
     if !got(from, "${h.dir}/feed") || !got("${from}.sig", "${h.dir}/feed.sig") { return .Err(UNREACHED.clone()) }
     believed(h, rule, "${h.dir}/feed")
 }
@@ -428,7 +529,7 @@ priv fn download(h: Here, pid: u64, version: str, file: File, from: str, part: s
             return NO_ROOM.clone()
         }
         let whole = code == 0 && size_of(part) == file.size
-        if whole && first_sum(ran(["/usr/bin/shasum", "-a", "256", part.clone()]).1) == file.sha256 { return "" }
+        if whole && first_sum(ran(summing(part)).1) == file.sha256 { return "" }
         // Not the file, or a host that cannot give the rest of it: from the start, once.
         if code == 0 || code == 33 || code == 63 || (code == 22 && had > 0) {
             gone(part)
@@ -474,8 +575,16 @@ priv fn asked_once(pid: u64, version: str, file: File, from: str, part: str, had
     }
 }
 
-/// The zip's one application laid out in fresh and proved; "" or why not.
+/// The one application of a download laid out in fresh and proved; "" or why not.
 priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if linux() {
+        // An AppImage is the application as it is.
+        let app = "${h.dir}/fresh/app.AppImage"
+        gone("${h.dir}/fresh")
+        let made = try { std.sys.Fs.create_dir_mode("${h.dir}/fresh", 448)?; true } catch { std.sys.IoError { .. } => false }
+        if !made || !moved(zip, app) || !does(["/bin/chmod", "755", app.clone()]) { return NO_ROOM.clone() }
+        return if sealed(h, app, rule, f.version, f.build) { "" } else { UNSIGNED.clone() }
+    }
     let (named, names) = ran(["/usr/bin/zipinfo", "-1", zip.clone()])
     let (kinded, kinds) = ran(["/usr/bin/zipinfo", zip.clone()])
     if named != 0 || kinded != 0 || app_in(names, kinds) is .None { return ODD.clone() }
@@ -490,7 +599,7 @@ priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs,
     let (looked, strange) = ran(["/usr/bin/find", new, "!", "-type", "f", "!", "-type", "d"])
     let app = laid(h, "fresh")
     if looked != 0 || !strange.is_empty() || app.is_empty() { return ODD.clone() }
-    if !sealed(app, bundle_rule(rule, f.version, f.build)) { return "The download is not signed by this app's maker, so it was thrown away." }
+    if !sealed(h, app, rule, f.version, f.build) { return UNSIGNED.clone() }
     if vouched(app, rule) { "" } else { UNKNOWN.clone() }
 }
 
@@ -500,7 +609,7 @@ priv fn waiting(h: Here, rule: str) -> Option<(Feed, str, bool)> needs { std.sys
     if app.is_empty() || !there("${h.dir}/ready") { return .None }
     let .Ok(f) = believed(h, rule, "${h.dir}/ready") else { return .None }
     let .Take { down, .. } = judge(f, h.me, true) else { return .None }
-    if !sealed(app, bundle_rule(rule, f.version, f.build)) { return .None }
+    if !sealed(h, app, rule, f.version, f.build) { return .None }
     .Some((f, app, down))
 }
 
@@ -538,8 +647,9 @@ priv fn apart(cmd: std.sys.Command) -> Option<std.sys.IoChild> needs { std.sys.P
 /// Starts the application at bundle: as a person would, or its program alone when how is "program", which
 /// leaves nothing in Launch Services and is for tests. The child ends when the application does.
 priv fn started(bundle: str, program: str, how: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Env } {
-    let cmd = command(if how == "program" { [program.clone()] } else { ["/usr/bin/open", "-n", "-W", bundle.clone()] })
-    if how == "program" { cmd.env = .None }
+    let itself = linux() || how == "program"
+    let cmd = command(if itself { [program.clone()] } else { ["/usr/bin/open", "-n", "-W", bundle.clone()] })
+    if itself { cmd.env = .None }
     apart(cmd)
 }
 
@@ -555,22 +665,26 @@ priv fn word(h: Here, how: str, title: str, text: str) needs { std.sys.Fs, std.s
         let _ = put("${h.dir}/word", "${title}\n${text}")
         return
     }
+    if linux() {
+        // Whichever there is to show it. It has the app's environment, which says what desktop it is on.
+        let cmd = command(["/bin/sh", "-c", "zenity --error --no-markup --width=420 --title=\"$$0\" --text=\"$$1\" || kdialog --title \"$$0\" --error \"$$1\" || xmessage -center -title \"$$0\" \"$$1\"", title.clone(), text.clone()])
+        cmd.env = .None
+        if move apart(cmd) is .Some(kid) { let_be(move kid) }
+        return
+    }
     let script: Vec<str> = ["/usr/bin/osascript", "-e", "on run a", "-e", "display alert (item 1 of a) message (item 2 of a) as critical", "-e", "end run", title.clone(), text.clone()]
     if move apart(command(script)) is .Some(kid) { let_be(move kid) }
 }
-
-/// The app's name as the person sees it.
-priv fn name_of(h: Here) -> str { h.bundle[(h.bundle.rfind("/") ?? 0) + 1..h.bundle.len() - 4].clone() }
 
 /// Starts the app again where it stands, if it is whole; exact when it has to be the very build that quit. One that is
 /// not is never started, and the person is told.
 priv fn resume(h: Here, how: str, exact: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let whole = match rule(h) {
-        .Ok(r) => sealed(h.bundle, if exact { bundle_rule(r, h.me.version, h.me.build) } else { r }),
+        .Ok(r) => sealed(h, h.bundle, r, if exact { h.me.version } else { "" }, h.me.build),
         // Where it cannot update itself it may well run.
         .Err(why) => why != CHANGED,
     }
-    if whole { begin(h.bundle, h.program, how) } else { word(h, how, "${name_of(h)} was not started again", CHANGED) }
+    if whole { begin(h.bundle, h.program, how) } else { word(h, how, "${h.name} was not started again", CHANGED) }
 }
 
 /// Lets a child live on without this process.
@@ -619,18 +733,17 @@ priv fn undo(h: Here, rule: str, j: Journal, how: str) needs { std.sys.Fs, std.s
     k.last = j.to_version.clone()
     gone("${h.dir}/spare")
     let _ = keep(h, k)
-    let before = bundle_rule(rule, j.from_version, j.from)
     let old = laid(h, "new")
-    let fell = "${name_of(h)} ${j.to_version} did not start well"
-    let whole = !old.is_empty() && sealed(old, before)
+    let fell = "${h.name} ${j.to_version} did not start well"
+    let whole = !old.is_empty() && sealed(h, old, rule, j.from_version, j.from)
     if whole && !exchanged_soon(old, j.bundle) {
         // The right to change the folder is gone, or a full disk has no room even for that. The new build stays, and its next start is a new trial.
         k.last = ""
         let _ = keep(h, k)
-        word(h, how, fell, "The version before it could not be put back. Open ${name_of(h)} again, or download it again from where you got it.")
+        word(h, how, fell, "The version before it could not be put back. Open ${h.name} again, or download it again from where you got it.")
         return
     }
-    if whole && !sealed(j.bundle, before) {
+    if whole && !sealed(h, j.bundle, rule, j.from_version, j.from) {
         // It was changed on the way in: out again.
         whole = false
         let _ = exchanged(old, j.bundle)
@@ -639,7 +752,7 @@ priv fn undo(h: Here, rule: str, j: Journal, how: str) needs { std.sys.Fs, std.s
     if !whole { k.last = "" }
     // Again: a disk that was full has room now that the build that lost is gone.
     let _ = keep(h, k)
-    if whole { begin(j.bundle, h.program, how) } else { word(h, how, fell, "The version before it is no longer as its maker signed it, so it was not put back. Download ${name_of(h)} again from where you got it.") }
+    if whole { begin(j.bundle, h.program, how) } else { word(h, how, fell, "The version before it is no longer as its maker signed it, so it was not put back. Download ${h.name} again from where you got it.") }
 }
 
 /// The waiting release put in the app's place, proved before and proved again where it stands. Between the two it is
@@ -653,7 +766,7 @@ priv fn swapped(h: Here, rule: str) -> Option<Journal> needs { std.sys.Fs, std.s
         for f in ["journal", "trial", "spare"] { gone("${h.dir}/$f") }
         return .None
     }
-    if sealed(h.bundle, bundle_rule(rule, f.version, f.build)) { return .Some(j) }
+    if sealed(h, h.bundle, rule, f.version, f.build) { return .Some(j) }
     // It changed between the proof and the swap.
     let _ = exchanged(app, h.bundle)
     settle(h)

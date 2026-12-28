@@ -2,7 +2,7 @@ namespace update
 
 priv const SHA: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-priv fn me() -> Me { Me { id: "com.example.a", version: "0.1.0", build: "41", channel: "latest", macos: "15.4" } }
+priv fn me() -> Me { Me { id: "com.example.a", version: "0.1.0", build: "41", channel: "latest", system: "15.4" } }
 
 priv fn release(build: str) -> Feed {
     Feed { feed: 1, id: "com.example.a", channel: "latest", version: "0.1.1", build: build.clone(), date: "2026-12-27T10:00:00Z", os: "mac", arch: "arm64", min_os: "15.0", files: [File { url: "A.zip", size: 9, sha256: SHA.clone() }] }
@@ -36,7 +36,7 @@ test "a feed for anything else, or from the past, is not believed" {
 }
 
 test "a build that failed here, or needs a newer macOS, is said and not taken" {
-    assert why(judge(release("42"), Me { failed: ["42"], ..me() }, true)) == "Version 0.1.1 did not start well on this Mac, so it is not tried again."
+    assert why(judge(release("42"), Me { failed: ["42"], ..me() }, true)) == "Version 0.1.1 did not start well here, so it is not tried again."
     assert why(judge(Feed { min_os: "26.0", ..release("42") }, me(), true)) == "Version 0.1.1 needs macOS 26.0 or newer."
 }
 
@@ -103,4 +103,21 @@ test "an archive holds one application and nothing that leads out of it" {
     for names in ["", "A.app/\nB.app/\n", "A.app/x\nREADME\n", "/A.app/x\n", "A.app/../../x\n", "../A.app/x\n", "A.app//x\n", "A.app/./x\n", "A.app\n", ".app/x\n", "A/x\n", "A.app/x\n__MACOSX/A.app/._x\n"] { assert app_in(names, "") is .None }
     assert app_in("A.app/x\n", "lrwxr-xr-x  2.1 unx 9 bx stor A.app/x\n") is .None
     assert unpacked("9 files, 123456 bytes uncompressed, 999 bytes compressed:  70.0%\n") == .Some(123456) && unpacked("Empty zipfile.") is .None
+}
+test "on Linux an app takes the AppImage of its own system's feed, and says which C library a build needs" {
+    let mine = Me { os: "linux", arch: "x64", system: "2.35", ..me() }
+    let f = Feed { os: "linux", arch: "x64", min_os: "2.34", files: [File { url: "a.deb", size: 9, sha256: SHA.clone() }, File { url: "A.AppImage", size: 9, sha256: SHA.clone() }], ..release("42") }
+    assert judge(f, mine, true) is .Take { file, .. } && file.url == "A.AppImage"
+    assert judge(release("42"), mine, true) is .Bad(_) && judge(f, me(), true) is .Bad(_)
+    assert why(judge(Feed { min_os: "2.40", ..f }, mine, true)) == "Version 0.1.1 needs a system with glibc 2.40 or newer."
+}
+
+test "a seal is one block, read back only as it was written" {
+    let s = Seal { id: "com.example.a", version: "1.2.0", build: "42", signature: "c2ln" }
+    let text = seal_text(s)
+    assert text.len() == SEAL && read_seal(text) == .Some(s.clone())
+    assert read_seal(text.replace("seal 1", "seal 2")) is .None && read_seal("${text} ") is .None && read_seal(text.trim()) is .None && read_seal("") is .None
+    assert seal_text(Seal { version: "1".repeat(SEAL), ..s }).is_empty()
+    // What is signed for a feed can never be read as signed for an app.
+    assert app_words("a.b", "1", "2", SHA) != feed_words("a.b", SHA) && !feed_words("a.b", SHA).starts_with("marrow app")
 }
