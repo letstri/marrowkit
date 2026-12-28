@@ -104,6 +104,12 @@ narrows or scrolls under a still pointer keeps the row the keys chose, and `prim
 is the row it moved to. `prim.LostPress` tells of a press whose release never came (a native menu took it),
 for the app to cancel: until then `ui` gives nothing the hover.
 
+`prim.Menu` is a menu: its rows (`prim.Entry`), what is lit in each panel open, what was typed, what the pointer is
+on its way to. The app hands it every message (`m.on(e, rows, mut root)`) and learns what was taken. A kit draws it:
+`prim.opens` after the control that opens it, `prim.menu_rows` after the box that holds a panel's rows, `prim.menu_row`
+on each row, and `m.layer(panels, home, wrap)` among the layers. `Layer.rest` is a message for when the pointer has
+rested a while, for any layer that waits: `FrameOut.sends` brings it. `prim.Typed` is the typing alone.
+
 The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim.FieldPress`,
 `prim.rove`, `prim.place_at`, `prim.window` (equal rows of which only those in view are built),
 `prim.Column` (the same for rows of any height), `prim.Tiles`, the editor's layout and drawing.

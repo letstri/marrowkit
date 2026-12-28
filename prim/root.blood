@@ -149,6 +149,11 @@ pub struct Root {
     off: bool = false,
     /// Whether what has the keyboard leaves Enter to the window (`turned_once`).
     turns: bool = false,
+    /// The rows of the menu open, by their marks, with what shows of each; the one a key lit last; and what a
+    /// layer waits for (`Rest`), by its number, and since when (-1 once told).
+    rows: Vec<(u32, ui.Rect)> = [],
+    sought: ui.Id = ui.Id.none(),
+    resting: Option<(u64, i64)> = .None,
     /// The screen shown (`screen`), and whether the keyboard is still to be put on it.
     at_screen: ui.Id = ui.Id.none(),
     entering: bool = false,
@@ -201,6 +206,8 @@ pub struct FrameOut {
     left: bool = false,
     /// The layers a person just meant to close, by their roots, and why (`sends`).
     shut: Vec<(ui.Id, Why)> = [],
+    /// The innermost layer has waited for what it asked to (`Layer.rest`).
+    rested: bool = false,
     /// Nanoseconds until the root next changes by the clock alone (a caret's blink, a tooltip's
     /// delay, a toast's end, a scroller's): a loop that sleeps wakes by then and calls
     /// `Root.frame` again. 0 for never.
@@ -220,6 +227,7 @@ pub fn FrameOut.sends<Msg: std.Clone>(o: FrameOut, layers: Vec<Layer<Msg>>, wrap
         out.push(m.clone())
     }
     for (root, why) in o.shut { for l in layers { if l.scope.root == root { if l.says(why) is .Some(m) { out.push(m.clone()) } } } }
+    if o.rested && !layers.is_empty() && layers[layers.len() - 1].rest is .Some(w) { out.push(w.msg.clone()) }
     out
 }
 
@@ -290,6 +298,17 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         out.again = true
     }
     if sync_scrolls(mut scene, mut r.scrolls, f.now, f.own) { out.again = true }
+    let rows = row_boxes(scene)
+    if rows != r.rows {
+        r.rows = rows
+        out.again = true
+    }
+    let sought = first_marked(scene, SOUGHT, ui.Id.none())
+    if sought != r.sought {
+        r.sought = sought
+        let round = scrolls_round(scene, sought)
+        if !round.is_empty() { r.reveal(round[0], sought) }
+    }
     if r.show is .Some(s) {
         let (list, row) = (s.list, s.row)
         r.show = .None
@@ -364,6 +383,16 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     r.bound_for = ui.Id.none()
     out.shut = shutting(scene, layers, [o.scope.root for o in open], Heard { pressed, moved: went, behind: out.left }, { id => boxes.any(|b| b.0 == id.bits) && scene.rect_of(id) is .None })
     r.down = down
+    let waits: Option<(u64, i64)> = .None
+    if !layers.is_empty() && layers[layers.len() - 1].rest is .Some(w) {
+        let since = if r.resting is .Some((n, at)) && n == w.n { at } else { f.now }
+        if since >= 0 && f.now - since >= w.ns {
+            since = -1
+            out.rested = true
+        } else if since >= 0 { out.wake(w.ns - (f.now - since)) }
+        waits = .Some((w.n, since))
+    }
+    r.resting = waits
     if out.turn.moved is .Some(_) || was != (r.focus.key, r.ring) || f.still != r.still { out.again = true }
     r.key = f.key
     r.still = f.still

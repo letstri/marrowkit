@@ -1,0 +1,158 @@
+namespace prim
+
+priv fn m_items() -> Vec<Entry> {
+    [Entry { label: "File", kind: .Label }, Entry { label: "New Tab" }, Entry { label: "New File" }, Entry { label: "Print", off: true }, Entry { kind: .Rule }, Entry { label: "Share", kind: .Submenu }, Entry { label: "Copy", depth: 1 }, Entry { label: "Send", kind: .Submenu, depth: 1 }, Entry { label: "Mail", depth: 2 }, Entry { label: "Save" }, Entry { label: "Wrap", kind: .Check { on: false } }]
+}
+
+priv fn m_open(lit: Start) -> Menu {
+    let (m, r) = (Menu {}, Root {})
+    let _ = m.on(MenuMsg.Open { why: .TriggerPress, from: ui.key("b"), lit }, m_items(), mut r)
+    m
+}
+
+priv fn m_keys(mut m: Menu, keys: Vec<ui.KeyIn>) -> MenuDid {
+    let r = Root {}
+    let did = MenuDid.Nothing
+    for key in keys { did = m.on(MenuMsg.Key { key }, m_items(), mut r) }
+    did
+}
+
+test "menu: it opens on none, on the first row that can be taken, on the last, or on one, and a second opening closes it" {
+    assert m_open(.None).lit == [.None] && m_open(.First).lit == [.Some(1)] && m_open(.Last).lit == [.Some(10)]
+    assert m_open(.At { i: 2 }).lit == [.Some(2)] && m_open(.At { i: 3 }).lit == [.Some(1)] && m_open(.At { i: 99 }).lit == [.Some(1)]
+    let (m, r) = (m_open(.First), Root {})
+    assert m.on(MenuMsg.Open { why: .TriggerPress, from: ui.key("b"), lit: .First }, m_items(), mut r) == MenuDid.Closed { why: .TriggerPress } && !m.open()
+}
+
+test "menu: its rows are those of its own depth, and those of the row lit in the panel before" {
+    let m = m_open(.At { i: 5 })
+    assert m.rows(m_items(), 0) == [0, 1, 2, 3, 4, 5, 9, 10] && m.rows(m_items(), 1) == [6, 7]
+    let _ = m_keys(mut m, [.Right, .Down, .Right])
+    assert m.lit == [.Some(5), .Some(7), .Some(8)] && m.rows(m_items(), 2) == [8]
+    let _ = m_keys(mut m, [.Left])
+    assert m.lit == [.Some(5), .Some(7)]
+    let _ = m_keys(mut m, [.Left, .Left])
+    assert m.lit == [.Some(5)]
+}
+
+test "menu: a row far in is taken by its own place, and closes it all; Space on one that turns stays" {
+    let m = m_open(.At { i: 5 })
+    assert m_keys(mut m, [.Right, .Down, .Enter, .Enter]) == MenuDid.Took { at: 8, why: .ItemPress } && m.lit.is_empty()
+    let c = m_open(.Last)
+    assert m_keys(mut c, [.Space]) == MenuDid.Took { at: 10, why: .ItemPress } && c.open()
+    assert m_keys(mut c, [.Enter]) == MenuDid.Took { at: 10, why: .ItemPress } && !c.open()
+}
+
+test "menu: typing goes on from what was typed for half a second, a letter typed again steps on, and a space alone types nothing" {
+    let (items, rows) = (m_items(), m_open(.First).rows(m_items(), 0))
+    let t = Typed {}
+    assert t.goes("s", 0, items, rows, .None) == .Some(5) && t.goes("a", TYPE_REST - 1, items, rows, .Some(5)) == .Some(9)
+    let again = Typed {}
+    assert again.goes("s", 0, items, rows, .None) == .Some(5) && again.goes("S", 1, items, rows, .Some(5)) == .Some(9) && again.goes("s", 2, items, rows, .Some(9)) == .Some(5)
+    let late = Typed {}
+    assert late.goes("s", 0, items, rows, .None) == .Some(5) && late.goes("n", TYPE_REST, items, rows, .Some(5)) == .Some(1)
+    let words = Typed {}
+    assert words.goes(" ", 0, items, rows, .None) is .None && !words.going(0)
+    assert words.goes("n", 1, items, rows, .Some(2)) == .Some(1)
+    for c in ["e", "w", " "] { assert words.goes(c, 1, items, rows, .Some(1)) == .Some(1) }
+    assert words.goes("f", 2, items, rows, .Some(1)) == .Some(2)
+    assert words.goes("p", TYPE_REST * 2, items, rows, .Some(1)) is .None
+}
+
+test "menu: the way to a panel beside it is the triangle to its near side, going on" {
+    let panel = ui.Rect.new(200.0, 0.0, 100.0, 100.0)
+    let from: (f32, f32) = (100.0, 10.0)
+    assert toward(from, from, (150.0, 40.0), panel) && !toward(from, from, (150.0, 70.0), panel)
+    // Straight down, back the other way, and turning back on the way.
+    assert !toward(from, from, (100.0, 30.0), panel) && !toward(from, from, (90.0, 10.0), panel) && !toward(from, (160.0, 40.0), (150.0, 40.0), panel)
+    let left = ui.Rect.new(0.0, 0.0, 80.0, 100.0)
+    assert toward(from, from, (90.0, 20.0), left) && !toward(from, from, (110.0, 20.0), left)
+}
+
+/// A root whose last frame drew `rows` one under another, each 20 high, the panels side by side.
+priv fn m_root(rows: Vec<(u64, u64)>) -> Root {
+    let r = Root {}
+    let feet: Vec<u64> = [0, 0, 0]
+    for (i, level) in rows {
+        r.rows.push((i.to_u32(), ui.Rect.new(level.to_f32() * 100.0, feet[level].to_f32() * 20.0, 100.0, 20.0)))
+        feet[level] += 1
+    }
+    r
+}
+
+priv fn m_drawn() -> Root { m_root([(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (9, 0), (10, 0), (6, 1), (7, 1)]) }
+
+/// A menu a press at (10, 210), under its rows, opened at the time 0 and holds.
+priv fn m_held() -> Menu {
+    let (m, r) = (Menu {}, m_drawn())
+    let _ = m.on(MenuMsg.Open { why: .TriggerPress, from: ui.key("b"), lit: .None, down: .Some((10.0, 210.0, 0)) }, m_items(), mut r)
+    m
+}
+
+test "menu: a press held for a moment, or moved off, takes the row it is let go on; a quick one, and one let go on the control, leave it open" {
+    let r = m_drawn()
+    let quick = m_held()
+    // A quick click whose menu came up under the pointer.
+    let under = Menu { down: .Some((10.0, 30.0, 0)), ..m_held() }
+    assert under.on(MenuMsg.Up { x: 10.0, y: 32.0, at: HOLD_NS - 1, home: false }, m_items(), mut r) == MenuDid.Nothing && under.open()
+    let same = Menu { down: .Some((10.0, 30.0, 0)), ..m_held() }
+    assert same.on(MenuMsg.Up { x: 10.0, y: 32.0, at: HOLD_NS, home: false }, m_items(), mut r) == MenuDid.Took { at: 1, why: .ItemPress }
+    assert quick.on(MenuMsg.Up { x: 10.0, y: 30.0, at: 1, home: false }, m_items(), mut r) == MenuDid.Took { at: 1, why: .ItemPress }
+    let home = m_held()
+    assert home.on(MenuMsg.Up { x: 10.0, y: 215.0, at: HOLD_NS * 2, home: true }, m_items(), mut r) == MenuDid.Nothing && home.open()
+    let off = m_held()
+    assert off.on(MenuMsg.Up { x: 900.0, y: 900.0, at: HOLD_NS, home: false }, m_items(), mut r) == MenuDid.Closed { why: .OutsidePress }
+    // A release with no press of its own takes nothing.
+    let none = m_open(.First)
+    assert none.on(MenuMsg.Up { x: 10.0, y: 30.0, at: HOLD_NS, home: false }, m_items(), mut r) == MenuDid.Nothing && none.open()
+    // Nor does one on a row that is off.
+    let dead = m_held()
+    assert dead.on(MenuMsg.Up { x: 10.0, y: 70.0, at: HOLD_NS, home: false }, m_items(), mut r) == MenuDid.Nothing
+}
+
+test "menu: the pointer lights the row it moves to and scrolls nothing; still, it leaves the row a key lit; off the rows, none is" {
+    let (m, r) = (m_open(.First), m_drawn())
+    let _ = m.on(MenuMsg.Over { x: 10.0, y: 50.0 }, m_items(), mut r)
+    assert m.lit == [.Some(2)] && !m.seek
+    let _ = m_keys(mut m, [.Up])
+    assert m.lit == [.Some(1)] && m.seek
+    let _ = m.on(MenuMsg.Over { x: 10.0, y: 50.0 }, m_items(), mut r)
+    assert m.lit == [.Some(1)] && m.seek
+    let _ = m.on(MenuMsg.Over { x: 10.0, y: 70.0 }, m_items(), mut r)
+    assert m.lit == [.None]
+    let _ = m.on(MenuMsg.Over { x: 10.0, y: 30.0 }, m_items(), mut r)
+    let _ = m.on(MenuMsg.Off { level: 0 }, m_items(), mut r)
+    assert m.lit == [.None]
+}
+
+test "menu: a panel opens beside its row once the pointer rested there, a press in it is inside, and leaving the first panel leaves it" {
+    let (m, r) = (m_open(.None), m_drawn())
+    let _ = m.on(MenuMsg.Over { x: 10.0, y: 110.0 }, m_items(), mut r)
+    let layer = m.layer([ui.key("one")], ui.key("home"), { move e => e })
+    assert m.lit == [.Some(5)] && layer is .Some(l) && l.rest is .Some(rest) && rest.ns == SUB_REST
+    let _ = m.on(MenuMsg.Rest, m_items(), mut r)
+    assert m.lit == [.Some(5), .None]
+    let _ = m.on(MenuMsg.Off { level: 0 }, m_items(), mut r)
+    assert m.lit == [.Some(5), .None]
+    let two = m.layer([ui.key("one"), ui.key("two")], ui.key("home"), { move e => e })
+    assert two is .Some(l) && l.beside == [ui.key("two")] && l.rest is .None
+}
+
+priv fn m_key(key: ui.KeyIn, repeat: bool) -> ui.InputEvent {
+    ui.InputEvent { kind: .Key { key, repeat }, x: 0.0, y: 0.0, rect: ui.Rect.zero(), mods: ui.Mods {}, time_ns: 0 }
+}
+
+test "menu: a key held down opens and takes nothing over again" {
+    for k in [ui.KeyIn.Enter, ui.KeyIn.Space] {
+        assert rows_hear(m_key(k, true), 0, Typed {}) is ui.Reply.Take && rows_hear(m_key(k, false), 0, Typed {}) is ui.Reply.Send(_)
+        assert control_hears(m_key(k, true), false, Typed {}, ui.key("b"), .None, false) is ui.Reply.Take && control_hears(m_key(k, false), false, Typed {}, ui.key("b"), .None, false) is ui.Reply.Send(_)
+        // Open, its control takes them for the rows.
+        assert control_hears(m_key(k, false), true, Typed {}, ui.key("b"), .None, false) is ui.Reply.Take
+    }
+    assert control_hears(m_key(.Tab, false), true, Typed {}, ui.key("b"), .None, false) is ui.Reply.Pass
+}
+
+test "menu: a row that is off or no row takes nothing" {
+    let (m, r) = (m_open(.First), m_drawn())
+    for i in [0u64, 3, 4, 99] { assert m.on(MenuMsg.Take { i }, m_items(), mut r) == MenuDid.Nothing && m.open() }
+}

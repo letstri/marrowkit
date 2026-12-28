@@ -12,7 +12,7 @@ The first release.
   redirects, and a bounded history with `admit`, `hold` and `land` for data that loads.
 - `flow`: `Resource` with `due` and the suspense phases, `Jobs`, `Kept`, `Beats`.
 - `edit`: the editor's model.
-- `prim`: focus, layers and popups that say why they close, selection, scrolling, field presses, groups that are one Tab stop with arrows in them, placement and the rest of
+- `prim`: focus, layers, popups and menus that say why they close, selection, scrolling, field presses, groups that are one Tab stop with arrows in them, placement and the rest of
   the behaviours, with `Root` as their one owner; `Sprung` and `Glide` for what an app moves by
   hand. `Root.dock` is tabs and splits dragged about a window: `drags`, `seams`, and `Dock.on` for
   what a drop did; what a press changed there moves to its place (`Dock.shown`), and its model names
@@ -72,6 +72,17 @@ Take the new `kit/` and the packages together.
   `confirm(mut v, key, c, p, t, { e => … })` take the popup and draw nothing while it is closed.
 - A press outside closes a menu or a popover as it goes down. Tab closes a menu, and goes on from what it opened from; so does
   another app in front.
+- A menu is a `prim.Menu` in place of `ui.kit.MenuState`, its rows `prim.Entry` in place of `ui.kit.MenuEntry`, with one
+  message: `Msg.Open`, `Close`, `Step` and `Take` are `Msg.Size { e: prim.MenuMsg }`, answered by
+  `if a.size.on(move e, rows, mut a.root) is prim.MenuDid.Took { at, .. } { a.chosen = at }`.
+  `select(mut v, key, name, a.size, rows, chosen, placeholder, w, t, { move e => … })` is the control and
+  `select_menu(mut v, key, a.size, rows, chosen, vp, a.root, t, { move e => … })` its list; a button's menu is
+  `menu_button` and `menu`. `menu_layer(a.size, root, key, { move e => … })` is their layer. `menu_opened`,
+  `menu_opened_at` and `menu_lit` are gone: a menu opens lit as what opened it says, and scrolls by itself.
+- A menu's rows may turn on (`Check`, `Radio`) or open a menu beside them (`Submenu`). A press opens it as it goes down and
+  may be let go on a row; opened by the pointer it has nothing lit, and the pointer lights rows. More letters go on from the
+  first, Page Up and Page Down go to its ends, and the arrows stop there in place of going round. A closed select takes
+  letters, and opens by the arrows.
 - `popover` is new, and `State.open` is heard as expanded. `State.on` is for a button that stays on or off.
 
 ### If you copied the kit before 28 December 2026

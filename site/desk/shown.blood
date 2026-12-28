@@ -6,13 +6,19 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
+priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
         Did.Press => "press",
         Did.Take { i } => "take $i",
-        Did.Step { .. } => "step",
+        Did.Menu { e } => match e {
+            prim.MenuMsg.Key { key, .. } => match key { ui.KeyIn.Enter | ui.KeyIn.Space => "take", ui.KeyIn.Right => "open", ui.KeyIn.Left => "close", _ => "step" },
+            prim.MenuMsg.Type { .. } => "step",
+            prim.MenuMsg.Take { .. } => "take",
+            prim.MenuMsg.Close { .. } => "close",
+            _ => "move",
+        },
         Did.Text { s } => "text $s",
         Did.Seek { .. } => "seek",
         Did.Dock { .. } => "dock",
@@ -139,9 +145,13 @@ priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
 
 /// A list of actions opened from a control, with the arrow keys and letters.
 priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
-    let entries = [ui.kit.MenuEntry.Action { id: "edit", label: "Edit", shortcut: "⌘E" }, ui.kit.MenuEntry.Action { id: "copy", label: "Duplicate" }, ui.kit.MenuEntry.Action { id: "move", label: "Move", disabled: true }, ui.kit.MenuEntry.Separator, ui.kit.MenuEntry.Action { id: "delete", label: "Delete", destructive: true }]
-    menu(mut v, "menu", ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, entries, menu_opened(entries), 200.0, t.body, t, { s => Did.Step { s } }, { i => Did.Take { i } })
+    let items = [prim.Entry { label: "Edit", keys: "⌘E" }, prim.Entry { label: "Duplicate" }, prim.Entry { label: "Move", off: true }, prim.Entry { label: "Pinned", kind: .Check { on: true } }, prim.Entry { label: "Share", kind: .Submenu }, prim.Entry { label: "Copy Link", depth: 1 }, prim.Entry { label: "By Mail", depth: 1 }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
+    let open = menu_open()
+    let at = prim.Root { rects: [(open.from.bits, ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0))] }
+    menu(mut v, "menu", open, items, ui.Rect.new(0.0, 0.0, v.width(), v.height()), at, 200.0, t.body, t, { move e => Did.Menu { e } })
 }
+
+priv fn menu_open() -> prim.Menu { prim.Menu { popup: prim.Popup { open: true }, from: ui.key("from"), lit: [.Some(0)] } }
 
 /// A panel beside the page, opened from its control, with controls of its own.
 priv fn show_popover(mut v: ui.View<Did>, t: Theme) {
@@ -390,11 +400,11 @@ priv fn tall(name: str) -> f32 {
 /// A window with one component in it, its focus and ring `prim`'s.
 priv struct Stage { name: str, dark: bool, root: prim.Root = prim.Root {}, sent: Vec<str> = [] }
 
-/// What is open in it: the popover, for its keys.
+/// What is open in it: the popover or the menu, for its keys.
 priv fn Stage.layers(s: Stage) -> Vec<prim.Layer<Did>> {
     let at = ui.key("root").child("shown")
     let p = prim.Popup { open: s.name == "popover" }
-    prim.layers([p.layer(.Popover, panel_id(at, "panel"), popover_in(at, "panel").child("wide"), at.child("size"), { e => Did.Pop { e } })])
+    prim.layers([p.layer(.Popover, panel_id(at, "panel"), popover_in(at, "panel").child("wide"), at.child("size"), { e => Did.Pop { e } }), if s.name == "menu" { menu_layer(menu_open(), at, "menu", { move e => Did.Menu { e } }) } else { .None }])
 }
 
 impl ui.App<Did> for Stage {

@@ -1,0 +1,481 @@
+namespace prim
+
+// A menu: what it holds (`Entry`), one value in the app's state (`Menu`), one message (`MenuMsg`), one
+// `on`, and what came of it (`MenuDid`). A menu opened from a button, a select's list and a menu inside a
+// menu are the same thing, opened each in its own way. The keyboard stays on the first panel's rows
+// however many are open: the highlight says where it is.
+
+/// What a row of a menu is.
+@derive(Copy, Eq, Show)
+pub enum EntryKind {
+    Action
+    /// One turned on and off, and one of several: each with its mark while `on`.
+    Check { on: bool }
+    Radio { on: bool }
+    /// One that opens a panel beside it, of the rows after it that are one `depth` further in.
+    Submenu
+    /// A line between rows, and a name over some. Neither can be taken.
+    Rule
+    Label
+}
+
+/// A row of a menu: its words, the shortcut that does the same (`keys`, words alone: the app binds it),
+/// whether it cannot be taken now (`off`) and whether it destroys. A menu inside a menu is in the same
+/// list, right after its `Submenu`, each row `depth` 1, so a row has one place however far in it is.
+@derive(Eq, Show)
+pub struct Entry { label: str = "", kind: EntryKind = EntryKind.Action, keys: str = "", off: bool = false, destructive: bool = false, depth: u64 = 0 }
+
+/// Whether the highlight comes to it.
+pub fn Entry.takes(e: Entry) -> bool { !e.off && !(e.kind is EntryKind.Rule | EntryKind.Label) }
+
+/// What typing the start of a row's words has heard so far. A letter goes to the next row that starts with
+/// it, more to one that starts with them all, and the same letter again to the next still.
+@derive(Eq, Show)
+pub struct Typed { text: str = "", at: u64 = 0, same: bool = false }
+
+/// How long after a letter another still goes on from it.
+pub const TYPE_REST: u64 = 500_000_000
+
+/// Whether letters heard before `now` (nanoseconds, `InputEvent.time_ns`) are still being added to:
+/// then Space is one more.
+pub fn Typed.going(t: Typed, now: u64) -> bool { !t.text.is_empty() && now < t.at + TYPE_REST }
+
+/// Which of `rows` (places in `items`) `text`, typed `now` with the highlight on `from`, goes to; none when no row that can be taken
+/// starts so.
+pub fn Typed.goes(mut t: Typed, text: str, now: u64, items: [Entry], rows: [u64], from: Option<u64>) -> Option<u64> {
+    if !t.going(now) { t = Typed {} }
+    let key = std.text.lower(text)
+    if key.is_empty() || (key == " " && t.text.is_empty()) { return .None }
+    t.same = t.text.is_empty() || (t.same && t.text.ends_with(key) && t.text.len() % key.len() == 0)
+    let again = t.same && !t.text.is_empty()
+    t.at = now
+    t.text = "${t.text}$key"
+    let place: Option<u64> = if from is .Some(f) { rows.find_index(|r| r == f) } else { .None }
+    let at = place ?? 0
+    let next = if place is .Some(i) { i + 1 } else { 0 }
+    if again {
+        if starting(items, rows, t.text, at) is .Some(i) { return .Some(i) }
+        return starting(items, rows, key, next)
+    }
+    starting(items, rows, t.text, if t.text == key { next } else { at })
+}
+
+/// The first of `rows` from the `from`th on, and round, that can be taken and starts with `text`.
+priv fn starting(items: [Entry], rows: [u64], text: str, from: u64) -> Option<u64> {
+    for k in 0..rows.len() {
+        let i = rows[(from + k) % rows.len()]
+        if items[i].takes() && std.text.lower(items[i].label).starts_with(text) { return .Some(i) }
+    }
+    .None
+}
+
+/// Where the highlight is as a menu opens.
+@derive(Copy, Eq, Show)
+pub enum Start { None, First, Last, At { i: u64 } }
+
+/// A menu, closed until its control or the app opens it.
+@derive(Eq, Show)
+pub struct Menu {
+    popup: Popup = Popup {},
+    /// The control it hangs from.
+    from: ui.Id = ui.Id.none(),
+    /// The highlight in each panel open: the menu's own, then those opened from it.
+    lit: Vec<Option<u64>> = [],
+    typed: Typed = Typed {},
+    /// The highlight came by a key or the opening, so it scrolls into sight; one the pointer brings does not.
+    seek: bool = false,
+    /// Where the press that opened it went down, and when, until it is let go.
+    down: Option<(f32, f32, u64)> = .None,
+    /// Where the pointer was last, and where it was last on the row whose panel is open.
+    at: Option<(f32, f32)> = .None,
+    apex: Option<(f32, f32)> = .None,
+    /// What the pointer resting does, and a number of its own.
+    rest: Option<(u64, Resting)> = .None,
+    rests: u64 = 0,
+}
+
+@derive(Copy, Eq, Show)
+priv enum Resting { Open, Go { x: f32, y: f32 } }
+
+/// How long the pointer rests on a row before its panel opens, or, on its way to that panel, before the row
+/// it is over is meant after all.
+pub const SUB_REST: i64 = 100_000_000
+
+/// How long a press is held, or how far it goes, to take a row where it is let go.
+pub const HOLD_NS: u64 = 200_000_000
+pub const HOLD_PT: f32 = 4.0
+
+/// What a menu's control, its rows and the root send. The app hands each to `Menu.on`.
+@derive(Eq, Show)
+pub enum MenuMsg {
+    /// Opens it from the control `from`; `down` is where and when the press that did is held.
+    Open { why: Why, from: ui.Id, lit: Start, down: Option<(f32, f32, u64)> = .None }
+    Close { why: Why }
+    Key { key: ui.KeyIn, ends: bool = false }
+    /// Text typed: on the rows, or on a closed select whose chosen one is `from`.
+    Type { text: str, at: u64, from: Option<u64> = .None }
+    /// The pointer is over it, off panel `level`, or let go after a press on the control (on the control or not).
+    Over { x: f32, y: f32 }
+    Off { level: u64 }
+    Up { x: f32, y: f32, at: u64, home: bool }
+    /// The row at `i` was pressed.
+    Take { i: u64 }
+    Rest
+    Stay
+}
+
+/// What `Menu.on` did.
+@derive(Copy, Eq, Show)
+pub enum MenuDid {
+    Nothing,
+    Opened { why: Why },
+    Closed { why: Why },
+    /// The row at `at` was taken. `why` is `ItemPress`, or `ListNavigation` for a letter typed at a closed
+    /// select. Told of a `Check` or a `Radio` too: turn it on or off.
+    Took { at: u64, why: Why },
+}
+
+/// The rows of panel `level` by their places in `items`: the menu's own, or those of the row lit in the
+/// panel before.
+pub fn Menu.rows(m: Menu, items: [Entry], level: u64) -> Vec<u64> {
+    if level == 0 { return [i for i in 0..items.len() if items[i].depth == 0] }
+    if level > m.lit.len() { return [] }
+    let .Some(from) = m.lit[level - 1] else { return [] }
+    let out: Vec<u64> = []
+    if from >= items.len() || !(items[from].kind is EntryKind.Submenu) { return out }
+    for i in from + 1..items.len() {
+        if items[i].depth <= items[from].depth { break }
+        if items[i].depth == items[from].depth + 1 { out.push(i) }
+    }
+    out
+}
+
+/// Whether it is open.
+pub fn Menu.open(m: Menu) -> bool { m.popup.open }
+
+/// `items` are those it is drawn with.
+pub fn Menu.on(mut m: Menu, move e: MenuMsg, items: [Entry], mut r: Root) -> MenuDid {
+    match move e {
+        MenuMsg.Open { why, from, lit, down } => {
+            if m.popup.open { return m.shut(why) }
+            // The frame before knows of no press: what this one opens comes as the pointer's.
+            if down is .Some(_) { r.by_key = false }
+            let own = m.rows(items, 0)
+            let at: Option<u64> = match lit { .None => .None, .First => step_in(items, own, .None, true), .Last => step_in(items, own, .None, false), .At { i } => if i < items.len() && items[i].takes() { .Some(i) } else { step_in(items, own, .None, true) } }
+            m = Menu { popup: Popup { open: true, by: why }, from, lit: [at], seek: true, down, rests: m.rests }
+            MenuDid.Opened { why }
+        }
+        MenuMsg.Close { why } => m.shut(why),
+        MenuMsg.Key { key, ends } => m.key(key, ends, items),
+        MenuMsg.Type { text, at, from } => {
+            let level = if m.lit.is_empty() { 0 } else { m.lit.len() - 1 }
+            let its = m.rows(items, level)
+            let now = if m.popup.open { m.lit[level] } else { from }
+            let to = m.typed.goes(text, at, items, its, now)
+            if to is .Some(i) {
+                if !m.popup.open { return if to == from { MenuDid.Nothing } else { MenuDid.Took { at: i, why: .ListNavigation } } }
+                m.light(level, to)
+                m.seek = true
+            }
+            MenuDid.Nothing
+        }
+        MenuMsg.Over { x, y } => {
+            if m.popup.open && m.at != .Some((x, y)) { m.over(x, y, items, r, false) }
+            MenuDid.Nothing
+        }
+        MenuMsg.Off { level } => {
+            if m.popup.open && level + 1 == m.lit.len() { m.light(level, .None) }
+            MenuDid.Nothing
+        }
+        MenuMsg.Up { x, y, at, home } => {
+            let was = m.down
+            m.down = .None
+            let .Some((x0, y0, t0)) = was else { return MenuDid.Nothing }
+            if !m.popup.open || home { return MenuDid.Nothing }
+            let held = at >= t0 + HOLD_NS
+            if !held && std.f32.abs(x - x0) + std.f32.abs(y - y0) <= HOLD_PT { return MenuDid.Nothing }
+            if r.row_at(x, y, items) is .Some(i) { return m.take(i, items, true) }
+            // Let go off it all, as a menu of the Mac's is left.
+            if held { m.shut(.OutsidePress) } else { MenuDid.Nothing }
+        }
+        MenuMsg.Take { i } => m.take(i, items, true),
+        MenuMsg.Rest => {
+            let was = m.rest
+            m.rest = .None
+            if was is .Some((_, Resting.Go { x, y })) { m.over(x, y, items, r, true) }
+            else if was is .Some(_) { let _ = m.enter(items, false) }
+            MenuDid.Nothing
+        }
+        MenuMsg.Stay => MenuDid.Nothing,
+    }
+}
+
+priv fn Menu.shut(mut m: Menu, why: Why) -> MenuDid {
+    if !m.popup.open { return MenuDid.Nothing }
+    m = Menu { rests: m.rests }
+    MenuDid.Closed { why }
+}
+
+/// Which of `rows` comes after `from` (or before it) and can be taken: none past an end, as in a menu of the
+/// Mac's. From none, the first or the last.
+priv fn step_in(items: [Entry], rows: [u64], from: Option<u64>, on: bool) -> Option<u64> {
+    let n = rows.len()
+    let at: Option<u64> = if from is .Some(f) { rows.find_index(|r| r == f) } else { .None }
+    let left = match at { .Some(i) => if on { n - i - 1 } else { i }, .None => n }
+    for k in 0..left {
+        let i = rows[if on { n - left + k } else { left - 1 - k }]
+        if items[i].takes() { return .Some(i) }
+    }
+    .None
+}
+
+/// Puts panel `level`'s highlight on `to`; those opened from it close.
+priv fn Menu.light(mut m: Menu, level: u64, to: Option<u64>) {
+    let same = m.lit[level] == to
+    m.lit = m.lit[0..level].to_vec()
+    m.lit.push(to)
+    m.apex = .None
+    if !same { m.rest = .None }
+}
+
+/// Opens the panel of the row lit, its first row lit when a key did; false when it has none.
+priv fn Menu.enter(mut m: Menu, items: [Entry], by_key: bool) -> bool {
+    if m.lit.is_empty() { return false }
+    let its = m.rows(items, m.lit.len())
+    if its.is_empty() { return false }
+    m.lit.push(if by_key { step_in(items, its, .None, true) } else { .None })
+    m.seek = by_key
+    m.typed = Typed {}
+    m.apex = m.at
+    true
+}
+
+priv fn Menu.key(mut m: Menu, key: ui.KeyIn, ends: bool, items: [Entry]) -> MenuDid {
+    if !m.popup.open { return MenuDid.Nothing }
+    let level = m.lit.len() - 1
+    let its = m.rows(items, level)
+    let at = m.lit[level]
+    let to = match key {
+        ui.KeyIn.Home | ui.KeyIn.PageUp => step_in(items, its, .None, true),
+        ui.KeyIn.End | ui.KeyIn.PageDown => step_in(items, its, .None, false),
+        ui.KeyIn.Down => step_in(items, its, if ends { .None } else { at }, !ends),
+        ui.KeyIn.Up => step_in(items, its, if ends { .None } else { at }, ends),
+        ui.KeyIn.Right => {
+            let _ = m.enter(items, true)
+            return MenuDid.Nothing
+        }
+        ui.KeyIn.Left => {
+            if level > 0 { m.light(level - 1, m.lit[level - 1]) }
+            return MenuDid.Nothing
+        }
+        ui.KeyIn.Enter | ui.KeyIn.Space => return if at is .Some(i) { m.keyed(i, items, !(key is ui.KeyIn.Space)) } else { MenuDid.Nothing },
+        _ => return MenuDid.Nothing,
+    }
+    if to is .Some(_) { m.light(level, to) }
+    m.seek = true
+    m.typed = Typed {}
+    MenuDid.Nothing
+}
+
+priv fn Menu.keyed(mut m: Menu, i: u64, items: [Entry], closes: bool) -> MenuDid {
+    m.seek = true
+    m.take(i, items, closes)
+}
+
+/// Takes a row: its panel opens, or the menu closes; but one turned on or off by Space stays, to turn another.
+priv fn Menu.take(mut m: Menu, i: u64, items: [Entry], closes: bool) -> MenuDid {
+    if !m.popup.open || i >= items.len() || !items[i].takes() { return MenuDid.Nothing }
+    let level = items[i].depth
+    if items[i].kind is EntryKind.Submenu {
+        if m.lit.len() == level + 1 {
+            m.light(level, .Some(i))
+            let _ = m.enter(items, m.down is .None && m.seek)
+        }
+        return MenuDid.Nothing
+    }
+    if closes || items[i].kind is EntryKind.Action { let _ = m.shut(.ItemPress) }
+    MenuDid.Took { at: i, why: .ItemPress }
+}
+
+/// The pointer is at a point, having moved there (or `meant`: rested there).
+priv fn Menu.over(mut m: Menu, x: f32, y: f32, items: [Entry], r: Root, meant: bool) {
+    let was = m.at
+    m.at = .Some((x, y))
+    let .Some(i) = r.row_at(x, y, items) else { return }
+    let level = items[i].depth
+    if level >= m.lit.len() { return }
+    let top = m.lit.len() - 1
+    if level < top && m.lit[level] == .Some(i) {
+        // On the row whose panel is open: what was lit in that panel is not.
+        if level + 1 == top { m.lit[top] = .None }
+        m.apex = .Some((x, y))
+        m.rest = .None
+        return
+    }
+    if level < top && !meant && m.apex is .Some(from) && r.rows_box(m.rows(items, level + 1)) is .Some(to) && toward(from, was ?? from, (x, y), to) {
+        // On its way to the panel, over rows it does not mean.
+        m.waits(Resting.Go { x, y })
+        return
+    }
+    let to: Option<u64> = if items[i].takes() { .Some(i) } else { .None }
+    m.seek = false
+    if level == top && m.lit[level] == to { return }
+    m.light(level, to)
+    if to is .Some(_) && items[i].kind is EntryKind.Submenu { m.waits(Resting.Open) }
+}
+
+priv fn Menu.waits(mut m: Menu, what: Resting) {
+    m.rests += 1
+    m.rest = .Some((m.rests, what))
+}
+
+/// How far past the panel's own corners the way to it is taken for one.
+const WAY_PAST: f32 = 8.0
+
+/// Whether going from `was` to `p` is going from `from` to the panel `to` beside it: inside the triangle
+/// from there to its near side, and no further from it than before.
+fn toward(from: (f32, f32), was: (f32, f32), p: (f32, f32), to: ui.Rect) -> bool {
+    let near = if to.x >= from.0 { to.x } else { to.x + to.w }
+    let (whole, gone) = (near - from.0, p.0 - from.0)
+    if whole == 0.0 || gone * whole < 0.0 || std.f32.abs(gone) > std.f32.abs(whole) { return false }
+    let k = gone / whole
+    let (top, foot) = (from.1 + (to.y - WAY_PAST - from.1) * k, from.1 + (to.y + to.h + WAY_PAST - from.1) * k)
+    p.1 >= top && p.1 <= foot && std.f32.abs(near - p.0) <= std.f32.abs(near - was.0) + 1.0
+}
+
+/// Its layer while it is open, for `layers`: `panels` are the panel its rows are in and each opened from
+/// it, `home` those rows. Escape, a press outside, Tab and another window in front close it all.
+pub fn Menu.layer<Msg>(m: Menu, panels: Vec<ui.Id>, home: ui.Id, wrap: |move MenuMsg| -> Msg) -> Option<Layer<Msg>> {
+    if !m.popup.open || panels.is_empty() { return .None }
+    .Some(Layer {
+        scope: Scope { root: panels[0], home },
+        esc: wrap(MenuMsg.Close { why: .EscapeKey }),
+        out: wrap(MenuMsg.Close { why: .OutsidePress }),
+        left: .Some(wrap(MenuMsg.Close { why: .FocusOut })),
+        away: .Some(wrap(MenuMsg.Close { why: .WindowBlur })),
+        from: m.from,
+        beside: panels[1..].to_vec(),
+        rest: if m.rest is .Some((n, _)) { .Some(Rest { n, ns: SUB_REST, msg: wrap(MenuMsg.Rest) }) } else { .None },
+    })
+}
+
+/// How a control opens its menu: `chosen` for a select, whose list opens on the one chosen, whose letters
+/// choose without opening, and which has no first or last of its own to open on.
+///
+/// The control just closed, `id`, opens `m`: as a press goes down (held, it takes the row it is let go
+/// on), by Enter, Space and the arrows. It is drawn with an `on_click` that sends `Open`, for assistive tools.
+pub fn opens<Msg>(mut v: ui.View<Msg>, m: Menu, id: ui.Id, chosen: Option<u64>, select: bool, wrap: |move MenuMsg| -> Msg) {
+    let (open, typed) = (m.popup.open, m.typed.clone())
+    v.on_input({ move e => said(control_hears(e, open, typed, id, chosen, select), wrap) })
+}
+
+priv fn said<Msg>(move r: ui.Reply<MenuMsg>, wrap: |move MenuMsg| -> Msg) -> ui.Reply<Msg> {
+    match move r { .Send(m) => ui.Reply.Send(wrap(move m)), .Take => ui.Reply.Take, .Pass => ui.Reply.Pass }
+}
+
+priv fn by_key(from: ui.Id, lit: Start) -> ui.Reply<MenuMsg> { ui.Reply.Send(MenuMsg.Open { why: .TriggerPress, from, lit }) }
+
+priv fn control_hears(e: ui.InputEvent, open: bool, typed: Typed, id: ui.Id, chosen: Option<u64>, select: bool) -> ui.Reply<MenuMsg> {
+    if select && !open && letters(e) is .Some(text) { return ui.Reply.Send(MenuMsg.Type { text, at: e.time_ns, from: chosen }) }
+    let start = if chosen is .Some(i) { Start.At { i } } else { Start.First }
+    let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+    match e.kind {
+        ui.InputKind.Down { button, .. } => if button is ui.Button.Left {
+            ui.Reply.Send(MenuMsg.Open { why: .TriggerPress, from: id, lit: if chosen is .Some(_) { start } else { Start.None }, down: .Some((x, y, e.time_ns)) })
+        } else { ui.Reply.Pass },
+        ui.InputKind.Move => if open { ui.Reply.Send(MenuMsg.Over { x, y }) } else { ui.Reply.Pass },
+        ui.InputKind.Up { .. } => ui.Reply.Send(MenuMsg.Up { x, y, at: e.time_ns, home: e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h }),
+        ui.InputKind.Key { key, repeat } => {
+            if (e.mods != ui.Mods {}) { return ui.Reply.Pass }
+            // Open, its keys are the rows', though the keyboard is a frame from there.
+            if open { return if key is ui.KeyIn.Tab | ui.KeyIn.Escape { ui.Reply.Pass } else { ui.Reply.Take } }
+            if key is ui.KeyIn.Space && select && typed.going(e.time_ns) { return ui.Reply.Send(MenuMsg.Type { text: " ", at: e.time_ns, from: chosen }) }
+            match key {
+                ui.KeyIn.Enter | ui.KeyIn.Space => if repeat { ui.Reply.Take } else { by_key(id, start) },
+                ui.KeyIn.Down => by_key(id, start),
+                ui.KeyIn.Up => by_key(id, if chosen is .Some(_) { start } else { Start.Last }),
+                ui.KeyIn.Home => if select { by_key(id, Start.First) } else { ui.Reply.Pass },
+                ui.KeyIn.End => if select { by_key(id, Start.Last) } else { ui.Reply.Pass },
+                _ => ui.Reply.Pass,
+            }
+        }
+        _ => ui.Reply.Pass,
+    }
+}
+
+/// The box just closed holds panel `level`'s rows: the pointer lights them, and in the first (which has the
+/// keyboard) the keys go about.
+pub fn menu_rows<Msg>(mut v: ui.View<Msg>, m: Menu, level: u64, wrap: |move MenuMsg| -> Msg) {
+    let typed = m.typed.clone()
+    v.on_input({ move e => said(rows_hear(e, level, typed), wrap) })
+}
+
+/// What `e` types: text, or a key of a letter with nothing held but Shift. Space is a key.
+priv fn letters(e: ui.InputEvent) -> Option<str> {
+    if e.kind is ui.InputKind.Text { text } { return .Some(text.clone()) }
+    if e.kind is ui.InputKind.Key { key, .. } && key is ui.KeyIn.Char { ch } && (e.mods == ui.Mods {} || e.mods == ui.Mods { shift: true }) { return .Some(std.text.from_scalar(ch)) }
+    .None
+}
+
+priv fn rows_hear(e: ui.InputEvent, level: u64, typed: Typed) -> ui.Reply<MenuMsg> {
+    if letters(e) is .Some(text) { return ui.Reply.Send(MenuMsg.Type { text, at: e.time_ns }) }
+    match e.kind {
+        ui.InputKind.Move => ui.Reply.Send(MenuMsg.Over { x: e.rect.x + e.x, y: e.rect.y + e.y }),
+        ui.InputKind.Leave => ui.Reply.Send(MenuMsg.Off { level }),
+        ui.InputKind.Key { key, repeat } => {
+            let plain = (e.mods == ui.Mods {})
+            let ends = (e.mods == ui.Mods { cmd: true }) || (e.mods == ui.Mods { opt: true })
+            if (e.mods == ui.Mods { ctrl: true }) && key is ui.KeyIn.Char { ch } {
+                return if ch == 'n' { ui.Reply.Send(MenuMsg.Key { key: .Down }) } else if ch == 'p' { ui.Reply.Send(MenuMsg.Key { key: .Up }) } else { ui.Reply.Pass }
+            }
+            match key {
+                ui.KeyIn.Up | ui.KeyIn.Down => if plain || ends { ui.Reply.Send(MenuMsg.Key { key, ends }) } else { ui.Reply.Pass },
+                ui.KeyIn.Space => if !plain { ui.Reply.Pass } else if typed.going(e.time_ns) { ui.Reply.Send(MenuMsg.Type { text: " ", at: e.time_ns }) } else if repeat { ui.Reply.Take } else { ui.Reply.Send(MenuMsg.Key { key }) },
+                ui.KeyIn.Enter => if !plain { ui.Reply.Pass } else if repeat { ui.Reply.Take } else { ui.Reply.Send(MenuMsg.Key { key }) },
+                ui.KeyIn.Home | ui.KeyIn.End | ui.KeyIn.PageUp | ui.KeyIn.PageDown | ui.KeyIn.Left | ui.KeyIn.Right => if plain { ui.Reply.Send(MenuMsg.Key { key }) } else { ui.Reply.Pass },
+                _ => ui.Reply.Pass,
+            }
+        }
+        _ => ui.Reply.Pass,
+    }
+}
+
+/// The target node is the row at `i` of `m`: where the pointer finds it, and what scrolls into sight as a
+/// key lights it.
+pub fn menu_row<Msg>(mut v: ui.View<Msg>, m: Menu, i: u64) {
+    mark(mut v, ROW, i.to_u32())
+    if m.seek && !m.lit.is_empty() && m.lit[m.lit.len() - 1] == .Some(i) { mark(mut v, SOUGHT, 0u32) }
+}
+
+/// The bits `menu_row` marks by. (The bits under these are `root.blood`'s, `group.blood`'s and `dock_ui.blood`'s.)
+const ROW: u32 = 33554432u32
+const SOUGHT: u32 = 67108864u32
+
+/// The row of a menu at a point, of what shows of each in the last frame, the innermost panel's first.
+fn Root.row_at(r: Root, x: f32, y: f32, items: [Entry]) -> Option<u64> {
+    let out: Option<u64> = .None
+    for (stamp, b) in r.rows {
+        let i = stamp.to_u64()
+        if i >= items.len() || x < b.x || y < b.y || x >= b.x + b.w || y >= b.y + b.h { continue }
+        if out is .None || (out is .Some(o) && items[i].depth >= items[o].depth) { out = .Some(i) }
+    }
+    out
+}
+
+/// The box round what shows of `rows`.
+fn Root.rows_box(r: Root, rows: [u64]) -> Option<ui.Rect> {
+    let out: Option<ui.Rect> = .None
+    for (stamp, b) in r.rows {
+        if rows.find_index(|i| i == stamp.to_u64()) is .None { continue }
+        let top = if out is .Some(o) { std.f32.min(o.y, b.y) } else { b.y }
+        let foot = if out is .Some(o) { std.f32.max(o.y + o.h, b.y + b.h) } else { b.y + b.h }
+        out = .Some(ui.Rect.new(b.x, top, b.w, foot - top))
+    }
+    out
+}
+
+/// What shows of the row at `i` of the menu open: what the panel it opens stands beside.
+pub fn Root.menu_row_box(r: Root, i: u64) -> Option<ui.Rect> {
+    for (stamp, b) in r.rows { if stamp.to_u64() == i { return .Some(b) } }
+    .None
+}

@@ -26,8 +26,8 @@ to be called for it.
 The base set, a file a family: `check.blood` (checkbox, switch, radio group), `panel.blood` (the
 pop-up panel, popover, menu, select, tooltip), `dialog.blood` (dialog, confirmation), `form.blood` (a field
 with its label and error, progress, badge, empty state, rule), `toast.blood`, `list.blood` (a long
-list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are Blood's own (`ui.kit.MenuState`,
-`CheckState`, `TooltipState`, `ToastQueue`); their behaviour is `prim`'s, through one
+list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are `prim`'s (`Menu`, `Popup`) and Blood's own
+(`CheckState`, `TooltipState`, `ToastQueue`); their behaviour is `prim`'s, through one
 `prim.Root` in the app's state, connected as the program below does. With it every control here
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
 Escape and as a press goes down outside it, and returns the keyboard to what opened it.
@@ -38,6 +38,20 @@ that keeps a message to itself keeps it open:
 
     Msg.Ask { e } => if a.ask.on(e) is prim.PopupDid.Closed { value: 1, .. } { delete(mut a) }
     Msg.Form { e } => if !(e.why() == .EscapeKey && a.unsaved) { let _ = a.form.on(e) }
+
+A menu is a `prim.Menu` in the app's state, with one message, for a button's menu and a select's list alike:
+
+    // In the page, and after it in the root's stack; `menu_layer` is in the list of layers.
+    menu_button(mut v, "file", "", "File", .Outline, .Default, a.file, true, t, { move e => Msg.File { e } })
+    menu(mut v, "file", a.file, rows, vp, a.root, 180.0, t.body, t, { move e => Msg.File { e } })
+    menu_layer(a.file, root, "file", { move e => Msg.File { e } })
+
+    Msg.File { e } => if a.file.on(move e, rows, mut a.root) is prim.MenuDid.Took { at, .. } { … }
+
+Its rows are one list of `prim.Entry`: a `Submenu` holds the rows right after it that are one `depth` further in, so
+`at` says which row was taken however far in it is. A `Check` or a `Radio` that was taken is the app's to turn.
+It is a menu as the Mac has them: a press opens it as it goes down, with nothing lit, and may be held and let go on
+a row; the arrows pass rows that cannot be taken and stop at the ends; Escape leaves it whole.
 
 A press outside a popover still does what it does there, Tab goes from its control into it and past its last
 control out of it, which closes it, and it stays while another app is in front. A menu takes the press, and
@@ -101,7 +115,7 @@ holds them, `prim.picks` after each.
 
 An app with a dialog calls `prim.over(mut v, root, layers, wrap)` after it, for the same keys
 inside it and for a menu that opens over it; a menu taller than the
-window scrolls, its lit row kept in sight by `menu_lit`. An icon button's tooltip is for the eye
+window scrolls, the row a key lights kept in sight. An icon button's tooltip is for the eye
 only: its own label is what a screen reader hears.
 
 Enter and Space press a button once however long they are held, before the window's own Enter. A
@@ -145,17 +159,14 @@ namespace myapp
 // that opens under a select, closes on Escape or a press outside, and gives the keyboard back.
 
 @derive(Eq)
-pub enum Msg { Check, Open, Close, Step { s: ui.kit.MenuState }, Take { i: u64 }, Saved, Root { e: prim.RootMsg } }
+pub enum Msg { Check, Size { e: prim.MenuMsg }, Saved, Root { e: prim.RootMsg } }
 
-pub struct App { root: prim.Root = prim.Root {}, check: ui.kit.CheckState = ui.kit.CheckState.Unchecked, menu: ui.kit.MenuState = ui.kit.MenuState {}, size: str = "" }
+pub struct App { root: prim.Root = prim.Root {}, check: ui.kit.CheckState = ui.kit.CheckState.Unchecked, size: prim.Menu = prim.Menu {}, chosen: Option<u64> = .None }
 
-fn sizes() -> Vec<ui.kit.MenuEntry> { [ui.kit.MenuEntry.Action { id: "s", label: "Small" }, ui.kit.MenuEntry.Action { id: "m", label: "Medium" }, ui.kit.MenuEntry.Action { id: "l", label: "Large" }] }
+fn sizes() -> Vec<prim.Entry> { [prim.Entry { label: "Small" }, prim.Entry { label: "Medium" }, prim.Entry { label: "Large" }] }
 
 /// What is open over the window, outermost first: the one list the root needs.
-fn layers(a: App) -> Vec<prim.Layer<Msg>> {
-    let (root, menu) = (ui.key("root"), prim.Popup { open: a.menu.open })
-    prim.layers([menu.layer(.Menu, panel_id(root, "menu"), menu_home(root, "menu"), root.child("page").child("size"), { _e => Msg.Close })])
-}
+fn layers(a: App) -> Vec<prim.Layer<Msg>> { prim.layers([menu_layer(a.size, ui.key("root"), "size", { move e => Msg.Size { e } })]) }
 
 fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
     let t = Theme.dark().rooted(a.root)
@@ -164,15 +175,11 @@ fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
         prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
         v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
             checkbox(mut v, "check", "Remember me", a.check, .Some(Msg.Check), t)
-            select(mut v, "size", "Size", a.size, "Choose a size", a.menu.open, 180.0, .Some(Msg.Open), t)
+            select(mut v, "size", "Size", a.size, sizes(), a.chosen, "Choose a size", 180.0, t, { move e => Msg.Size { e } })
             button(mut v, "save", "", "Save", .Primary, .Default, .Some(Msg.Saved), t)
             tooltip(mut v, "Saves what you chose")
         }
-        if a.menu.open {
-            if a.root.rect(ui.key("root").child("page").child("size")) is .Some(anchor) {
-                menu(mut v, "menu", anchor, vp, a.root, sizes(), a.menu, 180.0, t.body, t, { s => Msg.Step { s } }, { i => Msg.Take { i } })
-            }
-        }
+        select_menu(mut v, "size", a.size, sizes(), a.chosen, vp, a.root, t, { move e => Msg.Size { e } })
         toasts(mut v, "toasts", a.root, t, { move e => Msg.Root { e } })
         tip_layer(mut v, a.root, vp, t)
         if a.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
@@ -182,19 +189,7 @@ fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
 fn update(mut a: App, move m: Msg, mut c: ui.Cmds<Msg>) {
     match move m {
         Msg.Check => a.check = if a.check is .Checked { ui.kit.CheckState.Unchecked } else { ui.kit.CheckState.Checked },
-        Msg.Open => {
-            a.menu = menu_opened(sizes())
-            menu_lit(mut a.root, ui.key("root"), "menu", a.menu)
-        }
-        Msg.Close => a.menu = ui.kit.MenuState {},
-        Msg.Step { s } => {
-            a.menu = s
-            menu_lit(mut a.root, ui.key("root"), "menu", s)
-        }
-        Msg.Take { i } => {
-            if sizes()[i] is ui.kit.MenuEntry.Action { id: _, label, shortcut: _, disabled: _, destructive: _ } { a.size = label.clone() }
-            a.menu = ui.kit.MenuState {}
-        }
+        Msg.Size { e } => if a.size.on(move e, sizes(), mut a.root) is prim.MenuDid.Took { at, .. } { a.chosen = .Some(at) },
         Msg.Saved => {
             let _ = a.root.toast(.Success, "Saved", "")
         }

@@ -15,7 +15,7 @@ namespace tasks
 //   image_viewer: a layer of the app's own keys, held by viewer_tests.
 
 @derive(Eq)
-priv enum Bmsg { Said { what: str }, Toggle, Pick { i: u64 }, Open, Close { why: prim.Why }, Step { s: ui.kit.MenuState }, Take { i: u64 }, Form { e: prim.PopupMsg }, Pop { e: prim.PopupMsg }, Child { e: prim.PopupMsg }, Raise, Root { e: prim.RootMsg } }
+priv enum Bmsg { Said { what: str }, Toggle, Pick { i: u64 }, Menu { e: prim.MenuMsg }, Form { e: prim.PopupMsg }, Pop { e: prim.PopupMsg }, Child { e: prim.PopupMsg }, Raise, Root { e: prim.RootMsg } }
 
 priv struct Bench {
     name: str,
@@ -25,7 +25,7 @@ priv struct Bench {
     whys: Vec<prim.Why> = [],
     on: bool = false,
     at: u64 = 1,
-    menu: ui.kit.MenuState = ui.kit.MenuState {},
+    menu: prim.Menu = prim.Menu {},
     form: prim.Popup = prim.Popup {},
     /// The popover, and the one opened from inside it.
     pop: prim.Popup = prim.Popup {},
@@ -36,7 +36,15 @@ priv struct Bench {
 priv const SEVEN: [str; 7] = ["New Tab", "New File", "Save", "Print", "Share", "Duplicate", "Delete"]
 priv const THREE: [str; 3] = ["Small", "Medium", "Large"]
 
-priv fn seven() -> Vec<ui.kit.MenuEntry> { [ui.kit.MenuEntry.Action { id: s.clone(), label: s.clone(), disabled: s == "Print" } for s in SEVEN] }
+priv const FURTHER: [str; 4] = ["New Tab", "More", "Save", "Wrap Lines"]
+
+priv fn seven() -> Vec<prim.Entry> { [prim.Entry { label: s.clone(), off: s == "Print" } for s in SEVEN] }
+
+/// What its menu holds: the seven, or a few with a menu inside one and one that turns on.
+priv fn Bench.entries(b: Bench) -> Vec<prim.Entry> {
+    if b.name != "submenu" { return seven() }
+    [prim.Entry { label: "New Tab" }, prim.Entry { label: "More", kind: .Submenu }, prim.Entry { label: "Inner one", depth: 1 }, prim.Entry { label: "Inner two", depth: 1 }, prim.Entry { label: "Save" }, prim.Entry { label: "Wrap Lines", kind: .Check { on: b.on } }]
+}
 
 priv fn top() -> ui.Id { ui.key("root") }
 priv fn bench_id() -> ui.Id { top().child("page").child("bench") }
@@ -48,13 +56,11 @@ priv fn Bench.trigger(b: Bench) -> ui.Id { if b.from == "dialog" { form_id().chi
 priv fn Bench.layers(b: Bench) -> Vec<prim.Layer<Bmsg>> {
     let home = match b.name { "alert" => confirm_home(top(), "form"), "dialog" => form_id().child("remember"), _ => ui.Id.none() }
     let (pop, child) = (popover_in(top(), "pop"), popover_in(top(), "child"))
-    // A menu is a popup whose state is still `ui`'s.
-    let menu = prim.Popup { open: b.menu.open }
     prim.layers([
         b.form.layer(.Dialog, form_id(), home, ui.Id.none(), { e => Bmsg.Form { e } }),
         b.pop.layer(.Popover, panel_id(top(), "pop"), pop.child("more"), b.trigger(), { e => Bmsg.Pop { e } }),
         b.child.layer(.Popover, panel_id(top(), "child"), child.child("ok"), pop.child("more"), { e => Bmsg.Child { e } }),
-        menu.layer(.Menu, panel_id(top(), "menu"), menu_home(top(), "menu"), b.trigger(), { e => Bmsg.Close { why: e.why() } }),
+        menu_layer(b.menu, top(), "menu", { move e => Bmsg.Menu { e } }),
     ])
 }
 
@@ -91,11 +97,8 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
                 prim.picks(mut v, i, 3, .Both, { j => Bmsg.Pick { i: j } })
             }
         },
-        "menu" => {
-            button(mut v, "one", "", "File", .Outline, .Default, .Some(Bmsg.Open), t)
-            prim.anchor(mut v)
-        }
-        "select" => select(mut v, "one", "Action", SEVEN[b.at], "", b.menu.open, 160.0, .Some(Bmsg.Open), t),
+        "menu" | "submenu" => menu_button(mut v, "one", "", "File", .Outline, .Default, b.menu, true, t, { move e => Bmsg.Menu { e } }),
+        "select" => select(mut v, "one", "Action", b.menu, seven(), .Some(b.at), "", 160.0, t, { move e => Bmsg.Menu { e } }),
         "popover" => {
             button_in(mut v, "one", "", "Size", .Outline, .Default, State { open: b.pop.open }, .Some(Bmsg.Pop { e: .Toggle }), t)
             prim.anchor(mut v)
@@ -145,7 +148,7 @@ impl ui.App<Bmsg> for Bench {
                 }
             }
             prim.over(mut v, b.root, b.layers(), { move e => Bmsg.Root { e } })
-            if b.menu.open { if b.root.rect(b.trigger()) is .Some(anchor) { menu(mut v, "menu", anchor, vp, b.root, seven(), b.menu, 180.0, t.body, t, { s => Bmsg.Step { s } }, { i => Bmsg.Take { i } }) } }
+            if b.name == "select" { select_menu(mut v, "menu", b.menu, seven(), .Some(b.at), vp, b.root, t, { move e => Bmsg.Menu { e } }) } else { menu(mut v, "menu", b.menu, b.entries(), vp, b.root, 180.0, t.body, t, { move e => Bmsg.Menu { e } }) }
             if b.pop.open && b.root.rect(b.trigger()) is .Some(anchor) {
                 popover(mut v, "pop", "Size of the page", anchor, vp, b.root, 200.0, H_CONTROL * 2.0 + SPACE_4, t) { mut v =>
                     button_in(mut v, "more", "", "More", .Outline, .Default, State { open: b.child.open }, .Some(Bmsg.Child { e: .Toggle }), t)
@@ -179,18 +182,20 @@ impl ui.App<Bmsg> for Bench {
                 b.at = i
                 b.log.push("pick $i")
             }
-            Bmsg.Open => b.menu = if b.name == "select" { menu_opened_at(seven(), b.at) } else { menu_opened(seven()) },
-            Bmsg.Close { why } => {
-                b.menu = ui.kit.MenuState {}
-                b.whys.push(why)
-            }
-            Bmsg.Step { s } => b.menu = s,
-            Bmsg.Take { i } => {
-                b.at = i
-                b.menu = ui.kit.MenuState {}
-                b.log.push("take $i")
-                b.whys.push(.ItemPress)
-            }
+            Bmsg.Menu { e } => match b.menu.on(e.clone(), b.entries(), mut b.root) {
+                prim.MenuDid.Took { at, why } => {
+                    if b.name == "submenu" && at == 5 {
+                        b.on = !b.on
+                        b.log.push("check")
+                    } else {
+                        b.at = at
+                        b.log.push("take $at")
+                    }
+                    b.whys.push(why)
+                }
+                prim.MenuDid.Closed { why } => b.whys.push(why),
+                _ => (),
+            },
             Bmsg.Form { e } => if b.form.on(e) is prim.PopupDid.Closed { why, value } {
                 b.whys.push(why)
                 if b.name == "alert" { b.log.push(if value == 1 { "yes" } else { "no" }) }
@@ -242,6 +247,7 @@ priv fn specimens() -> Vec<probe.Specimen> {
         probe.Specimen { name: "toggles", of: [.Toggles], items: three.clone(), across: true },
         probe.Specimen { name: "tabs", of: [.Tabs], items: three.clone(), across: true },
         probe.Specimen { name: "menu", of: [.Menu], trigger: "File", items: seven.clone(), panel: list },
+        probe.Specimen { name: "submenu", of: [.Submenu], trigger: "File", items: [s.clone() for s in FURTHER], panel: list },
         probe.Specimen { name: "select", of: [.Select], trigger: "Action", items: seven.clone(), panel: list },
         probe.Specimen { name: "dialog", of: [.Dialog], trigger: "Ask", items: ["Remember"], panel: form_id() },
         probe.Specimen { name: "alert", of: [.Alert], trigger: "Ask", items: ["Cancel", "Delete"], panel: form_id() },
