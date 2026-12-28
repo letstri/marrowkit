@@ -8,6 +8,8 @@ order: 0
 [Blood](https://github.com/anomalyco/blood) is a programming language that compiles to native programs. The kit
 stands on its `ui` package. It is not open yet: [where it stands](/start).
 
+MarrowKit also builds, signs and releases an app, on your own Mac or with [MarrowKit Cloud](/cloud).
+
 ## What is in the kit
 
 Each picture is a frame the kit drew, in both themes. Nothing was redrawn for this page.
@@ -69,6 +71,25 @@ Escape and a press outside close the innermost menu or popover open, and the key
 The kit is files an app keeps a copy of. What it stands on is packages, each with its own tests, naming nothing above it.
 
 {{packages}}
+
+## From an app to a release
+
+Two equal ways to build, sign and release a Blood app with a window, whether it uses the kit or not.
+
+{{columns}}
+### On your own Mac
+
+One command makes the application, its zip, its disk image and the feed it updates from. It needs no account.
+
+[Package marrow](/packages/marrow)
+
+### MarrowKit Cloud
+
+A page starts the build in your own GitHub Actions, shows how it goes, keeps its files and gives a signed one to people. Only
+logins that were let in can enter today.
+
+[What the cloud is](/cloud)
+{{end}}
 
 ## What is there, and what is not
 

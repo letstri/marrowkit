@@ -15,7 +15,7 @@ import type { Entry } from "../src/finder.tsx"
 // each is as Markdown, the lists for search and for agents, the colours, and the states of the app on
 // the home page.
 
-const SECTIONS = ["Start", "Guides", "Components", "Packages", "About"]
+const SECTIONS = ["Start", "Guides", "Cloud", "Components", "Packages", "About"]
 
 export function make() {
   const all = desk()

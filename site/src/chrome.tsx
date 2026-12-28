@@ -10,6 +10,7 @@ const DOORS: { name: string; to: string; of: RegExp }[] = [
   { name: "Docs", to: "/start", of: /^\/(start|guides|limits)\b/ },
   { name: "Components", to: "/components", of: /^\/components\b/ },
   { name: "Packages", to: "/packages/prim", of: /^\/packages\b/ },
+  { name: "Cloud", to: "/cloud", of: /^\/cloud\b/ },
 ]
 
 export function Bar({ path }: { path: string }) {
@@ -64,6 +65,7 @@ export function Foot({ path }: { path: string }) {
     <footer className="foot">
       <span>MarrowKit {site.version}, on Blood {site.blood}.</span>
       <span className="grow" />
+      <a href="https://cloud.marrowkit.com">MarrowKit Cloud</a>
       <a href={at("/llms.txt")}>llms.txt</a>
       {path !== "/404" && <a href={at(path === "/" ? "/index" : path) + ".md"}>This page as Markdown</a>}
     </footer>
