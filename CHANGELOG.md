@@ -33,7 +33,7 @@ The first release.
 - `command`, `command_dialog` and `combobox` in the kit, over `prim.Finder`: found by letters in order or by words,
   with what answered lit.
 - `matched_text` in the kit over `prim.found_in`: a text on one line with what a search found in it marked, on the theme's
-  `found`, the words not moving as it comes and goes. `Row.found` and `Row.under_found` mark a row's name and the line under it, and so the
+  `found`, the words not moving as it comes and goes. `Row.found`, `Row.detail_found` and `Row.under_found` mark a row's name, its detail and the line under it, and so the
   command menu's and the combobox's rows. `prim.found_shown` is what is left to mark in a text that was cut.
 - `segments` is picked by the arrows, Home and End, and runs from right to left; `audio_bar`'s scrubber is a `prim.Slider`,
   with its keys and its steps, and takes `at` and `steps` in seconds in place of a share.

@@ -101,7 +101,7 @@ came for the text of `Typed`. Thousands of things build only the rows in view.
 
 `matched.blood` is words that say what a search found in them, for a list of the app's own: `matched_text`
 draws a text on one line, cut to its room, with a quiet amber (`Theme.found`) behind the letters that answered.
-The rows of `finder.blood` do it by themselves, and a `Row` by its `found` and `under_found`:
+The rows of `finder.blood` do it by themselves, and a `Row` by its `found`, `detail_found` and `under_found`:
 
     let found = prim.found_in(chat.name, a.typed, .Contains)
     matched_text(mut v, "name", chat.name, found, ui.Font.sized(TEXT_MD, SANS), t.fg, w, t)
