@@ -133,7 +133,7 @@ Then delete the file. A key that may have been seen is revoked on that same page
 | A stranger's pull request | does not start this workflow, so never runs beside a secret | the same |
 | Installed apps updating from its releases | they can read them | they cannot: serve the files elsewhere, at `base_url` |
 
-In a private repository on GitHub Free there is no environment to close. The five may be secrets of the repository instead (the same
+In a private repository on GitHub Free there is no environment to close. The five for signing may be secrets of the repository instead (the same
 commands without `--env release`), and then **everyone who may push any branch can sign as you**: only for a repository that is yours alone.
 
 ## With no Developer ID

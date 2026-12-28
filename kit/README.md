@@ -10,7 +10,7 @@ One command does all of this: [a new app](../README.md#a-new-app). By hand:
 1. From a clone, copy `kit/` and `fonts/` into the app. No package holds them, so `blood pkg lock` brings neither.
 2. Write `package.blood` as [the README](../README.md#in-an-app-that-exists) has it, with `Dep { name: "motion", source: .Blood }` and
    `Dep { name: "md", source: .Blood }` after `ui.app`.
-3. Give the files your namespace: `sed -i '' '1s/^namespace .*/namespace myapp/' kit/*.blood` (on macOS).
+3. Give the files your namespace: `sed -i '' '1s/^namespace .*/namespace myapp/' kit/*.blood`.
 4. Put this in `main.blood`, then `blood pkg lock` and `blood run` from the app's folder, where it finds `fonts`.
 
 ```blood

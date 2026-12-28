@@ -46,7 +46,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       blocks.push({ frame: name, light, dark, label: true })
       if (lacks.length) blocks.push({ prose: `Not in this picture, though in the window: ${lacks.map((l) => l.split(" has no shape")[0]).join(", ")}, which the system draws.` })
       blocks.push(h("In your app"), { code: uses.get(name) ?? call(s.body), lang: "blood" })
-      if (uses.has(name)) blocks.push({ prose: "[A whole program with one](/guides/your-components#starting-an-app-on-it)" })
+      if (uses.has(name)) blocks.push({ prose: "In an app that Install made: a page is in `screens.blood`, the layers and what is drawn over the page in `panels.blood`, the rest in `app.blood`. [A small program with a menu](/guides/your-components#starting-an-app-on-it)" })
       uses.delete(name)
       blocks.push(h("Keyboard"))
       blocks.push(keys[name] ? { table: { head: ["Key", "What it does"], rows: keys[name].map((k): Cell[] => [{ code: k.key }, k.does]) }, label: "Keyboard" } : { prose: "It takes no key, and Tab does not stop on it." })

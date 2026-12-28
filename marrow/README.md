@@ -96,6 +96,7 @@ pub fn main() -> u8 {
             category: "public.app-category.productivity",
             resources: [marrow.Res { from: "fonts", to: "fonts" }],
             schemes: ["notes"],
+            base_url: "https://example.com/notes/", // where its updates are served from
         })
     }
 }
