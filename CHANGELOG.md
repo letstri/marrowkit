@@ -53,6 +53,11 @@ Take the new `kit/` and the packages together.
 - `prim.over(mut v, root, layers, { turn => Msg.Focused { turn } })` takes the root and the turn's message, and
   belongs after every dialog, not only one that opens a panel.
 - An app with no `prim.root` in its `draw` needs one now for Tab to take a group whole.
+- Enter no longer turns a checkbox, a switch or a radio: it is the window's, or the dialog's. `dialog` takes it after
+  its close, `dialog(mut v, key, title, w, close, .Some(Msg.Save), t)`, or `.None`. Cmd+. closes a dialog.
+- A button takes its Enter before a `View.key` of the window, and a key held presses once. A `busy` button is a
+  Tab stop still. For this the message of a control is `std.Clone`: derive it on your `Msg`.
+- `prim.pressed_once`, `prim.turned_once` and `prim.pending` give a control of your own the same.
 
 ### If you copied the kit before 27 December 2026
 

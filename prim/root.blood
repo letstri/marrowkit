@@ -137,6 +137,8 @@ pub struct Root {
     stops: Vec<Stop> = [],
     left: Vec<ui.Id> = [],
     going: ui.Id = ui.Id.none(),
+    /// Whether what has the keyboard leaves Enter to the window (`turned_once`).
+    turns: bool = false,
     /// The screen shown (`screen`), and whether the keyboard is still to be put on it.
     at_screen: ui.Id = ui.Id.none(),
     entering: bool = false,
@@ -146,7 +148,7 @@ pub struct Root {
 priv const PAGE_KEYS: [(ui.KeyIn, bool, Page); 6] = [(ui.KeyIn.PageUp, false, Page.Up), (ui.KeyIn.PageDown, false, Page.Down), (ui.KeyIn.Home, false, Page.Top), (ui.KeyIn.End, false, Page.End), (ui.KeyIn.Space, true, Page.Up), (ui.KeyIn.Space, false, Page.Down)]
 
 /// Those keys, then those that go about a page with groups in it: what `Root.bound` counts among.
-priv const ROOT_KEYS: [(ui.KeyIn, bool); 12] = [(ui.KeyIn.PageUp, false), (ui.KeyIn.PageDown, false), (ui.KeyIn.Home, false), (ui.KeyIn.End, false), (ui.KeyIn.Space, true), (ui.KeyIn.Space, false), (ui.KeyIn.Tab, false), (ui.KeyIn.Tab, true), (ui.KeyIn.Left, false), (ui.KeyIn.Right, false), (ui.KeyIn.Up, false), (ui.KeyIn.Down, false)]
+priv const ROOT_KEYS: [(ui.KeyIn, bool); 13] = [(ui.KeyIn.PageUp, false), (ui.KeyIn.PageDown, false), (ui.KeyIn.Home, false), (ui.KeyIn.End, false), (ui.KeyIn.Space, true), (ui.KeyIn.Space, false), (ui.KeyIn.Tab, false), (ui.KeyIn.Tab, true), (ui.KeyIn.Left, false), (ui.KeyIn.Right, false), (ui.KeyIn.Up, false), (ui.KeyIn.Down, false), (ui.KeyIn.Enter, false)]
 
 /// A row asked into sight: its scroll view, where the row was before the last scroll, and how many
 /// more frames it is tried for (a row that no scroll moves is let go).
@@ -299,6 +301,11 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     if focused != r.pressed { r.pressed = ui.Id.none() }
     if r.regroup(scene, focused) { out.again = true }
     let kind = kind_of(scene, r, focused, f.quiet)
+    let turns = marked(scene, focused).0 & TURNS != 0u32
+    if turns != r.turns {
+        r.turns = turns
+        out.again = true
+    }
     out.left = r.focus.key && !f.key
     r.enter(scene, focused, kind, !layers.is_empty(), home)
     let was = (r.focus.key, r.ring)
@@ -586,7 +593,7 @@ pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>
 /// The keys the root binds, in a node of no size: those of a page (`paging`), and those of its groups.
 priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, focused: |Turn| -> Msg) {
     let scrolls = paging && r.scrolls.at.any(|s| s.most > 0.5)
-    if !scrolls && r.stops.is_empty() { return }
+    if !scrolls && r.stops.is_empty() && !r.turns { return }
     let spaced = r.focus.at.is_none() || r.kind == Kind.Quiet
     v.row("page-keys", ui.Box { w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v =>
         mark(mut v, KEYS, 0u32)
@@ -594,6 +601,8 @@ priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, focused: |Tur
             if r.bound.contains(i) { continue }
             let (key, shift) = ROOT_KEYS[i]
             let turn: Option<Turn> = if key is ui.KeyIn.Tab { if r.stops.is_empty() { .None } else { .Some(Turn { tab: .Some(shift) }) } }
+                // Enter, on what it does not turn, with nothing in the window to take it: nothing.
+                else if key is ui.KeyIn.Enter { if r.turns { .Some(Turn {}) } else { .None } }
                 else if !shift && !r.step_to(key).is_none() { .Some(Turn { step: .Some(key) }) }
                 else if scrolls && i < PAGE_KEYS.len() && (spaced || !(key is ui.KeyIn.Space)) { .Some(Turn { page: .Some(PAGE_KEYS[i].2) }) }
                 else { .None }
@@ -609,7 +618,7 @@ priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, focused: |Tur
 pub fn over<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, focused: |Turn| -> Msg) {
     if !layers.any(|l| l.scope.modal) { return }
     let top = layers[layers.len() - 1]
-    if !r.stops.is_empty() {
+    if !r.stops.is_empty() || r.turns {
         v.stack("over-keys", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v => root_keys(mut v, r, false, focused) }
     }
     if top.scope.modal { return }

@@ -384,7 +384,7 @@ Sizes: S about a day, M two or three, L four or five.
 | --- | --- | --- | --- | --- |
 | 0 | The parity table and the specimens, every scenario above in, most `todo` | nothing yet | S | nothing |
 | 1 | **One Tab stop, arrows everywhere**: `prim.group`, `prim.current`, `prim.picks`, the root's own Tab; radio group, segments (as a radio group, with keys), tab strip, toggle group, tile group on it | Tab crosses a form in a few presses; arrows work in every group | M | the app drops `root.give`; `segments(seek)` becomes `segments(pick)`; `prim.over` takes the root; `roving` goes |
-| 2 | **Enter and Space**: Enter never toggles a checkbox, switch or radio and goes to the window; a dialog's default button; Cmd+.; pending buttons | Enter in a dialog does the dialog's thing, not the checkbox's | S | `dialog` takes its default's message |
+| 2 | **Enter and Space**: Enter never toggles a checkbox, switch or radio and goes to the window; a button takes its own Enter first, once however long it is held; a dialog's default button; Cmd+.; pending buttons | Enter in a dialog does the dialog's thing, not the checkbox's | S | `dialog` takes its default's message; a control's message is `std.Clone` |
 | 3 | **Popup, with reasons**: `prim.Why`, `prim.Popup`, `Layer { esc, out }`, outside press on the way down, press through for non-modal, Tab leaving closes, the window behind closes, parent closes children; `RootMsg` and `Root.on` | a popover closes the moment the press lands, and the thing pressed is pressed | M | `Layer.close`; `Msg.Focused` + `took` |
 | 4 | **Menu**: `prim.Menu`; typeahead with its buffer; Page keys; pointer opens with nothing lit; the pointer lights rows; press, drag, release; Tab closes; checkbox and radio rows; submenus and the safe triangle; the select's closed keys; the context menu from `components` on it | menus feel like menus | L | `menu`, `select` signatures; `menu_opened`, `menu_lit`, `menu_home` go |
 | 5 | **Hover, time, speech**: tooltip 600 / at once on focus / warm 400, Escape, window behind; `Root.rests` for other delays; toasts pause, three at a time, Escape, assertive errors; `Root.say` and `FrameOut.said`, which the app's loop gives `Window.a11y_announce`; "N results", "Loading" | tooltips stop arriving early; a screen reader hears results | M | `TIP_WARM_MS`; the loop passes `out.said` on |
@@ -426,7 +426,9 @@ fails until their copies match).
 | --- | --- | --- |
 | A control that is pressable and read but no Tab stop | one stop a composite | the root's redirect (§4.3) |
 | Roles: menu and its items, tab list, list box and option, combo box, tree, alert dialog, tooltip; an active row; an assertive region | a screen reader hearing what a thing is | buttons with their state and a name that says the kind ("…, tab, 2 of 5") |
-| Key up, and whether a key repeats | Space on release, Enter once, a slider's commit on release | act on key down; commit after the frame with no key |
+| Key up | Space on release, a slider's commit on release (`on_input` hears `KeyUp`, but a Space let go on a control the keyboard came to meanwhile would press it) | act on key down; commit after the frame with no key |
+| `on_click`'s Enter before the window's `View.key`, once a press | a button's Enter is its own in a window with a default | `prim.pressed_once`: an input handler on the control that has the keyboard |
+| A control that takes Space and leaves Enter | a checkbox | `prim.turned_once` and an Enter of the root's that does nothing |
 | A binding for any letter | typeahead | a binding a first letter, as now, plus the buffer's letters |
 | A secondary click, and hover entering and leaving | context menus, hover intent | `on_input`'s raw button; polling |
 | Announcing from `update` | results, loading | `FrameOut.said` through the loop |
@@ -451,5 +453,7 @@ fails until their copies match).
 - Nothing of UI SDK was run: its behaviour is from its docs and from reading its compiled source, parts of it
   only by search. About sixty of its ninety-five queued changes were not read.
 - Our kit's tests were read, not run (`prim`'s ran). No VoiceOver was listened to, on either side.
+- Whether a held key reaches `on_input` as a repeat was read in `ui`'s Mac shell and tested as a function, not
+  with a finger on a key.
 - That `NSMenu` does not go round and skips disabled rows is from memory of the Mac, not from a test.
 - `components` held only `prim/finder.blood` and `prim/match.blood`, uncommitted, when read.

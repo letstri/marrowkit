@@ -69,7 +69,10 @@ ringed: a divider), `prim.types(mut v, editor)` (an editor the app draws;
 `draw_editor` leaves it itself, as `select_input` leaves `reads`), `prim.anchor(mut v)`
 (a panel opens from here: `root.rect(id)`), `prim.tips(mut v, text)` (a tooltip),
 `prim.switches(mut v, on)` (a row that is a switch or a checkbox, to a screen reader) and
-`prim.named(mut v, name)` (a field's name apart from its placeholder). `prim.listed` is a column a
+`prim.named(mut v, name)` (a field's name apart from its placeholder). After a control with `on_click`,
+`prim.pressed_once(mut v, focused, msg)` makes it a button (Enter and Space, once a press of the key, before the
+window's own Enter), `prim.turned_once` a thing turned on or off (Space alone; Enter stays the window's) and
+`prim.pending(mut v)` a button at work, which keeps the keyboard and takes no press. `prim.listed` is a column a
 screen reader hears as a list.
 
 Whether a key or the pointer opened a layer is `root.opened_by_key(id)`, right from its first frame:

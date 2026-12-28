@@ -93,6 +93,12 @@ inside it and for a menu that opens over it; a menu taller than the
 window scrolls, its lit row kept in sight by `menu_lit`. An icon button's tooltip is for the eye
 only: its own label is what a screen reader hears.
 
+Enter and Space press a button once however long they are held, before the window's own Enter. A
+checkbox, a switch and a radio take Space alone: Enter goes on to the window, so in a `dialog` it does what
+`enter` says, the default button's message (`.None` for a dialog with none). A button that is `busy` keeps
+the keyboard and takes no press. Every control finds out whether the keyboard is on it from `Theme.rooted`,
+and its message is `std.Clone`.
+
 A field finds out for itself whether it has the keyboard, from `Theme.rooted`, and takes a name for
 a screen reader apart from its placeholder. One of several buttons says whether it is the one chosen
 with `button_in(…, State { chosen: .Some(on) }, …)`: its pressed fill holds, and a screen reader
