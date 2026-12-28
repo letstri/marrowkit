@@ -2,7 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
-The first release. macOS on Apple silicon, Blood 0.0.24.
+The first release. macOS on Apple silicon, Blood 0.0.25.
 
 - **Packages**: `rx`, `route`, `flow`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, and the umbrella that brings them.
 - **The kit**: the components at https://marrowkit.com/components, in a dark and a light theme.

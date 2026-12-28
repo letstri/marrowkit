@@ -3,7 +3,7 @@
 A component kit for native desktop apps in [Blood](https://github.com/anomalyco/blood), and the behaviour under it: focus,
 layers, selection, scrolling, tabs that dock, updates. You copy the kit into your app and own it; the rest are packages.
 
-It runs on macOS on Apple silicon, with Blood 0.0.24, and is tested nowhere else. This is 0.1.0, not yet tagged.
+It runs on macOS on Apple silicon, with Blood 0.0.25, and is tested nowhere else. This is 0.1.0, not yet tagged.
 **The repository is private**: every command here needs an account that may read it. Documentation:
 https://marrowkit.com.
 
@@ -29,7 +29,7 @@ It is a copy of [examples/tasks](examples/tasks), written to be read. [examples/
 Package {
     name: "myapp"
     entry: "myapp.main"
-    toolchain: "0.0.24"
+    toolchain: "0.0.25"
     deps: [
         Dep { name: "marrowkit", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "all" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
