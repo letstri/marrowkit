@@ -16,7 +16,7 @@ parts=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-image=marrow-proof-elsewhere${DOCKER_DEFAULT_PLATFORM:+:$(echo "$DOCKER_DEFAULT_PLATFORM" | tr / -)}
+image=mac-on-linux-proof${DOCKER_DEFAULT_PLATFORM:+:$(echo "$DOCKER_DEFAULT_PLATFORM" | tr / -)}
 cache=$(echo "$image" | tr : -)-cache
 mkdir "$work/image"
 cp "$root/proof/elsewhere/Dockerfile" "$root/install.sh" "$work/image/"
@@ -25,7 +25,7 @@ docker build -q -t "$image" --build-arg BLOOD="$(sed -n 's/.*toolchain: "\([^"]*
 cat > "$work/in" <<IN
 tmp=\$1 dir=\$2
 shift 2
-exec docker run --rm -v "\$tmp:\$tmp" -v "$parts:/parts.tar.gz:ro" -v "$cache:/root/.cache" -e MARROW_PARTS=/parts.tar.gz -w "\$dir" "$image" "\$@"
+exec docker run --rm --name "mac-on-linux-proof-\$\$" -v "\$tmp:\$tmp" -v "$parts:/parts.tar.gz:ro" -v "$cache:/root/.cache" -e MARROW_PARTS=/parts.tar.gz -w "\$dir" "$image" "\$@"
 IN
 export MARROW_PROOF_LINUX="$work/in"
 cd "$root"
