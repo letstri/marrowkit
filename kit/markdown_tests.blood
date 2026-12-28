@@ -381,6 +381,16 @@ priv fn tr_at(p: probe.Page<Tr, Trm>, n: u64, j: u64, end: bool) -> (f32, f32) {
     (if end { r.x + r.w + 60.0 } else { r.x + 0.5 }, r.y + 4.0)
 }
 
+/// Whether a point in each block of the first three rows is on what is selected.
+priv fn tr_on(p: probe.Page<Tr, Trm>) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for n in 0..3u64 { for j in 0..2u64 {
+        let (x, y) = tr_at(p, n, j, false)
+        out.push(p.app.state.root.sel.covers(p.scene, x + 5.0, y))
+    } }
+    out
+}
+
 priv fn tr_down(mut p: probe.Page<Tr, Trm>, at: (f32, f32), clicks: u64 = 1, shift: bool = false) {
     p.give(.Move { x: at.0, y: at.1 })
     for i in 0..clicks {
@@ -422,6 +432,11 @@ test "texts that read on from one to the next select as one, either way, by word
     tr_down(mut p, tr_at(p, 0, 1, false), 1, true)
     tr_up(mut p, tr_at(p, 0, 1, false))
     assert tr_copy(mut p) == "And 0 ends here. | "
+    // What is under a point is the selection only on a line of it.
+    assert tr_on(p) == [false, true, false, false, false, false]
+    tr_down(mut p, tr_at(p, 0, 1, false))
+    tr_up(mut p, tr_at(p, 2, 0, true))
+    assert tr_on(p) == [false, true, true, true, true, false]
     // By words, whole ones at both ends.
     let word = tr_at(p, 0, 1, false)
     tr_down(mut p, (word.0 + 8.0, word.1), 2)
@@ -450,7 +465,15 @@ test "texts the app does not say read on select each alone, and copy themselves"
 test "a drag goes on when the row it began in has left the window, and its Copy has every row built or not" {
     let p = tr_open(400)
     tr_down(mut p, tr_at(p, 0, 1, false))
-    // Scrolled under the held pointer, as past an edge: the first row is built no more.
+    // A little scrolled under the still pointer: what came under it is taken, the row that heard the press still there.
+    let still = tr_at(p, 3, 0, true)
+    p.give(.Move { x: still.0, y: still.1 })
+    tr_loop(mut p, true)
+    let was = p.app.state.root.sel.to
+    p.wheel(still.0, still.1, 60.0)
+    tr_loop(mut p, true)
+    assert !(p.scene.rect_of(tr_text(0)) is .None) && was == tr_text(3) && p.app.state.root.sel.to != was
+    // Scrolled far, as past an edge: the first row is built no more.
     p.wheel(100.0, 150.0, 9000.0)
     tr_loop(mut p, true)
     assert p.scene.rect_of(tr_text(0)) is .None && p.app.state.root.sel.dragging
