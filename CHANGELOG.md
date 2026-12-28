@@ -50,6 +50,8 @@ The first release.
   Control-Return or Shift-F10. A node may listen more than once: `prim.event_of` and `pass_on` give its next listener
   what the one before let pass. `probe.Page.press_with` is a press of any button, and
   `give_with` one event of it.
+- `prim.Selection.along`: groups of text that read on from one to the next select as one, through rows that are not built and
+  on after the row it began in has left the window; `groups`, `span` and `Markdown.taken` give their text for Copy.
 - `prim.Column`: a long column of rows of any height, of which only those near what shows are built.
 - `prim.Pointing` and `prim.row_under`: a list's one highlight, moved by the pointer as well as by the keys;
   `prim.LostPress`: a press whose release never came is told, so that hover does not stay with it.
@@ -162,6 +164,10 @@ Take the new `kit/` and the packages together.
 - A layer a key opens gives the keyboard back to the field it was in, though a press put the caret there.
 - A control the keyboard came to by a press looks as it does at rest: it was filled as if held down, with no ring.
 - Tab goes about in a modal layer that is not on `ui`'s overlay, and never in the window under it.
+- `prim.select_input(mut v, sel, group, owner, tag, { p => … })` takes no leaves, nor does `Press`, and `Selection` keeps none: each text
+  says its own place (`prim.leaf`), which the kit's `flow` does from the `Cut` it is given. A text you lay out line by line
+  yourself, each line keyed by its place, calls `prim.leaf` after its column. `MarkdownMsg.Copy` names its group; `cut_bytes`
+  is gone, and `Selection.span` has the bytes. What you kept for a row by `Selection.stamp` goes by `span(group).stamp`.
 
 ### If you copied the kit before 28 December 2026
 

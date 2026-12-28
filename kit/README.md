@@ -228,6 +228,15 @@ the app's that colours a fence's code, once as it is read; the kit has no highli
 in the medium weight, since the faces have no italic, and selecting by a drag is right only from left
 to right.
 
+Several texts that read on from one to the next, as the replies of a conversation, select as one when the app names them
+to the selection in order; their Copy is then the app's, and has those that are not built too:
+
+    a.root.sel.along(ids)                                   // when they change: each the id `markdown` is drawn under
+    if !a.root.sel.empty() { prim.copy_key(mut v, Msg.Copy) }    // in draw, on the window
+
+    // In update, on Msg.Copy: each text gives its part, and the app joins them.
+    for g in a.root.sel.groups() { if text_of(g).taken(a.root.sel.span(g)) is .Copy { text, .. } { parts.push(text) } }
+
 `markdown_with` takes one closure more, asked at each fence and at each paragraph of images alone: it
 draws the block and returns true, or returns false and the kit draws it. So a diagram, a formula or a
 picture needs no fork of this file. With Blood's `mermaid` (or `math.tex`) among the app's

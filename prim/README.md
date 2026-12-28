@@ -80,7 +80,7 @@ What the app tells it (`FrameIn`): the time, whether the window has the keys, Re
 if it can know them, a press's click count and whether the button is held. Without the last two,
 a press on nothing does not clear a text selection, a double click in a field does not select
 a word, and a modal layer that a click quicker than a frame opens counts as a key's (its home is ringed);
-everything else works.
+and a drag over selectable text ends when the row it began in leaves the window; everything else works.
 
 What a view leaves for it, each one call after the node: `prim.reads(mut v)` (text one reads: the
 I-beam), `prim.link(mut v)` (the hand), `prim.quiet(mut v, resize)` (keeps the keyboard, never
@@ -103,6 +103,20 @@ where it is with the speed it has, `at(now, spring)` is its value in the frame d
 (`v.now_ns`), and `frame(scene.shown_ns, scene.now_ns, spring)` after each frame says whether to draw
 another. It is a closed form of the time and knows no `ui`, so a test reads it at any moment. `prim.Glide` says for how long siblings may glide after
 a change, where the same rows must not when they scroll.
+
+Text is selected by `prim.Selection` (`root.sel`): `prim.select_input` on the node that takes a group's presses, and
+`prim.leaf(mut v, cut, from, to)` on each text in it (the kit's `flow` does that), so no list of them is kept. Groups that
+read on from one to the next (a transcript's rows, an article's parts) select as one text once the app says which, in
+reading order, and again when rows come or go:
+
+    a.root.sel.along(ids)                                    // every row's group, built or not
+
+A drag then goes on through them by letters, words or blocks, Shift extends across them, and it goes on when the row it
+began in has scrolled out of the window, which needs `FrameIn.held`. What scrolls under a still pointer is taken as it
+comes. ⌘A is still one group's. The Copy of such groups is the app's, bound with `prim.copy_key` on the window while
+`!a.root.sel.empty()`, since the row that had the keyboard may be gone: `sel.groups()` are the groups reached, in order,
+and `sel.span(g).text(n, whole)` what is taken of text `n` of one, whether or not it was ever drawn. `sel.span(g).stamp`
+says when a row has to be drawn again.
 
 A list has one highlight, moved by the arrows and by the pointer, as a menu's is: `prim.Pointing` in the
 app's state says once a frame (`moved(scene)`) whether the pointer itself moved, so a list that opens,
