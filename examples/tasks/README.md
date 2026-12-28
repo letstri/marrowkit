@@ -15,6 +15,7 @@ Read the files in this order:
 | `main.blood` | the window loop: read the file when it is due, write it, give `prim.Root` its frame |
 | `core_tests.blood` | what the core does with each message |
 | `app_tests.blood` | the window's tests, which type and press as a person does (`probe`) |
+| `specimens_tests.blood` | holds every component to the same behaviour (`probe`) |
 | `gallery.blood`, `site.blood`, `site_tests.blood` | the kit's components in one window, that window and the app's written to files (`snap`), and their tests; an app needs none of them |
 | `ship.blood`, `icon.png`, `marrow` | what it is as an application, its icon, and the command that builds it: `./marrow release` |
 | `kit/` | its own copy of the kit, as any app has |
@@ -36,20 +37,10 @@ The tasks are kept in `.tasks/tasks.json` in the folder it runs in, and by the a
 
 ## Starting from it
 
-One command does all of this section, with an icon, a workflow and the lock:
-`examples/tasks/marrow new ~/code/myapp --name "My App" --id com.example.myapp`, after `blood pkg fetch` once. By hand, copy this folder out of the
-repository, `fonts/` into it, and give it a name of its own:
+One command makes a copy with a name, an icon, a workflow and a lock of its own:
+`examples/tasks/marrow new ~/code/myapp --name "My App" --id com.example.myapp`, after `blood pkg fetch` once.
 
-```text
-cp -R examples/tasks ../myapp && cp -R fonts ../myapp/ && cd ../myapp
-sed -i '' '1s/^namespace tasks/namespace myapp/' *.blood kit/*.blood      # on macOS
-sed -i '' 's/tasks.ship/myapp.ship/' marrow && sed -i '' 's|../../fonts|fonts|' ship.blood
-```
-
-Then replace `package.blood` by the one under Install in the repository's README, with
-`Dep { name: "motion", source: .Blood }`, `Dep { name: "html", source: .Blood }` and
-`Dep { name: "md", source: .Blood }` more among its `deps`. `blood pkg lock`, `blood test` and
-`blood run` work there. Without the gallery and the static frames it is a smaller start:
+Without the gallery and the static frames it is a smaller start:
 
 ```text
 rm gallery.blood site.blood site_tests.blood

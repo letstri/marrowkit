@@ -66,6 +66,19 @@ pub fn main() -> u8 {
 }
 ```
 
+## Names
+
+| To | Write |
+|---|---|
+| make a signal | `r.signal(v)` |
+| read it, and be run again when it changes | `count.get(mut r)`, or `get_view` to borrow |
+| read it and no more | `peek()` |
+| write it | `count.set(mut r, v)` (an equal value is no change) |
+| change it in place | `list.update(mut r) { mut l => … }` (always a change) |
+| derive a value | `r.memo(init)`, then `m.get(mut r) { mut r => … }` |
+| do something when what it reads changes | `rx.Effect.new()`, then `e.run(mut r) { mut r => … }` |
+| batch, or clean up | nothing: nothing runs on a write |
+
 ## What to know
 
 - **One function per memo.** The function is given at each `get`; give the same one. Write each
@@ -94,8 +107,6 @@ pub fn main() -> u8 {
   a.slots = move slots
   a.r = move r
   ```
-- **Make signals where their reactor is made**, in one struct with one constructor, so the
-  state around them keeps its field defaults (`live: Live = Live.new()`).
 - **One Reactor a program.** With several, name them (`Reactor.named(2)`): a signal used with a
   reactor of another name traps at that call. Unnamed reactors cannot be told apart.
 - **Do not keep a `.clone()` of a signal** (a second value under one revision), and do not write
@@ -110,19 +121,4 @@ used again can cost what read it one more run and never a stale value. Release a
 you drop it, and forget its id: after the slot is used again the old id names the new signal. A memo checks one number
 for each thing it read; a signal read many times in one run is one of them.
 
-A `Stamp` always differs when exactly one number, flag or revision in it differs. Strings and
-hashed values pass through a 64-bit hash, and several values changing at once can give the same
-stamp: each with a chance of 1 in 2^64.
-
-## Names
-
-| To | Write |
-|---|---|
-| make a signal | `r.signal(v)` |
-| read it, and be run again when it changes | `count.get(mut r)`, or `get_view` to borrow |
-| read it and no more | `peek()` |
-| write it | `count.set(mut r, v)` (an equal value is no change) |
-| change it in place | `list.update(mut r) { mut l => … }` (always a change) |
-| derive a value | `r.memo(init)`, then `m.get(mut r) { mut r => … }` |
-| do something when what it reads changes | `rx.Effect.new()`, then `e.run(mut r) { mut r => … }` |
-| batch, or clean up | nothing: nothing runs on a write |
+Two different states give one `Stamp` with a chance of 1 in 2^64.

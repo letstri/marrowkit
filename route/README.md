@@ -84,10 +84,8 @@ test "the README's walk" {
 
 ## Rules worth knowing
 
-- Percent-encoding is done for you, both ways, by `std.url`. A parameter holds the decoded
-  text; "%2F" is a slash inside one segment and never splits it. (A `*rest` joins its segments
-  with slashes, so there one that was encoded is no longer told apart.) In a path "+" is a plus; in
-  a query it is a space.
+- A parameter holds the decoded text, and "%2F" never splits a segment, but in a `*rest` it cannot be told from a slash. In a
+  path "+" is a plus; in a query it is a space.
 - A malformed address matches nothing: a bad escape, bytes that are not UTF-8, a control
   character, or a "." or ".." segment, written plainly or encoded. Nothing is resolved.
 - Empty segments and a trailing slash are ignored. Matching is case-sensitive.

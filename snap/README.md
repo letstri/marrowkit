@@ -75,50 +75,19 @@ scale; overlays over everything else, in the order the GPU paints.
 
 ## Limits
 
-Where a test shows what is drawn, it is named.
+| What | Then |
+|---|---|
+| Text is set by the browser's own font | for an exact fit step with `snap.mono_text()` and set `font: snap.MONO` |
+| See-through inks are computed for one paper | give `Options.paper`; leave it out with `page_pair` |
+| Icons and images are not in a frame | give `Options.icons` and `Options.images`, or an empty labelled place is left |
+| Only what the viewport shows is written | step the scene as tall as its content, or taller with `crop: true` |
+| Glass, vibrancy, glow, shaded triangles, rotation, faded edges, part of an image | flat, sharp, upright, whole or missing; `audit` names each |
+| Squircle corners, letter spacing, equal-width digits, `group_opacity`, motion | round, left out, part by part, one frame; **`audit` does not name these** |
+| The page is a picture | it has text and labelled images, no headings, buttons or landmarks |
+| File names | two spellings of one letter are not seen as one name, nor are Windows' rules. Old pages are not removed |
 
-- **Text is set by the browser.** Boxes were measured by the text system you stepped the
-  scene with; the browser uses its own font. For an exact fit, step with `snap.mono_text()`
-  and set `font: snap.MONO`, or step with your web font's metrics. (Tests "mono_text measures
-  as a page set in MONO does", "text that wraps keeps its box and wraps on the page".)
-- **See-through inks are written for one paper.** `ui` blends in linear light and a browser in
-  sRGB, so an alpha is changed to look as the window's does on `Options.paper`: black for the dark
-  theme and white for the light one when it is not given. Over another colour it is a little off;
-  leave it out with `page_pair`, whose two themes share it. (Test "a see-through ink shows in a
-  browser as the window shows it".)
-- **Icons and images need you.** A frame holds an icon's name and an image's number. Give
-  `Options.icons` (SVG path data) and `Options.images` (an address and alt text); without
-  them their places are left empty, labelled, and named by `audit`. ("an icon and an image
-  with nothing given are labelled places".)
-- **The page is the viewport.** What lies outside it is not written. For a long page, step
-  the scene as tall as its content, or taller with `crop: true`. ("a long page holds only
-  what its viewport shows, a tall one all of it", "cropping ends the page at the lowest thing
-  painted".)
-- **Not drawn as the window draws them:** glass, vibrancy, frost and custom materials (a flat
-  fill or nothing), a glow (a plain round fade), a shaded triangle (flat), a pulse's soft
-  tail (sharp), a part of an image (whole), a gradient's inner rim (missing), rotation
-  (upright), a scroll's faded edge (sharp). `audit` names each. ("glass is its flat fill, and
-  said", "triangles are polygons, a shaded one flat and said", "vibrancy is nothing, frost and
-  a material are flat, and each is said", "a turned box and a faded scroll are said".)
-- **Drawn otherwise, not named by `audit` and not tested:** squircle corners are round, letter
-  spacing and equal-width digits asked of a font are left out, a subtree that fades as one
-  layer (`group_opacity`) fades part by part, a slice of a stroke is exact to a hundredth of
-  its length, and motion is one frame.
-- **No browser is in the tests.** They read the HTML as text. How close a shadow's blur, a glow
-  or a line of text comes to the window is for your eye.
-- **Accessibility is a document's, not an app's.** The page has a language, a title, real
-  text in reading order and labelled images. It has no headings, buttons or landmarks: every
-  text is a plain block ("faces are classes, sizes and inks are the run's": a button is its
-  label). It is a picture for a document to describe.
-- **File names.** `site` does not see that two spellings of one letter ("é" as one character or
-  two) are one name on a Mac, nor Windows' own rules (a trailing dot dropped, `NUL` and its
-  like). A link put in the way while `site` runs is not seen either. It removes nothing: clear
-  the folder yourself to drop old pages. ("the limits of names: two spellings of one letter,
-  and Windows' own".)
-- **It reads what `ui` does not promise:** the frame it laid out (`Scene.slab`) and the buffers it
-  makes for the GPU (`ui.engine.encode_gpu`, their flags and bands), all in `page.blood`. An
-  upgrade of Blood that changes how a frame is painted breaks that file, and its tests say so.
-- **One width.** A page is one viewport's frame; make another for another width.
+No browser is in the tests: how close a shadow or a line of text comes is for your eye. `page.blood` reads what `ui` does not promise (the
+frame it laid out and its GPU buffers), so an upgrade of Blood can break that file.
 
 ## Safety
 

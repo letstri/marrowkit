@@ -12,30 +12,20 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 
 ## How the repository is laid out
 
-- A package is a folder at the root with a `package.blood`: `rx`, `route`, `flow`, `edit`,
-  `prim`, `probe`, `snap`, `native`, `update`, `marrow`, and `all`, the umbrella. Its files are flat in the folder, their
-  tests beside them in `*_tests.blood`.
-- `kit/` is not a package: an app copies it. Its files are in namespace `app` here.
-- `examples/tasks` is an app on it, its core apart from its screens, with its own copy of the kit in `examples/tasks/kit`.
-  `check.sh` fails when that copy is not `kit/` in the example's namespace: after changing
-  `kit/`, run `for f in kit/*.blood; do sed '1s/^namespace .*/namespace tasks/' "$f" > "examples/tasks/$f"; done`.
-- `examples/tasks/ship.blood` says what the example is as an application, and `examples/tasks/marrow` builds it into
-  `examples/tasks/dist`: `examples/tasks/marrow release`. How apps are shipped, and what is proved of it, is
-  `docs/SHIPPING.md`.
-- `proof/` holds what needs more than one program to prove: `proof/stand` is a windowless app that stands in for a real
-  one, and `node proof/ship.ts` builds it and reads every field of its description back from the application.
-  `proof/bare.ts` releases and opens a Blood app that has nothing of the kit; its windows show for a moment.
-- `marrow/scripts.blood` holds `install.sh` as `marrow ci` writes it, byte for byte: `proof/ship.ts` fails when they differ. After taking a new
-  `install.sh` from Blood, put it between that constant's quotes.
-- `examples/panes` is a small one on `prim.Dock` and the kit's `dock`, its copy of the kit made the same
-  way, in namespace `panes`.
-- `site/` is the documentation: `pages/` is what a person writes, `gen/` reads the rest out of the
-  repository at each build. In `site/`, `pnpm install` once, then `pnpm dev`. `desk/` draws the kit's frames for it, which
-  needs Blood and a Mac, so what it drew is committed: after changing the kit, a package or the tasks example, run
-  `pnpm draw` and commit `drawn.json.gz` and the picture; a build stops without that. `also.json` is what else people call a component, for the search. `host.ts` serves the built site,
-  for the tests and in production, where the root's `Dockerfile` runs it. The installers of the universal `marrow`, `site/install.sh` and
-  `site/install.ps1`, are served from the site's root once they are put there; until then both addresses are a 404 and a page that names one fails the build.
-- `fonts/` holds the kit's fonts and their licence.
+| Folder | Is |
+|---|---|
+| `rx` to `marrow` | a package each, its tests beside its files; `all` is the umbrella |
+| `kit/`, `fonts/` | what an app copies; in namespace `app` here |
+| `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
+| `proof/` | what takes more than one program to prove: a release, an update, an app with none of the kit, the install page as it is written |
+| `site/` | the documentation: `pages/` is written, the rest is read from the source at each build |
+
+| After changing | Run |
+|---|---|
+| `kit/` | `for e in tasks panes; do for f in kit/*.blood; do sed "1s/^namespace .*/namespace $e/" "$f" > "examples/$e/$f"; done; done` |
+| the kit, a package or the tasks example | in `site/` on a Mac, `pnpm draw`, and commit `drawn.json.gz` and the picture |
+| `install.sh`, newer from Blood | put it between the quotes in `marrow/scripts.blood` |
+| anything | `sh check.sh`; `blood test <folder>` while you work |
 
 ## Rules a change keeps
 
@@ -75,8 +65,8 @@ A plain function generic over the message type, in the file of its family, takin
 last among its values. It writes every state it has (rest, hover, pressed, focused, disabled)
 itself: a view that uses it writes no style. One that takes a body is `@inline`. It gets a row
 in the example's gallery (`examples/tasks/gallery.blood`), which puts it under the interaction
-model's test and on the static gallery page, a function in `site/desk/shown.blood`, whose frame is on its page of the
-documentation, and a line in `kit/README.md`.
+model's test, a function in `site/desk/shown.blood`, whose frame is on its page of the documentation, and, when it keeps
+something in the app, what an app writes for it in `site/desk/used.blood`.
 
 ## Commits and releases
 

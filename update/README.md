@@ -1,8 +1,8 @@
 # update
 
 A Blood app that updates itself: it asks an address for news, fetches a release while it runs, proves that the same maker
-signed it for this very app, and takes its place at the next restart. One that does not start well is swapped back. It is
-built on what macOS brings (`curl`, `codesign`, `ditto`) and on `std`, and draws nothing: it gives a state and a few words, so an app of any look, MarrowKit's or its own, shows them its own way.
+signed it for this very app, and takes its place at the next restart. One that does not start well is swapped back. It draws
+nothing: your app shows its state.
 
 ## Two places
 
@@ -52,8 +52,7 @@ them are served from that folder. Nothing is assumed of the folder's path, nor o
 - **Another channel**: `Settings.channel`.
 - **Older only when signed for**: `marrow rollback <build> --to <the earlier feed> --from <the one served now>` signs a feed that takes builds back.
 
-What an attacker can do to it, and what not, is in [docs/SHIPPING.md](../docs/SHIPPING.md), section 6, which says what of it
-`proof/update.ts` holds.
+What somebody could do to it, and what not: [Shipping an app](../docs/SHIPPING.md#what-somebody-could-do-to-it).
 
 ## Limits
 
@@ -61,5 +60,4 @@ What an attacker can do to it, and what not, is in [docs/SHIPPING.md](../docs/SH
   the person may not change does not update itself, and says which when asked.
 - The whole application is fetched each time. There are no differences between versions.
 - `curl` is started without the proxy set in System Settings.
-- It was proved with a certificate made for the test. With a real Developer ID macOS may ask the person once whether the app may
-  change applications; that was not seen here.
+- The proofs use a certificate made for the test. One app has updated itself with a real Developer ID.
