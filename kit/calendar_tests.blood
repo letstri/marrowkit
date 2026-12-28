@@ -2,7 +2,7 @@ namespace app
 
 // A calendar and a date picker as an app has them.
 
-priv enum CalMsg { Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Took { turn: prim.Turn }, Next }
+priv enum CalMsg { Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Root { e: prim.RootMsg }, Next }
 
 priv struct CalApp { root: prim.Root = prim.Root {}, cal: prim.Calendar = cal_stay(), pick: prim.DatePicker = cal_due(), did: Vec<str> = [], rtl: bool = false, light: bool = false }
 
@@ -16,7 +16,7 @@ impl ui.App<CalMsg> for CalApp {
         let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
         let way = v.style(ui.Style { bg: .Some(t.body), direction: if s.rtl { .RightToLeft } else { .Inherit } })
         v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, cal_layers(s), { turn => CalMsg.Took { turn } })
+            prim.root(mut v, s.root, cal_layers(s), { move e => CalMsg.Root { e } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
                 calendar(mut v, "stay", s.cal, prim.DateWords {}, t, { m => CalMsg.Day { m } })
                 date_picker(mut v, "due", "Due", "1 October 2026", s.pick, 220.0, t, { move m => CalMsg.Date { m: move m } })
@@ -35,9 +35,10 @@ impl ui.App<CalMsg> for CalApp {
                 if did != .Nothing { s.did.push(cal_word("$did")) }
             }
             .Date { m } => cal_dated(mut s, m.clone()),
-            .Took { turn } => {
-                if date_picker_turned(s.pick, turn, cal_page(), "due", ui.key("root"), "due-month") is .Some(m) { cal_dated(mut s, m) }
-                let _ = s.root.took(turn, mut c)
+            .Root { e } => {
+                let did = s.root.on(e.clone(), mut c)
+                let read = date_picker_heard(mut s.pick, did, cal_page(), "due")
+                cal_said(mut s, read)
             }
             .Next => s.did.push("next"),
         }
@@ -46,15 +47,16 @@ impl ui.App<CalMsg> for CalApp {
 
 priv fn cal_dated(mut s: CalApp, move m: prim.DateMsg) {
     let did = s.pick.on(move m)
-    if did != .Nothing { s.did.push(cal_word("$did")) }
+    cal_said(mut s, did)
 }
+
+priv fn cal_said(mut s: CalApp, did: prim.DateDid) { if did != .Nothing { s.did.push(if did is .Closed { .. } { "Closed" } else { cal_word("$did") }) } }
 
 /// The last part of a word such as "CalendarDid.Half".
 priv fn cal_word(s: str) -> str { s.replace("CalendarDid.", "").replace("DateDid.", "") }
 
 priv fn cal_layers(s: CalApp) -> Vec<prim.Layer<CalMsg>> {
-    if !s.pick.open { return [] }
-    [date_picker_layer(ui.key("root"), "due-month", CalMsg.Date { m: .Close })]
+    prim.layers([date_picker_layer(ui.key("root"), "due-month", s.pick, date_picker_box(cal_page(), "due"), { move m => CalMsg.Date { m: move m } })])
 }
 
 priv fn cal_looped(mut p: probe.Page<CalApp, CalMsg>) {
@@ -62,7 +64,7 @@ priv fn cal_looped(mut p: probe.Page<CalApp, CalMsg>) {
         p.now_ns += 16000000
         let layers = cal_layers(p.app.state)
         let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        if out.told() is .Some(turn) { p.send(CalMsg.Took { turn }) }
+        for m in out.sends(layers, { move e => CalMsg.Root { e } }) { p.send(m.clone()) }
         p.redraw()
     }
 }

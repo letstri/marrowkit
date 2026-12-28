@@ -2,7 +2,7 @@ namespace panes
 
 // A page with a sidebar as an app has it: a button over the list, two sections, the second long.
 
-priv enum Sm { Side { m: prim.SidebarMsg }, Took { turn: prim.Turn }, Main }
+priv enum Sm { Side { m: prim.SidebarMsg }, Root { e: prim.RootMsg }, Main }
 
 priv struct Ss { root: prim.Root = prim.Root {}, side: prim.Sidebar = prim.Sidebar {}, at: str = "p1", w: f32 = 800.0, long: u64 = 1000, did: Vec<str> = [], rtl: bool = false, light: bool = false, words: str = "Plan" }
 
@@ -14,7 +14,7 @@ priv fn s_head(key: str) -> ui.Id { s_row("section $key") }
 priv fn s_seam() -> ui.Id { ui.key("root").child("side").child("hold").child("pane").child("grip").child("seam") }
 
 priv fn s_layers(s: Ss) -> Vec<prim.Layer<Sm>> {
-    if sidebar_layer(ui.key("root"), "side", s.side, s.w, s_row(s.at), Sm.Side { m: .Toggle { narrow: true } }) is .Some(l) { [l] } else { [] }
+    prim.layers([sidebar_layer(ui.key("root"), "side", s.side, s.w, s_row(s.at), { move m => Sm.Side { m: move m } })])
 }
 
 impl ui.App<Sm> for Ss {
@@ -22,7 +22,7 @@ impl ui.App<Sm> for Ss {
         let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
         let way = v.style(ui.Style { bg: .Some(t.body), direction: if s.rtl { .RightToLeft } else { .Inherit } })
         v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, s_layers(s), { turn => Sm.Took { turn } })
+            prim.root(mut v, s.root, s_layers(s), { move e => Sm.Root { e } })
             sidebar(mut v, "side", "Tasks", s.side, s.w, S_H, s.root, t, { move m => Sm.Side { m: move m } }, { mut v, w =>
                 sidebar_list(mut v, "list", s.side, [SideSection { key: "pinned", label: "Pinned", n: 3, end: "3" }, SideSection { key: "all", label: "All", n: s.long, end: "${s.long}" }], s.at, w, S_H, s.root, t, { move m => Sm.Side { m: move m } }) { k, i =>
                     if k == 0 { SideRow { key: "p$i", row: Row { name: "${s.words} $i", symbol: "doc" } } } else { SideRow { key: "a$i", row: Row { name: "Task $i", end: "$i" }, aside: "Archive task $i" } }
@@ -45,7 +45,7 @@ impl ui.App<Sm> for Ss {
                 .Changed => s.did.push("keep"),
                 .Nothing => (),
             },
-            .Took { turn } => { let _ = s.root.took(turn, mut c) }
+            .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
             .Main => s.did.push("main"),
         }
     }
@@ -56,7 +56,7 @@ priv fn s_looped(mut p: probe.Page<Ss, Sm>) {
         p.now_ns += 16000000
         let layers = s_layers(p.app.state)
         let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        if out.told() is .Some(turn) { p.send(Sm.Took { turn }) }
+        for m in out.sends(layers, { move e => Sm.Root { e } }) { p.send(m.clone()) }
         p.redraw()
     }
 }
@@ -78,8 +78,11 @@ priv fn s_seen(p: probe.Page<Ss, Sm>, id: ui.Id) -> bool {
 
 test "sidebar: arrows go from row to row past the heads, and to the ends of a thousand" {
     let p = s_open(Ss {})
+    // One Tab stop, on the row shown.
     p.tab()
     s_looped(mut p)
+    assert p.scene.focused() == s_row("p1")
+    s_keys(mut p, [.Up, .Up])
     assert p.scene.focused() == s_head("pinned")
     s_keys(mut p, [.Down, .Down])
     assert p.scene.focused() == s_row("p1")
@@ -201,11 +204,14 @@ test "sidebar: a row says it is the one shown, a head whether it is open, and a 
     assert probe.node(p.scene, s_row("p1")) is .Some(n) && n.flags & ui.SELECTED != 0u8 && n.role == .Button
     assert probe.node(p.scene, s_row("p0")) is .Some(n) && n.flags & ui.SELECTED == 0u8
     assert probe.node(p.scene, s_head("all")) is .Some(n) && n.flags & ui.EXPANDED != 0u8
+    // The keyboard has it with the row's own key; it is no stop of its own.
     p.focus(s_row("a0"))
     s_looped(mut p)
+    s_keys(mut p, [.Delete, .Backspace])
+    assert p.app.state.did == ["aside a0", "aside a0"]
     p.tab()
-    p.key(.Enter)
-    assert p.app.state.did == ["aside a0"]
+    s_looped(mut p)
+    assert p.scene.focused() == s_seam()
 }
 
 test "sidebar: long words, no rows and right to left stay in their room, in both themes" {

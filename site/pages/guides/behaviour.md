@@ -14,7 +14,7 @@ Most of it is what people know from a browser, where every page has it.
 | The keyboard back where it was when a menu closes | `prim.Root`, from the list of layers |
 | Escape and a press outside close the innermost layer | the same list |
 | Selecting text by letter, word and paragraph | `prim.reads`, `prim.Selection` |
-| Arrows inside a group, one Tab stop | `prim.rove` |
+| Arrows inside a group, one Tab stop | `prim.group`, `prim.current`, `prim.picks` |
 | A panel under its button, flipped when there is no room | `prim.place_at` |
 | Where a scroll was left | `prim.Scrolls` |
 
@@ -34,9 +34,9 @@ And after each frame, in the window's loop:
 
 ## Layers
 
-What is open over the window is one list, outermost first. A menu or a dialog that is in it closes on
-Escape and on a press outside, and gives the keyboard back to what opened it. The kit's first program
-has one:
+What is open over the window is one list, outermost first. What is in it closes on Escape, a menu and a
+popover as a press goes down outside them too, and the keyboard goes back to what opened it. Each close says why, so an app can
+keep a form with unsaved words open. The kit's first program has one:
 
 ```blood file=kit/README.md line="/// What is open over the window" to="}"
 ```

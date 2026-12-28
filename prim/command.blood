@@ -4,12 +4,12 @@ namespace prim
 
 /// What a person does in a command menu.
 @derive(Eq)
-pub enum CommandMsg { Typed { text: str }, Step { by: FindStep }, Point { at: u64 }, Take { at: u64 }, Run { key: str }, Enter, Escape, Back, Close, Stay }
+pub enum CommandMsg { Typed { text: str }, Step { by: FindStep }, Point { at: u64 }, Take { at: u64 }, Run { key: str }, Enter, Escape, Back, Close { why: Why }, Stay }
 
 /// What it comes to: nothing the app need know, `Typed` (for an app that finds elsewhere), a command
 /// taken by its `key`, or the menu closed.
 @derive(Eq, Show)
-pub enum CommandDid { Nothing, Typed { text: str }, Took { key: str }, Closed }
+pub enum CommandDid { Nothing, Typed { text: str }, Took { key: str }, Closed { why: Why } }
 
 /// A page left for one further in: what was on it, typed in it and highlighted.
 pub struct CommandPage { title: str, items: Vec<Find>, text: str, lit: Option<str> }
@@ -71,10 +71,10 @@ pub fn Command.on(mut c: Command, m: CommandMsg, mut r: Root, rows: ui.Id) -> Co
             if !c.list.text.is_empty() {
                 c.list.type("")
                 .Typed { text: "" }
-            } else if c.pop() { .Nothing } else { c.hide(); .Closed }
+            } else if c.pop() { .Nothing } else { c.hide(); .Closed { why: .EscapeKey } }
         }
         CommandMsg.Back => { let _ = c.pop(); .Nothing }
-        CommandMsg.Close => { c.hide(); .Closed }
+        CommandMsg.Close { why } => { c.hide(); .Closed { why } }
         CommandMsg.Stay => .Nothing,
     }
     if c.list.at != was || !(did is .Nothing) { into_sight(c.list, mut r, rows) }
@@ -93,7 +93,7 @@ priv fn into_sight(f: Finder, mut r: Root, rows: ui.Id) { if f.at is .Some(i) { 
 /// What a person does in a combobox: `Drop` takes one of several away and gives the keyboard to `to`,
 /// `Go` only gives it, `Clear` takes away what is picked and typed, `Flip` is its button.
 @derive(Eq)
-pub enum ComboMsg { Typed { text: str }, Step { by: FindStep }, Point { at: u64 }, Take { at: u64 }, Drop { key: str, to: ui.Id }, Go { to: ui.Id }, Clear, Enter, Back, Flip, Escape, Leave }
+pub enum ComboMsg { Typed { text: str }, Step { by: FindStep }, Point { at: u64 }, Take { at: u64 }, Drop { key: str, to: ui.Id }, Go { to: ui.Id }, Clear, Enter, Back, Flip, Close { why: Why } }
 
 /// What it comes to: nothing, `Typed` (for an app that finds elsewhere), or another choice.
 @derive(Eq, Show)
@@ -195,8 +195,8 @@ pub fn Combo.on(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.I
             c.list.at = .None
             r.give(field)
         }
-        ComboMsg.Escape => return c.fold_up(true),
-        ComboMsg.Leave => return c.fold_up(false),
+        // Escape puts back what was picked before the words were taken out; whatever else closes it leaves that.
+        ComboMsg.Close { why } => return c.fold_up(why == .EscapeKey),
     }
     .Nothing
 }
@@ -258,16 +258,10 @@ priv fn Combo.take(mut c: Combo, at: u64, mut r: Root, field: ui.Id) -> ComboDid
     .Picked
 }
 
-/// The window's turn (`Root.frame`'s, which the app hands on with `Root.took`): a press in its field
-/// opens it, and it closes, taking nothing, when the keyboard goes elsewhere than its list, or the
-/// window behind another.
-pub fn Combo.turned(mut c: Combo, t: Turn, field: ui.Id, rows: ui.Id) {
-    if t.pressed == field && !field.is_none() && !c.open {
+/// What the root sent, in `update` after `Root.on`: a press in its field opens it, on all there is.
+pub fn Combo.heard(mut c: Combo, e: RootMsg, field: ui.Id) {
+    if e is .Turn { turn } && turn.pressed == field && !field.is_none() && !c.open {
         c.unfold(.Next)
         c.list.at = .None
     }
-    if !c.open { return }
-    let gone = t.moved is .Some(m) && m.from == field && !m.to.is_none() && m.to != field
-    if gone && t.moved is .Some(m) { for i in 0..c.list.hits.len() { if m.to == rows.index(i) { gone = false } } }
-    if gone || t.left { let _ = c.fold_up(false) }
 }

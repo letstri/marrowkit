@@ -20,7 +20,7 @@ pub struct NoneFound { title: str = "No results", text: str = "" }
 /// highlighted lit, those `picked` checked. Only the rows in view are built, and those about the one
 /// highlighted, so ten thousand are as quick as ten. The pointer highlights what it moves over; a
 /// press takes it: each sends `act`, whether it is taken and its place. The keyboard is the field's (`finder_keys`).
-priv fn finder_rows<Msg>(mut v: ui.View<Msg>, key: str, f: prim.Finder, picked: Vec<prim.Find>, r: prim.Root, most: f32, w: f32, none: NoneFound, t: Theme, act: |bool, u64| -> Msg) {
+priv fn finder_rows<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, f: prim.Finder, picked: Vec<prim.Find>, r: prim.Root, most: f32, w: f32, none: NoneFound, t: Theme, act: |bool, u64| -> Msg) {
     // A screen reader's keyboard is in the field: it is told what the highlight is on, as it moves.
     live_words(mut v, "said", f.said())
     if f.hits.is_empty() {
@@ -33,6 +33,8 @@ priv fn finder_rows<Msg>(mut v: ui.View<Msg>, key: str, f: prim.Finder, picked: 
     if f.at is .Some(at) { for i in 0..at { lit_y += ROW_H + (if f.heads(i) { FIND_HEAD_H } else { 0.0 }) } }
     let over = ROW_H * VIRTUAL_OVER.to_f32()
     faded_scroll(mut v, key, ui.Box { w: .Fill, max_h: most }, r.scrolls, w, t) { mut v =>
+        // Of the rows, which the field's arrows go about, Tab finds one: the one lit.
+        prim.group(mut v)
         let (y, gap, gaps): (f32, f32, u64) = (0.0, 0.0, 0)
         for i in 0..f.hits.len() {
             let head = f.heads(i)
@@ -53,7 +55,15 @@ priv fn finder_rows<Msg>(mut v: ui.View<Msg>, key: str, f: prim.Finder, picked: 
             let on = f.at == .Some(i)
             let keys = if x.chord is .Some((k, m)) { prim.chord(k, m) } else { "" }
             list_row(mut v, i, Row { symbol: x.symbol.clone(), name: x.label.clone(), detail: x.detail.clone(), end_said: keys.clone(), keys, lit: on, live: !x.off, checked: picked.any(|p| p.key == x.key), found: f.why(i) }, .Some(act(true, i)), w, t)
-            if !on && !x.off { v.on_input({ move e => if e.kind is .Move { ui.Reply.Send(act(false, i)) } else { ui.Reply.Pass } }) }
+            if on {
+                prim.current(mut v)
+                v.describe(ui.SELECTED, "")
+            }
+            if !on && !x.off {
+                let was = prim.event_of(v)
+                v.on_input({ move e => if e.kind is .Move { ui.Reply.Send(act(false, i)) } else { ui.Reply.Pass } })
+                prim.pass_on(mut v, move was)
+            }
         }
         if gap > 0.0 { v.spacer("gap", .Fixed { pt: w }, .Fixed { pt: gap }) }
     }
@@ -119,7 +129,7 @@ pub fn command_dialog<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Com
         v.canvas_static("dim", ui.Size { w: vw, h: vh }, |mut c| { prim.dither_box(mut c, 0.0, 0.0, vw, vh, CELL, SCRIM_LEVEL, t.shadow) })
         v.decorative()
         v.rect("off", ui.Box { w: .Fill, h: .Fill })
-        v.on_click(send(prim.CommandMsg.Close))
+        v.on_click(send(prim.CommandMsg.Close { why: .OutsidePress }))
         v.decorative()
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: std.f32.floor(vh * COMMAND_TOP) } }) { mut v =>
             v.stack("card", ui.Box { style: card, w: .Fixed { pt: w } }) { mut v =>
@@ -139,10 +149,10 @@ pub fn command_dialog<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Com
 pub fn command_dialog_id(under: ui.Id, key: str) -> ui.Id { under.child(key).child("place").child("card") }
 pub fn command_dialog_rows(under: ui.Id, key: str) -> ui.Id { command_rows(command_dialog_id(under, key), "menu") }
 
-/// Its layer, for the app's list while it is open; `close` is `CommandMsg.Escape`'s message.
-pub fn command_layer<Msg>(under: ui.Id, key: str, move close: Msg) -> prim.Layer<Msg> {
+/// Its layer while it is open, for `prim.layers`: a dialog's, whose Escape takes back one thing at a time.
+pub fn command_layer<Msg>(under: ui.Id, key: str, c: prim.Command, send: |move prim.CommandMsg| -> Msg) -> Option<prim.Layer<Msg>> {
     let card = command_dialog_id(under, key)
-    prim.Layer { scope: prim.Scope { root: card, home: command_field(card, "menu"), modal: true }, close: move close }
+    prim.Popup { open: c.open }.layer(.Dialog, card, command_field(card, "menu"), ui.Id.none(), { e => send(if e.why() == .EscapeKey { prim.CommandMsg.Escape } else { prim.CommandMsg.Close { why: e.why() } }) })
 }
 
 /// A combobox's field, `w` wide, `name` to a screen reader: it says what is picked, and what is typed
@@ -163,29 +173,33 @@ pub fn combobox<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, name: str, placeh
             let rows = prim.pack_rows(widths, w, SPACE_2)
             // Each chip's place, for the arrows to go along them and past the last into the field.
             let ids: Vec<ui.Id> = []
-            for k in 0..rows.len() { for i in rows[k]..row_end(rows, k, names.len()) { ids.push(v.scope_id().child("picks$k").child(c.picks[i].key)) } }
+            let group = v.scope_id().child("picks")
+            for k in 0..rows.len() { for i in rows[k]..row_end(rows, k, names.len()) { ids.push(group.child("$k").child(c.picks[i].key)) } }
             last = ids[ids.len() - 1]
-            for k in 0..rows.len() {
-                v.row("picks$k", ui.Box { gap: SPACE_2 }) { mut v =>
-                    for i in rows[k]..row_end(rows, k, names.len()) {
-                        let key = c.picks[i].key.clone()
-                        button_named(mut v, key, "xmark", names[i], "Remove ${c.picks[i].label}", .Outline, .Sm, .Some(send(prim.ComboMsg.Drop { key: key.clone(), to: field })), t)
-                        let near = if i > 0 { ids[i - 1] } else if i + 1 < ids.len() { ids[i + 1] } else { field }
-                        v.on_key(back, ui.Mods {}, send(prim.ComboMsg.Go { to: ids[if i > 0 { i - 1 } else { 0 }] }))
-                        v.on_key(on, ui.Mods {}, send(prim.ComboMsg.Go { to: if i + 1 < ids.len() { ids[i + 1] } else { field } }))
-                        for k in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.on_key(k, ui.Mods {}, send(prim.ComboMsg.Drop { key: key.clone(), to: near })) }
-                        v.on_key(ui.KeyIn.Escape, ui.Mods {}, send(prim.ComboMsg.Go { to: field }))
+            v.col("picks", ui.Box { gap: SPACE_2 }) { mut v =>
+                prim.group(mut v)
+                for k in 0..rows.len() {
+                    v.row("$k", ui.Box { gap: SPACE_2 }) { mut v =>
+                        for i in rows[k]..row_end(rows, k, names.len()) {
+                            let key = c.picks[i].key.clone()
+                            button_named(mut v, key, "xmark", names[i], "Remove ${c.picks[i].label}", .Outline, .Sm, .Some(send(prim.ComboMsg.Drop { key: key.clone(), to: field })), t)
+                            let near = if i > 0 { ids[i - 1] } else if i + 1 < ids.len() { ids[i + 1] } else { field }
+                            v.on_key(back, ui.Mods {}, send(prim.ComboMsg.Go { to: ids[if i > 0 { i - 1 } else { 0 }] }))
+                            v.on_key(on, ui.Mods {}, send(prim.ComboMsg.Go { to: if i + 1 < ids.len() { ids[i + 1] } else { field } }))
+                            for k in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.on_key(k, ui.Mods {}, send(prim.ComboMsg.Drop { key: key.clone(), to: near })) }
+                            v.on_key(ui.KeyIn.Escape, ui.Mods {}, send(prim.ComboMsg.Go { to: field }))
+                        }
                     }
                 }
             }
         }
         let keys = finder_keys({ by => send(prim.ComboMsg.Step { by }) })
         keys.push((ui.KeyIn.Down, ui.Mods { opt: true }, send(if c.open { prim.ComboMsg.Step { by: .Next } } else { prim.ComboMsg.Flip })))
-        keys.push((ui.KeyIn.Up, ui.Mods { opt: true }, send(prim.ComboMsg.Escape)))
+        keys.push((ui.KeyIn.Up, ui.Mods { opt: true }, send(prim.ComboMsg.Close { why: .EscapeKey })))
         // Closed, Enter is the form's.
         if c.open {
             keys.push((ui.KeyIn.Enter, ui.Mods {}, send(prim.ComboMsg.Enter)))
-            keys.push((ui.KeyIn.Escape, ui.Mods {}, send(prim.ComboMsg.Escape)))
+            keys.push((ui.KeyIn.Escape, ui.Mods {}, send(prim.ComboMsg.Close { why: .EscapeKey })))
         }
         if !last.is_none() && c.text().is_empty() {
             keys.push((ui.KeyIn.Backspace, ui.Mods {}, send(prim.ComboMsg.Back)))
@@ -220,7 +234,7 @@ pub fn combobox_box(under: ui.Id, key: str) -> ui.Id { under.child(key).child("b
 /// A combobox's list, drawn in the window's root stack while it is open, against its field's box
 /// `anchor` in window `vp` and as wide. A press off it closes it and is taken by what it is on. Its `prim.Layer` is
 /// `combobox_layer`'s, its rows `combobox_rows(scope, key)`.
-pub fn combobox_list<Msg>(mut v: ui.View<Msg>, key: str, c: prim.Combo, anchor: ui.Rect, vp: ui.Rect, none: NoneFound, r: prim.Root, paper: ui.Color, t: Theme, send: |move prim.ComboMsg| -> Msg) {
+pub fn combobox_list<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Combo, anchor: ui.Rect, vp: ui.Rect, none: NoneFound, r: prim.Root, paper: ui.Color, t: Theme, send: |move prim.ComboMsg| -> Msg) {
     let heads: u64 = 0
     for i in 0..std.num.min(c.list.hits.len(), 12) { if c.list.heads(i) { heads += 1 } }
     let all = if c.list.hits.is_empty() { H_BAR + (if none.text.is_empty() { 0.0 } else { NOTICE_LINE * 2.0 }) } else { c.list.hits.len().to_f32() * ROW_H + heads.to_f32() * FIND_HEAD_H }
@@ -232,8 +246,21 @@ pub fn combobox_list<Msg>(mut v: ui.View<Msg>, key: str, c: prim.Combo, anchor: 
 
 pub fn combobox_rows(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("rows").child("list") }
 
-/// Its layer, for the app's list while it is open: the keyboard stays in `field`, and Escape sends
-/// `close` (`ComboMsg.Escape`'s message).
-pub fn combobox_layer<Msg>(under: ui.Id, key: str, field: ui.Id, move close: Msg) -> prim.Layer<Msg> {
-    prim.Layer { scope: prim.Scope { root: panel_id(under, key), home: field }, close: move close, pass: true }
+/// Its layer while it is open, for `prim.layers`: it hangs from `box` (`combobox_box`), whose field keeps the
+/// keyboard. Tab, a press elsewhere and another app in front close it, taking nothing.
+pub fn combobox_layer<Msg>(under: ui.Id, key: str, c: prim.Combo, box: ui.Id, send: |move prim.ComboMsg| -> Msg) -> Option<prim.Layer<Msg>> {
+    if !c.open { return .None }
+    .Some(prim.Layer {
+        scope: prim.Scope { root: panel_id(under, key), home: box.child("field") },
+        esc: send(prim.ComboMsg.Close { why: .EscapeKey }),
+        out: send(prim.ComboMsg.Close { why: .OutsidePress }),
+        left: .Some(send(prim.ComboMsg.Close { why: .FocusOut })),
+        away: .Some(send(prim.ComboMsg.Close { why: .WindowBlur })),
+        from: box,
+        pass: true,
+    })
 }
+
+/// What the root sent, in `update` after `Root.on`, for combobox `key` (declared in scope `under`): a press in
+/// its field opens it.
+pub fn combobox_heard(mut c: prim.Combo, e: prim.RootMsg, under: ui.Id, key: str) { c.heard(e, combobox_field(under, key)) }

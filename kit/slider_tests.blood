@@ -2,7 +2,7 @@ namespace app
 
 // A slider and a range as an app has them, each move and each value kept heard.
 
-priv enum Lm { One { m: prim.SliderMsg }, Two { m: prim.SliderMsg }, Took { turn: prim.Turn }, Next }
+priv enum Lm { One { m: prim.SliderMsg }, Two { m: prim.SliderMsg }, Root { e: prim.RootMsg }, Next }
 
 priv struct Ls { root: prim.Root = prim.Root {}, one: prim.Slider = prim.Slider.of(40.0), two: prim.Slider = prim.Slider.range(20.0, 60.0), scale: prim.Scale = prim.Scale {}, how: prim.Use = .Write, did: Vec<str> = [], rtl: bool = false, light: bool = false }
 
@@ -14,7 +14,7 @@ impl ui.App<Lm> for Ls {
         let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
         let way = v.style(ui.Style { bg: .Some(t.body), direction: if s.rtl { .RightToLeft } else { .Inherit } })
         v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, [], { turn => Lm.Took { turn } })
+            prim.root(mut v, s.root, [], { move e => Lm.Root { e } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
                 slider(mut v, "one", ["Volume"], s.one, s.scale, [0.0, 50.0, 100.0], L_W, s.how, t, { x => "${x.to_i64()} percent" }, { move m => Lm.One { m: move m } })
                 slider(mut v, "two", ["Least price", "Most price"], s.two, s.scale, [], L_W, s.how, t, { x => "${x.to_i64()} euros" }, { move m => Lm.Two { m: move m } })
@@ -37,7 +37,7 @@ impl ui.App<Lm> for Ls {
                 let scale = s.scale
                 if slider_on(mut s.two, m, scale, mut s.root, l_page(), "two") == .Commit { s.did.push("commit ${s.two.at[0].to_i64()} ${s.two.at[1].to_i64()}") }
             }
-            .Took { turn } => { let _ = s.root.took(turn, mut c) }
+            .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
             .Next => s.did.push("next"),
         }
     }
@@ -47,7 +47,7 @@ priv fn l_looped(mut p: probe.Page<Ls, Lm>) {
     for _ in 0..4u64 {
         p.now_ns += 16000000
         let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, [], ui.Id.none())
-        if out.told() is .Some(turn) { p.send(Lm.Took { turn }) }
+        for m in out.sends([], { move e => Lm.Root { e } }) { p.send(m.clone()) }
         p.redraw()
     }
 }
@@ -205,4 +205,64 @@ test "slider: a reader hears each thumb's name and value; read only its keys do 
     l_down(mut q, "one", 90.0)
     l_up(mut q, "one", 90.0)
     assert q.app.state.one.value() == 40.0
+}
+
+
+// A sound's row, whose scrubber is a slider.
+
+priv enum Tm { Slide { m: prim.SliderMsg }, Body, Play, Root { e: prim.RootMsg } }
+
+priv const T_LONG: prim.Scale = prim.Scale { most: 184.0 }
+
+priv struct Ts { root: prim.Root = prim.Root {}, at: prim.Slider = prim.Slider.of(46.0), did: Vec<str> = [] }
+
+priv fn t_page() -> ui.Id { ui.key("root").child("page") }
+
+impl ui.App<Tm> for Ts {
+    fn draw(s: Ts, mut v: ui.View<Tm>) {
+        let t = Theme.dark().rooted(s.root)
+        v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            prim.root(mut v, s.root, [], { move e => Tm.Root { e } })
+            v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+                audio_bar(mut v, "sound", "Interview", "0:46 / 3:04", 260.0, false, s.at, T_LONG, Tm.Body, Tm.Play, t, { move m => Tm.Slide { m: move m } })
+            }
+        }
+    }
+    fn on(mut s: Ts, m: Tm, mut c: ui.Cmds<Tm>) {
+        match m {
+            .Slide { m } => if audio_on(mut s.at, m, T_LONG, mut s.root, t_page(), "sound") == .Commit { s.did.push("seek ${s.at.value().to_i64()}") },
+            .Body => s.did.push("body"),
+            .Play => s.did.push("play"),
+            .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
+        }
+    }
+}
+
+test "a sound's scrubber: its keys are a slider's, it seeks once let go, and what plays does not take it from the hand" {
+    let p = probe.open(Ts {}, 320.0, 200.0)
+    let scrub = audio_scrub(t_page(), "sound")
+    for _ in 0..3u64 { p.tab() }
+    assert p.scene.focused() == scrub
+    p.key(.Right)
+    assert p.app.state.at.value() == 47.0
+    p.key(.PageUp)
+    p.key(.End)
+    assert p.app.state.at.value() == 184.0
+    p.key(.Home)
+    assert p.app.state.at.value() == 0.0 && !p.app.state.did.contains("body")
+    assert probe.node(p.scene, scrub) is .Some(n) && n.value == "Position, 0:46 / 3:04"
+    // Held, it is the hand's; let go, the sound's again.
+    let q = probe.open(Ts {}, 320.0, 200.0)
+    let r = q.scene.rect_of(scrub) ?? ui.Rect.zero()
+    let y = r.y + r.h / 2.0
+    q.give(.Move { x: r.x + 2.0, y })
+    q.give(.Down { x: r.x + 2.0, y })
+    q.give(.Move { x: r.x + r.w / 2.0, y })
+    assert q.app.state.at.value() == 92.0 && q.app.state.did.is_empty()
+    q.app.state.at.follow(3.0)
+    assert q.app.state.at.value() == 92.0
+    q.give(.Up { x: r.x + r.w / 2.0, y })
+    assert q.app.state.did == ["seek 92"]
+    q.app.state.at.follow(93.0)
+    assert q.app.state.at.value() == 93.0
 }

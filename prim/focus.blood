@@ -95,15 +95,6 @@ pub fn rove(key: ui.KeyIn, at: u64, n: u64, across: bool) -> Option<u64> {
     if back || on { .Some(round_step(at, n, back)) } else { .None }
 }
 
-/// Binds a list's `rove` keys in the scope (Up, Down, Home, End), each to `step` of where it
-/// lands, and Enter to `take`. A field that holds the keys takes them first, so there Home and
-/// End stay its caret's.
-pub fn roving<Msg: std.Clone>(mut v: ui.View<Msg>, n: u64, at: u64, step: |u64| -> Msg, move take: Msg) {
-    let keys: Vec<ui.KeyIn> = [ui.KeyIn.Up, ui.KeyIn.Down, ui.KeyIn.Home, ui.KeyIn.End]
-    for k in keys { if rove(k, at, n, false) is .Some(to) { v.key(k, ui.Mods {}, step(to)) } }
-    v.key(ui.KeyIn.Enter, ui.Mods {}, move take)
-}
-
 /// How the keyboard came to where it is, decided as it arrives and kept until it moves (the
 /// web's `:focus-visible`): a press of the pointer, a key (Tab, an arrow, a shortcut, a focus
 /// asked for by the window), or `Focus.to`. A key pressed later never makes a pointer's focus ringed.
@@ -140,11 +131,11 @@ pub struct Moved { from: ui.Id, to: ui.Id, gone: bool, came: Came }
 
 /// What one frame found: where focus moved (once a change, never twice, never missed), the
 /// control to ask the keyboard for again, and the control to ring (none when no ring shows). Or a
-/// key that scrolls (`page`), which `root` sends the same way. `pressed` is a one-line field the
-/// pointer just pressed, whether or not it had the keyboard, and `left` says the window just went
-/// behind another: what opens and closes by either (`Combo.turned`) hears it here.
+/// key `root` bound, which it sends the same way: one that scrolls (`page`), Tab where a group shows
+/// (`tab`: whether back), or an arrow in one (`step`). `pressed` is a one-line field the pointer just pressed,
+/// whether or not it had the keyboard: what a press in it opens (`Combo.heard`) hears it here.
 @derive(Copy, Eq)
-pub struct Turn { moved: Option<Moved> = .None, ask: ui.Id = ui.Id.none(), ring: ui.Id = ui.Id.none(), page: Option<Page> = .None, pressed: ui.Id = ui.Id.none(), left: bool = false }
+pub struct Turn { moved: Option<Moved> = .None, ask: ui.Id = ui.Id.none(), ring: ui.Id = ui.Id.none(), page: Option<Page> = .None, tab: Option<bool> = .None, step: Option<ui.KeyIn> = .None, pressed: ui.Id = ui.Id.none() }
 
 /// The window's one owner of keyboard focus: where it is and how it came there, whether the
 /// window has the keys (`key`, the window in front), a focus asked for until it lands (`hand`
@@ -186,6 +177,7 @@ pub fn within<Msg>(scene: ui.Scene<Msg>, id: ui.Id, root: ui.Id) -> bool {
 pub fn Focus.sync<Msg>(mut f: Focus, scene: ui.Scene<Msg>, key: bool, kind: Kind, scopes: Vec<Scope>) -> Turn {
     let now = scene.focused()
     let before = f.at
+    let by_press = f.came == Came.Pointer
     let out = Turn {}
     if now != f.at {
         let came = if !now.is_none() && now == f.ask { if f.hand { Came.Pointer } else { Came.Asked } } else if from_pointer(scene) { Came.Pointer } else { Came.Keys }
@@ -209,6 +201,8 @@ pub fn Focus.sync<Msg>(mut f: Focus, scene: ui.Scene<Msg>, key: bool, kind: Kind
         let better = if closed is .Some(c) { !drawn(scene, c.opener) && drawn(scene, o.opener) } else { true }
         if !still && better { closed = .Some(o) }
     }
+    // A modal one lies over what was pressed, which `ui` then takes the keyboard from.
+    let pressed = if now.is_none() && !before.is_none() { by_press } else { from_pointer(scene) }
     let next: Vec<Opened> = []
     for s in scopes {
         let was: Option<Opened> = .None
@@ -217,7 +211,7 @@ pub fn Focus.sync<Msg>(mut f: Focus, scene: ui.Scene<Msg>, key: bool, kind: Kind
         // The window's own scope is there from the first frame: it opens nothing.
         else if s.root.is_none() { next.push(Opened { scope: s, opener: ui.Id.none(), keys: false }) }
         else {
-            next.push(Opened { scope: s, opener: if before.is_none() { now } else { before }, keys: !from_pointer(scene) })
+            next.push(Opened { scope: s, opener: if before.is_none() { now } else { before }, keys: !pressed })
             opened = true
         }
     }

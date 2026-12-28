@@ -57,7 +57,7 @@ Text on a screen selects by letter, by word and by paragraph, and a drag past th
 
 ### Layers
 
-Escape and a press outside close the innermost thing open, and the keyboard goes back to what opened it.
+Escape and a press outside close the innermost menu or popover open, and the keyboard goes back to what opened it.
 
 {{frame menu}}
 

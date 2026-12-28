@@ -2,7 +2,7 @@ namespace app
 
 // The command menu and the combobox as an app has them: over a page, with a `prim.Root`.
 
-@derive(Eq) priv enum Fm { Cmd { m: prim.CommandMsg }, One { m: prim.ComboMsg }, Some { m: prim.ComboMsg }, Took { turn: prim.Turn }, Open, Other }
+@derive(Eq) priv enum Fm { Cmd { m: prim.CommandMsg }, One { m: prim.ComboMsg }, Some { m: prim.ComboMsg }, Root { e: prim.RootMsg }, Open, Other }
 
 priv struct Fs {
     root: prim.Root = prim.Root {},
@@ -28,11 +28,11 @@ priv fn one_field() -> ui.Id { combobox_field(f_root().child("page"), "one") }
 priv fn some_field() -> ui.Id { combobox_field(f_root().child("page"), "some") }
 
 priv fn f_layers(s: Fs) -> Vec<prim.Layer<Fm>> {
-    let out: Vec<prim.Layer<Fm>> = []
-    if s.one.open { out.push(combobox_layer(f_root(), "ones", one_field(), Fm.One { m: .Escape })) }
-    if s.some.open { out.push(combobox_layer(f_root(), "somes", some_field(), Fm.Some { m: .Escape })) }
-    if s.cmd.open { out.push(command_layer(f_root(), "cmd", Fm.Cmd { m: .Escape })) }
-    out
+    prim.layers([
+        combobox_layer(f_root(), "ones", s.one, combobox_box(f_root().child("page"), "one"), { move m => Fm.One { m: move m } }),
+        combobox_layer(f_root(), "somes", s.some, combobox_box(f_root().child("page"), "some"), { move m => Fm.Some { m: move m } }),
+        command_layer(f_root(), "cmd", s.cmd, { move m => Fm.Cmd { m: move m } }),
+    ])
 }
 
 impl ui.App<Fm> for Fs {
@@ -41,7 +41,7 @@ impl ui.App<Fm> for Fs {
         let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
         let way = v.style(ui.Style { direction: if s.rtl { .RightToLeft } else { .Inherit } })
         v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, f_layers(s), { turn => Fm.Took { turn } })
+            prim.root(mut v, s.root, f_layers(s), { move e => Fm.Root { e } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
                 button(mut v, "open", "", "Commands", .Outline, .Default, .Some(Fm.Open), t)
                 combobox(mut v, "one", "Fruit", "Pick a fruit", s.one, 200.0, false, t, { move m => Fm.One { m: move m } })
@@ -62,15 +62,15 @@ impl ui.App<Fm> for Fs {
                     s.did.push(key.clone())
                     s.cmd.hide()
                 }
-                .Closed => s.did.push("closed"),
+                .Closed { .. } => s.did.push("closed"),
                 _ => (),
             },
             .One { m } => if s.one.on(m, mut s.root, one_field(), combobox_rows(f_root(), "ones")) == .Picked { s.did.push(s.one.value() ?? "none") },
             .Some { m } => { let _ = s.some.on(m, mut s.root, some_field(), combobox_rows(f_root(), "somes")) }
-            .Took { turn } => {
-                let _ = s.root.took(turn, mut c)
-                s.one.turned(turn, one_field(), combobox_rows(f_root(), "ones"))
-                s.some.turned(turn, some_field(), combobox_rows(f_root(), "somes"))
+            .Root { e } => {
+                let _ = s.root.on(e.clone(), mut c)
+                combobox_heard(mut s.one, e, f_root().child("page"), "one")
+                combobox_heard(mut s.some, e, f_root().child("page"), "some")
             }
         }
     }
@@ -81,7 +81,7 @@ priv fn looped(mut p: probe.Page<Fs, Fm>) {
     for _ in 0..8u64 {
         let layers = f_layers(p.app.state)
         let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        if out.told() is .Some(turn) { p.send(Fm.Took { turn }) }
+        for m in out.sends(layers, { move e => Fm.Root { e } }) { p.send(m.clone()) }
         p.redraw()
     }
 }
@@ -242,6 +242,14 @@ test "combobox: emptied it picks nothing, and Escape puts back what it was" {
     assert p.app.state.one.value() == .Some("cherry") && p.app.state.one.text() == "Cherry"
 }
 
+/// The frames after a press, which the window's loop hears of.
+priv fn pressed(mut p: probe.Page<Fs, Fm>) {
+    let layers = f_layers(p.app.state)
+    let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), press: .Some((1, false)) }, layers, ui.Id.none())
+    for m in out.sends(layers, { move e => Fm.Root { e } }) { p.send(m.clone()) }
+    looped(mut p)
+}
+
 test "combobox: the pointer opens it, picks and closes it; a press off it closes it and is taken" {
     let p = f_open(Fs {}, 480.0, 480.0)
     let chevron = combobox_box(f_root().child("page"), "one").child("open")
@@ -257,10 +265,10 @@ test "combobox: the pointer opens it, picks and closes it; a press off it closes
     assert p.app.state.one.list.hits.len() == 6
     let other = p.scene.rect_of(f_root().child("page").child("open")) ?? ui.Rect.zero()
     p.click_at(other.x + 4.0, other.y + 4.0)
-    looped(mut p)
+    pressed(mut p)
     assert !p.app.state.one.open && p.app.state.cmd.open
     // A press on nothing closes it too, and the window going behind.
-    p.send(Fm.Cmd { m: .Close })
+    p.send(Fm.Cmd { m: .Close { why: .Imperative } })
     looped(mut p)
     let _ = p.click(chevron)
     looped(mut p)
@@ -271,7 +279,7 @@ test "combobox: the pointer opens it, picks and closes it; a press off it closes
     looped(mut p)
     let layers = f_layers(p.app.state)
     let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: 0, key: false }, layers, ui.Id.none())
-    if out.told() is .Some(turn) { p.send(Fm.Took { turn }) }
+    for m in out.sends(layers, { move e => Fm.Root { e } }) { p.send(m.clone()) }
     assert !p.app.state.one.open
 }
 
@@ -279,9 +287,7 @@ test "combobox: a press in its field opens it, whether or not it had the keyboar
     let p = f_open(Fs {}, 480.0, 480.0)
     for _ in 0..2u64 {
         let _ = p.click(one_field())
-        let layers = f_layers(p.app.state)
-        let _ = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), press: .Some((1, false)) }, layers, ui.Id.none())
-        looped(mut p)
+        pressed(mut p)
         assert p.app.state.one.open && p.app.state.one.list.lit() is .None
         hit_key(mut p, .Escape)
         assert !p.app.state.one.open && p.scene.focused() == one_field()
@@ -339,7 +345,7 @@ test "both stay in a narrow window, in both themes and from the right" {
         looped(mut p)
         let card = p.scene.rect_of(command_dialog_id(f_root(), "cmd")) ?? ui.Rect.zero()
         assert probe.within(card, ui.Rect.new(0.0, 0.0, 260.0, 320.0)) && card.w > 200.0
-        p.send(Fm.Cmd { m: .Close })
+        p.send(Fm.Cmd { m: .Close { why: .Imperative } })
         p.focus(one_field())
         looped(mut p)
         hit_key(mut p, .Down)

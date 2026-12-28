@@ -1,0 +1,429 @@
+namespace probe
+
+// What a person does and what must come of it, written once as data (`PARITY`) and run on every
+// component that is of the pattern: the behaviour of UI SDK, its keyboard above all, but where the
+// Mac decides (docs/UI-SDK.md, section 2). What a component shows is read from what a screen reader
+// is given, so a scenario fails when a role or a state is wrong though the pixels are right.
+
+/// What a component is to the hand and the keyboard.
+@derive(Copy, Eq, Show)
+pub enum Pattern { Button, Checkbox, Switch, Radio, Segments, Toggles, Toolbar, Tabs, Menu, Submenu, ContextMenu, Select, Listbox, Tree, LongList, Command, Combobox, Popover, Dialog, Alert, Drawer, Tooltip, Toast, Slider, Scrubber, Seam, Accordion, Collapsible, Calendar }
+
+/// What a step is done to and an expectation speaks of. A bench stands every component between two
+/// buttons, "Before" and "After"; an item is told by its place in `Specimen.items`.
+@derive(Copy, Eq, Show)
+pub enum Part {
+    Before,
+    After,
+    Trigger,
+    Item { at: u64 },
+    Panel,
+    Field,
+    Thumb,
+    /// Inside what is open: its first control and its last.
+    First,
+    Last,
+    /// The window's own paper, with nothing on it.
+    Paper,
+}
+
+/// One thing a person does.
+@derive(Eq, Show)
+pub enum Step {
+    /// A key as it is written: "Tab", "Shift+Down", "Cmd+.", "d". "Next" and "Prev" are the arrows
+    /// along the component's own way: Right and Left when it lies across, else Down and Up.
+    Key { chord: str },
+    /// Down and up at once.
+    Press { on: Part },
+    Down { on: Part },
+    Up { on: Part },
+    Hover { on: Part },
+    /// The other button pressed.
+    Secondary { on: Part },
+    Wait { ms: u64 },
+    /// The keyboard put there, as Tab would.
+    To { on: Part },
+    /// Another app comes to the front, and this window again.
+    Away,
+    Front,
+}
+
+/// What must then be so.
+@derive(Eq, Show)
+pub enum Expect {
+    /// The keyboard is there (on the panel: on it or inside it).
+    Focus { on: Part },
+    /// The ring shows, or does not.
+    Ring { on: bool },
+    /// What opens is open: its panel, or its first item, is in the frame.
+    Open { is: bool },
+    /// The highlight is on that item, or on none.
+    Lit { at: Option<u64> },
+    /// The item read as the one chosen.
+    Chosen { at: u64 },
+    /// The checkbox or switch reads as on.
+    On { is: bool },
+    Value { is: str },
+    /// The last thing the app was told in this leg, as the bench writes it down; or nothing.
+    Did { what: str },
+    Nothing,
+    /// Why the component last changed.
+    Sent { why: prim.Why },
+    /// What was announced last.
+    Said { text: str },
+    /// The words are on the screen, or not.
+    Shows { text: str, is: bool },
+    /// The panel is over what opened it, or under it; and whole inside the window.
+    Above { is: bool },
+    Inside,
+}
+
+/// A part of a scenario: what is done, then what is so.
+pub struct Leg { steps: Vec<Step>, then: Vec<Expect> }
+
+/// One behaviour. `todo` says which step of the plan brings it, or why it is not to be: a scenario
+/// with one must fail, and fails the gate once it holds, so the word is taken out. `but` is that for
+/// one component of several: its name, and why (nothing said: there it holds). `from` is how the bench stands at first ("low": at the
+/// window's foot; "small": in a window of 280 by 240; "rtl"; or a word a component's bench knows).
+pub struct Scenario { id: str, of: Vec<Pattern>, from: str = "", legs: Vec<Leg>, todo: str = "", but: Vec<(str, str)> = [] }
+
+/// A component on a bench, told as a person would tell it: by the words on it.
+pub struct Specimen {
+    name: str,
+    of: Vec<Pattern>,
+    /// The words of what opens it, of its items in their order, and of its field.
+    trigger: str = "",
+    items: Vec<str> = [],
+    field: str = "",
+    /// The panel it opens, by its id.
+    panel: ui.Id = ui.Id.none(),
+    /// What its keys go to, by its id, when `ui` has no role to find it by: a thumb, a grid of days.
+    thumb: ui.Id = ui.Id.none(),
+    /// Its arrows are Left and Right.
+    across: bool = false,
+}
+
+/// An app that is a bench: what the runner needs beside its `draw` and `on`.
+pub trait Bench<Msg> {
+    /// One turn of its window's loop, after a frame: the messages `prim.Root` has for `on`
+    /// (`FrameOut.sends`), and whether to draw again.
+    fn turn(mut s: Self, mut scene: ui.Scene<Msg>, f: prim.FrameIn) -> (Vec<Msg>, bool)
+    /// What the app was told, oldest first, in the bench's words.
+    fn log(s: Self) -> Vec<str>
+    /// The reasons its component gave.
+    fn whys(s: Self) -> Vec<prim.Why>
+    /// What was announced.
+    fn said(s: Self) -> Vec<str>
+    /// The control that is ringed.
+    fn ring(s: Self) -> ui.Id
+}
+
+/// What running the table found: a line a fault, and how many scenarios (each on each component) hold and wait.
+pub struct Parity { faults: Vec<str> = [], held: u64 = 0, todo: u64 = 0 }
+
+/// Where a run's clock starts: a root takes nought for "never yet".
+priv const START: i64 = 1000000000
+
+/// How many turns the loop is given to come to rest after an input.
+priv const TURNS: u64 = 12
+
+/// A bench being run.
+priv struct Run<S, Msg> { page: Page<S, Msg>, of: Specimen, front: bool = true, still: bool = false, press: bool = false, held: bool = false, told: u64 = 0, lost: Vec<str> = [] }
+
+/// Frames and turns until nothing more is asked, as a window's loop runs between two inputs.
+priv fn Run.rest<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut r: Run<S, Msg>) {
+    for _ in 0..TURNS {
+        let f = prim.FrameIn { now: START + r.page.now_ns.to_i64(), key: r.front, still: r.still, press: if r.press { .Some((1, false)) } else { .None }, held: r.held }
+        r.press = false
+        let (msgs, again) = Bench.turn(mut r.page.app.state, mut r.page.scene, f)
+        let told = !msgs.is_empty()
+        for m in move msgs { r.page.send(m) }
+        r.page.scene.invalidate()
+        r.page.frame()
+        if !told && !again { return }
+    }
+}
+
+/// The control a person means by `words`: one named so, or so and then more ("Small, 1 of 3").
+priv fn named_so<Msg>(scene: ui.Scene<Msg>, words: str) -> ui.Id {
+    if words.is_empty() { return ui.Id.none() }
+    for role in [ui.engine.Role.Button, ui.engine.Role.RadioButton, ui.engine.Role.Switch, ui.engine.Role.TextField, ui.engine.Role.ListItem] {
+        for n in all(scene, role) { if n.name == words || n.name.starts_with("$words,") || n.name.starts_with("$words:") || n.name.starts_with("$words ") { return n.id } }
+    }
+    ui.Id.none()
+}
+
+priv fn Run.id<S, Msg>(r: Run<S, Msg>, on: Part) -> ui.Id {
+    let scene = r.page.scene
+    match on {
+        Part.Before => named_so(scene, "Before"),
+        Part.After => named_so(scene, "After"),
+        Part.Trigger | Part.Thumb if !r.of.thumb.is_none() => r.of.thumb,
+        Part.Trigger | Part.Thumb => named_so(scene, r.of.trigger),
+        Part.Item { at } => if at < r.of.items.len() { named_so(scene, r.of.items[at]) } else { ui.Id.none() },
+        Part.Field => named_so(scene, r.of.field),
+        Part.Panel => r.of.panel,
+        Part.First | Part.Last => {
+            let inside = subtree(scene, r.of.panel)
+            let all = [s.0 for s in stops(scene) if inside.any(|i| i == s.0)]
+            if all.is_empty() { ui.Id.none() } else { all[if on == Part.First { 0 } else { all.len() - 1 }] }
+        }
+        Part.Paper => ui.Id.none(),
+    }
+}
+
+/// Where a hand goes for `on`.
+priv fn Run.point<S, Msg>(mut r: Run<S, Msg>, on: Part) -> (f32, f32) {
+    let vp = r.page.scene.vp()
+    if on == Part.Paper { return (vp.w - 6.0, vp.h - 6.0) }
+    let id = r.id(on)
+    if reach(r.page.scene, id) is .Some(at) { return at }
+    let .Some(b) = r.page.scene.rect_of(id) else {
+        r.lost.push("$on")
+        return (vp.w - 6.0, vp.h - 6.0)
+    }
+    (b.x + b.w / 2.0, b.y + b.h / 2.0)
+}
+
+/// A key as it is written ("Shift+Down"), and its modifiers.
+pub fn key_of(chord: str) -> (ui.KeyIn, ui.Mods) {
+    let m = ui.Mods {}
+    let rest = chord.clone()
+    loop {
+        if rest.starts_with("Shift+") {
+            m.shift = true
+            rest = rest[6..].clone()
+        } else if rest.starts_with("Cmd+") {
+            m.cmd = true
+            rest = rest[4..].clone()
+        } else if rest.starts_with("Opt+") {
+            m.opt = true
+            rest = rest[4..].clone()
+        } else if rest.starts_with("Ctrl+") {
+            m.ctrl = true
+            rest = rest[5..].clone()
+        } else { break }
+    }
+    let key = match rest {
+        "Tab" => ui.KeyIn.Tab,
+        "Enter" => ui.KeyIn.Enter,
+        "Space" => ui.KeyIn.Space,
+        "Escape" => ui.KeyIn.Escape,
+        "Backspace" => ui.KeyIn.Backspace,
+        "Delete" => ui.KeyIn.Delete,
+        "Up" => ui.KeyIn.Up,
+        "Down" => ui.KeyIn.Down,
+        "Left" => ui.KeyIn.Left,
+        "Right" => ui.KeyIn.Right,
+        "Home" => ui.KeyIn.Home,
+        "End" => ui.KeyIn.End,
+        "Page Up" => ui.KeyIn.PageUp,
+        "Page Down" => ui.KeyIn.PageDown,
+        _ => {
+            let bytes: [u8] = rest
+            ui.KeyIn.Char { ch: if bytes.len() > 0 { bytes[0].to_u32() } else { 0u32 } }
+        }
+    }
+    (key, m)
+}
+
+/// The left button goes down there, and the window's loop hears of it.
+priv fn Run.push<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut r: Run<S, Msg>, x: f32, y: f32) {
+    r.page.give(.Down { x, y })
+    r.press = true
+    r.held = true
+}
+
+priv fn Run.act<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut r: Run<S, Msg>, s: Step) {
+    match s {
+        Step.Key { chord } => {
+            let way = if chord == "Next" { if r.of.across { "Right" } else { "Down" } } else if chord == "Prev" { if r.of.across { "Left" } else { "Up" } } else { chord.clone() }
+            let (key, mods) = key_of(way)
+            r.page.chord(key, mods)
+        }
+        Step.Press { on } => {
+            let (x, y) = r.point(on)
+            r.page.give(.Move { x, y })
+            r.rest()
+            r.push(x, y)
+            r.rest()
+            r.page.give(.Up { x, y })
+            r.held = false
+        }
+        Step.Down { on } => {
+            let (x, y) = r.point(on)
+            r.page.give(.Move { x, y })
+            r.rest()
+            r.push(x, y)
+        }
+        Step.Up { on } => {
+            let (x, y) = r.point(on)
+            r.page.give(.Move { x, y })
+            r.rest()
+            r.page.give(.Up { x, y })
+            r.held = false
+        }
+        Step.Hover { on } => {
+            let (x, y) = r.point(on)
+            r.page.give(.Move { x, y })
+        }
+        Step.Secondary { on } => {
+            let (x, y) = r.point(on)
+            r.page.give(.Move { x, y })
+            r.rest()
+            r.page.press_with(x, y, .Right, ui.Mods {})
+        }
+        Step.Wait { ms } => {
+            let left = ms
+            while left > 0 {
+                let step = std.num.min(left, FRAME_MS)
+                r.page.advance(step)
+                r.rest()
+                left -= step
+            }
+        }
+        Step.To { on } => {
+            let id = r.id(on)
+            if id.is_none() { r.lost.push("$on") }
+            r.page.focus(id)
+        }
+        Step.Away => r.front = false,
+        Step.Front => r.front = true,
+    }
+    // A hand takes a moment between two things.
+    r.page.advance(FRAME_MS)
+    r.rest()
+}
+
+/// The item read with any of `flags`.
+priv fn Run.item_with<S, Msg>(r: Run<S, Msg>, flags: u8) -> Option<u64> {
+    for i in 0..r.of.items.len() { if node(r.page.scene, r.id(.Item { at: i })) is .Some(n) { if n.flags & flags != 0u8 { return .Some(i) } } }
+    .None
+}
+
+/// The item read as chosen: checked, else (a tab) selected, else the one its trigger names.
+priv fn Run.chosen<S, Msg>(r: Run<S, Msg>) -> Option<u64> {
+    if r.item_with(ui.CHECKED) is .Some(i) { return .Some(i) }
+    if r.of.of.contains(Pattern.Tabs) { return r.item_with(ui.SELECTED) }
+    let .Some(n) = node(r.page.scene, r.id(.Trigger)) else { return .None }
+    for i in 0..r.of.items.len() { if n.name.ends_with(r.of.items[i]) || n.value == r.of.items[i] { return .Some(i) } }
+    .None
+}
+
+priv fn Run.open<S, Msg>(r: Run<S, Msg>) -> bool { if r.of.panel.is_none() { !r.id(.Item { at: 0 }).is_none() } else { r.page.scene.rect_of(r.of.panel) is .Some(_) } }
+
+priv fn place_text(at: Option<u64>) -> str { if at is .Some(i) { "item $i" } else { "none" } }
+
+/// What is not as `e` says; empty when it is.
+priv fn Run.sees<S: ui.App<Msg> + Bench<Msg>, Msg>(r: Run<S, Msg>, e: Expect) -> str {
+    let scene = r.page.scene
+    let log = Bench.log(r.page.app.state)
+    match e {
+        Expect.Focus { on } => {
+            let (at, want) = (scene.focused(), r.id(on))
+            let ok = if on == Part.Panel { !at.is_none() && subtree(scene, want).any(|i| i == at) } else { !want.is_none() && at == want }
+            if ok { "" } else { "the keyboard on $on (${describe(scene, want)}), not on ${describe(scene, at)}" }
+        }
+        Expect.Ring { on } => {
+            let at = Bench.ring(r.page.app.state)
+            if on == !at.is_none() { "" } else if on { "a ring" } else { "no ring, not one on ${describe(scene, at)}" }
+        }
+        Expect.Open { is } => if is == r.open() { "" } else if is { "it open" } else { "it closed" },
+        Expect.Lit { at } => {
+            let lit = r.item_with(ui.SELECTED)
+            if lit == at { "" } else { "the highlight on ${place_text(at)}, not on ${place_text(lit)}" }
+        }
+        Expect.Chosen { at } => {
+            let is = r.chosen()
+            if is == .Some(at) { "" } else { "item $at chosen, not ${place_text(is)}" }
+        }
+        Expect.On { is } => if (r.item_with(ui.CHECKED) is .Some(_)) == is { "" } else if is { "it on" } else { "it off" },
+        Expect.Value { is } => {
+            let id = if r.of.field.is_empty() { r.id(.Trigger) } else { r.id(.Field) }
+            let has = if node(scene, id) is .Some(n) { n.value.clone() } else { "" }
+            // Its name and its unit may be read with it: "Volume, 31 percent".
+            if has == is || (!is.is_empty() && has.replace(",", "").split(" ").any(|w| w == is)) { "" } else { "the value \"$is\", not \"$has\"" }
+        }
+        Expect.Did { what } => {
+            let last = if log.len() > r.told { log[log.len() - 1].clone() } else { "nothing" }
+            if last == what { "" } else { "the app told \"$what\", not \"$last\"" }
+        }
+        Expect.Nothing => if log.len() == r.told { "" } else { "the app told nothing, not \"${log[log.len() - 1]}\"" },
+        Expect.Sent { why } => {
+            let all = Bench.whys(r.page.app.state)
+            let last = if all.is_empty() { "none" } else { "${all[all.len() - 1]}" }
+            if last == "$why" { "" } else { "the reason $why, not $last" }
+        }
+        Expect.Said { text } => {
+            let all = Bench.said(r.page.app.state)
+            let last = if all.is_empty() { "nothing" } else { all[all.len() - 1].clone() }
+            if last == text { "" } else { "\"$text\" announced, not \"$last\"" }
+        }
+        Expect.Shows { text, is } => if shows(scene, text) == is { "" } else if is { "\"$text\" shown" } else { "\"$text\" not shown" },
+        Expect.Above { is } => {
+            let (.Some(p), .Some(a)) = (scene.rect_of(r.of.panel), scene.rect_of(r.id(.Trigger))) else { return "it open" }
+            if if is { p.y + p.h <= a.y + 0.5 } else { p.y + 0.5 >= a.y + a.h } { "" } else { "it ${if is { "over" } else { "under" }} what opened it" }
+        }
+        Expect.Inside => {
+            let .Some(p) = scene.rect_of(r.of.panel) else { return "it open" }
+            if within(p, ui.Rect.new(0.0, 0.0, scene.vp().w, scene.vp().h)) { "" } else { "it whole inside the window" }
+        }
+    }
+}
+
+/// Runs one scenario on one component's bench: the first thing that is not as it should be, empty when all is.
+priv fn Run.whole<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut r: Run<S, Msg>, s: Scenario) -> str {
+    if r.still { r.page.scene.prefer(.Reduced) }
+    r.rest()
+    for k in 0..s.legs.len() {
+        r.told = Bench.log(r.page.app.state).len()
+        for step in s.legs[k].steps { r.act(step) }
+        if !r.lost.is_empty() { return "leg ${k + 1}: expected ${r.lost[0]} to be there" }
+        for e in s.legs[k].then {
+            let wrong = r.sees(e)
+            if !wrong.is_empty() { return "leg ${k + 1}: expected $wrong" }
+        }
+        if r.still && prim.timed_in_view(r.page.scene) { return "leg ${k + 1}: expected no frame drawn from the clock" }
+    }
+    ""
+}
+
+/// Runs every scenario of the table whose first pattern is among `patterns`, on each specimen of any
+/// of its patterns, on a page `bench` opens for it (its name, and how it stands at first). With
+/// `still`, those that hold, once more with motion reduced.
+pub fn parity<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(patterns: Vec<Pattern>, specimens: Vec<Specimen>, bench: |str, str| -> Page<S, Msg>, still: bool = false) -> Parity {
+    run(scenarios(), patterns, specimens, bench, still)
+}
+
+/// `parity` for a table of your own: the behaviours of a component only your app has.
+pub fn run<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(table: Vec<Scenario>, patterns: Vec<Pattern>, specimens: Vec<Specimen>, bench: |str, str| -> Page<S, Msg>, still: bool = false) -> Parity {
+    let out = Parity {}
+    for s in table {
+        if !patterns.contains(s.of[0]) { continue }
+        let ran = false
+        for one in specimens {
+            if !one.of.any(|p| s.of.contains(p)) { continue }
+            ran = true
+            let why = s.todo.clone()
+            for (name, w) in s.but { if name == one.name { why = w.clone() } }
+            if still && !why.is_empty() { continue }
+            let trial: Run<S, Msg> = Run { page: bench(one.name, s.from), of: one.clone(), still }
+            let wrong = trial.whole(s)
+            if why.is_empty() {
+                if wrong.is_empty() { out.held += 1 } else { out.faults.push("${s.id} on ${one.name}: $wrong") }
+            } else if wrong.is_empty() { out.faults.push("${s.id} on ${one.name} holds now: take its todo out (\"$why\")") } else { out.todo += 1 }
+        }
+        if ran || still { continue }
+        if s.todo.is_empty() { out.faults.push("${s.id}: nothing of its pattern stands on the bench") } else { out.todo += 1 }
+    }
+    out
+}
+
+/// Fails the test with every fault of `parity`, a line each.
+pub fn assert_parity<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(patterns: Vec<Pattern>, specimens: Vec<Specimen>, bench: |str, str| -> Page<S, Msg>, still: bool = false) needs { std.test.Asserts } {
+    let p = parity(patterns, specimens, bench, still)
+    if p.faults.is_empty() { return }
+    let out = "the table does not hold:"
+    for f in p.faults { out.push("\n$f") }
+    std.test.fail_msg(out)
+}

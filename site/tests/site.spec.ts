@@ -164,7 +164,7 @@ test("a component is found first by its own name, however little of it is typed,
   const field = page.getByRole("combobox", { name: "Search" }), first = page.getByRole("option").first()
   for (const [words, name] of [
     ["markdo", /^Markdown/], ["markdown", /^Markdown/], ["md", /^Markdown/], ["gfm", /^Markdown/], ["rich text", /^Markdown/], ["code block", /^Markdown/],
-    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^segments/], ["popover", /^panel/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toaster/], ["resizable", /^Dock/],
+    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^Toggles/], ["popover", /^Popover/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toaster/], ["resizable", /^Dock/],
   ] as const) {
     await field.fill(words)
     await expect(first, words).toHaveText(name)
@@ -173,8 +173,8 @@ test("a component is found first by its own name, however little of it is typed,
   await field.fill("markdo")
   await expect(page.getByRole("option").nth(1)).toHaveText(/^markdown/i)
   await field.fill("table")
+  await expect(first).toHaveText(/^Table/)
   await expect(page.getByRole("option").filter({ hasText: /^(Markdown|Sheet)/ })).not.toHaveCount(0)
-  await expect(first).toHaveText(/^(Markdown|Sheet)/)
 })
 
 test("an address that is no page's says so, with a title, no error and no dead link", async ({ page }) => {

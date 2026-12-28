@@ -187,11 +187,11 @@ pub fn Calendar.input(c: Calendar, ev: ui.InputEvent, w: f32, h: f32, rtl: bool)
 /// What a person does in a date picker: types in its field, leaves it or presses Enter (`Commit`), opens and
 /// closes its calendar (`Flip`, `Close`), and what they do in that.
 @derive(Eq)
-pub enum DateMsg { Typed { text: str }, Commit, Flip, Close, Day { m: CalendarMsg } }
+pub enum DateMsg { Typed { text: str }, Commit, Flip, Close { why: Why }, Day { m: CalendarMsg } }
 
 /// What it comes to: another day, or none, in `value`; or the calendar closed with nothing picked.
 @derive(Copy, Eq, Show)
-pub enum DateDid { Nothing, Changed, Closed }
+pub enum DateDid { Nothing, Changed, Closed { why: Why } }
 
 /// A field for a day and a calendar it opens: the `value`, what the field reads (`text`), whether that names no day
 /// there is to pick (`refused`), and whether the calendar is open. Its `cal` has the days there are to pick.
@@ -234,15 +234,15 @@ pub fn DatePicker.on(mut p: DatePicker, move m: DateMsg) -> DateDid {
         }
         .Flip => {
             p.open = !p.open
-            if !p.open { return .Closed }
+            if !p.open { return .Closed { why: .TriggerPress } }
             p.cal.day = p.cal.near(p.value ?? p.cal.today)
             p.cal.half = .None
             p.cal.over = .None
             .Nothing
         }
-        .Close => {
+        .Close { why } => {
             p.open = false
-            .Closed
+            .Closed { why }
         }
         .Day { m: day } => {
             if p.cal.on(day) != .Picked { return .Nothing }
@@ -250,16 +250,13 @@ pub fn DatePicker.on(mut p: DatePicker, move m: DateMsg) -> DateDid {
             let now = p.cal.from
             p.set(now)
             p.open = false
-            if was == p.value { .Closed } else { .Changed }
+            if was == p.value { .Closed { why: .ItemPress } } else { .Changed }
         }
     }
 }
 
-/// What the window's turn (`Root.frame`'s, which the app hands on with `Root.took`) asks of it, for `on`: the
-/// field left commits what was typed, and the calendar closes once the keyboard leaves what is `inside` it by a key.
-pub fn DatePicker.turned(p: DatePicker, t: Turn, field: ui.Id, inside: Vec<ui.Id>) -> Option<DateMsg> {
-    let m = t.moved ?? return .None
-    if m.from == field && m.to != field { return .Some(DateMsg.Commit) }
-    if p.open && m.came == Came.Keys && inside.contains(m.from) && !m.to.is_none() && !inside.contains(m.to) { return .Some(DateMsg.Close) }
-    .None
+/// What `Root.on` did, heard in `update`: the `field` left is read, as Enter reads it.
+pub fn DatePicker.heard(mut p: DatePicker, did: RootDid, field: ui.Id) -> DateDid {
+    if did is .Moved { moved } && moved.from == field && moved.to != field { return p.on(DateMsg.Commit) }
+    .Nothing
 }

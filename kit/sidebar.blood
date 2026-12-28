@@ -92,7 +92,7 @@ priv fn side_edge<Msg: std.Clone>(mut v: ui.View<Msg>, name: str, w: f32, t: The
 
 /// The button that hides and shows a sidebar, for a title strip: `shown` as `Sidebar.shown` says. Its key
 /// (⌘\\ or ⌃⌘S on a Mac) is the app's to bind to the same message.
-pub fn sidebar_button<Msg>(mut v: ui.View<Msg>, key: str, name: str, s: prim.Sidebar, w: f32, t: Theme, send: |move prim.SidebarMsg| -> Msg) {
+pub fn sidebar_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, name: str, s: prim.Sidebar, w: f32, t: Theme, send: |move prim.SidebarMsg| -> Msg) {
     let shown = s.shown(w)
     button_in(mut v, key, "sidebar.left", if shown { "Hide $name" } else { "Show $name" }, .Ghost, .Icon, State { open: shown }, .Some(send(prim.SidebarMsg.Toggle { narrow: s.narrow(w) })), t)
 }
@@ -100,16 +100,16 @@ pub fn sidebar_button<Msg>(mut v: ui.View<Msg>, key: str, name: str, s: prim.Sid
 /// The scope `side` of sidebar `key` under `under` draws in.
 pub fn sidebar_side(under: ui.Id, key: str) -> ui.Id { under.child(key).child("hold").child("pane").child("side") }
 
-/// The layer of sidebar `key` under `under` while it stands over a page `w` wide, for the app's list: Escape
-/// and a press beside it send `close` (`Toggle`'s message), the keyboard comes to `home` (its search, a row).
-pub fn sidebar_layer<Msg>(under: ui.Id, key: str, s: prim.Sidebar, w: f32, home: ui.Id, move close: Msg) -> Option<prim.Layer<Msg>> {
-    if !s.narrow(w) || !s.over { return .None }
-    .Some(prim.Layer { scope: prim.Scope { root: under.child(key).child("hold"), home, modal: true }, close: move close })
+/// The layer of sidebar `key` under `under` while it stands over a page `w` wide, for `prim.layers`: Escape, Cmd+.
+/// and a press beside it hide it, and the keyboard comes to `home` (its search, a row).
+pub fn sidebar_layer<Msg>(under: ui.Id, key: str, s: prim.Sidebar, w: f32, home: ui.Id, send: |move prim.SidebarMsg| -> Msg) -> Option<prim.Layer<Msg>> {
+    prim.Popup { open: s.narrow(w) && s.over }.layer(.Dialog, under.child(key).child("hold"), home, ui.Id.none(), { _e => send(prim.SidebarMsg.Toggle { narrow: true }) })
 }
 
 /// The rows of a sidebar in `sections` that fold, `w` by `h`: `row` gives row `i` of section `k`, asked for
 /// those in sight alone, so there may be thousands. The one whose key is `at` is the one shown in the page.
-/// Up and Down go from row to row, Home and End to the ends, and with Left and Right a section folds and opens.
+/// The list is one Tab stop, at the row shown: Up and Down go from row to row, Home and End to the ends, with Left
+/// and Right a section folds and opens, and Backspace or Delete presses a row's button.
 pub fn sidebar_list<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: prim.Sidebar, sections: Vec<SideSection>, at: str, w: f32, h: f32, r: prim.Root, t: Theme, send: |move prim.SidebarMsg| -> Msg, row: |u64, u64| -> SideRow) {
     let list = sidebar_scroll(v.scope_id(), key)
     let rtl = v.rtl()
@@ -124,6 +124,7 @@ pub fn sidebar_list<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: prim.Sideb
     let last = std.num.max(n, 1) - 1
     let head = v.style(row_surface(t, true, false))
     v.col(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        prim.group(mut v)
         virtual_list(mut v, "rows", ui.Box { w: .Fill, h: .Fixed { pt: h }, pad: ui.Insets.all(SIDE_PAD) }, r, n, ROW_H, w, t) { mut v, i =>
             let (k, at_row) = side_spot(sections, starts, i)
             let x = sections[k]
@@ -142,8 +143,10 @@ pub fn sidebar_list<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: prim.Sideb
                 let id = ui.key(e.key).bits
                 let here = e.key == at
                 let aside: Option<Msg> = if e.aside.is_empty() { .None } else { .Some(send(prim.SidebarMsg.Aside { key: e.key.clone() })) }
+                if aside is .Some(_) { for k in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { keys.push((k, send(prim.SidebarMsg.Aside { key: e.key.clone() }))) } }
                 aside_row(mut v, id, Row { lit: here || e.row.lit, loose: true, focus: t.at, ..e.row }, .Some(send(prim.SidebarMsg.Take { key: e.key.clone() })), aside, e.aside, room, t)
                 v.describe(if here { ui.SELECTED } else { 0u8 }, "")
+                if here { prim.current(mut v) }
             } else {
                 if !open { keys.push((on, send(prim.SidebarMsg.Fold { section: x.key.clone(), open: true }))) } else {
                     keys.push((back, send(prim.SidebarMsg.Fold { section: x.key.clone(), open: false })))
@@ -158,6 +161,7 @@ pub fn sidebar_list<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: prim.Sideb
                     v.row("gap", ui.Box { w: .Fill }) { mut _v => }
                     if !x.end.is_empty() { v.text("end", x.end, ink(mut v, TEXT_SM, SANS_TABULAR, t.muted)) }
                 }
+                prim.pressed_once(mut v, t.at == list.index(ui.key("section ${x.key}").bits), send(prim.SidebarMsg.Fold { section: x.key.clone(), open: !open }))
             }
             for (press, msg) in keys { v.on_key(press, ui.Mods {}, msg.clone()) }
         }

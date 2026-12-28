@@ -1,0 +1,92 @@
+namespace probe
+
+// The runner of the table on a bench of `ui` alone: it catches what does not hold, a todo that does,
+// and a component that is not there.
+
+@derive(Eq)
+priv enum Tm { Pick { i: u64 }, Root { e: prim.RootMsg } }
+
+priv struct Trio { root: prim.Root = prim.Root {}, log: Vec<str> = [], at: u64 = 1 }
+
+impl ui.App<Tm> for Trio {
+    fn draw(s: Trio, mut v: ui.View<Tm>) {
+        v.col("root", ui.Box { gap: 8.0 }) { mut v =>
+            v.button("before", "Before", Tm.Pick { i: 9 })
+            for i in 0..3u64 {
+                v.button("t$i", "Item $i", Tm.Pick { i })
+                v.describe(if i == s.at { ui.CHECKED } else { 0u8 }, "Item $i")
+            }
+            v.button("after", "After", Tm.Pick { i: 9 })
+        }
+    }
+    fn on(mut s: Trio, msg: Tm, mut c: ui.Cmds<Tm>) {
+        match msg.clone() {
+            Tm.Pick { i } => {
+                s.at = i
+                s.log.push("pick $i")
+            }
+            Tm.Root { e } => {
+                let _ = s.root.on(e, mut c)
+            }
+        }
+    }
+}
+
+impl Bench<Tm> for Trio {
+    fn turn(mut s: Trio, mut scene: ui.Scene<Tm>, f: prim.FrameIn) -> (Vec<Tm>, bool) {
+        let layers: Vec<prim.Layer<Tm>> = []
+        let out = s.root.frame(mut scene, f, layers, ui.Id.none())
+        (out.sends(layers, { move e => Tm.Root { e } }), out.again)
+    }
+    fn log(s: Trio) -> Vec<str> { s.log.clone() }
+    fn whys(_s: Trio) -> Vec<prim.Why> { [] }
+    fn said(_s: Trio) -> Vec<str> { [] }
+    fn ring(s: Trio) -> ui.Id { s.root.ring }
+}
+
+priv fn trio(_name: str, _from: str) -> Page<Trio, Tm> { open(Trio {}, 320.0, 300.0) }
+
+priv fn tried(move s: Scenario) -> Parity {
+    let one = Specimen { name: "trio", of: [.Radio], items: ["Item 0", "Item 1", "Item 2"] }
+    run([move s], [.Radio, .Slider], [one], trio)
+}
+
+priv fn space() -> Vec<Leg> { [Leg { steps: [.To { on: .Item { at: 2 } }, .Key { chord: "Space" }], then: [.Chosen { at: 2 }, .Did { what: "pick 2" }, .Focus { on: .Item { at: 2 } }, .Ring { on: true }] }] }
+
+test "a scenario that holds is counted, and one that does not says the leg and what was there" {
+    let good = tried(Scenario { id: "space", of: [.Radio], legs: space() })
+    assert good.held == 1 && good.todo == 0 && good.faults.is_empty()
+    let bad = tried(Scenario { id: "arrow", of: [.Radio], legs: [Leg { steps: [.To { on: .Item { at: 1 } }, .Key { chord: "Next" }], then: [.Chosen { at: 2 }] }] })
+    assert bad.faults == ["arrow on trio: leg 1: expected item 2 chosen, not item 1"]
+}
+
+test "a todo is counted while it does not hold, and is a fault once it does" {
+    let waits = tried(Scenario { id: "arrow", of: [.Radio], legs: [Leg { steps: [.To { on: .Item { at: 1 } }, .Key { chord: "Next" }], then: [.Chosen { at: 2 }] }], todo: "step 1" })
+    assert waits.faults.is_empty() && waits.todo == 1 && waits.held == 0
+    let done = tried(Scenario { id: "space", of: [.Radio], legs: space(), todo: "step 1" })
+    assert done.faults == ["space on trio holds now: take its todo out (\"step 1\")"]
+    let but = tried(Scenario { id: "space", of: [.Radio], legs: space(), but: [("trio", "step 1")] })
+    assert but.faults == done.faults
+}
+
+test "a pattern nothing stands for, and a part that is not there, are faults" {
+    let none = tried(Scenario { id: "keys", of: [.Slider], legs: [] })
+    assert none.faults == ["keys: nothing of its pattern stands on the bench"]
+    let gone = tried(Scenario { id: "off", of: [.Radio], legs: [Leg { steps: [.Press { on: .Item { at: 7 } }], then: [.Nothing] }] })
+    assert gone.faults == ["off on trio: leg 1: expected Part.Item { at: 7 } to be there"]
+}
+
+test "each scenario has a name of its own, a step or a reason where it waits, and something to see" {
+    let all = scenarios()
+    for i in 0..all.len() {
+        assert !all[0..i].any(|s| s.id == all[i].id)
+        assert !all[i].legs.is_empty() && !all[i].of.is_empty() && all[i].legs.any(|l| !l.then.is_empty())
+    }
+    assert all.len() > 70
+}
+
+test "a key is read as it is written" {
+    assert key_of("Shift+Tab") == (ui.KeyIn.Tab, ui.Mods { shift: true })
+    assert key_of("Cmd+.") == (ui.KeyIn.Char { ch: '.' }, ui.Mods { cmd: true })
+    assert key_of("Page Down").0 == ui.KeyIn.PageDown && key_of("d").0 == ui.KeyIn.Char { ch: 'd' }
+}

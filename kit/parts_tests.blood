@@ -2,7 +2,7 @@ namespace app
 
 // What folds, a card, avatars and a breadcrumb as an app has them.
 
-priv enum FoldMsg { Part { i: u64 }, More, Go { i: u64 }, Dots, Step { s: ui.kit.MenuState }, Shut, Do, Text { s: str }, Took { turn: prim.Turn } }
+priv enum FoldMsg { Part { i: u64 }, More, Go { i: u64 }, Dots, Step { s: ui.kit.MenuState }, Shut, Do, Text { s: str }, Root { e: prim.RootMsg } }
 
 priv struct FoldApp { root: prim.Root = prim.Root {}, parts: ui.kit.AccordionState = ui.kit.AccordionState.new(3, .Single, true), more: bool = false, menu: ui.kit.MenuState = ui.kit.MenuState {}, crumbs: Vec<str> = ["Library", "Shelves", "Poetry", "Nineteenth century", "A long name of a book"], w: f32 = 300.0, did: Vec<str> = [], rtl: bool = false, light: bool = false }
 
@@ -13,7 +13,7 @@ impl ui.App<FoldMsg> for FoldApp {
         let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
         let way = v.style(ui.Style { bg: .Some(t.body), direction: if s.rtl { .RightToLeft } else { .Inherit } })
         v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, fold_layers(s), { turn => FoldMsg.Took { turn } })
+            prim.root(mut v, s.root, fold_layers(s), { move e => FoldMsg.Root { e } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
                 breadcrumb(mut v, "path", s.crumbs, s.w, s.menu.open, t, FoldMsg.Dots) { i => FoldMsg.Go { i } }
                 accordion(mut v, "faq", ["One", "Two", "A question so long that no line of it could ever hold all of it"], s.parts, s.w, t, { i => FoldMsg.Part { i } }) { mut v, i, _w => button(mut v, "in", "", "Inside $i", .Outline, .Default, .Some(FoldMsg.Do), t) }
@@ -44,14 +44,13 @@ impl ui.App<FoldMsg> for FoldApp {
             .Shut => s.menu = ui.kit.MenuState {},
             .Do => s.did.push("do"),
             .Text { .. } => (),
-            .Took { turn } => { let _ = s.root.took(turn, mut c) }
+            .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
         }
     }
 }
 
 priv fn fold_layers(s: FoldApp) -> Vec<prim.Layer<FoldMsg>> {
-    if !s.menu.open { return [] }
-    [prim.Layer { scope: prim.Scope { root: panel_id(ui.key("root"), "menu"), home: menu_home(ui.key("root"), "menu") }, close: FoldMsg.Shut }]
+    prim.layers([prim.Popup { open: s.menu.open }.layer(.Menu, panel_id(ui.key("root"), "menu"), menu_home(ui.key("root"), "menu"), ui.Id.none(), { _e => FoldMsg.Shut })])
 }
 
 priv fn fold_looped(mut p: probe.Page<FoldApp, FoldMsg>) {
@@ -59,7 +58,7 @@ priv fn fold_looped(mut p: probe.Page<FoldApp, FoldMsg>) {
         p.now_ns += 16000000
         let layers = fold_layers(p.app.state)
         let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        if out.told() is .Some(turn) { p.send(FoldMsg.Took { turn }) }
+        for m in out.sends(layers, { move e => FoldMsg.Root { e } }) { p.send(m.clone()) }
         p.redraw()
     }
 }
