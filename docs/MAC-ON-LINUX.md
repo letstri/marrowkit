@@ -101,3 +101,4 @@ They belong where marrow's users can fetch them and marrow's own sum guards them
 - **What only a Mac can say is not said**: `codesign --verify`, `spctl` and `stapler validate` do not run here. `rcodesign verify` finds bytes that are not those signed; the notary judges the rest before anything is served.
 - A file whose name has letters with accents, inside the bundle, breaks the signature on a disk image, whoever makes it: a disk image's volume writes such letters its own way. Apple's own tools do the same.
 - **`rollback`** believes an earlier feed when the very certificate that signs now signed it. After a renewed certificate, roll back on a Mac.
+- **The workflow** `./marrow ci` writes still makes the Mac's app on a Mac runner. Nothing here changes it.
