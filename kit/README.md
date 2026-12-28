@@ -155,6 +155,10 @@ group's pick moves the keyboard with `Root.give(radio_id(group, i))`; a menu tal
 window scrolls, its lit row kept in sight by `menu_lit`. An icon button's tooltip is for the eye
 only: its own label is what a screen reader hears.
 
+A list has one highlight, its `lit` row, which the arrows and the pointer both move (`prim.Pointing`,
+`prim.row_under`), so `list_row` shows no hover of its own. A row that stands outside such a list, or in
+one with no highlight, is `loose`: it fills under the pointer, as a button does.
+
 A field finds out for itself whether it has the keyboard, from `Theme.rooted`, and takes a name for
 a screen reader apart from its placeholder. One of several buttons says whether it is the one chosen
 with `button_in(…, State { chosen: .Some(on) }, …)`: its pressed fill holds, and a screen reader

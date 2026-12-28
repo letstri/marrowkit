@@ -37,6 +37,10 @@ The first release.
 - `context_menu` in the kit over `prim.context`: a menu at the pointer, by a secondary press, Control-click,
   Control-Return or Shift-F10. `probe.Page.press_with` is a press of any button.
 - `prim.Column`: a long column of rows of any height, of which only those near what shows are built.
+- `prim.Pointing` and `prim.row_under`: a list's one highlight, moved by the pointer as well as by the keys;
+  `prim.LostPress`: a press whose release never came is told, so that hover does not stay with it.
+- `Dock.single`: groups of one key, with no tabs, whose middle takes the key's place; `Tiles.swap` has two groups
+  change places, there at once, as they would cross.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page
   is also Markdown, listed in `llms.txt`.
@@ -46,6 +50,15 @@ The first release.
 - The packages, the kit and the fonts stand at the root: a manifest's `path: "desktop/all"` is now `path: "all"`,
   and what you copy is `kit/` and `fonts/`. The umbrella brings `native`, `update` and `marrow` too, so a manifest grants them
   what the README's does.
+
+### If you copied the kit before 28 December 2026
+
+- `list_row` and its kin show no hover: the list's one highlight (`lit`) follows the pointer (`prim.row_under`). A row
+  outside such a list, or in one with no highlight, says `loose: true`. `lit_surface` is the box of a row you draw.
+- `title_edit` takes what a screen reader hears before it is pressed (`said`) after its title.
+- A chip with no message is heard as a word, not as a control that is off.
+- An icon button is as wide as its mark and padding; `notice_bar` is `NOTICE_BAR_H` tall, as a control, in `TEXT_SM`; what
+  `land` moves is whole from its first frame; the gear is drawn on twelve by twelve; the dark `accent` is a little stronger.
 
 ### If you copied the kit before 27 December 2026
 
