@@ -57,7 +57,8 @@ test "the README's refusals" {
 
 ## Adding it to an app
 
-An app that exists needs one command, whatever it is made of, run in a clone of MarrowKit:
+An app that exists needs one command, whatever it is made of, run in a clone of MarrowKit. Its repository is private today,
+so only a GitHub account that was given access to it can clone it: nobody else can add `marrow` to an app yet.
 
 ```text
 examples/tasks/marrow add ~/code/notes --id com.example.notes --kit <address>

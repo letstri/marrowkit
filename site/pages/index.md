@@ -1,14 +1,14 @@
 ---
-title: A component kit for native desktop apps in Blood.
-line: Buttons, fields, menus, dialogs and docked tabs, in a dark and a light theme, and under them the behaviour that is easy to leave out: focus, layers, selection, scrolling and motion. For macOS on Apple silicon today.
+title: Make native desktop apps in Blood, and release them.
+line: A kit of components, from a button to a table and a command menu, with the behaviour under them that is easy to leave out; and two ways to build, sign and release the app, on your own Mac or with MarrowKit Cloud. For macOS on Apple silicon today.
 section: Home
 order: 0
 ---
 
 [Blood](https://github.com/anomalyco/blood) is a programming language that compiles to native programs. The kit
-stands on its `ui` package. It is not open yet: [where it stands](/start).
+stands on its `ui` package. MarrowKit is not open to everybody yet: [where it stands](/start).
 
-MarrowKit also builds, signs and releases an app, on your own Mac or with [MarrowKit Cloud](/cloud).
+Take the half you want: an app made without the kit is built and released the same way.
 
 ## What is in the kit
 
