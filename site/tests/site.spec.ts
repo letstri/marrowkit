@@ -177,6 +177,19 @@ test("a component is found first by its own name, however little of it is typed,
   await expect(page.getByRole("option").filter({ hasText: /^(Markdown|Sheet)/ })).not.toHaveCount(0)
 })
 
+test("words that land in the search as its field comes are searched for", async ({ page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_, o) => {
+      const field = document.querySelector<HTMLInputElement>(".finder-field")
+      if (field) { o.disconnect(); field.focus(); document.execCommand("insertText", false, "markdo") }
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await page.goto("/", { waitUntil: "networkidle" })
+  await page.keyboard.press("ControlOrMeta+k")
+  await expect(page.getByRole("combobox", { name: "Search" })).toHaveValue("markdo")
+  await expect(page.getByRole("option").first()).toHaveText(/^Markdown/)
+})
+
 test("an address that is no page's says so, with a title, no error and no dead link", async ({ page }) => {
   const wrong: string[] = []
   page.on("pageerror", (e) => wrong.push(e.message))

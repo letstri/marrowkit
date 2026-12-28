@@ -54,6 +54,8 @@ The first release.
   `prim.LostPress`: a press whose release never came is told, so that hover does not stay with it.
 - `Dock.single`: groups of one key, with no tabs, whose middle takes the key's place; `Tiles.swap` has two groups
   change places, there at once, as they would cross.
+- `page_column`, `sidebar_main`: where a page's and a sidebar's own controls are drawn, for what opens from them. The tasks
+  example has its lists at the side, a command menu, a menu on each task and the day it is due, in one file, `panels.blood`.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page
   is also Markdown, listed in `llms.txt`.
