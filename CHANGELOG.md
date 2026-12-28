@@ -100,7 +100,12 @@ Take the new `kit/` and the packages together.
   window is behind; Escape takes down the one the keyboard is in. `Root.toasts` is `prim.Toasts` in place of
   `ui.kit.ToastQueue`: `.items`, and `.shown()` for those on screen. A toast you draw yourself says `prim.toasted(mut v, id)`.
 - A `busy` button says "Loading" after a second (`Root.pending_words`).
-- `popover` is new, and `State.open` is heard as expanded. `State.on` is for a button that stays on or off.
+- A popup's layer takes no home: `p.layer(.Popover, panel, control, { e => … })`. The keyboard goes to what in it is marked
+  `prim.first(mut v)`, else to its first control. `confirm_home` is gone.
+- `popover` is new, also opened by the pointer resting on its control when its layer is a `.Peek`. `dialog_beside` is a dialog the page
+  goes on working under. `Popup.busy` keeps a dialog open while its work goes on, `confirm` showing that on its buttons, and
+  `State.dimmed` is a button that does nothing for now and keeps the keyboard.
+- `State.open` is heard as expanded. `State.on` is for a button that stays on or off.
 
 ### If you copied the kit before 28 December 2026
 

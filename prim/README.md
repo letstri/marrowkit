@@ -30,15 +30,19 @@ It is on by default through one value and three calls (a fourth where a panel op
 state makes its own while it is open:
 
     fn layers(a: App) -> Vec<prim.Layer<Msg>> {
-        prim.layers([a.size.layer(.Popover, panel, home, control, { e => Msg.Size { e } })])
+        prim.layers([a.size.layer(.Popover, panel, control, { e => Msg.Size { e } })])
     }
 
-`panel` is its panel's id, `home` where the keyboard goes as it opens (`ui.Id.none()` if nowhere) and `control`
-what it hangs from, marked `prim.anchor`. It is open or not, and its one message says why (`prim.Why`): `a.size.on(e)`
+`panel` is its panel's id and `control` what it hangs from, marked `prim.anchor`. The keyboard goes as it opens to
+what in it is marked `prim.first(mut v)`, else to its first control. It is open or not, and its one message says why (`prim.Why`): `a.size.on(e)`
 opens and closes it and says what came of it, and an app refuses a change by not passing its message on. A
 `.Popover` is beside the page (a press outside closes it and goes on to what it hits, Tab goes into it and out of
 it, which closes it), a `.Menu` in the way of it (the press only closes it, and so do Tab and another app in
-front), a `.Dialog` in its place (it closes by its own keys and buttons). A layer whose control leaves the window
+front), a `.Dialog` in its place (it closes by its own keys and buttons). A `.Peek` is a popover that also opens once the pointer has
+rested on its control for 300 ms, leaving the keyboard where it is, and then goes as the pointer leaves both; a press
+on the control, or the keyboard in it, keeps it. A `.Beside` is a dialog the page goes on working under: Escape is its
+own only while the keyboard is in it. While what one of its buttons began is under way set `a.size.busy`: nothing a
+person does closes it, until `a.size.done()`, or `busy` taken back when the work failed. A layer whose control leaves the window
 closes too, so one opened from inside another goes with it. A panel of the app's own gives `prim.Layer { scope, esc, out }`
 by hand. The complete program is in kit/README.md.
 
@@ -86,7 +90,7 @@ ringed: a divider), `prim.types(mut v, editor)` (an editor the app draws;
 `prim.named(mut v, name)` (a field's name apart from its placeholder). After a control with `on_click`,
 `prim.pressed_once(mut v, focused, msg)` makes it a button (Enter and Space, once a press of the key, before the
 window's own Enter), `prim.turned_once` a thing turned on or off (Space alone; Enter stays the window's) and
-`prim.pending(mut v)` a button at work, which keeps the keyboard, takes no press and after a second is said to be loading. `prim.listed` is a column a
+`prim.dimmed(mut v)` one that can do nothing for now and keeps its Tab stop, and `prim.pending(mut v)` a button at work, which keeps the keyboard, takes no press and after a second is said to be loading. `prim.listed` is a column a
 screen reader hears as a list.
 
 Whether a key or the pointer opened a layer is `root.opened_by_key(id)`, right from its first frame:

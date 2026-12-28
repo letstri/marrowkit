@@ -112,9 +112,10 @@ pub enum Kind { Control, Text, Quiet }
 /// A level focus lives in: the whole window (`root` none), or a list, panel or dialog over it.
 /// `home` is where the keyboard goes when nothing in the level holds it (the composer's draft,
 /// a list's find field; none keeps the home of the level under it); a `modal` one keeps focus
-/// inside its root.
+/// inside its root. One `apart` stands beside the page as another window would: its home counts only while the
+/// keyboard is in it. One that is `calm` as it opens leaves the keyboard where it is.
 @derive(Copy, Eq, Show)
-pub struct Scope { root: ui.Id = ui.Id.none(), home: ui.Id = ui.Id.none(), modal: bool = false }
+pub struct Scope { root: ui.Id = ui.Id.none(), home: ui.Id = ui.Id.none(), modal: bool = false, apart: bool = false, calm: bool = false }
 
 /// A scope as it stays open: what had the keyboard as it opened, and whether the keyboard opened
 /// it (then closing it gives the keyboard back to `opener`, as a web dialog does). `at_once` is
@@ -203,6 +204,7 @@ pub fn Focus.sync<Msg>(mut f: Focus, scene: ui.Scene<Msg>, key: bool, kind: Kind
     // A modal one lies over what was pressed, which `ui` then takes the keyboard from.
     let pressed = if now.is_none() && !before.is_none() { by_press } else { from_pointer(scene) }
     let next: Vec<Opened> = []
+    let fresh = ui.Id.none()
     for s in scopes {
         let was: Option<Opened> = .None
         for o in f.open { if o.scope.root == s.root { was = .Some(o) } }
@@ -210,22 +212,25 @@ pub fn Focus.sync<Msg>(mut f: Focus, scene: ui.Scene<Msg>, key: bool, kind: Kind
         // The window's own scope is there from the first frame: it opens nothing.
         else if s.root.is_none() { next.push(Opened { scope: s, opener: ui.Id.none(), keys: false }) }
         else {
-            next.push(Opened { scope: s, opener: if before.is_none() { now } else { before }, keys: !pressed })
+            next.push(Opened { scope: s, opener: if before.is_none() { now } else { before }, keys: !pressed && !s.calm })
             opened = true
+            fresh = s.root
         }
     }
     f.open = next
-    let top = if f.open.is_empty() { Scope {} } else { f.open[f.open.len() - 1].scope }
+    // One that stands apart is a level only while the keyboard is in it, or as it opens.
+    let levels = [o for o in f.open if !o.scope.apart || o.scope.root == fresh || (!now.is_none() && within(scene, now, o.scope.root))]
+    let top = if levels.is_empty() { Scope {} } else { levels[levels.len() - 1].scope }
     // A layer that opens takes over a focus still being asked for under it.
     if opened && !f.ask.is_none() && !top.root.is_none() && scene.rect_of(f.ask) is .Some(_) && !within(scene, f.ask, top.root) { f.ask = ui.Id.none() }
     // A level with no home of its own keeps the one under it.
     let home = ui.Id.none()
-    for o in f.open { if !o.scope.home.is_none() { home = o.scope.home } }
+    for o in levels { if !o.scope.home.is_none() { home = o.scope.home } }
     if f.ask.is_none() {
         let pressed = out.moved is .Some(m) && m.came == Came.Pointer
-        if opened && !f.open.is_empty() && f.open[f.open.len() - 1].scope.root == top.root && drawn(scene, top.home) && now != top.home && (now.is_none() || top.root.is_none() || !within(scene, now, top.root)) {
+        if opened && !levels.is_empty() && !top.calm && drawn(scene, top.home) && now != top.home && (now.is_none() || top.root.is_none() || !within(scene, now, top.root)) {
             f.ask = top.home
-            f.hand = !f.open[f.open.len() - 1].keys
+            f.hand = !levels[levels.len() - 1].keys
         } else if !opened && closed is .Some(c) && (now.is_none() || scene.rect_of(now) is .None || now == c.scope.home) {
             let back = c.keys && drawn(scene, c.opener)
             f.ask = if back { c.opener } else { home }

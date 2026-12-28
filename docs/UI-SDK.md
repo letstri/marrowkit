@@ -98,8 +98,8 @@ yet (§8).
 | Layers: Escape | `prim.Layer`, `dismiss`, `root`, `over` | [=] innermost only, a press a level · [=] a modal one keeps it from what is under · [∅] something inside may take Escape first (a field with text) by rule, not by luck of binding order · [∅] not while composing text |
 | Layers: outside press | `prim.Popup`, `Layer.out` | [=] menus, popovers: on press **down** · [=] non-modal popover: the press also reaches what it hit · [=] a menu swallows it · [≠] a dialog counts the whole click, so a selection dragged out does not close it · [=] one press closes every non-modal level |
 | Layers: reasons | `prim.Why` | [=] every close says why (Escape, outside, focus left, window behind, item taken, trigger) · [∅] a layer that may not be dismissed, and its refused attempt told |
-| Layers: focus | `Focus.sync`, `Opened` | [=] opened by key: home ringed; by pointer: unringed · [=] closed: back to the opener when a key opened it and it is still there · [ours 3] pointer-opened: to the home below · [=] modal: Tab **goes round inside** · [=] non-modal: Tab leaving closes it (`FocusOut`) · [=] window behind closes menus · [∅] where focus first lands: an autofocus mark, else the first control, else the panel; for a pointer-opened menu the panel · [∅] opener gone: what had the keyboard before · [=] closing a parent closes its children |
-| Hover intent | `Root.tip`, `TIP_MS`, `TIP_WARM_MS`, `Layer.rest` | [=] tooltip after 600 ms · [=] warm window 400 ms after one closed · [=] the next in the window at once · [=] keyboard focus shows it at once · [=] a press hides it until the pointer leaves and returns · [=] Escape hides it and closes nothing else · [=] the window going behind hides it, and coming back does not bring it · [=] a submenu after 100 ms · [∅] delays for other things (hover card 600/300, popover 300/0) · [≠] a key pressed on its control hides it (ours: a press does; Enter that a button takes is not seen by the root) · [∅] the bridge: trigger and panel each 4 pt larger, the pointer may cross between · [=] the safe triangle for submenus |
+| Layers: focus | `Focus.sync`, `Opened` | [=] opened by key: home ringed; by pointer: unringed · [=] closed: back to the opener when a key opened it and it is still there · [ours 3] pointer-opened: to the home below · [=] modal: Tab **goes round inside** · [=] non-modal: Tab leaving closes it (`FocusOut`) · [=] window behind closes menus · [=] where focus first lands: an autofocus mark (`prim.first`), else the first control, a group's being its one stop; with neither nothing in it (theirs: the panel) · [∅] opener gone: what had the keyboard before · [=] closing a parent closes its children |
+| Hover intent | `Root.tip`, `TIP_MS`, `TIP_WARM_MS`, `Layer.rest` | [=] tooltip after 600 ms · [=] warm window 400 ms after one closed · [=] the next in the window at once · [=] keyboard focus shows it at once · [=] a press hides it until the pointer leaves and returns · [=] Escape hides it and closes nothing else · [=] the window going behind hides it, and coming back does not bring it · [=] a submenu after 100 ms · [=] a popover after 300 ms, gone at once (`Manner.Peek`) · [∅] a hover card, 600/300 · [≠] a key pressed on its control hides it (ours: a press does; Enter that a button takes is not seen by the root) · [=] the bridge: trigger and panel each 4 pt larger, the pointer may cross between · [=] the safe triangle for submenus |
 | Placement | `prim.place_at`, `place` | [=] four sides, three alignments · [=] flips only to the opposite side · [≠] only when that side overflows strictly less (ours: when it does not fit and the other has more room; same in effect, hold it by a scenario) · [=] shifts inside 8 pt of the edges · [≠] never shifted off its anchor · [∅] lies over its anchor when neither side fits · [=] a menu's height capped to its room, scrolling inside · [∅] sides named by reading direction · [∅] an arrow |
 | Presence, reduced motion | `kit/motion`, `FrameIn.still` | [ours 11] · [=] under Reduce Motion nothing moves |
 | Announce | `Root.say`, `FrameOut.said` | [=] a polite and an assertive channel, what comes in one frame said as one · [∅] "N results" 500 ms after typing rests · [=] "Loading" after a second pending · [=] a toast is said as it comes to show; a field's error is a live region |
@@ -135,8 +135,8 @@ yet (§8).
 | Tabs | `tab`, `tab_strip` (document tabs) | [=] one stop: the chosen tab; arrows move and choose; Home, End; Delete closes · [=] read "title, tab, 2 of 5", chosen · [∅] tabs with panels, automatic or by Enter · [ours] dragging, splitting, closing (UI SDK has none) |
 | Toolbar | none | [∅] one stop, arrows never press, fields keep their keys |
 | Tree | none | [∅] |
-| Popover | `popover` | [=] Escape, outside press · [=] a trigger that toggles and says expanded · [=] Tab flows in and out; leaving closes · [∅] opening on hover |
-| Dialog | `dialog` | [=] Escape closes, keyboard back to its opener · [=] read as a dialog by its title · [=] one over another, Escape the top · [=] Tab round inside · [≠] first focus by rule · [ours 5] · [ours 6] · [∅] not modal · [∅] a close that waits on work |
+| Popover | `popover` | [=] Escape, outside press · [=] a trigger that toggles and says expanded · [=] Tab flows in and out; leaving closes · [=] opening on hover, which takes no keyboard; a press then keeps it |
+| Dialog | `dialog` | [=] Escape closes, keyboard back to its opener · [=] read as a dialog by its title · [=] one over another, Escape the top · [=] Tab round inside · [=] first focus by rule · [ours 5] · [ours 6] · [=] not modal (`dialog_beside`) · [=] a close that waits on work (`Popup.busy`) |
 | Alert dialog | `confirm` | [=] never closed by a press outside · [=] the safe button first · [=] Escape answers no · [≠] read as an alert (ui) |
 | Drawer | none | [new] |
 | Tooltip | `tooltip`, `tip_layer` | timing above · [=] never takes the keyboard · [=] one at a time · [ours] not read by itself: the control's own name says it; **every control of the kit takes a name of its own, so none is named by its tooltip alone** |
@@ -205,7 +205,7 @@ InputChange, ClearPress, Shortcut, Back, Drag, StepKey, TrackPress, Swipe, Handl
 | --- | --- | --- | --- |
 | `prim.Root` + `RootMsg { Turn, Off, Press, Thumb, Untoast }` | as now | every app | `Msg.Focused` + `took`, `Msg.Press` + `press`, the thumb's and the toast's own messages: one `Msg.Root { e }`, one `a.root.on(e, mut c)` |
 | `prim.Typed` | the letters typed and when | menu, select; listbox, tree | `ui.kit.MenuState.typeahead` |
-| `prim.Popup` | open, what opened it and how (key, pointer, hover), its anchor | menu, select, popover, combobox, date picker, dialog, drawer | the app's open flag, its `Layer` literal (`popup.layer(root, home, wrap)`), the anchor lookup |
+| `prim.Popup` | open, what opened it and how (key, pointer, hover), its anchor | menu, select, popover, combobox, date picker, dialog, drawer | the app's open flag, its `Layer` literal (`popup.layer(manner, root, from, wrap)`), the anchor lookup |
 | `prim.Menu` | its `Popup`, the row lit in each panel open, `Typed`, the pointer's way | menu, context menu, select | `ui.kit.MenuState`, `menu_opened`, `menu_opened_at`, `menu_lit`, four messages |
 | `prim.Finder` (`components`) | text, hits, highlight | command, combobox | gets `FinderMsg`, `on`, `FinderDid` as the rest |
 | `prim.Slider` | which thumb is held, where the drag began | slider, the audio scrubber, a seam outside a dock | `segments`' and the scrubber's `seek` closures |
@@ -215,13 +215,19 @@ No value for: button, checkbox, switch, collapsible, accordion (the open set is 
 `Why`), dialog's body, tooltip (the root's clock). They remember nothing.
 
 `Layer` loses `close: Msg` for a message a reason: `esc` and `out`, and `left` and `away` where the keyboard or the
-window going closes it. `popup.layer(manner, root, home, from, wrap)` makes it while the popup is open, by one of three manners:
-`Popover`, `Menu`, `Dialog`. `from` is the control it hangs from: Tab goes from there into a popover and past its last
+window going closes it. `popup.layer(manner, root, from, wrap)` makes it while the popup is open, by one of five manners:
+`Popover`, `Peek` (a popover the pointer opens too), `Menu`, `Dialog`, `Beside` (a dialog the page goes on working under). `from` is the control it hangs from: Tab goes from there into a popover and past its last
 control out of it, and on from there past a menu; and a layer whose `from` leaves the window closes, which is all that
 closes a parent's children. `Layer { scope, esc, out }` by hand still works for an app's own panel. `Root.frame` finds the presses outside, the
 keyboard gone and the window behind, once a frame, innermost first; `FrameOut.sends(layers, wrap)` is what the loop
 hands `update`. A press on nothing, or on a menu's surroundings, is told by the surface under the panel (`RootMsg.Off`), so a
 click quicker than a frame is not missed. A reason is told once: an app that keeps it to itself keeps the layer open.
+
+The keyboard goes, as a layer opens, to what in it is marked `prim.first(mut v)`, else to its first Tab stop: the root finds it, so
+no app names it. A `Peek` that is closed is among the layers too, as one that `waits`, last: the root times the pointer over its
+`from` and says `near`. One `Beside` is a level only while the keyboard is in it: Escape then is its own, and else goes past it.
+A popup that is `busy` refuses every way out until the app calls `done()`; a close asked for meanwhile is dropped and not kept for
+later, as theirs is.
 
 One Tab stop a composite, while `ui` has no way to take a control out of the Tab order (§8): what holds the items
 is marked `prim.group(mut v)` and the chosen item `prim.current(mut v)`. A window's own binding comes before
@@ -365,6 +371,15 @@ what holds.
 | layer-returns-pointer | every layer | Press trigger, Escape | focus at home, no ring (§2.3) |
 | dialog-tab-round | dialog, alert, drawer | open, Tab × (stops + 1) | focus on its first stop, never outside |
 | dialog-first-focus | dialog | open by key | its autofocus mark, else its first control |
+| dialog-first-marked | dialog | open one whose last button is marked | focus on that |
+| alert-waits | alert | its yes begins slow work; Escape, Cmd+., the no, Enter | open; both buttons still Tab stops |
+| peek-opens | popover on hover | Hover, Wait 250 / 100 more | closed / open, Sent TriggerHover, the keyboard where it was |
+| peek-leaves | the same | from its control into it, then off both | open, then closed |
+| peek-press-keeps | the same | press while it shows, leave, press | open, open, closed |
+| peek-keyboard-keeps | the same | the keyboard in it, leave | open |
+| peek-escape, peek-press-before | the same | Escape, or closed by a press, the pointer still there | closed until the pointer comes again |
+| beside-page-works | dialog beside the page | presses outside, Escape in the page, another app | open |
+| beside-tab-flows, beside-escape | the same | Tab past its last; Cmd+. in it | open, the keyboard in the page; closed |
 | alert-safe-first | alert | open | Focus on Cancel; Enter answers no |
 | dialog-outside | dialog, alert | Press outside | open (§2.5) |
 | dialog-cmd-period | dialog, alert, drawer | Cmd+. | closed; Sent EscapeKey |
@@ -409,7 +424,7 @@ Sizes: S about a day, M two or three, L four or five.
 | 3 | **Popup, with reasons**: `prim.Why`, `prim.Popup`, `Layer { esc, out }`, outside press on the way down, press through for non-modal, Tab leaving closes, the window behind closes, parent closes children; `RootMsg` and `Root.on`; `popover` in the kit, which these scenarios need to stand on (its opening on hover waits for step 6) | a popover closes the moment the press lands, and the thing pressed is pressed; Tab goes through it; a menu lets Tab go on | M | `Layer.close`; `Msg.Focused` + `took`; `dialog`, `confirm` and `toasts` take a popup, the root |
 | 4 | **Menu**: `prim.Menu`; typeahead with its buffer; Page keys; pointer opens with nothing lit; the pointer lights rows; press, drag, release; Tab closes; checkbox and radio rows; submenus and the safe triangle; the select's closed keys. Done, but the context menu, which waits for `components` | menus feel like menus | L | `menu`, `select` signatures; `menu_opened`, `menu_lit`, `menu_home` go |
 | 5 | **Hover, time, speech**: tooltip 600 / at once on focus / warm 400, Escape, window behind; toasts pause, three at a time, Escape, assertive errors; `Root.say` and `FrameOut.said`, which the app's loop gives `Window.a11y_announce`; "Loading". Done, but "N results" and the month a calendar turns to, which wait for `components`; other delays are a layer's `Rest` | tooltips stop arriving early; a screen reader hears results | M | the loop passes `out.said` on; `Root.toasts` is `prim.Toasts` |
-| 6 | **Dialog family**: Tab round inside; first focus by rule; the popover opened by hover; non-modal dialog; a close that waits; drawer from `components` | a dialog holds the keyboard without a flicker | M | nothing |
+| 6 | **Dialog family**: Tab round inside; first focus by rule; the popover opened by hover; non-modal dialog; a close that waits. Done, but the drawer, which waits for `components` | a dialog holds the keyboard without a flicker | M | `Popup.layer` and `confirm_home`: the home goes |
 | 7 | **Values**: `prim.step_key`, `prim.Slider`; the scrubber; number input with hold to repeat; seams outside a dock with Home, End, Enter and collapse; track press; meter | arrows on everything with a value | M | `audio_bar(seek)` |
 | 8 | **Lists**: listbox with several chosen; tabs with panels; toolbar; tree; keys over rows not built, place and count read | long and nested lists by keyboard | L | nothing |
 | 9 | **Right to left**: `Rove`, `Slider`, seams, submenus and `place_at` read `v.rtl()`; `group-rtl` on every specimen | Arabic and Hebrew apps are not mirrored wrongly | S | `Side.After`, `Before` become by reading direction |

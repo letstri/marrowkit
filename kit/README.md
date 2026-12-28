@@ -24,7 +24,7 @@ on its title, or on its first control when it has none; nothing else is
 to be called for it.
 
 The base set, a file a family: `check.blood` (checkbox, switch, radio group), `panel.blood` (the
-pop-up panel, popover, menu, select, tooltip), `dialog.blood` (dialog, confirmation), `form.blood` (a field
+pop-up panel, popover, menu, select, tooltip), `dialog.blood` (dialog, one beside the page, confirmation), `form.blood` (a field
 with its label and error, progress, badge, empty state, rule), `toast.blood`, `list.blood` (a long
 list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are `prim`'s (`Menu`, `Popup`, `Toasts`) and Blood's own
 (`CheckState`, `TooltipState`); their behaviour is `prim`'s, through one
@@ -56,6 +56,17 @@ a row; the arrows pass rows that cannot be taken and stop at the ends; Escape le
 A press outside a popover still does what it does there, Tab goes from its control into it and past its last
 control out of it, which closes it, and it stays while another app is in front. A menu takes the press, and
 closes at Tab and as the window goes behind. A dialog closes by Escape, Cmd+. and its own buttons alone.
+A popover whose layer is a `.Peek` opens by the pointer resting on its control too. `dialog_beside` is a dialog the
+page goes on working under, for a thing done beside it (find and replace).
+
+As a panel or a dialog opens the keyboard goes to the control in it marked `prim.first(mut v)`, else to its first. A
+confirmation marks the safe answer. When what its `yes` begins takes a while, it waits:
+
+    Msg.Ask { e: .Close { value: 1, .. } } => { a.ask.busy = true; begin_delete(mut a) }
+    Msg.Ask { e } => { let _ = a.ask.on(e) }
+    Msg.Deleted => a.ask.done(),       // or a.ask.busy = false and say why it failed
+
+Nothing a person does closes it meanwhile: `yes` is at work, and `no` is dimmed and keeps its Tab stop.
 
 `markdown.blood` is Markdown (GFM). The app keeps a `Markdown`, which holds the text already read,
 and draws it by one call:

@@ -24,18 +24,65 @@ pub struct Layer<Msg> {
     beside: Vec<ui.Id> = [],
     /// Said once the pointer has rested, while this is the innermost layer.
     rest: Option<Rest<Msg>> = .None,
+    /// Said once the pointer has rested on `from` for `HOVER_REST` while it `waits`, and once it has left both
+    /// that and the panel while it is open.
+    near: Option<Msg> = .None,
+    /// It is not open: only what `near` says of it counts. `layers` puts those last.
+    waits: bool = false,
 }
+
+/// How long the pointer rests on a control before what opens by it does.
+pub const HOVER_REST: i64 = 300000000
+
+/// How far round a control and its panel the way from one to the other is still inside.
+const WAY_ROUND: f32 = 4.0
 
 /// A message for when `ns` nanoseconds have passed since the layer first asked with the number `n`.
 @derive(Copy)
 pub struct Rest<Msg> { n: u64, ns: i64, msg: Msg }
 
-/// The layers open, of those an app may have, in its order.
+/// The layers open, of those an app may have, in its order, then those that wait for the pointer.
 pub fn layers<Msg>(move all: Vec<Option<Layer<Msg>>>) -> Vec<Layer<Msg>> {
     let out: Vec<Layer<Msg>> = []
-    for l in move all { if move l is .Some(open) { out.push(move open) } }
+    let later: Vec<Layer<Msg>> = []
+    for l in move all { if move l is .Some(one) { if one.waits { later.push(move one) } else { out.push(move one) } } }
+    for l in move later { out.push(move l) }
     out
 }
+
+/// How many of `layers` are open: the first ones.
+fn open_ones<Msg>(layers: [Layer<Msg>]) -> u64 { layers.find_index(|l| l.waits) ?? layers.len() }
+
+/// The one a press or Escape is for: the innermost, but one that stands apart only while the keyboard is in
+/// it (`inside`, the roots that hold it).
+fn front_of<Msg>(layers: [Layer<Msg>], inside: Vec<ui.Id>) -> Option<u64> {
+    let i = open_ones(layers)
+    while i > 0 {
+        i -= 1
+        if !layers[i].scope.apart || inside.contains(layers[i].scope.root) { return .Some(i) }
+    }
+    .None
+}
+
+/// Whether (`x`, `y`) is on the way between boxes `a` and `b`, or in one: inside the outline round both.
+fn between(a: ui.Rect, b: ui.Rect, x: f32, y: f32) -> bool {
+    let corners: Vec<(f32, f32)> = []
+    for r in [a, b] {
+        let (l, t, e, f) = (r.x - WAY_ROUND, r.y - WAY_ROUND, r.x + r.w + WAY_ROUND, r.y + r.h + WAY_ROUND)
+        for c in [(l, t), (e, t), (e, f), (l, f)] { corners.push(c) }
+    }
+    // Outside it when some line through two corners has them all on one side and the point on the other.
+    for p in corners {
+        for q in corners {
+            if p == q { continue }
+            if turn_of(p, q, (x, y)) < 0.0 && !corners.any(|c| turn_of(p, q, c) < 0.0) { return false }
+        }
+    }
+    true
+}
+
+/// Which side of the line from `p` to `q` `c` is on: below nothing on one, over it on the other.
+priv fn turn_of(p: (f32, f32), q: (f32, f32), c: (f32, f32)) -> f32 { (q.0 - p.0) * (c.1 - p.1) - (q.1 - p.1) * (c.0 - p.0) }
 
 /// What layer `l` says of closing for `why`.
 fn Layer.says<Msg: std.Clone>(l: Layer<Msg>, why: Why) -> Option<Msg> {
@@ -48,7 +95,7 @@ fn Layer.says<Msg: std.Clone>(l: Layer<Msg>, why: Why) -> Option<Msg> {
 }
 
 /// The scopes focus lives in this frame: the window's own (`base`), then each layer's.
-pub fn scopes_of<Msg>(base: Scope, layers: Vec<Layer<Msg>>) -> Vec<Scope> {
+pub fn scopes_of<Msg>(base: Scope, layers: [Layer<Msg>]) -> Vec<Scope> {
     let out = [base]
     for l in layers { out.push(l.scope) }
     out
@@ -69,7 +116,7 @@ fn catcher<Msg>(mut v: ui.View<Msg>, key: str, over: bool, move off: Msg) {
 struct Heard { pressed: bool, moved: Option<Moved>, behind: bool }
 
 /// Which layers a frame closes: each one's root, and why.
-fn shutting<Msg>(scene: ui.Scene<Msg>, layers: Vec<Layer<Msg>>, seen: Vec<ui.Id>, h: Heard, gone: |ui.Id| -> bool) -> Vec<(ui.Id, Why)> {
+fn shutting<Msg>(scene: ui.Scene<Msg>, layers: [Layer<Msg>], seen: Vec<ui.Id>, h: Heard, gone: |ui.Id| -> bool) -> Vec<(ui.Id, Why)> {
     let out: Vec<(ui.Id, Why)> = []
     let (px, py) = pointer_at(scene)
     // Innermost first. A press or a move inside one is inside all it hangs from.
@@ -79,6 +126,8 @@ fn shutting<Msg>(scene: ui.Scene<Msg>, layers: Vec<Layer<Msg>>, seen: Vec<ui.Id>
         i -= 1
         let l = layers[i]
         let root = l.scope.root
+        // One that stands apart is left by its own keys and buttons alone, and is outside the rest.
+        if l.scope.apart { continue }
         if l.scope.modal {
             inside_press = true
             inside_key = true

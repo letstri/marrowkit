@@ -56,12 +56,11 @@ priv fn form_id() -> ui.Id { dialog_id(top(), "form") }
 priv fn Bench.trigger(b: Bench) -> ui.Id { if b.from == "dialog" { form_id().child("one") } else { bench_id().child("one") } }
 
 priv fn Bench.layers(b: Bench) -> Vec<prim.Layer<Bmsg>> {
-    let home = match b.name { "alert" => confirm_home(top(), "form"), "dialog" => form_id().child("remember"), _ => ui.Id.none() }
-    let (pop, child) = (popover_in(top(), "pop"), popover_in(top(), "child"))
+    let inner = popover_in(top(), "pop").child("more")
     prim.layers([
-        b.form.layer(.Dialog, form_id(), home, ui.Id.none(), { e => Bmsg.Form { e } }),
-        b.pop.layer(.Popover, panel_id(top(), "pop"), pop.child("more"), b.trigger(), { e => Bmsg.Pop { e } }),
-        b.child.layer(.Popover, panel_id(top(), "child"), child.child("ok"), pop.child("more"), { e => Bmsg.Child { e } }),
+        b.form.layer(if b.name == "beside" { .Beside } else { .Dialog }, if b.name == "beside" { beside_id(top(), "form") } else { form_id() }, ui.Id.none(), { e => Bmsg.Form { e } }),
+        b.pop.layer(if b.name == "peek" { .Peek } else { .Popover }, panel_id(top(), "pop"), b.trigger(), { e => Bmsg.Pop { e } }),
+        b.child.layer(.Popover, panel_id(top(), "child"), inner, { e => Bmsg.Child { e } }),
         menu_layer(b.menu, top(), "menu", { move e => Bmsg.Menu { e } }),
     ])
 }
@@ -101,11 +100,11 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
         },
         "menu" | "submenu" => menu_button(mut v, "one", "", "File", .Outline, .Default, b.menu, true, t, { move e => Bmsg.Menu { e } }),
         "select" => select(mut v, "one", "Action", b.menu, seven(), .Some(b.at), "", 160.0, t, { move e => Bmsg.Menu { e } }),
-        "popover" => {
+        "popover" | "peek" => {
             button_in(mut v, "one", "", "Size", .Outline, .Default, State { open: b.pop.open }, .Some(Bmsg.Pop { e: .Toggle }), t)
             prim.anchor(mut v)
         }
-        "dialog" | "alert" => button(mut v, "one", "", "Ask", .Outline, .Default, .Some(Bmsg.Form { e: .Toggle }), t),
+        "dialog" | "alert" | "beside" => button(mut v, "one", "", "Ask", .Outline, .Default, .Some(Bmsg.Form { e: .Toggle }), t),
         "tooltip" => {
             button(mut v, "one", "", "Save", .Outline, .Default, .Some(Bmsg.Said { what: "save" }), t)
             tooltip(mut v, "A tip")
@@ -136,7 +135,9 @@ impl ui.App<Bmsg> for Bench {
                 v.col("bench", ui.Box { w: .Hug, gap: SPACE_2 }) { mut v => if b.from == "dialog" { button(mut v, "form", "", "Form", .Outline, .Default, .Some(Bmsg.Form { e: .Toggle }), t) } else { b.one(mut v, t) } }
                 button(mut v, "after", "", "After", .Outline, .Sm, .Some(Bmsg.Said { what: "after" }), t)
             }
-            if b.form.open {
+            if b.name == "beside" {
+                dialog_beside(mut v, "form", "Find in the page", (220.0, 120.0), 220.0, b.form, vp, b.root, t, { e => Bmsg.Form { e } }) { mut v => button(mut v, "next", "", "Next", .Outline, .Default, .Some(Bmsg.Said { what: "next" }), t) }
+            } else if b.form.open {
                 if b.name == "alert" { confirm(mut v, "form", Confirm { title: "Delete it?", text: "It cannot be brought back.", yes: "Delete", destructive: true }, b.form, t, { e => Bmsg.Form { e } }) } else {
                     dialog(mut v, "form", "Settings", DIALOG_W, b.form, .Some(Bmsg.Said { what: "save" }), t, { e => Bmsg.Form { e } }) { mut v =>
                         if b.from == "dialog" { b.one(mut v, t) } else {
@@ -144,6 +145,7 @@ impl ui.App<Bmsg> for Bench {
                             dialog_actions(mut v) { mut v =>
                                 button(mut v, "cancel", "", "Cancel", .Outline, .Default, .Some(Bmsg.Form { e: .Close { why: .ClosePress } }), t)
                                 button(mut v, "save", "", "Save", .Primary, .Default, .Some(Bmsg.Said { what: "save" }), t)
+                                if b.from == "marked" { prim.first(mut v) }
                             }
                         }
                     }
@@ -198,6 +200,8 @@ impl ui.App<Bmsg> for Bench {
                 prim.MenuDid.Closed { why } => b.whys.push(why),
                 _ => (),
             },
+            // What takes a while: it stays open and waits.
+            Bmsg.Form { e: .Close { value: 1, .. } } if b.from == "slow" => b.form.busy = true,
             Bmsg.Form { e } => if b.form.on(e) is prim.PopupDid.Closed { why, value } {
                 b.whys.push(why)
                 if b.name == "alert" { b.log.push(if value == 1 { "yes" } else { "no" }) }
@@ -255,6 +259,8 @@ priv fn specimens() -> Vec<probe.Specimen> {
         probe.Specimen { name: "dialog", of: [.Dialog], trigger: "Ask", items: ["Remember"], panel: form_id() },
         probe.Specimen { name: "alert", of: [.Alert], trigger: "Ask", items: ["Cancel", "Delete"], panel: form_id() },
         probe.Specimen { name: "popover", of: [.Popover], trigger: "Size", panel: panel_id(top(), "pop") },
+        probe.Specimen { name: "peek", of: [.Popover, .Peek], trigger: "Size", panel: panel_id(top(), "pop") },
+        probe.Specimen { name: "beside", of: [.Beside], trigger: "Ask", panel: beside_id(top(), "form") },
         probe.Specimen { name: "tooltip", of: [.Tooltip], trigger: "Save", items: ["Send"] },
         probe.Specimen { name: "toast", of: [.Toast], trigger: "Raise", items: ["Dismiss"] },
         probe.Specimen { name: "scrubber", of: [.Scrubber], trigger: "Interview" },
@@ -266,6 +272,6 @@ priv fn specimens() -> Vec<probe.Specimen> {
 test "parity: radios, segments, tabs and toggles are one Tab stop, and their arrows move" { probe.assert_parity([.Radio, .Tabs, .Toggles], specimens(), bench) }
 test "parity: buttons, checkboxes and switches" { probe.assert_parity([.Button, .Checkbox, .Switch], specimens(), bench) }
 test "parity: menus and selects" { probe.assert_parity([.Menu, .Select, .Submenu, .ContextMenu], specimens(), bench) }
-test "parity: dialogs, popovers and what closes them" { probe.assert_parity([.Dialog, .Alert, .Popover], specimens(), bench) }
+test "parity: dialogs, popovers and what closes them" { probe.assert_parity([.Dialog, .Alert, .Beside, .Popover, .Peek], specimens(), bench) }
 test "parity: tooltips and toasts" { probe.assert_parity([.Tooltip, .Toast], specimens(), bench) }
 test "parity: values, lists and dates" { probe.assert_parity([.Slider, .Seam, .Listbox, .LongList, .Command, .Combobox, .Accordion, .Calendar], specimens(), bench) }

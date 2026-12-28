@@ -3,9 +3,11 @@ namespace prim
 // What opens over the window from a control and closes again: a menu, a popover, a dialog. One value in
 // the app's state, one message, one `on`, and a result that says what happened and why.
 
-/// Whether it is open, and what opened it.
+/// Whether it is open, and what opened it. While it is `busy` with what one of its buttons began nothing a
+/// person does closes it: the app sets that as the work starts, and calls `Popup.done` once it is done, or
+/// takes it back when the work failed, which leaves it open.
 @derive(Copy, Eq, Show)
-pub struct Popup { open: bool = false, by: Why = Why.Imperative }
+pub struct Popup { open: bool = false, by: Why = Why.Imperative, busy: bool = false }
 
 /// What its control, its buttons and the root send. The app hands each to `Popup.on`; one it keeps to
 /// itself changes nothing, so a form not saved stays open: look at `why` first.
@@ -26,6 +28,12 @@ pub enum PopupDid { Nothing, Opened { why: Why }, Closed { why: Why, value: u64 
 pub fn PopupMsg.why(e: PopupMsg) -> Why { match e { .Toggle => Why.TriggerPress, .Open { why } => why, .Close { why, .. } => why } }
 
 pub fn Popup.on(mut p: Popup, e: PopupMsg) -> PopupDid {
+    // A press on the control of one the pointer opened keeps it open once the pointer goes.
+    if p.open && p.by == Why.TriggerHover && (e is PopupMsg.Toggle | PopupMsg.Open { .. }) && e.why() != Why.TriggerHover {
+        p.by = e.why()
+        return PopupDid.Nothing
+    }
+    if p.busy { return PopupDid.Nothing }
     let (open, value): (bool, u64) = match e { .Toggle => (!p.open, 0), .Open { .. } => (true, 0), .Close { value, .. } => (false, value) }
     if open == p.open { return PopupDid.Nothing }
     p.open = open
@@ -35,29 +43,43 @@ pub fn Popup.on(mut p: Popup, e: PopupMsg) -> PopupDid {
     PopupDid.Opened { why }
 }
 
+/// The work it waited on is done: it closes.
+pub fn Popup.done(mut p: Popup) { p = Popup { by: p.by } }
+
 /// How one behaves while it is open.
 @derive(Copy, Eq, Show)
 pub enum Manner {
     /// Beside the page: a press outside closes it and is taken by what it lands on, Tab goes into it from its
     /// control and out of it, which closes it, and another window in front leaves it open.
     Popover
+    /// A popover that also opens once the pointer has rested on its control, and then closes as the pointer
+    /// leaves both, unless the keyboard is in it. Opened so it leaves the keyboard where it is, and a press on
+    /// the control keeps it.
+    Peek
     /// In the way of the page: a press outside only closes it, and so do Tab and another window in front.
     Menu
     /// In place of the page: it keeps the keyboard and closes by Escape, Cmd+. and its own buttons.
     Dialog
+    /// Beside the page as another window: the page goes on working, a press there and Tab leave it open, and
+    /// Escape closes it only while the keyboard is in it.
+    Beside
 }
 
-/// Its layer while it is open, for `layers`: `root` its panel, `home` where the keyboard goes as it opens,
-/// `from` the control it hangs from (`Id.none` for a dialog).
-pub fn Popup.layer<Msg>(p: Popup, how: Manner, root: ui.Id, home: ui.Id, from: ui.Id, wrap: |PopupMsg| -> Msg) -> Option<Layer<Msg>> {
-    if !p.open { return .None }
+/// Its layer while it is open, for `layers`: `root` its panel, `from` the control it hangs from (`Id.none` for a
+/// dialog). The keyboard goes as it opens to what in it is marked `first`, else to its first control.
+pub fn Popup.layer<Msg>(p: Popup, how: Manner, root: ui.Id, from: ui.Id, wrap: |PopupMsg| -> Msg) -> Option<Layer<Msg>> {
+    let peeks = how == Manner.Peek
+    if !p.open && !peeks { return .None }
+    let hovered = p.open && p.by == Why.TriggerHover
     .Some(Layer {
-        scope: Scope { root, home, modal: how == Manner.Dialog },
+        scope: Scope { root, modal: how == Manner.Dialog, apart: how == Manner.Beside, calm: hovered },
+        waits: !p.open,
+        near: if !peeks { .None } else if !p.open { .Some(wrap(PopupMsg.Open { why: .TriggerHover })) } else if hovered { .Some(wrap(PopupMsg.Close { why: .TriggerHover })) } else { .None },
         esc: wrap(PopupMsg.Close { why: .EscapeKey }),
         out: wrap(PopupMsg.Close { why: .OutsidePress }),
         left: if how == Manner.Dialog { .None } else { .Some(wrap(PopupMsg.Close { why: .FocusOut })) },
         away: if how == Manner.Menu { .Some(wrap(PopupMsg.Close { why: .WindowBlur })) } else { .None },
         from,
-        pass: how == Manner.Popover,
+        pass: how == Manner.Popover || peeks,
     })
 }

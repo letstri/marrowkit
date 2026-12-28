@@ -24,6 +24,8 @@ pub const TIP: u32 = 256u32
 pub const SCREEN: u32 = 512u32
 pub const HEADING: u32 = 1024u32
 const KEYS: u32 = 2048u32
+/// What takes the keyboard as the panel it is in opens (`first`).
+const FIRST: u32 = 536870912u32
 
 /// Leaves a mark on the target node (the container open, the one just closed, or the leaf just
 /// declared, as `View.describe` picks it): `bits` what it is, `stamp` a number that changes when
@@ -72,6 +74,10 @@ pub fn heading<Msg>(mut v: ui.View<Msg>, takes: bool) {
     mark(mut v, HEADING | QUIET, 0u32)
     if takes { v.on_input({ move _e => ui.Reply.Pass }) }
 }
+
+/// The target node, a control, takes the keyboard as the panel or dialog it is in opens. With none marked its
+/// first control does.
+pub fn first<Msg>(mut v: ui.View<Msg>) { mark(mut v, FIRST, 0u32) }
 
 /// How long a caret shows, and then hides, while its field waits.
 pub const CARET_BLINK: i64 = 530000000
@@ -160,6 +166,13 @@ pub struct Root {
     rows: Vec<(u32, ui.Rect)> = [],
     sought: ui.Id = ui.Id.none(),
     resting: Option<(u64, i64)> = .None,
+    /// The control the pointer is on that opens something by it (`Layer.near`), since when (-1: it did, or was
+    /// pressed), and the layer already told that the pointer left it.
+    near: ui.Id = ui.Id.none(),
+    near_since: i64 = -1,
+    near_told: ui.Id = ui.Id.none(),
+    /// The panels open that hold the keyboard.
+    inside: Vec<ui.Id> = [],
     /// The screen shown (`screen`), and whether the keyboard is still to be put on it.
     at_screen: ui.Id = ui.Id.none(),
     entering: bool = false,
@@ -214,6 +227,8 @@ pub struct FrameOut {
     shut: Vec<(ui.Id, Why)> = [],
     /// The innermost layer has waited for what it asked to (`Layer.rest`).
     rested: bool = false,
+    /// The layer the pointer came to the control of for long enough, or left (`Layer.near`), by its root.
+    near: ui.Id = ui.Id.none(),
     /// What to tell a screen reader now: the loop gives each to `Window.a11y_announce(text, !loud)`.
     said: Vec<Said> = [],
     /// Nanoseconds until the root next changes by the clock alone (a caret's blink, a tooltip's
@@ -235,7 +250,9 @@ pub fn FrameOut.sends<Msg: std.Clone>(o: FrameOut, layers: Vec<Layer<Msg>>, wrap
         out.push(m.clone())
     }
     for (root, why) in o.shut { for l in layers { if l.scope.root == root { if l.says(why) is .Some(m) { out.push(m.clone()) } } } }
-    if o.rested && !layers.is_empty() && layers[layers.len() - 1].rest is .Some(w) { out.push(w.msg.clone()) }
+    let n = open_ones(layers)
+    if o.rested && n > 0 && layers[n - 1].rest is .Some(w) { out.push(w.msg.clone()) }
+    if !o.near.is_none() { for l in layers { if l.scope.root == o.near { if l.near is .Some(m) { out.push(m.clone()) } } } }
     out
 }
 
@@ -294,8 +311,9 @@ pub fn Root.reveal(mut r: Root, list: ui.Id, row: ui.Id) { r.show = .Some(Reveal
 /// the selection; a press in a one-line field selects by words and lines; the caret blinks; the
 /// pointer takes its shape. `layers` is what is open over the window, outermost first, `home`
 /// where the keyboard goes when nothing holds it.
-pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers: Vec<Layer<Msg>>, home: ui.Id) -> FrameOut {
+pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: Vec<Layer<Msg>>, home: ui.Id) -> FrameOut {
     let out = FrameOut {}
+    let layers = all[0..open_ones(all)]
     reduce_motion(mut scene, f.still)
     // 1. Scroll views, a key's page first.
     if r.page is .Some(to) { r.turn_page(scene, to) }
@@ -361,7 +379,14 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     r.enter(scene, focused, kind, !layers.is_empty(), home)
     let was = (r.focus.key, r.ring)
     let open: Vec<Opened> = r.focus.open.clone()
-    out.turn = r.focus.sync(scene, f.key, kind, scopes_of(Scope { home }, layers))
+    let scopes = scopes_of(Scope { home }, layers)
+    for i in 1..scopes.len() { if scopes[i].home.is_none() { scopes[i].home = r.first_in(scene, scopes[i].root) } }
+    let inside = [l.scope.root for l in layers if !focused.is_none() && nested(scene, focused, l.scope.root)]
+    if inside != r.inside {
+        r.inside = inside
+        out.again = true
+    }
+    out.turn = r.focus.sync(scene, f.key, kind, scopes)
     // A layer opened from one that closed as it did (a dialog from a menu's action): what opened
     // that one opened this one, for the menu is gone and cannot take the keyboard back.
     for i in 0..r.focus.open.len() {
@@ -392,6 +417,9 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     r.bound_for = ui.Id.none()
     out.shut = shutting(scene, layers, [o.scope.root for o in open], Heard { pressed, moved: went, behind: out.left }, { id => boxes.any(|b| b.0 == id.bits) && scene.rect_of(id) is .None })
     r.down = down
+    let (near, near_due) = r.nearing(scene, all, f.now, f.key && !pressed && !down)
+    out.near = near
+    if near_due > 0 { out.wake(near_due) }
     let waits: Option<(u64, i64)> = .None
     if !layers.is_empty() && layers[layers.len() - 1].rest is .Some(w) {
         let since = if r.resting is .Some((n, at)) && n == w.n { at } else { f.now }
@@ -405,7 +433,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     if out.turn.moved is .Some(_) || was != (r.focus.key, r.ring) || f.still != r.still { out.again = true }
     r.key = f.key
     r.still = f.still
-    r.by_key = !f.held && !pointer_held(scene)
+    r.by_key = !f.held && !pointer_held(scene) && out.near.is_none()
     // 4. A press that started no selection of its own clears the one there is.
     if f.press is .Some(_) && !r.sel.empty() && !r.sel.fresh && !r.sel.dragging && press_clears(scene, scene.hovered()) {
         r.sel.clear()
@@ -552,6 +580,50 @@ priv fn Root.enter<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id, kind:
     r.give(to)
     // After a press it comes as the press's, so a first control is not ringed.
     r.focus.hand = from_pointer(scene)
+}
+
+/// Where the keyboard goes as the panel `root` opens: to what is marked `first` in it, else to its first
+/// control, a group's being the one Tab would come to.
+priv fn Root.first_in<Msg>(r: Root, scene: ui.Scene<Msg>, root: ui.Id) -> ui.Id {
+    let to = first_marked(scene, FIRST, root)
+    if !to.is_none() && r.stops.any(|s| s.id == to) { return to }
+    for s in r.stops { if nested(scene, s.id, root) { return if s.group == 0 { s.id } else { r.entry(s.group) } } }
+    ui.Id.none()
+}
+
+/// What opens by the pointer resting on its control, and closes as it leaves that and the panel: the layer to
+/// tell, and when to look again. `free`: the window has the pointer and no button is down.
+priv fn Root.nearing<Msg>(mut r: Root, scene: ui.Scene<Msg>, all: [Layer<Msg>], now: i64, free: bool) -> (ui.Id, i64) {
+    let over = scene.hovered()
+    let (none, n) = (ui.Id.none(), open_ones(all))
+    let (x, y) = pointer_at(scene)
+    // Under what is open lies what hears a press outside it, so there the pointer is told by its place.
+    let on: Option<u64> = if n > 0 {
+        if all[n - 1].near is .Some(_) && (if scene.rect_of(all[n - 1].from) is .Some(b) { b.contains(x, y) } else { false }) { .Some(n - 1) } else { .None }
+    } else { all.find_index(|l| l.near is .Some(_) && !over.is_none() && nested(scene, over, l.from)) }
+    let from = if on is .Some(i) { all[i].from } else { none }
+    // What closes under the pointer leaves the hover on what is gone for a frame: it left only if its place is.
+    let still = if scene.rect_of(r.near) is .Some(b) { b.contains(x, y) } else { false }
+    if free && from != r.near && !still {
+        r.near = from
+        r.near_since = now
+    }
+    // Pressed, or open already: it does not open by this stay of the pointer again.
+    if !free || (on is .Some(i) && !all[i].waits) { r.near_since = -1 }
+    if n > 0 && all[n - 1].near is .Some(_) {
+        let l = all[n - 1]
+        let stays = r.inside.contains(l.scope.root) || (if scene.rect_of(l.from) is .Some(a) && scene.rect_of(l.scope.root) is .Some(b) { between(a, b, x, y) } else { true })
+        if stays { r.near_told = none } else if r.near_told != l.scope.root {
+            r.near_told = l.scope.root
+            return (l.scope.root, 0)
+        }
+        return (none, 0)
+    }
+    r.near_told = none
+    let (.Some(i), true) = (on, r.near_since >= 0) else { return (none, 0) }
+    if now - r.near_since < HOVER_REST { return (none, HOVER_REST - (now - r.near_since)) }
+    r.near_since = -1
+    (all[i].scope.root, 0)
 }
 
 /// Scrolls by a key as a browser does: the innermost view round what has the keyboard that can go
@@ -702,15 +774,18 @@ pub fn Root.caret_on(r: Root) -> bool { !r.caret.off }
 /// makes the app's one message of the root's (`Root.on`).
 pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, wrap: |move RootMsg| -> Msg) {
     // Under a modal layer the window's keys are gated: `over` binds these again over it.
-    if !layers.any(|l| l.scope.modal) { root_keys(mut v, r, layers.is_empty(), wrap) }
-    if layers.is_empty() {
+    if !layers.any(|l| l.scope.modal) { root_keys(mut v, r, layers.all(|l| l.waits || l.scope.apart), wrap) }
+    let .Some(at) = front_of(layers, r.inside) else {
         if r.escapes() is .Some(m) { v.key(ui.KeyIn.Escape, ui.Mods {}, wrap(m)) }
         return
     }
-    let top = layers[layers.len() - 1]
+    let top = layers[at]
     // A modal layer takes every press itself and gates the window's keys: it binds its own Escape.
     if top.scope.modal { return }
-    if top.pass { catcher(mut v, "under", false, wrap(RootMsg.Off)) } else { catcher(mut v, "catch", true, wrap(RootMsg.Off)) }
+    if top.scope.apart {
+        let period: u32 = '.'
+        v.key(ui.KeyIn.Char { ch: period }, ui.Mods { cmd: true }, top.esc.clone())
+    } else if top.pass { catcher(mut v, "under", false, wrap(RootMsg.Off)) } else { catcher(mut v, "catch", true, wrap(RootMsg.Off)) }
     v.key(ui.KeyIn.Escape, ui.Mods {}, if r.escapes() is .Some(m) { wrap(m) } else { top.esc.clone() })
 }
 
@@ -741,7 +816,7 @@ priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, wrap: |move R
 /// modal layer open it declares nothing.
 pub fn over<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, wrap: |move RootMsg| -> Msg) {
     if !layers.any(|l| l.scope.modal) { return }
-    let top = layers[layers.len() - 1]
+    let top = layers[front_of(layers, r.inside) ?? 0]
     if !r.stops.is_empty() || r.turns || r.escapes() is .Some(_) {
         v.stack("over-keys", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v =>
             root_keys(mut v, r, false, wrap)
