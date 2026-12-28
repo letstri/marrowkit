@@ -129,6 +129,22 @@ off and the first day of the week, `prim.DateWords` the names of an app's langua
     if a.due.on(m) == .Changed { save(a.due.value) }
     if date_picker_turned(a.due, turn, page, "due", ui.key("root"), "due-month") is .Some(m) { … }
 
+`table.blood` is the app's rows in columns. `prim.Table` has the order they show in, how they are sorted and which are
+picked, each by its number among the app's; what is in a cell, words or a badge, the app draws:
+
+    table(mut v, "birds", "Birds", [TableColumn { name: "Bird", w: 160.0 }, TableColumn { name: "Seen", w: 60.0, right: true }], a.table, w, h, a.root, t,
+        { m => Msg.Row { m } }, { i => a.birds[i].name.clone() }, { mut v, i, k, w => table_words(mut v, a.birds[i].cell(k), w, k > 0, t) })
+
+    match table_on(mut a.table, m, mut a.root, page, "birds") {
+        .Sort => a.table.show(if a.table.sort is .Some((k, down)) { prim.rows_by([b.cell(k) for b in a.birds], down) } else { [i for i in 0..a.birds.len()] }),
+        .Pick => {}                              // a.table.picked
+        .Open => {}                              // a.table.row()
+        .Nothing => {}
+    }
+
+A filter is `show` too, with fewer rows, and rows that no longer show are no longer picked. There are no boxes to tick:
+a Mac's lists are picked by ⌘ and Shift. `sheet.blood` is the still kind, a few rows of a file.
+
 There is no drawer: on a Mac what comes over a window and waits is a `dialog`, and what stands at its edge is the
 `sidebar`, which goes over the page where a window is narrow.
 

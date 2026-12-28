@@ -1,0 +1,201 @@
+namespace prim
+
+// Rows in columns: which way they are sorted, which have been picked, and where the keyboard is. What it looks
+// like is a kit's, and what is in the cells the app's.
+
+/// How many of a table's rows can be picked.
+@derive(Copy, Eq, Show)
+pub enum Picks { None, One, Many }
+
+/// Where the keyboard goes among the rows: one, `page` of them, or an end.
+@derive(Copy, Eq, Show)
+pub enum RowStep { Up, Down, PageUp, PageDown, First, Last }
+
+/// How a row is gone to: alone, with all from where the last was picked (Shift), or with nothing picked (Option,
+/// so that Space may add it).
+@derive(Copy, Eq, Show)
+pub enum RowReach { Alone, Extend, Only }
+
+/// What a person does in a table: sorts it by a column, goes from row to row, presses the row in place `at`
+/// (`add`, with ⌘), picks the one the keyboard is on or lets go of it (`Toggle`), picks them all, opens one.
+@derive(Copy, Eq)
+pub enum TableMsg { Sort { col: u64 }, Step { by: RowStep, page: u64, reach: RowReach }, Press { at: u64, reach: RowReach, add: bool, twice: bool }, Toggle, All, Open }
+
+/// What it comes to: the rows are to be sorted anew (`sort`, then `show`), other rows are `picked`, or the row that
+/// `row` says is to be opened.
+@derive(Copy, Eq, Show)
+pub enum TableDid { Nothing, Sort, Pick, Open }
+
+/// A table of the app's rows, each known by its number: `order` has those that show, as they show. `sort` is the
+/// column they are sorted by and whether down, `picked` the rows picked, the least first.
+pub struct Table { order: Vec<u64> = [], picks: Picks = .One, sort: Option<(u64, bool)> = .None, picked: Vec<u64> = [], at: u64 = 0, from: u64 = 0 }
+
+/// A table of `n` rows as they come, of which `picks` can be picked.
+pub fn Table.of(n: u64, picks: Picks) -> Table { Table { order: [i for i in 0..n], picks } }
+
+/// The row the keyboard is on, if there is one.
+pub fn Table.row(t: Table) -> Option<u64> { if t.at < t.order.len() { .Some(t.order[t.at]) } else { .None } }
+
+/// Shows the rows of `order`: sorted, or fewer of them. The keyboard stays with its row, and a row that no longer
+/// shows is no longer picked, so nothing is done to what one cannot see.
+pub fn Table.show(mut t: Table, move order: Vec<u64>) {
+    let (at, from) = (t.row(), if t.from < t.order.len() { Option.Some(t.order[t.from]) } else { Option<u64>.None })
+    let last = std.num.max(order.len(), 1) - 1
+    t.at = std.num.min(t.at, last)
+    t.from = std.num.min(t.from, last)
+    let most: u64 = 0
+    for i in 0..order.len() {
+        if at == .Some(order[i]) { t.at = i }
+        if from == .Some(order[i]) { t.from = i }
+        most = std.num.max(most, order[i])
+    }
+    let shown: Vec<bool> = [false for _i in 0..most + 1]
+    for r in order { shown[r] = true }
+    let kept = [r for r in t.picked if r <= most && !order.is_empty() && shown[r]]
+    t.picked = move kept
+    t.order = move order
+}
+
+/// Whether row `r` is picked.
+pub fn Table.has(t: Table, r: u64) -> bool { t.place(r).1 }
+
+/// Where `r` is, or would be, among those picked, and whether it is there.
+priv fn Table.place(t: Table, r: u64) -> (u64, bool) {
+    let (lo, hi): (u64, u64) = (0, t.picked.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if t.picked[mid] < r { lo = mid + 1 } else { hi = mid }
+    }
+    (lo, lo < t.picked.len() && t.picked[lo] == r)
+}
+
+/// Does what `m` says; `list` is the scroll view its rows are in, each `row_h` tall, for the row gone to to come into sight.
+pub fn Table.on(mut t: Table, m: TableMsg, mut r: Root, list: ui.Id, row_h: f32) -> TableDid {
+    let n = t.order.len()
+    match m {
+        .Sort { col } => {
+            // Up, then down, then as the rows come.
+            t.sort = match t.sort { .Some((c, down)) => if c != col { .Some((col, false)) } else if down { .None } else { .Some((col, true)) }, .None => .Some((col, false)) }
+            .Sort
+        }
+        .Step { by, page, reach } => {
+            if n == 0 { return .Nothing }
+            t.at = match by {
+                .Up => std.num.max(t.at, 1) - 1,
+                .Down => std.num.min(t.at + 1, n - 1),
+                .PageUp => t.at - std.num.min(t.at, page),
+                .PageDown => std.num.min(t.at + page, n - 1),
+                .First => 0,
+                .Last => n - 1,
+            }
+            r.reveal_at(list, t.at.to_f32() * row_h, row_h)
+            t.go(reach)
+        }
+        .Press { at, reach, add, twice } => {
+            if at >= n { return .Nothing }
+            t.at = at
+            if twice && !add { return .Open }
+            if add && t.picks == .Many { return t.toggle() }
+            t.go(if reach == .Only { .Alone } else { reach })
+        }
+        .Toggle => if n == 0 || t.picks == .None { .Nothing } else { t.toggle() },
+        .All => {
+            if t.picks != .Many || n == 0 { return .Nothing }
+            let all = t.order.clone()
+            all.sort_by(ascending)
+            t.pick(move all)
+        }
+        .Open => if n == 0 { .Nothing } else { .Open },
+    }
+}
+
+priv fn ascending(a: u64, b: u64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// Picks as `reach` says from where the keyboard is.
+priv fn Table.go(mut t: Table, reach: RowReach) -> TableDid {
+    if t.picks == .None || reach == .Only { return .Nothing }
+    if reach == .Extend && t.picks == .Many {
+        let (a, b) = if t.from < t.at { (t.from, t.at) } else { (t.at, t.from) }
+        let run = [t.order[i] for i in a..std.num.min(b + 1, t.order.len())]
+        run.sort_by(ascending)
+        return t.pick(move run)
+    }
+    t.from = t.at
+    let one: Vec<u64> = [t.order[t.at]]
+    t.pick(move one)
+}
+
+priv fn Table.toggle(mut t: Table) -> TableDid {
+    let row = t.order[t.at]
+    let (i, there) = t.place(row)
+    let next: Vec<u64> = if there { [t.picked[k] for k in 0..t.picked.len() if k != i] } else if t.picks == .One { [row] } else { [if k < i { t.picked[k] } else if k == i { row } else { t.picked[k - 1] } for k in 0..t.picked.len() + 1] }
+    t.from = t.at
+    t.pick(move next)
+}
+
+priv fn Table.pick(mut t: Table, move rows: Vec<u64>) -> TableDid {
+    if rows == t.picked { return .Nothing }
+    t.picked = move rows
+    .Pick
+}
+
+/// What an input event on the rows asks, each `row_h` tall, `y` points of them hidden above and `view` in sight; none
+/// to leave it to the window.
+pub fn Table.input(t: Table, ev: ui.InputEvent, y: f32, view: f32, row_h: f32) -> Option<TableMsg> {
+    let m = ev.mods
+    let reach: RowReach = if m.shift { .Extend } else if m.opt { .Only } else { .Alone }
+    match ev.kind {
+        .Down { button, clicks } => {
+            if !(button is .Left) || m.ctrl || ev.y < 0.0 || ev.y > view { return .None }
+            let at = std.f32.max(0.0, (ev.y + y) / row_h).to_u64()
+            if at >= t.order.len() { return .None }
+            .Some(.Press { at, reach, add: m.cmd, twice: clicks == 2 && !m.shift })
+        }
+        .Key { key, .. } => {
+            if m.ctrl { return .None }
+            let page = std.num.max((view / row_h).to_u64(), 2) - 1
+            if m.cmd {
+                return match key {
+                    .Up => .Some(.Step { by: .First, page, reach }),
+                    .Down => .Some(.Step { by: .Last, page, reach }),
+                    .Char { ch } => if ch == 'a' && !m.shift && !m.opt && t.picks == .Many { .Some(.All) } else { .None },
+                    _ => .None,
+                }
+            }
+            match key {
+                .Up => .Some(.Step { by: .Up, page, reach }),
+                .Down => .Some(.Step { by: .Down, page, reach }),
+                .PageUp => .Some(.Step { by: .PageUp, page, reach }),
+                .PageDown => .Some(.Step { by: .PageDown, page, reach }),
+                .Home => .Some(.Step { by: .First, page, reach }),
+                .End => .Some(.Step { by: .Last, page, reach }),
+                .Space => .Some(.Toggle),
+                .Enter => .Some(.Open),
+                _ => .None,
+            }
+        }
+        _ => .None,
+    }
+}
+
+/// The rows whose words in one column are `cells`, in the order it gives them: numbers by what they are and before
+/// words, words with no heed to capitals, and the empty last whichever way; rows that are the same stay as they were.
+pub fn rows_by(cells: Vec<str>, down: bool) -> Vec<u64> {
+    let keys = [cell_key(cells[i], i) for i in 0..cells.len()]
+    keys.sort_by(|a, b| {
+        let end = ascending(a.0, b.0)
+        if end != std.Ordering.Equal && (a.0 == 2 || b.0 == 2) { return end }
+        let way = if end != std.Ordering.Equal { end } else if a.1 < b.1 { std.Ordering.Less } else if a.1 > b.1 { std.Ordering.Greater } else if a.2 < b.2 { std.Ordering.Less } else if a.2 > b.2 { std.Ordering.Greater } else { return ascending(a.3, b.3) }
+        if !down { way } else if way == std.Ordering.Less { std.Ordering.Greater } else { std.Ordering.Less }
+    })
+    [k.3 for k in keys]
+}
+
+/// What a cell is sorted by: a number (0), a word (1) or nothing (2), its number, its word, its row.
+priv fn cell_key(cell: str, i: u64) -> (u64, f64, str, u64) {
+    let s = cell.trim()
+    if s.is_empty() { return (2, 0.0, "", i) }
+    let x = std.num.parse_f64(s.replace(",", "")) ?? (0.0f64 / 0.0f64)
+    if std.f64.is_finite(x) { return (0, x, "", i) }
+    (1, 0.0, std.text.lower(s), i)
+}

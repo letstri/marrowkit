@@ -87,6 +87,7 @@ what is highlighted in it) with `prim.Command` and `prim.Combo` over it,
 `prim.context` and `prim.Context` (what a secondary press asks of), `prim.Tiles`, the editor's layout and drawing, `prim.Lines` (a form's text of several lines, over them),
 `prim.Slider` (a value or a range along a line, its steps and what is committed), `prim.crumbs_hidden` (what of a path gives way),
 `prim.Calendar` (days to pick from by the keys of a grid) with `prim.DatePicker` over it, `prim.DateWords` (a day read as a person types it),
+`prim.Table` (rows sorted, picked and gone through),
 `prim.Sidebar` (a pane at a side: its width, its folds, hidden or over a narrow page).
 `Root` is those, called in the one order that is right.
 
