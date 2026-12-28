@@ -137,6 +137,16 @@ pub struct Root {
     stops: Vec<Stop> = [],
     left: Vec<ui.Id> = [],
     going: ui.Id = ui.Id.none(),
+    /// The control the menu open hangs from, where Tab goes on from.
+    hung: ui.Id = ui.Id.none(),
+    /// The stops before a panel opened beside them, and where Tab is taking the keyboard: `ui` gives
+    /// it to no control that lies wholly under a panel, so one there waits until the panel has gone.
+    page_stops: Vec<Stop> = [],
+    bound_for: ui.Id = ui.Id.none(),
+    /// Whether the button was down as the frame before ended.
+    down: bool = false,
+    /// The pointer went down on the window under a layer (`catcher`) since then, even if it is up again.
+    off: bool = false,
     /// Whether what has the keyboard leaves Enter to the window (`turned_once`).
     turns: bool = false,
     /// The screen shown (`screen`), and whether the keyboard is still to be put on it.
@@ -189,6 +199,8 @@ pub struct FrameOut {
     cleared: bool = false,
     /// The window just went behind another: let hover go.
     left: bool = false,
+    /// The layers a person just meant to close, by their roots, and why (`sends`).
+    shut: Vec<(ui.Id, Why)> = [],
     /// Nanoseconds until the root next changes by the clock alone (a caret's blink, a tooltip's
     /// delay, a toast's end, a scroller's): a loop that sleeps wakes by then and calls
     /// `Root.frame` again. 0 for never.
@@ -199,9 +211,20 @@ pub struct FrameOut {
 /// most `most` (what the loop waits when nothing is due).
 pub fn FrameOut.wait_ms(o: FrameOut, most: u64) -> u64 { if o.due <= 0 { most } else { std.num.min(most, (o.due / 1000000).to_u64() + 1) } }
 
-/// The turn to hand `update` (as the app's one message for it), when it says something: a move
-/// of focus or a focus to ask for.
-pub fn FrameOut.told(o: FrameOut) -> Option<Turn> { if o.turn.moved is .Some(_) || !o.turn.ask.is_none() { .Some(o.turn) } else { .None } }
+/// What to hand `update` after a frame, in order: the root's own message when it has something to say,
+/// and what each layer the person meant to close says of it. `layers` are those the frame was given.
+pub fn FrameOut.sends<Msg: std.Clone>(o: FrameOut, layers: Vec<Layer<Msg>>, wrap: |move RootMsg| -> Msg) -> Vec<Msg> {
+    let out: Vec<Msg> = []
+    if o.told() is .Some(turn) {
+        let m = wrap(RootMsg.Turn { turn })
+        out.push(m.clone())
+    }
+    for (root, why) in o.shut { for l in layers { if l.scope.root == root { if l.says(why) is .Some(m) { out.push(m.clone()) } } } }
+    out
+}
+
+/// The turn, when it says something: a move of focus or a focus to ask for.
+fn FrameOut.told(o: FrameOut) -> Option<Turn> { if o.turn.moved is .Some(_) || !o.turn.ask.is_none() { .Some(o.turn) } else { .None } }
 
 /// What the control with the keyboard is: text when `ui` knows it as a field or a primitive marked
 /// it typed in; quiet when marked so, named in `quiet`, or while it is the text a press selected in;
@@ -299,7 +322,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     // 3. Focus.
     let focused = scene.focused()
     if focused != r.pressed { r.pressed = ui.Id.none() }
-    if r.regroup(scene, focused) { out.again = true }
+    if r.regroup(scene, focused, layers) { out.again = true }
     let kind = kind_of(scene, r, focused, f.quiet)
     let turns = marked(scene, focused).0 & TURNS != 0u32
     if turns != r.turns {
@@ -324,6 +347,23 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     }
     r.ring = out.turn.ring
     r.kind = kind
+    let down = f.held || pointer_down(scene)
+    let boxes = r.rects.clone()
+    // A click quicker than a frame is up again: what it hit says it, or the focus it gave.
+    let (px, py) = pointer_at(scene)
+    let hit = out.turn.moved is .Some(m) && m.came == Came.Pointer && !m.to.is_none() && holds(scene, m.to, px, py)
+    let pressed = r.off || f.press is .Some(_) || (down && !r.down) || hit
+    r.off = false
+    let went = out.turn.moved
+    if !r.bound_for.is_none() && r.bound_for != focused && !layers.is_empty() {
+        // Under the panel still: it goes there as the panel goes.
+        went = .Some(Moved { from: if went is .Some(m) { m.from } else { focused }, to: r.bound_for, gone: false, came: Came.Keys })
+        r.give(r.bound_for)
+        out.again = true
+    }
+    r.bound_for = ui.Id.none()
+    out.shut = shutting(scene, layers, [o.scope.root for o in open], Heard { pressed, moved: went, behind: out.left }, { id => boxes.any(|b| b.0 == id.bits) && scene.rect_of(id) is .None })
+    r.down = down
     if out.turn.moved is .Some(_) || was != (r.focus.key, r.ring) || f.still != r.still { out.again = true }
     r.key = f.key
     r.still = f.still
@@ -482,20 +522,40 @@ priv fn Root.turn_page<Msg>(mut r: Root, scene: ui.Scene<Msg>, to: Page) {
 /// What has the keyboard, or what is being given it.
 pub fn Root.wanted(r: Root) -> ui.Id { if r.focus.ask.is_none() { r.focus.at } else { r.focus.ask } }
 
-/// In `update`, with a turn from `Root.frame` or `root`: asks `ui` for the focus it wants, goes where
-/// Tab or an arrow goes, keeps a key that scrolls for the next frame, and gives back what focus left,
-/// for the app to end what a blur ends there.
-pub fn Root.took<Msg>(mut r: Root, turn: Turn, mut cmds: ui.Cmds<Msg>) -> Option<Moved> {
+/// What the root sends: its turns (from `root` and `Root.frame`), the pointer down off what is open (`Off`), a press over selectable text
+/// (`select_input`), a drag of a scroller's thumb (`scroller`, of scroll view `list`), a toast dismissed.
+@derive(Eq)
+pub enum RootMsg { Turn { turn: Turn }, Off, Press { p: Press }, Thumb { list: ui.Id, kind: ui.DragKind, dy: f32 }, Untoast { id: u64 } }
+
+/// What `Root.on` did that an app may act on: the keyboard moved, for it to end what a blur ends there.
+@derive(Copy, Eq, Show)
+pub enum RootDid { Nothing, Moved { moved: Moved } }
+
+/// In `update`, with whatever the root sent: asks `ui` for the focus it wants, goes where Tab or an arrow
+/// goes, keeps a key that scrolls for the next frame, and follows a press, a thumb or a toast's button.
+pub fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid {
+    match move e {
+        RootMsg.Turn { turn } => return r.took(turn, mut cmds),
+        RootMsg.Off => r.off = true,
+        RootMsg.Press { p } => r.press(p),
+        RootMsg.Thumb { list, kind, dy } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].drag(kind, dy) },
+        RootMsg.Untoast { id } => r.untoast(id),
+    }
+    RootDid.Nothing
+}
+
+priv fn Root.took<Msg>(mut r: Root, turn: Turn, mut cmds: ui.Cmds<Msg>) -> RootDid {
     if turn.page is .Some(_) { r.page = turn.page }
     if !turn.ask.is_none() { cmds.focus(turn.ask) }
     let to = if turn.tab is .Some(back) { r.tab_to(back) } else if turn.step is .Some(key) { r.step_to(key) } else { ui.Id.none() }
     if !to.is_none() {
         cmds.focus(to)
         r.going = to
+        r.bound_for = to
         // A focus still on its way there would take the keyboard back.
         r.focus.ask = ui.Id.none()
     }
-    turn.moved
+    if turn.moved is .Some(moved) { RootDid.Moved { moved } } else { RootDid.Nothing }
 }
 
 /// The box of anchor `id` (a node marked `anchor` or `tips`) as the last frame laid it out.
@@ -577,21 +637,21 @@ pub fn Root.caret_on(r: Root) -> bool { !r.caret.off }
 /// nothing open Page Up, Page Down, Home, End and Space scroll as they do in a browser
 /// (`Root.turn_page`), each unless the app binds it itself; a field keeps those it edits by, and
 /// Space presses a control that has the keyboard. Where a group shows (`group`) Tab and Shift-Tab take
-/// it as one stop, and in one whose arrows only move they move, unless the app binds them. `focused`
-/// is the app's one message for a turn.
-pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, focused: |Turn| -> Msg) {
+/// it as one stop, and in one whose arrows only move they move, unless the app binds them. `wrap`
+/// makes the app's one message of the root's (`Root.on`).
+pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, wrap: |move RootMsg| -> Msg) {
     // Under a modal layer the window's keys are gated: `over` binds these again over it.
-    if !layers.any(|l| l.scope.modal) { root_keys(mut v, r, layers.is_empty(), focused) }
+    if !layers.any(|l| l.scope.modal) { root_keys(mut v, r, layers.is_empty(), wrap) }
     if layers.is_empty() { return }
     let top = layers[layers.len() - 1]
     // A modal layer takes every press itself and gates the window's keys: it binds its own Escape.
     if top.scope.modal { return }
-    if !top.pass { catcher(mut v, top.close.clone()) }
-    v.key(ui.KeyIn.Escape, ui.Mods {}, top.close.clone())
+    if top.pass { catcher(mut v, "under", false, wrap(RootMsg.Off)) } else { catcher(mut v, "catch", true, wrap(RootMsg.Off)) }
+    v.key(ui.KeyIn.Escape, ui.Mods {}, top.esc.clone())
 }
 
 /// The keys the root binds, in a node of no size: those of a page (`paging`), and those of its groups.
-priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, focused: |Turn| -> Msg) {
+priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, wrap: |move RootMsg| -> Msg) {
     let scrolls = paging && r.scrolls.at.any(|s| s.most > 0.5)
     if !scrolls && r.stops.is_empty() && !r.turns { return }
     let spaced = r.focus.at.is_none() || r.kind == Kind.Quiet
@@ -606,7 +666,7 @@ priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, focused: |Tur
                 else if !shift && !r.step_to(key).is_none() { .Some(Turn { step: .Some(key) }) }
                 else if scrolls && i < PAGE_KEYS.len() && (spaced || !(key is ui.KeyIn.Space)) { .Some(Turn { page: .Some(PAGE_KEYS[i].2) }) }
                 else { .None }
-            if turn is .Some(t) { v.key(key, ui.Mods { shift }, focused(t)) }
+            if turn is .Some(t) { v.key(key, ui.Mods { shift }, wrap(RootMsg.Turn { turn: t })) }
         }
     }
 }
@@ -615,15 +675,15 @@ priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, focused: |Tur
 /// open. The modal one's scrim lies over all `root` declared, so its keys are declared again over it,
 /// and for a layer that opens over it (a select's menu in a dialog) the catcher and Escape. With no
 /// modal layer open it declares nothing.
-pub fn over<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, focused: |Turn| -> Msg) {
+pub fn over<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, wrap: |move RootMsg| -> Msg) {
     if !layers.any(|l| l.scope.modal) { return }
     let top = layers[layers.len() - 1]
     if !r.stops.is_empty() || r.turns {
-        v.stack("over-keys", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v => root_keys(mut v, r, false, focused) }
+        v.stack("over-keys", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v => root_keys(mut v, r, false, wrap) }
     }
     if top.scope.modal { return }
     v.stack("over", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill }) { mut v =>
-        if !top.pass { catcher(mut v, top.close.clone()) }
-        v.key(ui.KeyIn.Escape, ui.Mods {}, top.close.clone())
+        if !top.pass { catcher(mut v, "catch", true, wrap(RootMsg.Off)) }
+        v.key(ui.KeyIn.Escape, ui.Mods {}, top.esc.clone())
     }
 }

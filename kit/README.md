@@ -24,13 +24,24 @@ on its title, or on its first control when it has none; nothing else is
 to be called for it.
 
 The base set, a file a family: `check.blood` (checkbox, switch, radio group), `panel.blood` (the
-pop-up panel, menu, select, tooltip), `dialog.blood` (dialog, confirmation), `form.blood` (a field
+pop-up panel, popover, menu, select, tooltip), `dialog.blood` (dialog, confirmation), `form.blood` (a field
 with its label and error, progress, badge, empty state, rule), `toast.blood`, `list.blood` (a long
 list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are Blood's own (`ui.kit.MenuState`,
 `CheckState`, `TooltipState`, `ToastQueue`); their behaviour is `prim`'s, through one
 `prim.Root` in the app's state, connected as the program below does. With it every control here
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
-Escape and on a press outside and returns the keyboard to what opened it.
+Escape and as a press goes down outside it, and returns the keyboard to what opened it.
+
+What opens over the window is a `prim.Popup` in the app's state: its control sends `Toggle`, and `dialog`,
+`confirm` and a `popover`'s buttons send `Close`, each with its reason. `ask.on(e)` says what came of it, and an app
+that keeps a message to itself keeps it open:
+
+    Msg.Ask { e } => if a.ask.on(e) is prim.PopupDid.Closed { value: 1, .. } { delete(mut a) }
+    Msg.Form { e } => if !(e.why() == .EscapeKey && a.unsaved) { let _ = a.form.on(e) }
+
+A press outside a popover still does what it does there, Tab goes from its control into it and past its last
+control out of it, which closes it, and it stays while another app is in front. A menu takes the press, and
+closes at Tab and as the window goes behind. A dialog closes by Escape, Cmd+. and its own buttons alone.
 
 `markdown.blood` is Markdown (GFM). The app keeps a `Markdown`, which holds the text already read,
 and draws it by one call:
@@ -88,7 +99,7 @@ arrows go about in it: nothing is to be called for it but `prim.root`. Tiles, ta
 choice an app lays out itself are a group once it says so: `prim.group(mut v)` first inside what
 holds them, `prim.picks` after each.
 
-An app with a dialog calls `prim.over(mut v, root, layers, focused)` after it, for the same keys
+An app with a dialog calls `prim.over(mut v, root, layers, wrap)` after it, for the same keys
 inside it and for a menu that opens over it; a menu taller than the
 window scrolls, its lit row kept in sight by `menu_lit`. An icon button's tooltip is for the eye
 only: its own label is what a screen reader hears.
@@ -129,8 +140,8 @@ namespace myapp
 // A window on the kit with the root connected: a button with a tooltip, a checkbox, and a menu
 // that opens under a select, closes on Escape or a press outside, and gives the keyboard back.
 
-@derive(Copy, Eq)
-pub enum Msg { Check, Open, Close, Step { s: ui.kit.MenuState }, Take { i: u64 }, Saved, Drop { id: u64 }, Focused { turn: prim.Turn } }
+@derive(Eq)
+pub enum Msg { Check, Open, Close, Step { s: ui.kit.MenuState }, Take { i: u64 }, Saved, Root { e: prim.RootMsg } }
 
 pub struct App { root: prim.Root = prim.Root {}, check: ui.kit.CheckState = ui.kit.CheckState.Unchecked, menu: ui.kit.MenuState = ui.kit.MenuState {}, size: str = "" }
 
@@ -138,15 +149,15 @@ fn sizes() -> Vec<ui.kit.MenuEntry> { [ui.kit.MenuEntry.Action { id: "s", label:
 
 /// What is open over the window, outermost first: the one list the root needs.
 fn layers(a: App) -> Vec<prim.Layer<Msg>> {
-    if !a.menu.open { return [] }
-    [prim.Layer { scope: prim.Scope { root: panel_id(ui.key("root"), "menu"), home: menu_home(ui.key("root"), "menu") }, close: Msg.Close }]
+    let (root, menu) = (ui.key("root"), prim.Popup { open: a.menu.open })
+    prim.layers([menu.layer(.Menu, panel_id(root, "menu"), menu_home(root, "menu"), root.child("page").child("size"), { _e => Msg.Close })])
 }
 
 fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
     let t = Theme.dark().rooted(a.root)
     let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) }) { mut v =>
-        prim.root(mut v, a.root, layers(a), { turn => Msg.Focused { turn } })
+        prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
         v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
             checkbox(mut v, "check", "Remember me", a.check, .Some(Msg.Check), t)
             select(mut v, "size", "Size", a.size, "Choose a size", a.menu.open, 180.0, .Some(Msg.Open), t)
@@ -158,14 +169,14 @@ fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
                 menu(mut v, "menu", anchor, vp, a.root, sizes(), a.menu, 180.0, t.body, t, { s => Msg.Step { s } }, { i => Msg.Take { i } })
             }
         }
-        toasts(mut v, "toasts", a.root.toasts, t, { id => Msg.Drop { id } })
+        toasts(mut v, "toasts", a.root, t, { move e => Msg.Root { e } })
         tip_layer(mut v, a.root, vp, t)
         if a.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
     }
 }
 
 fn update(mut a: App, move m: Msg, mut c: ui.Cmds<Msg>) {
-    match m {
+    match move m {
         Msg.Check => a.check = if a.check is .Checked { ui.kit.CheckState.Unchecked } else { ui.kit.CheckState.Checked },
         Msg.Open => {
             a.menu = menu_opened(sizes())
@@ -183,11 +194,10 @@ fn update(mut a: App, move m: Msg, mut c: ui.Cmds<Msg>) {
         Msg.Saved => {
             let _ = a.root.toast(.Success, "Saved", "")
         }
-        Msg.Drop { id } => a.root.untoast(id),
-        // The one message for focus: `ui` is asked for the focus the root wants; what `took`
-        // returns is what focus left, for an app that ends something on a blur.
-        Msg.Focused { turn } => {
-            let _ = a.root.took(turn, mut c)
+        // All the root has to say. What `on` returns is what the keyboard left, for an app that
+        // ends something on a blur.
+        Msg.Root { e } => {
+            let _ = a.root.on(move e, mut c)
         }
     }
 }
@@ -207,7 +217,7 @@ pub fn main() -> u8 {
                 if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
                 r.restore_slot(ix, move lw)
             }
-            if out.told() is .Some(turn) { let _ = r.send(mut a, 0u64, Msg.Focused { turn }, update) }
+            for m in out.sends(layers(a), { move e => Msg.Root { e } }) { let _ = r.send(mut a, 0u64, m.clone(), update) }
             if out.again { r.invalidate(0u64) }
             // A caret's blink, a tooltip's delay and a toast's end come by the clock alone.
             r.set_idle_wait_ms(out.wait_ms(60000))

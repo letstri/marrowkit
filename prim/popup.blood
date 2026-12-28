@@ -1,0 +1,63 @@
+namespace prim
+
+// What opens over the window from a control and closes again: a menu, a popover, a dialog. One value in
+// the app's state, one message, one `on`, and a result that says what happened and why.
+
+/// Whether it is open, and what opened it.
+@derive(Copy, Eq, Show)
+pub struct Popup { open: bool = false, by: Why = Why.Imperative }
+
+/// What its control, its buttons and the root send. The app hands each to `Popup.on`; one it keeps to
+/// itself changes nothing, so a form not saved stays open: look at `why` first.
+@derive(Copy, Eq, Show)
+pub enum PopupMsg {
+    /// Its control was pressed: opens it, or closes it.
+    Toggle
+    Open { why: Why }
+    /// `value` is the app's own: which of its buttons closed it.
+    Close { why: Why, value: u64 = 0 }
+}
+
+/// What `Popup.on` did.
+@derive(Copy, Eq, Show)
+pub enum PopupDid { Nothing, Opened { why: Why }, Closed { why: Why, value: u64 } }
+
+/// Why this message was sent.
+pub fn PopupMsg.why(e: PopupMsg) -> Why { match e { .Toggle => Why.TriggerPress, .Open { why } => why, .Close { why, .. } => why } }
+
+pub fn Popup.on(mut p: Popup, e: PopupMsg) -> PopupDid {
+    let (open, value): (bool, u64) = match e { .Toggle => (!p.open, 0), .Open { .. } => (true, 0), .Close { value, .. } => (false, value) }
+    if open == p.open { return PopupDid.Nothing }
+    p.open = open
+    let why = e.why()
+    if !open { return PopupDid.Closed { why, value } }
+    p.by = why
+    PopupDid.Opened { why }
+}
+
+/// How one behaves while it is open.
+@derive(Copy, Eq, Show)
+pub enum Manner {
+    /// Beside the page: a press outside closes it and is taken by what it lands on, Tab goes into it from its
+    /// control and out of it, which closes it, and another window in front leaves it open.
+    Popover
+    /// In the way of the page: a press outside only closes it, and so do Tab and another window in front.
+    Menu
+    /// In place of the page: it keeps the keyboard and closes by Escape, Cmd+. and its own buttons.
+    Dialog
+}
+
+/// Its layer while it is open, for `layers`: `root` its panel, `home` where the keyboard goes as it opens,
+/// `from` the control it hangs from (`Id.none` for a dialog).
+pub fn Popup.layer<Msg>(p: Popup, how: Manner, root: ui.Id, home: ui.Id, from: ui.Id, wrap: |PopupMsg| -> Msg) -> Option<Layer<Msg>> {
+    if !p.open { return .None }
+    .Some(Layer {
+        scope: Scope { root, home, modal: how == Manner.Dialog },
+        esc: wrap(PopupMsg.Close { why: .EscapeKey }),
+        out: wrap(PopupMsg.Close { why: .OutsidePress }),
+        left: if how == Manner.Dialog { .None } else { .Some(wrap(PopupMsg.Close { why: .FocusOut })) },
+        away: if how == Manner.Menu { .Some(wrap(PopupMsg.Close { why: .WindowBlur })) } else { .None },
+        from,
+        pass: how == Manner.Popover,
+    })
+}

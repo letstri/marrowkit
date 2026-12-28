@@ -186,14 +186,14 @@ has nowhere to keep it, so the app keeps it and each app does it again.
 Refusing a change is not passing its message to `on`: `Msg.Pop { e } if e.why() == .OutsidePress && a.dirty => {}`.
 That is UI SDK's `details.cancel()` in a world that is always controlled, and needs no flag on any component.
 
-`prim.Why`: `TriggerPress, ItemPress, OutsidePress, EscapeKey, FocusOut, WindowBlur, ListNavigation, ItemHover,
+`prim.Why`: `TriggerPress, ItemPress, ClosePress, OutsidePress, EscapeKey, FocusOut, WindowBlur, ListNavigation, ItemHover,
 InputChange, ClearPress, Shortcut, Back, Drag, StepKey, TrackPress, Swipe, HandlePress, HandleKey, Imperative`.
 
 ### 4.3 The values, each with its users
 
 | Value | Remembers | Users (two at least) | Replaces |
 | --- | --- | --- | --- |
-| `prim.Root` + `RootMsg { Turn, Press, Thumb, Untoast }` | as now | every app | `Msg.Focused` + `took`, `Msg.Press` + `press`, the thumb's and the toast's own messages: one `Msg.Root { e }`, one `a.root.on(e, mut c)` |
+| `prim.Root` + `RootMsg { Turn, Off, Press, Thumb, Untoast }` | as now | every app | `Msg.Focused` + `took`, `Msg.Press` + `press`, the thumb's and the toast's own messages: one `Msg.Root { e }`, one `a.root.on(e, mut c)` |
 | `prim.Rove` | the lit item, the typeahead buffer and its clock | menu, select, listbox, tree; `Finder` for its steps | `ui.kit.MenuState`, `Finder.step` (`rove` stays, pure; `roving` went in step 1) |
 | `prim.Popup` | open, what opened it and how (key, pointer, hover), its anchor | menu, select, popover, combobox, date picker, dialog, drawer | the app's open flag, its `Layer` literal (`popup.layer(root, home, wrap)`), the anchor lookup |
 | `prim.Menu` = `Popup` + `Rove` + its open submenu | | menu, context menu, select | `menu_opened`, `menu_opened_at`, `menu_lit`, `menu_home`, four messages |
@@ -204,8 +204,14 @@ InputChange, ClearPress, Shortcut, Back, Drag, StepKey, TrackPress, Swipe, Handl
 No value for: button, checkbox, switch, collapsible, accordion (the open set is the app's; one message with a
 `Why`), dialog's body, tooltip (the root's clock). They remember nothing.
 
-`Layer` changes by one field: `close: Msg` becomes `esc: Msg, out: Msg` (the two reasons the root itself
-sends), built by `popup.layer`; `Layer { scope, esc, out, pass }` by hand still works for an app's own panel.
+`Layer` loses `close: Msg` for a message a reason: `esc` and `out`, and `left` and `away` where the keyboard or the
+window going closes it. `popup.layer(manner, root, home, from, wrap)` makes it while the popup is open, by one of three manners:
+`Popover`, `Menu`, `Dialog`. `from` is the control it hangs from: Tab goes from there into a popover and past its last
+control out of it, and on from there past a menu; and a layer whose `from` leaves the window closes, which is all that
+closes a parent's children. `Layer { scope, esc, out }` by hand still works for an app's own panel. `Root.frame` finds the presses outside, the
+keyboard gone and the window behind, once a frame, innermost first; `FrameOut.sends(layers, wrap)` is what the loop
+hands `update`. A press on nothing, or on a menu's surroundings, is told by the surface under the panel (`RootMsg.Off`), so a
+click quicker than a frame is not missed. A reason is told once: an app that keeps it to itself keeps the layer open.
 
 One Tab stop a composite, while `ui` has no way to take a control out of the Tab order (§8): what holds the items
 is marked `prim.group(mut v)` and the chosen item `prim.current(mut v)`. A window's own binding comes before
@@ -265,7 +271,7 @@ one is the current one), so it has no value: the root moves the keyboard to the 
 **A confirm.** Before: `asking: bool`, messages `Yes`, `No`, a `Layer` literal with `confirm_home`, `close: Msg.No`.
 After: `ask: prim.Popup`, one message `Ask { e: prim.PopupMsg }`, `s.ask.layer(…)`,
 `confirm(mut v, "sure", c, s.ask, t, { e => Msg.Ask { e } })`, and
-`match s.ask.on(move e) { .Closed { why: .ItemPress, value: 1 } => delete(), _ => {} }`: Escape, Cmd+. and the
+`if s.ask.on(e) is prim.PopupDid.Closed { value: 1, .. } { delete() }`: Escape, Cmd+. and the
 Cancel button arrive as `Closed` with their own reasons, and the keyboard's return is the popup's.
 
 ## 5. Tests that hold parity
@@ -385,10 +391,10 @@ Sizes: S about a day, M two or three, L four or five.
 | 0 | The parity table and the specimens, every scenario above in, most `todo` | nothing yet | S | nothing |
 | 1 | **One Tab stop, arrows everywhere**: `prim.group`, `prim.current`, `prim.picks`, the root's own Tab; radio group, segments (as a radio group, with keys), tab strip, toggle group, tile group on it | Tab crosses a form in a few presses; arrows work in every group | M | the app drops `root.give`; `segments(seek)` becomes `segments(pick)`; `prim.over` takes the root; `roving` goes |
 | 2 | **Enter and Space**: Enter never toggles a checkbox, switch or radio and goes to the window; a button takes its own Enter first, once however long it is held; a dialog's default button; Cmd+.; pending buttons | Enter in a dialog does the dialog's thing, not the checkbox's | S | `dialog` takes its default's message; a control's message is `std.Clone` |
-| 3 | **Popup, with reasons**: `prim.Why`, `prim.Popup`, `Layer { esc, out }`, outside press on the way down, press through for non-modal, Tab leaving closes, the window behind closes, parent closes children; `RootMsg` and `Root.on` | a popover closes the moment the press lands, and the thing pressed is pressed | M | `Layer.close`; `Msg.Focused` + `took` |
+| 3 | **Popup, with reasons**: `prim.Why`, `prim.Popup`, `Layer { esc, out }`, outside press on the way down, press through for non-modal, Tab leaving closes, the window behind closes, parent closes children; `RootMsg` and `Root.on`; `popover` in the kit, which these scenarios need to stand on (its opening on hover waits for step 6) | a popover closes the moment the press lands, and the thing pressed is pressed; Tab goes through it; a menu lets Tab go on | M | `Layer.close`; `Msg.Focused` + `took`; `dialog`, `confirm` and `toasts` take a popup, the root |
 | 4 | **Menu**: `prim.Menu`; typeahead with its buffer; Page keys; pointer opens with nothing lit; the pointer lights rows; press, drag, release; Tab closes; checkbox and radio rows; submenus and the safe triangle; the select's closed keys; the context menu from `components` on it | menus feel like menus | L | `menu`, `select` signatures; `menu_opened`, `menu_lit`, `menu_home` go |
 | 5 | **Hover, time, speech**: tooltip 600 / at once on focus / warm 400, Escape, window behind; `Root.rests` for other delays; toasts pause, three at a time, Escape, assertive errors; `Root.say` and `FrameOut.said`, which the app's loop gives `Window.a11y_announce`; "N results", "Loading" | tooltips stop arriving early; a screen reader hears results | M | `TIP_WARM_MS`; the loop passes `out.said` on |
-| 6 | **Dialog family**: Tab round inside; first focus by rule; `popover` as a component (trigger, flow, hover); non-modal dialog; a close that waits; drawer from `components` | a dialog holds the keyboard without a flicker | M | `dialog`, `confirm` take a `Popup` |
+| 6 | **Dialog family**: Tab round inside; first focus by rule; the popover opened by hover; non-modal dialog; a close that waits; drawer from `components` | a dialog holds the keyboard without a flicker | M | nothing |
 | 7 | **Values**: `prim.step_key`, `prim.Slider`; the scrubber; number input with hold to repeat; seams outside a dock with Home, End, Enter and collapse; track press; meter | arrows on everything with a value | M | `audio_bar(seek)` |
 | 8 | **Lists**: listbox with several chosen; tabs with panels; toolbar; tree; keys over rows not built, place and count read | long and nested lists by keyboard | L | nothing |
 | 9 | **Right to left**: `Rove`, `Slider`, seams, submenus and `place_at` read `v.rtl()`; `group-rtl` on every specimen | Arabic and Hebrew apps are not mirrored wrongly | S | `Side.After`, `Before` become by reading direction |
@@ -429,6 +435,8 @@ fails until their copies match).
 | Key up | Space on release, a slider's commit on release (`on_input` hears `KeyUp`, but a Space let go on a control the keyboard came to meanwhile would press it) | act on key down; commit after the frame with no key |
 | `on_click`'s Enter before the window's `View.key`, once a press | a button's Enter is its own in a window with a default | `prim.pressed_once`: an input handler on the control that has the keyboard |
 | A control that takes Space and leaves Enter | a checkbox | `prim.turned_once` and an Enter of the root's that does nothing |
+| The keyboard for a control wholly under a panel (`ui` takes it away and gives it to none there) | Tab going on from a menu or a popover that lies over what comes next | the root closes the panel and asks for the control again until it has it |
+| A press that is both heard and passed on (`Reply` sends, takes or passes) | a popover that closes and lets the press through | `Root.frame` reads the press from what `ui` keeps |
 | A binding for any letter | typeahead | a binding a first letter, as now, plus the buffer's letters |
 | A secondary click, and hover entering and leaving | context menus, hover intent | `on_input`'s raw button; polling |
 | Announcing from `update` | results, loading | `FrameOut.said` through the loop |

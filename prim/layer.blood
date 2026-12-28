@@ -1,17 +1,42 @@
 namespace prim
 
-/// What is open over the window, a level focus lives in (`scope`) and what closes it (`close`:
-/// a list's own close, or its level's Back). The app builds the list from its state each frame,
-/// outermost first, so one table says what nests in what.
-/// `pass`: presses outside the layer's panel go on to what lies under it (a list that goes with
-/// typing, as the @ list), so the root lays no catcher for it.
-pub struct Layer<Msg> { scope: Scope, close: Msg, pass: bool = false }
+/// What is open over the window: a level focus lives in (`scope`), and what the root says when a person
+/// means it to close, a message a reason. The app builds the list from its state each frame (`layers`),
+/// outermost first, so one table says what nests in what. A layer whose message the app does not act
+/// on stays open. A `Popup` makes its own (`Popup.layer`); one by hand is for a panel of the app's.
+pub struct Layer<Msg> {
+    scope: Scope,
+    /// Escape, with nothing open over it.
+    esc: Msg,
+    /// The pointer went down outside it, and outside what it hangs from.
+    out: Msg,
+    /// The keyboard went from it to something outside by a key, or what it hangs from left the window.
+    /// None: it stays.
+    left: Option<Msg> = .None,
+    /// The window went behind another. None: it stays.
+    away: Option<Msg> = .None,
+    /// The control it hangs from, marked `anchor`: Tab goes from there to what comes after it.
+    from: ui.Id = ui.Id.none(),
+    /// A press outside goes on to what lies under it, and Tab goes into the panel from `from` and out of it
+    /// past its last control. Else that press reaches nothing, as a menu's, and Tab goes on from `from`.
+    pass: bool = false,
+}
 
-/// What Escape sends: the innermost layer's close (a modal one's too, so it never reaches what
-/// lies under it), or none with nothing open.
-pub fn dismiss<Msg: std.Clone>(layers: Vec<Layer<Msg>>) -> Option<Msg> {
-    if layers.is_empty() { return .None }
-    .Some(layers[layers.len() - 1].close.clone())
+/// The layers open, of those an app may have, in its order.
+pub fn layers<Msg>(move all: Vec<Option<Layer<Msg>>>) -> Vec<Layer<Msg>> {
+    let out: Vec<Layer<Msg>> = []
+    for l in move all { if move l is .Some(open) { out.push(move open) } }
+    out
+}
+
+/// What layer `l` says of closing for `why`.
+fn Layer.says<Msg: std.Clone>(l: Layer<Msg>, why: Why) -> Option<Msg> {
+    match why {
+        Why.EscapeKey => .Some(l.esc.clone()),
+        Why.OutsidePress => .Some(l.out.clone()),
+        Why.WindowBlur => l.away.clone(),
+        _ => l.left.clone(),
+    }
 }
 
 /// The scopes focus lives in this frame: the window's own (`base`), then each layer's.
@@ -21,13 +46,49 @@ pub fn scopes_of<Msg>(base: Scope, layers: Vec<Layer<Msg>>) -> Vec<Scope> {
     out
 }
 
-/// Under the top layer's panel, the whole window: a press anywhere off the panel sends `close`
-/// and reaches nothing under it, as a Mac menu's does. Drawn before the panel, so the panel's
-/// own presses are its own.
-pub fn catcher<Msg>(mut v: ui.View<Msg>, move close: Msg) {
-    v.rect("catch", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill })
-    v.on_click(move close)
+/// Under the top layer's panel, the whole window: it takes a press anywhere off the panel, which then
+/// reaches nothing under it, as a Mac menu's does. Under the page (`root`, for a layer that lets presses
+/// through) it takes only one on nothing. Either way it sends `off` as the press goes down.
+fn catcher<Msg>(mut v: ui.View<Msg>, key: str, over: bool, move off: Msg) {
+    v.rect(key, ui.Box { style: v.style(ui.Style { overlay: over, blocks_input: false }), w: .Fill, h: .Fill })
+    v.on_drag({ e => if e.kind == ui.DragKind.Start { .Some(off) } else { .None } })
+    mark(mut v, CATCHES, 0u32)
     v.decorative()
+}
+
+/// What a frame heard that may close a layer: the pointer gone down, the keyboard moved, the window gone behind.
+@derive(Copy)
+struct Heard { pressed: bool, moved: Option<Moved>, behind: bool }
+
+/// Which layers a frame closes: each one's root, and why.
+fn shutting<Msg>(scene: ui.Scene<Msg>, layers: Vec<Layer<Msg>>, seen: Vec<ui.Id>, h: Heard, gone: |ui.Id| -> bool) -> Vec<(ui.Id, Why)> {
+    let out: Vec<(ui.Id, Why)> = []
+    let (px, py) = pointer_at(scene)
+    // Innermost first. A press or a move inside one is inside all it hangs from.
+    let (inside_press, inside_key) = (false, false)
+    let i = layers.len()
+    while i > 0 {
+        i -= 1
+        let l = layers[i]
+        let root = l.scope.root
+        if l.scope.modal {
+            inside_press = true
+            inside_key = true
+        }
+        if holds(scene, root, px, py) || (l.pass && holds(scene, l.from, px, py)) { inside_press = true }
+        // One that opened with this very press or key is not closed by it.
+        let known = seen.contains(root)
+        let why: Option<Why> = .None
+        if known && h.pressed && !inside_press { why = .Some(Why.OutsidePress) }
+        if h.moved is .Some(m) && !m.to.is_none() && m.came != Came.Pointer {
+            if nested(scene, m.to, root) || (l.pass && m.to == l.from) { inside_key = true }
+            else if known && !inside_key && l.left is .Some(_) && (nested(scene, m.from, root) || m.from == l.from) { why = .Some(Why.FocusOut) }
+        }
+        if h.behind && l.away is .Some(_) { why = .Some(Why.WindowBlur) }
+        if !l.from.is_none() && l.left is .Some(_) && gone(l.from) { why = .Some(Why.FocusOut) }
+        if why is .Some(w) { out.push((root, w)) }
+    }
+    out
 }
 
 /// The top of a panel `h` tall by its opener's box `anchor` inside `vp` (all in one space of

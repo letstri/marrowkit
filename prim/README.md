@@ -14,23 +14,36 @@ It is on by default through one value and three calls (a fourth where a panel op
     root: prim.Root = prim.Root {}
 
     // 2. In draw, first in the window's root stack.
-    prim.root(mut v, a.root, layers(a), { turn => Msg.Focused { turn } })
+    prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
 
     // 3. After each frame, with the window's scene.
     let out = a.root.frame(mut scene, prim.FrameIn { now }, layers(a), home)
     if out.cursor is .Some(shape) { let _ = window.set_cursor(shape) }
     // ...then, outside the scene's borrow:
-    if out.told() is .Some(turn) { send(Msg.Focused { turn }) }   // update: a.root.took(turn, mut cmds)
+    for m in out.sends(layers(a), { move e => Msg.Root { e } }) { send(m.clone()) }   // update: a.root.on(move e, mut cmds)
     if out.again { invalidate() }
     runner.set_idle_wait_ms(out.wait_ms(60000))   // a caret, a tooltip and a toast change by the clock
 
 `layers(a)` is the one table the app keeps: what is open over the window, outermost first, each a
-`prim.Layer { scope: prim.Scope { root, home, modal }, close, pass }`. `home` is where typing
-lives (`ui.Id.none()` if nowhere). The complete program is in kit/README.md.
+`prim.Layer`: what it says when a person means it to close, a message a reason. A `prim.Popup` in the app's
+state makes its own while it is open:
+
+    fn layers(a: App) -> Vec<prim.Layer<Msg>> {
+        prim.layers([a.size.layer(.Popover, panel, home, control, { e => Msg.Size { e } })])
+    }
+
+`panel` is its panel's id, `home` where the keyboard goes as it opens (`ui.Id.none()` if nowhere) and `control`
+what it hangs from, marked `prim.anchor`. It is open or not, and its one message says why (`prim.Why`): `a.size.on(e)`
+opens and closes it and says what came of it, and an app refuses a change by not passing its message on. A
+`.Popover` is beside the page (a press outside closes it and goes on to what it hits, Tab goes into it and out of
+it, which closes it), a `.Menu` in the way of it (the press only closes it, and so do Tab and another app in
+front), a `.Dialog` in its place (it closes by its own keys and buttons). A layer whose control leaves the window
+closes too, so one opened from inside another goes with it. A panel of the app's own gives `prim.Layer { scope, esc, out }`
+by hand. The complete program is in kit/README.md.
 
 A dialog's scrim lies over everything drawn before it, so a modal layer binds its own Escape (the
 kit's `dialog` does), and an app whose dialog opens a panel over itself (a select in a form)
-calls `prim.over(mut v, a.root, layers(a), { turn => Msg.Focused { turn } })` after its dialogs and
+calls `prim.over(mut v, a.root, layers(a), { move e => Msg.Root { e } })` after its dialogs and
 before those panels: Escape and a press outside then close the panel, not the dialog, and a group in
 the dialog is one Tab stop there too.
 

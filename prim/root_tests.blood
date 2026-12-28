@@ -5,19 +5,19 @@ namespace prim
 // the selection, the caret's blink, the pointer's shape, a row asked into sight.
 
 @derive(Eq)
-priv enum Rm { Text { s: str }, Tap, Close, Sel { p: Press }, Focused { turn: Turn } }
+priv enum Rm { Text { s: str }, Tap, Close, Sel { p: Press }, Root { e: RootMsg } }
 
 priv struct Rf { show: bool = true, bare: bool = false, v: str = "", taps: u64 = 0, closes: u64 = 0, open: bool = false, modal: bool = false, pass: bool = false, quiet: bool = false, root: Root = Root {} }
 
 priv fn rf_layers(s: Rf) -> Vec<Layer<Rm>> {
     let out: Vec<Layer<Rm>> = []
-    if s.open { out.push(Layer { scope: Scope { root: ui.key("root").child("list"), home: ui.key("root").child("list").child("find"), modal: s.modal }, close: Rm.Close, pass: s.pass }) }
+    if s.open { out.push(Layer { scope: Scope { root: ui.key("root").child("list"), home: ui.key("root").child("list").child("find"), modal: s.modal }, esc: Rm.Close, out: Rm.Close, pass: s.pass }) }
     out
 }
 
 priv fn rf_draw(s: Rf, mut v: ui.View<Rm>) {
     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        root(mut v, s.root, rf_layers(s), { turn => Rm.Focused { turn } })
+        root(mut v, s.root, rf_layers(s), { move e => Rm.Root { e } })
         v.col("page", ui.Box { gap: 8.0 }) { mut v =>
             if s.show { v.field("name", "Name", s.v, ui.FieldSpec {}, { move t => Rm.Text { s: t } }) }
             if !s.bare { v.button("ok", "OK", Rm.Tap) }
@@ -43,7 +43,7 @@ priv fn rf_draw(s: Rf, mut v: ui.View<Rm>) {
 }
 
 priv fn rf_heard(mut s: Rf, move msg: Rm, move cmds: ui.Cmds<Rm>) -> ui.Cmds<Rm> {
-    match msg {
+    match move msg {
         Rm.Text { s: t } => s.v = t,
         Rm.Tap => s.taps += 1,
         Rm.Close => {
@@ -51,8 +51,8 @@ priv fn rf_heard(mut s: Rf, move msg: Rm, move cmds: ui.Cmds<Rm>) -> ui.Cmds<Rm>
             s.open = false
         }
         Rm.Sel { p } => s.root.press(p),
-        Rm.Focused { turn } => {
-            let _ = s.root.took(turn, mut cmds)
+        Rm.Root { e } => {
+            let _ = s.root.on(move e, mut cmds)
         }
     }
     move cmds
@@ -91,6 +91,24 @@ priv fn rf_frame(mut w: ui.Scene<Rm>, mut s: Rf, now: i64, home: ui.Id) -> Frame
 priv fn rf_give(mut w: ui.Scene<Rm>, mut sh: ui.Window, mut s: Rf, o: FrameOut) {
     if !o.turn.ask.is_none() { w.input_with(mut s, .Focus { id: o.turn.ask }, rf_draw, rf_heard) }
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, rf_draw)
+}
+
+/// The root's frame, and what it sends told to the app: how many layers it closed.
+priv fn rf_heard_after(mut w: ui.Scene<Rm>, mut sh: ui.Window, mut s: Rf) -> u64 {
+    let was = s.closes
+    let layers = rf_layers(s)
+    let out = s.root.frame(mut w, FrameIn { now: 0 }, layers, rf_none())
+    for m in out.sends(layers, { move e => Rm.Root { e } }) { ui.dispatch_with(mut w, mut s, m.clone(), rf_draw, rf_heard) }
+    rf_redraw(mut w, mut sh, s)
+    s.closes - was
+}
+
+/// The button pressed on `id`, or let go there (`up`), and the frame that hears of it.
+priv fn rf_press(mut w: ui.Scene<Rm>, mut sh: ui.Window, mut s: Rf, id: ui.Id, up: bool) {
+    let (x, y) = rf_over(w, id)
+    w.input_with(mut s, .Move { x, y }, rf_draw, rf_heard)
+    if up { w.input_with(mut s, .Up { x, y }, rf_draw, rf_heard) } else { w.input_with(mut s, .Down { x, y }, rf_draw, rf_heard) }
+    let _ = rf_heard_after(mut w, mut sh, mut s)
 }
 
 priv fn rf_over(w: ui.Scene<Rm>, id: ui.Id) -> (f32, f32) {
@@ -304,25 +322,41 @@ test "root: Escape closes the top layer, and a press off its panel closes it and
     assert s.closes == 1 && !s.open
     s.open = true
     rf_redraw(mut w, mut sh, s)
-    // "go" lies under no panel: the press is the catcher's, not the button's.
+    // "go" lies under no panel: the press is the catcher's, not the button's, and closes it as it goes down.
     let before = s.taps
-    rf_click(mut w, mut s, p.child("go"))
-    assert s.closes == 2 && s.taps == before && !s.open
+    let _ = rf_heard_after(mut w, mut sh, mut s)
+    rf_press(mut w, mut sh, mut s, p.child("go"), false)
+    assert s.closes == 2 && !s.open
+    rf_press(mut w, mut sh, mut s, p.child("go"), true)
+    assert s.closes == 2 && s.taps == before
     // A press inside the panel is the panel's own.
     s.open = true
     rf_redraw(mut w, mut sh, s)
-    rf_click(mut w, mut s, ui.key("root").child("list").child("pick"))
-    assert s.closes == 2 && s.taps == before + 1
-    // A layer that lets presses through (a list that goes with typing) has no catcher.
+    let _ = rf_heard_after(mut w, mut sh, mut s)
+    rf_press(mut w, mut sh, mut s, ui.key("root").child("list").child("pick"), false)
+    rf_press(mut w, mut sh, mut s, ui.key("root").child("list").child("pick"), true)
+    assert s.closes == 2 && s.taps == before + 1 && s.open
+    // A layer that lets presses through closes too, and what is pressed is pressed.
     s.pass = true
     rf_redraw(mut w, mut sh, s)
-    rf_click(mut w, mut s, p.child("go"))
-    assert s.closes == 2 && s.taps == before + 2
+    rf_press(mut w, mut sh, mut s, p.child("go"), false)
+    assert s.closes == 3 && !s.open && s.taps == before + 1
+    rf_press(mut w, mut sh, mut s, p.child("go"), true)
+    assert s.taps == before + 2
+    // A press on nothing closes it as well.
+    s.open = true
+    rf_redraw(mut w, mut sh, s)
+    let _ = rf_heard_after(mut w, mut sh, mut s)
+    w.input_with(mut s, .Move { x: 310.0, y: 390.0 }, rf_draw, rf_heard)
+    // So does a click on nothing that is over before a frame saw it.
+    w.input_with(mut s, .Down { x: 310.0, y: 390.0 }, rf_draw, rf_heard)
+    w.input_with(mut s, .Up { x: 310.0, y: 390.0 }, rf_draw, rf_heard)
+    assert rf_heard_after(mut w, mut sh, mut s) == 1 && s.closes == 4
     // Nothing open: Escape is not bound, a press is the control's.
     s.open = false
     rf_redraw(mut w, mut sh, s)
     w.input_with(mut s, .Key { key: .Escape }, rf_draw, rf_heard)
-    assert s.closes == 2
+    assert s.closes == 4
 }
 
 test "root: the caret is lit from each move, away between blinks and while there is a selection, held lit when still" {

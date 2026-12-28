@@ -15,7 +15,7 @@ namespace tasks
 //   image_viewer: a layer of the app's own keys, held by viewer_tests.
 
 @derive(Eq)
-priv enum Bmsg { Said { what: str }, Toggle, Pick { i: u64 }, Open, Close, Step { s: ui.kit.MenuState }, Take { i: u64 }, Form { on: bool }, Raise, Drop { id: u64 }, Turned { turn: prim.Turn } }
+priv enum Bmsg { Said { what: str }, Toggle, Pick { i: u64 }, Open, Close { why: prim.Why }, Step { s: ui.kit.MenuState }, Take { i: u64 }, Form { e: prim.PopupMsg }, Pop { e: prim.PopupMsg }, Child { e: prim.PopupMsg }, Raise, Root { e: prim.RootMsg } }
 
 priv struct Bench {
     name: str,
@@ -26,7 +26,10 @@ priv struct Bench {
     on: bool = false,
     at: u64 = 1,
     menu: ui.kit.MenuState = ui.kit.MenuState {},
-    form: bool = false,
+    form: prim.Popup = prim.Popup {},
+    /// The popover, and the one opened from inside it.
+    pop: prim.Popup = prim.Popup {},
+    child: prim.Popup = prim.Popup {},
     raised: u64 = 0,
 }
 
@@ -43,13 +46,16 @@ priv fn form_id() -> ui.Id { dialog_id(top(), "form") }
 priv fn Bench.trigger(b: Bench) -> ui.Id { if b.from == "dialog" { form_id().child("one") } else { bench_id().child("one") } }
 
 priv fn Bench.layers(b: Bench) -> Vec<prim.Layer<Bmsg>> {
-    let out: Vec<prim.Layer<Bmsg>> = []
-    if b.form {
-        let home = match b.name { "alert" => confirm_home(top(), "form"), "dialog" => form_id().child("remember"), _ => ui.Id.none() }
-        out.push(prim.Layer { scope: prim.Scope { root: form_id(), home, modal: true }, close: if b.name == "alert" { Bmsg.Said { what: "no" } } else { Bmsg.Form { on: false } } })
-    }
-    if b.menu.open { out.push(prim.Layer { scope: prim.Scope { root: panel_id(top(), "menu"), home: menu_home(top(), "menu") }, close: Bmsg.Close }) }
-    out
+    let home = match b.name { "alert" => confirm_home(top(), "form"), "dialog" => form_id().child("remember"), _ => ui.Id.none() }
+    let (pop, child) = (popover_in(top(), "pop"), popover_in(top(), "child"))
+    // A menu is a popup whose state is still `ui`'s.
+    let menu = prim.Popup { open: b.menu.open }
+    prim.layers([
+        b.form.layer(.Dialog, form_id(), home, ui.Id.none(), { e => Bmsg.Form { e } }),
+        b.pop.layer(.Popover, panel_id(top(), "pop"), pop.child("more"), b.trigger(), { e => Bmsg.Pop { e } }),
+        b.child.layer(.Popover, panel_id(top(), "child"), child.child("ok"), pop.child("more"), { e => Bmsg.Child { e } }),
+        menu.layer(.Menu, panel_id(top(), "menu"), menu_home(top(), "menu"), b.trigger(), { e => Bmsg.Close { why: e.why() } }),
+    ])
 }
 
 /// The component itself, as it stands on the bench or in a dialog.
@@ -90,7 +96,11 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
             prim.anchor(mut v)
         }
         "select" => select(mut v, "one", "Action", SEVEN[b.at], "", b.menu.open, 160.0, .Some(Bmsg.Open), t),
-        "dialog" | "alert" => button(mut v, "one", "", "Ask", .Outline, .Default, .Some(Bmsg.Form { on: true }), t),
+        "popover" => {
+            button_in(mut v, "one", "", "Size", .Outline, .Default, State { open: b.pop.open }, .Some(Bmsg.Pop { e: .Toggle }), t)
+            prim.anchor(mut v)
+        }
+        "dialog" | "alert" => button(mut v, "one", "", "Ask", .Outline, .Default, .Some(Bmsg.Form { e: .Toggle }), t),
         "tooltip" => {
             button(mut v, "one", "", "Save", .Outline, .Default, .Some(Bmsg.Said { what: "save" }), t)
             tooltip(mut v, "A tip")
@@ -115,28 +125,38 @@ impl ui.App<Bmsg> for Bench {
         let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
         v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if b.from == "enter" { v.key(ui.KeyIn.Enter, ui.Mods {}, Bmsg.Said { what: "enter" }) }
-            prim.root(mut v, b.root, b.layers(), { turn => Bmsg.Turned { turn } })
+            prim.root(mut v, b.root, b.layers(), { move e => Bmsg.Root { e } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_4), justify: if b.from == "low" { .End } else { .Start } }) { mut v =>
                 button(mut v, "before", "", "Before", .Outline, .Sm, .Some(Bmsg.Said { what: "before" }), t)
-                v.col("bench", ui.Box { w: .Hug, gap: SPACE_2 }) { mut v => if b.from == "dialog" { button(mut v, "form", "", "Form", .Outline, .Default, .Some(Bmsg.Form { on: true }), t) } else { b.one(mut v, t) } }
+                v.col("bench", ui.Box { w: .Hug, gap: SPACE_2 }) { mut v => if b.from == "dialog" { button(mut v, "form", "", "Form", .Outline, .Default, .Some(Bmsg.Form { e: .Toggle }), t) } else { b.one(mut v, t) } }
                 button(mut v, "after", "", "After", .Outline, .Sm, .Some(Bmsg.Said { what: "after" }), t)
             }
-            if b.form {
-                if b.name == "alert" { confirm(mut v, "form", Confirm { title: "Delete it?", text: "It cannot be brought back.", yes: "Delete", destructive: true }, Bmsg.Said { what: "yes" }, Bmsg.Said { what: "no" }, t) } else {
-                    dialog(mut v, "form", "Settings", DIALOG_W, Bmsg.Form { on: false }, .Some(Bmsg.Said { what: "save" }), t) { mut v =>
+            if b.form.open {
+                if b.name == "alert" { confirm(mut v, "form", Confirm { title: "Delete it?", text: "It cannot be brought back.", yes: "Delete", destructive: true }, b.form, t, { e => Bmsg.Form { e } }) } else {
+                    dialog(mut v, "form", "Settings", DIALOG_W, b.form, .Some(Bmsg.Said { what: "save" }), t, { e => Bmsg.Form { e } }) { mut v =>
                         if b.from == "dialog" { b.one(mut v, t) } else {
                             checkbox(mut v, "remember", "Remember", if b.on { .Checked } else { .Unchecked }, .Some(Bmsg.Toggle), t)
                             dialog_actions(mut v) { mut v =>
-                                button(mut v, "cancel", "", "Cancel", .Outline, .Default, .Some(Bmsg.Form { on: false }), t)
+                                button(mut v, "cancel", "", "Cancel", .Outline, .Default, .Some(Bmsg.Form { e: .Close { why: .ClosePress } }), t)
                                 button(mut v, "save", "", "Save", .Primary, .Default, .Some(Bmsg.Said { what: "save" }), t)
                             }
                         }
                     }
                 }
             }
-            prim.over(mut v, b.root, b.layers(), { turn => Bmsg.Turned { turn } })
+            prim.over(mut v, b.root, b.layers(), { move e => Bmsg.Root { e } })
             if b.menu.open { if b.root.rect(b.trigger()) is .Some(anchor) { menu(mut v, "menu", anchor, vp, b.root, seven(), b.menu, 180.0, t.body, t, { s => Bmsg.Step { s } }, { i => Bmsg.Take { i } }) } }
-            toasts(mut v, "toasts", b.root.toasts, t, { id => Bmsg.Drop { id } })
+            if b.pop.open && b.root.rect(b.trigger()) is .Some(anchor) {
+                popover(mut v, "pop", "Size of the page", anchor, vp, b.root, 200.0, H_CONTROL * 2.0 + SPACE_4, t) { mut v =>
+                    button_in(mut v, "more", "", "More", .Outline, .Default, State { open: b.child.open }, .Some(Bmsg.Child { e: .Toggle }), t)
+                    prim.anchor(mut v)
+                    button(mut v, "done", "", "Done", .Outline, .Default, .Some(Bmsg.Pop { e: .Close { why: .ClosePress } }), t)
+                }
+            }
+            if b.child.open && b.root.rect(popover_in(top(), "pop").child("more")) is .Some(anchor) {
+                popover(mut v, "child", "More of it", anchor, vp, b.root, 160.0, H_CONTROL, t) { mut v => button(mut v, "ok", "", "Child", .Outline, .Default, .Some(Bmsg.Child { e: .Close { why: .ClosePress } }), t) }
+            }
+            toasts(mut v, "toasts", b.root, t, { move e => Bmsg.Root { e } })
             tip_layer(mut v, b.root, vp, t)
             if b.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
         }
@@ -144,12 +164,12 @@ impl ui.App<Bmsg> for Bench {
 
     fn on(mut b: Bench, msg: Bmsg, mut c: ui.Cmds<Bmsg>) {
         match msg {
-            Bmsg.Turned { turn } => {
-                let _ = b.root.took(turn, mut c)
+            Bmsg.Root { e } => {
+                let _ = b.root.on(e.clone(), mut c)
             }
             Bmsg.Said { what } => {
                 b.log.push(what.clone())
-                if what == "no" || what == "yes" || what == "save" { b.form = false }
+                if what == "save" { b.form.open = false }
             }
             Bmsg.Toggle => {
                 b.on = !b.on
@@ -160,28 +180,38 @@ impl ui.App<Bmsg> for Bench {
                 b.log.push("pick $i")
             }
             Bmsg.Open => b.menu = if b.name == "select" { menu_opened_at(seven(), b.at) } else { menu_opened(seven()) },
-            Bmsg.Close => b.menu = ui.kit.MenuState {},
+            Bmsg.Close { why } => {
+                b.menu = ui.kit.MenuState {}
+                b.whys.push(why)
+            }
             Bmsg.Step { s } => b.menu = s,
             Bmsg.Take { i } => {
                 b.at = i
                 b.menu = ui.kit.MenuState {}
                 b.log.push("take $i")
+                b.whys.push(.ItemPress)
             }
-            Bmsg.Form { on } => b.form = on,
+            Bmsg.Form { e } => if b.form.on(e) is prim.PopupDid.Closed { why, value } {
+                b.whys.push(why)
+                if b.name == "alert" { b.log.push(if value == 1 { "yes" } else { "no" }) }
+            },
+            Bmsg.Pop { e } => if b.pop.on(e) != prim.PopupDid.Nothing { b.whys.push(e.why()) },
+            Bmsg.Child { e } => {
+                let _ = b.child.on(e)
+            }
             Bmsg.Raise => {
                 b.raised += 1
                 let _ = b.root.toast(.Error, "Toast ${b.raised}", "")
             }
-            Bmsg.Drop { id } => b.root.untoast(id),
         }
     }
 }
 
 impl probe.Bench<Bmsg> for Bench {
-    fn turn(mut b: Bench, mut scene: ui.Scene<Bmsg>, f: prim.FrameIn) -> (Option<Bmsg>, bool) {
+    fn turn(mut b: Bench, mut scene: ui.Scene<Bmsg>, f: prim.FrameIn) -> (Vec<Bmsg>, bool) {
         let layers = b.layers()
         let out = b.root.frame(mut scene, f, layers, ui.Id.none())
-        (if out.told() is .Some(turn) { .Some(Bmsg.Turned { turn }) } else { .None }, out.again)
+        (out.sends(layers, { move e => Bmsg.Root { e } }), out.again)
     }
     fn log(b: Bench) -> Vec<str> { b.log.clone() }
     fn whys(b: Bench) -> Vec<prim.Why> { b.whys.clone() }
@@ -191,7 +221,7 @@ impl probe.Bench<Bmsg> for Bench {
 
 priv fn bench(name: str, from: str) -> probe.Page<Bench, Bmsg> {
     let (w, h): (f32, f32) = if from == "small" { (280.0, 240.0) } else { (480.0, 420.0) }
-    let b = Bench { name: name.clone(), from: from.clone(), form: from == "dialog" }
+    let b = Bench { name: name.clone(), from: from.clone(), form: prim.Popup { open: from == "dialog" } }
     probe.open(b, w, h)
 }
 
@@ -215,6 +245,7 @@ priv fn specimens() -> Vec<probe.Specimen> {
         probe.Specimen { name: "select", of: [.Select], trigger: "Action", items: seven.clone(), panel: list },
         probe.Specimen { name: "dialog", of: [.Dialog], trigger: "Ask", items: ["Remember"], panel: form_id() },
         probe.Specimen { name: "alert", of: [.Alert], trigger: "Ask", items: ["Cancel", "Delete"], panel: form_id() },
+        probe.Specimen { name: "popover", of: [.Popover], trigger: "Size", panel: panel_id(top(), "pop") },
         probe.Specimen { name: "tooltip", of: [.Tooltip], trigger: "Save", items: ["Send"] },
         probe.Specimen { name: "toast", of: [.Toast], trigger: "Raise", items: ["Dismiss"] },
         probe.Specimen { name: "scrubber", of: [.Scrubber], trigger: "Interview" },

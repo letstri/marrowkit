@@ -34,9 +34,9 @@ And after each frame, in the window's loop:
 
 ## Layers
 
-What is open over the window is one list, outermost first. A menu or a dialog that is in it closes on
-Escape and on a press outside, and gives the keyboard back to what opened it. The kit's first program
-has one:
+What is open over the window is one list, outermost first. What is in it closes on Escape, a menu and a
+popover as a press goes down outside them too, and the keyboard goes back to what opened it. Each close says why, so an app can
+keep a form with unsaved words open. The kit's first program has one:
 
 ```blood file=kit/README.md line="/// What is open over the window" to="}"
 ```
