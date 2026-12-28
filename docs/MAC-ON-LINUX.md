@@ -32,7 +32,7 @@ Apple's, copied or converted, and no program of Apple's. Everything that needs o
 - **Stubs**: for each of 14 system libraries a text of a few lines in the format of LLVM's linker, with the library's path, two version numbers and the names of the functions,
   classes and constants *those objects and Blood's std call*. An executable has to state exactly these to run. `mac/pack.ts` does not read Apple's `.tbd` files and
   does not copy from them. It links a program of ours on the Mac and reads that program's own table of imports.
-- **The wrapper** `mac/cc.sh`, sums and a list of what was made from what.
+- **The wrapper** `mac/cc.sh`, named `clang` there since Blood optimizes at link time only with a compiler so named, sums and a list of what was made from what.
 
 **What a lawyer should be asked**, in the order of our doubt:
 

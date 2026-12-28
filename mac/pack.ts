@@ -79,8 +79,8 @@ for (const o of taken.sort()) {
   lines.push(`object ${o} ${sum(readFileSync(join(out, "objects", o)))} from ${sum(readFileSync(source))} ${flags.join(" ")}`)
 }
 run(["clang", "-c", "--target=" + target, "-O2", "-std=c17", "-Wall", "-Werror", "-o", join(out, "objects/versions.o"), join(root, "mac/versions.c")])
-cpSync(join(root, "mac/cc.sh"), join(out, "cc"))
-chmodSync(join(out, "cc"), 0o755)
+cpSync(join(root, "mac/cc.sh"), join(out, "clang"))
+chmodSync(join(out, "clang"), 0o755)
 lines.push(`object versions.o ${sum(readFileSync(join(out, "objects/versions.o")))} ours`)
 
 // ---- What they, and Blood's std, take from macOS, and from which library
@@ -138,7 +138,7 @@ const files = run(["find", ".", "-type", "f"], out).trim().split("\n").map((f) =
 writeFileSync(join(out, "sums"), files.map((f) => `${sum(readFileSync(join(out, f)))}  ${f}\n`).join(""))
 run(["sh", "-c", "find . -exec touch -h -t 200001010000 {} +"], out)
 const archive = `${out}.tar`
-run(["tar", "--format", "ustar", "--uid", "0", "--gid", "0", "--uname", "", "--gname", "", "-cf", archive, "manifest", "sums", "imports.txt", "cc", ...files.filter((f) => f.includes("/"))], out, { ...process.env, COPYFILE_DISABLE: "1" })
+run(["tar", "--format", "ustar", "--uid", "0", "--gid", "0", "--uname", "", "--gname", "", "-cf", archive, "manifest", "sums", "imports.txt", "clang", ...files.filter((f) => f.includes("/"))], out, { ...process.env, COPYFILE_DISABLE: "1" })
 run(["gzip", "-9nf", archive])
 console.log(read(join(out, "manifest")))
 console.log(`${archive}.gz ${sum(readFileSync(`${archive}.gz`))}`)

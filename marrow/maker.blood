@@ -184,6 +184,10 @@ priv fn maker(c: Ctx, file: str) -> Maker needs { std.sys.Fs, std.sys.Process, s
     let facts = ask(["sh", "-c", "openssl pkcs12 -legacy -in \"$$0\" -passin \"file:$$1\" -nokeys -clcerts | openssl x509 -noout -subject -issuer -fingerprint -sha1 -nameopt sep_multiline,utf8", file.clone(), password.clone()], "")
     let name = after(facts, "CN=")
     if name.is_empty() { fail Stop { why: "${file} did not open with that password, or holds no certificate", code: 2 } }
+    // rcodesign knows the old way alone, and would blame the password.
+    if ask(["sh", "-c", "openssl pkcs12 -legacy -info -noout -in \"$$0\" -passin \"file:$$1\" 2>&1", file.clone(), password.clone()], "").contains("PBES2") {
+        fail Stop { why: "${file} is encrypted in a newer way than rcodesign reads", code: 2, next: "openssl pkcs12 -in ${file} -nodes | openssl pkcs12 -export -legacy -out <another>.p12, and name that one" }
+    }
     // Whether Apple gave it is for its issuer to say; that the issuer is Apple's own, rcodesign and the notary judge.
     let apple = name.starts_with("Developer ID Application: ") && facts.contains("CN=Developer ID Certification Authority")
     Maker { file: file.clone(), password, name, sha1: after(facts, "sha1 Fingerprint="), apple }
