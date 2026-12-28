@@ -1,0 +1,177 @@
+namespace prim
+
+// One value, or two ends of a range, picked along a line: what a press, a drag and a key do to it, with
+// no look. The kit's `slider` draws it.
+
+/// What a slider runs over: from `least` to `most` by `step` (counted from `least`), `page` for a large one
+/// (0: ten steps), a range's two at least `gap` apart.
+@derive(Copy, Eq)
+pub struct Scale { least: f64 = 0.0, most: f64 = 100.0, step: f64 = 1.0, page: f64 = 0.0, gap: f64 = 0.0 }
+
+@derive(Copy, Eq, Show)
+pub enum SlideStep { Up, Down, PageUp, PageDown, Least, Most }
+
+/// What a slider heard of thumb `i`. `share` is where along the line the pointer is, from 0 to 1.
+@derive(Eq)
+pub enum SliderMsg {
+    /// Pressed: `on` the thumb, which stays where it was taken hold of, or beside it, where it goes at once.
+    Press { i: u64, share: f64, on: bool },
+    Drag { share: f64 },
+    /// Let go.
+    Drop,
+    /// Escape as it is dragged.
+    Undo,
+    /// A key; `held` while its release is still to come, which is `Rest`.
+    Step { i: u64, step: SlideStep, held: bool },
+    Rest,
+}
+
+/// `Change` at every move; `Commit` once, when the pointer or the key lets go of what has changed.
+@derive(Copy, Eq, Show)
+pub enum SliderDid { Nothing, Change, Commit }
+
+/// The value of a slider, or the two of a range, in order.
+pub struct Slider {
+    at: Vec<f64> = [0.0],
+    /// The thumb the pointer holds, how far from its value it was taken, and what the values were.
+    held: Option<u64> = .None,
+    grab: f64 = 0.0,
+    began: Option<Vec<f64>> = .None,
+    /// Where one thumb's half of the line ends while the pointer holds either.
+    split: f64 = 0.0,
+}
+
+pub fn Slider.of(value: f64) -> Slider { Slider { at: [value] } }
+pub fn Slider.range(from: f64, to: f64) -> Slider { Slider { at: [std.f64.min(from, to), std.f64.max(from, to)] } }
+
+/// The value of a slider of one.
+pub fn Slider.value(s: Slider) -> f64 { s.at[0] }
+
+/// The least and the most thumb `i` can go to: a range's stop at each other.
+pub fn Slider.bounds(s: Slider, i: u64, sc: Scale) -> (f64, f64) {
+    if s.at.len() < 2 { return (sc.least, sc.most) }
+    if i == 0 { (sc.least, std.f64.max(sc.least, s.at[1] - sc.gap)) } else { (std.f64.min(sc.most, s.at[0] + sc.gap), sc.most) }
+}
+
+/// Where value `v` is along the line, from 0 to 1.
+pub fn Scale.share(sc: Scale, v: f64) -> f64 {
+    if !(sc.most > sc.least) { return 0.0 }
+    std.f64.min(1.0, std.f64.max(0.0, (v - sc.least) / (sc.most - sc.least)))
+}
+
+/// Where thumb 0's half of the line ends and thumb 1's begins.
+pub fn Slider.middle(s: Slider, sc: Scale) -> f64 {
+    if s.at.len() < 2 { return 1.0 }
+    if s.held is .Some(_) { s.split } else { (sc.share(s.at[0]) + sc.share(s.at[1])) / 2.0 }
+}
+
+/// `v` on the nearest step, 0.1 and 0.2 making 0.3.
+priv fn Scale.near(sc: Scale, v: f64) -> f64 {
+    if !(sc.step > 0.0) { return v }
+    clean(sc.least + std.f64.floor((v - sc.least) / sc.step + 0.5) * sc.step)
+}
+
+priv fn clean(v: f64) -> f64 { std.f64.floor(v * 1000000000.0 + 0.5) / 1000000000.0 }
+
+priv fn Slider.put(mut s: Slider, i: u64, v: f64, sc: Scale) -> bool {
+    let (lo, hi) = s.bounds(i, sc)
+    let to = std.f64.max(lo, std.f64.min(hi, v))
+    if s.at[i] == to { return false }
+    s.at[i] = to
+    true
+}
+
+/// Does what `m` says. `homes` are the thumbs' nodes, for the keyboard to go with the one dragged.
+pub fn Slider.on(mut s: Slider, m: SliderMsg, sc: Scale, mut r: Root, homes: Vec<ui.Id>) -> SliderDid {
+    match m {
+        .Press { i, share, on } => {
+            if i >= s.at.len() { return .Nothing }
+            s.split = s.middle(sc)
+            s.held = .Some(i)
+            s.began = .Some(s.at.clone())
+            let v = sc.least + share * (sc.most - sc.least)
+            s.grab = if on { v - s.at[i] } else { 0.0 }
+            if on || !s.put(i, sc.near(v), sc) { .Nothing } else { .Change }
+        }
+        .Drag { share } => {
+            let i = s.held ?? return .Nothing
+            let v = sc.near(sc.least + share * (sc.most - sc.least) - s.grab)
+            // Two on one value: the way it is dragged says which goes.
+            if s.at.len() == 2 && s.at[0] == s.at[1] && s.began == .Some(s.at.clone()) {
+                let to: u64 = if v > s.at[1] { 1 } else if v < s.at[0] { 0 } else { i }
+                if to != i {
+                    i = to
+                    s.held = .Some(i)
+                    if i < homes.len() {
+                        r.give(homes[i])
+                        r.focus.hand = true
+                    }
+                }
+            }
+            if s.put(i, v, sc) { .Change } else { .Nothing }
+        }
+        .Drop | .Rest => {
+            s.held = .None
+            let was = s.began.clone()
+            s.began = .None
+            if was is .Some(w) && w != s.at { .Commit } else { .Nothing }
+        }
+        .Undo => {
+            s.held = .None
+            let was = s.began.clone()
+            s.began = .None
+            if was is .Some(w) && w != s.at {
+                s.at = w
+                .Change
+            } else { .Nothing }
+        }
+        .Step { i, step, held } => {
+            if s.held is .Some(_) || i >= s.at.len() { return .Nothing }
+            let was = s.at.clone()
+            let (v, by) = (s.at[i], if sc.step > 0.0 { sc.step } else { (sc.most - sc.least) / 100.0 })
+            let page = if sc.page > 0.0 { sc.page } else { by * 10.0 }
+            let k = (v - sc.least) / by
+            let to = match step {
+                .Up => clean(sc.least + (std.f64.floor(k + 0.000001) + 1.0) * by),
+                .Down => clean(sc.least + (std.f64.ceil(k - 0.000001) - 1.0) * by),
+                .PageUp => sc.near(std.f64.min(sc.most, v + page)),
+                .PageDown => sc.near(std.f64.max(sc.least, v - page)),
+                .Least => s.bounds(i, sc).0,
+                .Most => s.bounds(i, sc).1,
+            }
+            if !s.put(i, to, sc) { return .Nothing }
+            if !held { return .Commit }
+            if s.began is .None { s.began = .Some(was) }
+            .Change
+        }
+    }
+}
+
+/// What an input event on thumb `i`'s part of the line asks, or none to leave it to the window. The part
+/// starts `from` points along a line `w` long, whose thumbs are `thumb` wide; `rtl`, it runs from right to left.
+pub fn Slider.input(s: Slider, i: u64, sc: Scale, ev: ui.InputEvent, from: f32, w: f32, thumb: f32, rtl: bool) -> Option<SliderMsg> {
+    let run = std.f32.max(1.0, w - thumb)
+    let along = (from + ev.x - thumb / 2.0) / run
+    let share = std.f64.min(1.0, std.f64.max(0.0, (if rtl { 1.0 - along } else { along }).to_f64()))
+    match ev.kind {
+        .Down { button, .. } => {
+            if !(button is .Left) || ev.mods.ctrl { return .None }
+            .Some(.Press { i, share, on: std.f64.abs(share - sc.share(s.at[i])) * run.to_f64() <= (thumb / 2.0 + 1.0).to_f64() })
+        }
+        .Move => if s.held is .Some(_) { .Some(.Drag { share }) } else { .None },
+        .Up { .. } | .Cancel => if s.held is .Some(_) { .Some(.Drop) } else { .None },
+        .KeyUp { .. } | .Blur => if s.held is .None && s.began is .Some(_) { .Some(.Rest) } else { .None },
+        .Key { key, .. } => {
+            let m = ev.mods
+            if key is .Escape { return if s.held is .Some(_) { .Some(.Undo) } else { .None } }
+            if m.ctrl { return .None }
+            let (on, back) = if rtl { (ui.KeyIn.Left, ui.KeyIn.Right) } else { (ui.KeyIn.Right, ui.KeyIn.Left) }
+            let step = if key is .Up || key == on { if m.shift { SlideStep.PageUp } else { SlideStep.Up } } else if key is .Down || key == back { if m.shift { SlideStep.PageDown } else { SlideStep.Down } } else {
+                match key { .PageUp => SlideStep.PageUp, .PageDown => SlideStep.PageDown, .Home => SlideStep.Least, .End => SlideStep.Most, _ => return .None }
+            }
+            // With ⌘ held a Mac never says the key came up.
+            .Some(.Step { i, step, held: !m.cmd })
+        }
+        _ => .None,
+    }
+}

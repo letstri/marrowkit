@@ -52,6 +52,15 @@ is given goes to `Combo.turned` too, which opens the list on a press in the fiel
 the keyboard goes elsewhere. Answers from somewhere else: give `Finder` `Match.Given` and `set` what
 came for the text of `Typed`. Thousands of things build only the rows in view.
 
+`slider.blood` is a value along a line, or a range by its two ends. `says` puts a value in words for a
+screen reader, and `Change` comes at every move, `Commit` once what moved is let go:
+
+    slider(mut v, "volume", ["Volume"], a.volume, LOUD, [], 240.0, .Write, t, { x => "${x.to_i64()} percent" }, { move m => Msg.Volume { m: move m } })
+
+    if slider_on(mut a.volume, m, LOUD, mut a.root, ui.key("root"), "volume") == .Commit { save(a.volume.value()) }
+
+It lies across; `audio_bar` keeps its own scrubber, whose place is the player's and not the app's.
+
 `textarea.blood` is a text of several lines, `edit.Editor` in a field's box. It grows with what it holds
 between `least` and `most` lines, then scrolls, and needs its width to break its lines by:
 

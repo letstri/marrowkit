@@ -1,0 +1,208 @@
+namespace app
+
+// A slider and a range as an app has them, each move and each value kept heard.
+
+priv enum Lm { One { m: prim.SliderMsg }, Two { m: prim.SliderMsg }, Took { turn: prim.Turn }, Next }
+
+priv struct Ls { root: prim.Root = prim.Root {}, one: prim.Slider = prim.Slider.of(40.0), two: prim.Slider = prim.Slider.range(20.0, 60.0), scale: prim.Scale = prim.Scale {}, how: prim.Use = .Write, did: Vec<str> = [], rtl: bool = false, light: bool = false }
+
+priv fn l_page() -> ui.Id { ui.key("root").child("page") }
+priv const L_W: f32 = 214.0
+
+impl ui.App<Lm> for Ls {
+    fn draw(s: Ls, mut v: ui.View<Lm>) {
+        let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
+        let way = v.style(ui.Style { bg: .Some(t.body), direction: if s.rtl { .RightToLeft } else { .Inherit } })
+        v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
+            prim.root(mut v, s.root, [], { turn => Lm.Took { turn } })
+            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+                slider(mut v, "one", ["Volume"], s.one, s.scale, [0.0, 50.0, 100.0], L_W, s.how, t, { x => "${x.to_i64()} percent" }, { move m => Lm.One { m: move m } })
+                slider(mut v, "two", ["Least price", "Most price"], s.two, s.scale, [], L_W, s.how, t, { x => "${x.to_i64()} euros" }, { move m => Lm.Two { m: move m } })
+                button(mut v, "next", "", "Next", .Outline, .Default, .Some(Lm.Next), t)
+            }
+            if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
+        }
+    }
+    fn on(mut s: Ls, m: Lm, mut c: ui.Cmds<Lm>) {
+        match m {
+            .One { m } => {
+                let scale = s.scale
+                match slider_on(mut s.one, m, scale, mut s.root, l_page(), "one") {
+                    .Change => s.did.push("change ${s.one.value().to_i64()}"),
+                    .Commit => s.did.push("commit ${s.one.value().to_i64()}"),
+                    .Nothing => (),
+                }
+            }
+            .Two { m } => {
+                let scale = s.scale
+                if slider_on(mut s.two, m, scale, mut s.root, l_page(), "two") == .Commit { s.did.push("commit ${s.two.at[0].to_i64()} ${s.two.at[1].to_i64()}") }
+            }
+            .Took { turn } => { let _ = s.root.took(turn, mut c) }
+            .Next => s.did.push("next"),
+        }
+    }
+}
+
+priv fn l_looped(mut p: probe.Page<Ls, Lm>) {
+    for _ in 0..4u64 {
+        p.now_ns += 16000000
+        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, [], ui.Id.none())
+        if out.told() is .Some(turn) { p.send(Lm.Took { turn }) }
+        p.redraw()
+    }
+}
+
+priv fn l_last(p: probe.Page<Ls, Lm>) -> str { let d = p.app.state.did; if d.is_empty() { "" } else { d[d.len() - 1].clone() } }
+
+priv fn l_open(move s: Ls) -> probe.Page<Ls, Lm> {
+    let p = probe.open(move s, 246.0, 200.0)
+    l_looped(mut p)
+    p
+}
+
+/// Where value `x` of slider `key` is, in the window.
+priv fn l_at(p: probe.Page<Ls, Lm>, key: str, x: f32) -> (f32, f32) {
+    let r = p.scene.rect_of(l_page().child(key)) ?? ui.Rect.zero()
+    let share = SLIDER_THUMB / 2.0 + (L_W - SLIDER_THUMB) * x / 100.0
+    (r.x + (if p.app.state.rtl { L_W - share } else { share }), r.y + r.h / 2.0)
+}
+
+priv fn l_down(mut p: probe.Page<Ls, Lm>, key: str, x: f32) {
+    let (px, py) = l_at(p, key, x)
+    p.give(.Move { x: px, y: py })
+    p.give(.Down { x: px, y: py })
+}
+priv fn l_move(mut p: probe.Page<Ls, Lm>, key: str, x: f32) { let (px, py) = l_at(p, key, x); p.give(.Move { x: px, y: py }) }
+priv fn l_up(mut p: probe.Page<Ls, Lm>, key: str, x: f32) { let (px, py) = l_at(p, key, x); p.give(.Up { x: px, y: py }) }
+
+test "slider: the keys step it, and what they changed is committed once as they let go" {
+    let p = l_open(Ls {})
+    p.tab()
+    l_looped(mut p)
+    let one = slider_thumb(l_page(), "one", 0)
+    assert p.scene.focused() == one
+    let ring = p.app.state.root.ring_at ?? ui.Rect.zero()
+    assert ring.w == SLIDER_THUMB && ring.h == SLIDER_THUMB
+    for (key, mods, to) in [(ui.KeyIn.Right, ui.Mods {}, 41.0f64), (ui.KeyIn.Up, ui.Mods {}, 42.0), (ui.KeyIn.Left, ui.Mods {}, 41.0), (ui.KeyIn.Down, ui.Mods { opt: true }, 40.0), (ui.KeyIn.Right, ui.Mods { shift: true }, 50.0), (ui.KeyIn.PageUp, ui.Mods {}, 60.0), (ui.KeyIn.PageDown, ui.Mods {}, 50.0), (ui.KeyIn.Home, ui.Mods {}, 0.0), (ui.KeyIn.Left, ui.Mods {}, 0.0), (ui.KeyIn.End, ui.Mods {}, 100.0)] {
+        p.chord(key, mods)
+        assert p.app.state.one.value() == to
+    }
+    assert !p.app.state.did.any(|d| d.starts_with("commit"))
+    p.key(.Escape)
+    p.tab()
+    l_looped(mut p)
+    assert l_last(p) == "commit 100" && p.scene.focused() == slider_thumb(l_page(), "two", 0)
+    // Nothing changed, so nothing is committed; with Command, whose key never says it came up, at once.
+    let n = p.app.state.did.len()
+    p.tab()
+    assert p.scene.focused() == slider_thumb(l_page(), "two", 1) && p.app.state.did.len() == n
+    p.chord(.Left, ui.Mods { cmd: true })
+    assert l_last(p) == "commit 20 59"
+}
+
+test "slider: a press beside the thumb brings it and drags on, one on it does not, and Escape puts back" {
+    let p = l_open(Ls {})
+    l_down(mut p, "one", 70.0)
+    assert p.app.state.one.value() == 70.0 && p.app.state.did == ["change 70"]
+    l_move(mut p, "one", 75.0)
+    l_move(mut p, "one", 400.0)
+    assert p.app.state.one.value() == 100.0
+    l_move(mut p, "one", 80.0)
+    l_up(mut p, "one", 80.0)
+    assert l_last(p) == "commit 80"
+    l_looped(mut p)
+    assert p.scene.focused() == slider_thumb(l_page(), "one", 0) && p.app.state.root.ring.is_none()
+    // Taken two steps off its middle, it stays under the pointer.
+    let n = p.app.state.did.len()
+    l_down(mut p, "one", 82.0)
+    assert p.app.state.did.len() == n
+    l_move(mut p, "one", 72.0)
+    assert p.app.state.one.value() == 70.0
+    p.key(.Escape)
+    assert p.app.state.one.value() == 80.0
+    l_move(mut p, "one", 20.0)
+    l_up(mut p, "one", 20.0)
+    assert p.app.state.one.value() == 80.0 && !l_last(p).starts_with("commit")
+}
+
+test "slider: a range's thumbs take the press nearest, never cross, and one on the other goes the way it is dragged" {
+    let p = l_open(Ls {})
+    l_down(mut p, "two", 30.0)
+    assert p.app.state.two.at == [30.0, 60.0]
+    l_move(mut p, "two", 90.0)
+    assert p.app.state.two.at == [60.0, 60.0]
+    l_up(mut p, "two", 90.0)
+    l_looped(mut p)
+    for (by, want) in [(40.0f32, [40.0f64, 60.0]), (80.0f32, [60.0, 80.0])] {
+        p.app.state.two = prim.Slider.range(60.0, 60.0)
+        l_looped(mut p)
+        l_down(mut p, "two", 60.0)
+        l_move(mut p, "two", by)
+        l_up(mut p, "two", by)
+        assert p.app.state.two.at == want
+    }
+    l_looped(mut p)
+    assert p.scene.focused() == slider_thumb(l_page(), "two", 1)
+    // The least and the most of each are the other, less the gap.
+    p.app.state.scale = prim.Scale { gap: 5.0 }
+    p.redraw()
+    p.key(.Home)
+    assert p.app.state.two.at == [60.0, 65.0]
+}
+
+test "slider: steps count from the least, tenths stay clean, and one off the steps goes to the next" {
+    let r = prim.Root {}
+    let sc = prim.Scale { least: 0.5, most: 1.35, step: 0.1 }
+    let s = prim.Slider.of(0.5)
+    for want in [0.6f64, 0.7, 0.8, 0.9, 1.0] {
+        let _ = s.on(.Step { i: 0, step: .Up, held: true }, sc, mut r, [])
+        assert s.value() == want
+    }
+    s.at[0] = 0.83
+    let _ = s.on(.Step { i: 0, step: .Down, held: true }, sc, mut r, [])
+    assert s.value() == 0.8
+    let _ = s.on(.Step { i: 0, step: .PageUp, held: true }, sc, mut r, [])
+    assert s.value() == 1.35 || s.value() == 1.3
+    // A scale of nothing, and a value outside it.
+    let none = prim.Slider.of(7.0)
+    assert prim.Scale { least: 3.0, most: 3.0 }.share(7.0) == 0.0
+    let _ = none.on(.Step { i: 0, step: .Up, held: true }, prim.Scale { least: 3.0, most: 3.0 }, mut r, [])
+    assert none.value() == 3.0
+}
+
+test "slider: it runs from right to left where the words do, and Up is still more" {
+    let p = l_open(Ls { rtl: true })
+    p.tab()
+    p.key(.Left)
+    assert p.app.state.one.value() == 41.0
+    p.key(.Up)
+    assert p.app.state.one.value() == 42.0
+    l_down(mut p, "one", 90.0)
+    l_up(mut p, "one", 90.0)
+    assert p.app.state.one.value() == 90.0
+    l_down(mut p, "two", 75.0)
+    l_up(mut p, "two", 75.0)
+    assert p.app.state.two.at == [20.0, 75.0]
+    let knob = p.scene.rect_of(slider_thumb(l_page(), "one", 0).child("at").child("knob")) ?? ui.Rect.zero()
+    let (x, _) = l_at(p, "one", 90.0)
+    assert std.f32.abs(knob.x + knob.w / 2.0 - x) <= 1.0
+}
+
+test "slider: a reader hears each thumb's name and value; read only its keys do nothing, off it is no stop" {
+    let p = l_open(Ls { how: .Read })
+    let (one, two) = (slider_thumb(l_page(), "one", 0), slider_thumb(l_page(), "two", 1))
+    assert probe.node(p.scene, one) is .Some(n) && (n.value == "Volume, 40 percent" && n.flags & ui.READ_ONLY != 0u8)
+    assert probe.node(p.scene, two) is .Some(n) && (n.value == "Most price, 60 euros")
+    p.tab()
+    assert p.scene.focused() == one
+    p.key(.Right)
+    l_down(mut p, "one", 90.0)
+    l_up(mut p, "one", 90.0)
+    assert p.app.state.one.value() == 40.0
+    let q = l_open(Ls { how: .Off })
+    q.tab()
+    assert q.scene.focused() == q.get(.Button, "Next").id
+    l_down(mut q, "one", 90.0)
+    l_up(mut q, "one", 90.0)
+    assert q.app.state.one.value() == 40.0
+}
