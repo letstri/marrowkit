@@ -246,8 +246,8 @@ test("under a finger the bar has room for its doors on a phone", async ({ browse
     expect(await page.locator(".bar").evaluate((e) => e.scrollWidth - e.clientWidth), String(width)).toBeLessThanOrEqual(0)
   }
   await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Cloud" }).click()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MarrowKit Cloud")
-  await expect(page.getByRole("main").getByRole("link", { name: "cloud.marrowkit.com" })).toHaveAttribute("href", "https://cloud.marrowkit.com")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Build in the cloud")
+  await expect(page.getByRole("main").getByRole("link", { name: "Open MarrowKit Cloud" })).toHaveAttribute("href", "https://cloud.marrowkit.com")
   await phone.close()
 })
 

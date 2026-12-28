@@ -125,12 +125,11 @@ dist/latest-mac-arm64.json      tells them of it
 dist/SHA256SUMS.txt             checksums
 ```
 
-It opens on your Mac. For other people's it has to be signed, which takes an Apple Developer account: `./marrow doctor` says what is missing.
+It opens on your Mac. For other people's it has to be [signed](/guides/release#4-sign-it), which takes an Apple Developer account.
+
+{{cloud}}
 
 ## 8. Release it
-
-{{columns}}
-### On GitHub
 
 ```sh typed=once
 git init -b main
@@ -141,12 +140,9 @@ gh secret set KIT_TOKEN
 gh workflow run build.yml
 ```
 
-The app came with `build.yml`, so GitHub builds the same files. [The token, and signing](/guides/github)
+The app came with `build.yml`, so GitHub builds the same files. [The token](/guides/github#first-let-github-read-marrowkit)
 
-### With MarrowKit Cloud
-
-The same build, started from a page, with a download address. Only logins that were let in can enter. [MarrowKit Cloud](/cloud)
-{{end}}
+From your own Mac: [Build and release, step by step](/guides/release).
 
 ## Start another way
 

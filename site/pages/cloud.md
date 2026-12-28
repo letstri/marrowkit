@@ -1,37 +1,38 @@
 ---
-title: MarrowKit Cloud
-line: Build, sign and release a Blood app from a page, on a computer or a phone.
+title: Build in the cloud
+line: MarrowKit Cloud builds, signs and releases your app from a page, on a computer or a phone.
 section: Release
 order: 90
 ---
 
-It is not open to everybody: at [cloud.marrowkit.com](https://cloud.marrowkit.com) you can sign in only if an organisation there
-has let your GitHub login in. The app needs a window, and none of MarrowKit's components.
+{{build}}
 
-## Your Mac or the cloud
+[Open MarrowKit Cloud](https://cloud.marrowkit.com)
 
-| | On your Mac | MarrowKit Cloud |
-|---|---|---|
-| You work | in a terminal: `./marrow release` | on a page |
-| Built on | your Mac | a Mac of GitHub's, in your own GitHub Actions |
-| Account | none | GitHub |
-| Certificate | your keychain | your repository's secrets |
-| People download from | any host you choose | dl.marrowkit.com |
+## What it does for you
 
-Both give the same files from one `ship.blood`, and neither needs the other.
+- **Builds** with one press. You watch each step, and see where one failed.
+- **Keeps the files** and gives people an address to download from.
+- **Releases** to everybody, or first to 5, 25 or 50 in a hundred of the installed copies.
+- **Takes a release back** by serving the one before. A copy that has updated already stays as it is.
 
-## What it does
+## How to begin
 
-- **A build** starts with a press and shows each step, and where one failed. Its files are kept.
-- **A release** goes to everybody, or first to 5, 25 or 50 in a hundred of the copies.
-- **Taking one back** serves the one before again. A copy that has updated already stays as it is.
+1. Sign in with GitHub. For now an organisation there has to let your login in.
+2. Add an app: choose its repository and give its name and its identifier.
+3. Install MarrowKit on that repository, as the page asks, and put the build workflow in it. An app from [Install](/install) has it; another gets it by `marrow ci`.
+4. Press Build.
 
-It keeps no source code. It reads two files of your repository: `package.blood` and `workspace.blood`.
+## What it needs
+
+A Blood app with a window, for macOS on Apple silicon, in a repository on GitHub. It may be made without MarrowKit's components.
+To sign, it needs [your certificate among the repository's secrets](/guides/github#the-secrets).
+
+{{figure where}} MarrowKit Cloud keeps no source code: it reads `package.blood` and `workspace.blood`, and no other file.
 
 ## Not yet
 
-- Signing up.
-- Intel Macs, Windows, Linux, and programs without a window.
+- Signing up by yourself.
+- Intel Macs, Windows and Linux.
+- Programs without a window.
 - A certificate kept by the cloud.
-
-Next: [the workflow it starts](/guides/github).

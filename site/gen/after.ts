@@ -30,6 +30,10 @@ for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name =
 const names = new Set([...[...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]), ...[...read("marrow/README.md").matchAll(/\.\/marrow (\w+)/g)].map((m) => m[1])])
 for (const { path, title } of pages) must(/^\p{Lu}/u.test(title) && !/[`_.]/.test(title.replace(/\.$/, "")) && !names.has(title.toLowerCase()), `${path}: "${title}" is a name of code, or begins with no capital`)
 
+// A command a page shows is one that marrow has.
+const verbs = new Set([...read("marrow/launcher.blood").matchAll(/Command \{ name: "([\w-]+)/g)].map((m) => m[1]))
+for (const f of files("site/pages")) for (const [, word] of read(f).matchAll(/^(?:[\w./]*\/)?marrow (\w+)/gm)) must(verbs.has(word), `${f}: marrow has no command ${word}`)
+
 // A page's text is in its file, for a reader with no JavaScript, and its twin beside it.
 for (const p of pages) {
   must(html.get(p.path), `${p.path} was not built`)

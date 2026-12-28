@@ -3,7 +3,7 @@ title: Updates
 code: update
 line: An installed app fetches its next version and takes it at the restart.
 section: Release
-order: 71
+order: 73
 ---
 
 An app from [Install](/install) has it already. It works once the app is signed and its files are on a server.

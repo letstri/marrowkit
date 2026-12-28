@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs"
 import { join } from "node:path"
 import { region } from "./blood.ts"
+import { parts as cloud } from "./cloud.ts"
 import { components } from "./components.ts"
 import { drawn as desk, keys, tokens, type Node } from "./desk.ts"
 import { coloured, drawn } from "./draw.ts"
@@ -16,14 +17,14 @@ import type { Entry } from "../src/finder.tsx"
 // each is as Markdown, the lists for search and for agents, the colours, and the states of the app on
 // the home page.
 
-const SECTIONS = ["Start", "Components", "Behaviour", "State and data", "Tests", "Release", "Command line", "About"]
+const SECTIONS = ["Start", "Components", "Behaviour", "State and data", "Tests", "Command line", "Release", "About"]
 
 export function make() {
   const all = desk()
   const parts = components(all.frames.filter((f) => !f.name.startsWith("on-")), keys)
   const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, code, line }) => ({ path, title, code, line })) }]
   const own = written({
-    ...takes,
+    ...takes, ...cloud,
     components: () => index(parts),
     layers: () => [{ layers, small: false }],
     "layers small": () => [{ layers, small: true }],

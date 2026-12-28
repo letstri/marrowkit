@@ -18,6 +18,8 @@ export type Block =
   | { columns: Block[][] }
   | { layers: Layer[]; small: boolean }
   | { items: Listed[] }
+  | { aside: string; to: string; words: string }
+  | { build: string; took: string; job: string; /** Each with how long it took: the first without is the one it is on. */ steps: [string, string?][] }
   | { index: { path: string; title: string; code?: string; line: string }[] }
 export type Page = { path: string; /** What it is for, in words. */ title: string; /** What code calls it: a package, a command, a component. */ code?: string; line: string; section: string; blocks: Block[]; from: string; /** It is reached from another page, and in no list beside the pages. */ under?: true }
 
@@ -43,6 +45,8 @@ export function markdown(p: Page): string {
     if ("layers" in b) return ["| Layer | What it does | Parts | Stands on | Take only this if |", "|---|---|---|---|---|", ...b.layers.map((l) => `| ${l.name} | ${l.line} | ${l.parts.map((p) => `[${p.name}](${p.to.startsWith("/") ? base + p.to : p.to})${p.code ? ` (\`${p.code}\`)` : ""}: ${p.line}`).join("; ")} | ${l.id === "app" ? "what you take" : l.on.join(", ")} | ${l.only ?? ""} |`)].join("\n")
     if ("frame" in b) return `(A picture of it: ${b.frame.replace("on-", "")}.)`
     if ("items" in b) return b.items.map((i) => [`### ${i.name}`, fence({ code: i.code, lang: "blood", file: i.file }), i.doc].filter(Boolean).join("\n\n")).join("\n\n")
+    if ("aside" in b) return `> ${b.aside} [${b.words}](${base}${b.to})`
+    if ("build" in b) return `(A picture of a build's page: ${b.build}, ${b.job}. ${b.steps.map(([name, took]) => `${name}${took ? ", " + took : ""}`).join("; ")}.)`
     if ("index" in b) return b.index.map((i) => `- [${i.title}](${base}${twin(i.path)}): ${i.line}`).join("\n")
     return ""
   })
