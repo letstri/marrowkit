@@ -19,6 +19,7 @@ It is on by default through one value and three calls (a fourth where a panel op
     // 3. After each frame, with the window's scene.
     let out = a.root.frame(mut scene, prim.FrameIn { now }, layers(a), home)
     if out.cursor is .Some(shape) { let _ = window.set_cursor(shape) }
+    for s in out.said { let _ = window.a11y_announce(s.text, !s.loud) }   // what no node says: a toast, "Loading"
     // ...then, outside the scene's borrow:
     for m in out.sends(layers(a), { move e => Msg.Root { e } }) { send(m.clone()) }   // update: a.root.on(move e, mut cmds)
     if out.again { invalidate() }
@@ -68,7 +69,7 @@ screen's filter or tab is best left out of its key, or each is a new screen.
 
 `Root.reveal(list, row)` scrolls a row into sight over the next frames, `Root.give(id)` moves the
 keyboard, `Root.press(p)` takes the `Press` that `prim.select_input` sends, and `Root.toast` raises
-a toast. `Root.frame` runs once after every frame: an input that arrives before it is read
+a toast (`prim.toasted(mut v, id)` marks where one is drawn) and `Root.say(text)` tells a screen reader what no node says, `Root.say_later(text)` once typing rests. `Root.frame` runs once after every frame: an input that arrives before it is read
 against the frame before.
 
 What the app tells it (`FrameIn`): the time, whether the window has the keys, Reduce Motion, and,
@@ -85,7 +86,7 @@ ringed: a divider), `prim.types(mut v, editor)` (an editor the app draws;
 `prim.named(mut v, name)` (a field's name apart from its placeholder). After a control with `on_click`,
 `prim.pressed_once(mut v, focused, msg)` makes it a button (Enter and Space, once a press of the key, before the
 window's own Enter), `prim.turned_once` a thing turned on or off (Space alone; Enter stays the window's) and
-`prim.pending(mut v)` a button at work, which keeps the keyboard and takes no press. `prim.listed` is a column a
+`prim.pending(mut v)` a button at work, which keeps the keyboard, takes no press and after a second is said to be loading. `prim.listed` is a column a
 screen reader hears as a list.
 
 Whether a key or the pointer opened a layer is `root.opened_by_key(id)`, right from its first frame:
@@ -103,6 +104,12 @@ app's state says once a frame (`moved(scene)`) whether the pointer itself moved,
 narrows or scrolls under a still pointer keeps the row the keys chose, and `prim.row_under(scene, view, rows)`
 is the row it moved to. `prim.LostPress` tells of a press whose release never came (a native menu took it),
 for the app to cancel: until then `ui` gives nothing the hover.
+
+`prim.Menu` is a menu: its rows (`prim.Entry`), what is lit in each panel open, what was typed, what the pointer is
+on its way to. The app hands it every message (`m.on(e, rows, mut root)`) and learns what was taken. A kit draws it:
+`prim.opens` after the control that opens it, `prim.menu_rows` after the box that holds a panel's rows, `prim.menu_row`
+on each row, and `m.layer(panels, home, wrap)` among the layers. `Layer.rest` is a message for when the pointer has
+rested a while, for any layer that waits: `FrameOut.sends` brings it. `prim.Typed` is the typing alone.
 
 The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim.FieldPress`,
 `prim.rove`, `prim.place_at`, `prim.window` (equal rows of which only those in view are built),

@@ -9,10 +9,12 @@ priv fn c_root() -> ui.Id { ui.key("root") }
 priv fn c_row(i: u64) -> ui.Id { c_root().child("page").index(i) }
 priv fn c_panel() -> ui.Id { panel_id(c_root(), "context") }
 
-priv fn c_entries(on: str) -> Vec<ui.kit.MenuEntry> {
-    if on == "page" { return [ui.kit.MenuEntry.Action { id: "new", label: "New file" }] }
-    [ui.kit.MenuEntry.Action { id: "off", label: "Share", disabled: true }, ui.kit.MenuEntry.Action { id: "open", label: "Open $on", shortcut: "↩" }, ui.kit.MenuEntry.Action { id: "copy", label: "Copy" }, ui.kit.MenuEntry.Separator, ui.kit.MenuEntry.Action { id: "del", label: "Delete", destructive: true }]
+priv fn c_entries(on: str) -> Vec<prim.Entry> {
+    if on == "page" { return [prim.Entry { label: "New file" }] }
+    [prim.Entry { label: "Share", off: true }, prim.Entry { label: "Open $on", keys: "↩" }, prim.Entry { label: "Copy" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
 }
+
+priv fn c_lit(s: Cs) -> Option<u64> { if s.menu.menu.lit.is_empty() { .None } else { s.menu.menu.lit[0] } }
 
 priv fn c_layers(s: Cs) -> Vec<prim.Layer<Cm>> { prim.layers([context_layer(c_root(), "context", s.menu, { move m => Cm.Menu { m } })]) }
 
@@ -25,21 +27,25 @@ impl ui.App<Cm> for Cs {
             v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_8) }) { mut v =>
                 for i in 0..2u64 {
                     list_row(mut v, i, Row { name: "File $i" }, .Some(Cm.Press { i }), 200.0, t)
-                    prim.context(mut v, "$i", { move m => Cm.Menu { m } })
+                    prim.context(mut v, "$i", s.menu, { move m => Cm.Menu { m } })
                 }
             }
-            prim.context(mut v, "page", { move m => Cm.Menu { m } })
+            prim.context(mut v, "page", s.menu, { move m => Cm.Menu { m } })
             if s.menu.open() { context_menu(mut v, "context", s.menu, c_entries(s.menu.on), vp, s.root, t.body, t, { move m => Cm.Menu { m } }) }
         }
     }
     fn on(mut s: Cs, m: Cm, mut c: ui.Cmds<Cm>) {
         match m {
             .Press { i } => s.did.push("press $i"),
-            .Menu { m } => match context_on(mut s.menu, m, mut s.root, c_root(), "context") {
-                .Took { on, at } => s.did.push("$on $at"),
-                .Closed { .. } => s.did.push("closed"),
-                _ => (),
-            },
+            .Menu { m } => {
+                let rows = c_entries(s.menu.about(m, s.root))
+                let did = context_on(mut s.menu, m.clone(), rows, mut s.root, c_root(), "context")
+                match did {
+                    .Took { on, at } => s.did.push("$on $at"),
+                    .Closed { .. } => s.did.push("closed"),
+                    _ => (),
+                }
+            }
             .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
         }
     }
@@ -71,16 +77,19 @@ test "context: a secondary press opens the menu of what is under it at the point
     let p = c_open(400.0, 400.0)
     let row = p.scene.rect_of(c_row(1)) ?? ui.Rect.zero()
     c_right(mut p, row.x + 50.0, row.y + 10.0)
-    assert p.app.state.menu.open() && p.app.state.menu.on == "1" && p.app.state.did.is_empty() && p.app.state.menu.state.highlighted is .None
+    assert p.app.state.menu.open() && p.app.state.menu.on == "1" && p.app.state.did.is_empty() && c_lit(p.app.state) is .None
     let at = p.scene.rect_of(c_panel()) ?? ui.Rect.zero()
     assert at.x == std.f32.floor(row.x + 50.0) && at.y == std.f32.floor(row.y + 10.0) && p.scene.focused() == menu_home(c_root(), "context")
-    // Down goes to the first that can be taken, Up from nothing to the last.
+    // Down goes to the first that can be taken, and at its ends the highlight stays.
     p.key(.Down)
     c_looped(mut p)
-    assert p.app.state.menu.state.highlighted == .Some(1u32)
+    assert c_lit(p.app.state) == .Some(1)
     p.key(.Up)
     c_looped(mut p)
-    assert p.app.state.menu.state.highlighted == .Some(4u32)
+    assert c_lit(p.app.state) == .Some(1)
+    p.key(.End)
+    c_looped(mut p)
+    assert c_lit(p.app.state) == .Some(4)
     p.key(.Enter)
     c_looped(mut p)
     assert p.app.state.did == ["1 4"] && !p.app.state.menu.open()
@@ -92,6 +101,31 @@ test "context: Control with the left button asks as the right one does, and Cont
     p.press_with(row.x + 5.0, row.y + 5.0, .Left, ui.Mods { ctrl: true })
     c_looped(mut p)
     assert p.app.state.menu.on == "0" && p.app.state.menu.open() && p.app.state.did.is_empty()
+}
+
+test "context: the press may be held and let go on a row; let go where it went down it stays, off it all it closes" {
+    let p = c_open(400.0, 400.0)
+    let row = p.scene.rect_of(c_row(1)) ?? ui.Rect.zero()
+    let (x, y) = (row.x + 20.0, row.y + 10.0)
+    for (to, stays) in [(0u64, true), (1, false), (2, false)] {
+        p.app.state.did = []
+        p.move_to(x, y)
+        p.give_with(.Down { x, y }, .Right, ui.Mods {})
+        c_looped(mut p)
+        assert p.app.state.menu.open() && c_lit(p.app.state) is .None
+        p.now_ns += 300000000
+        let at = if to == 1 { p.scene.rect_of(menu_home(c_root(), "context").index(1)) ?? ui.Rect.zero() } else { ui.Rect.new(if to == 0 { x } else { 390.0 }, if to == 0 { y } else { 390.0 }, 0.0, 0.0) }
+        let (px, py) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
+        p.give_with(.Move { x: px, y: py }, .Right, ui.Mods {})
+        if to == 1 { assert c_lit(p.app.state) == .Some(1) }
+        p.give_with(.Up { x: px, y: py }, .Right, ui.Mods {})
+        c_looped(mut p)
+        assert p.app.state.menu.open() == stays && p.app.state.did == (if to == 1 { ["1 1"] } else if to == 2 { ["closed"] } else { [] })
+        if stays {
+            p.key(.Escape)
+            c_looped(mut p)
+        }
+    }
 }
 
 test "context: another secondary press goes to what is there; a press off it closes it and does nothing else" {
@@ -117,7 +151,7 @@ test "context: the keyboard opens it under what it is on with the first lit, and
         c_looped(mut p)
         let row = p.scene.rect_of(c_row(0)) ?? ui.Rect.zero()
         let at = p.scene.rect_of(c_panel()) ?? ui.Rect.zero()
-        assert p.app.state.menu.open() && p.app.state.menu.on == "0" && at.y == row.y + row.h && p.app.state.menu.lit(c_entries("0")).highlighted == .Some(1u32)
+        assert p.app.state.menu.open() && p.app.state.menu.on == "0" && at.y == row.y + row.h && c_lit(p.app.state) == .Some(1)
         p.key(.Escape)
         c_looped(mut p)
         assert !p.app.state.menu.open() && p.scene.focused() == c_row(0)

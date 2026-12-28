@@ -6,13 +6,13 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Lines { m: prim.LinesMsg }, Slide { m: prim.SliderMsg }, Side { m: prim.SidebarMsg }, Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Rows { m: prim.TableMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
+priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Lines { m: prim.LinesMsg }, Slide { m: prim.SliderMsg }, Side { m: prim.SidebarMsg }, Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Rows { m: prim.TableMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
         Did.Press => "press",
         Did.Take { i } => "take $i",
-        Did.Step { .. } => "step",
+        Did.Menu { e } => menu_did(e),
         Did.Text { s } => "text $s",
         Did.Seek { .. } => "seek",
         Did.Dock { .. } => "dock",
@@ -31,8 +31,7 @@ priv fn Did.words(d: Did) -> str {
         },
         Did.Context { m } => match m {
             prim.ContextMsg.Open { on, .. } => "menu of $on",
-            prim.ContextMsg.Step { .. } => "step",
-            prim.ContextMsg.Take { at } => "take $at",
+            prim.ContextMsg.Menu { e } => menu_did(e),
             _ => "close",
         },
         Did.Side { m } => match m {
@@ -190,7 +189,7 @@ priv fn show_dialog(mut v: ui.View<Did>, t: Theme) {
     confirm(mut v, "sure", Confirm { title: "Delete the note?", text: "It cannot be brought back.", yes: "Delete", destructive: true }, prim.Popup { open: true }, t, { e => Did.Pop { e } })
 }
 
-/// Messages at the window's corner that go by themselves, unless one has a button.
+/// Messages at the window's corner that go by themselves, but not while one is looked at.
 priv fn show_toaster(mut v: ui.View<Did>, t: Theme) {
     let r = prim.Root {}
     let _ = r.toast(.Success, "Saved", "A moment ago")
@@ -210,11 +209,27 @@ priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
     }
 }
 
+/// What a key does in a menu.
+priv fn menu_did(e: prim.MenuMsg) -> str {
+    match e {
+        prim.MenuMsg.Key { key, .. } => match key { ui.KeyIn.Enter | ui.KeyIn.Space => "take", ui.KeyIn.Right => "open", ui.KeyIn.Left => "close", _ => "step" },
+        prim.MenuMsg.Type { .. } => "step",
+        prim.MenuMsg.Take { .. } => "take",
+        prim.MenuMsg.Close { .. } => "close",
+        _ => "move",
+    }
+}
+
 /// A list of actions opened from a control, with the arrow keys and letters.
 priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
-    let entries = [ui.kit.MenuEntry.Action { id: "edit", label: "Edit", shortcut: "⌘E" }, ui.kit.MenuEntry.Action { id: "copy", label: "Duplicate" }, ui.kit.MenuEntry.Action { id: "move", label: "Move", disabled: true }, ui.kit.MenuEntry.Separator, ui.kit.MenuEntry.Action { id: "delete", label: "Delete", destructive: true }]
-    menu(mut v, "menu", ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, entries, menu_opened(entries), 200.0, t.body, t, { s => Did.Step { s } }, { i => Did.Take { i } })
+    let items = [prim.Entry { label: "Edit", keys: "⌘E" }, prim.Entry { label: "Duplicate" }, prim.Entry { label: "Move", off: true }, prim.Entry { label: "Pinned", kind: .Check { on: true } }, prim.Entry { label: "Share", kind: .Submenu }, prim.Entry { label: "Copy Link", depth: 1 }, prim.Entry { label: "By Mail", depth: 1 }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
+    let open = menu_open()
+    let at = prim.Root { rects: [(open.from.bits, ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0))] }
+    menu(mut v, "menu", open, items, ui.Rect.new(0.0, 0.0, v.width(), v.height()), at, 200.0, t.body, t, { move e => Did.Menu { e } })
 }
+
+/// Open on notes.md, as the pointer asked for it.
+priv fn context_open() -> prim.Context { prim.Context { on: "notes.md", x: 90.0, y: 46.0, menu: prim.Menu { popup: prim.Popup { open: true }, lit: [.Some(1)] } } }
 
 /// What can be done with the thing under the pointer, opened by a secondary press or Control-Return.
 priv fn show_context_menu(mut v: ui.View<Did>, t: Theme) {
@@ -223,12 +238,11 @@ priv fn show_context_menu(mut v: ui.View<Did>, t: Theme) {
             let names = ["plan.md", "notes.md"]
             for i in 0..names.len() {
                 list_row(mut v, i, Row { symbol: "doc", name: names[i].clone(), loose: true }, .Some(Did.Take { i }), SHOW_W, t)
-                prim.context(mut v, names[i], { move m => Did.Context { m } })
+                prim.context(mut v, names[i], prim.Context {}, { move m => Did.Context { m } })
             }
         }
-        // Open on notes.md, as the pointer asked for it.
-        let c = prim.Context { on: "notes.md", x: 90.0, y: 46.0, state: ui.kit.MenuState { open: true, highlighted: .Some(1u32) } }
-        let entries = [ui.kit.MenuEntry.Action { id: "open", label: "Open", shortcut: "↩" }, ui.kit.MenuEntry.Action { id: "copy", label: "Copy path" }, ui.kit.MenuEntry.Separator, ui.kit.MenuEntry.Action { id: "delete", label: "Delete", destructive: true }]
+        let c = context_open()
+        let entries = [prim.Entry { label: "Open", keys: "↩" }, prim.Entry { label: "Copy path" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
         context_menu(mut v, "menu", c, entries, ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t.input, t, { move m => Did.Context { m } })
     }
 }
@@ -337,6 +351,7 @@ priv fn show_date_picker(mut v: ui.View<Did>, t: Theme) {
         date_picker_panel(mut v, "month", due, ui.Rect.new(SPACE_4, SPACE_4, 240.0, FIELD_H), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t.body, t, { move m => Did.Date { m } })
     }
 }
+priv fn menu_open() -> prim.Menu { prim.Menu { popup: prim.Popup { open: true }, from: ui.key("from"), lit: [.Some(0)] } }
 
 /// A panel beside the page, opened from its control, with controls of its own.
 priv fn show_popover(mut v: ui.View<Did>, t: Theme) {
@@ -514,8 +529,8 @@ priv fn show_avatar(mut v: ui.View<Did>, t: Theme) {
 
 /// Where the page is among what holds it; what does not fit gives way in the middle.
 priv fn show_breadcrumb(mut v: ui.View<Did>, t: Theme) {
-    breadcrumb(mut v, "short", ["Library", "Poetry", "Sonnets"], SHOW_W, false, t, Did.Press) { i => Did.Take { i } }
-    breadcrumb(mut v, "long", ["Library", "Shelves", "Poetry", "Nineteenth century", "Sonnets"], SHOW_W, false, t, Did.Press) { i => Did.Take { i } }
+    breadcrumb(mut v, "short", ["Library", "Poetry", "Sonnets"], SHOW_W, prim.Menu {}, t, { move e => Did.Menu { e } }) { i => Did.Take { i } }
+    breadcrumb(mut v, "long", ["Library", "Shelves", "Poetry", "Nineteenth century", "Sonnets"], SHOW_W, prim.Menu {}, t, { move e => Did.Menu { e } }) { i => Did.Take { i } }
 }
 
 /// Tiles to pick one of, and a scale of a few steps.
@@ -642,13 +657,13 @@ priv fn tall(name: str) -> f32 {
 }
 
 /// A window with one component in it, its focus and ring `prim`'s.
-priv struct Stage { name: str, dark: bool, root: prim.Root = prim.Root {}, sent: Vec<str> = [] }
+priv struct Stage { name: str, dark: bool, root: prim.Root = prim.Root {}, sent: Vec<str> = [], on_page: bool = false }
 
-/// What is open in it: the popover, for its keys.
+/// What is open in it: the popover or the menu, for its keys; none for keys of the page under it (`on_page`).
 priv fn Stage.layers(s: Stage) -> Vec<prim.Layer<Did>> {
     let at = ui.key("root").child("shown")
     let p = prim.Popup { open: s.name == "popover" }
-    prim.layers([p.layer(.Popover, panel_id(at, "panel"), popover_in(at, "panel").child("wide"), at.child("size"), { e => Did.Pop { e } })])
+    prim.layers([p.layer(.Popover, panel_id(at, "panel"), popover_in(at, "panel").child("wide"), at.child("size"), { e => Did.Pop { e } }), if s.name == "menu" { menu_layer(menu_open(), at, "menu", { move e => Did.Menu { e } }) } else if s.name == "context-menu" && !s.on_page { context_layer(at.child("window"), "menu", context_open(), { move m => Did.Context { m } }) } else { .None }])
 }
 
 impl ui.App<Did> for Stage {
@@ -672,7 +687,9 @@ impl ui.App<Did> for Stage {
 priv struct Shown { sent: Vec<str>, nodes: Vec<Node>, html: str, stops: bool, lacks: Vec<str> }
 
 priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
-    let s = Stage { name: name.clone(), dark }
+    let s = Stage { name: name.clone(), dark, on_page: keys.len() > 0 && keys[0] == "Tab" }
+    // The root keeps the toasts shown, so that it knows the keyboard is in one.
+    if name == "toaster" { for i in 0..2u64 { let _ = s.root.toast(.Info, "${i}", "") } }
     let scene = ui.Scene.new<Did>(320.0, tall(name))
     let shell = ui.Window.headless(ui.tokens.Theme.Dark)
     scene.prefer(.Instant)

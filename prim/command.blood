@@ -6,7 +6,8 @@ namespace prim
 @derive(Eq)
 pub enum CommandMsg { Typed { text: str }, Step { by: FindStep }, Point { at: u64 }, Take { at: u64 }, Run { key: str }, Enter, Escape, Back, Close { why: Why }, Stay }
 
-/// What it comes to: nothing the app need know, `Typed` (for an app that finds elsewhere), a command
+/// What it comes to: nothing the app need know, `Typed` (for an app that finds elsewhere, which then says how many
+/// it found: `root.say_later(c.list.count())`), a command
 /// taken by its `key`, or the menu closed.
 @derive(Eq, Show)
 pub enum CommandDid { Nothing, Typed { text: str }, Took { key: str }, Closed { why: Why } }
@@ -60,9 +61,15 @@ pub fn Command.on(mut c: Command, m: CommandMsg, mut r: Root, rows: ui.Id) -> Co
     let did = match m {
         CommandMsg.Typed { text } => {
             c.list.type(text)
+            r.say_later(c.list.count())
             CommandDid.Typed { text: text.clone() }
         }
-        CommandMsg.Step { by } => { c.list.step(by); .Nothing }
+        CommandMsg.Step { by } => {
+            c.list.step(by)
+            r.say_later("")
+            r.say(c.list.said())
+            .Nothing
+        }
         CommandMsg.Point { at } => { c.list.point(at); return .Nothing }
         CommandMsg.Take { at } => c.take(.Some(at)),
         CommandMsg.Run { key } => .Took { key: key.clone() },
@@ -70,6 +77,7 @@ pub fn Command.on(mut c: Command, m: CommandMsg, mut r: Root, rows: ui.Id) -> Co
         CommandMsg.Escape => {
             if !c.list.text.is_empty() {
                 c.list.type("")
+                r.say_later(c.list.count())
                 .Typed { text: "" }
             } else if c.pop() { .Nothing } else { c.hide(); .Closed { why: .EscapeKey } }
         }
@@ -77,6 +85,7 @@ pub fn Command.on(mut c: Command, m: CommandMsg, mut r: Root, rows: ui.Id) -> Co
         CommandMsg.Close { why } => { c.hide(); .Closed { why } }
         CommandMsg.Stay => .Nothing,
     }
+    if did is .Took { .. } || did is .Closed { .. } { r.say_later("") }
     if c.list.at != was || !(did is .Nothing) { into_sight(c.list, mut r, rows) }
     did
 }
@@ -111,8 +120,6 @@ pub struct Combo {
     typed: Option<str> = .None,
     /// The one picked before its words were taken out, for Escape to put back.
     priv was: Option<Find> = .None,
-    /// What a screen reader hears of one just taken away.
-    said: str = "",
 }
 
 pub fn Combo.of(move items: Vec<Find>, many: bool = false) -> Combo { Combo { list: Finder.of(move items, .Contains, false), many } }
@@ -138,6 +145,12 @@ pub fn Combo.text(c: Combo) -> str {
 
 /// Does what `m` says. `field` is where the keyboard belongs, `rows` the scroll view its rows are in.
 pub fn Combo.on(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.Id) -> ComboDid {
+    let did = c.does(m, mut r, field, rows)
+    if !c.open || did is .Picked { r.say_later("") }
+    did
+}
+
+priv fn Combo.does(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.Id) -> ComboDid {
     match m {
         ComboMsg.Typed { text } => {
             c.typed = .Some(text.clone())
@@ -149,6 +162,7 @@ pub fn Combo.on(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.I
                 if c.named() is .Some(i) { c.list.point(i) }
             }
             c.open = true
+            r.say_later(c.list.count())
             // Its words taken out, nothing is picked; Escape puts it back.
             if text.is_empty() && !c.many && !c.picks.is_empty() {
                 c.was = .Some(c.picks[0].clone())
@@ -160,6 +174,8 @@ pub fn Combo.on(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.I
         ComboMsg.Step { by } => {
             if c.open { c.list.step(by) } else if by == .Next || by == .Prev { c.unfold(if by == .Next { .First } else { .Last }) } else { return .Nothing }
             into_sight(c.list, mut r, rows)
+            r.say_later("")
+            r.say(c.list.said())
         }
         ComboMsg.Point { at } => c.list.point(at),
         ComboMsg.Take { at } => return c.take(at, mut r, field),
@@ -169,7 +185,7 @@ pub fn Combo.on(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.I
             if c.named() is .Some(i) { return c.take(i, mut r, field) }
         }
         ComboMsg.Drop { key, to } => {
-            c.drop(key)
+            c.drop(key, mut r)
             r.give(to)
             return .Picked
         }
@@ -186,7 +202,7 @@ pub fn Combo.on(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.I
         }
         ComboMsg.Back => {
             if !c.many || c.picks.is_empty() || !c.text().is_empty() { return .Nothing }
-            c.drop(c.picks[c.picks.len() - 1].key.clone())
+            c.drop(c.picks[c.picks.len() - 1].key.clone(), mut r)
             return .Picked
         }
         ComboMsg.Flip => {
@@ -201,8 +217,8 @@ pub fn Combo.on(mut c: Combo, m: ComboMsg, mut r: Root, field: ui.Id, rows: ui.I
     .Nothing
 }
 
-priv fn Combo.drop(mut c: Combo, key: str) {
-    for p in c.picks { if p.key == key { c.said = "${p.label} removed" } }
+priv fn Combo.drop(mut c: Combo, key: str, mut r: Root) {
+    for p in c.picks { if p.key == key { r.say("${p.label} removed") } }
     c.picks = [p.clone() for p in c.picks if p.key != key]
 }
 
@@ -217,7 +233,6 @@ priv fn Combo.named(c: Combo) -> Option<u64> {
 /// Opens with everything found, nothing typed yet.
 priv fn Combo.unfold(mut c: Combo, by: FindStep) {
     c.open = true
-    c.said = ""
     c.was = .None
     if c.typed is .None { c.list.type("") }
     c.list.at = .None

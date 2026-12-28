@@ -2,9 +2,9 @@ namespace app
 
 // What folds, a card, avatars and a breadcrumb as an app has them.
 
-priv enum FoldMsg { Part { i: u64 }, More, Go { i: u64 }, Dots, Step { s: ui.kit.MenuState }, Shut, Do, Text { s: str }, Root { e: prim.RootMsg } }
+priv enum FoldMsg { Part { i: u64 }, More, Go { i: u64 }, Menu { e: prim.MenuMsg }, Do, Text { s: str }, Root { e: prim.RootMsg } }
 
-priv struct FoldApp { root: prim.Root = prim.Root {}, parts: ui.kit.AccordionState = ui.kit.AccordionState.new(3, .Single, true), more: bool = false, menu: ui.kit.MenuState = ui.kit.MenuState {}, crumbs: Vec<str> = ["Library", "Shelves", "Poetry", "Nineteenth century", "A long name of a book"], w: f32 = 300.0, did: Vec<str> = [], rtl: bool = false, light: bool = false }
+priv struct FoldApp { root: prim.Root = prim.Root {}, parts: ui.kit.AccordionState = ui.kit.AccordionState.new(3, .Single, true), more: bool = false, menu: prim.Menu = prim.Menu {}, crumbs: Vec<str> = ["Library", "Shelves", "Poetry", "Nineteenth century", "A long name of a book"], w: f32 = 300.0, did: Vec<str> = [], rtl: bool = false, light: bool = false }
 
 priv fn fold_page() -> ui.Id { ui.key("root").child("page") }
 
@@ -15,7 +15,7 @@ impl ui.App<FoldMsg> for FoldApp {
         v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
             prim.root(mut v, s.root, fold_layers(s), { move e => FoldMsg.Root { e } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
-                breadcrumb(mut v, "path", s.crumbs, s.w, s.menu.open, t, FoldMsg.Dots) { i => FoldMsg.Go { i } }
+                breadcrumb(mut v, "path", s.crumbs, s.w, s.menu, t, { move e => FoldMsg.Menu { e } }) { i => FoldMsg.Go { i } }
                 accordion(mut v, "faq", ["One", "Two", "A question so long that no line of it could ever hold all of it"], s.parts, s.w, t, { i => FoldMsg.Part { i } }) { mut v, i, _w => button(mut v, "in", "", "Inside $i", .Outline, .Default, .Some(FoldMsg.Do), t) }
                 collapsible(mut v, "more", "More", s.more, s.w, t, .Some(FoldMsg.More)) { mut v, _w => button(mut v, "deep", "", "Deep", .Outline, .Default, .Some(FoldMsg.Do), t) }
                 collapsible(mut v, "off", "Locked", false, s.w, t, Option<FoldMsg>.None) { mut _v, _w => }
@@ -24,10 +24,7 @@ impl ui.App<FoldMsg> for FoldApp {
                 }
                 avatar_group(mut v, "team", ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Mary Shelley"], 2, AVATAR, t.body, t) { i => ui.ImageId { raw: if i == 1 { 7u32 } else { 0u32 } } }
             }
-            if s.menu.open && s.root.rect(crumb_more(fold_page(), "path")) is .Some(at) {
-                let (from, _) = crumbs_from(mut v, s.crumbs, s.w)
-                menu(mut v, "menu", at, ui.Rect.new(0.0, 0.0, v.width(), v.vp().h), s.root, crumb_entries(mut v, s.crumbs, s.w), s.menu, 180.0, t.body, t, { s => FoldMsg.Step { s } }, { i => FoldMsg.Go { i: from + i } })
-            }
+            menu(mut v, "menu", s.menu, crumb_entries(s.crumbs), ui.Rect.new(0.0, 0.0, v.width(), v.vp().h), s.root, 180.0, t.body, t, { move e => FoldMsg.Menu { e } })
             if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
         }
     }
@@ -35,13 +32,8 @@ impl ui.App<FoldMsg> for FoldApp {
         match m {
             .Part { i } => { let _ = s.parts.toggle(i) }
             .More => s.more = !s.more,
-            .Go { i } => {
-                s.menu = ui.kit.MenuState {}
-                s.did.push("go $i")
-            }
-            .Dots => s.menu = ui.kit.MenuState { open: true },
-            .Step { s: m } => s.menu = m,
-            .Shut => s.menu = ui.kit.MenuState {},
+            .Go { i } => s.did.push("go $i"),
+            .Menu { e } => if s.menu.on(e.clone(), crumb_entries(s.crumbs), mut s.root) is prim.MenuDid.Took { at, .. } { s.did.push("go $at") },
             .Do => s.did.push("do"),
             .Text { .. } => (),
             .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
@@ -50,7 +42,7 @@ impl ui.App<FoldMsg> for FoldApp {
 }
 
 priv fn fold_layers(s: FoldApp) -> Vec<prim.Layer<FoldMsg>> {
-    prim.layers([prim.Popup { open: s.menu.open }.layer(.Menu, panel_id(ui.key("root"), "menu"), menu_home(ui.key("root"), "menu"), ui.Id.none(), { _e => FoldMsg.Shut })])
+    prim.layers([menu_layer(s.menu, ui.key("root"), "menu", { move e => FoldMsg.Menu { e } })])
 }
 
 priv fn fold_looped(mut p: probe.Page<FoldApp, FoldMsg>) {
@@ -113,7 +105,7 @@ test "breadcrumb: places are buttons and the page is not; those hidden are in th
     assert p.app.state.did == ["go 0"]
     assert probe.node(p.scene, fold_page().child("path").index(4)) is .Some(n) && (n.name == "A long name of a book, current page" && n.role != ui.engine.Role.Button)
     let dots = crumb_more(fold_page(), "path")
-    assert probe.node(p.scene, dots) is .Some(n) && n.name.ends_with(" more")
+    assert probe.node(p.scene, dots) is .Some(n) && n.name == "All places"
     p.focus(dots)
     p.key(.Enter)
     fold_looped(mut p)
@@ -121,7 +113,7 @@ test "breadcrumb: places are buttons and the page is not; those hidden are in th
     p.key(.Down)
     p.key(.Enter)
     assert p.app.state.did == ["go 0", "go 2"]
-    assert !p.app.state.menu.open
+    assert !p.app.state.menu.open()
     // Room for all, none hidden; nothing at all, nothing drawn; one place, the page alone.
     let wide = probe.open(FoldApp { w: 800.0 }, 860.0, 640.0)
     assert probe.node(wide.scene, dots) is .None && probe.find(wide.scene, .Button, "Nineteenth century") is .Some(_)

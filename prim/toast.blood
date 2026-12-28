@@ -1,0 +1,89 @@
+namespace prim
+
+// Toasts: what was raised and has not gone, oldest first. `TOAST_SHOWN` show at once and the rest wait
+// for one to go, their time not begun. The time of all stands still while the pointer is over them, the
+// keyboard is in one, or the window is behind another: a person who looks at one, or is away, misses none.
+
+/// How many toasts show at once.
+pub const TOAST_SHOWN: u64 = 3
+
+/// The bit `toasted` marks by, its stamp the toast's id.
+const TOASTED: u32 = 134217728u32
+
+/// Everything a window has to say that needs no answer.
+@derive(Eq, Show)
+pub struct Toasts {
+    items: Vec<ui.kit.ToastItem> = [],
+    next: u64 = 1,
+    /// The last one a screen reader was told.
+    told: u64 = 0,
+    /// The one that has the keyboard, and what had it before it went into them.
+    within: Option<u64> = .None,
+    from: ui.Id = ui.Id.none(),
+}
+
+/// Those that show now, the oldest first.
+pub fn Toasts.shown(t: Toasts) -> Vec<ui.kit.ToastItem> { t.items[0..std.num.min(t.items.len(), TOAST_SHOWN)].to_vec() }
+
+fn Toasts.push(mut t: Toasts, tone: ui.kit.ToastTone, title: str, detail: str, ttl_ms: u32) -> u64 {
+    let id = t.next
+    t.next += 1
+    t.items.push(ui.kit.ToastItem { id, title: title.clone(), detail: detail.clone(), ttl_ms, tone })
+    id
+}
+
+/// `dt_ms` pass for those that show; whether one's time ended.
+fn Toasts.tick(mut t: Toasts, dt_ms: u32) -> bool {
+    let n = t.items.len()
+    for i in 0..std.num.min(n, TOAST_SHOWN) { t.items[i].elapsed_ms += dt_ms }
+    t.items = [i.clone() for i in t.items if i.ttl_ms == 0u32 || i.elapsed_ms < i.ttl_ms]
+    t.items.len() != n
+}
+
+/// The target node is toast `id`, drawn: under the pointer or with the keyboard in it none of them goes, Escape
+/// in it takes it down, and as one that has the keyboard goes the keyboard goes to the next.
+pub fn toasted<Msg>(mut v: ui.View<Msg>, id: u64) { mark(mut v, TOASTED, id.to_u32()) }
+
+/// The toasts the last frame drew: each one's id and box, and the first thing in it that takes the keyboard.
+priv fn drawn_toasts<Msg>(scene: ui.Scene<Msg>) -> Vec<(u64, ui.Rect, ui.Id)> {
+    let out: Vec<(u64, ui.Rect, ui.Id)> = []
+    let stops = tab_stops(scene, ui.Id.none())
+    for (bits, at) in marked_boxes(scene, TOASTED) {
+        let node = ui.Id { bits }
+        let first = ui.Id.none()
+        for (id, _) in stops { if first.is_none() && nested(scene, id, node) { first = id } }
+        out.push((marked(scene, node).1.to_u64(), at, first))
+    }
+    out
+}
+
+/// Before the frame's focus is read: whether the keyboard is in a toast, and where it goes as that one goes.
+fn Root.toast_focus<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id) {
+    let was = r.toasts.within
+    if r.toasts.items.is_empty() && was is .None { return }
+    let all = drawn_toasts(scene)
+    let now: Option<u64> = .None
+    for (id, at, _) in all { if !focused.is_none() && scene.rect_of(focused) is .Some(f) && f.x >= at.x && f.y >= at.y && f.x + f.w <= at.x + at.w && f.y + f.h <= at.y + at.h { now = .Some(id) } }
+    // Not as it comes from the toast that went.
+    if now is .Some(_) && was is .None && focused != r.focus.ask { r.toasts.from = r.focus.at }
+    r.toasts.within = now
+    let .Some(gone) = was else { return }
+    if !focused.is_none() || r.toasts.items.any(|i| i.id == gone) || !r.focus.ask.is_none() { return }
+    // The one after it, else the one before, else what had the keyboard before any did.
+    let to = ui.Id.none()
+    let later = false
+    for (id, _, first) in all {
+        if first.is_none() || later { continue }
+        to = first
+        later = id > gone
+    }
+    if to.is_none() && scene.rect_of(r.toasts.from) is .Some(_) { to = r.toasts.from }
+    if !to.is_none() { r.give(to) }
+}
+
+/// Whether the toasts' time stands still: the pointer is over one, the keyboard in one, or the window behind another.
+fn Root.toasts_wait<Msg>(r: Root, scene: ui.Scene<Msg>) -> bool {
+    if !r.key || (r.toasts.within is .Some(_) && r.focus.came != Came.Pointer) { return true }
+    let (x, y) = pointer_at(scene)
+    marked_boxes(scene, TOASTED).any(|b| x >= b.1.x && y >= b.1.y && x < b.1.x + b.1.w && y < b.1.y + b.1.h)
+}

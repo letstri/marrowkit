@@ -98,8 +98,15 @@ pub fn Calendar.turns(c: Calendar, on: bool) -> bool {
 }
 
 /// Does what `m` says. The keyboard goes to a day off as to any other, so that one hears that it is there, and
-/// nothing picks it.
-pub fn Calendar.on(mut c: Calendar, m: CalendarMsg) -> CalendarDid {
+/// nothing picks it. A month it turns to is said to a screen reader in `words`.
+pub fn Calendar.on(mut c: Calendar, m: CalendarMsg, words: DateWords, mut r: Root) -> CalendarDid {
+    let was = c.day
+    let did = c.does(m)
+    if was.year != c.day.year || was.month != c.day.month { r.say(words.month(c.day)) }
+    did
+}
+
+fn Calendar.does(mut c: Calendar, m: CalendarMsg) -> CalendarDid {
     match m {
         .Step { by } => {
             c.day = c.step(by)
@@ -212,26 +219,14 @@ pub fn DatePicker.set(mut p: DatePicker, value: Option<std.time.Date>) {
 }
 
 /// Does what `m` says.
-pub fn DatePicker.on(mut p: DatePicker, move m: DateMsg) -> DateDid {
+pub fn DatePicker.on(mut p: DatePicker, move m: DateMsg, mut r: Root) -> DateDid {
     match move m {
         .Typed { text } => {
             p.text = move text
             p.refused = false
             .Nothing
         }
-        .Commit => {
-            let was = p.value
-            if p.text.trim().is_empty() {
-                p.set(.None)
-                return if was is .None { .Nothing } else { .Changed }
-            }
-            if p.words.read(p.text, p.cal.today) is .Some(d) && p.cal.has(d) && !p.cal.off(d) {
-                p.set(.Some(d))
-                return if was == .Some(d) { .Nothing } else { .Changed }
-            }
-            p.refused = true
-            .Nothing
-        }
+        .Commit => p.commit(),
         .Flip => {
             p.open = !p.open
             if !p.open { return .Closed { why: .TriggerPress } }
@@ -245,7 +240,7 @@ pub fn DatePicker.on(mut p: DatePicker, move m: DateMsg) -> DateDid {
             .Closed { why }
         }
         .Day { m: day } => {
-            if p.cal.on(day) != .Picked { return .Nothing }
+            if p.cal.on(day, p.words, mut r) != .Picked { return .Nothing }
             let was = p.value
             let now = p.cal.from
             p.set(now)
@@ -255,8 +250,23 @@ pub fn DatePicker.on(mut p: DatePicker, move m: DateMsg) -> DateDid {
     }
 }
 
+/// Reads what is typed.
+priv fn DatePicker.commit(mut p: DatePicker) -> DateDid {
+    let was = p.value
+    if p.text.trim().is_empty() {
+        p.set(.None)
+        return if was is .None { .Nothing } else { .Changed }
+    }
+    if p.words.read(p.text, p.cal.today) is .Some(d) && p.cal.has(d) && !p.cal.off(d) {
+        p.set(.Some(d))
+        return if was == .Some(d) { .Nothing } else { .Changed }
+    }
+    p.refused = true
+    .Nothing
+}
+
 /// What `Root.on` did, heard in `update`: the `field` left is read, as Enter reads it.
 pub fn DatePicker.heard(mut p: DatePicker, did: RootDid, field: ui.Id) -> DateDid {
-    if did is .Moved { moved } && moved.from == field && moved.to != field { return p.on(DateMsg.Commit) }
+    if did is .Moved { moved } && moved.from == field && moved.to != field { return p.commit() }
     .Nothing
 }

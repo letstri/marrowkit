@@ -12,7 +12,7 @@ The first release.
   redirects, and a bounded history with `admit`, `hold` and `land` for data that loads.
 - `flow`: `Resource` with `due` and the suspense phases, `Jobs`, `Kept`, `Beats`.
 - `edit`: the editor's model.
-- `prim`: focus, layers and popups that say why they close, selection, scrolling, field presses, groups that are one Tab stop with arrows in them, placement and the rest of
+- `prim`: focus, layers, popups and menus that say why they close, selection, scrolling, field presses, groups that are one Tab stop with arrows in them, placement and the rest of
   the behaviours, with `Root` as their one owner; `Sprung` and `Glide` for what an app moves by
   hand. `Root.dock` is tabs and splits dragged about a window: `drags`, `seams`, and `Dock.on` for
   what a drop did; what a press changed there moves to its place (`Dock.shown`), and its model names
@@ -45,9 +45,10 @@ The first release.
 - `calendar` and `date_picker` in the kit over `prim.Calendar` and `prim.DatePicker`: a day or a range, bounds and days
   off, a date typed as people write it (`prim.DateWords`). There is no drawer: the sidebar goes over a narrow page.
 - `textarea` in the kit over `prim.Lines`: a text of several lines that grows with it, then scrolls.
-- `context_menu` in the kit over `prim.context`: a menu at the pointer, by a secondary press, Control-click,
+- `context_menu` in the kit over `prim.context` and `prim.Menu`: a menu at the pointer, by a secondary press, Control-click,
   Control-Return or Shift-F10. A node may listen more than once: `prim.event_of` and `pass_on` give its next listener
-  what the one before let pass. `probe.Page.press_with` is a press of any button.
+  what the one before let pass. `probe.Page.press_with` is a press of any button, and
+  `give_with` one event of it.
 - `prim.Column`: a long column of rows of any height, of which only those near what shows are built.
 - `prim.Pointing` and `prim.row_under`: a list's one highlight, moved by the pointer as well as by the keys;
   `prim.LostPress`: a press whose release never came is told, so that hover does not stay with it.
@@ -100,6 +101,26 @@ Take the new `kit/` and the packages together.
   `confirm(mut v, key, c, p, t, { e => … })` take the popup and draw nothing while it is closed.
 - A press outside closes a menu or a popover as it goes down. Tab closes a menu, and goes on from what it opened from; so does
   another app in front.
+- A menu is a `prim.Menu` in place of `ui.kit.MenuState`, its rows `prim.Entry` in place of `ui.kit.MenuEntry`, with one
+  message: `Msg.Open`, `Close`, `Step` and `Take` are `Msg.Size { e: prim.MenuMsg }`, answered by
+  `if a.size.on(move e, rows, mut a.root) is prim.MenuDid.Took { at, .. } { a.chosen = at }`.
+  `select(mut v, key, name, a.size, rows, chosen, placeholder, w, t, { move e => … })` is the control and
+  `select_menu(mut v, key, a.size, rows, chosen, vp, a.root, t, { move e => … })` its list; a button's menu is
+  `menu_button` and `menu`. `menu_layer(a.size, root, key, { move e => … })` is their layer. `menu_opened`,
+  `menu_opened_at` and `menu_lit` are gone: a menu opens lit as what opened it says, and scrolls by itself.
+- A menu's rows may turn on (`Check`, `Radio`) or open a menu beside them (`Submenu`). A press opens it as it goes down and
+  may be let go on a row; opened by the pointer it has nothing lit, and the pointer lights rows. More letters go on from the
+  first, Page Up and Page Down go to its ends, and the arrows stop there in place of going round. A closed select takes
+  letters, and opens by the arrows.
+- The loop passes on what there is to say: `for s in out.said { let _ = lw.sh.a11y_announce(s.text, !s.loud) }` beside
+  `set_cursor`. Without it a toast is silent, since it is no live region any more. `Root.say(text)` says words of your own, and
+  `Root.say_later(text)` once typing rests: `command` and `combobox` say how many they found by it, and a calendar its month.
+- A tooltip comes after 600 ms under the pointer (it was 450), at once for the keyboard, and with no wait within 400 ms of
+  another. Escape puts it away and closes nothing else, and so does another app in front.
+- Three toasts show and the rest wait their turn. None goes while the pointer is over them, the keyboard is in one or the
+  window is behind; Escape takes down the one the keyboard is in. `Root.toasts` is `prim.Toasts` in place of
+  `ui.kit.ToastQueue`: `.items`, and `.shown()` for those on screen. A toast you draw yourself says `prim.toasted(mut v, id)`.
+- A `busy` button says "Loading" after a second (`Root.pending_words`).
 - `popover` is new, and `State.open` is heard as expanded. `State.on` is for a button that stays on or off.
 
 ### If you copied the kit before 28 December 2026
