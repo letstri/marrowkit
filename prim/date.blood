@@ -1,0 +1,154 @@
+namespace prim
+
+// A date in words: how a day is written and read. A date here is a day of the calendar (`std.time.Date`),
+// never a moment: there is no zone in it, and nothing here asks what day it is.
+
+/// Which of a date's three parts comes first where it is read and written.
+@derive(Copy, Eq, Show)
+pub enum DateOrder { DayMonthYear, MonthDayYear, YearMonthDay }
+
+/// The words of a language for dates: its months, its days of the week from Monday, and the order of a date's
+/// parts. English as it stands; Blood knows no locale, so an app in another language gives its own.
+@derive(Eq)
+pub struct DateWords {
+    months: Vec<str> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    days: Vec<str> = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    order: DateOrder = .DayMonthYear,
+}
+
+/// Which day of the week `d` is, Monday 0.
+pub fn week_day(d: std.time.Date) -> u64 { match std.time.weekday(d) { .Mon => 0, .Tue => 1, .Wed => 2, .Thu => 3, .Fri => 4, .Sat => 5, .Sun => 6 } }
+
+priv fn DateWords.month_name(w: DateWords, d: std.time.Date) -> str { let m = d.month.to_u64() - 1; if m < w.months.len() { w.months[m].clone() } else { "${m + 1}" } }
+
+/// "October 2026".
+pub fn DateWords.month(w: DateWords, d: std.time.Date) -> str { if w.order == .YearMonthDay { "${d.year} ${w.month_name(d)}" } else { "${w.month_name(d)} ${d.year}" } }
+
+/// A day as a field shows it, which `read` reads back: "1 October 2026", "October 1, 2026" or "2026-10-01".
+pub fn DateWords.write(w: DateWords, d: std.time.Date) -> str {
+    match w.order {
+        .DayMonthYear => "${d.day.to_u64()} ${w.month_name(d)} ${d.year}",
+        .MonthDayYear => "${w.month_name(d)} ${d.day.to_u64()}, ${d.year}",
+        .YearMonthDay => "$d",
+    }
+}
+
+/// A day in full, as a screen reader hears it: "Thursday, 1 October 2026".
+pub fn DateWords.full(w: DateWords, d: std.time.Date) -> str { let k = week_day(d); if k < w.days.len() { "${w.days[k]}, ${w.write(d)}" } else { w.write(d) } }
+
+/// The first two letters of day `k` of the week, Monday 0: a column's head.
+pub fn DateWords.short(w: DateWords, k: u64) -> str {
+    if k >= w.days.len() { return "" }
+    let at: u64 = 0
+    for _ in 0..2u64 { if at < w.days[k].len() { at = std.text.next_grapheme(w.days[k], at) } }
+    w.days[k][0..at].clone()
+}
+
+/// The day `text` names, as a person types one: its three parts in the language's order between anything at all
+/// ("1.10.26"), a month by its name or the first three letters of it ("1 Oct"), year first when that has four
+/// figures, and eight or six figures alone. Without a year it is `today`'s, and a year of two figures is the
+/// nearest that is at most twenty years ahead. None for what names no day.
+pub fn DateWords.read(w: DateWords, text: str, today: std.time.Date) -> Option<std.time.Date> {
+    let nums: Vec<str> = []
+    let month: Option<u64> = .None
+    let (at, glued): (u64, bool) = (0, false)
+    while at < text.len() {
+        let (kind, to) = run_at(text, at)
+        let part = text[at..to].clone()
+        if kind == 1 { nums.push(part) }
+        else if kind == 2 && !glued {
+            if w.named(part) is .Some(m) {
+                if month is .Some(_) { return .None }
+                month = .Some(m)
+            } else if !w.days.any(|d| starts_as(d, part, 2)) { return .None }
+        }
+        // "1st", "10月": what is stuck to a number is no word of its own.
+        glued = kind == 1
+        at = to
+    }
+    let n = nums.len()
+    if month is .Some(m) {
+        if n == 1 { return day_of(today.year.to_i64(), m, figures(nums[0])) }
+        if n != 2 { return .None }
+        let year_first = nums[0].len() == 4 || (w.order == .YearMonthDay && nums[1].len() < 4)
+        let (y, d) = if year_first { (nums[0].clone(), nums[1].clone()) } else { (nums[1].clone(), nums[0].clone()) }
+        return day_of(year_of(y, today)?, m, figures(d))
+    }
+    if n == 1 {
+        let s = nums[0].clone()
+        if s.len() != 8 && s.len() != 6 { return .None }
+        let y = s.len() - 4
+        let cut: Vec<str> = match w.order { .YearMonthDay => [s[0..y].clone(), s[y..y + 2].clone(), s[y + 2..].clone()], _ => [s[0..2].clone(), s[2..4].clone(), s[4..].clone()] }
+        if w.in_order(cut, today) is .Some(d) { return .Some(d) }
+        if s.len() == 6 { return .None }
+        return day_of(figures(s[0..4]).to_i64(), figures(s[4..6]), figures(s[6..]))
+    }
+    if n == 2 {
+        let (a, b) = (figures(nums[0]), figures(nums[1]))
+        return if w.order == .DayMonthYear { day_of(today.year.to_i64(), b, a) } else { day_of(today.year.to_i64(), a, b) }
+    }
+    if n != 3 { return .None }
+    if nums[0].len() == 4 { return day_of(figures(nums[0]).to_i64(), figures(nums[1]), figures(nums[2])) }
+    w.in_order(nums, today)
+}
+
+priv fn DateWords.in_order(w: DateWords, p: Vec<str>, today: std.time.Date) -> Option<std.time.Date> {
+    match w.order {
+        .DayMonthYear => day_of(year_of(p[2], today)?, figures(p[1]), figures(p[0])),
+        .MonthDayYear => day_of(year_of(p[2], today)?, figures(p[0]), figures(p[1])),
+        .YearMonthDay => day_of(year_of(p[0], today)?, figures(p[1]), figures(p[2])),
+    }
+}
+
+/// The month `word` names, whole or by three letters or more of its start.
+priv fn DateWords.named(w: DateWords, word: str) -> Option<u64> {
+    for i in 0..w.months.len() { if starts_as(w.months[i], word, 3) { return .Some(i + 1) } }
+    .None
+}
+
+/// Whether `word` is `name` or its start, `least` letters of it or more, in capitals or not.
+priv fn starts_as(name: str, word: str, least: u64) -> bool {
+    let (a, b) = (std.text.lower(name), std.text.lower(word))
+    a == b || (std.text.char_count(b) >= least && a.starts_with(b))
+}
+
+/// The run of one kind from `at`: 1 figures, 2 letters, 0 the rest; and where it ends.
+priv fn run_at(text: str, at: u64) -> (u64, u64) {
+    let (kind, to): (u64, u64) = (0, at)
+    while to < text.len() {
+        let c = std.text.decode_char(text, to)
+        let next = to + c.len
+        let k: u64 = if text.byte(to) >= 48u8 && text.byte(to) <= 57u8 { 1 } else if std.text.is_alphabetic(c.c) { 2 } else { 0 }
+        if to > at && k != kind { break }
+        kind = k
+        to = next
+    }
+    (kind, to)
+}
+
+/// The number figures `s` are; one far too long is none a date has.
+priv fn figures(s: str) -> u64 {
+    if s.len() > 8 { return 99999999 }
+    let n: u64 = 0
+    let b: [u8] = s
+    for x in b { n = n * 10 + (x - 48u8).to_u64() }
+    n
+}
+
+/// The year figures `s` are: four as they are, two the nearest at most twenty years after `today`'s.
+priv fn year_of(s: str, today: std.time.Date) -> Option<i64> {
+    let y = figures(s).to_i64()
+    if s.len() == 4 { return .Some(y) }
+    if s.len() != 2 { return .None }
+    let now = today.year.to_i64()
+    let near = std.i64.div_floor(now, 100) * 100 + y
+    .Some(if near > now + 20 { near - 100 } else if near + 100 <= now + 20 { near + 100 } else { near })
+}
+
+/// The day of those three numbers, when there is one.
+priv fn day_of(year: i64, month: u64, day: u64) -> Option<std.time.Date> {
+    if year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    let last = std.time.days_in_month(year.to_i32(), std.time.Month(month.to_u8()))
+    if day > last.to_u64() { return .None }
+    .Some(std.time.Date { year: year.to_i32(), month: std.time.Month(month.to_u8()), day: std.time.Day(day.to_u8()) })
+}

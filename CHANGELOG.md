@@ -37,6 +37,8 @@ The first release.
   is the part of a control its ring goes round.
 - `accordion` and `collapsible`, `card`, `avatar` and `avatar_group`, and `breadcrumb`, which gives way in its middle
   (`prim.crumbs_hidden`), in the kit.
+- `calendar` and `date_picker` in the kit over `prim.Calendar` and `prim.DatePicker`: a day or a range, bounds and days
+  off, a date typed as people write it (`prim.DateWords`). There is no drawer: the sidebar goes over a narrow page.
 - `textarea` in the kit over `prim.Lines`: a text of several lines that grows with it, then scrolls.
 - `context_menu` in the kit over `prim.context`: a menu at the pointer, by a secondary press, Control-click,
   Control-Return or Shift-F10. `probe.Page.press_with` is a press of any button.

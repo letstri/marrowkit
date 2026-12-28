@@ -6,7 +6,7 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Lines { m: prim.LinesMsg }, Slide { m: prim.SliderMsg }, Side { m: prim.SidebarMsg }, Close, Focused { turn: prim.Turn } }
+priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Lines { m: prim.LinesMsg }, Slide { m: prim.SliderMsg }, Side { m: prim.SidebarMsg }, Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Close, Focused { turn: prim.Turn } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
@@ -52,8 +52,36 @@ priv fn Did.words(d: Did) -> str {
             prim.LinesMsg.Paste => "paste",
             prim.LinesMsg.Edit { op } => if op == (prim.EditOp.Insert { text: "\n" }) { "a new line" } else { "an edit" },
         },
+        Did.Day { m } => day_words(m),
+        Did.Date { m } => match m {
+            prim.DateMsg.Typed { text } => "text $text",
+            prim.DateMsg.Commit => "read",
+            prim.DateMsg.Flip => "calendar",
+            prim.DateMsg.Close => "close",
+            prim.DateMsg.Day { m } => day_words(m),
+        },
         Did.Close => "close",
         Did.Focused { .. } => "focus",
+    }
+}
+
+priv fn day_words(m: prim.CalendarMsg) -> str {
+    match m {
+        prim.CalendarMsg.Step { by } => match by {
+            prim.DayStep.Back => "the day before",
+            prim.DayStep.On => "the next day",
+            prim.DayStep.Up => "a week back",
+            prim.DayStep.Down => "a week on",
+            prim.DayStep.WeekStart => "the week's first",
+            prim.DayStep.WeekEnd => "the week's last",
+            prim.DayStep.MonthBack => "a month back",
+            prim.DayStep.MonthOn => "a month on",
+            prim.DayStep.YearBack => "a year back",
+            prim.DayStep.YearOn => "a year on",
+        },
+        prim.CalendarMsg.Take => "pick",
+        prim.CalendarMsg.Escape => "let go",
+        _ => "day",
     }
 }
 
@@ -266,6 +294,25 @@ priv fn show_combobox(mut v: ui.View<Did>, t: Theme) {
     v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => combobox(mut v, "bird", "Bird", "Pick a bird", c, 240.0, false, t, { move m => Did.Combo { m } }) }
         combobox_list(mut v, "birds", c, ui.Rect.new(SPACE_4, SPACE_4, 240.0, FIELD_H), ui.Rect.new(0.0, 0.0, v.width(), v.height()), NoneFound {}, prim.Root {}, t.body, t, { move m => Did.Combo { m } })
+    }
+}
+
+/// A month to pick a day from, or a range of them.
+priv fn show_calendar(mut v: ui.View<Did>, t: Theme) {
+    let october: fn(u8) -> std.time.Date = { day => std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(day) } }
+    let stay = prim.Calendar { range: true, from: .Some(october(13)), to: .Some(october(16)), off_week: [6], ..prim.Calendar.on_day(october(8)) }
+    calendar(mut v, "stay", stay, prim.DateWords {}, t, { m => Did.Day { m } })
+}
+
+/// A field for a day: typed as one writes it, or picked from a calendar.
+priv fn show_date_picker(mut v: ui.View<Did>, t: Theme) {
+    let october: fn(u8) -> std.time.Date = { day => std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(day) } }
+    let due = prim.DatePicker.new(prim.Calendar { least: october(8), ..prim.Calendar.on_day(october(8)) }, .Some(october(22)), prim.DateWords {})
+    due.open = true
+    due.cal.day = october(22)
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => date_picker(mut v, "due", "Due", "1 October 2026", due, 240.0, t, { move m => Did.Date { m } }) }
+        date_picker_panel(mut v, "month", due, ui.Rect.new(SPACE_4, SPACE_4, 240.0, FIELD_H), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t.body, t, { move m => Did.Date { m } })
     }
 }
 
@@ -527,6 +574,8 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "card" => show_card(mut v, t),
         "avatar" => show_avatar(mut v, t),
         "breadcrumb" => show_breadcrumb(mut v, t),
+        "calendar" => show_calendar(mut v, t),
+        "date-picker" => show_date_picker(mut v, t),
         "tile" => show_tile(mut v, t),
         "viewer" => show_viewer(mut v, t),
         "on-focus" => part_focus(mut v, t),

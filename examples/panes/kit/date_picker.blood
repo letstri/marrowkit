@@ -1,0 +1,52 @@
+namespace panes
+
+// A field for a day: typed as a person writes one, or picked from a calendar that opens beside it.
+
+/// The field, `w` wide, `name` to a screen reader: what is typed is read as Enter is pressed or the keyboard leaves
+/// ("1.10", "1 Oct 26", "2026-10-01"), then written out in full; what names no day there is to pick stays as it was
+/// typed, `p.refused`, for `labelled` to say why. Its button opens the calendar, and so does Option-Down.
+/// `placeholder` shows how a day is written.
+pub fn date_picker<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, name: str, placeholder: str, p: prim.DatePicker, w: f32, t: Theme, send: |move prim.DateMsg| -> Msg) {
+    let (commit, flip) = (send(prim.DateMsg.Commit), send(prim.DateMsg.Flip))
+    let say = if p.value is .Some(d) { "Choose $name, ${p.words.full(d)}" } else { "Choose $name" }
+    v.row(key, ui.Box { w: .Fixed { pt: w } }) { mut v =>
+        field_with(mut v, "box", name, "", placeholder, p.text, .Outline, p.refused, true, .None, t, { move s => send(prim.DateMsg.Typed { text: move s }) }) { mut v =>
+            v.on_key(ui.KeyIn.Enter, ui.Mods {}, commit.clone())
+            v.on_key(ui.KeyIn.Down, ui.Mods { opt: true }, flip.clone())
+            button_in(mut v, "open", "calendar", say, .Ghost, .IconSm, State { open: p.open }, .Some(flip.clone()), t)
+        }
+        prim.anchor(mut v)
+    }
+}
+
+/// The room round the calendar in its panel.
+priv const DATE_PAD: f32 = SPACE_2
+
+/// Its calendar, drawn in the window's root stack while `p.open`, against `anchor` (`date_picker_box`'s box) in the
+/// window `vp`: on the day picked, else today. A press or Enter on a day picks it and closes; Escape, a press off
+/// it and Tab past its last control close it. Its `prim.Layer` is `date_picker_layer`'s.
+pub fn date_picker_panel<Msg>(mut v: ui.View<Msg>, key: str, p: prim.DatePicker, anchor: ui.Rect, vp: ui.Rect, r: prim.Root, paper: ui.Color, t: Theme, send: |move prim.DateMsg| -> Msg) {
+    let edge = (DATE_PAD + PANEL_PAD + HAIRLINE) * 2.0
+    let at = prim.place_at(anchor, CALENDAR_W + edge, CALENDAR_H + edge, vp, .Below, .Start, SPACE_2)
+    panel(mut v, key, at, at.y < anchor.y, r, paper, t) { mut v =>
+        v.col("in", ui.Box { pad: ui.Insets.all(DATE_PAD) }) { mut v => calendar(mut v, "month", p.cal, p.words, t, { m => send(prim.DateMsg.Day { m }) }) }
+    }
+}
+
+/// Where date picker `key` (declared in scope `under`) has its field, and the box its calendar opens from.
+pub fn date_picker_field(under: ui.Id, key: str) -> ui.Id { date_picker_box(under, key).child("field") }
+pub fn date_picker_box(under: ui.Id, key: str) -> ui.Id { under.child(key).child("box") }
+
+/// The layer of `date_picker_panel` `key` under `under`, for the app's list while it is open: `close` is
+/// `DateMsg.Close`'s message.
+pub fn date_picker_layer<Msg>(under: ui.Id, key: str, move close: Msg) -> prim.Layer<Msg> {
+    let root = panel_id(under, key)
+    prim.Layer { scope: prim.Scope { root, home: calendar_days(root.child("in"), "month") }, close: move close }
+}
+
+/// What the window's turn (`Root.frame`'s) asks of it, for `DatePicker.on`: the field left is read, and the
+/// calendar left by Tab closes. `panel` is the key of its panel under `over`.
+pub fn date_picker_turned(p: prim.DatePicker, turn: prim.Turn, under: ui.Id, key: str, over: ui.Id, panel: str) -> Option<prim.DateMsg> {
+    let month = panel_id(over, panel).child("in").child("month")
+    p.turned(turn, date_picker_field(under, key), [month.child("days"), month.child("head").child("back"), month.child("head").child("on")])
+}

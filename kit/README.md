@@ -113,6 +113,25 @@ and `avatar_group` several with "+3". `breadcrumb.blood` gives way in its middle
         menu(mut v, "menu", at, vp, a.root, crumb_entries(mut v, a.path, 320.0), a.menu, 180.0, t.body, t, { s => Msg.Step { s } }, { i => Msg.Go { i: from + i } })
     }
 
+`calendar.blood` is a month of days, `date_picker.blood` a field for one with a calendar beside it. They are days and
+not moments: `std.time.Date`, and what day it is today is the app's to say. `prim.Calendar` has the bounds, the days
+off and the first day of the week, `prim.DateWords` the names of an app's language and the order it writes a date in:
+
+    // In the app's state.
+    due: prim.DatePicker = prim.DatePicker.new(prim.Calendar { least: today, off_week: [5, 6], ..prim.Calendar.on_day(today) }, .None, prim.DateWords {})
+
+    // In draw; then in the window's root stack, and its layer in the app's list of layers.
+    date_picker(mut v, "due", "Due", "1 October 2026", a.due, 240.0, t, { move m => Msg.Due { m } })
+    if a.due.open && a.root.rect(date_picker_box(page, "due")) is .Some(at) { date_picker_panel(mut v, "due-month", a.due, at, vp, a.root, t.body, t, { move m => Msg.Due { m } }) }
+    if a.due.open { out.push(date_picker_layer(ui.key("root"), "due-month", Msg.Due { m: .Close })) }
+
+    // In update; and what `Root.took` is given, for a field that is left.
+    if a.due.on(m) == .Changed { save(a.due.value) }
+    if date_picker_turned(a.due, turn, page, "due", ui.key("root"), "due-month") is .Some(m) { … }
+
+There is no drawer: on a Mac what comes over a window and waits is a `dialog`, and what stands at its edge is the
+`sidebar`, which goes over the page where a window is narrow.
+
 `markdown.blood` is Markdown (GFM). The app keeps a `Markdown`, which holds the text already read,
 and draws it by one call:
 
