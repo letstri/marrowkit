@@ -376,7 +376,7 @@ what holds.
 | layer-escape-field-first | command, a field with Clear in a popover | type, Escape | text empty, layer open |
 | layer-returns | every layer | focus trigger, Enter, Escape | Focus Trigger, ringed |
 | layer-returns-pointer | every layer | Press trigger, Escape | focus at home, no ring (§2.3) |
-| layer-press-home, layer-click-home | every layer, the image viewer too, in a window whose home is a field | from the field, Press trigger, or a click quicker than a frame; Escape | open, no ring; focus on the field |
+| layer-press-home, layer-click-home | every layer, the image viewer too, in a window whose home is a field | from the field, Press trigger, or a click quicker than a frame; Escape | open, no ring and nothing filled as pressed; focus on the field |
 | viewer-takes-keyboard | image viewer, dialog, alert | from a field its box covers, Press trigger; Tab, Tab | focus inside it |
 | dialog-tab-round | dialog, alert | open, Tab × (stops + 1) | focus on its first stop, never outside |
 | dialog-first-focus | dialog | open by key | its autofocus mark, else its first control |

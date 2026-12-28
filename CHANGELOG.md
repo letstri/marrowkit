@@ -159,6 +159,8 @@ Take the new `kit/` and the packages together.
 - What a click opens is the pointer's however quick the click was: its home is not ringed, and Escape gives the
   keyboard to the window's home. Give `FrameIn.press`: a modal layer drawn over what was pressed leaves no other trace of it.
 - A layer a key opens gives the keyboard back to the field it was in, though a press put the caret there.
+- A control the keyboard came to by a press looks as it does at rest: it was filled as if held down, with no ring.
+- Tab goes about in a modal layer that is not on `ui`'s overlay, and never in the window under it.
 
 ### If you copied the kit before 28 December 2026
 
