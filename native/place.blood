@@ -1,14 +1,16 @@
 namespace native
 
-// Where a program's files are, bare and as an application.
+// Where a program's files are, bare and as an application, and where it may write.
 
-/// The folder of a program's own files for the program at exe, ending in "/": an application's
-/// Contents/Resources when exe is inside a bundle, else "", the folder the program was started in,
-/// which is where a program run from its source keeps them.
+/// The folder of a program's own files for the program at exe, ending in "/": an application's own when exe is inside one,
+/// as `marrow` lays it out, Contents/Resources in a Mac's bundle and lib/<program>/resources in a Linux package. Else "",
+/// the folder the program was started in, which is where a program run from its source keeps them.
 pub fn resources_of(exe: str) -> str {
     let cut = exe.rfind("/") ?? return ""
     let dir = exe[0..cut].clone()
-    if dir.ends_with("/Contents/MacOS") { "${dir[0..dir.len() - 5]}Resources/" } else { "" }
+    if dir.ends_with("/Contents/MacOS") { return "${dir[0..dir.len() - 5]}Resources/" }
+    if dir.ends_with("/lib${exe[cut..exe.len()]}") { return "${dir}/resources/" }
+    ""
 }
 
 /// The running program's own files: resources_of its own path.
@@ -17,12 +19,21 @@ pub fn resources() -> str needs { std.sys.Process } {
     resources_of(exe)
 }
 
-/// Whether the running program is inside an application bundle.
+/// Whether the running program is part of an application: a Mac's bundle or a Linux package.
 pub fn bundled() -> bool needs { std.sys.Process } { !resources().is_empty() }
 
-/// Where an application keeps what it writes: Application Support/<id> in the person's Library.
-/// "" with no home folder.
+/// Where an application keeps what it writes: Application Support/<id> in the person's Library on a Mac, <id> in
+/// XDG_DATA_HOME or ~/.local/share on Linux. "" with no home folder, and on a system it does not know.
 pub fn support(id: str) -> str needs { std.sys.Env } {
-    let home = std.sys.Env.var("HOME") ?? return ""
-    "${home}/Library/Application Support/${id}"
+    support_of(std.os.target(), std.sys.Env.var("HOME") ?? "", std.sys.Env.var("XDG_DATA_HOME") ?? "", id)
+}
+
+/// `support` for a system, a home folder and a data folder, "" for none.
+pub fn support_of(os: std.os.Os, home: str, data: str, id: str) -> str {
+    match os {
+        .MacOs => if home.is_empty() { "" } else { "${home}/Library/Application Support/${id}" },
+        // One that is no whole path is to be ignored, says the standard that names it.
+        .Linux => if data.starts_with("/") { "${data}/${id}" } else if home.is_empty() { "" } else { "${home}/.local/share/${id}" },
+        _ => "",
+    }
 }
