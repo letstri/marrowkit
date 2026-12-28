@@ -192,7 +192,6 @@ Each folder has a README: how it is used, the rules worth knowing and what is le
 - **Package names are short and shared.** Blood requires a fetched package's namespace to be its
   name, so the packages are called `rx`, `route`, `flow`, `edit`, `prim`, `probe`, `snap`,
   `native`, `update` and `marrow`, not `marrowkit.rx`. An app cannot also depend on another package of one of those names.
-- **Installing takes grants written by hand** (above).
 - **The kit is one look**: a pixel style in a dark and a light theme, set in Geist. Changing it
   is editing `kit/theme.blood` in your copy. The newer components (checkbox,
   switch, radio group, menu, select, dialog, tooltip, toast, progress, badge, and all that came after them, from the

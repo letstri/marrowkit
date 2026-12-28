@@ -300,7 +300,12 @@ priv fn source(c: Ctx) -> Source needs { std.sys.Fs, std.sys.Process } fails { S
     if !exists("$all/package.blood") { fail Stop { why: "marrow ${c.args[0]} runs in a clone of MarrowKit, from its example", code: 2 } }
     let url = opt(c.args, "--kit")
     let rev = opt(c.args, "--rev")
-    if url.is_empty() { url = "file://${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}" }
+    if url.is_empty() {
+        // Where the clone is from, when every machine can fetch this commit there; else the clone itself. An address with a name or a token in it is not written down.
+        let origin = ask(["git", "remote", "get-url", "origin"], c.dir).trim().clone()
+        let pushed = rev.is_empty() && !ask(["git", "branch", "-r", "--contains", "HEAD"], c.dir).trim().is_empty()
+        url = if pushed && origin.starts_with("https://") && !origin.contains("@") { origin } else { "file://${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}" }
+    }
     if rev.is_empty() { rev = ask(["git", "rev-parse", "HEAD"], c.dir).trim() }
     let path = ask(["git", "rev-parse", "--show-prefix"], all).trim()
     if path.ends_with("/") { path = path[0..path.len() - 1].clone() }
@@ -345,10 +350,12 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
                 if !n.ends_with(".blood") || n == "package.blood" || n == "gallery.blood" || n == "site.blood" || n == "site_tests.blood" { continue }
                 let text = read("${c.dir}/${folder}${n}")?
                 if text.starts_with("namespace ${c.exe}") { text = "namespace ${pkg}${text[10 + c.exe.len()..text.len()]}" }
-                if n == "main.blood" { text = drop_lines(text, "site") }
-                // Its own name, and its fonts where the new app keeps them: beside it.
-                if n == "ship.blood" { text = text.replace("name: \"${app.name}\"", "name: \"${title}\"").replace("from: \"../../fonts\"", "from: \"fonts\"") }
-                put("${dest}/${folder}${n}", text.replace(app.id, id))?
+                if n == "main.blood" { text = drop_lines(text, "site").replace("\"${app.name}\"", "\"${title}\"") }
+                // Its own name and address, and its fonts where the new app keeps them: beside it.
+                if n == "ship.blood" { text = text.replace("name: \"${app.name}\"", "name: \"${title}\"").replace("makes ${app.name} an", "makes ${title} an").replace("from: \"../../fonts\"", "from: \"fonts\"") }
+                text = text.replace(app.id, id)
+                if n == "ship.blood" { for s in app.schemes { text = text.replace("\"$s\"", "\"${pkg.replace("_", "-")}\"") } }
+                put("${dest}/${folder}${n}", text)?
             }
         }
         let fonts = if exists("${c.dir}/fonts") { "${c.dir}/fonts" } else { "${home}/fonts" }

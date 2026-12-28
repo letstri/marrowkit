@@ -14,7 +14,7 @@
 #              behaviours in probe), it checks, tests, lints and builds, writes
 #              its pages as static HTML, and an app started from it as its README says checks and tests
 #   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
-#              back with the system's own tools; an app made by "marrow new" builds from its own folder; a
+#              back with the system's own tools; site/pages/install.md is followed step by step, the app it makes built from its own folder; a
 #              Blood app with nothing of the kit is built, packaged, signed ad hoc and opened; then
 #              proof/: a stand-in with every field of the description, each read back, and each mistake told;
 #              and one that updates itself, against a host, an archive, a disk and a maker that do it harm
@@ -303,13 +303,12 @@ ship() {
     sum=$(sed -n "s/  Tasks-$version-arm64.zip$//p" "$dist/SHA256SUMS.txt")
     [ "$(plutil -extract files.0.sha256 raw "$dist/latest-mac-arm64.json")" = "$sum" ] || die "the feed does not hold the zip's checksum"
 
-    say "ship: a new app, made by marrow new"
+    say "ship: the install page, every step of it that needs no account"
     consumer
     export BLOOD_PKG_CACHE="$tmp/cache"
     run blood pkg fetch
-    run examples/tasks/marrow new "$tmp/field-notes" --name "Field Notes" --id com.example.field-notes --kit "file://$tmp/repo" --rev "$rev"
-    (cd "$tmp/field-notes" && as_app blood test && run ./marrow release)
-    (cd / && "$tmp/field-notes/dist/Field Notes.app/Contents/MacOS/field_notes" --where) | grep -q 'bundled=true.*fonts=true' || die "the new app does not find its fonts"
+    run node proof/install.ts "file://$tmp/repo" "$rev"
+    tail -1 "$tmp/log"
     say "ship: a Blood app on ui alone, with marrow and nothing of the kit"
     run node proof/bare.ts "file://$tmp/repo" "$rev"
     tail -1 "$tmp/log"

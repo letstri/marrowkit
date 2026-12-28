@@ -627,9 +627,8 @@ from the other, nor from the Mac's. A Linux app alone has no Mac job. The key is
 
 **Proved** by `sh proof/linux.sh`, which needs Docker and is apart from `check.sh`, on arm64: a stand-in app released, sealed, installed, updated from a host on
 127.0.0.1, taken back, and each forgery refused; then the tasks example's .deb and AppImage opened under a virtual display in clean Debian 12, Ubuntu 22.04 and 24.04, the AppImage in Fedora 43 too, each
-window looked at. RHEL 9 follows from its glibc and was not opened. **Not proved**: a real graphics card or desktop, a real run on GitHub, and what is written of x86_64 in the next line.
-
-{x64}
+window looked at. RHEL 9 follows from its glibc and was not opened. **Not proved**: a real graphics card or desktop, a real run on GitHub,
+and a window on x86_64. There the example was built and packaged in an emulator, whose software drawing ends before the first frame; it was never opened on a machine of that kind.
 
 **Known limits**
 
