@@ -212,6 +212,8 @@ pub struct FrameOut {
     cleared: bool = false,
     /// The window just went behind another: let hover go.
     left: bool = false,
+    /// The one-line field the pointer just pressed, whether or not it had the keyboard.
+    field: ui.Id = ui.Id.none(),
     /// The layers a person just meant to close, by their roots, and why (`sends`).
     shut: Vec<(ui.Id, Why)> = [],
     /// Nanoseconds until the root next changes by the clock alone (a caret's blink, a tooltip's
@@ -232,12 +234,16 @@ pub fn FrameOut.sends<Msg: std.Clone>(o: FrameOut, layers: Vec<Layer<Msg>>, wrap
         let m = wrap(RootMsg.Turn { turn })
         out.push(m.clone())
     }
+    if !o.field.is_none() {
+        let m = wrap(RootMsg.Field { field: o.field })
+        out.push(m.clone())
+    }
     for (root, why) in o.shut { for l in layers { if l.scope.root == root { if l.says(why) is .Some(m) { out.push(m.clone()) } } } }
     out
 }
 
-/// The turn, when it says something: a move of focus, a focus to ask for or a field pressed.
-fn FrameOut.told(o: FrameOut) -> Option<Turn> { if o.turn.moved is .Some(_) || !o.turn.ask.is_none() || !o.turn.pressed.is_none() { .Some(o.turn) } else { .None } }
+/// The turn, when it says something: a move of focus, or a focus to ask for.
+fn FrameOut.told(o: FrameOut) -> Option<Turn> { if o.turn.moved is .Some(_) || !o.turn.ask.is_none() { .Some(o.turn) } else { .None } }
 
 /// What the control with the keyboard is: text when `ui` knows it as a field or a primitive marked
 /// it typed in; quiet when marked so, named in `quiet`, or while it is the text a press selected in;
@@ -406,7 +412,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     // 5. One-line fields: words, lines and drags.
     let came = r.field_press.due is .Some(_)
     if r.field_press.sync(mut scene, f.press, f.held) { out.again = true }
-    if came { out.turn.pressed = r.field_press.took }
+    if came { out.field = r.field_press.took }
     // A press just come is taken a frame later.
     if r.field_press.due is .Some(_) { out.wake(1) }
     // 6. The caret: lit from each move, away between blinks and while there is a selection.
@@ -555,10 +561,11 @@ priv fn Root.turn_page<Msg>(mut r: Root, scene: ui.Scene<Msg>, to: Page) {
 /// What has the keyboard, or what is being given it.
 pub fn Root.wanted(r: Root) -> ui.Id { if r.focus.ask.is_none() { r.focus.at } else { r.focus.ask } }
 
-/// What the root sends: its turns (from `root` and `Root.frame`), the pointer down off what is open (`Off`), a press over selectable text
+/// What the root sends: its turns (from `root` and `Root.frame`), a one-line field pressed (`Field`, for what a
+/// press in it opens: `Combo.heard`), the pointer down off what is open (`Off`), a press over selectable text
 /// (`select_input`), a drag of a scroller's thumb (`scroller`, of scroll view `list`), a toast dismissed.
 @derive(Eq)
-pub enum RootMsg { Turn { turn: Turn }, Off, Press { p: Press }, Thumb { list: ui.Id, kind: ui.DragKind, dy: f32 }, Untoast { id: u64 } }
+pub enum RootMsg { Turn { turn: Turn }, Field { field: ui.Id }, Off, Press { p: Press }, Thumb { list: ui.Id, kind: ui.DragKind, dy: f32 }, Untoast { id: u64 } }
 
 /// What `Root.on` did that an app may act on: the keyboard moved, for it to end what a blur ends there.
 @derive(Copy, Eq, Show)
@@ -569,6 +576,7 @@ pub enum RootDid { Nothing, Moved { moved: Moved } }
 pub fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid {
     match move e {
         RootMsg.Turn { turn } => return r.took(turn, mut cmds),
+        RootMsg.Field { .. } => (),
         RootMsg.Off => r.off = true,
         RootMsg.Press { p } => r.press(p),
         RootMsg.Thumb { list, kind, dy } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].drag(kind, dy) },
