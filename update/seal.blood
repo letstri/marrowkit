@@ -73,6 +73,7 @@ pub fn signed_by(key: str, what: Signed, dir: str) -> bool needs { std.sys.Fs, s
     if std.crypto.ed25519_verify_bytes(raw, std.bytes.of_str(what.words), s) != .Valid { return false }
     let at = "${dir}/proof-${std.sys.Process.pid()}"
     gone(at)
+    swept(dir)
     let made = try {
         std.sys.Fs.create_dir_mode(at, 448)?
         std.sys.Fs.write("${at}/key", std.bytes.of_str(key_file(k)))?
@@ -83,6 +84,16 @@ pub fn signed_by(key: str, what: Signed, dir: str) -> bool needs { std.sys.Fs, s
     let good = made && does(["/usr/bin/openssl", "pkeyutl", "-verify", "-pubin", "-inkey", "${at}/key", "-rawin", "-in", "${at}/words", "-sigfile", "${at}/signature"])
     gone(at)
     good
+}
+
+/// What a proof cut off by its app's end left in dir: the folders of processes that are no more.
+priv fn swept(dir: str) needs { std.sys.Fs, std.sys.Process } {
+    let all = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+    for e in all {
+        if !e.name.starts_with("proof-") { continue }
+        let pid = e.name.replace("proof-", "").parse_u64() ?? 0
+        if pid > 0 && !alive(pid) { gone("${dir}/${e.name}") }
+    }
 }
 
 /// The seal of the file at path, when key's holder made it over the bytes before it.

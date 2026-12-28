@@ -233,6 +233,8 @@ async function refused(what: string, why: string, fetched = false) {
 
   must("rollback", "42", "--to", join(one, FEED), "--from", join(two, FEED), "--dist", join(tmp, "back"))
   served = { ...first, ...files(join(tmp, "back")) }
+  // As of an app that ended in the middle of a proof: no process has this number.
+  mkdirSync(join(m.up, "proof-99999999"))
   open(m)
   await sleep(300)
   tell(m, "check")
@@ -240,6 +242,7 @@ async function refused(what: string, why: string, fetched = false) {
   tell(m, "restart")
   await until("the older build starts", () => log(m).split("0.1.0 starts").length === 3, m)
   same("and stands there", buildOf(m), "41")
+  await until("and is well too", () => left(m).length === 0, m)
   await quit(m)
   same("and nothing is left over", left(m), [])
 }
