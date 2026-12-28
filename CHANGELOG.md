@@ -29,6 +29,10 @@ The first release.
 - The kit: the components listed in its README, in two themes, moving by `motion.blood`'s springs. `markdown` draws
   GFM: it selects, copies, streams, and leaves links, images and fences of its own kind to the app.
 - `prim.Column`: a long column of rows of any height, of which only those near what shows are built.
+- `prim.Pointing` and `prim.row_under`: a list's one highlight, moved by the pointer as well as by the keys;
+  `prim.LostPress`: a press whose release never came is told, so that hover does not stay with it.
+- `Dock.single`: groups of one key, with no tabs, whose middle takes the key's place; `Tiles.swap` has two groups
+  change places, there at once, as they would cross.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page
   is also Markdown, listed in `llms.txt`.
@@ -69,6 +73,15 @@ Take the new `kit/` and the packages together.
 - A press outside closes a menu or a popover as it goes down. Tab closes a menu, and goes on from what it opened from; so does
   another app in front.
 - `popover` is new, and `State.open` is heard as expanded. `State.on` is for a button that stays on or off.
+
+### If you copied the kit before 28 December 2026
+
+- `list_row` and its kin show no hover: the list's one highlight (`lit`) follows the pointer (`prim.row_under`). A row
+  outside such a list, or in one with no highlight, says `loose: true`. `lit_surface` is the box of a row you draw.
+- `title_edit` takes what a screen reader hears before it is pressed (`said`) after its title.
+- A chip with no message is heard as a word, not as a control that is off.
+- An icon button is as wide as its mark and padding; `notice_bar` is `NOTICE_BAR_H` tall, as a control, in `TEXT_SM`; what
+  `land` moves is whole from its first frame; the gear is drawn on twelve by twelve; the dark `accent` is a little stronger.
 
 ### If you copied the kit before 27 December 2026
 

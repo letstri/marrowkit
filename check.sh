@@ -123,6 +123,8 @@ consumer() {
 as_app() { (export BLOOD_PKG_CACHE="$tmp/cache" BLOOD_PKG_ALLOW_LOCAL=1; run "$@"); }
 
 desktop() {
+    # Docking's model is for any platform, as prim/README.md says: only dock_ui.blood is of a window.
+    if grep -nE '(^|[^A-Za-z_."])ui\.[A-Za-z]' prim/tiles.blood prim/strip.blood prim/pan.blood prim/dock.blood prim/flight.blood | grep -vE '^[^:]*:[0-9]+: *//' >&2; then die "docking's model names ui (above)"; fi
     # The tree: every package, and a package for each README block that is an app of its own.
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;

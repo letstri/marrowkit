@@ -5,8 +5,8 @@ leaves to the app. Focus and its ring (ringed only when the keyboard brought it,
 text), focus given back when a press leaves it on a button or a layer closes, layers that close
 on Escape and on a press outside, text selection, the caret's blink, the pointer's shape,
 scroll views read back and scrolled by Page Down, Page Up, Home, End and Space, the keyboard put on
-a new screen, a group as one Tab stop with arrows in it, tooltips' timing, placement of panels against their
-controls. Every ink, font and radius is a parameter: looks are a kit's.
+a new screen, a group as one Tab stop with arrows in it, a list's one highlight moved by the pointer too, tooltips'
+timing, placement of panels against their controls. Every ink, font and radius is a parameter: looks are a kit's.
 
 It is on by default through one value and three calls (a fourth where a panel opens over a dialog).
 
@@ -98,6 +98,12 @@ where it is with the speed it has, `at(now, spring)` is its value in the frame d
 another. It is a closed form of the time and knows no `ui`, so a test reads it at any moment. `prim.Glide` says for how long siblings may glide after
 a change, where the same rows must not when they scroll.
 
+A list has one highlight, moved by the arrows and by the pointer, as a menu's is: `prim.Pointing` in the
+app's state says once a frame (`moved(scene)`) whether the pointer itself moved, so a list that opens,
+narrows or scrolls under a still pointer keeps the row the keys chose, and `prim.row_under(scene, view, rows)`
+is the row it moved to. `prim.LostPress` tells of a press whose release never came (a native menu took it),
+for the app to cancel: until then `ui` gives nothing the hover.
+
 The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim.FieldPress`,
 `prim.rove`, `prim.place_at`, `prim.window` (equal rows of which only those in view are built),
 `prim.Column` (the same for rows of any height), `prim.Tiles`, the editor's layout and drawing.
@@ -188,6 +194,7 @@ Its frame is `Root.frame`, as above, and nothing more. `a.tiles.text()` is the l
 | Call | What it is |
 | --- | --- |
 | `Dock { gap, least_w, least_h, tab_gap, room_w, room_h, yields }` | the sizes, given once: the least a group is, how large a split may make the window, and how far what lies left of the groups gives way to them |
+| `Dock { single: true }` | each group holds one key under a title, with no strip of tabs: in a group's middle what is dropped takes that key's place, or, from another group, the two change places (`tiles.swap(a, b)` for a key or a command) |
 | `drags(v, dock, key, title, out, click, wrap)` | the control just drawn drags `key`; a press that does not travel is `click` |
 | `dock_sheet(v, dock, wrap)` | drawn over everything but the ghost: while something is dragged, nothing under it takes the hover |
 | `dock_strip`, `dock_tab`, `dock_body` `(v, group)` | what the node just drawn is |

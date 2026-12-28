@@ -110,6 +110,10 @@ checkbox, a switch and a radio take Space alone: Enter goes on to the window, so
 the keyboard and takes no press. Every control finds out whether the keyboard is on it from `Theme.rooted`,
 and its message is `std.Clone`.
 
+A list has one highlight, its `lit` row, which the arrows and the pointer both move (`prim.Pointing`,
+`prim.row_under`), so `list_row` shows no hover of its own. A row that stands outside such a list, or in
+one with no highlight, is `loose`: it fills under the pointer, as a button does.
+
 A field finds out for itself whether it has the keyboard, from `Theme.rooted`, and takes a name for
 a screen reader apart from its placeholder. One of several buttons says whether it is the one chosen
 with `button_in(…, State { chosen: .Some(on) }, …)`: its pressed fill holds, and a screen reader
