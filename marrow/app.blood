@@ -8,8 +8,10 @@ pub struct App {
     name: str
     /// The bundle identifier, reverse DNS: "com.example.tasks".
     id: str
+    /// The systems it is made for. A release is made on each of them: a Mac makes no Linux package, nor the other way.
+    systems: Vec<System> = [System.Mac]
     /// One square PNG, 1024 points a side, from which every size of the icon is made; or the sizes as
-    /// they were drawn, an .icns or an .iconset folder. "" is the system's generic icon.
+    /// they were drawn, an .icns (a Mac alone reads it) or an .iconset folder. "" is the system's generic icon.
     icon: str = ""
     /// An App Store category, "public.app-category.productivity". "" says none.
     category: str = ""
@@ -38,9 +40,11 @@ pub struct App {
     artifact: str = "{name}-{version}-{arch}.{ext}"
     /// The disk image's window.
     dmg: Dmg = Dmg {}
+    /// What only a Linux package says.
+    linux: Linux = Linux {}
     /// Commands of the app's own, run at a step.
     hooks: Vec<Hook> = []
-    /// The channel a release goes out on; its feed is "<channel>-mac-<arch>.json".
+    /// The channel a release goes out on; its feed is "<channel>-<system>-<arch>.json".
     channel: str = "latest"
     /// Where the files of a release will be served from, a folder's address ending in "/". ""
     /// leaves the feed's file names relative to the feed, which a file server and a release
@@ -48,14 +52,27 @@ pub struct App {
     base_url: str = ""
 }
 
-/// A file or a folder copied to Contents/Resources/<to>; left empty, to is its own last name.
+/// A system an app is made for.
+@derive(Copy, Eq, Show)
+pub enum System { Mac, Linux }
+
+/// The system's name in a feed and in files.
+pub fn System.name(s: System) -> str { match s { .Mac => "mac", .Linux => "linux" } }
+
+/// What a Linux package says beside the rest. key is the public half of the key its releases are signed with, which
+/// ./marrow key makes and writes here: an installed app takes an update from nobody else. maker is who answers for
+/// the .deb, "Name <address>"; summary one line on what the app does; categories are freedesktop.org's own, for the menu,
+/// from category when empty.
+pub struct Linux { key: str = "", maker: str = "", summary: str = "", categories: Vec<str> = [] }
+
+/// A file or a folder copied to Contents/Resources/<to>, on Linux to lib/<program>/resources/<to>; left empty, to is its own last name.
 ///
 /// from may be a pattern: * is any part of one name, ? one character, ** any number of folders.
 /// Then to is a folder, Resources itself when empty, and each file keeps its path from the first
 /// part of the pattern with a mark in it: "art/**/*.png" brings art/a/b.png as a/b.png.
 pub struct Res { from: str, to: str = "" }
 
-/// A program inside the bundle, at Contents/MacOS/<name>: another main of the package built as
+/// A program inside the bundle, at Contents/MacOS/<name>, on Linux beside the app's own: another main of the package built as
 /// the app is (entry), or a program that exists already (file). It is signed with its own
 /// entitlements and none of the app's.
 pub struct Helper { name: str, entry: str = "", file: str = "", entitlements: Vec<Entitlement> = [] }
@@ -236,6 +253,17 @@ pub fn problems(app: App) -> Vec<Problem> {
         wrong(mut out, "base_url", "the files are served over https, from a folder's address ending in /, with no question mark in it (to try updates on this Mac: http://127.0.0.1:<port>/)")
     }
     for i in 0..app.hooks.len() { if app.hooks[i].run.is_empty() { wrong(mut out, "hooks[$i].run", "a hook at ${app.hooks[i].at.name()} has no command") } }
+    if app.systems.is_empty() { wrong(mut out, "systems", "an app is made for one system at least: .Mac, .Linux") }
+    if app.systems.contains(.Linux) {
+        let l = app.linux
+        if !l.key.is_empty() && !update.is_key(l.key) { wrong(mut out, "linux.key", "it is not the public half of a key: ./marrow key makes one and writes it here") }
+        if l.key.is_empty() && !app.base_url.is_empty() { wrong(mut out, "linux.key", "an app that updates itself needs its maker's key: ./marrow key makes one and writes it here") }
+        if controls(l.maker) || controls(l.summary) { wrong(mut out, "linux.${if controls(l.maker) { "maker" } else { "summary" }}", "it is one line") }
+        for i in 0..l.categories.len() { if !made_of(l.categories[i], "-") { wrong(mut out, "linux.categories[$i]", "\"${l.categories[i]}\" is not a category of the menu, as Office or Utility") } }
+        if !app.artifact.contains("{arch}") { wrong(mut out, "artifact", "Linux has a file for each processor: the files' name needs {arch}, or two would share one") }
+        if app.icon.ends_with(".icns") { wrong(mut out, "icon", "Linux reads no .icns: one PNG, 1024 a side, or an .iconset serves both systems") }
+        if app.name.contains("\"") || app.name.contains("\\") { wrong(mut out, "name", "quotes and backslashes have a meaning of their own in Linux's menu") }
+    }
     let d = app.dmg
     if d.width < 300 || d.width > 2000 { wrong(mut out, "dmg.width", "the window is 300 to 2000 wide") }
     if d.height < 200 || d.height > 1500 { wrong(mut out, "dmg.height", "the window is 200 to 1500 high") }

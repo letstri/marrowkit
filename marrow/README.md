@@ -2,9 +2,9 @@
 
 From a Blood app to an application people install: a bundle with its icon and Info.plist, signed, notarized, a zip, a
 disk image, their checksums and the feed an updater reads. Any app written in Blood that opens a window will do, with
-MarrowKit's components or without; today for macOS on Apple silicon alone. A program that calls it, `ship.blood` in the app's folder,
+MarrowKit's components or without: for macOS on Apple silicon, and for Linux as an AppImage and a .deb. A program that calls it, `ship.blood` in the app's folder,
 is the app's own command; what the app is, that file says once. Depends on `std` and on [update](../update), whose feed it
-writes, and uses only tools that come with macOS and its command line tools.
+writes, and uses only tools that come with macOS and its command line tools; on Linux those that `./marrow doctor` names.
 
 ## The description
 
@@ -41,6 +41,8 @@ test "the README's refusals" {
 }
 ```
 
+- **`systems`** is `[.Mac]` unless it says more. `[.Mac, .Linux]` is both, each released on itself. `linux` holds what only a Linux package
+  says: the `key` updates are known by, which `./marrow key` writes there, a `maker` and a `summary` for the .deb, `categories` for the menu.
 - **Resources** are files, folders or patterns: `*` is any part of one name, `?` one character, `**` any number of
   folders, and a name that begins with a dot is matched only by a pattern that writes it. A pattern that names nothing
   is refused. What it names keeps its path below the pattern's own folder.
@@ -92,6 +94,7 @@ What is there already is left as it is, so the command may be run again. An app 
 ./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
 ./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
 ./marrow release --profile notes-notary    # for other people's Macs, signed by your Developer ID
+./marrow key         # Linux: the key its releases are signed with, made once
 ./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back; --from: the feed served now
 ```
 
@@ -106,7 +109,7 @@ way, with what is proved and what is not.
   keychain until `--profile`, `--identity` or `--keychain` says so.
 - **The certificate**: with `--profile` and no `--identity` it takes the one Developer ID of this Mac, and guesses none of several.
   With neither, a release is ad hoc, on every Mac alike.
-- **No secret passes through.** It takes no password, key or token. Of the keychain it asks for the names of signing
+- **No secret passes through.** It takes no password or token, and a key only as the name of its file. Of the keychain it asks for the names of signing
   certificates, in `doctor` with one of those flags and where it has to pick one: `--identity` and `--profile` are
   names, which `codesign` and `notarytool` look up.
 - Helpers are signed before the bundle, always with the hardened runtime. With no identity all is signed ad hoc: it opens on
@@ -148,7 +151,7 @@ nothing else of the file:
   members more, `"cause": "noWindow"` and `"kind": "none"`. `doctor --json` that finds nothing missing ends with `{"ok": true, "kind": "window"}`.
 - `kind` is `window` when `package.blood` names `ui.app` among its `deps`; `unknown` when it does not and has an `ffi` of its own,
   which may open one; else `none`. `doctor`, `build` and `release` stop at `none` before anything runs. The built program has
-  the last word: one that links none of AppKit, Cocoa and SwiftUI is `none`, and no bundle is laid out. A helper or a tool
+  the last word: one that links none of AppKit, Cocoa and SwiftUI, on Linux neither X11 nor Wayland, is `none`, and no bundle is laid out. A helper or a tool
   inside an app's bundle is not asked. A window that comes from another package needs `ui.app` named in the app's own `deps` too.
 
 `./marrow launcher` writes the file again as the pinned version has it, and any command says when it is another's.
@@ -169,7 +172,7 @@ No Apple account is needed until an app is for other people. `doctor` says what 
 
 ## Limits
 
-- Apps with a window, on macOS and Apple silicon only, as Blood's `ui` is here. The App Store is not a target.
+- Apps with a window, on macOS with Apple silicon and on Linux. Windows and Intel Macs are not made. A Linux release is made on Linux. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
 - The proofs here notarize against stand-ins for Apple's tools, not with a real Developer ID, and start nothing on GitHub: they run the workflow's
   own shell on this Mac.

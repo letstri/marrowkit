@@ -1,0 +1,258 @@
+namespace marrow
+
+// A Linux package: the folder an application is laid out in, and out of it an AppImage, one file that runs where it is
+// put and updates itself, and a .deb, which the system installs, shows in its menu and removes.
+
+/// The runtime an AppImage begins with, which mounts the rest of it: a static program of the AppImage project's, by its
+/// version and what it is to be, whoever serves it.
+priv const RUNTIME: str = "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-"
+priv const RUNTIME_X64: str = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+priv const RUNTIME_ARM64: str = "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
+
+/// Libraries a program links that not every desktop has: carried in the package.
+priv const CARRIED: [str; 3] = ["libwgpu_native.so", "libxkbcommon.so.0", "libxcb-randr.so.0"]
+
+/// The packages a .deb asks the system for. Mesa's brings a driver that draws on the processor, for a machine whose
+/// graphics card has none of its own.
+priv const DEPENDS: str = "libgcc-s1, libfontconfig1, libfreetype6, libharfbuzz0b, libwayland-client0, libxcb1, libxcb-randr0, libxkbcommon0, libvulkan1, mesa-vulkan-drivers"
+
+/// The sizes of an icon theme.
+priv const THEME_SIZES: [u64; 7] = [16, 32, 48, 64, 128, 256, 512]
+
+/// The processor of this machine as files and feeds name it, "" for one nothing is made for.
+priv fn processor() -> str needs { std.sys.Process } {
+    match ask(["uname", "-m"], "").trim() { "x86_64" => "x64", "aarch64" | "arm64" => "arm64", _ => "" }
+}
+
+/// Where the program is in the folder an application is laid out in.
+priv fn inside(app: App, c: Ctx) -> str { "${bundle(app, c)}/usr/lib/${c.exe}" }
+
+/// Apple's category as freedesktop.org names the nearest of its own.
+pub fn categories(app: App) -> Vec<str> {
+    if !app.linux.categories.is_empty() { return app.linux.categories.clone() }
+    [(match app.category.replace("public.app-category.", "") {
+        "business" | "finance" | "productivity" => "Office",
+        "developer-tools" => "Development",
+        "education" | "reference" | "books" => "Education",
+        "graphics-design" | "photography" => "Graphics",
+        "music" | "video" | "entertainment" => "AudioVideo",
+        "social-networking" | "news" | "weather" | "travel" => "Network",
+        s => if s.ends_with("games") { "Game" } else { "Utility" },
+    }).clone()]
+}
+
+/// The type a kind of document has on Linux.
+priv fn mime(d: Document) -> str { "application/vnd.${d.uti.lower()}" }
+
+/// The entry of the menu.
+pub fn desktop_entry(app: App, exe: str) -> str {
+    let opens: Vec<str> = []
+    for d in app.documents { opens.push(mime(d)) }
+    for s in app.schemes { opens.push("x-scheme-handler/${s.lower()}") }
+    let out = "[Desktop Entry]\nType=Application\nName=${app.name}\n"
+    if !app.linux.summary.is_empty() { out.push("Comment=${app.linux.summary}\n") }
+    out.push("Exec=${exe}${if opens.is_empty() { "" } else { " %U" }}\nTerminal=false\n")
+    if !app.icon.is_empty() { out.push("Icon=${app.id}\n") }
+    out.push("Categories=${std.text.join(categories(app), ";")};\n")
+    if !opens.is_empty() { out.push("MimeType=${std.text.join(opens, ";")};\n") }
+    // Blood names a window after its title, by which the desktop finds this entry, and so the icon.
+    out.push("StartupWMClass=${app.name}\n")
+    out
+}
+
+/// The kinds of documents the app opens, as the system's list of types takes them.
+pub fn mime_types(app: App) -> str {
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n"
+    for d in app.documents {
+        out.push("  <mime-type type=\"${mime(d)}\">\n    <comment>${xml(d.name)}</comment>\n")
+        for e in d.extensions { out.push("    <glob pattern=\"*.${e}\"/>\n") }
+        out.push("  </mime-type>\n")
+    }
+    out.push("</mime-info>\n")
+    out
+}
+
+/// The .deb's name for the app: its program's, in the letters such a name has.
+pub fn deb_name(exe: str) -> str { exe.lower().replace("_", "-") }
+
+/// What the .deb says of itself; size is what it takes installed, in kibibytes.
+pub fn deb_control(app: App, f: Facts, size: u64) -> str {
+    let maker = if app.linux.maker.is_empty() { app.name.clone() } else { app.linux.maker.clone() }
+    let summary = if app.linux.summary.is_empty() { app.name.clone() } else { app.linux.summary.clone() }
+    // A hyphen would end the version; a tilde sorts 1.2.0-beta before 1.2.0.
+    "Package: ${deb_name(f.exe)}\nVersion: ${f.version.replace("-", "~")}-${f.build}\nArchitecture: ${if f.arch == "x64" { "amd64" } else { f.arch }}\nMaintainer: ${maker}\nInstalled-Size: ${size}\nDepends: libc6 (>= ${f.min_os}), ${DEPENDS}\nSection: misc\nPriority: optional\nDescription: ${summary}\n"
+}
+
+/// The newest glibc a program asks for, out of what "objdump -T" says of it; "" when it asks for none.
+pub fn newest_glibc(said: str) -> str {
+    let most = ""
+    for part in said.split("GLIBC_") {
+        let end = 0u64
+        while end < part.len() && (digit(part.byte(end)) || part.byte(end) == 46) { end += 1 }
+        let v = part[0..end].clone()
+        if numbered(v) && older(most, v) { most = v }
+    }
+    most
+}
+
+/// The oldest glibc everything in the package runs on, "" when nothing is laid out yet.
+priv fn glibc(app: App, c: Ctx) -> str needs { std.sys.Process } {
+    newest_glibc(ask(["sh", "-c", "for f in \"$$0\"/*; do [ -f \"$$f\" ] && objdump -T \"$$f\" 2> /dev/null; done; true", inside(app, c)], ""))
+}
+
+/// The sides of the PNG at path, read from its head.
+priv fn png_sides(path: str) -> (u64, u64) needs { std.sys.Fs } {
+    let b = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return (0, 0) }
+    if b.len() < 24 || b[0] != 137 || b[1] != 80 || b[2] != 78 || b[3] != 71 { return (0, 0) }
+    (four(b, 16), four(b, 20))
+}
+
+/// The four bytes of b at i as a number, the first the greatest.
+priv fn four(b: Vec<u8>, i: u64) -> u64 { b[i].to_u64() * 16777216 + b[i + 1].to_u64() * 65536 + b[i + 2].to_u64() * 256 + b[i + 3].to_u64() }
+
+/// build on Linux: the program compiled for release and laid out with what it needs as <Name>.AppDir in dist.
+priv fn build_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let b = bundle(app, c)
+    let stage = "${c.dist}/.marrow"
+    let at = inside(app, c)
+    let _ = sh(["rm", "-rf", b.clone(), "${c.dist}/${app.name}.debug", stage.clone()], "")?
+    let _ = sh(["mkdir", "-p", stage.clone(), "${at}/resources", "${b}/usr/share/applications"], "")?
+    compile(app, c, c.entry, ["--symbols", "-o", "${stage}/${c.exe}"])?
+    links_window("${stage}/${c.exe}")?
+    let _ = sh(["objcopy", "--only-keep-debug", "${stage}/${c.exe}", "${c.dist}/${app.name}.debug"], "")?
+    trimmed("${stage}/${c.exe}", "${at}/${c.exe}")?
+    for i in 0..app.helpers.len() {
+        let h = app.helpers[i]
+        if h.file.is_empty() {
+            compile_helper(app, c, i, "${stage}/${h.name}")?
+            trimmed("${stage}/${h.name}", "${at}/${h.name}")?
+        } else {
+            let _ = sh(["install", "-m", "755", "${c.dir}/${h.file}", "${at}/${h.name}"], "")?
+        }
+    }
+    for line in ask(["ldd", "${stage}/${c.exe}"], "").lines() {
+        let words = line.trim().split(" ")
+        if words.len() < 3 || !CARRIED.any(|x| x == words[0]) { continue }
+        if words[2] == "not" { fail Stop { why: "${words[0]}, which the program links, is not found", next: "./marrow doctor" } }
+        let _ = sh(["install", "-m", "644", words[2].clone(), "${at}/${words[0]}"], "")?
+    }
+    put("${stage}/start.c", START_C)?
+    let _ = sh(["clang", "-std=c17", "-O2", "-s", "-DNAME=\"${app.name}\"", "${stage}/start.c", "-ldl", "-o", "${at}/start"], "")?
+    if app.icon.ends_with(".iconset") {
+        for s in THEME_SIZES {
+            let one = "${c.dir}/${app.icon}/icon_${s}x${s}.png"
+            if exists(one) { let _ = sh(["install", "-D", "-m", "644", one, themed(app, b, s)], "")? }
+        }
+    } else if !app.icon.is_empty() {
+        for s in THEME_SIZES {
+            let to = themed(app, b, s)
+            let _ = sh(["mkdir", "-p", to[0..to.rfind("/") ?? 0].clone()], "")?
+            let _ = sh([drawing(), "${c.dir}/${app.icon}", "-resize", "${s}x${s}", "-strip", to], "")?
+        }
+    }
+    copy_resources(app, c, "${at}/resources")?
+    put("${b}/usr/share/applications/${app.id}.desktop", desktop_entry(app, c.exe))?
+    if !app.documents.is_empty() {
+        let _ = sh(["mkdir", "-p", "${b}/usr/share/mime/packages"], "")?
+        put("${b}/usr/share/mime/packages/${app.id}.xml", mime_types(app))?
+    }
+    // What an AppImage has at its top: how it starts, and what a file manager reads of it.
+    let _ = sh(["ln", "-s", "usr/lib/${c.exe}/start", "${b}/AppRun"], "")?
+    let _ = sh(["ln", "-s", "usr/share/applications/${app.id}.desktop", "${b}/${app.id}.desktop"], "")?
+    if !app.icon.is_empty() {
+        let _ = sh(["cp", themed(app, b, 256), "${b}/${app.id}.png"], "")?
+        let _ = sh(["ln", "-s", "${app.id}.png", "${b}/.DirIcon"], "")?
+    }
+    hooks(app, c, Step.AfterBundle)?
+}
+
+/// Where the icon of a size stands for the menu.
+priv fn themed(app: App, b: str, size: u64) -> str { "${b}/usr/share/icons/hicolor/${size}x${size}/apps/${app.id}.png" }
+
+/// ImageMagick's command, by the name its version has.
+priv fn drawing() -> str needs { std.sys.Process } { if ask(["sh", "-c", "command -v magick"], "").is_empty() { "convert" } else { "magick" } }
+
+/// A program without its symbols, which finds the libraries carried with it beside it.
+priv fn trimmed(from: str, to: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let _ = sh(["strip", "--strip-unneeded", "-o", to.clone(), from.clone()], "")?
+    let _ = sh(["patchelf", "--set-rpath", "$$ORIGIN", to.clone()], "")?
+    let _ = sh(["chmod", "755", to.clone()], "")?
+}
+
+/// What the package says of itself to its own updates, and, as a .deb, that it takes none.
+priv fn about_linux(app: App, f: Facts, packed: str) -> str {
+    std.json.encode(update.About { id: app.id.clone(), name: app.name.clone(), version: f.version.clone(), build: f.build.clone(), channel: app.channel.clone(), updates: app.base_url.clone(), key: app.linux.key.clone(), packed: packed.clone() })
+}
+
+/// package on Linux: the AppImage and the .deb, their checksums, and the channel's feed beside them, none of it signed yet.
+priv fn package_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let b = bundle(app, c)
+    if !exists("${inside(app, c)}/${c.exe}") { fail Stop { why: "there is no ${b}: build first", code: 2 } }
+    let f = facts(app, c)
+    let image = artifact(app, f, "AppImage")
+    let deb = artifact(app, f, "deb")
+    let stage = "${c.dist}/.marrow/package"
+    let _ = sh(["rm", "-rf", stage.clone(), "${c.dist}/${image}", "${c.dist}/${deb}"], "")?
+    let _ = sh(["mkdir", "-p", stage.clone()], "")?
+
+    let _ = sh(["cp", "-a", b.clone(), "${stage}/image"], "")?
+    put("${stage}/image/usr/lib/${c.exe}/about.json", about_linux(app, f, "appimage"))?
+    // Whatever this account's umask is, the files are for everyone to read.
+    let _ = sh(["chmod", "-R", "u=rwX,go=rX", "${stage}/image"], "")?
+    let _ = sh(["mksquashfs", "${stage}/image", "${stage}/squashfs", "-root-owned", "-noappend", "-no-xattrs", "-comp", "zstd", "-quiet", "-no-progress"], "")?
+    let _ = sh(["sh", "-c", "cat \"$$0\" \"$$1\" > \"$$2\" && chmod 755 \"$$2\"", runtime(f.arch)?, "${stage}/squashfs", "${c.dist}/${image}"], "")?
+
+    let root = "${stage}/deb"
+    let _ = sh(["mkdir", "-p", "${root}/DEBIAN", "${root}/usr/bin"], "")?
+    let _ = sh(["sh", "-c", "cp -a \"$$0\"/usr/. \"$$1\"/usr/", b.clone(), root.clone()], "")?
+    // These the system has, and the package asks for.
+    let _ = sh(["rm", "-f", "${root}/usr/lib/${c.exe}/libxkbcommon.so.0", "${root}/usr/lib/${c.exe}/libxcb-randr.so.0"], "")?
+    let _ = sh(["ln", "-s", "../lib/${c.exe}/start", "${root}/usr/bin/${deb_name(c.exe)}"], "")?
+    if deb_name(c.exe) != c.exe { let _ = sh(["ln", "-s", "../lib/${c.exe}/start", "${root}/usr/bin/${c.exe}"], "")? }
+    put("${root}/usr/lib/${c.exe}/about.json", about_linux(app, f, "deb"))?
+    let size = number(ask(["du", "-sk", "${root}/usr"], "").split("\t")[0].clone())
+    put("${root}/DEBIAN/control", deb_control(app, f, size))?
+    let _ = sh(["chmod", "-R", "u=rwX,go=rX", root.clone()], "")?
+    let _ = sh(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", root, "${c.dist}/${deb}"], "")?
+
+    feeds(app, c, "-", summed_files(c, f, [image, deb])?)?
+    hooks(app, c, Step.AfterPackage)?
+}
+
+/// The checksums of files in dist, written beside them and given as a feed lists them.
+priv fn summed_files(c: Ctx, f: Facts, names: Vec<str>) -> Vec<Listed> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let words: Vec<str> = if f.system == .Linux { ["sha256sum"] } else { ["shasum", "-a", "256"] }
+    for n in names { words.push(n.clone()) }
+    let sums = sh(words, c.dist)?
+    put("${c.dist}/${sums_name(f)}", sums)?
+    let files: Vec<Listed> = []
+    for line in sums.lines() {
+        let at = line.find("  ") ?? continue
+        let name = line[at + 2..line.len()].clone()
+        let size = try { std.sys.Fs.lstat("${c.dist}/${name}")?.len } catch { std.sys.IoError { .. } => 0u64 }
+        files.push(Listed { name, size, sha256: line[0..at].clone() })
+    }
+    files
+}
+
+/// The checksums' file. The Mac's has kept its first name; the others stand beside it in one release.
+pub fn sums_name(f: Facts) -> str { if f.system == .Mac { "SHA256SUMS.txt" } else { "SHA256SUMS-${f.system.name()}-${f.arch}.txt" } }
+
+/// The AppImage runtime for a processor, fetched once and kept in the person's cache, and what it has to be each time.
+priv fn runtime(arch: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let sum = if arch == "x64" { RUNTIME_X64 } else { RUNTIME_ARM64 }
+    let home = std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.cache"
+    let to = "${home}/marrow/appimage-runtime-${sum[0..16]}"
+    if !exists(to) {
+        let _ = sh(["mkdir", "-p", "${home}/marrow"], "")?
+        try { let _ = sh(["curl", "-fsSL", "--proto", "=https", "--retry", "3", "-o", "${to}.part", "${RUNTIME}${if arch == "x64" { "x86_64" } else { "aarch64" }}"], "")? } catch {
+            Stop { .. } => fail Stop { why: "the AppImage runtime could not be fetched from github.com", code: 4, next: "the same command again" },
+        }
+        let _ = sh(["mv", "${to}.part", to.clone()], "")?
+    }
+    if !ask(["sha256sum", to.clone()], "").starts_with(sum) {
+        let _ = ask(["rm", "-f", to.clone()], "")
+        fail Stop { why: "the AppImage runtime that was fetched is not the one marrow knows, so it was thrown away" }
+    }
+    to
+}

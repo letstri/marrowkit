@@ -12,6 +12,7 @@ export const tmp = realpathSync(mkdtempSync(join(tmpdir(), "marrow-proof-")))
 
 /** Has Launch Services forget the applications made here: macOS notes some of them by itself. Gives what it still keeps. */
 export function forget(): string[] {
+  if (process.platform !== "darwin") return []
   const register = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
   const kept = () => [...new Set([...run([register, "-dump"]).matchAll(/^path: +(.*) \(0x[0-9a-f]+\)$/gm)].map((m) => m[1]).filter((p) => p.startsWith(tmp + "/")))]
   const found = kept()

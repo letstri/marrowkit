@@ -5,7 +5,7 @@ behaviour under it: focus and keys, layers, selection, scrolling, tabs and split
 Beside them a reactive core, a router, async data and a test harness. You copy the kit into your app and own it;
 the rest are packages. Each piece stands alone, has its tests beside it, and names nothing above it.
 
-It is for macOS on Apple silicon today, the one system it is tested on. This is 0.1.0, not yet tagged: read
+It is for macOS on Apple silicon today, the one system all of it is tested on; apps are built and packaged for Linux too. This is 0.1.0, not yet tagged: read
 [Known limits](#known-limits) before you depend on it. The documentation, made from this
 repository at each build, is at https://marrowkit.com.
 

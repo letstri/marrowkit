@@ -7,7 +7,7 @@ namespace update
 @derive(std.Json, Eq, Show)
 pub struct File { url: str, size: u64, sha256: str }
 
-/// A release as its feed tells it, <channel>-mac-<arch>.json. Members this does not name are ignored,
+/// A release as its feed tells it, <channel>-<os>-<arch>.json. Members this does not name are ignored,
 /// so a feed may gain some.
 @derive(std.Json, Eq, Show)
 pub struct Feed {
@@ -39,7 +39,10 @@ pub struct Me {
     version: str
     build: str
     channel: str
-    macos: str
+    /// The system it runs on, as a feed names it: "mac" or "linux".
+    os: str = "mac"
+    /// That system's version, by which a feed's min_os is judged: macOS's, or on Linux the C library's.
+    system: str
     arch: str = "arm64"
     /// The date of the newest feed read.
     seen: str = ""
@@ -52,7 +55,7 @@ pub struct Me {
 /// What to do about a feed.
 @derive(Eq, Show)
 pub enum Verdict {
-    /// Take build, whose zip is file; down when it is older and the running one was taken back.
+    /// Take build, whose zip or AppImage is file; down when it is older and the running one was taken back.
     Take { file: File, down: bool },
     /// There is nothing newer for this app.
     Current,
@@ -62,7 +65,7 @@ pub enum Verdict {
     Bad(str),
 }
 
-/// The most a feed, its notes and a release's zip may be.
+/// The most a feed, its notes and a release's file may be.
 pub const FEED_MOST: u64 = 262144
 pub const NOTES_MOST: u64 = 8192
 pub const ZIP_MOST: u64 = 2147483648
@@ -159,7 +162,7 @@ priv fn unsound(f: Feed) -> str {
     if !made_of(f.version, ".-+") || f.version.len() > 64 { return "its version is not one" }
     if build_of(f.build) is .None { return "its build is not a number" }
     if date_of(f.date) is .None { return "its date is not one" }
-    if !made_of(f.min_os, ".") || f.min_os.len() > 16 { return "its least macOS is not a version" }
+    if !made_of(f.min_os, ".") || f.min_os.len() > 16 { return "its least system is not a version" }
     if f.rollout > 100 { return "its share is more than all" }
     if f.withdrawn.len() > 1000 || f.withdrawn.any(|b| build_of(b) is .None) { return "a build it takes back is not a number" }
     if f.withdrawn.contains(f.build) { return "it takes back the build it gives" }
@@ -187,18 +190,19 @@ pub fn in_share(number: u64, build: u64, rollout: u64) -> bool { (number + build
 /// What me should do about f. asked is a person's own check, which does not wait for its share.
 pub fn judge(f: Feed, me: Me, asked: bool) -> Verdict {
     if f.id != me.id { return .Bad("The feed is for another app.") }
-    if f.channel != me.channel || f.os != "mac" || f.arch != me.arch { return .Bad("The feed is for another channel or another kind of Mac.") }
+    if f.channel != me.channel || f.os != me.os || f.arch != me.arch { return .Bad("The feed is for another channel or another kind of computer.") }
     let mine = build_of(me.build) ?? return .Bad("This app's own build is not a number.")
     let theirs = build_of(f.build) ?? return .Bad("The feed's build is not a number.")
     // A release held back, or a host that repeats an old feed: either way nothing in it is news.
     if earlier(f.date, me.seen) { return .Current }
     let down = theirs < mine && f.withdrawn.contains(me.build)
     if theirs == mine || (theirs < mine && !down) { return .Current }
-    if me.failed.contains(f.build) { return .Not("Version ${f.version} did not start well on this Mac, so it is not tried again.") }
-    if older(me.macos, f.min_os) { return .Not("Version ${f.version} needs macOS ${f.min_os} or newer.") }
+    if me.failed.contains(f.build) { return .Not("Version ${f.version} did not start well here, so it is not tried again.") }
+    if older(me.system, f.min_os) { return .Not("Version ${f.version} needs ${if me.os == "mac" { "macOS" } else { "a system with glibc" }} ${f.min_os} or newer.") }
     if f.rollout == 0 && !down { return .Current }
     // A build taken back is left by everyone at once.
     if !asked && !f.withdrawn.contains(me.build) && !in_share(me.number, theirs, f.rollout) { return .Current }
-    for x in f.files { if x.url.ends_with(".zip") { return .Take { file: x.clone(), down } } }
-    .Bad("The feed has no zip.")
+    let kind = if me.os == "mac" { ".zip" } else { ".AppImage" }
+    for x in f.files { if x.url.ends_with(kind) { return .Take { file: x.clone(), down } } }
+    .Bad("The feed has nothing for this app to take.")
 }

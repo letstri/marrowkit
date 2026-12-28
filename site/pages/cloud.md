@@ -31,7 +31,8 @@ It keeps no source code. It reads two files of your repository: `package.blood` 
 ## Not yet
 
 - Signing up.
-- Intel Macs, Windows, Linux, and programs without a window.
+- Linux: `./marrow release` makes it, on Linux. The cloud does not yet.
+- Intel Macs, Windows, and programs without a window.
 - A certificate kept by the cloud.
 
 Next: [the workflow it starts](/guides/github).

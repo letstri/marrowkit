@@ -32,7 +32,7 @@ pub struct Settings {
     /// Between two looks, and before the first, in nanoseconds.
     every: i64 = 21600000000000
     first: i64 = 20000000000
-    /// Started by its program instead of by macOS. For tests: nothing is left in Launch Services.
+    /// Started by its program instead of by macOS, and nothing said in a dialog. For tests: nothing is left in Launch Services.
     bare: bool = false
 }
 
@@ -68,8 +68,12 @@ priv fn Updates.busy(u: Updates, role: str) -> bool { u.roles.contains(role) }
 /// Starts a role in a session of its own, so that it may outlive the app; what it says is read by tick.
 priv fn Updates.start(mut u: Updates, role: str, how: str) -> bool needs { std.sys.Process } {
     let program = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => return false }
+    let cut = program.rfind("/") ?? return false
+    let dir = program[0..cut].clone()
+    // A Linux package's own start puts a role on a mount that does not go with the app's.
+    if dir.ends_with("/lib${program[cut..program.len()]}") { program = "${dir}/start" }
     // A program run from its source has nothing to look at.
-    if !program.contains(".app/Contents/MacOS/") { return false }
+    else if !dir.ends_with(".app/Contents/MacOS") { return false }
     let cmd = std.sys.command(program)
     for w in [WORD.clone(), role.clone(), "${std.sys.Process.pid()}", u.settings.channel.clone(), how.clone()] { std.sys.arg(mut cmd, w) }
     try { u.kids.push(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true })?) } catch { std.sys.IoError { .. } => return false }

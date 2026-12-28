@@ -4,6 +4,7 @@ priv const FLAGS: str = "  --in <folder>           the app's folder, when not th
   --dist <folder>         where what is made goes, when not the app's dist
   --identity <name>       who signs; else MARROW_IDENTITY; with --profile the one Developer ID
                           of this Mac; else ad hoc
+  --key <file>            Linux: the key that signs, else MARROW_KEY, else the one ./marrow key made here
   --profile <name>        the notary's keychain profile, made with: xcrun notarytool store-credentials <name>
   --keychain <path>       the keychain that holds them, when not the login keychain
   --build-number <n>      else the count of commits
@@ -15,11 +16,11 @@ priv const FLAGS: str = "  --in <folder>           the app's folder, when not th
   --force                 ci: write marrow's workflow over one that was changed by hand
   --no-timestamp          sign without Apple's clock, to try things with no network: the notary refuses it
 
-Every command prints what it runs. marrow takes no password, key or token, and needs no account of ours.
+Every command prints what it runs. marrow takes no password or token, a key only as a file's name, and needs no account of ours.
 Of the keychain it asks for the names of your certificates, in doctor when --profile or --identity asks, and where it has to pick one."
 
 priv fn usage() -> str {
-    let out = "marrow: from a program written in Blood to a macOS application people install\n\n"
+    let out = "marrow: from a program written in Blood to an application people install, on macOS and on Linux\n\n"
     for c in commands() {
         let left = "  marrow ${c.name}${if c.args.is_empty() { "" } else { " " }}${c.args}"
         // A long one has its words on the next line.
@@ -50,7 +51,7 @@ pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
 }
 
 /// The flags that take a value.
-const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--kit", "--rev"]
+const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--kit", "--rev"]
 
 priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let app = described.clone()
@@ -68,17 +69,20 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
         let within = opt(args, "--in")
         let kind = windowed(if within.is_empty() { "." } else { within })?
         say(if kind == .Window { "ok       window: ui.app" } else { "unseen   window: this project has C or Objective-C of its own, so the built program will tell" })
-        if !doctor(opt(args, "--profile"), opt(args, "--identity"), opt(args, "--keychain")) { fail Stop { why: "this Mac cannot build yet (above)", code: 2 } }
+        let fine = if on_linux() { doctor_linux(key_path(app, context(args)?)) } else { doctor(opt(args, "--profile"), opt(args, "--identity"), opt(args, "--keychain")) }
+        if !fine { fail Stop { why: "this machine cannot build yet (above)", code: 2 } }
         if args.contains("--json") { say("{\"ok\": true, \"kind\": ${quote(kind.name())}}") }
         return
     }
     let c = context(args)?
+    if verb == "key" { return make_key(app, c)? }
+    if ["build", "sign", "notarize", "package", "release", "publish", "rollback"].any(|x| x == verb) { made_here(app)? }
     if verb == "build" || verb == "release" { let _ = windowed(c.dir)? }
-    let who = identity(c)
+    let who = if on_linux() { key_path(app, c) } else { identity(c) }
     let profile = opt(args, "--profile")
     // What only a Developer ID can do takes the one there is. Nothing else looks for one: without a profile a
     // release is ad hoc, on every Mac alike.
-    if who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") {
+    if !on_linux() && who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") {
         if opt(args, "--identity") == "-" { fail Stop { why: "the notary refuses, and apps do not believe, what no Developer ID signed", code: 2 } }
         who = the_one(c)?
     }
@@ -88,17 +92,29 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
         fail Stop { why: "dev is done by ./marrow itself", code: 2, next: "./marrow launcher, then ./marrow dev" }
     } else if verb == "build" {
         build(app, c)?
-        say("made ${bundle(app, c)}, signed ad hoc")
+        say("made ${bundle(app, c)}${if on_linux() { "" } else { ", signed ad hoc" }}")
     } else if verb == "sign" {
-        sign(app, c, who)?
+        if on_linux() { sign_linux(app, c, who)? } else { sign(app, c, who)? }
     } else if verb == "notarize" {
+        if on_linux() { fail Stop { why: "Linux has no notary: ./marrow sign with the app's key is all there is", code: 2 } }
         notarize(app, c, profile)?
     } else if verb == "package" {
-        package(app, c, who, profile)?
-        summary(app, c, who, profile)?
+        if on_linux() { package_linux(app, c)? } else { package(app, c, who, profile)? }
+        summary(app, c, if on_linux() { "-" } else { who }, profile)?
     } else if verb == "release" {
+        // A key that cannot sign is told before the minutes a build takes.
+        if on_linux() && who != "-" { usable(app, who)? }
         say("== build")
         build(app, c)?
+        if on_linux() {
+            say("== package")
+            package_linux(app, c)?
+            if who != "-" {
+                say("== sign")
+                sign_linux(app, c, who)?
+            }
+            return summary(app, c, who, "")?
+        }
         if who != "-" {
             say("== sign as ${who}")
             sign(app, c, who)?
@@ -119,7 +135,7 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
     } else if verb == "ci" {
         // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
         let top = ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
-        let file = ci(c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/ci", args.contains("--force"))?
+        let file = ci(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/ci", args.contains("--force"))?
         ci_next(c.dir, file)
     } else if verb == "add" {
         add(app, c)?
@@ -133,9 +149,36 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
     }
 }
 
+/// Stops unless marrow makes packages of this system and the app is for it.
+priv fn made_here(app: App) fails { Stop } {
+    let here = this_system() ?? fail Stop { why: "marrow makes applications on macOS and on Linux, each on itself", code: 2 }
+    if app.systems.contains(here) { return }
+    let (name, field) = if here == .Mac { ("macOS", ".Mac") } else { ("Linux", ".Linux") }
+    fail Stop { why: "ship.blood does not say that this app is for $name", code: 2, next: "add it there: systems: [${std.text.join(app.systems.map(|s| if s == .Mac { ".Mac" } else { ".Linux" }), ", ")}, $field]" }
+}
+
+/// What a release is made of, the feed's signature apart.
+priv fn made(app: App, f: Facts) -> Vec<str> {
+    let (one, two) = if f.system == .Linux { ("AppImage", "deb") } else { ("zip", "dmg") }
+    [artifact(app, f, one), artifact(app, f, two), sums_name(f), feed_name(app, f)]
+}
+
 priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
     say("== made, in ${c.dist}")
+    if f.system == .Linux {
+        let names = made(app, f)
+        say(sh(["du", "-h", names[0].clone(), names[1].clone()], c.dist)?.trim())
+        say(read("${c.dist}/${names[2]}")?.trim())
+        say("They open on Linux with glibc ${f.min_os} or newer, on ${if f.arch == "x64" { "x86-64" } else { "arm64" }}.")
+        if who == "-" {
+            say("NOT SIGNED: people can open these, but no installed app takes them as an update, and there is no proof of who made them. ./marrow key makes a key, once; then ./marrow sign.")
+        } else {
+            say("Signed with ${who}: installed apps take it from nobody else.")
+            if app.base_url.is_empty() { say("It will not update itself: ship.blood gives no base_url, the https folder of any host of yours.") } else { say("For apps already installed: put the AppImage, ${names[3]} and ${names[3]}.sig where ${app.base_url} serves them, the last two last. A .deb is updated by a newer .deb.") }
+        }
+        return
+    }
     say(sh(["du", "-sh", "${app.name}.app", artifact(app, f, "zip"), artifact(app, f, "dmg")], c.dist)?.trim())
     say(read("${c.dist}/SHA256SUMS.txt")?.trim())
     if who == "-" {
@@ -157,15 +200,23 @@ priv fn config(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, 
     say("version    ${f.version} (${f.build})")
     say("program    ${c.exe}, from ${c.entry}")
     say("bundle     ${bundle(app, c)}")
-    say("files      ${artifact(app, f, "zip")}, ${artifact(app, f, "dmg")}")
+    let files = made(app, f)
+    say("files      ${files[0]}, ${files[1]}")
     say("feed       ${feed_name(app, f)}")
-    say("signs as   $who")
+    say("systems    ${std.text.join(app.systems.map(|s| s.name().clone()), ", ")}")
+    say("signs ${if f.system == .Mac { "as  " } else { "with" }} $who")
     for r in app.resources {
         let there = if is_pattern(r.from) { !named(c.dir, r.from).is_empty() } else { exists("${c.dir}/${r.from}") }
         say("resource   ${r.from}${if there { "" } else { " (not there yet: it is looked for after the before-build hook)" }}")
     }
     for h in app.helpers { say("helper     ${h.name}") }
     for h in app.hooks { say("hook       ${h.at.name()}: ${shown(h.run)}") }
+    if f.system == .Linux {
+        say("${app.id}.desktop:")
+        say(desktop_entry(app, c.exe))
+        say("control:")
+        return say(deb_control(app, f, 0))
+    }
     say("Info.plist:")
     say(info_plist(app, f))
 }
@@ -193,8 +244,12 @@ priv fn gh(words: Vec<str>, dir: str) -> str needs { std.sys.Process, std.sys.St
 /// publish: a draft release on GitHub, its page to be published by a person.
 priv fn publish(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
-    let words: Vec<str> = ["release", "create", "v${f.version}", "--draft", "--title", "${app.name} ${f.version}", "--generate-notes"]
-    for name in [artifact(app, f, "zip"), artifact(app, f, "dmg"), "SHA256SUMS.txt", feed_name(app, f)] {
+    let tag = "v${f.version}"
+    // Another system's files may have made the draft: these join it. A release that people see is not touched.
+    let stands = ask(["gh", "release", "view", tag.clone(), "--json", "isDraft", "--jq", ".isDraft"], c.dir).trim()
+    if stands == "false" { fail Stop { why: "$tag is published already", code: 2, next: "give the app a new version in package.blood" } }
+    let words: Vec<str> = if stands == "true" { ["release", "upload", tag, "--clobber"] } else { ["release", "create", tag, "--draft", "--title", "${app.name} ${f.version}", "--generate-notes"] }
+    for name in made(app, f) {
         if !exists("${c.dist}/${name}") { fail Stop { why: "there is no dist/${name}: marrow release first", code: 2 } }
         words.push("${c.dist}/${name}")
     }
@@ -312,7 +367,7 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     let local = from.url.starts_with("file://")
     relaunch(dest, pkg, local)?
     put("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
-    let _ = ci(dest, dest, "${dest}/dist/.marrow/ci", false)?
+    let _ = ci([System.Mac], dest, dest, "${dest}/dist/.marrow/ci", false)?
     put("${dest}/AGENTS.md", AGENTS.replace("{title}", title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows." } else { "on MarrowKit. `blood guide` is the language; `kit/README.md` the components." }))?
     // The lock: the kit at that commit and Blood's own packages, fetched once.
     locked(dest, local)?

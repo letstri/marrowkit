@@ -1,7 +1,7 @@
 namespace marrow
 
-// The workflow marrow ci writes into an app: the same release, on a Mac in GitHub Actions. What both of its Mac jobs do
-// alike stands here once.
+// The workflow marrow ci writes into an app: the same release, on GitHub's machines, one for each system and processor
+// the app is for. What several of its jobs do alike stands here once.
 
 /// The shell that finds the version of Blood the app pins, into $version: workspace.blood's, the app's own or that of a
 /// folder above it, else package.blood's. marrow ci asks it too, so that an app with no pin is told on this Mac.
@@ -53,33 +53,177 @@ priv const KEEP: str = r#"      - uses: actions/upload-artifact@cf430e030ddbb5b0
           retention-days: 90
 "#
 
-/// The workflow of an app that stands at path in its repository: "" at its top, else as "apps/notes/".
-pub fn workflow(path: str) -> str {
+/// What the Linux jobs do in the place of FETCH: there is no gh in the container they build in.
+priv const FETCH_LINUX: str = r#"          # Blood fetches packages with git and lets only a credential helper speak for it: this one,
+          # which reads the token from this step's environment and writes it nowhere.
+          if [ -n "$GH_TOKEN" ]; then git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'; fi
+          # A machine that is new has none of the packages, and Blood runs nothing before it has them.
+          blood pkg fetch
+"#
+
+priv const KEEP_LINUX: str = r#"          path: |
+            {at}dist/*.AppImage
+            {at}dist/*.deb
+            {at}dist/*.json
+            {at}dist/*.json.sig
+            {at}dist/SHA256SUMS-*.txt
+          if-no-files-found: error
+"#
+
+/// The processors a run builds Linux for: all of them, or those of the targets it was asked for.
+priv const LINUX_LEGS: str = r#"    strategy:
+      # One that fails takes nothing from the other.
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON((!inputs.targets || (contains(inputs.targets, 'linux-x64') && contains(inputs.targets, 'linux-arm64'))) && '["x64","arm64"]' || contains(inputs.targets, 'linux-x64') && '["x64"]' || '["arm64"]') }}
+"#
+
+priv const LINUX_JOBS: str = r#"
+  # On Ubuntu 22.04, whatever GitHub's own machines have: a program runs on the system it was built on and on newer ones.
+  linux:
+    name: Linux, ${{ matrix.arch }}
+    if: ${{ !inputs.targets || contains(inputs.targets, 'linux') }}
+{legs}    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: ubuntu:22.04
+    timeout-minutes: 45
+{within}    steps:
+      - name: Git, which the container has not
+        working-directory: /
+        run: |
+          apt-get update -q
+          apt-get install -qy --no-install-recommends ca-certificates curl git
+          # The files are another account's than the container's, which git asks to be told of.
+          git config --global --add safe.directory "*"
+{start}      - name: What a window is built with
+        run: sh "$GITHUB_WORKSPACE/.github/install-linux.sh"
+      - name: Release, not signed yet
+        env:
+          GH_TOKEN: ${{ secrets.KIT_TOKEN }}
+          CHANNEL: ${{ inputs.channel }}
+          SIGNED: {signed}
+        run: |
+{fetch}          # The key is not here: another job signs, in which nothing is built.
+          if [ "$SIGNED" = true ]; then set -- --rollout steps; else set --; fi
+          ./marrow release --channel "$CHANNEL" --key - "$@"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}${{ ({signed-in}) && '-unsigned' || '' }}
+{keep}          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}-symbols
+          path: "{at}dist/*.debug"
+          if-no-files-found: warn
+          retention-days: 90
+
+  # Signed with the app's own key, which installed apps know its maker by.
+  linux-signed:
+    name: Linux, ${{ matrix.arch }}, signed
+    needs: linux
+    # Though one of the two did not build, the other is signed.
+    if: ${{ !cancelled() && needs.linux.result != 'skipped' && ({signed-in}) }}
+{legs}    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+{within}    environment: release
+    steps:
+{start}      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-${{ matrix.arch }}-unsigned
+          path: "{at}dist"
+      - name: Sign
+        env:
+          GH_TOKEN: ${{ secrets.KIT_TOKEN }}
+          MARROW_LINUX_KEY: ${{ secrets.MARROW_LINUX_KEY }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          [ -n "$MARROW_LINUX_KEY" ] || { echo "the environment \"release\" has no secret MARROW_LINUX_KEY: ./marrow key makes it and says how to give it (https://marrowkit.com/guides/github)" >&2; exit 1; }
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.pem"' EXIT
+          printf '%s\n' "$MARROW_LINUX_KEY" > "$RUNNER_TEMP/release.pem"
+          unset MARROW_LINUX_KEY
+{fetch}          ./marrow sign --channel "$CHANNEL" --key "$RUNNER_TEMP/release.pem"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+{keep}          retention-days: 30
+"#
+
+/// Whether a run signs what it makes, as GitHub's own expression.
+priv const SIGNED: str = "inputs.sign || (github.event_name == 'push' && vars.MARROW_UNSIGNED != 'true')"
+
+/// The words of the workflow that are others from one system to another.
+priv const MAC_SECRETS: str = r#"Signed ones read five secrets of an environment named "release"
+# into a keychain made for the run and deleted at its end:
+#   MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD   your Developer ID Application, exported
+#   NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER         an App Store Connect team key
+# both files as base64. "#
+priv const LINUX_SECRETS: str = r#"Signed ones read one secret of an environment named "release":
+#   MARROW_LINUX_KEY   the private half of the app's own key, which ./marrow key makes, as its file is
+# "#
+priv const MAC_RUNNER: str = r#"#   MARROW_RUNNER     the machine the Mac jobs run on, when not GitHub's macos-26: an app is drawn as the SDK it was
+#                     linked with has it, and an older machine has an older one
+"#
+priv const TARGETS: str = r#"      targets:
+        description: "Of mac-arm64, linux-x64 and linux-arm64 those to build, with commas between; empty is all the app is for"
+        type: string
+        default: ''
+"#
+priv const LINUX_SECRET: str = r#"#
+# Linux has no notary and no maker's certificate. Its signed files need one secret of the same environment:
+#   MARROW_LINUX_KEY   the private half of the app's own key, which ./marrow key makes, as its file is
+"#
+
+/// Every system's files, each target's in a folder of its name; none for one that did not build.
+priv const ALL_FILES: str = r#"          pattern: '{mac-arm64,linux-x64,linux-arm64}'
+          path: files
+      - name: What there is
+        run: ls files/* || { echo "no system's build gave files" >&2; exit 1; }
+"#
+priv const MAC_FILES: str = r#"          name: mac-arm64
+          path: files
+"#
+priv const MAC_DONE: str = "always() && {when} && (needs.mac.result == 'success' || needs.mac-signed.result == 'success')"
+
+/// The workflow of an app that stands at path in its repository, "" at its top, else as "apps/notes/", for its systems.
+pub fn workflow(path: str, systems: Vec<System>) -> str {
     let pin = ""
     for line in PIN.trim().split("\n") { pin.push("          $line\n") }
     let within = if path.is_empty() { "" } else { "    defaults:\n      run:\n        working-directory: \"${path[0..path.len() - 1]}\"\n" }
-    WORKFLOW.replace("{start}", START.replace("{pin}", pin)).replace("{fetch}", FETCH).replace("{keep}", KEEP).replace("{within}", within).replace("{at}", path)
+    let mac = systems.contains(.Mac)
+    let linux = systems.contains(.Linux)
+    let out = "${HEAD}${if mac { MAC_JOBS } else { "" }}${if linux { LINUX_JOBS.replace("{legs}", LINUX_LEGS).replace("{fetch}", FETCH_LINUX).replace("{keep}", KEEP_LINUX) } else { "" }}${LAST_JOBS}"
+    let jobs = if mac && linux { "mac, mac-signed, linux, linux-signed" } else if mac { "mac, mac-signed" } else { "linux, linux-signed" }
+    let done = if linux { "!cancelled() && {when}" } else { MAC_DONE }
+    out.replace("{where}", if !linux { "on a Mac" } else if mac { "on a Mac and on Linux" } else { "on Linux" })
+        .replace("{secrets}", if mac { MAC_SECRETS } else { LINUX_SECRETS }).replace("{runner}", if mac { MAC_RUNNER } else { "" })
+        .replace("{sign-does}", if !linux { "Sign with Developer ID and notarize" } else if mac { "Sign: on a Mac with Developer ID and the notary, on Linux with the app's own key" } else { "Sign with the app's own key" })
+        .replace("{linux-secret}", if mac && linux { LINUX_SECRET } else { "" })
+        .replace("{targets}", if linux { TARGETS } else { "" })
+        .replace("{asked}", if linux { "(!inputs.targets || contains(inputs.targets, 'mac')) && " } else { "" })
+        .replace("{jobs}", jobs)
+        .replace("{draft-when}", done.replace("{when}", "(inputs.publish || github.event_name == 'push')"))
+        .replace("{give-when}", done.replace("{when}", "inputs.upload != ''"))
+        .replace("{files}", if linux { ALL_FILES } else { MAC_FILES })
+        .replace("{all}", if linux { "files/*/*" } else { "files/*" })
+        .replace("{one-feed}", if linux { "files/*/*.json" } else { "files/*-mac-*.json" })
+        .replace("{signed-in}", SIGNED)
+        .replace("{signed}", "$${{ $SIGNED }}")
+        .replace("{start}", START.replace("{pin}", pin)).replace("{fetch}", FETCH).replace("{keep}", KEEP).replace("{within}", within).replace("{at}", path)
 }
 
-priv const WORKFLOW: str = r#"# Builds this app on a Mac in GitHub Actions and keeps the files with the run.
+priv const HEAD: str = r#"# Builds this app {where} in GitHub Actions and keeps the files with the run.
 #
 #   by hand   the Actions page, GitHub's phone app, or "gh workflow run build.yml"
 #   by a tag  "git tag v1.2.0 && git push origin v1.2.0": signed, and attached to a draft release
 #
 # How to set it up, each secret and how to make it: https://marrowkit.com/guides/github
 #
-# Unsigned runs need nothing. Signed ones read five secrets of an environment named "release"
-# into a keychain made for the run and deleted at its end:
-#   MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD   your Developer ID Application, exported
-#   NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER         an App Store Connect team key
-# both files as base64. KIT_TOKEN, a repository secret, is a token that can read the
+# Unsigned runs need nothing. {secrets}KIT_TOKEN, a repository secret, is a token that can read the
 # repository marrow is fetched from, when that is private.
-#
+{linux-secret}#
 # What differs from one app to another is said outside this file, in the repository's variables (Settings, Secrets and
 # variables, Actions, Variables), so that "./marrow ci" can write it again:
-#   MARROW_RUNNER     the machine the Mac jobs run on, when not GitHub's macos-26: an app is drawn as the SDK it was
-#                     linked with has it, and an older machine has an older one
-#   MARROW_UNSIGNED   true: a tag is released ad hoc, for whoever has no Developer ID
+{runner}#   MARROW_UNSIGNED   true: a tag is released ad hoc, for whoever has no Developer ID
 # What an app has to do before it is built is a before-build hook in ship.blood. A line changed here is kept: "./marrow ci"
 # then writes nothing, and shows what it would change.
 #
@@ -100,7 +244,7 @@ on:
   workflow_dispatch:
     inputs:
       sign:
-        description: Sign with Developer ID and notarize
+        description: "{sign-does}"
         type: boolean
         default: false
       publish:
@@ -119,7 +263,7 @@ on:
         description: "Where the files are given at the end: the address MarrowKit Cloud sends; empty is nowhere"
         type: string
         default: ''
-  push:
+{targets}  push:
     tags: ['v*']
 permissions:
   contents: read
@@ -128,10 +272,12 @@ concurrency:
   group: build-${{ github.ref }}-${{ inputs.build }}
   cancel-in-progress: false
 jobs:
-  # Signed ad hoc: for the Mac it was built for, and for looking at.
+"#
+
+priv const MAC_JOBS: str = r#"  # Signed ad hoc: for the Mac it was built for, and for looking at.
   mac:
     name: macOS, Apple silicon
-    if: ${{ !(inputs.sign || (github.event_name == 'push' && vars.MARROW_UNSIGNED != 'true')) }}
+    if: ${{ {asked}!(inputs.sign || (github.event_name == 'push' && vars.MARROW_UNSIGNED != 'true')) }}
     runs-on: ${{ vars.MARROW_RUNNER || 'macos-26' }}
     timeout-minutes: 45
 {within}    steps:
@@ -145,7 +291,7 @@ jobs:
   # Signed with Developer ID, notarized and stapled: for everyone.
   mac-signed:
     name: macOS, Apple silicon, signed
-    if: ${{ inputs.sign || (github.event_name == 'push' && vars.MARROW_UNSIGNED != 'true') }}
+    if: ${{ {asked}({signed-in}) }}
     runs-on: ${{ vars.MARROW_RUNNER || 'macos-26' }}
     timeout-minutes: 60
 {within}    environment: release
@@ -196,12 +342,14 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
           security delete-keychain "$RUNNER_TEMP/marrow.keychain-db" || true
-{keep}
+{keep}"#
+
+priv const LAST_JOBS: str = r#"
   # A draft: nobody sees it until a person publishes it on its page.
   draft:
     name: Draft release
-    needs: [mac, mac-signed]
-    if: ${{ always() && (inputs.publish || github.event_name == 'push') && (needs.mac.result == 'success' || needs.mac-signed.result == 'success') }}
+    needs: [{jobs}]
+    if: ${{ {draft-when} }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -209,21 +357,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mac-arm64
-          path: files
-      - name: Draft
+{files}      - name: Draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' files/*-mac-*.json | head -1)
-          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "v$version" --generate-notes files/*
+          version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' {one-feed} | head -1)
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "v$version" --generate-notes {all}
 
   # The run's files to MarrowKit Cloud, when that started it. This job alone may ask GitHub for a word on who the run is, so
   # nothing of the app runs in it: one script is fetched, and the files.
   give:
     name: Files to MarrowKit Cloud
-    needs: [mac, mac-signed]
-    if: ${{ always() && inputs.upload != '' && (needs.mac.result == 'success' || needs.mac-signed.result == 'success') }}
+    needs: [{jobs}]
+    if: ${{ {give-when} }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -237,9 +383,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mac-arm64
-          path: files
-      - name: Give
+{files}      - name: Give
         env:
           UPLOAD: ${{ inputs.upload }}
           BUILD: ${{ inputs.build }}
