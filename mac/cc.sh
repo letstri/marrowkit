@@ -32,6 +32,9 @@ case $last in
 esac
 case " $* " in *" -c "* | *" -S "* | *" -E "* | *" --version "* | *" -v "* | *" -dumpmachine "*) exec "$clang" "$@" ;; esac
 sdk=$(sed -n 's/^sdk //p' "$pack/manifest")
-exec "$clang" "$@" "$pack/objects/versions.o" -fuse-ld=lld -isysroot "$pack/sysroot" \
-  -framework CoreFoundation -framework Foundation -lobjc \
-  "-Wl,-platform_version,macos,15.0,$sdk" -Wl,-fixup_chains -Wl,-dead_strip_dylibs -Wl,-undefined,error
+# A program with a window needs three more than it names; a Mac's own linker finds them by Apple's stubs.
+more=""
+case " $* " in *" -framework "*) more="-framework CoreFoundation -framework Foundation -lobjc" ;; esac
+# shellcheck disable=SC2086
+exec "$clang" "$@" "$pack/objects/versions.o" -fuse-ld=lld -isysroot "$pack/sysroot" $more \
+  "-Wl,-platform_version,macos,15.0,$sdk" -Wl,-fixup_chains -Wl,-undefined,error

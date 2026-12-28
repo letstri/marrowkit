@@ -50,6 +50,14 @@ export function holds(what: string, ok: boolean, said: unknown = "") {
 export const same = (what: string, got: unknown, want: unknown) => holds(what, isDeepStrictEqual(got, want), "got  " + JSON.stringify(got) + "\nwant " + JSON.stringify(want))
 export const done = (what: string) => console.log("proof: " + what + ": " + held + " facts hold")
 
+/** Marrow in a folder: here, or with MARROW_PROOF_LINUX in a container whose way in that script is (proof/elsewhere.sh), where it
+ *  makes the same app for macOS on Linux. Signed with a certificate and its key in the file p12, or ad hoc. */
+export const elsewhere = process.env.MARROW_PROOF_LINUX ?? ""
+export function released(words: string[], cwd: string, p12 = ""): Ran {
+  if (!elsewhere) return ran(["./marrow", ...words], cwd)
+  return ran(["sh", elsewhere, tmp, cwd, "./marrow", ...words, "--for", "macos", ...(p12 ? ["--identity", p12, "--password-file", p12 + ".password"] : [])], cwd)
+}
+
 /** The packages the stand-in needs and the stand-in, in a workspace of their own; gives the stand-in's folder. */
 export function stand(): string {
   const packages = ["native", "marrow", "update"].filter((p) => read(join(root, "workspace.blood")).includes(JSON.stringify(p)))

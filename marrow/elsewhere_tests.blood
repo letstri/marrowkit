@@ -1,0 +1,118 @@
+namespace marrow
+
+// What marrow writes for a Mac by itself. That macOS takes it is proof/mac-on-linux.ts's to say; here each form is held to
+// the bytes the system's own tools were seen to write, or read back.
+
+priv fn hex(b: Vec<u8>) -> str {
+    let out = ""
+    for x in b { out.push("${HEX[(x >> 4).to_u64()]}${HEX[(x & 15).to_u64()]}") }
+    out
+}
+
+test "an app with C of its own for macOS is told that only a Mac can make it" {
+    assert !needs_mac("Package { ffi: Ffi { macos: Link { c_sources: [\"a.m\"] } } }").is_empty()
+    assert !needs_mac("Package {\n  ffi: Ffi {\n    symbols: [\"}\"]\n    common: Link { frameworks: [\"AppKit\"], c_sources: [\n \"a.c\"] }\n  }\n}").is_empty()
+    assert needs_mac("Package { ffi: Ffi { linux: Link { c_sources: [\"a.c\"] }, macos: Link { c_sources: [] } } }").is_empty()
+    assert needs_mac("Package { deps: [Dep { name: \"ui.app\", allow_ffi: true }] }").is_empty()
+    assert needs_mac("Package {\n  // ffi: Ffi { macos: Link { c_sources: [\"a.m\"] } }\n}").is_empty()
+}
+
+test "an image's sum is the CRC-32 everybody writes" {
+    let s = Sum.new()
+    s.add(std.bytes.of_str("1234"))
+    s.add(std.bytes.of_str("56789"))
+    assert s.value() == 3421780262
+    assert Sum.new().value() == 0
+}
+
+test "a volume has its head, its map, its catalog and its head again" {
+    let items: Vec<Item> = [Item { name: "Applications", kind: .Link("/Applications") }, Item { name: "a.app", kind: .Folder }]
+    for i in 0..300u64 { items.push(Item { name: "file number $i", within: 1, kind: .Given([1, 2, 3]) }) }
+    let v = volume("A", items, 1782651600) ?? { assert false; return }
+    // Every file and the link take one block each.
+    assert v.front.len() % 4096 == 0 && v.blocks == v.front.len() / 4096 + 301 + 1
+    assert v.front[1024] == 72 && v.front[1025] == 88 && v.tail.len() == 4096
+    assert v.front[1024..1536].to_vec() == v.tail[3072..3584].to_vec()
+    // The catalog has more than one leaf, and a node above them.
+    let tree = 3 * 4096u64
+    assert v.front[tree + 8] == 1 && v.front[tree + 15] == 2
+}
+
+test "records stand in the order macOS looks for them" {
+    assert before(key(2, "b"), key(16, "a")) && before(key(2, ""), key(2, "a")) && before(key(2, "Z"), key(2, "a")) && before(key(2, "a"), key(2, "ab")) && !before(key(2, "a"), key(2, "a"))
+}
+
+test "a property list in the binary form reads as plutil's" {
+    // plutil -convert binary1 of the same words.
+    let text = "<plist><dict><key>a</key><true/><key>n</key><integer>3</integer><key>s</key><string>xy</string></dict></plist>"
+    let b = binary_plist(text) ?? { assert false; return }
+    // The same head and the same things in the same order; only a number is written longer, and the places are.
+    assert hex(b).starts_with("62706C6973743030D3") && hex(b).contains("5161516E5173091300000000000000035278 79".replace(" ", ""))
+    assert binary_plist("<dict><key>a</key><date>x</date></dict>") is .None && binary_plist("no") is .None
+}
+
+test "runs of like dots are shortened, and nothing else" {
+    let rgba: Vec<u8> = []
+    for i in 0..256u64 { for x in [i.to_u8(), 7, 7, 255] { rgba.push(x) } }
+    let b = icon_dots(rgba)
+    // Solidness: 130 like bytes, then 126. Red: 256 bytes, each its own.
+    assert hex(b[0..8].to_vec()) == "41524742FFFFFBFF" && b[8] == 127 && b[9] == 0
+    assert b.len() == 8 + 258 + 8
+}
+
+test "an icon file is as long as it says, each picture under its size" {
+    let b = icon_file([[1, 2], [3]])
+    assert hex(b) == "69636E730000001B696330340000000A0102696331310000000903"
+}
+
+test "a message grows by the word of a clock at its signer's end" {
+    // A signed message's bones: five values, each the last of the one before, and a signature.
+    let signer = der(48, whole_of(der(2, [1]), der(4, [9, 8, 7])))
+    let message = der(48, der(160, der(48, whole_of(der(2, [1]), der(49, signer)))))
+    let value = signature_in(message) ?? { assert false; return }
+    assert hex(value) == "090807"
+    let token: Vec<u8> = der(48, [5, 0])
+    let out = stamped(message, token) ?? { assert false; return }
+    // One value still, to its very end, with the token in it.
+    assert (der_at(out, 0) ?? (0, 0)).1 == out.len() && hex(out).ends_with("060B2A864886F70D010910020E310430020500")
+    assert stamped([48, 9, 1], token) is .None
+    // Long ones say their length in more bytes.
+    let long: Vec<u8> = []
+    for _ in 0..300u64 { long.push(0) }
+    assert hex(der(4, long)[0..4].to_vec()) == "0482012C"
+}
+
+priv fn whole_of(a: Vec<u8>, b: Vec<u8>) -> Vec<u8> {
+    let out = a.clone()
+    for x in b { out.push(x) }
+    out
+}
+
+test "a signature apart from its file reads back" {
+    let sum = unhex("00112233445566778899aabbccddeeff00112233445566778899AABBCCDDEEFF")
+    assert sum.len() == 32 && unhex("A6:1F") == [166, 31]
+    let d = directory("com.example.a", sum, 700)
+    assert d.len() == 48 + 14 + 32 && hex(d[0..4].to_vec()) == "FADE0C02" && four(d, 4) == d.len() && four(d, 32) == 700
+    let (one, two) = apart_of(apart(d, [1, 2, 3])) ?? { assert false; return }
+    assert one == d && two == [1, 2, 3]
+    assert apart_of([1, 2, 3]) is .None && apart_of(d) is .None
+}
+
+test "the rule of a maker's own certificate is codesign's" {
+    // csreq of: identifier "ab" and certificate leaf = H"0102…14".
+    let sha1: Vec<u8> = []
+    for i in 1..=20u8 { sha1.push(i) }
+    assert hex(leaf_rule("ab", sha1)) == "FADE0C0100000050000000010000000300000014FADE0C000000003C00000001000000060000000200000002616200000000000400000000000000140102030405060708090A0B0C0D0E0F1011121314"
+}
+
+test "a Mac's program says its oldest macOS and its libraries" {
+    let b = std.bytes.Bytes.new()
+    for n in [4277009103u64, 16777228, 0, 2, 2, 24 + 32, 0, 0] { b.push_u32_le(n.to_u32()) }
+    for n in [50u64, 24, 1, 15 * 65536 + 4 * 256 + 1, 0, 0] { b.push_u32_le(n.to_u32()) }
+    for n in [12u64, 32, 24, 0, 0, 0] { b.push_u32_le(n.to_u32()) }
+    b.push_str("libA")
+    zeros(mut b, 4)
+    let one = built_of(b.view_of()) ?? { assert false; return }
+    assert one.least == "15.4.1" && one.libraries == ["libA"]
+    assert built_of(b.view_of()[0..40]) is .None && built_of(std.bytes.of_str("#!/bin/sh\n and more words than thirty-two")) is .None
+}

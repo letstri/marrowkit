@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { closeSync, existsSync, linkSync, openSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeSync } from "node:fs"
+import { closeSync, cpSync, existsSync, linkSync, openSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
-import { after, done, holds, join, mkdirSync, ran, read, rmSync, run, same, stand, tmp, writeFileSync } from "./lib.ts"
+import { after, done, elsewhere, holds, join, mkdirSync, ran, read, released, rmSync, run, same, stand, tmp, writeFileSync } from "./lib.ts"
 
 // An application that updates itself, against a host, a disk and a person that do what they may do to it. Its
 // maker is a stand-in: a certificate made here, in a keychain made here, named to codesign by its path and
@@ -23,6 +23,7 @@ for (const who of ["Maker", "Other"]) {
   writeFileSync(join(tmp, "cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Stand-in " + who + "\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n")
   run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "key", "-out", "crt", "-config", "cnf"])
   run(["/usr/bin/openssl", "pkcs12", "-export", "-inkey", "key", "-in", "crt", "-out", "p12", "-passout", "pass:x"])
+  if (who === "Maker" && elsewhere) { cpSync(join(tmp, "p12"), join(tmp, "maker.p12")); writeFileSync(join(tmp, "maker.p12.password"), "x\n"); run(["chmod", "600", "maker.p12", "maker.p12.password"]) }
   run(["security", "import", "p12", "-P", "x", "-f", "pkcs12", "-k", keychain, "-T", "/usr/bin/codesign"])
 }
 for (const f of ["key", "crt", "p12", "cnf"]) rmSync(join(tmp, f))
@@ -68,7 +69,10 @@ const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/d/
 const tree = stand()
 const text = read(join(tree, "ship.blood")).replace("https://example.com/stand/", () => base).replace('channel: "beta"', 'channel: "latest"')
 writeFileSync(join(tree, "ship.blood"), text)
-const marrow = (...words: string[]) => run(["./marrow", ...words, "--identity", "Stand-in Maker", "--keychain", keychain, "--no-timestamp"], tree)
+// Made on Linux it is signed with the same certificate, so what one system signed and what the other did meet all the way below.
+const by = elsewhere ? [] : ["--identity", "Stand-in Maker", "--keychain", keychain]
+const signedHere = (...words: string[]) => released([...words, ...by, "--no-timestamp"], tree, join(tmp, "maker.p12"))
+const marrow = (...words: string[]) => { const r = signedHere(...words); if (r.code !== 0) throw new Error(words.join(" ") + "\n" + r.out); return r.out }
 function release(build: string, version: string, ...words: string[]) {
   writeFileSync(join(tree, "package.blood"), read(join(tree, "package.blood")).replace(/(version: ")0\.1\.\d+/, "$1" + version))
   mkdirSync(join(tree, "art"), { recursive: true })
@@ -235,7 +239,7 @@ for (const [what, words, expect] of [["with no --identity", ["rollback", "42", "
 }
 {
   // The feed gone back to is believed as an app believes one, and so is the one it takes the place of.
-  const back = (to: string, from: string) => ran(["./marrow", "rollback", "42", "--to", to, "--from", from, "--dist", join(tmp, "none"), "--identity", "Stand-in Maker", "--keychain", keychain, "--no-timestamp"], tree)
+  const back = (to: string, from: string) => signedHere("rollback", "42", "--to", to, "--from", from, "--dist", join(tmp, "none"))
   const feed = Buffer.from(String(first[FEED]).replace('"notes": ""', '"notes": "words of whoever served this"'))
   for (const who of ["Other", "ad hoc", "Maker"]) {
     const f = join(tmp, "theirs.json")
@@ -257,7 +261,7 @@ for (const [what, words, expect] of [["with no --identity", ["rollback", "42", "
   const f = join(tmp, "changed.json")
   writeFileSync(f, String(first[FEED]).replace('"rollout": 100', '"rollout": 99'))
   writeFileSync(f + ".sig", first[FEED + ".sig"])
-  holds("a rollback to a changed feed is refused", ran(["./marrow", "rollback", "42", "--to", f, "--from", join(two, FEED), "--identity", "Stand-in Maker", "--keychain", keychain, "--no-timestamp"], tree).code !== 0)
+  holds("a rollback to a changed feed is refused", signedHere("rollback", "42", "--to", f, "--from", join(two, FEED)).code !== 0)
 }
 
 // ---- A feed that is not the maker's

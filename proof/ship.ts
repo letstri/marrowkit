@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { createServer } from "node:http"
-import { after, done, holds, join, mkdirSync, ran, read, rmSync, root, run, same, stand, tmp, writeFileSync } from "./lib.ts"
+import { after, done, elsewhere, holds, join, mkdirSync, ran, read, released, rmSync, root, run, same, stand, tmp, writeFileSync } from "./lib.ts"
 
 // Every field of the description, read back with the system's own tools from the application it made; then
 // every mistake in it, told by line, field and reason before anything is built.
@@ -9,7 +9,7 @@ import { after, done, holds, join, mkdirSync, ran, read, rmSync, root, run, same
 const app = stand()
 const dist = join(tmp, "dist")
 const marrow = (...words: string[]) => ran(["./marrow", ...words, "--dist", dist], app)
-const made = marrow("release", "--build-number", "41")
+const made = released(["release", "--build-number", "41", "--dist", dist], app)
 holds("the stand-in is built", made.code === 0, made.out)
 
 const bundle = join(dist, "Stand In.app")
@@ -41,7 +41,7 @@ for (const f of ["", "/Contents/MacOS/stand-sync", "/Contents/MacOS/stand-true"]
 run(["codesign", "--verify", "--strict", "--deep", bundle])
 
 const base = "Stand-In_beta-0.1.0+41-arm64"
-same("artifact names the files, channel the feed", readdirSync(dist).filter((f) => !f.startsWith(".")).sort(), ["SHA256SUMS.txt", "Stand In.app", "Stand In.app.dSYM", base + ".dmg", base + ".zip", "beta-mac-arm64.json"])
+same("artifact names the files, channel the feed", readdirSync(dist).filter((f) => !f.startsWith(".")).sort(), ["SHA256SUMS.txt", "Stand In.app", ...(elsewhere ? [] : ["Stand In.app.dSYM"]), ...(elsewhere ? ["Stand In.symbols"] : []), base + ".dmg", base + ".zip", "beta-mac-arm64.json"].sort())
 const feed = JSON.parse(read(join(dist, "beta-mac-arm64.json")))
 same("the feed", [feed.id, feed.channel, feed.version, feed.build, feed.min_os, feed.files.map((f: { url: string }) => f.url)], ["com.example.stand-in", "beta", "0.1.0", "41", "15.2", [".zip", ".dmg"].map((x) => "https://example.com/stand/Stand-In_beta-0.1.0%2B41-arm64" + x)])
 same("hooks, in order, with what they are told", read(join(app, "steps")).trim().split("\n").slice(0, 4), ["before-build 41", "after-bundle 0.1.0", "after-sign", "after-package"])
@@ -58,7 +58,7 @@ mkdirSync(imaged)
 run(["ditto", bundle, join(imaged, volume + ".app")])
 const description = read(join(app, "ship.blood"))
 writeFileSync(join(app, "ship.blood"), description.replace('name: "Stand In"', () => 'name: "' + volume + '"'))
-run(["./marrow", "package", "--build-number", "41", "--dist", imaged], app)
+{ const r = released(["package", "--build-number", "41", "--dist", imaged], app); holds("the image is made", r.code === 0, r.out) }
 writeFileSync(join(app, "ship.blood"), description)
 const at = join(tmp, "image")
 mkdirSync(at)
@@ -80,6 +80,26 @@ run(["clang", "-fobjc-arc", "-framework", "Foundation", "-o", join(tmp, "alias")
 const found = run([join(tmp, "alias"), plist("icvp")]).trim()
 same("the window's picture is found by its alias", found, join(at, ".background/background.png"))
 same("the picture is as large as the window, at twice the dots", run(["sips", "-g", "pixelWidth", "-g", "dpiWidth", found]).match(/: (\d+)/g), [": 1200", ": 144"])
+
+// Made on Linux, that is all this Mac has to say of it, but for what only Linux may refuse and what it asks of the linker.
+if (elsewhere) {
+  run(["hdiutil", "verify", "-quiet", join(dist, base + ".dmg")])
+  const disk = run(["hdiutil", "attach", "-nomount", "-readonly", join(dist, base + ".dmg")]).match(/\/dev\/disk\d+/)![0]
+  const sound = ran(["fsck_hfs", "-fn", disk])
+  run(["hdiutil", "detach", "-quiet", disk])
+  holds("the image's volume is sound", sound.code === 0 && sound.out.includes("appears to be OK"), sound.out)
+  writeFileSync(join(app, "ship.blood"), description.replace('min_macos: "15.2",', () => 'min_macos: "15.2", lto: "full",'))
+  const whole = released(["build", "--build-number", "41", "--dist", dist], app)
+  holds("link-time optimization is done there too", whole.code === 0 && whole.out.includes("--lto full"), whole.out)
+  holds("and what it made runs", run([join(bundle, "Contents/MacOS/stand-sync")]).includes("sync, beside "))
+  writeFileSync(join(app, "ship.blood"), description)
+  const manifest = read(join(app, "package.blood"))
+  writeFileSync(join(app, "package.blood"), manifest.replace('frameworks: ["AppKit"]', () => 'frameworks: ["AppKit"], c_sources: ["true.c"]'))
+  const own = released(["release", "--dist", dist], app)
+  holds("an app with C of its own is refused before anything runs, with the way on", own.code === 2 && !own.out.includes("  > ") && own.out.includes("which only a Mac may compile") && own.out.includes("next: build it on a Mac"), own.out)
+  done("the application made on Linux, field by field")
+  process.exit(0)
+}
 
 // Mistakes. Each is a change to a description that was right.
 const right = read(join(app, "ship.blood"))
@@ -414,6 +434,6 @@ const bash = (text: string, at: string, env: Record<string, string>) => ran(["ba
 // own address is where a page is, said and never asked. On Linux an AppImage's runtime comes from GitHub, held to its SHA-256; freedesktop.org's
 // is the name of a form of file, never asked; github.com.helper is Git's own setting, in the workflow. scripts.blood is what a machine of GitHub's runs, not this tool.
 const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && f !== "scripts.blood").flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
-same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://cli.github.com", "https://developer.apple.com", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
+same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://cli.github.com", "https://developer.apple.com", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
 
 done("the application, field by field")
