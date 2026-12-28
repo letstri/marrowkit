@@ -151,9 +151,10 @@ pub struct Root {
 priv const PAGE_KEYS: [(ui.KeyIn, bool, Page); 6] = [(ui.KeyIn.PageUp, false, Page.Up), (ui.KeyIn.PageDown, false, Page.Down), (ui.KeyIn.Home, false, Page.Top), (ui.KeyIn.End, false, Page.End), (ui.KeyIn.Space, true, Page.Up), (ui.KeyIn.Space, false, Page.Down)]
 
 /// A row asked into sight: its scroll view, where the row was before the last scroll, and how many
-/// more frames it is tried for (a row that no scroll moves is let go).
+/// more frames it is tried for (a row that no scroll moves is let go); or `at`, how far down the list it is
+/// and how tall, for one not drawn.
 @derive(Copy, Eq, Show)
-pub struct Reveal { list: ui.Id, row: ui.Id, seen: f32 = std.f32.MAX, tries: u64 = REVEAL_TRIES }
+pub struct Reveal { list: ui.Id, row: ui.Id, seen: f32 = std.f32.MAX, tries: u64 = REVEAL_TRIES, at: Option<(f32, f32)> = .None }
 
 pub const REVEAL_TRIES: u64 = 30
 
@@ -248,6 +249,10 @@ pub fn Root.give(mut r: Root, id: ui.Id) { r.focus.to(id) }
 /// Asks scroll view `list` to bring `row` into sight, the least it takes, over the next frames.
 pub fn Root.reveal(mut r: Root, list: ui.Id, row: ui.Id) { r.show = .Some(Reveal { list, row }) }
 
+/// Asks scroll view `list` to bring what is `y` points down it, `h` tall, into sight: for a row of a long
+/// list, which is not drawn until it shows (`window`).
+pub fn Root.reveal_at(mut r: Root, list: ui.Id, y: f32, h: f32) { r.show = .Some(Reveal { list, row: ui.Id.none(), at: .Some((y, h)) }) }
+
 /// After each frame, with the scene its events are in: reads it once and does, in the one right
 /// order, what a browser does for a page. The scroll views are read back (fades, followed ends,
 /// a row asked into sight); the selection's point is found; focus is read by difference (the blur,
@@ -276,6 +281,17 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
             // Its list opens with this very step: drawn in a frame or two.
             r.show = .Some(Reveal { tries: s.tries - 1, ..s })
             out.again = true
+        } else if s.at is .Some((y, h)) {
+            if scene.rect_of(list) is .Some(view) && scene.scroll_range_for(list.bits) is .Some(range) {
+                let (now, m) = (scroll_at(scene, list), std.f32.min(REVEAL_MARGIN, std.f32.max(0.0, (view.h - h) / 2.0)))
+                let to = if y < now + m { y - m } else if y + h > now + view.h - m { y + h - view.h + m } else { now }
+                if to != now { scroll_move(mut scene, list, std.f32.max(0.0, std.f32.min(range.most, to)) - now, range.most) }
+                if scroll_at(scene, list) != now {
+                    for i in 0..r.scrolls.ids.len() { if r.scrolls.ids[i] == list.bits { r.scrolls.at[i].pinned = true } }
+                    let _ = sync_scrolls(mut scene, mut r.scrolls, f.now, f.own)
+                    out.again = true
+                }
+            }
         } else if s.tries > 0 && scene.rect_of(list) is .Some(view) && scene.rect_of(row) is .Some(at) && scene.scroll_range_for(list.bits) is .Some(range) {
             if at.y == s.seen {
                 // Laid out as it was before the scroll: the frame drawn next shows where it went.

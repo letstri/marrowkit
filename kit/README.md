@@ -52,6 +52,19 @@ is given goes to `Combo.turned` too, which opens the list on a press in the fiel
 the keyboard goes elsewhere. Answers from somewhere else: give `Finder` `Match.Given` and `set` what
 came for the text of `Typed`. Thousands of things build only the rows in view.
 
+`sidebar.blood` is a page with a sidebar at its side, and the list of folding sections most have in one.
+`prim.Sidebar` is its width, whether it is open and what is folded, which an app keeps when `Changed` says:
+
+    sidebar(mut v, "side", "Projects", a.side, v.width(), h, a.root, t, { move m => Msg.Side { m: move m } }, { mut v, w =>
+        sidebar_list(mut v, "list", a.side, sections, a.shown, w, h, a.root, t, { move m => Msg.Side { m: move m } }) { k, i => side_row(a, k, i) }
+    }, { mut v, w => page(mut v, a, w) })
+
+    match sidebar_on(mut a.side, m, mut a.root, sidebar_side(ui.key("root"), "side"), "list") { .Took { key } => a.shown = key, … }
+
+Only the rows in sight are asked for, so there may be thousands, each one line. Bind the app's key for it
+(⌃⌘S on a Mac) to `SidebarMsg.Toggle`, and in a narrow window add `sidebar_layer` to the app's layers. A
+search or a foot goes above or under the list in the same closure.
+
 `slider.blood` is a value along a line, or a range by its two ends. `says` puts a value in words for a
 screen reader, and `Change` comes at every move, `Commit` once what moved is let go:
 

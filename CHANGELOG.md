@@ -29,6 +29,8 @@ The first release.
   GFM: it selects, copies, streams, and leaves links, images and fences of its own kind to the app.
 - `command`, `command_dialog` and `combobox` in the kit, over `prim.Finder`: found by letters in order or by words,
   with what answered lit.
+- `sidebar` and `sidebar_list` in the kit over `prim.Sidebar`: sections that fold, an edge that drags, over
+  the page in a narrow window. `Root.reveal_at` brings a row of a long list into sight before it is drawn.
 - `slider` in the kit over `prim.Slider`: a value or a range along a line, with steps and marks. `prim.rings`
   is the part of a control its ring goes round.
 - `textarea` in the kit over `prim.Lines`: a text of several lines that grows with it, then scrolls.
