@@ -32,3 +32,8 @@ A screen is a function that calls the kit. This is a whole one, of the app on th
 ```
 
 [An app's parts](/guides/app) goes through the files, and [Components](/components) shows what a screen can call.
+
+## From an app to a release
+
+An app is built, signed and released with a command on your own Mac or with MarrowKit Cloud:
+[the two ways](/cloud#two-ways-to-build-sign-and-release).

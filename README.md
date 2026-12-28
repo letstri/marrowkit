@@ -195,7 +195,8 @@ Each folder has a README: how it is used, the rules worth knowing and what is le
 - **Installing takes grants written by hand** (above).
 - **The kit is one look**: a pixel style in a dark and a light theme, set in Geist. Changing it
   is editing `kit/theme.blood` in your copy. The newer components (checkbox,
-  switch, radio group, menu, select, dialog, tooltip, toast, progress, badge) and the examples'
+  switch, radio group, menu, select, dialog, tooltip, toast, progress, badge, and all that came after them, from the
+  slider and the sidebar to the table, the date picker and the command menu) and the examples'
   windows are held by tests that open no window: how they look on a screen is for your eye.
 - **One version for all.** Every package carries the repository's version and is released with
   its tag.

@@ -3,6 +3,12 @@
 One command puts a Blood app's builds and releases into its own repository on GitHub. The app may be made with MarrowKit's
 components or on Blood's `ui` alone.
 
+## Who can do this now
+
+MarrowKit cannot be downloaded or installed today. Its repository is private, and the commands on this page and the machines
+of GitHub both fetch from it. So only those who were given read access to that repository can follow this page now. For
+everybody else it shows how it is done.
+
 ## The command
 
 In a clone of MarrowKit, for an app that has no `./marrow` yet:
@@ -25,7 +31,7 @@ Both write the same three files at the top of the repository, wherever in it the
 |---|---|
 | `.github/workflows/build.yml` | the workflow: it runs `./marrow release` on a Mac of GitHub's |
 | `.github/install-blood.sh` | Blood's own installer, for the version the app pins in `workspace.blood` or `package.blood` |
-| `.github/give-files.sh` | gives the files to MarrowKit Cloud in a run that it started, and is not run in any other |
+| `.github/give-files.sh` | gives the files to [MarrowKit Cloud](https://marrowkit.com/cloud) in a run that it started, and is not run in any other |
 
 A repository that has a `build.yml` of its own keeps it: marrow's is then `marrow.yml`, and that is the name in the commands below.
 
@@ -54,6 +60,13 @@ secret is needed even so, `KIT_TOKEN` (below).
 A draft is seen by nobody else until you publish it on its page. It is named by the `version` in `package.blood`, not by the
 tag, so change that first. Each run keeps its crash symbols too, as `mac-arm64-symbols`, for 90 days: put those of a
 release away with it.
+
+## With MarrowKit Cloud
+
+[MarrowKit Cloud](https://marrowkit.com/cloud) is the part of MarrowKit that starts this workflow from a page of its own, shows how
+the run goes, keeps the files it made and releases them. When it starts a run, the run gives it those files at the end.
+
+The workflow does not need it. A run started by the button, by `gh` or by a tag sends nothing there.
 
 ## The secrets
 

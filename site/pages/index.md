@@ -1,12 +1,14 @@
 ---
-title: A component kit for native desktop apps in Blood.
-line: Buttons, fields, menus, dialogs and docked tabs, in a dark and a light theme, and under them the behaviour that is easy to leave out: focus, layers, selection, scrolling and motion. For macOS on Apple silicon today.
+title: Make native desktop apps in Blood, and release them.
+line: A kit of components, from a button to a table and a command menu, with the behaviour under them that is easy to leave out; and two ways to build, sign and release the app, on your own Mac or with MarrowKit Cloud. For macOS on Apple silicon today.
 section: Home
 order: 0
 ---
 
 [Blood](https://github.com/anomalyco/blood) is a programming language that compiles to native programs. The kit
-stands on its `ui` package. It is not open yet: [where it stands](/start).
+stands on its `ui` package. MarrowKit is not open to everybody yet: [where it stands](/start).
+
+Take the half you want: an app made without the kit is built and released the same way.
 
 ## What is in the kit
 
@@ -69,6 +71,25 @@ Escape and a press outside close the innermost menu or popover open, and the key
 The kit is files an app keeps a copy of. What it stands on is packages, each with its own tests, naming nothing above it.
 
 {{packages}}
+
+## From an app to a release
+
+Two equal ways to build, sign and release a Blood app with a window, whether it uses the kit or not.
+
+{{columns}}
+### On your own Mac
+
+One command makes the application, its zip, its disk image and the feed it updates from. It needs no account.
+
+[Package marrow](/packages/marrow)
+
+### MarrowKit Cloud
+
+A page starts the build in your own GitHub Actions, shows how it goes, keeps its files and gives a signed one to people. Only
+logins that were let in can enter today.
+
+[What the cloud is](/cloud)
+{{end}}
 
 ## What is there, and what is not
 

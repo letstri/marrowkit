@@ -235,6 +235,20 @@ test("on a phone the search is a mark with a name", async ({ page }) => {
   expect(Math.min(home.width, home.height)).toBeGreaterThanOrEqual(28)
 })
 
+test("under a finger the bar has room for its doors on a phone", async ({ browser, browserName, baseURL }) => {
+  const phone = await browser.newContext({ baseURL, hasTouch: true, ...(browserName === "firefox" ? {} : { isMobile: true }), viewport: { width: 375, height: 800 } })
+  const page = await phone.newPage()
+  await page.goto("/")
+  for (const width of [320, 360, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.locator(".bar").evaluate((e) => e.scrollWidth - e.clientWidth), String(width)).toBeLessThanOrEqual(0)
+  }
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Cloud" }).click()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MarrowKit Cloud")
+  await expect(page.getByRole("main").getByRole("link", { name: "cloud.marrowkit.com" })).toHaveAttribute("href", "https://cloud.marrowkit.com")
+  await phone.close()
+})
+
 test("a label of a desktop frame stands in the middle of its button", async ({ page }) => {
   await page.goto("/components/button")
   const off = await page.locator("[data-frame] .only-light").evaluate((frame) => {

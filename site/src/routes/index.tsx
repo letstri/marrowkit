@@ -6,7 +6,7 @@ import { Specimen } from "../specimen"
 
 export const Route = createFileRoute("/")({
   loader: async () => { await page("/") },
-  head: () => head("/", "MarrowKit: a component kit for native desktop apps", site.about),
+  head: () => head("/", "MarrowKit: make native desktop apps in Blood, and release them", site.about),
   component: () => <Suspense><Home /></Suspense>,
 })
 

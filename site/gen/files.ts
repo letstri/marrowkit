@@ -11,7 +11,11 @@ export const there = (path: string) => existsSync(join(root, path))
 
 /** Where the site is, from its package.json, and the path it is served under: none, or MK_BASE ("/docs"). */
 export const base = (process.env.MK_BASE ?? "").replace(/\/$/, "")
-export const site = (JSON.parse(read("site/package.json")) as { homepage: string }).homepage + base
+export const home = (JSON.parse(read("site/package.json")) as { homepage: string }).homepage
+export const site = home + base
+
+/** marrow's installers, at the root of the site once they lie in site/. No page names them before. */
+export const installers = ["install.sh", "install.ps1"].filter((f) => there("site/" + f))
 
 /** Every file under some folders, but for what a build or a test leaves there. */
 export function files(...from: string[]): string[] {

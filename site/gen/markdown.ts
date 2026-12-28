@@ -1,6 +1,6 @@
 import { dirname, join, normalize } from "node:path"
 import { dedent, region } from "./blood.ts"
-import { files, read, there } from "./files.ts"
+import { files, home, read, there } from "./files.ts"
 import { figure } from "./figures.ts"
 import { slug, type Block, type Page } from "./page.ts"
 
@@ -24,9 +24,10 @@ const pageOf = (path: string) => {
   return ({ "kit/README.md": "/guides/your-components", kit: "/components", "README.md": "/start", "docs/GITHUB.md": "/guides/github" } as Record<string, string>)[path]
 }
 
-/** A document's links, made to work from a page of the site. One to a file that is no page is its words alone. */
+/** A document's links, made to work from a page of the site, one to the site itself too. One to a file that is no page is its words alone. */
 export function relink(text: string, from: string): string {
   return text.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, words: string, to: string) => {
+    if (to.startsWith(home + "/")) return `[${words}](${to.slice(home.length)})`
     if (/^(https?:|\/)/.test(to)) return whole
     const [path] = to.split("#")
     if (!path) return words
