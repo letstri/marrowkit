@@ -26,6 +26,8 @@ The first release.
 - `update`: a Blood app that updates itself from a feed its maker signed, and goes back when a build does not start.
 - Linux: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), `update` takes an AppImage by it, the workflow
   builds them, and shortcuts are named as the system names them (`prim.chord_on`): `docs/SHIPPING.md`, section 17.
+- `marrow release --for macos` on Linux makes the macOS app there, signs, notarizes and packages it, with parts made once on a Mac and nothing of Apple's:
+  `docs/MAC-ON-LINUX.md`.
 - `marrow new` and `marrow add` fetch from the address of the clone they run in, when nothing there waits to be pushed; `--kit` names another.
 - `marrow`: any Blood app, with the kit or without, built, signed, notarized and packaged from one description, `ship.blood`; `rollback`; and `./marrow`, whose
   form another program may count on. `marrow add` gives it to an app that exists, and `marrow ci` writes its GitHub workflow,

@@ -424,6 +424,7 @@ page. A new app's `AGENTS.md` says all of this in a page written for an agent.
   program of 4.7 MB. It was **not run**: this Mac has no Rosetta. GitHub has Intel Mac runners
   until its macOS 15 image retires. Step 9 runs it there before `universal` is offered.
 - **Linux**: section 17. It is built on Linux: the example does not cross-build from a Mac.
+- **macOS from Linux**: an app with no C or Objective-C of its own, for Apple silicon, from its program to the notarized disk image: [MAC-ON-LINUX.md](MAC-ON-LINUX.md).
 - **Windows**: refused from a Mac, and nothing was tried on Windows itself. What would have to be true: this repository's gate
   green on its runner, a window opened and driven there, and that system's own installer and signing. Not now.
 
@@ -577,7 +578,7 @@ Steps 3, 4 and 9 do not depend on each other. 7 needs the owner.
 ## 17. Linux
 
 `systems: [.Mac, .Linux]` in `ship.blood` makes an app Linux's too; `[.Linux]` its alone. Left out, an app is a Mac's, as before.
-Each system's release is made on itself: `./marrow release` on Linux, for the processor it runs on. Nothing of GitHub's or of a cloud's
+Each system's release is made on itself, but that Linux can make the Mac's too (`--for macos`, [MAC-ON-LINUX.md](MAC-ON-LINUX.md)): `./marrow release` on Linux, for the processor it runs on. Nothing of GitHub's or of a cloud's
 is needed.
 
 ```text

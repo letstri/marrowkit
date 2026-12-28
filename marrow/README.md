@@ -4,7 +4,7 @@ From a Blood app to an application people install: a bundle with its icon and In
 disk image, their checksums and the feed an updater reads. Any app written in Blood that opens a window will do, with
 MarrowKit's components or without: for macOS on Apple silicon, and for Linux as an AppImage and a .deb. A program that calls it, `ship.blood` in the app's folder,
 is the app's own command; what the app is, that file says once. Depends on `std` and on [update](../update), whose feed it
-writes, and uses only tools that come with macOS and its command line tools; on Linux those that `./marrow doctor` names.
+writes, and uses only tools that come with macOS and its command line tools; on Linux those that `./marrow doctor` names. Linux can make the macOS app too: [MAC-ON-LINUX.md](../docs/MAC-ON-LINUX.md).
 
 ## The description
 
