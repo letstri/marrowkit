@@ -1,5 +1,5 @@
 ---
-title: The layers
+title: What it is made of
 line: MarrowKit is parts for making and releasing desktop apps in Blood. Take the layers you need.
 section: Start
 order: 1

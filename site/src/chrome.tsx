@@ -10,7 +10,6 @@ const DOORS: { name: string; to: string; of: RegExp }[] = [
   { name: "Layers", to: "/layers", of: /^\/layers\b/ },
   { name: "Install", to: "/install", of: /^\/install\b/ },
   { name: "Components", to: "/components", of: /^\/components\b/ },
-  { name: "Packages", to: "/packages/prim", of: /^\/packages\b/ },
   { name: "Cloud", to: "/cloud", of: /^\/cloud\b/ },
 ]
 
@@ -47,7 +46,7 @@ export function Side({ path }: { path: string }) {
     const [box, a] = [nav.current!, nav.current!.querySelector<HTMLElement>("[aria-current]")]
     if (a && (a.offsetTop < box.scrollTop || a.offsetTop + a.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = a.offsetTop - box.clientHeight / 2
   }, [path])
-  const list = (pages: { path: string; title: string }[]) => <ul>{pages.map((p) => <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }}>{p.title}</Link></li>)}</ul>
+  const list = (pages: { path: string; title: string; code?: string }[]) => <ul>{pages.map((p) => <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }}>{p.title}{p.code && <code> {p.code}</code>}</Link></li>)}</ul>
   const lists = site.side.map((all) => ({ ...all, pages: all.pages.filter((p) => !p.under) })).map((s) => {
     // Every component is one line until a person is among them, so that what comes after is in sight.
     const each = s.pages.filter((p) => p.path.startsWith("/components/"))

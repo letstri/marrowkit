@@ -22,7 +22,7 @@ function Doc({ path }: { path: string }) {
     <>
       <main className="text doc" id="content">
         <p className="crumb">{p.section}</p>
-        <h1>{p.title}</h1>
+        <h1>{p.title}{p.code && <code className="named"> {p.code}</code>}</h1>
         <p className="lead">{p.line}</p>
         <Blocks blocks={p.blocks} />
         {next && <p className="next">Next: <Link to={next.path}>{next.title}</Link></p>}

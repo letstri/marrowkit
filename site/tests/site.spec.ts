@@ -96,19 +96,19 @@ test.describe("with JavaScript off", () => {
     await page.goto("/components/button")
     await expect(page.locator('[data-frame="button"]').getByText("Primary").filter({ visible: true })).toBeVisible()
     await page.getByText("All pages").click()
-    await page.getByRole("navigation", { name: "All pages" }).getByRole("link", { name: "Routing" }).click()
-    await expect(page.getByRole("heading", { level: 1, name: "Routing" })).toBeVisible()
+    await page.getByRole("navigation", { name: "All pages" }).getByRole("link", { name: "Screens and history" }).click()
+    await expect(page.getByRole("heading", { level: 1, name: "Screens and history" })).toBeVisible()
   })
 })
 
 test("a page's links go without a load, and back returns", async ({ page }) => {
-  await page.goto("/guides/routing")
+  await page.goto("/guides/app")
   await page.evaluate(() => { (window as { same?: boolean }).same = true })
-  await page.getByRole("main").getByRole("link", { name: "Package route" }).click()
-  await expect(page.getByRole("heading", { level: 1, name: "route" })).toBeVisible()
-  await expect(page).toHaveTitle("route · MarrowKit")
+  await page.getByRole("main").getByRole("link", { name: "Testing an app" }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Testing an app" })).toBeVisible()
+  await expect(page).toHaveTitle("Testing an app · MarrowKit")
   await page.goBack()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Routing")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your first app")
   expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true)
 })
 
@@ -125,8 +125,10 @@ test("the search finds a component, a function and a word by the keyboard alone,
   expect(asked).toEqual([])
   for (const [words, heading, address] of [
     ["radio group", "Radio group", /\/components\/radio-group$/],
-    ["round_trips", "All of route", /\/packages\/route\/all#round-trips$/],
-    ["route.Pattern", "All of route", /\/packages\/route\/all#pattern$/],
+    ["round_trips", /^Screens and history: everything in it/, /\/packages\/route\/all#round-trips$/],
+    ["route.Pattern", /^Screens and history: everything in it/, /\/packages\/route\/all#pattern$/],
+    ["prim", /^Focus, keys and menus/, /\/packages\/prim$/],
+    ["reactive", /^Reactive state/, /\/packages\/rx$/],
     ["memoised", /./, /\/packages\//],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")
@@ -164,7 +166,7 @@ test("a component is found first by its own name, however little of it is typed,
   const field = page.getByRole("combobox", { name: "Search" }), first = page.getByRole("option").first()
   for (const [words, name] of [
     ["markdo", /^Markdown/], ["markdown", /^Markdown/], ["md", /^Markdown/], ["gfm", /^Markdown/], ["rich text", /^Markdown/], ["code block", /^Markdown/],
-    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^Toggles/], ["popover", /^Popover/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toaster/], ["resizable", /^Dock/],
+    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^Toggle buttons/], ["popover", /^Popover/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toasts/], ["resizable", /^(Tabs in panes|Dragged divider)/],
   ] as const) {
     await field.fill(words)
     await expect(first, words).toHaveText(name)
@@ -174,7 +176,7 @@ test("a component is found first by its own name, however little of it is typed,
   await expect(page.getByRole("option").nth(1)).toHaveText(/^markdown/i)
   await field.fill("table")
   await expect(first).toHaveText(/^Table/)
-  await expect(page.getByRole("option").filter({ hasText: /^(Markdown|Sheet)/ })).not.toHaveCount(0)
+  await expect(page.getByRole("option").filter({ hasText: /^(Markdown|Small table)/ })).not.toHaveCount(0)
 })
 
 test("words that land in the search as its field comes are searched for", async ({ page }) => {

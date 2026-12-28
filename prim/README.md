@@ -4,6 +4,39 @@ What people expect of a window and Blood's `ui` leaves to the app: a focus ring 
 that close on Escape and on a press outside, text selection, one Tab stop a group, scrolling by keys. It has no look: every
 ink, font and radius is a parameter.
 
+## Three choices on one Tab stop
+
+```blood
+namespace myapp
+
+// Tab goes to the size that is chosen, the arrows choose another, and a second Tab leaves all three.
+pub enum Msg { Pick { i: u64 }, Root { e: prim.RootMsg } }
+
+pub struct App { root: prim.Root = prim.Root {}, size: u64 = 0 }
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let sizes = ["Small", "Medium", "Large"]
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        prim.root(mut v, a.root, [], { move e => Msg.Root { e } })
+        v.row("sizes", ui.Box { gap: 8.0 }) { mut v =>
+            prim.group(mut v)
+            for i in 0..sizes.len() {
+                v.button(sizes[i], sizes[i], Msg.Pick { i })
+                if i == a.size { prim.current(mut v) }
+                prim.picks(mut v, i, sizes.len(), .Both, { to => Msg.Pick { i: to } })
+            }
+        }
+    }
+}
+
+pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
+    match move msg {
+        Msg.Pick { i } => a.size = i
+        Msg.Root { e } => { let _ = a.root.on(move e, mut c) }
+    }
+}
+```
+
 ## Connecting it: one value and three calls
 
 ```text

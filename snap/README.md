@@ -4,10 +4,6 @@ Draws a window's frame to a file: one frame of a Blood `ui` view as static HTML,
 documentation, for a gallery of its states, and for a test to read. The same draw function that draws
 your window draws the file, so a picture in a document cannot differ from the app.
 
-**What it is not.** A frame is a picture with real text. It holds no events and no script, and nothing on it
-presses. `snap.fragment` is a piece to put into a document, `snap.page` a document of its own, and
-`snap.site` a folder of them, one for each address of the app.
-
 ```blood
 @derive(Eq, Show, Copy)
 priv enum Site { Home, Docs }
@@ -53,6 +49,10 @@ test "the README's site" {
     }
 }
 ```
+
+**What it is not.** A frame is a picture with real text. It holds no events and no script, and nothing on it
+presses. `snap.fragment` is a piece to put into a document, `snap.page` a document of its own, and
+`snap.site` a folder of them, one for each address of the app.
 
 ## What it gives
 

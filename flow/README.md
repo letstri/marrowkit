@@ -4,14 +4,7 @@ State that comes from outside or moves in time, for Blood: resources and suspens
 `Phase`), child processes run off the frame loop (`Jobs`), small kept files (`Kept`) and stepped
 motion (`Beats`). Depends on nothing but `std`.
 
-| | Is | Use |
-|---|---|---|
-| `Resource<T>` | a fetched value: pending, ready, refreshing or failed | `ask(now)`, `got(value, now)`, `fail(why, now)`, `due(now, every, retry)` |
-| `Jobs` | child processes run off the frame loop | `start(name, words, dir, tag, now)` or `sh(…)`; then each frame `done(name)`: the output and the tag once it has ended, never waiting. `close()` as the loop ends |
-| `Kept` | small text files, written only when they change | `read(name)`, `save(name, text)`. A write that fails says nothing |
-| `Beats` | stepped motion | `strike(key, from, steps, life, now)`; draw again when `phase(now)` changes |
-
-## Asking again: Resource.due
+## A value fetched, and asked for again
 
 `r.due(now, every, retry)` says whether to ask for a resource again: it was never asked for; or
 its answer is `every` old; or it failed `retry` ago; or an ask is out and has brought nothing for
@@ -49,3 +42,12 @@ pub fn main() -> u8 {
   last value: keep what you still want to show.
 - For retries with backoff or jitter use Blood's `schedule`; `due` only says whether a value is
   old enough to ask for again.
+
+## All four
+
+| | Is | Use |
+|---|---|---|
+| `Resource<T>` | a fetched value: pending, ready, refreshing or failed | `ask(now)`, `got(value, now)`, `fail(why, now)`, `due(now, every, retry)` |
+| `Jobs` | child processes run off the frame loop | `start(name, words, dir, tag, now)` or `sh(…)`; then each frame `done(name)`: the output and the tag once it has ended, never waiting. `close()` as the loop ends |
+| `Kept` | small text files, written only when they change | `read(name)`, `save(name, text)`. A write that fails says nothing |
+| `Beats` | stepped motion | `strike(key, from, steps, life, now)`; draw again when `phase(now)` changes |

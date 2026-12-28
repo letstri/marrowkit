@@ -39,4 +39,4 @@ The sidebar, the command menu and a task's own menu are in `panels.blood`. An ap
 ```blood file=examples/tasks/core_tests.blood region="what is typed is added as a task, kept and said"
 ```
 
-[Testing](/guides/testing) presses and types in the window too.
+[Testing an app](/packages/probe) presses and types in the window too.

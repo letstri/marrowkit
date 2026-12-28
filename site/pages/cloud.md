@@ -1,7 +1,7 @@
 ---
 title: MarrowKit Cloud
 line: Build, sign and release a Blood app from a page, on a computer or a phone.
-section: Build and release
+section: Release
 order: 90
 ---
 

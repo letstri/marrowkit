@@ -18,8 +18,8 @@ export type Block =
   | { columns: Block[][] }
   | { layers: Layer[]; small: boolean }
   | { items: Listed[] }
-  | { index: { path: string; title: string; line: string }[] }
-export type Page = { path: string; title: string; line: string; section: string; blocks: Block[]; from: string; /** It is reached from another page, and in no list beside the pages. */ under?: true }
+  | { index: { path: string; title: string; code?: string; line: string }[] }
+export type Page = { path: string; /** What it is for, in words. */ title: string; /** What code calls it: a package, a command, a component. */ code?: string; line: string; section: string; blocks: Block[]; from: string; /** It is reached from another page, and in no list beside the pages. */ under?: true }
 
 export const slug = (words: string) => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")
 export const h = (text: string, level: 2 | 3 = 2): Block => ({ h: level, text, id: slug(text) })
@@ -40,11 +40,11 @@ export function markdown(p: Page): string {
     if ("prose" in b) return b.prose.replace(/\]\(\//g, `](${base}/`)
     if ("code" in b) return fence(b)
     if ("table" in b) return [b.table.head, b.table.head.map(() => "---"), ...b.table.rows.map((r) => r.map(cell))].map((r) => `| ${r.join(" | ")} |`).join("\n")
-    if ("layers" in b) return ["| Layer | What it does | Parts | Stands on | Take only this if |", "|---|---|---|---|---|", ...b.layers.map((l) => `| ${l.name} | ${l.line} | ${l.parts.map((p) => `[${p.name}](${p.to.startsWith("/") ? base + p.to : p.to}): ${p.line}`).join("; ")} | ${l.id === "app" ? "what you take" : l.on.join(", ")} | ${l.only ?? ""} |`)].join("\n")
+    if ("layers" in b) return ["| Layer | What it does | Parts | Stands on | Take only this if |", "|---|---|---|---|---|", ...b.layers.map((l) => `| ${l.name} | ${l.line} | ${l.parts.map((p) => `[${p.name}](${p.to.startsWith("/") ? base + p.to : p.to})${p.code ? ` (\`${p.code}\`)` : ""}: ${p.line}`).join("; ")} | ${l.id === "app" ? "what you take" : l.on.join(", ")} | ${l.only ?? ""} |`)].join("\n")
     if ("frame" in b) return `(A picture of it: ${b.frame.replace("on-", "")}.)`
     if ("items" in b) return b.items.map((i) => [`### ${i.name}`, fence({ code: i.code, lang: "blood", file: i.file }), i.doc].filter(Boolean).join("\n\n")).join("\n\n")
     if ("index" in b) return b.index.map((i) => `- [${i.title}](${base}${twin(i.path)}): ${i.line}`).join("\n")
     return ""
   })
-  return [`# ${p.title}`, p.line, ...parts.filter(Boolean)].join("\n\n") + "\n"
+  return [`# ${p.title}${p.code ? ` (\`${p.code}\`)` : ""}`, p.line, ...parts.filter(Boolean)].join("\n\n") + "\n"
 }

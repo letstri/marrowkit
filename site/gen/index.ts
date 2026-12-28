@@ -8,7 +8,7 @@ import { figure } from "./figures.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
 import { layers } from "./layers.ts"
 import { written } from "./markdown.ts"
-import { packages } from "./packages.ts"
+import { lists, parts as takes } from "./packages.ts"
 import { markdown, twin, type Block, type Page } from "./page.ts"
 import type { Entry } from "../src/finder.tsx"
 
@@ -16,20 +16,21 @@ import type { Entry } from "../src/finder.tsx"
 // each is as Markdown, the lists for search and for agents, the colours, and the states of the app on
 // the home page.
 
-const SECTIONS = ["Start", "Components", "Behaviour", "Packages", "Build and release", "About"]
+const SECTIONS = ["Start", "Components", "Behaviour", "State and data", "Tests", "Release", "Command line", "About"]
 
 export function make() {
   const all = desk()
   const parts = components(all.frames.filter((f) => !f.name.startsWith("on-")), keys)
-  const packs = packages()
-  const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, line }) => ({ path, title, line })) }]
-  const pages: Page[] = [...written({
+  const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, code, line }) => ({ path, title, code, line })) }]
+  const own = written({
+    ...takes,
     components: () => index(parts),
     layers: () => [{ layers, small: false }],
     "layers small": () => [{ layers, small: true }],
     window: () => { const page = (dark: 0 | 1) => all.pages[all.states.find((s) => s.key === `${dark} / / 1`)!.page]; return [{ frame: "window", light: page(0), dark: page(1) }] },
     ...Object.fromEntries(all.frames.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.light, dark: f.dark }]])),
-  }), ...parts, ...packs].sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section))
+  })
+  const pages: Page[] = [...own, ...parts, ...lists(own)].sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section))
   for (const p of pages) {
     if (p.path !== "/" && !SECTIONS.includes(p.section)) throw new Error(`${p.from}: there is no section ${p.section}`)
     // An anchor is one place of its page.
@@ -45,17 +46,17 @@ export function make() {
   }
 
   const home = pages.find((p) => p.path === "/")!
-  const side = SECTIONS.map((s) => ({ section: s, pages: pages.filter((p) => p.section === s && p.path !== "/").map(({ path, title, line, under }) => ({ path, title, line, under })) }))
+  const side = SECTIONS.map((s) => ({ section: s, pages: pages.filter((p) => p.section === s && p.path !== "/").map(({ path, title, code, line, under }) => ({ path, title, code, line, under })) }))
   write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side }))
   write("tokens.css", tokens(all.inks) + all.style)
   const found = pages.flatMap(sought)
   for (const [at, names] of Object.entries(also)) {
     const e = found.find((e) => e.p === "/components/" + at)
     if (!e) throw new Error(`site/also.json: there is no ${at}`)
-    e.a = names
+    e.a = [...(e.a ?? []), ...names]
   }
   write("public/search.json", JSON.stringify(found))
-  const say = side.map((s) => `## ${s.section}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)}): ${p.line}`).join("\n")}`)
+  const say = side.map((s) => `## ${s.section}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)})${p.code ? ` (\`${p.code}\`)` : ""}: ${p.line}`).join("\n")}`)
   write("public/llms.txt", `# MarrowKit\n\n> ${home.line}\n\n- [Home](${site}/index.md): ${home.title}\n\n${say.join("\n\n")}\n`)
   write("public/llms-full.txt", pages.map((p) => `<!-- ${site}${p.path} -->\n\n${markdown(p)}`).join("\n"))
   write("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${site}${p.path}</loc></url>`).join("\n")}\n</urlset>\n`)
@@ -102,11 +103,11 @@ const also = JSON.parse(read("site/also.json")) as Record<string, string[]>
 
 /** What the search knows of a page: the page, and each heading with every word under it. */
 function sought(p: Page): Entry[] {
-  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: p.section, p: p.path, x: p.line }]
+  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: p.code ?? p.section, p: p.path, x: p.line, ...(p.code && { a: [p.code.replaceAll("_", " ")] }) }]
   let under = all[0]
   for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) {
     if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "" }))
-    else if ("items" in b) for (const { id, name, ...rest } of b.items) all.push({ t: name, s: all[0].t.replace(/^All of /, ""), p: `${p.path}#${id}`, x: words(rest).join(" ") })
+    else if ("items" in b) for (const { id, name, ...rest } of b.items) all.push({ t: name, s: p.code ?? p.title, p: `${p.path}#${id}`, x: words(rest).join(" ") })
     else if (!("frame" in b)) under.x += " " + words(b).join(" ")
   }
   for (const e of all) e.x = [...new Set(e.x.toLowerCase().split(/[^\p{L}\p{N}_@./-]+/u).map((w) => w.replace(/^[./]+|[./-]+$/g, "")))].filter((w) => w.length > 1).join(" ")

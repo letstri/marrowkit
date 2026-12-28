@@ -141,6 +141,6 @@ export function written(parts: Record<string, () => Block[]>): Page[] {
       out.push(...blocks(relink(section(take[1], take[2]), take[1]), take[1], true))
     }
     flush()
-    return { order: Number(said.order), path, title: said.title, line: said.line, section: said.section, blocks: out, from }
+    return { order: Number(said.order), path, title: said.title, code: said.code, line: said.line, section: said.section, blocks: out, from }
   }).sort((a, b) => a.order - b.order).map(({ order: _, ...p }) => p)
 }

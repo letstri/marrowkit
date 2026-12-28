@@ -26,6 +26,10 @@ const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flat
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
 for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name === "all" || paths.has("/packages/" + name), `${name} has no page`)
 
+// What the menu says is for a person who knows no name of ours: words with a capital, and what code calls it only beside them.
+const names = new Set([...[...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]), ...[...read("marrow/README.md").matchAll(/\.\/marrow (\w+)/g)].map((m) => m[1])])
+for (const { path, title } of pages) must(/^\p{Lu}/u.test(title) && !/[`_.]/.test(title.replace(/\.$/, "")) && !names.has(title.toLowerCase()), `${path}: "${title}" is a name of code, or begins with no capital`)
+
 // A page's text is in its file, for a reader with no JavaScript, and its twin beside it.
 for (const p of pages) {
   must(html.get(p.path), `${p.path} was not built`)

@@ -20,17 +20,17 @@ order: 0
 
 [All components](/components)
 
-### Docking
+### Tabs and panes
 
 {{frame dock}}
 
-[Docking](/guides/docking)
+[Tabs and panes people drag](/guides/docking)
 
 ### Keys and focus
 
 {{frame on-focus}}
 
-[Behaviour](/guides/behaviour)
+[Focus, keys and menus](/packages/prim)
 
 ### Menus
 

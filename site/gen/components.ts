@@ -15,6 +15,13 @@ const RANK: Record<string, number> = { fn: 0, enum: 1, struct: 1, trait: 1, type
 /** The body of a frame's function, as an app writes it: its own messages, and a width in points. */
 const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replace(/^[^\n]*\{\n?/, "").replace(/\s*\}$/, "").split("\n")).replace(/\bDid\./g, "Msg.").replace(/\bSHOW_W\b/g, "300.0")
 
+/** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
+const CALLED: Record<string, [string, string?]> = {
+  ask: ["Question card"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], inline: ["Paragraph with links"], listbox: ["List to choose from"],
+  marks: ["Labels and shortcuts"], motion: ["Springs and times"], page: ["Page layout"], pixel: ["Icons and spinner"], row: ["List row"], sheet: ["Small table"], shown: ["File or picture"], suspense: ["Loading placeholder"],
+  tabbed: ["Tabs with panels"], theme: ["Colours and sizes", "Every colour, size and font the components use."], tile: ["Tiles"], title: ["Page title"], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
+}
+
 /** What every component stands on is no one's, whoever's example calls it first. */
 const UNDER = ["theme", "motion"]
 
@@ -32,13 +39,14 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
   const home = new Map(kitFiles.map((f) => [f, shown.find((s) => s.name === stem(f))?.name ?? fns.filter((i) => i.file === f).map(ownerOf).find(Boolean) ?? stem(f)]))
   const of = Map.groupBy(kit, (i) => (i.kind === "fn" && !i.name.includes(".") && ownerOf(i)) || home.get(i.file)!)
 
-  return [...new Set([...shown.map((s) => s.name), ...of.keys()])].sort().map((name) => {
+  for (const n of Object.keys(CALLED)) if (!of.has(n) && !shown.some((s) => s.name === n)) throw new Error(`gen/components.ts: there is no ${n} to call "${CALLED[n][0]}"`)
+  return [...new Set([...shown.map((s) => s.name), ...of.keys()])].map((name) => {
     const mine = of.get(name) ?? []
     const s = shown.find((s) => s.name === name)
     const from = mine[0]?.file ?? "kit"
-    const title = name[0].toUpperCase() + name.slice(1).replaceAll("-", " ")
+    const [title, said] = CALLED[name] ?? [name[0].toUpperCase() + name.slice(1).replaceAll("-", " ")]
     const over = name === "motion" ? "How the kit moves, with its springs, steps and times." : /^namespace \w+\n\n((?:\/\/ .*\n)+)/.exec(read(from))?.[1].replace(/^\/\/ ?/gm, "")
-    const line = s ? s.line : first(over ?? mine.find((i) => i.doc)?.doc ?? "")
+    const line = said ?? (s ? s.line : first(over ?? mine.find((i) => i.doc)?.doc ?? ""))
     if (!line) throw new Error(`nothing is written over ${s ? "show_" + s.own : from}`)
     const blocks: Block[] = [{ prose: `Layer: [Components](/layers#components). In your app already: \`${from}\`.` }]
     if (s) {
@@ -53,6 +61,6 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       blocks.push(h("What a screen reader is given"), { code: nodes.map((n) => `${n.role} "${n.name}"${n.off ? ", disabled" : ""}${n.on ? ", on" : ""}`).join("\n") || "words alone, nothing with a role", lang: "text" })
     }
     if (mine.length) blocks.push(h("All of it"), listed(mine.toSorted((a, b) => Number(b.name === s?.own) - Number(a.name === s?.own) || RANK[a.kind] - RANK[b.kind])))
-    return { path: "/components/" + name, title, line, section: "Components", blocks, from }
-  })
+    return { path: "/components/" + name, title, ...(CALLED[name] && { code: name.replaceAll("-", "_") }), line, section: "Components", blocks, from }
+  }).sort((a, b) => a.title.localeCompare(b.title))
 }

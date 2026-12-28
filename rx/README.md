@@ -6,18 +6,6 @@ A signal is a value with a revision. A memo is a value derived from signals, com
 after one it read has changed. An effect is the same for a side effect. What a function reads is
 recorded as it runs; you list no dependencies.
 
-Two things may differ from the signals you know, and both come from the language, where a stored
-closure cannot capture anything:
-
-- **Nothing runs on a write.** A write moves a revision. A memo's or an effect's function is
-  handed over at the call (`m.get(mut r) { mut r => … }`, `e.run(mut r) { mut r => … }`) and
-  runs then, if a revision it read has moved. So you call your derive function after each change
-  (an app does it once, after `update`), and there is no `batch`.
-- **Sources, derived values and the reactor are separate places at the call.** A memo is written
-  while its function reads the sources, and a closure borrows the whole of what it names. Keep
-  signals in one struct, memos in another, the `Reactor` beside them, and pass the three apart:
-  `derive(c.src, mut c.d, mut c.r)`.
-
 ```blood
 namespace demo
 
@@ -65,6 +53,18 @@ pub fn main() -> u8 {
     if lines == ["600", "900", "810 with the coupon"] && c.d.total.runs() == 2 { 0 } else { 1 }
 }
 ```
+
+Two things may differ from the signals you know, and both come from the language, where a stored
+closure cannot capture anything:
+
+- **Nothing runs on a write.** A write moves a revision. A memo's or an effect's function is
+  handed over at the call (`m.get(mut r) { mut r => … }`, `e.run(mut r) { mut r => … }`) and
+  runs then, if a revision it read has moved. So you call your derive function after each change
+  (an app does it once, after `update`), and there is no `batch`.
+- **Sources, derived values and the reactor are separate places at the call.** A memo is written
+  while its function reads the sources, and a closure borrows the whole of what it names. Keep
+  signals in one struct, memos in another, the `Reactor` beside them, and pass the three apart:
+  `derive(c.src, mut c.d, mut c.r)`.
 
 ## Names
 

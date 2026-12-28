@@ -1,5 +1,5 @@
 ---
-title: Motion
+title: Animation
 line: Bitmaps change in steps, boxes move on a spring, and Reduce Motion keeps what helps.
 section: Components
 order: 33

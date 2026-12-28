@@ -29,7 +29,7 @@ function One({ b }: { b: Drawn }) {
   if ("code" in b) return b.fold ? <details className="fold"><summary>{b.fold}</summary><Code {...b} /></details> : <Code {...b} />
   if ("columns" in b) return <div className="two">{b.columns.map((c, i) => <div key={i}>{c.map((x, j) => <One key={j} b={x} />)}</div>)}</div>
   if ("items" in b) return <div className="items">{b.items.map((i) => <details key={i.id} id={i.id}><summary><code>{i.name}</code> <span>{i.line}</span></summary><Code code={i.code} file={i.file} />{i.doc && <div className="prose" {...raw(i.doc)} />}</details>)}</div>
-  if ("index" in b) return <ul className="index">{b.index.map((i) => <li key={i.path}><Link to={i.path}>{i.title}</Link><span>{i.line}</span></li>)}</ul>
+  if ("index" in b) return <ul className="index">{b.index.map((i) => <li key={i.path}><Link to={i.path}>{i.title}{i.code && <code> {i.code}</code>}</Link><span>{i.line}</span></li>)}</ul>
   if ("layers" in b) return <Layers layers={b.layers} small={b.small} />
   if ("frame" in b) return <div className="stage scroll" data-frame={b.frame} role="group" aria-label={`${b.frame.replace("on-", "")}, as the kit draws it`} tabIndex={b.label ? 0 : undefined}><div className="only-light" {...raw(b.light)} /><div className="only-dark" {...raw(b.dark)} /></div>
   return (
@@ -52,7 +52,7 @@ function Layers({ layers, small }: { layers: Layer[]; small: boolean }) {
         <li key={l.id} id={l.id} data-layer={l.id}>
           <p className="layer-name">{l.name}</p>
           <p>{l.line}</p>
-          <ul>{l.parts.map((p) => <li key={p.name}>{p.to.startsWith("/") ? <Link to={p.to}>{p.name}</Link> : <a href={p.to}>{p.name}</a>}{!small && <span> {p.line}</span>}</li>)}</ul>
+          <ul>{l.parts.map((p) => <li key={p.name}>{p.to.startsWith("/") ? <Link to={p.to}>{p.name}</Link> : <a href={p.to}>{p.name}</a>}{p.code && <code> {p.code}</code>}{!small && <span> {p.line}</span>}</li>)}</ul>
           {!small && l.on.length > 0 && <p className="layer-on">Stands on {l.on.join(", ")}</p>}
           {!small && l.only && <p className="layer-only">Take only this if {l.only}.</p>}
         </li>

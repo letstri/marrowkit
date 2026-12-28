@@ -38,7 +38,7 @@ holds("the application finds its fonts out of its folder", /bundled=true.*fonts=
 for (const [f] of page.matchAll(/^dist\/\S+/gm)) holds(f + " is there", existsSync(join(tmp, "notes", f)))
 for (const [f] of page.matchAll(/^(?!dist)[\w.]+\/?(?=  )/gm)) holds(f + " is there", existsSync(join(tmp, "notes", f)))
 
-for (const name of layers.flatMap((l) => l.parts.filter((p) => p.to.startsWith("/packages/") && p.name !== "marrow").map((p) => p.name))) {
+for (const name of layers.flatMap((l) => l.parts.filter((p) => p.to.startsWith("/packages/") && p.code !== "marrow").map((p) => p.code!))) {
   const alone = join(tmp, "alone_" + name)
   mkdirSync(alone)
   writeFileSync(join(alone, "main.blood"), `namespace alone\n\npub fn main() -> u8 { 0 }\n`)

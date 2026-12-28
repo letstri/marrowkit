@@ -1,5 +1,5 @@
 ---
-title: Theming
+title: Colours and themes
 line: Dark and light, the tokens, and how to change a colour.
 section: Components
 order: 31
