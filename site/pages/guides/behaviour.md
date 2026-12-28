@@ -18,16 +18,15 @@ Most of it is what people know from a browser, where every page has it.
 | A panel under its button, flipped when there is no room | `prim.place_at` |
 | Where a scroll was left | `prim.Scrolls` |
 
-## Three places
+## Connecting it
 
-The app connects it by a value in its state, one call in `draw` and one after each frame, because `ui`
-has no hook after layout. In the tasks example the value is `root`; the call in `draw` comes first in the
-window, with the toasts, the tooltip and the ring last:
+A value in the state (`root` in the tasks example), a call in `draw`, one in `update` and one after each frame:
 
 ```blood file=examples/tasks/app.blood region=draw
 ```
 
-And after each frame, in the window's loop:
+```blood file=examples/tasks/app.blood line="Msg.Root { e } =>" to="}"
+```
 
 ```blood file=examples/tasks/main.blood line="// Let prim read the frame" to="r.set_idle_wait_ms"
 ```
@@ -43,7 +42,5 @@ keep a form with unsaved words open. The kit's first program has one:
 
 ## Held by a test
 
-One line walks a view as a person with a keyboard and a pointer would, and fails with a line for each
-thing that is not as people expect: a control that is two Tab stops, a ring after a press, a press let go away
-that still acts. [Testing](/guides/testing) has it, and [prim](/packages/prim) says what is read from
-`ui` to do all this and what an upgrade of Blood could break.
+One line walks a view as a person with a keyboard and a pointer would, and fails with a line for each thing that is not as
+people expect: [Testing](/guides/testing).
