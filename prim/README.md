@@ -124,7 +124,8 @@ one whose padding is a place in window points (a panel, a ring, a tile) has the 
 The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim.FieldPress`,
 `prim.rove`, `prim.place_at`, `prim.window` (equal rows of which only those in view are built),
 `prim.Column` (the same for rows of any height), `prim.Finder` (a list found in by words or letters, and
-what is highlighted in it) with `prim.Command` and `prim.Combo` over it,
+what is highlighted in it) with `prim.Command` and `prim.Combo` over it, `prim.found_in` (which letters of a text answered
+what was typed) and `prim.found_shown` (what of them is left to mark once the text is cut),
 `prim.context` and `prim.Context` (what a secondary press asks of), `prim.Tiles`, the editor's layout and drawing, `prim.Lines` (a form's text of several lines, over them),
 `prim.Slider` (a value or a range along a line, its steps and what is committed), `prim.crumbs_hidden` (what of a path gives way),
 `prim.Calendar` (days to pick from by the keys of a grid) with `prim.DatePicker` over it, `prim.DateWords` (a day read as a person types it),

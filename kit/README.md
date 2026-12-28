@@ -99,6 +99,18 @@ A `prim.Combo` goes the same way with `combobox`, `combobox_list` and `combobox_
 is given goes to `combobox_heard` too, which opens the list on a press in the field. Answers from somewhere else: give `Finder` `Match.Given` and `set` what
 came for the text of `Typed`. Thousands of things build only the rows in view.
 
+`matched.blood` is words that say what a search found in them, for a list of the app's own: `matched_text`
+draws a text on one line, cut to its room, with a quiet amber (`Theme.found`) behind the letters that answered.
+The rows of `finder.blood` do it by themselves, and a `Row` by its `found` and `under_found`:
+
+    let found = prim.found_in(chat.name, a.typed, .Contains)
+    matched_text(mut v, "name", chat.name, found, ui.Font.sized(TEXT_MD, SANS), t.fg, w, t)
+
+Give `found_in` the rule the search itself goes by, so a mark is only on what answered: nothing is marked in a row
+found by what it does not show. The letters stand where they do unmarked, whatever is found; what was found in the
+part cut away marks the "…"; and a script whose letters join or run from the right (Arabic, Hebrew, the Indic ones)
+is left unmarked. Words found one by one are runs in one list, in any order.
+
 `sidebar.blood` is a page with a sidebar at its side, and the list of folding sections most have in one.
 `prim.Sidebar.of(240.0)` is one; its `w()`, `open()` and `shut` are what an app keeps when `Changed` says. Its edge is a
 `prim.Divider`, with the keys of one:
