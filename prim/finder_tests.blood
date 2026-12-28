@@ -1,0 +1,96 @@
+namespace prim
+
+priv fn sc(text: str, typed: str) -> f32 { score(fold(text), fold(typed), .Fuzzy) }
+
+priv fn lit_words(text: str, typed: str, how: Match) -> Vec<str> { [text[l.from..l.to].clone() for l in lit_by(fold(text), fold(typed), how)] }
+
+test "what was typed finds a text, the better answer scoring higher" {
+    assert sc("Settings", "settings") == 1.0 && sc("anything", "") == 1.0 && sc("Settings", "xyz") == 0.0
+    // At its start, at a word's start, inside a word, then letters in their order.
+    assert sc("Settings", "set") > sc("Open settings", "set")
+    assert sc("Open settings", "set") > sc("Reset", "set") && sc("Reset", "set") > sc("Sort by effort", "set")
+    assert sc("Git push", "gp") > sc("Graphs", "gp") && sc("Graphs", "gp") > 0.0 && sc("Push Git", "gp") == 0.0
+    assert score(fold("Git push"), fold("gp"), .Contains) == 0.0 && score(fold("Git push"), fold("t p"), .Contains) == 1.0
+}
+
+test "case and accents are no part of an answer, and what is lit is the text's own letters" {
+    assert sc("Résumé", "resume") == 1.0 && sc("ŁÓDŹ", "lodz") == 1.0 && sc("Ёлка", "елка") == 1.0
+    // An accent that is a letter of its own (e and U+0301).
+    assert sc("Re\u{301}sume\u{301}", "resume") == 1.0
+    assert lit_words("Mon résumé", "RESU", .Fuzzy) == ["résu"]
+    assert lit_words("Reset settings", "set", .Fuzzy) == ["set"] && lit_by(fold("Reset settings"), fold("set"), .Fuzzy)[0].from == 6
+    assert lit_by(fold("Reset settings"), fold("set"), .Contains)[0].from == 2
+    assert lit_words("Git push", "gpu", .Fuzzy) == ["G", "pu"] && lit_words("Git push", "gpu", .Contains).is_empty()
+    assert score(fold("Git push"), fold("zz"), .Given) == 1.0 && lit_words("Git push", "git", .Given) == ["Git"]
+    assert parts("Новый файл, 日本語") && !parts("ملف جديد") && !parts("शीर्षक")
+}
+
+priv fn some_items() -> Vec<Find> {
+    [Find { key: "home", label: "Home" }, Find { key: "new", label: "New file", group: "File" }, Find { key: "open", label: "Open file", group: "File" }, Find { key: "print", label: "Print", group: "File", off: true }, Find { key: "theme", label: "Theme", words: ["dark", "light"], group: "View" }, Find { key: "zoom", label: "Zoom in", group: "View" }]
+}
+
+priv fn keys(f: Finder) -> str { std.text.join([f.items[i].key.clone() for i in f.hits], " ") }
+
+test "a finder keeps the order it was given, or puts the best first within groups that stay whole" {
+    let f = Finder.of(some_items(), .Fuzzy, true)
+    assert keys(f) == "home new open print theme zoom" && f.lit() == .Some("home")
+    assert [f.heads(i) for i in 0..6u64] == [false, true, false, false, true, false]
+    // "o" starts Open, is inside Home and Zoom: the group with the best comes first.
+    f.type("o")
+    assert keys(f) == "open home zoom" && f.lit() == .Some("open")
+    f.type("  dark ")
+    assert keys(f) == "theme" && f.why(0).is_empty()
+    f.type("nothing")
+    assert f.hits.is_empty() && f.lit() is .None && f.said() == "No results"
+    f.step(.Next)
+    assert f.lit() is .None
+    let c = Finder.of(some_items(), .Contains, false)
+    c.type("o")
+    assert keys(c) == "home open zoom" && c.lit() is .None && c.said() == "3 results"
+}
+
+test "the highlight goes round what can be taken, by pages to the ends and no further" {
+    let f = Finder.of(some_items(), .Fuzzy, true)
+    f.step(.Prev)
+    assert f.lit() == .Some("zoom")
+    f.step(.Next)
+    assert f.lit() == .Some("home") && f.said() == "Home, 1 of 6"
+    f.light("open")
+    f.step(.Next)
+    assert f.lit() == .Some("theme")
+    f.point(3)
+    f.light("print")
+    assert f.lit() == .Some("theme")
+    f.step(.First)
+    assert f.lit() == .Some("home")
+    f.step(.PageDown)
+    assert f.lit() == .Some("zoom")
+    f.step(.PageDown)
+    assert f.lit() == .Some("zoom")
+    f.step(.PageUp)
+    assert f.lit() == .Some("home")
+    let n = Finder.of([Find { key: "$i", label: "Row $i" } for i in 0..100u64], .Contains, false)
+    n.step(.PageUp)
+    assert n.lit() == .Some("99")
+    n.step(.PageUp)
+    assert n.lit() == .Some("89")
+}
+
+test "other items keep the highlight on what is still there" {
+    let f = Finder.of(some_items(), .Fuzzy, true)
+    f.light("theme")
+    let more = some_items()
+    more.push(Find { key: "x", label: "Extra" })
+    f.set(more.slice(3, 7))
+    assert f.lit() == .Some("theme")
+    f.set([Find { key: "x", label: "Extra" }])
+    assert f.lit() == .Some("x")
+    f.set([])
+    assert f.lit() is .None
+}
+
+test "ten thousand items are found among" {
+    let f = Finder.of([Find { key: "$i", label: "Item number $i of many" } for i in 0..10000u64], .Fuzzy, true)
+    f.type("9999")
+    assert f.lit() == .Some("9999")
+}

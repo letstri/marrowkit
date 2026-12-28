@@ -1,0 +1,83 @@
+namespace panes
+
+// Who someone is at a glance: their picture, or the letters of their name in a hue that stays theirs.
+
+/// An avatar's sides: in a line of text or a row, by itself, and at the head of a page.
+pub const AVATAR_SM: f32 = 22.0
+pub const AVATAR: f32 = 28.0
+pub const AVATAR_LG: f32 = 40.0
+/// How much of an avatar in a group the next one covers: its edge, never its letters.
+const AVATAR_OVER: f32 = SPACE_2
+
+/// `name`'s picture `side` square, or their `initials` in their hue on raised paper while there is none
+/// (`ui.ImageId.none()`: not asked for, still coming, failed). Pass the picture before while a new one
+/// comes, so the letters do not flash between them. It is square as every box of the kit is, stepped into
+/// `paper`. A screen reader hears `name`; where the name stands beside it, pass "" as `said`, and it is not
+/// read twice. It takes no press: one that does is a `button` with it inside.
+pub fn avatar<Msg>(mut v: ui.View<Msg>, key: str, name: str, said: str, picture: ui.ImageId, side: f32, paper: ui.Color, t: Theme) {
+    let shown = picture != ui.ImageId.none()
+    let letters = if shown { "" } else { initials(name) }
+    avatar_box(mut v, key, said, picture, letters, t.hue(hue_of(name)), side, paper, t)
+}
+
+/// The avatars of `names` in a line, each over the one before, at most `most` of them and then how many more
+/// there are ("+3"). `picture` gives each one's. A screen reader hears the names of those shown and how many
+/// more, once.
+pub fn avatar_group<Msg>(mut v: ui.View<Msg>, key: str, names: Vec<str>, most: u64, side: f32, paper: ui.Color, t: Theme, picture: |u64| -> ui.ImageId) {
+    let n = std.num.min(names.len(), most)
+    let more = names.len() - n
+    let step = side - AVATAR_OVER
+    v.stack(key, ui.Box { w: .Fixed { pt: step * (n + (if more > 0 { 1 } else { 0 })).to_f32() + side - step }, h: .Fixed { pt: side } }) { mut v =>
+        let said = std.text.join([names[i].clone() for i in 0..n], ", ")
+        v.describe(0u8, if more > 0 { "$said and $more more" } else { said })
+        for i in 0..n {
+            v.row_ix(i, ui.Box { pad: ui.Insets { left: step * i.to_f32() } }) { mut v => avatar(mut v, "who", names[i], "", picture(i), side, paper, t) }
+        }
+        if more > 0 { v.row("more", ui.Box { pad: ui.Insets { left: step * n.to_f32() } }) { mut v => avatar_box(mut v, "who", "", ui.ImageId.none(), if more > 99 { "99+" } else { "+$more" }, t.muted, side, paper, t) } }
+    }
+}
+
+/// Up to two letters for `name`: the first of its first word and of its last, in capitals; of a name in a script
+/// that has none, its first character. "" for a name with no letter in it.
+pub fn initials(name: str) -> str {
+    let firsts = [first_letter(w) for w in std.text.split_whitespace(name)]
+    let some = [f.clone() for f in firsts if !f.is_empty()]
+    if some.is_empty() { return "" }
+    let a = std.text.upper(some[0])
+    if some.len() == 1 || a == std.text.lower(some[0]) { return a }
+    "$a${std.text.upper(some[some.len() - 1])}"
+}
+
+/// The first letter or figure of `word`, whole with the marks on it.
+priv fn first_letter(word: str) -> str {
+    let at: u64 = 0
+    while at < word.len() {
+        let to = std.text.next_grapheme(word, at)
+        for c in word[at..to].chars() { if std.text.is_alphanumeric(std.text.Char(c)) { return word[at..to].clone() } }
+        at = to
+    }
+    ""
+}
+
+/// The hue (`Theme.hue`) that `name` has, the same wherever it is drawn.
+pub fn hue_of(name: str) -> u64 {
+    let h: u64 = 14695981039346656037
+    let b: [u8] = name
+    for x in b { h = (h ^ x.to_u64()).wrapping_mul(1099511628211) }
+    (h >> 32) % AVATAR_HUES
+}
+
+priv fn avatar_box<Msg>(mut v: ui.View<Msg>, key: str, said: str, picture: ui.ImageId, letters: str, hue: ui.Color, side: f32, paper: ui.Color, t: Theme) {
+    let shown = picture != ui.ImageId.none()
+    v.stack(key, ui.Box { style: v.style(ui.Style { bg: .Some(t.input), border: .Some(t.hairline_hover), border_w: HAIRLINE, radius: NOTCH_RADIUS }), w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+        if said.is_empty() { v.decorative() } else { v.describe(0u8, said) }
+        if shown { v.image("picture", ui.Size { w: side, h: side }, picture) }
+        else {
+            v.row("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.text("letters", letters, ink(mut v, std.f32.max(8.0, std.f32.floor(side * (if letters.len() > 2 { 0.34 } else { 0.42 }))), SANS_SEMIBOLD, hue))
+            }
+            v.decorative()
+        }
+        notch_marks(mut v, paper, t.hairline_hover)
+    }
+}

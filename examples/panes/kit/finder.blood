@@ -1,0 +1,257 @@
+namespace panes
+
+// A field over a list that it narrows: the command menu and the combobox. What they do is
+// `prim.Command`'s and `prim.Combo`'s; here is how they look.
+
+/// How tall a command menu's list and a combobox's grow before they scroll.
+pub const COMMAND_LIST_H: f32 = 324.0
+pub const COMBO_LIST_H: f32 = 244.0
+
+/// How wide a command menu is over a window with room for it, and how far down it stands.
+pub const COMMAND_W: f32 = 480.0
+priv const COMMAND_TOP: f32 = 0.16
+
+/// What finds nothing says: one line, and what to do about it when there is something.
+@derive(Eq, Show)
+pub struct NoneFound { title: str = "No results", text: str = "" }
+
+/// The rows of `f` in a scroll view `key`, at most `most` tall and `w` wide: a label over each group,
+/// a row each (its `symbol`, its name with what was typed lit, its `detail`, its key), the one
+/// highlighted lit, those `picked` checked. Only the rows in view are built, and those about the one
+/// highlighted, so ten thousand are as quick as ten. The pointer highlights what it moves over; a
+/// press takes it: each sends `act`, whether it is taken and its place. The keyboard is the field's (`finder_keys`).
+priv fn finder_rows<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, f: prim.Finder, picked: Vec<prim.Find>, r: prim.Root, most: f32, w: f32, none: NoneFound, t: Theme, act: |bool, u64| -> Msg) {
+    if f.hits.is_empty() {
+        list_notice(mut v, "none", Notice { symbol: "", title: none.title.clone(), text: none.text.clone() }, w, t)
+        return
+    }
+    let s = r.scrolls.of(v.scope_id().child(key).child("list"))
+    let view = if s.view > 0.0 { s.view } else { most }
+    let lit_y: f32 = 0.0
+    if f.at is .Some(at) { for i in 0..at { lit_y += ROW_H + (if f.heads(i) { FIND_HEAD_H } else { 0.0 }) } }
+    let over = ROW_H * VIRTUAL_OVER.to_f32()
+    faded_scroll(mut v, key, ui.Box { w: .Fill, max_h: most }, r.scrolls, w, t) { mut v =>
+        // Of the rows, which the field's arrows go about, Tab finds one: the one lit.
+        prim.group(mut v)
+        let (y, gap, gaps): (f32, f32, u64) = (0.0, 0.0, 0)
+        for i in 0..f.hits.len() {
+            let head = f.heads(i)
+            let h = ROW_H + (if head { FIND_HEAD_H } else { 0.0 })
+            let seen = (y + h > s.y - over && y < s.y + view + over) || (f.at is .Some(_) && y + h > lit_y - view && y < lit_y + view + ROW_H)
+            y += h
+            if !seen {
+                gap += h
+                continue
+            }
+            if gap > 0.0 {
+                v.spacer("gap$gaps", .Fixed { pt: w }, .Fixed { pt: gap })
+                gaps += 1
+                gap = 0.0
+            }
+            let x = f.items[f.hits[i]]
+            if head { v.row("head$i", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: FIND_HEAD_H }, align: .Center }) { mut v => section_label(mut v, "label", "", x.group, 0.0, ui.Insets { left: MENU_ROW_PAD }, t) } }
+            let on = f.at == .Some(i)
+            let keys = if x.chord is .Some((k, m)) { prim.chord(k, m) } else { "" }
+            list_row(mut v, i, Row { symbol: x.symbol.clone(), name: x.label.clone(), detail: x.detail.clone(), end_said: keys.clone(), keys, lit: on, live: !x.off, checked: picked.any(|p| p.key == x.key), found: f.why(i) }, .Some(act(true, i)), w, t)
+            if on {
+                prim.current(mut v)
+                v.describe(ui.SELECTED, "")
+            }
+            if !on && !x.off {
+                let was = prim.event_of(v)
+                v.on_input({ move e => if e.kind is .Move { ui.Reply.Send(act(false, i)) } else { ui.Reply.Pass } })
+                prim.pass_on(mut v, move was)
+            }
+        }
+        if gap > 0.0 { v.spacer("gap", .Fixed { pt: w }, .Fixed { pt: gap }) }
+    }
+}
+
+/// The room a group's label takes over its rows.
+pub const FIND_HEAD_H: f32 = H_SM
+
+/// The keys that move a list's highlight from its field: Up and Down, by a page, to the ends with ⌘,
+/// and ⌃N and ⌃P as in any Mac's text. Home and End stay the caret's.
+priv fn finder_keys<Msg>(step: |prim.FindStep| -> Msg) -> Vec<(ui.KeyIn, ui.Mods, Msg)> {
+    [(ui.KeyIn.Down, ui.Mods {}, step(.Next)), (ui.KeyIn.Up, ui.Mods {}, step(.Prev)), (ui.KeyIn.Char { ch: 'n' }, ui.Mods { ctrl: true }, step(.Next)), (ui.KeyIn.Char { ch: 'p' }, ui.Mods { ctrl: true }, step(.Prev)), (ui.KeyIn.PageDown, ui.Mods {}, step(.PageDown)), (ui.KeyIn.PageUp, ui.Mods {}, step(.PageUp)), (ui.KeyIn.Down, ui.Mods { cmd: true }, step(.Last)), (ui.KeyIn.Up, ui.Mods { cmd: true }, step(.First))]
+}
+
+/// Binds `keys` on the field just declared.
+priv fn bind_keys<Msg: std.Clone>(mut v: ui.View<Msg>, keys: Vec<(ui.KeyIn, ui.Mods, Msg)>) { for (k, m, msg) in keys { v.on_key(k, m, msg.clone()) } }
+
+/// A command menu's field and list in the flow, `w` wide, keyed `key`: `placeholder` in the field, or
+/// the page's title once one is pushed. `command_dialog` puts it over the window, which is where most
+/// apps want it; in the flow it stands on `input`, a panel's paper. Enter takes the command lit, as a press does; Escape takes back what is typed, then
+/// a page; Backspace with nothing typed takes back a page.
+pub fn command<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Command, placeholder: str, w: f32, none: NoneFound, r: prim.Root, t: Theme, send: |move prim.CommandMsg| -> Msg) { command_in(mut v, key, c, placeholder, w, none, r, false, t, { move m => send(move m) }) }
+
+priv fn command_in<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Command, placeholder: str, w: f32, none: NoneFound, r: prim.Root, over: bool, t: Theme, send: |move prim.CommandMsg| -> Msg) {
+    v.col(key, ui.Box { w: .Fixed { pt: w } }) { mut v =>
+        let keys = finder_keys({ by => send(prim.CommandMsg.Step { by }) })
+        keys.push((ui.KeyIn.Enter, ui.Mods {}, send(prim.CommandMsg.Enter)))
+        // With nothing to take back, Escape is what is around it.
+        if over || !c.list.text.is_empty() || !c.back.is_empty() { keys.push((ui.KeyIn.Escape, ui.Mods {}, send(prim.CommandMsg.Escape))) }
+        if c.list.text.is_empty() && !c.back.is_empty() { keys.push((ui.KeyIn.Backspace, ui.Mods {}, send(prim.CommandMsg.Back))) }
+        // Over the window the keyboard is the field's for as long as the menu is up.
+        if over { for shift in [false, true] { keys.push((ui.KeyIn.Tab, ui.Mods { shift }, send(prim.CommandMsg.Stay))) } }
+        // A command's own key takes it from any page, found or not.
+        for x in c.list.items { if x.chord is .Some((k, m)) && !x.off { keys.push((k, m, send(prim.CommandMsg.Run { key: x.key.clone() }))) } }
+        for p in c.back { for x in p.items { if x.chord is .Some((k, m)) && !x.off { keys.push((k, m, send(prim.CommandMsg.Run { key: x.key.clone() }))) } } }
+        let hint = if c.title.is_empty() { placeholder.clone() } else { c.title.clone() }
+        field_with(mut v, "find", hint, "magnifyingglass", hint.clone(), c.list.text, .Head, false, false, .None, t, { move s => send(prim.CommandMsg.Typed { text: move s }) }, { mut v =>
+            bind_keys(mut v, keys)
+            if over { prim.first(mut v) }
+        })
+        rule(mut v, "rule", w, t)
+        v.col("body", ui.Box { w: .Fill, pad: ui.Insets.all(PANEL_PAD) }) { mut v =>
+            finder_rows(mut v, "rows", c.list, [], r, COMMAND_LIST_H, w - PANEL_PAD * 2.0, none, t, { (take: bool, at: u64) -> Msg => send(if take { prim.CommandMsg.Take { at } } else { prim.CommandMsg.Point { at } }) })
+        }
+    }
+}
+
+/// Where command menu `key` (declared in scope `under`) has its field and its rows.
+pub fn command_field(under: ui.Id, key: str) -> ui.Id { under.child(key).child("find").child("field") }
+pub fn command_rows(under: ui.Id, key: str) -> ui.Id { under.child(key).child("body").child("rows").child("list") }
+
+/// A command menu over the window, drawn while `c.open` in the window's root stack: a card near its
+/// top over a scrim, its field with the keyboard. A press off it closes it, and so does Escape once
+/// there is nothing left to take back. A command's own key takes it here too. Its `prim.Layer` is
+/// `command_layer`'s, its rows `command_dialog_rows(scope, key)`. It comes as a dialog does, and at once when a
+/// key opened it.
+pub fn command_dialog<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Command, placeholder: str, none: NoneFound, r: prim.Root, t: Theme, send: |move prim.CommandMsg| -> Msg) {
+    let (vw, vh) = (v.width(), v.vp().h)
+    let w = fit_window(COMMAND_W, vw, prim.PLACE_EDGE)
+    let from: Option<f32> = if r.opened_by_key(command_dialog_id(v.scope_id(), key)) { .None } else { .Some(0.0) }
+    let scrim = v.style(comes(from, t.still, ui.Style { overlay: true, blocks_input: true, clip_children: true }))
+    let card = v.style(card_surface(t))
+    v.stack(key, ui.Box { style: scrim, w: .Fill, h: .Fill }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, send(prim.CommandMsg.Escape))
+        v.key(ui.KeyIn.Char { ch: '.' }, ui.Mods { cmd: true }, send(prim.CommandMsg.Escape))
+        v.canvas_static("dim", ui.Size { w: vw, h: vh }, |mut c| { prim.dither_box(mut c, 0.0, 0.0, vw, vh, CELL, SCRIM_LEVEL, t.shadow) })
+        v.decorative()
+        v.rect("off", ui.Box { w: .Fill, h: .Fill })
+        v.on_click(send(prim.CommandMsg.Close { why: .OutsidePress }))
+        v.decorative()
+        v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: std.f32.floor(vh * COMMAND_TOP) } }) { mut v =>
+            v.stack("card", ui.Box { style: card, w: .Fixed { pt: w } }) { mut v =>
+                v.describe_dialog()
+                v.describe_pane_title(placeholder)
+                // A press on the card that nothing takes is not one off it.
+                v.rect("in", ui.Box { w: .Fill, h: .Fill })
+                v.on_click(send(prim.CommandMsg.Stay))
+                v.decorative()
+                command_in(mut v, "menu", c, placeholder, w - HAIRLINE * 2.0, none, r, true, t, { move m => send(move m) })
+            }
+        }
+    }
+}
+
+/// The id of command menu `key`'s card over the window, declared in scope `under`: its layer's root.
+pub fn command_dialog_id(under: ui.Id, key: str) -> ui.Id { under.child(key).child("place").child("card") }
+pub fn command_dialog_rows(under: ui.Id, key: str) -> ui.Id { command_rows(command_dialog_id(under, key), "menu") }
+
+/// Its layer while it is open, for `prim.layers`: a dialog's, whose Escape takes back one thing at a time.
+pub fn command_layer<Msg>(under: ui.Id, key: str, c: prim.Command, send: |move prim.CommandMsg| -> Msg) -> Option<prim.Layer<Msg>> {
+    let card = command_dialog_id(under, key)
+    prim.Popup { open: c.open }.layer(.Dialog, card, ui.Id.none(), { e => send(if e.why() == .EscapeKey { prim.CommandMsg.Escape } else { prim.CommandMsg.Close { why: e.why() } }) })
+}
+
+/// A combobox's field, `w` wide, `name` to a screen reader: it says what is picked, and what is typed
+/// finds among the rest in `combobox_list`, which the app draws over the window while `c.open`. A press
+/// in it, its chevron, Down, Up and typing open it; Enter takes the one lit; Escape and Tab leave it as
+/// it was. Of several (`c.many`), those picked stand over the field, a press takes one away, and so does
+/// Backspace with nothing typed; Left goes back along them, where Backspace takes that one. `refused` as a field has it; its label,
+/// hint and error are `labelled`'s.
+pub fn combobox<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, name: str, placeholder: str, c: prim.Combo, w: f32, refused: bool, t: Theme, send: |move prim.ComboMsg| -> Msg) {
+    v.col(key, ui.Box { w: .Fixed { pt: w }, gap: SPACE_2 }) { mut v =>
+        let field = v.scope_id().child("box").child("field")
+        let last = ui.Id.none()
+        let (back, on) = if v.rtl() { (ui.KeyIn.Right, ui.KeyIn.Left) } else { (ui.KeyIn.Left, ui.KeyIn.Right) }
+        if c.many && !c.picks.is_empty() {
+            let font = ui.Font.sized(TEXT_SM, SANS_MEDIUM)
+            let names = [prim.ellipsize(mut v, p.label, font, w - button_width(mut v, "xmark", "", .Sm)) for p in c.picks]
+            let widths = [button_width(mut v, "xmark", n, .Sm) for n in names]
+            let rows = prim.pack_rows(widths, w, SPACE_2)
+            // Each chip's place, for the arrows to go along them and past the last into the field.
+            let ids: Vec<ui.Id> = []
+            let group = v.scope_id().child("picks")
+            for k in 0..rows.len() { for i in rows[k]..row_end(rows, k, names.len()) { ids.push(group.child("$k").child(c.picks[i].key)) } }
+            last = ids[ids.len() - 1]
+            v.col("picks", ui.Box { gap: SPACE_2 }) { mut v =>
+                prim.group(mut v)
+                for k in 0..rows.len() {
+                    v.row("$k", ui.Box { gap: SPACE_2 }) { mut v =>
+                        for i in rows[k]..row_end(rows, k, names.len()) {
+                            let key = c.picks[i].key.clone()
+                            button_named(mut v, key, "xmark", names[i], "Remove ${c.picks[i].label}", .Outline, .Sm, .Some(send(prim.ComboMsg.Drop { key: key.clone(), to: field })), t)
+                            let near = if i > 0 { ids[i - 1] } else if i + 1 < ids.len() { ids[i + 1] } else { field }
+                            v.on_key(back, ui.Mods {}, send(prim.ComboMsg.Go { to: ids[if i > 0 { i - 1 } else { 0 }] }))
+                            v.on_key(on, ui.Mods {}, send(prim.ComboMsg.Go { to: if i + 1 < ids.len() { ids[i + 1] } else { field } }))
+                            for k in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.on_key(k, ui.Mods {}, send(prim.ComboMsg.Drop { key: key.clone(), to: near })) }
+                            v.on_key(ui.KeyIn.Escape, ui.Mods {}, send(prim.ComboMsg.Go { to: field }))
+                        }
+                    }
+                }
+            }
+        }
+        let keys = finder_keys({ by => send(prim.ComboMsg.Step { by }) })
+        keys.push((ui.KeyIn.Down, ui.Mods { opt: true }, send(if c.open { prim.ComboMsg.Step { by: .Next } } else { prim.ComboMsg.Flip })))
+        keys.push((ui.KeyIn.Up, ui.Mods { opt: true }, send(prim.ComboMsg.Close { why: .EscapeKey })))
+        // Closed, Enter is the form's.
+        if c.open {
+            keys.push((ui.KeyIn.Enter, ui.Mods {}, send(prim.ComboMsg.Enter)))
+            keys.push((ui.KeyIn.Escape, ui.Mods {}, send(prim.ComboMsg.Close { why: .EscapeKey })))
+        }
+        if !last.is_none() && c.text().is_empty() {
+            keys.push((ui.KeyIn.Backspace, ui.Mods {}, send(prim.ComboMsg.Back)))
+            keys.push((back, ui.Mods {}, send(prim.ComboMsg.Go { to: last })))
+        }
+        let (flip, clear) = (send(prim.ComboMsg.Flip), send(prim.ComboMsg.Clear))
+        field_with(mut v, "box", name, "", placeholder, c.text(), .Outline, refused, true, .None, t, { move s => send(prim.ComboMsg.Typed { text: move s }) }) { mut v =>
+            bind_keys(mut v, keys)
+            if !c.many && !c.text().is_empty() { button(mut v, "clear", "xmark.circle.fill", "Clear", .Ghost, .IconSm, .Some(clear.clone()), t) }
+            button_in(mut v, "open", "chevron.up.chevron.down", "Show all", .Ghost, .IconSm, State { open: c.open }, .Some(flip.clone()), t)
+        }
+        prim.anchor(mut v)
+    }
+}
+
+priv fn row_end(rows: Vec<u64>, k: u64, n: u64) -> u64 { if k + 1 < rows.len() { rows[k + 1] } else { n } }
+
+/// Where combobox `key` (declared in scope `under`) has its field, and the box its list opens from.
+pub fn combobox_field(under: ui.Id, key: str) -> ui.Id { combobox_box(under, key).child("field") }
+pub fn combobox_box(under: ui.Id, key: str) -> ui.Id { under.child(key).child("box") }
+
+/// A combobox's list, drawn in the window's root stack while it is open, against its field's box
+/// `anchor` in window `vp` and as wide. A press off it closes it and is taken by what it is on. Its `prim.Layer` is
+/// `combobox_layer`'s, its rows `combobox_rows(scope, key)`.
+pub fn combobox_list<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Combo, anchor: ui.Rect, vp: ui.Rect, none: NoneFound, r: prim.Root, paper: ui.Color, t: Theme, send: |move prim.ComboMsg| -> Msg) {
+    let heads: u64 = 0
+    for i in 0..std.num.min(c.list.hits.len(), 12) { if c.list.heads(i) { heads += 1 } }
+    let all = if c.list.hits.is_empty() { H_BAR + (if none.text.is_empty() { 0.0 } else { NOTICE_LINE * 2.0 }) } else { c.list.hits.len().to_f32() * ROW_H + heads.to_f32() * FIND_HEAD_H }
+    let at = prim.place_at(anchor, anchor.w, std.f32.min(all, COMBO_LIST_H) + PANEL_PAD * 2.0 + HAIRLINE * 2.0, vp, .Below, .Start, SPACE_2, v.rtl())
+    panel(mut v, key, at, at.y < anchor.y, r, paper, t) { mut v =>
+        finder_rows(mut v, "rows", c.list, c.picks, r, std.f32.max(ROW_H, at.h - PANEL_PAD * 2.0 - HAIRLINE * 2.0), anchor.w - PANEL_PAD * 2.0 - HAIRLINE * 2.0, none, t, { (take: bool, at: u64) -> Msg => send(if take { prim.ComboMsg.Take { at } } else { prim.ComboMsg.Point { at } }) })
+    }
+}
+
+pub fn combobox_rows(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("rows").child("list") }
+
+/// Its layer while it is open, for `prim.layers`: it hangs from `box` (`combobox_box`), whose field keeps the
+/// keyboard. Tab, a press elsewhere and another app in front close it, taking nothing.
+pub fn combobox_layer<Msg>(under: ui.Id, key: str, c: prim.Combo, box: ui.Id, send: |move prim.ComboMsg| -> Msg) -> Option<prim.Layer<Msg>> {
+    if !c.open { return .None }
+    .Some(prim.Layer {
+        scope: prim.Scope { root: panel_id(under, key), home: box.child("field") },
+        esc: send(prim.ComboMsg.Close { why: .EscapeKey }),
+        out: send(prim.ComboMsg.Close { why: .OutsidePress }),
+        left: .Some(send(prim.ComboMsg.Close { why: .FocusOut })),
+        away: .Some(send(prim.ComboMsg.Close { why: .WindowBlur })),
+        from: box,
+        pass: true,
+    })
+}
+
+/// What the root sent, in `update` after `Root.on`, for combobox `key` (declared in scope `under`): a press in
+/// its field opens it.
+pub fn combobox_heard(mut c: prim.Combo, e: prim.RootMsg, under: ui.Id, key: str) { c.heard(e, combobox_field(under, key)) }

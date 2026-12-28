@@ -1,0 +1,94 @@
+namespace prim
+
+// A pane at a window's side: how wide it is, whether it shows, which of its sections are folded and
+// where the keyboard goes in it, with no look. The kit's `sidebar` and `sidebar_list` draw it.
+
+/// What a sidebar heard.
+@derive(Eq)
+pub enum SidebarMsg {
+    /// A row pressed, or Enter on it; its `Aside`, the button at its end.
+    Take { key: str },
+    Aside { key: str },
+    Fold { section: str, open: bool },
+    /// An arrow, to the row whose node is `row`, the `at`-th of those that show, `y` points down the list.
+    Go { row: ui.Id, at: u64, y: f32 },
+    /// Its button, or the app's own key: hides or shows it. `narrow`, the window has no room beside the page (`Sidebar.narrow`).
+    Toggle { narrow: bool },
+    /// Its divider, which goes no further than `most` in the window it is in (`Sidebar.room_in`).
+    Edge { m: DividerMsg, most: f32 },
+    /// A press on nothing of it while it stands over the page.
+    Stay,
+}
+
+/// `Changed`: what an app keeps from one launch to the next (`w()`, `open()`, `shut`) is another.
+@derive(Eq)
+pub enum SidebarDid { Nothing, Took { key: str }, Aside { key: str }, Changed }
+
+/// The least a page keeps beside a sidebar; with less, the sidebar opens over it.
+pub const BESIDE_LEAST: f32 = 320.0
+
+/// How wide a sidebar may be, unless it says.
+pub const SIDE_ROOM: Room = Room { least: 180.0, most: 400.0, start: 240.0, folds: true }
+
+pub struct Sidebar {
+    /// Its divider: how wide it is, 0 hidden.
+    edge: Divider = Divider { size: 240.0 },
+    room: Room = SIDE_ROOM,
+    /// The keys of the sections folded.
+    shut: Vec<str> = [],
+    /// Open over the page of a narrow window, which it goes from with the first row taken.
+    over: bool = false,
+    /// The row a key went to last, by its place among those that show: built wherever the list is scrolled, so it
+    /// keeps the keyboard.
+    on_row: Option<u64> = .None,
+}
+
+/// One `w` wide within `room`, `open` or hidden.
+pub fn Sidebar.of(w: f32, room: Room = SIDE_ROOM, open: bool = true) -> Sidebar { Sidebar { edge: if open { Divider { size: w } } else { Divider { size: 0.0, open: w } }, room } }
+
+/// How wide it is, hidden or not.
+pub fn Sidebar.w(s: Sidebar) -> f32 { if s.edge.size > 0.0 { s.edge.size } else if s.edge.open > 0.0 { s.edge.open } else { s.room.start } }
+
+/// Whether it stands beside the page in a window with room for both.
+pub fn Sidebar.open(s: Sidebar) -> bool { s.edge.size > 0.0 }
+
+/// Whether a window `w` wide has no room for it beside the page.
+pub fn Sidebar.narrow(s: Sidebar, w: f32) -> bool { w - s.w() < BESIDE_LEAST }
+
+/// How wide it may be made in a window `w` wide, whose page keeps its least.
+pub fn Sidebar.room_in(s: Sidebar, w: f32) -> Room { Room { most: std.f32.max(s.room.least, std.f32.min(s.room.most, w - BESIDE_LEAST)), ..s.room } }
+
+/// Whether it shows in a window `w` wide.
+pub fn Sidebar.shown(s: Sidebar, w: f32) -> bool { if s.narrow(w) { s.over } else { s.open() } }
+
+/// Does what `m` says. `list` is the scroll view its rows are in, each `row_h` tall.
+pub fn Sidebar.on(mut s: Sidebar, m: SidebarMsg, mut r: Root, list: ui.Id, row_h: f32) -> SidebarDid {
+    match m {
+        .Take { key } => {
+            s.over = false
+            .Took { key: key.clone() }
+        }
+        .Stay => .Nothing,
+        .Aside { key } => .Aside { key: key.clone() },
+        .Fold { section, open } => {
+            if open == !s.shut.contains(section) { return .Nothing }
+            if open { s.shut = s.shut.filter(|k| k != section) } else { s.shut.push(section.clone()) }
+            .Changed
+        }
+        .Go { row, at, y } => {
+            s.on_row = .Some(at)
+            r.reveal_at(list, y, row_h)
+            r.give(row)
+            .Nothing
+        }
+        .Toggle { narrow } => {
+            if narrow {
+                s.over = !s.over
+                return .Nothing
+            }
+            let _ = s.edge.on(.Fold, s.room, false)
+            .Changed
+        }
+        .Edge { m: e, most } => if s.edge.on(e, Room { most, ..s.room }, false) == .Commit { .Changed } else { .Nothing },
+    }
+}

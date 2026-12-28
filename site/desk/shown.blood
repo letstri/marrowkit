@@ -6,19 +6,13 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, List { e: prim.ListMsg }, Dock { e: prim.DockMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
+priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, List { e: prim.ListMsg }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Lines { m: prim.LinesMsg }, Slide { m: prim.SliderMsg }, Side { m: prim.SidebarMsg }, Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Rows { m: prim.TableMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
         Did.Press => "press",
         Did.Take { i } => "take $i",
-        Did.Menu { e } => match e {
-            prim.MenuMsg.Key { key, .. } => match key { ui.KeyIn.Enter | ui.KeyIn.Space => "take", ui.KeyIn.Right => "open", ui.KeyIn.Left => "close", _ => "step" },
-            prim.MenuMsg.Type { .. } => "step",
-            prim.MenuMsg.Take { .. } => "take",
-            prim.MenuMsg.Close { .. } => "close",
-            _ => "move",
-        },
+        Did.Menu { e } => menu_did(e),
         Did.Text { s } => "text $s",
         Did.Seek { .. } => "seek",
         Did.Count { e } => match e { prim.NumberMsg.Type { .. } => "type", prim.NumberMsg.Keep => "keep", prim.NumberMsg.Step { to } => "${to}".lower().replace("stepto.", ""), _ => "hold" },
@@ -36,9 +30,81 @@ priv fn Did.words(d: Did) -> str {
             .Twist => "fold",
         },
         Did.Dock { .. } => "dock",
+        Did.Command { m } => match m {
+            prim.CommandMsg.Typed { text } => "text $text",
+            prim.CommandMsg.Step { .. } => "step",
+            prim.CommandMsg.Enter => "take",
+            _ => "command",
+        },
+        Did.Combo { m } => match m {
+            prim.ComboMsg.Typed { text } => "text $text",
+            prim.ComboMsg.Step { .. } => "step",
+            prim.ComboMsg.Enter => "take",
+            prim.ComboMsg.Close { .. } => "close",
+            _ => "combo",
+        },
+        Did.Context { m } => match m {
+            prim.ContextMsg.Open { on, .. } => "menu of $on",
+            prim.ContextMsg.Menu { e } => menu_did(e),
+            _ => "close",
+        },
+        Did.Side { m } => match m {
+            prim.SidebarMsg.Take { key } => "take $key",
+            prim.SidebarMsg.Aside { key } => "aside $key",
+            prim.SidebarMsg.Fold { section, open } => "${if open { "open" } else { "fold" }} $section",
+            prim.SidebarMsg.Go { .. } => "go",
+            prim.SidebarMsg.Edge { m, .. } => if m is .Fold { "fold it" } else { "resize" },
+            prim.SidebarMsg.Toggle { .. } => "toggle",
+            _ => "sidebar",
+        },
+        Did.Slide { m } => match m {
+            prim.SliderMsg.Step { i, to } => "thumb $i ${std.text.lower("$to").replace("stepto.", "")}",
+            _ => "slide",
+        },
+        Did.Lines { m } => match m {
+            prim.LinesMsg.Submit => "submit",
+            prim.LinesMsg.Paste => "paste",
+            prim.LinesMsg.Edit { op } => if op == (prim.EditOp.Insert { text: "\n" }) { "a new line" } else { "an edit" },
+        },
+        Did.Rows { m } => match m {
+            prim.TableMsg.Sort { col } => "sort by column $col",
+            prim.TableMsg.Step { reach, .. } => match reach { prim.RowReach.Extend => "pick on to it", prim.RowReach.Only => "go", prim.RowReach.Alone => "pick" },
+            prim.TableMsg.Toggle => "add",
+            prim.TableMsg.All => "all",
+            prim.TableMsg.Open => "open",
+            _ => "press",
+        },
+        Did.Day { m } => day_words(m),
+        Did.Date { m } => match m {
+            prim.DateMsg.Typed { text } => "text $text",
+            prim.DateMsg.Commit => "read",
+            prim.DateMsg.Flip => "calendar",
+            prim.DateMsg.Close { .. } => "close",
+            prim.DateMsg.Day { m } => day_words(m),
+        },
         Did.Close => "close",
         Did.Root { e } => if e is prim.RootMsg.Untoast { id } { "dismiss $id" } else { "focus" },
         Did.Pop { e } => match e { prim.PopupMsg.Close { value, .. } => if value == 1 { "yes" } else { "close" }, _ => "open" },
+    }
+}
+
+priv fn day_words(m: prim.CalendarMsg) -> str {
+    match m {
+        prim.CalendarMsg.Step { by } => match by {
+            prim.DayStep.Back => "the day before",
+            prim.DayStep.On => "the next day",
+            prim.DayStep.Up => "a week back",
+            prim.DayStep.Down => "a week on",
+            prim.DayStep.WeekStart => "the week's first",
+            prim.DayStep.WeekEnd => "the week's last",
+            prim.DayStep.MonthBack => "a month back",
+            prim.DayStep.MonthOn => "a month on",
+            prim.DayStep.YearBack => "a year back",
+            prim.DayStep.YearOn => "a year on",
+        },
+        prim.CalendarMsg.Take => "pick",
+        prim.CalendarMsg.Escape => "let go",
+        _ => "day",
     }
 }
 
@@ -178,6 +244,17 @@ priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
     }
 }
 
+/// What a key does in a menu.
+priv fn menu_did(e: prim.MenuMsg) -> str {
+    match e {
+        prim.MenuMsg.Key { key, .. } => match key { ui.KeyIn.Enter | ui.KeyIn.Space => "take", ui.KeyIn.Right => "open", ui.KeyIn.Left => "close", _ => "step" },
+        prim.MenuMsg.Type { .. } => "step",
+        prim.MenuMsg.Take { .. } => "take",
+        prim.MenuMsg.Close { .. } => "close",
+        _ => "move",
+    }
+}
+
 /// A list of actions opened from a control, with the arrow keys and letters.
 priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
     let items = [prim.Entry { label: "Edit", keys: "⌘E" }, prim.Entry { label: "Duplicate" }, prim.Entry { label: "Move", off: true }, prim.Entry { label: "Pinned", kind: .Check { on: true } }, prim.Entry { label: "Share", kind: .Submenu }, prim.Entry { label: "Copy Link", depth: 1 }, prim.Entry { label: "By Mail", depth: 1 }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
@@ -186,6 +263,129 @@ priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
     menu(mut v, "menu", open, items, ui.Rect.new(0.0, 0.0, v.width(), v.height()), at, 200.0, t.body, t, { move e => Did.Menu { e } })
 }
 
+/// Open on notes.md, as the pointer asked for it.
+priv fn context_open() -> prim.Context { prim.Context { on: "notes.md", x: 90.0, y: 46.0, menu: prim.Menu { popup: prim.Popup { open: true }, lit: [.Some(1)] } } }
+
+/// What can be done with the thing under the pointer, opened by a secondary press or Control-Return.
+priv fn show_context_menu(mut v: ui.View<Did>, t: Theme) {
+    v.stack("window", ui.Box { w: .Fixed { pt: SHOW_W }, h: .Fixed { pt: 190.0 } }) { mut v =>
+        v.col("files", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }), w: .Fill }) { mut v =>
+            let names = ["plan.md", "notes.md"]
+            for i in 0..names.len() {
+                list_row(mut v, i, Row { symbol: "doc", name: names[i].clone(), loose: true }, .Some(Did.Take { i }), SHOW_W, t)
+                prim.context(mut v, names[i], prim.Context {}, { move m => Did.Context { m } })
+            }
+        }
+        let c = context_open()
+        let entries = [prim.Entry { label: "Open", keys: "↩" }, prim.Entry { label: "Copy path" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
+        context_menu(mut v, "menu", c, entries, ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t.input, t, { move m => Did.Context { m } })
+    }
+}
+
+/// Sections of rows beside a page: they fold, the edge drags, and the button hides it all.
+priv fn show_sidebar(mut v: ui.View<Did>, t: Theme) {
+    let side = prim.Sidebar { shut: ["done"], ..prim.Sidebar.of(200.0) }
+    let sections: Vec<SideSection> = [SideSection { key: "lists", label: "Lists", n: 3 }, SideSection { key: "done", label: "Done", n: 128, end: "128" }]
+    let lists = [SideRow { key: "today", row: Row { name: "Today", symbol: "calendar" }, aside: "Hide Today" }, SideRow { key: "plan", row: Row { name: "The plan", symbol: "doc", mark: .Working }, aside: "Archive The plan" }, SideRow { key: "notes", row: Row { name: "Notes", symbol: "doc", end: "12" } }]
+    sidebar(mut v, "tasks", "Tasks", side, SIDE_W, SIDE_H, prim.Root {}, t, { move m => Did.Side { m: move m } }, { mut v, w =>
+        sidebar_list(mut v, "list", side, sections, "today", w, SIDE_H, prim.Root {}, t, { move m => Did.Side { m: move m } }) { k, i =>
+            if k == 0 { lists[i].clone() } else { SideRow { key: "done $i", row: Row { name: "Task $i" } } }
+        }
+    }, { mut v, w =>
+        v.col("page", ui.Box { w: .Fixed { pt: w }, gap: SPACE_4, pad: ui.Insets.all(SPACE_4) }) { mut v =>
+            sidebar_button(mut v, "toggle", "sidebar", side, SIDE_W, t, { move m => Did.Side { m: move m } })
+            v.text("title", "Today", ink(mut v, TEXT_H1, SANS_MEDIUM, t.fg))
+        }
+    })
+}
+
+/// How large a page with a sidebar is shown.
+priv const SIDE_W: f32 = 540.0
+priv const SIDE_H: f32 = 220.0
+
+/// A value picked along a line, and a range by its two ends; what cannot be moved, under them.
+priv fn show_slider(mut v: ui.View<Did>, t: Theme) {
+    v.col("sliders", ui.Box { w: .Fixed { pt: SHOW_W }, gap: SPACE_4 }) { mut v =>
+        let price = prim.Steps { least: 0.0, most: 500.0, step: 10.0 }
+        labelled(mut v, "volume", "Volume", "40 percent", "", t) { mut v =>
+            slider(mut v, "slider", ["Volume"], prim.Slider.of(40.0), prim.PERCENT, [0.0, 25.0, 50.0, 75.0, 100.0], SHOW_W, .Write, t, { x => "${x.to_i64()} percent" }, { move m => Did.Slide { m: move m } })
+        }
+        labelled(mut v, "price", "Price", "120 to 380 euros", "", t) { mut v =>
+            slider(mut v, "slider", ["Least price", "Most price"], prim.Slider.range(120.0, 380.0), price, [], SHOW_W, .Write, t, { x => "${x.to_i64()} euros" }, { move m => Did.Slide { m: move m } })
+        }
+        labelled(mut v, "balance", "Balance", "Set by the display", "", t) { mut v =>
+            slider(mut v, "slider", ["Balance"], prim.Slider.of(50.0), prim.PERCENT, [], SHOW_W, .Off, t, { x => "${x.to_i64()} percent" }, { move m => Did.Slide { m: move m } })
+        }
+    }
+}
+
+/// A text of several lines, which grows with it; under one, its error in place of its help.
+priv fn show_textarea(mut v: ui.View<Did>, t: Theme) {
+    v.col("form", ui.Box { w: .Fixed { pt: SHOW_W }, gap: SPACE_4 }) { mut v =>
+        let note = prim.Lines.of("Ask for the plan first.\nThen for what it leaves out.")
+        labelled(mut v, "note", "Note", "${note.text().len()} of 200", "", t) { mut v =>
+            textarea(mut v, "text", Textarea { name: "Note", placeholder: "What is it about?" }, note, SHOW_W, prim.Root {}, t, { move m => Did.Lines { m: move m } })
+        }
+        labelled(mut v, "why", "Why", "", "Say why in a word or two.", t) { mut v =>
+            textarea(mut v, "text", Textarea { name: "Why", placeholder: "The reason", least: 1, refused: true, enter: .CmdSubmits }, prim.Lines {}, SHOW_W, prim.Root {}, t, { move m => Did.Lines { m: move m } })
+        }
+    }
+}
+
+/// Commands in groups under a field that finds them as one types, over the window or in the flow.
+priv fn show_command(mut v: ui.View<Did>, t: Theme) {
+    let c = prim.Command {}
+    c.show([
+        prim.Find { key: "new", label: "New note", group: "Notes", symbol: "plus", chord: .Some((ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })) },
+        prim.Find { key: "open", label: "Open recent", group: "Notes", symbol: "folder", words: ["file"] },
+        prim.Find { key: "print", label: "Print", group: "Notes", symbol: "doc", off: true },
+        prim.Find { key: "side", label: "Hide the sidebar", group: "View", symbol: "sidebar.left" },
+        prim.Find { key: "theme", label: "Theme", group: "View", symbol: "gearshape" },
+    ])
+    command(mut v, "menu", c, "Type a command", SHOW_W, NoneFound {}, prim.Root {}, t, { move m => Did.Command { m } })
+}
+
+/// A field that finds among many and picks one, or several.
+priv fn show_combobox(mut v: ui.View<Did>, t: Theme) {
+    let c = prim.Combo.of([prim.Find { key: b.clone(), label: b.clone() } for b in ["Goldfinch", "Heron", "Kingfisher", "Redwing", "Swift", "Wren"]])
+    let _ = c.list.type("in")
+    c.typed = .Some("in")
+    c.open = true
+    c.list.step(.First)
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => combobox(mut v, "bird", "Bird", "Pick a bird", c, 240.0, false, t, { move m => Did.Combo { m } }) }
+        combobox_list(mut v, "birds", c, ui.Rect.new(SPACE_4, SPACE_4, 240.0, FIELD_H), ui.Rect.new(0.0, 0.0, v.width(), v.height()), NoneFound {}, prim.Root {}, t.body, t, { move m => Did.Combo { m } })
+    }
+}
+
+/// Rows in columns, sorted by them, picked and opened: a few or many thousands.
+priv fn show_table(mut v: ui.View<Did>, t: Theme) {
+    let paid: Vec<Vec<str>> = [["INV-004", "Paid", "316.00"], ["INV-001", "Paid", "250.00"], ["INV-002", "Pending", "150.00"], ["INV-003", "Unpaid", "35.50"]]
+    let s = prim.Table { sort: .Some((2, true)), picked: [1, 2], at: 2, ..prim.Table.of(paid.len(), .Many) }
+    let columns: Vec<TableColumn> = [TableColumn { name: "Invoice", w: 90.0 }, TableColumn { name: "Status", w: 80.0 }, TableColumn { name: "Amount", w: 70.0, right: true }]
+    table(mut v, "invoices", "Invoices", columns, s, SHOW_W, 146.0, prim.Root {}, t, { m => Did.Rows { m } }, { i => "${paid[i][0]}, ${paid[i][1]}, ${paid[i][2]}" }) { mut v, i, k, w =>
+        table_words(mut v, paid[i][k], w, k == 1, t)
+    }
+}
+
+/// A month to pick a day from, or a range of them.
+priv fn show_calendar(mut v: ui.View<Did>, t: Theme) {
+    let october: fn(u8) -> std.time.Date = { day => std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(day) } }
+    let stay = prim.Calendar { range: true, from: .Some(october(13)), to: .Some(october(16)), off_week: [6], ..prim.Calendar.on_day(october(8)) }
+    calendar(mut v, "stay", stay, prim.DateWords {}, t, { m => Did.Day { m } })
+}
+
+/// A field for a day: typed as one writes it, or picked from a calendar.
+priv fn show_date_picker(mut v: ui.View<Did>, t: Theme) {
+    let october: fn(u8) -> std.time.Date = { day => std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(day) } }
+    let due = prim.DatePicker.new(prim.Calendar { least: october(8), ..prim.Calendar.on_day(october(8)) }, .Some(october(22)), prim.DateWords {})
+    due.open = true
+    due.cal.day = october(22)
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => date_picker(mut v, "due", "Due", "1 October 2026", due, 240.0, t, { move m => Did.Date { m } }) }
+        date_picker_panel(mut v, "month", due, ui.Rect.new(SPACE_4, SPACE_4, 240.0, FIELD_H), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t.body, t, { move m => Did.Date { m } })
+    }
+}
 priv fn menu_open() -> prim.Menu { prim.Menu { popup: prim.Popup { open: true }, from: ui.key("from"), lit: [.Some(0)] } }
 
 /// A panel beside the page, opened from its control, with controls of its own.
@@ -345,12 +545,57 @@ priv fn show_sheet(mut v: ui.View<Did>, t: Theme) {
 
 /// A file, a picture or a sound in the flow of a screen.
 priv fn show_shown(mut v: ui.View<Did>, t: Theme) {
-    audio_bar(mut v, "sound", "Interview", "0:46 / 3:04", SHOW_W, true, 0.25, Did.Press, Did.Press, { to => Did.Seek { to } }, t)
+    audio_bar(mut v, "sound", "Interview", "0:46 / 3:04", SHOW_W, true, prim.Slider.of(46.0), prim.Steps { least: 0.0, most: 184.0 }, Did.Press, Did.Press, t, { move m => Did.Slide { m: move m } })
 }
 
 /// The room of something still coming, and what stands in it.
 priv fn show_suspense(mut v: ui.View<Did>, t: Theme) {
     suspense(mut v, "wait", flow.Phase.Fallback, 260.0, 96.0, true, t) { mut _v => }
+}
+
+/// Parts of a page under lines of their own, one open at a time or several.
+priv fn show_accordion(mut v: ui.View<Did>, t: Theme) {
+    let s = ui.kit.AccordionState.new(3, .Single, true)
+    let _ = s.open(0)
+    let says = ["Two working days, and one more over a border.", "Within thirty days, as it came.", "Yes, from the order's own page."]
+    accordion(mut v, "faq", ["When does it come?", "Can it be sent back?", "Can the address change?"], s, SHOW_W, t, { i => Did.Take { i } }) { mut v, i, w =>
+        v.text_box("says", says[i], .Fixed { pt: w }, .Hug, ink(mut v, TEXT_MD, SANS, t.muted))
+    }
+}
+
+/// One part of a page under a line that shows and hides it.
+priv fn show_collapsible(mut v: ui.View<Did>, t: Theme) {
+    collapsible(mut v, "more", "Three more files", true, SHOW_W, t, .Some(Did.Press)) { mut v, w =>
+        for i in 0..3u64 { v.text("f$i", prim.ellipsize(mut v, ["notes.md", "plan.md", "budget.csv"][i], ui.Font.sized(TEXT_MD, SANS), w), ink(mut v, TEXT_MD, SANS, t.muted)) }
+    }
+    collapsible(mut v, "shut", "Advanced", false, SHOW_W, t, .Some(Did.Press)) { mut _v, _w => }
+}
+
+/// What belongs together, on raised paper, with its title and what can be done with it.
+priv fn show_card(mut v: ui.View<Did>, t: Theme) {
+    card(mut v, "invite", "Invite someone", "They see the lists you share and nothing else.", SHOW_W, t.body, t) { mut v, _w =>
+        labelled(mut v, "name", "Name", "", "", t) { mut v => text_field(mut v, "field", "Name", "", "Ada Lovelace", "", .Outline, false, .None, t, { move s => Did.Text { s } }) { mut _v => } }
+        card_foot(mut v, "foot") { mut v =>
+            button(mut v, "later", "", "Not now", .Ghost, .Default, .Some(Did.Press), t)
+            button(mut v, "send", "", "Send", .Primary, .Default, .Some(Did.Press), t)
+        }
+    }
+}
+
+/// Someone's picture, or the letters of their name in a hue of its own; several, and how many more.
+priv fn show_avatar(mut v: ui.View<Did>, t: Theme) {
+    let names: Vec<str> = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Mary Shelley", "Katherine Johnson", "Emmy Noether"]
+    v.row("sides", ui.Box { gap: SPACE_4, align: .Center }) { mut v =>
+        let sides = [AVATAR_SM, AVATAR, AVATAR_LG]
+        for i in 0..3u64 { avatar(mut v, "a$i", names[i], names[i], ui.ImageId.none(), sides[i], t.body, t) }
+    }
+    avatar_group(mut v, "team", names, 3, AVATAR, t.body, t) { _i => ui.ImageId.none() }
+}
+
+/// Where the page is among what holds it; what does not fit gives way in the middle.
+priv fn show_breadcrumb(mut v: ui.View<Did>, t: Theme) {
+    breadcrumb(mut v, "short", ["Library", "Poetry", "Sonnets"], SHOW_W, prim.Menu {}, t, { move e => Did.Menu { e } }) { i => Did.Take { i } }
+    breadcrumb(mut v, "long", ["Library", "Shelves", "Poetry", "Nineteenth century", "Sonnets"], SHOW_W, prim.Menu {}, t, { move e => Did.Menu { e } }) { i => Did.Take { i } }
 }
 
 /// Tiles to pick one of, and a scale of a few steps.
@@ -428,6 +673,12 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "toaster" => show_toaster(mut v, t),
         "tabs" => show_tabs(mut v, t),
         "menu" => show_menu(mut v, t),
+        "sidebar" => show_sidebar(mut v, t),
+        "slider" => show_slider(mut v, t),
+        "textarea" => show_textarea(mut v, t),
+        "context-menu" => show_context_menu(mut v, t),
+        "command" => show_command(mut v, t),
+        "combobox" => show_combobox(mut v, t),
         "ask" => show_ask(mut v, t),
         "chip" => show_chip(mut v, t),
         "inline" => show_inline(mut v, t),
@@ -448,6 +699,14 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "sheet" => show_sheet(mut v, t),
         "shown" => show_shown(mut v, t),
         "suspense" => show_suspense(mut v, t),
+        "accordion" => show_accordion(mut v, t),
+        "collapsible" => show_collapsible(mut v, t),
+        "card" => show_card(mut v, t),
+        "avatar" => show_avatar(mut v, t),
+        "breadcrumb" => show_breadcrumb(mut v, t),
+        "table" => show_table(mut v, t),
+        "calendar" => show_calendar(mut v, t),
+        "date-picker" => show_date_picker(mut v, t),
         "tile" => show_tile(mut v, t),
         "toggles" => show_toggles(mut v, t),
         "viewer" => show_viewer(mut v, t),
@@ -470,13 +729,13 @@ priv fn tall(name: str) -> f32 {
 }
 
 /// A window with one component in it, its focus and ring `prim`'s.
-priv struct Stage { name: str, dark: bool, root: prim.Root = prim.Root {}, sent: Vec<str> = [] }
+priv struct Stage { name: str, dark: bool, root: prim.Root = prim.Root {}, sent: Vec<str> = [], on_page: bool = false }
 
-/// What is open in it: the popover or the menu, for its keys.
+/// What is open in it: the popover or the menu, for its keys; none for keys of the page under it (`on_page`).
 priv fn Stage.layers(s: Stage) -> Vec<prim.Layer<Did>> {
     let at = ui.key("root").child("shown")
     let p = prim.Popup { open: s.name == "popover" }
-    prim.layers([p.layer(.Popover, panel_id(at, "panel"), at.child("size"), { e => Did.Pop { e } }), if s.name == "menu" { menu_layer(menu_open(), at, "menu", { move e => Did.Menu { e } }) } else { .None }])
+    prim.layers([p.layer(.Popover, panel_id(at, "panel"), at.child("size"), { e => Did.Pop { e } }), if s.name == "menu" { menu_layer(menu_open(), at, "menu", { move e => Did.Menu { e } }) } else if s.name == "context-menu" && !s.on_page { context_layer(at.child("window"), "menu", context_open(), { move m => Did.Context { m } }) } else { .None }])
 }
 
 impl ui.App<Did> for Stage {
@@ -485,7 +744,7 @@ impl ui.App<Did> for Stage {
         v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             prim.root(mut v, s.root, s.layers(), { move e => Did.Root { e } })
             // A row stands on a panel's paper, which its notched corners are cut into.
-            if s.name is "virtual-list" | "listbox" | "tree" | "row" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
+            if s.name is "virtual-list" | "listbox" | "tree" | "row" | "command" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
             if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
         }
     }
@@ -500,7 +759,7 @@ impl ui.App<Did> for Stage {
 priv struct Shown { sent: Vec<str>, nodes: Vec<Node>, html: str, stops: bool, lacks: Vec<str> }
 
 priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
-    let s = Stage { name: name.clone(), dark }
+    let s = Stage { name: name.clone(), dark, on_page: keys.len() > 0 && keys[0] == "Tab" }
     // The root keeps the toasts shown, so that it knows the keyboard is in one.
     if name == "toaster" { for i in 0..2u64 { let _ = s.root.toast(.Info, "${i}", "") } }
     let scene = ui.Scene.new<Did>(320.0, tall(name))
@@ -522,7 +781,8 @@ priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
     // The one on the home page is shown with the keyboard in it.
     let given: Vec<str> = if name == "on-focus" { ["Tab", "Tab"] } else { keys.clone() }
     for k in given {
-        scene.input(mut s, .Key { key: key_named(k), mods: ui.Mods { shift: k.starts_with("Shift+"), cmd: k.starts_with("Cmd+"), opt: k.starts_with("Opt+") } })
+        let (key, mods) = key_named(k)
+        scene.input(mut s, .Key { key, mods })
         let _ = scene.step(s, mut shell, GeistText {})
         let out = s.root.frame(mut scene, prim.FrameIn { now: 1 }, s.layers(), ui.Id.none())
         for m in out.sends(s.layers(), { move e => Did.Root { e } }) { ui.dispatch(mut scene, mut s, m.clone()) }

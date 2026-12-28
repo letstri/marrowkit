@@ -8,7 +8,7 @@ namespace probe
 /// What a component is to the hand and the keyboard. A `Peek` is a popover the pointer opens too by resting on
 /// its control; a `Beside` a dialog the page goes on working under.
 @derive(Copy, Eq, Show)
-pub enum Pattern { Button, Checkbox, Switch, Radio, Segments, Toggles, Toolbar, Tabs, Panels, Menu, Submenu, ContextMenu, Select, Listbox, Tree, LongList, Command, Combobox, Popover, Peek, Dialog, Alert, Beside, Drawer, Tooltip, Toast, Slider, Scrubber, Number, Seam, Divider, Accordion, Collapsible, Calendar }
+pub enum Pattern { Button, Checkbox, Switch, Radio, Segments, Toggles, Toolbar, Tabs, Panels, Menu, Submenu, ContextMenu, Select, Listbox, Tree, LongList, Command, Combobox, Popover, Peek, Dialog, Alert, Beside, Tooltip, Toast, Slider, Scrubber, Number, Seam, Divider, Accordion, Collapsible, Calendar }
 
 /// What a step is done to and an expectation speaks of. A bench stands every component between two
 /// buttons, "Before" and "After"; an item is told by its place in `Specimen.items`.
@@ -103,6 +103,8 @@ pub struct Specimen {
     field: str = "",
     /// The panel it opens, by its id.
     panel: ui.Id = ui.Id.none(),
+    /// What its keys go to, by its id, when `ui` has no role to find it by: a thumb, a grid of days.
+    thumb: ui.Id = ui.Id.none(),
     /// Its arrows are Left and Right.
     across: bool = false,
 }
@@ -132,12 +134,13 @@ priv const START: i64 = 1000000000
 priv const TURNS: u64 = 12
 
 /// A bench being run.
-priv struct Run<S, Msg> { page: Page<S, Msg>, of: Specimen, front: bool = true, still: bool = false, told: u64 = 0, lost: Vec<str> = [] }
+priv struct Run<S, Msg> { page: Page<S, Msg>, of: Specimen, front: bool = true, still: bool = false, press: bool = false, held: bool = false, told: u64 = 0, lost: Vec<str> = [] }
 
 /// Frames and turns until nothing more is asked, as a window's loop runs between two inputs.
 priv fn Run.rest<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut r: Run<S, Msg>) {
     for _ in 0..TURNS {
-        let f = prim.FrameIn { now: START + r.page.now_ns.to_i64(), key: r.front, still: r.still }
+        let f = prim.FrameIn { now: START + r.page.now_ns.to_i64(), key: r.front, still: r.still, press: if r.press { .Some((1, false)) } else { .None }, held: r.held }
+        r.press = false
         let (msgs, again) = Bench.turn(mut r.page.app.state, mut r.page.scene, f)
         let told = !msgs.is_empty()
         for m in move msgs { r.page.send(m) }
@@ -163,6 +166,7 @@ priv fn Run.id<S, Msg>(r: Run<S, Msg>, on: Part) -> ui.Id {
     match on {
         Part.Before => named_so(scene, "Before"),
         Part.After => named_so(scene, "After"),
+        Part.Trigger | Part.Thumb if !r.of.thumb.is_none() => r.of.thumb,
         Part.Trigger | Part.Thumb => named_so(scene, r.of.trigger),
         Part.Item { at } | Part.Edge { at } => if at < r.of.items.len() { named_so(scene, r.of.items[at]) } else { ui.Id.none() },
         Part.Field => named_so(scene, r.of.field),
@@ -232,6 +236,13 @@ pub fn key_of(chord: str) -> (ui.KeyIn, ui.Mods) {
     (key, m)
 }
 
+/// The left button goes down there, and the window's loop hears of it.
+priv fn Run.push<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut r: Run<S, Msg>, x: f32, y: f32) {
+    r.page.give(.Down { x, y })
+    r.press = true
+    r.held = true
+}
+
 priv fn Run.act<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut r: Run<S, Msg>, s: Step) {
     match s {
         Step.Key { chord } => {
@@ -244,21 +255,23 @@ priv fn Run.act<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut 
             let (x, y) = r.point(on)
             r.page.give(.Move { x, y })
             r.rest()
-            r.page.give(.Down { x, y })
+            r.push(x, y)
             r.rest()
             r.page.give(.Up { x, y })
+            r.held = false
         }
         Step.Down { on } => {
             let (x, y) = r.point(on)
             r.page.give(.Move { x, y })
             r.rest()
-            r.page.give(.Down { x, y })
+            r.push(x, y)
         }
         Step.Up { on } => {
             let (x, y) = r.point(on)
             r.page.give(.Move { x, y })
             r.rest()
             r.page.give(.Up { x, y })
+            r.held = false
         }
         Step.Hover { on } => {
             let (x, y) = r.point(on)
@@ -267,6 +280,8 @@ priv fn Run.act<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut 
         Step.Secondary { on } => {
             let (x, y) = r.point(on)
             r.page.give(.Move { x, y })
+            r.rest()
+            r.page.press_with(x, y, .Right, ui.Mods {})
         }
         Step.Wait { ms } => {
             let left = ms
@@ -336,7 +351,8 @@ priv fn Run.sees<S: ui.App<Msg> + Bench<Msg>, Msg>(r: Run<S, Msg>, e: Expect) ->
         Expect.Value { is } => {
             let id = if r.of.field.is_empty() { r.id(.Trigger) } else { r.id(.Field) }
             let has = if node(scene, id) is .Some(n) { n.value.clone() } else { "" }
-            if has == is { "" } else { "the value \"$is\", not \"$has\"" }
+            // Its name and its unit may be read with it: "Volume, 31 percent".
+            if has == is || (!is.is_empty() && has.replace(",", "").split(" ").any(|w| w == is)) { "" } else { "the value \"$is\", not \"$has\"" }
         }
         Expect.Did { what } => {
             let last = if log.len() > r.told { log[log.len() - 1].clone() } else { "nothing" }

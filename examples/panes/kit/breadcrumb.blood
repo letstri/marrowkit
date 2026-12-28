@@ -1,0 +1,75 @@
+namespace panes
+
+// Where the page is among what holds it: each place a press goes back to, and last the page itself.
+
+/// The widest a place's name grows before it is cut.
+pub const CRUMB_MAX_W: f32 = 180.0
+priv const CRUMB_PAD: f32 = SPACE_2
+priv const CRUMB_SEP: f32 = 12.0
+
+/// The places `crumbs` in a line at most `w` wide, the last the page shown: words in ink and no control. A press,
+/// Enter or Space on another sends `go` with its place; each is a Tab stop, and no arrow does anything. What
+/// does not fit gives way in the middle to one "…", a `menu_button` of `m`, whose `menu` the app draws with
+/// `crumb_entries`: every place above the page, those hidden and those not. A screen reader hears "Breadcrumb", each place a button, and
+/// the last as the current page.
+pub fn breadcrumb<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, crumbs: Vec<str>, w: f32, m: prim.Menu, t: Theme, menu: |move prim.MenuMsg| -> Msg, go: |u64| -> Msg) {
+    let (from, to) = crumbs_from(mut v, crumbs, w)
+    let n = crumbs.len()
+    let dots = button_width(mut v, "ellipsis", "", .IconSm)
+    // With no more to hide, the ends share what there is.
+    let taken = CRUMB_SEP * (std.num.max(n, 1) - 1 - (to - from) + (if to > from { 1 } else { 0 })).to_f32() + (if to > from { dots } else { 0.0 })
+    let first = if n == 0 { 0.0 } else { crumb_width(mut v, crumbs[0], n == 1) }
+    let least = std.f32.max(0.0, w - taken - (if n < 2 { 0.0 } else { crumb_width(mut v, crumbs[n - 1], true) }))
+    if to + 1 >= n && n > 1 { first = std.f32.min(first, std.f32.max(least, (w - taken) / 2.0)) }
+    let widest = w - taken - first
+    for i in 1..std.num.max(n, 2) - 1 { if i >= to { widest -= crumb_width(mut v, crumbs[i], false) } }
+    v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: H_SM }, align: .Center }) { mut v =>
+        v.describe(0u8, "Breadcrumb")
+        if n > 0 { crumb(mut v, 0, crumbs[0], if n == 1 { std.f32.min(first, w) } else { first }, n == 1, t, if n == 1 { Option<Msg>.None } else { .Some(go(0)) }) }
+        if to > from {
+            crumb_sep(mut v, 0, t)
+            menu_button(mut v, "more", "ellipsis", "All places", .Ghost, .IconSm, m, true, t, menu)
+        }
+        for i in to..n {
+            let last = i + 1 == n
+            crumb_sep(mut v, i, t)
+            let room = crumb_width(mut v, crumbs[i], last)
+            crumb(mut v, i, crumbs[i], if last { std.f32.min(widest, room) } else { room }, last, t, if last { Option<Msg>.None } else { .Some(go(i)) })
+        }
+    }
+}
+
+priv fn crumb_sep<Msg>(mut v: ui.View<Msg>, i: u64, t: Theme) {
+    let shut = if v.rtl() { "chevron.left" } else { "chevron.right" }
+    v.row("sep$i", ui.Box { w: .Fixed { pt: CRUMB_SEP }, h: .Fill, align: .Center, justify: .Center }) { mut v => bitmap(mut v, "mark", pixel_mark(shut), t.faint) }
+    v.decorative()
+}
+
+priv fn crumb<Msg: std.Clone>(mut v: ui.View<Msg>, i: u64, name: str, w: f32, last: bool, t: Theme, move msg: Option<Msg>) {
+    let font = ui.Font.sized(TEXT_MD, if last { SANS_MEDIUM } else { SANS })
+    let words = v.style(lit_ink(font, if last { t.fg } else { t.muted }, t.fg))
+    let live = msg is .Some(_)
+    v.row_ix(i, ui.Box { style: v.style(if live { chip_surface(t, true, false) } else { ui.Style {} }), w: .Fixed { pt: w }, h: .Fixed { pt: H_SM }, align: .Center, justify: .Center, pad: ui.Insets { left: CRUMB_PAD, right: CRUMB_PAD } }) { mut v =>
+        if msg is .Some(m) { v.on_click(m.clone()) }
+        v.describe(0u8, if last { "$name, current page" } else { name })
+        v.text("name", prim.ellipsize(mut v, name, font, w - CRUMB_PAD * 2.0), words)
+        v.decorative()
+    }
+    if move msg is .Some(m) { prim.pressed_once(mut v, t.at == v.scope_id().index(i), m) }
+}
+
+priv fn crumb_width<Msg>(mut v: ui.View<Msg>, name: str, last: bool) -> f32 {
+    std.f32.min(CRUMB_MAX_W, std.f32.ceil(v.measure_text(name, ui.Font.sized(TEXT_MD, if last { SANS_MEDIUM } else { SANS }))) + 2.0) + CRUMB_PAD * 2.0
+}
+
+/// Which of `crumbs` a breadcrumb `w` wide hides: the first, and the first after them that shows.
+priv fn crumbs_from<Msg: std.Clone>(mut v: ui.View<Msg>, crumbs: Vec<str>, w: f32) -> (u64, u64) {
+    let widths = [crumb_width(mut v, crumbs[i], i + 1 == crumbs.len()) for i in 0..crumbs.len()]
+    prim.crumbs_hidden(widths, CRUMB_SEP, button_width(mut v, "ellipsis", "", .IconSm), w)
+}
+
+/// The rows of the menu its "…" opens: every place but the page shown, so the row taken is the place gone to.
+pub fn crumb_entries(crumbs: Vec<str>) -> Vec<prim.Entry> { [prim.Entry { label: crumbs[i].clone() } for i in 0..std.num.max(crumbs.len(), 1) - 1] }
+
+/// The "…" of breadcrumb `key` declared in scope `under`.
+pub fn crumb_more(under: ui.Id, key: str) -> ui.Id { under.child(key).child("more") }

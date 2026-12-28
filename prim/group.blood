@@ -18,7 +18,7 @@ const GROUP_ACROSS: u32 = 32768u32
 const GROUP_DOWN: u32 = 65536u32
 const CURRENT: u32 = 131072u32
 /// It reads right to left. (The bit is one `root.blood` left free.)
-const GROUP_RTL: u32 = 4096u32
+const GROUP_RTL: u32 = 1073741824u32
 
 /// The target node is a composite: Tab stops at it once, on the item marked `current`, else the one
 /// that had the keyboard last, else its first. With `moves` the arrows (and Home and End) take the
@@ -137,19 +137,24 @@ fn Root.regroup<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id, layers: 
     r.hung = ui.Id.none()
     // A panel is drawn after the page: its controls come after the one it hangs from.
     for l in layers {
-        if l.from.is_none() { continue }
+        // One that hangs from nothing (a context menu) is left for what had the keyboard as it opened.
+        let from = if !l.from.is_none() { l.from } else if l.scope.modal || l.scope.apart { ui.Id.none() } else if r.focus.open.find_index(|o| o.scope.root == l.scope.root) is .Some(i) { r.focus.open[i].opener } else { ui.Id.none() }
+        if from.is_none() { continue }
         let its = [s.id for s in r.stops if nested(scene, s.id, l.scope.root)]
         let rest = [s for s in r.stops if !its.contains(s.id)]
-        let .Some(k) = rest.find_index(|s| s.id == l.from) else { continue }
+        // What it hangs from may be a box with several: it comes after the last.
+        let k = rest.len()
+        while k > 0 && !nested(scene, rest[k - 1].id, from) { k -= 1 }
+        if k == 0 { continue }
         if !l.pass {
+            r.hung = rest[k - 1].id
             r.stops = rest
-            r.hung = l.from
             continue
         }
         let own = [s for s in r.stops if its.contains(s.id)]
-        r.stops = rest[0..k + 1].to_vec()
+        r.stops = rest[0..k].to_vec()
         for s in own { r.stops.push(s) }
-        for s in rest[k + 1..] { r.stops.push(s) }
+        for s in rest[k..] { r.stops.push(s) }
     }
     r.going = ui.Id.none()
     if stop_of(r.stops, focused) is .Some(s) && s.group != 0 && !s.deep && !r.left.contains(focused) {
@@ -164,8 +169,14 @@ fn Root.regroup<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id, layers: 
         let gone = focused.is_none() && scene.rect_of(at) is .None && !from_pointer(scene)
         let to = r.entry(s.group)
         // Along with a pick, also from an item a screen reader put it on; one out of sight still (a long list scrolls to it)
-        // is asked for until it can take it.
-        let follows = focused == at && s.moves is .None && picked_of(was, s.group) != picked_of(r.stops, s.group) && stop_of(r.stops, to) is .Some(c) && c.current
+        // is asked for until it can take it. The one chosen already that only comes back into sight is no pick.
+        if r.chosen_in != s.group {
+            r.chosen_in = s.group
+            r.chosen = picked_of(was, s.group)
+        }
+        let (before, now) = (r.chosen, picked_of(r.stops, s.group))
+        let follows = focused == at && s.moves is .None && !now.is_none() && before != now && (!before.is_none() || stop_of(was, now) is .Some(_)) && to == now
+        if !now.is_none() { r.chosen = now }
         if (gone || follows) && !to.is_none() && to != focused { r.give(to) }
     }
     was != r.stops

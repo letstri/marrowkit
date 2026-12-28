@@ -1,0 +1,41 @@
+namespace app
+
+// A context menu: `menu` opened at the pointer over what it is about, by a secondary press or by the
+// keyboard. What has one is marked with `prim.context`; which is open is one `prim.Context`.
+
+/// How wide a context menu is.
+pub const CONTEXT_W: f32 = 200.0
+
+/// The context menu of `c.on`, drawn last in the window's root stack while `c.open()`: `entries` as
+/// `menu` has them, its corner at the pointer, on whichever side of it there is room, always inside
+/// the window `vp`. The pointer opens it with nothing lit, the keyboard (Control-Return, Shift-F10)
+/// under the thing with its first lit. A press off it closes it and does nothing else, as do Tab and
+/// another app in front; a secondary press on another thing marked opens that one's. Its `prim.Layer` is `context_layer`'s.
+///
+/// On a Mac the system's own menu is the better one where people expect what the system adds to it
+/// (Services, Look Up, sharing), where a menu must reach past the window's edge, or in an app that is
+/// native all over. `ui` opens none, so such an app takes `ContextMsg.Open` in its `update` (it has the
+/// thing and the point), shows an `NSMenu` there from a few lines of its own Objective-C, and draws
+/// none of this. This one is for items that carry the kit's look, or for one that runs elsewhere too.
+pub fn context_menu<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Context, entries: [prim.Entry], vp: ui.Rect, r: prim.Root, paper: ui.Color, t: Theme, send: |move prim.ContextMsg| -> Msg) {
+    v.rect("$key off", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill })
+    let held = c.menu.down is .Some(_)
+    v.on_input({ move e =>
+        let m: Option<prim.ContextMsg> = if held { prim.context_held(e) } else if e.kind is ui.InputKind.Down { button, .. } && button == ui.Button.Right { .Some(prim.ContextMsg.Again { x: e.rect.x + e.x, y: e.rect.y + e.y, down: e.time_ns }) } else { .None }
+        if move m is .Some(m) { ui.Reply.Send(send(m)) } else { ui.Reply.Pass }
+    })
+    v.decorative()
+    // `menu` leaves its gap from what it opens from: here there is none, so the point is moved by it.
+    let below = c.y + menu_height(entries) + prim.PLACE_EDGE <= vp.y + vp.h
+    let at = ui.Rect.new(c.x, if below { c.y - POP_GAP } else { c.y + POP_GAP }, 0.0, 0.0)
+    menu_panels(mut v, key, c.menu, entries, .None, at, vp, r, CONTEXT_W, paper, t, { move e => send(prim.ContextMsg.Menu { e }) })
+}
+
+/// Its layer while it is open, for `prim.layers`: a menu's.
+pub fn context_layer<Msg>(under: ui.Id, key: str, c: prim.Context, send: |move prim.ContextMsg| -> Msg) -> Option<prim.Layer<Msg>> {
+    menu_layer(c.menu, under, key, { move e => send(prim.ContextMsg.Menu { e }) })
+}
+
+/// Does what `m` says to the context menu `key`, declared in scope `under`: `items` are the entries of the menu it is about,
+/// `c.about(m, r)`'s.
+pub fn context_on(mut c: prim.Context, move m: prim.ContextMsg, items: [prim.Entry], mut r: prim.Root, under: ui.Id, key: str) -> prim.ContextDid { c.on(move m, items, mut r, panel_id(under, key)) }

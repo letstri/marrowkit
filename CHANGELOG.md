@@ -29,11 +29,33 @@ The first release.
   again when it is run again: `docs/GITHUB.md`.
 - The kit: the components listed in its README, in two themes, moving by `motion.blood`'s springs. `markdown` draws
   GFM: it selects, copies, streams, and leaves links, images and fences of its own kind to the app.
+- `command`, `command_dialog` and `combobox` in the kit, over `prim.Finder`: found by letters in order or by words,
+  with what answered lit.
+- `segments` is picked by the arrows, Home and End, and runs from right to left; `audio_bar`'s scrubber is a `prim.Slider`,
+  with its keys and its steps, and takes `at` and `steps` in seconds in place of a share.
+- `sidebar` and `sidebar_list` in the kit over `prim.Sidebar`: sections that fold, an edge that is a `prim.Divider`, over
+  the page in a narrow window. Its list is one Tab stop, and Backspace or Delete does what a row's own button does. `Root.reveal_at` brings a row of a long list into sight before it is drawn.
+- `slider` in the kit over `prim.Slider`: a value or a range along a line, by the `prim.Steps` a number field goes by, with marks. `prim.rings`
+  is the part of a control its ring goes round.
+- `accordion` and `collapsible`, `card`, `avatar` and `avatar_group`, and `breadcrumb`, which gives way in its middle
+  (`prim.crumbs_hidden`), in the kit.
+- A button, a chip and a notice say that they are expanded while what they opened is up. `file_still` and `play_mark` take a `PlayMark`: none, in the middle, or small in the corner.
+- `table` in the kit over `prim.Table`: rows in columns, sorted (`prim.rows_by`), picked one or many by the keys and the
+  pointer, opened, and only those in sight built.
+- `calendar` and `date_picker` in the kit over `prim.Calendar` and `prim.DatePicker`: a day or a range, bounds and days
+  off, a date typed as people write it (`prim.DateWords`). There is no drawer: the sidebar goes over a narrow page.
+- `textarea` in the kit over `prim.Lines`: a text of several lines that grows with it, then scrolls.
+- `context_menu` in the kit over `prim.context` and `prim.Menu`: a menu at the pointer, by a secondary press, Control-click,
+  Control-Return or Shift-F10. A node may listen more than once: `prim.event_of` and `pass_on` give its next listener
+  what the one before let pass. `probe.Page.press_with` is a press of any button, and
+  `give_with` one event of it.
 - `prim.Column`: a long column of rows of any height, of which only those near what shows are built.
 - `prim.Pointing` and `prim.row_under`: a list's one highlight, moved by the pointer as well as by the keys;
   `prim.LostPress`: a press whose release never came is told, so that hover does not stay with it.
 - `Dock.single`: groups of one key, with no tabs, whose middle takes the key's place; `Tiles.swap` has two groups
   change places, there at once, as they would cross.
+- `page_column`, `sidebar_main`: where a page's and a sidebar's own controls are drawn, for what opens from them. The tasks
+  example has its lists at the side, a command menu, a menu on each task and the day it is due, in one file, `panels.blood`.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page
   is also Markdown, listed in `llms.txt`.
@@ -93,7 +115,8 @@ Take the new `kit/` and the packages together.
   first, Page Up and Page Down go to its ends, and the arrows stop there in place of going round. A closed select takes
   letters, and opens by the arrows.
 - The loop passes on what there is to say: `for s in out.said { let _ = lw.sh.a11y_announce(s.text, !s.loud) }` beside
-  `set_cursor`. Without it a toast is silent, since it is no live region any more. `Root.say(text)` says words of your own.
+  `set_cursor`. Without it a toast is silent, since it is no live region any more. `Root.say(text)` says words of your own, and
+  `Root.say_later(text)` once typing rests: `command` and `combobox` say how many they found by it, and a calendar its month.
 - A tooltip comes after 600 ms under the pointer (it was 450), at once for the keyboard, and with no wait within 400 ms of
   another. Escape puts it away and closes nothing else, and so does another app in front.
 - Three toasts show and the rest wait their turn. None goes while the pointer is over them, the keyboard is in one or the
@@ -117,6 +140,14 @@ Take the new `kit/` and the packages together.
 - `virtual_list` takes the rows it always builds before the theme: `[]`, or `listing.keeps(items)` where the keyboard goes about in it.
 - `prim.scroller` takes `{ m => … }` with a `prim.ScrollMsg`, handed to `scrolled.on(m)` where `scrolled.drag(kind, dy)` was;
   `RootMsg.Thumb` is `RootMsg.Scroll { list, m }`. A press on its track pages, and Escape puts a drag of its thumb back.
+
+- What a slider goes by is `prim.Steps` in place of `prim.Scale` (the least a range keeps between its ends is `Slider.gap`), `prim.PERCENT` is
+  0 to 100, and its message is `SliderMsg.Step { i, to: StepTo }`. Option with an arrow is a plain step unless `small` says one.
+- A sidebar's width is a `prim.Divider`: `prim.Sidebar.of(240.0, room)` makes one, `w()` and `open()` read what an app keeps, and
+  `SidebarMsg.Edge` stands in place of `Drag` and `Resize`. Home and End take it to its ends, and Enter brings it back where it hid it.
+  `sidebar_layer` takes no home: the keyboard comes to the row shown, or to what you mark `prim.first`.
+- The keyboard follows a pick made in its group, not a chosen row that only comes into sight as its section unfolds. Letters typed
+  in a menu or a list find "Évora" by "e".
 
 ### If you copied the kit before 28 December 2026
 

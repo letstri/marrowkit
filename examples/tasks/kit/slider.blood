@@ -1,0 +1,76 @@
+namespace tasks
+
+/// How tall a slider is (what takes a press), its rail and its thumb.
+pub const SLIDER_H: f32 = 20.0
+pub const SLIDER_RAIL: f32 = PROGRESS_H
+pub const SLIDER_THUMB: f32 = 14.0
+
+/// A slider of `s` along `scale`, `w` wide: one thumb, or two for a range, each named in `names` ("Least
+/// price", "Most price") and heard by a screen reader with its value as `says` puts it ("40 percent"). At
+/// `marks` its rail has a tick. The value is the app's to write beside it, in `labelled`'s hint or a row.
+pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, names: Vec<str>, s: prim.Slider, scale: prim.Steps, marks: Vec<f64>, w: f32, how: prim.Use, t: Theme, says: |f64| -> str, send: |move prim.SliderMsg| -> Msg) {
+    let rtl = v.rtl()
+    let off = how == .Off
+    let run = std.f32.max(1.0, w - SLIDER_THUMB)
+    let two = s.at.len() > 1
+    let ink_on = if off { t.dimmed(t.muted) } else { t.fg }
+    let rail = v.style(ui.Style { bg: .Some(t.selected), corners: .Sharp })
+    let done = v.style(ui.Style { bg: .Some(ink_on), corners: .Sharp })
+    let tick = v.style(ui.Style { bg: .Some(t.muted), corners: .Sharp })
+    let knob = v.style(ui.Style { bg: .Some(t.input), border: .Some(ink_on), border_w: HAIRLINE, radius: NOTCH_RADIUS })
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
+        v.stack("line", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("rail", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v => v.rect("r", ui.Box { style: rail, w: .Fill, h: .Fixed { pt: SLIDER_RAIL } }) }
+            let from = if two { slider_at(scale, run, s.at[0]) + SLIDER_THUMB / 2.0 } else { 0.0 }
+            let to = slider_at(scale, run, s.at[s.at.len() - 1]) + SLIDER_THUMB / 2.0
+            v.row("done", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.spacer("lead", .Fixed { pt: from }, .Fixed { pt: 0.0 })
+                v.rect("d", ui.Box { style: done, w: .Fixed { pt: std.f32.max(0.0, to - from) }, h: .Fixed { pt: SLIDER_RAIL } })
+            }
+            for i in 0..marks.len() {
+                v.row_at("mark", i, ui.Box { w: .Fill, h: .Fill, align: .End }) { mut v =>
+                    v.spacer("lead", .Fixed { pt: slider_at(scale, run, marks[i]) + SLIDER_THUMB / 2.0 }, .Fixed { pt: 0.0 })
+                    v.rect("tick", ui.Box { style: tick, w: .Fixed { pt: HAIRLINE }, h: .Fixed { pt: SPACE_2 } })
+                }
+            }
+        }
+        v.decorative()
+        // The line is shared at the middle between two, so a press goes to the nearest and Tab to each.
+        let cut = std.f32.floor(s.middle(scale).to_f32() * run + SLIDER_THUMB / 2.0 + 0.5)
+        for i in 0..s.at.len() {
+            let (a, b) = if !two { (0.0f32, w) } else if i == 0 { (0.0f32, cut) } else { (cut, w) }
+            v.row_at("part", i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.spacer("lead", .Fixed { pt: a }, .Fixed { pt: 0.0 })
+                v.stack("thumb", ui.Box { w: .Fixed { pt: b - a }, h: .Fill }) { mut v =>
+                    v.row("at", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                        v.spacer("lead", .Fixed { pt: std.f32.max(0.0, slider_at(scale, run, s.at[i]) - a) }, .Fixed { pt: 0.0 })
+                        v.rect("knob", ui.Box { style: knob, w: .Fixed { pt: SLIDER_THUMB }, h: .Fixed { pt: SLIDER_THUMB } })
+                        prim.rings(mut v)
+                    }
+                }
+                if off { prim.disabled(mut v) } else {
+                    let start = if rtl { w - b } else { a }
+                    v.on_input({ move e =>
+                        if s.input(i, scale, e, start, w, SLIDER_THUMB, rtl) is .Some(m) {
+                            if how == .Read { ui.Reply.Take } else { ui.Reply.Send(send(move m)) }
+                        } else { ui.Reply.Pass }
+                    })
+                }
+                let (lo, hi) = s.bounds(i, scale)
+                v.describe(match how { .Write => 0u8, .Read => ui.READ_ONLY, .Off => ui.DISABLED }, "${if i < names.len() { names[i].clone() } else { "" }}, ${says(s.at[i])}")
+                v.describe_range(s.at[i].to_f32(), lo.to_f32(), hi.to_f32(), true, true)
+            }
+        }
+    }
+}
+
+/// Where a thumb's near edge is for value `x`, its run `run` points.
+priv fn slider_at(scale: prim.Steps, run: f32, x: f64) -> f32 { std.f32.floor(scale.share(x).to_f32() * run + 0.5) }
+
+/// What has the keyboard while thumb `i` of slider `key` under `under` does.
+pub fn slider_thumb(under: ui.Id, key: str, i: u64) -> ui.Id { under.child(key).child("part").index(i).child("thumb") }
+
+/// Does what `m` says to slider `key` under `under`, for `update`.
+pub fn slider_on(mut s: prim.Slider, m: prim.SliderMsg, scale: prim.Steps, mut r: prim.Root, under: ui.Id, key: str) -> prim.SliderDid {
+    s.on(m, scale, mut r, [slider_thumb(under, key, 0), slider_thumb(under, key, 1)])
+}

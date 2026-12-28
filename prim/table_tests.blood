@@ -1,0 +1,68 @@
+namespace prim
+
+priv const LIST: ui.Id = ui.key("list")
+
+priv fn step(mut t: Table, mut r: Root, by: RowStep, reach: RowReach) -> TableDid { t.on(.Step { by, page: 3, reach }, mut r, LIST, 28.0) }
+priv fn row_press(mut t: Table, mut r: Root, at: u64, reach: RowReach, add: bool) -> TableDid { t.on(.Press { at, reach, add, twice: false }, mut r, LIST, 28.0) }
+
+test "table: numbers are sorted as numbers before words, words with no heed to capitals, the empty last either way" {
+    let cells: Vec<str> = ["10", "pear", "", "9", "Apple", "1,200", "apple", "-3"]
+    assert rows_by(cells, false) == [7, 3, 0, 5, 4, 6, 1, 2]
+    assert rows_by(cells, true) == [1, 4, 6, 5, 0, 3, 7, 2]
+    let none: Vec<str> = []
+    assert rows_by(none, false).is_empty()
+}
+
+test "table: a column sorts up, then down, then as the rows come, and another begins anew" {
+    let (t, r) = (Table.of(3, .One), Root {})
+    for want in [Option.Some((1u64, false)), Option.Some((1u64, true)), Option<(u64, bool)>.None] {
+        assert t.on(.Sort { col: 1 }, mut r, LIST, 28.0) == .Sort && t.sort == want
+    }
+    let _ = t.on(.Sort { col: 1 }, mut r, LIST, 28.0)
+    let _ = t.on(.Sort { col: 0 }, mut r, LIST, 28.0)
+    assert t.sort == .Some((0, false))
+}
+
+test "table: the arrows pick as they go, Shift from where it was, Option leaves the picks for Space to add to" {
+    let (t, r) = (Table.of(10, .Many), Root {})
+    assert step(mut t, mut r, .Down, .Alone) == .Pick && t.picked == [1]
+    assert step(mut t, mut r, .Down, .Extend) == .Pick && step(mut t, mut r, .Down, .Extend) == .Pick && t.picked == [1, 2, 3]
+    let _ = step(mut t, mut r, .First, .Extend)
+    assert t.picked == [0, 1]
+    let _ = step(mut t, mut r, .PageDown, .Only)
+    assert t.at == 3 && t.picked == [0, 1]
+    assert t.on(.Toggle, mut r, LIST, 28.0) == .Pick && t.picked == [0, 1, 3]
+    assert t.on(.Toggle, mut r, LIST, 28.0) == .Pick && t.picked == [0, 1]
+    assert t.on(.All, mut r, LIST, 28.0) == .Pick && t.picked.len() == 10 && t.on(.All, mut r, LIST, 28.0) == .Nothing
+    assert step(mut t, mut r, .Last, .Alone) == .Pick && t.picked == [9] && step(mut t, mut r, .Down, .Alone) == .Nothing
+}
+
+test "table: a press picks one, with Command one more, with Shift all between, twice opens" {
+    let (t, r) = (Table.of(10, .Many), Root {})
+    let _ = row_press(mut t, mut r, 6, .Alone, false)
+    let _ = row_press(mut t, mut r, 2, .Alone, true)
+    assert t.picked == [2, 6]
+    let _ = row_press(mut t, mut r, 4, .Extend, false)
+    assert t.picked == [2, 3, 4]
+    assert t.on(.Press { at: 4, reach: .Alone, add: false, twice: true }, mut r, LIST, 28.0) == .Open && t.row() == .Some(4)
+    assert row_press(mut t, mut r, 10, .Alone, false) == .Nothing
+    // One alone, and none.
+    let one = Table.of(3, .One)
+    let _ = row_press(mut one, mut r, 0, .Alone, false)
+    let _ = row_press(mut one, mut r, 2, .Extend, true)
+    assert one.picked == [2] && one.on(.All, mut r, LIST, 28.0) == .Nothing
+    let none = Table.of(3, .None)
+    assert row_press(mut none, mut r, 1, .Alone, false) == .Nothing && none.at == 1 && none.on(.Toggle, mut r, LIST, 28.0) == .Nothing
+}
+
+test "table: sorted anew the keyboard and the picks stay with their rows, and a row that is gone is not picked" {
+    let (t, r) = (Table.of(4, .Many), Root {})
+    let _ = row_press(mut t, mut r, 1, .Alone, false)
+    let _ = row_press(mut t, mut r, 3, .Alone, true)
+    t.show([3, 2, 1, 0])
+    assert t.row() == .Some(3) && t.at == 0 && t.picked == [1, 3]
+    t.show([2, 1])
+    assert t.picked == [1] && t.row() is .Some(_)
+    t.show([])
+    assert t.picked.is_empty() && t.row() is .None && step(mut t, mut r, .Down, .Alone) == .Nothing && t.on(.Open, mut r, LIST, 28.0) == .Nothing
+}

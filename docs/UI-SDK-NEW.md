@@ -24,7 +24,7 @@ what belongs to the system and not to the component. The whole list of exception
 | Opening a context menu from the keyboard | Shift+F10, the Menu key | none of ours: Control-click is `ui`'s secondary click already; add Ctrl+Return on the focused thing only if `ui` gives no other way (ask) |
 | Cancel | Escape | Escape, and Cmd+. wherever Escape closes a modal layer |
 | Keys inside a text field | the browser's | `ui`'s field as it is (Home and End, Option and Cmd arrows, Ctrl+A/E) |
-| Small touch screens: sheets, long press, Android Back, swipe to close a popup | has them | left out: a desktop has none. The drawer's drag stays (a trackpad and a mouse drag) |
+| Small touch screens: sheets, long press, Android Back, swipe to close a popup | has them | left out: a desktop has none. |
 | Forms: `name`, hidden inputs, native validation, reset, restore | has them | left out: an app's `update` holds the values. *Required* and *invalid* are looks and names only |
 
 Everything else below is to be the same.
@@ -47,9 +47,9 @@ Reasons used below: `TriggerPress`, `ItemPress`, `OutsidePress`, `EscapeKey`, `F
 | Rule | Value |
 | --- | --- |
 | Escape | closes the innermost layer only, one level a press. A thing inside that uses Escape itself (a field clearing its text, a half-picked range) takes it first and the layer stays |
-| Outside press | menus, comboboxes, popovers: on press **down**; dialogs and drawers: on the whole click (down and up outside), so a selection dragged out of one does not close it. A press on a scrollbar outside closes nothing |
+| Outside press | menus, comboboxes, popovers: on press **down**; dialogs: on the whole click (down and up outside), so a selection dragged out of one does not close it. A press on a scrollbar outside closes nothing |
 | Outside press, the target | menu: the press is consumed (closes only). Combobox, popover, non-modal: the press also reaches what was pressed |
-| Focus leaving (Tab out, the window going behind) | closes menus and comboboxes (`FocusOut`, `WindowBlur`); never closes a dialog or a modal drawer |
+| Focus leaving (Tab out, the window going behind) | closes menus and comboboxes (`FocusOut`, `WindowBlur`); never closes a dialog |
 | Scrolling the page under it | closes nothing; the layer follows its anchor. An anchor that leaves the tree closes it |
 | Focus on open | by keyboard or by code: the component's first target (below). By pointer: per component (a menu: its panel, nothing lit). By hover: none, the keyboard stays where it is |
 | Focus on close | back to what opened it, if the keyboard was inside; never when it closed *because* focus left, nor when the outside press landed on something that takes the keyboard. If the opener is gone: what had the keyboard before it opened |
@@ -338,24 +338,6 @@ UI SDK's is **a plain text field, a button and a popover with the calendar**; no
 
 ## 14. Drawer
 
-A dialog that comes from an edge and can be dragged. Modal by default: Tab stays inside, the window behind takes
-nothing, Escape closes the top one.
-
-| Key | Where | Effect |
-| --- | --- | --- |
-| Tab, Shift+Tab | inside | round inside it |
-| Escape, Cmd+. | anywhere | closes the top drawer; one that may not be dismissed nudges toward closing and springs back |
-| Enter, Space | handle | the next larger stop, round to the smallest (`HandlePress`) |
-| arrow away from its edge / toward it | handle | a stop larger / smaller, never round (`HandleKey`) |
-| Home, End | handle | smallest, largest stop |
-
-| Rule | Value |
-| --- | --- |
-| Focus | opened by a key or by code: its first control (put the safest first); closed: back to what opened it |
-| Outside press | closes on the whole click |
-| Drag | begins after 4 pt along its axis (a move mostly across cancels it); by a mouse only from what is no control, or the handle; never from a field |
-| Scrolling inside | scrolls first; at its top the same gesture moves the drawer |
-| Release | among closed and its stops: slower than 0.5 pt/ms, the nearest to where it is; else the nearest to where it would coast to (speed × 99 ms), never one behind its direction. So less than half of the smallest stop showing, or a flick toward the edge, closes it (`Swipe`) |
-| Past its largest stop | rubber band, under 24 pt |
-| Settling | a critically damped spring of 0.34 s (0.88 damping with speed); a press while it settles catches it. Reduce Motion: a 150 ms fade, no slide |
-| Roles | a dialog, modal, named by its title; the handle: a button |
+Not made. On a Mac a dialog and the sidebar do its work: what must be answered comes over the window as a
+`dialog`, and what stands at an edge is the `sidebar`, which goes over the page of a narrow window. A sheet
+dragged from an edge is a touch screen's. Its scenarios are not in the parity table for that reason.

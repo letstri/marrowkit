@@ -57,6 +57,12 @@ Navigation is the window's. The rest it gives to the core, and does the effects 
 ```blood file=examples/tasks/app.blood region=App.act
 ```
 
+What stands beside a screen or over it, the lists at the side, the command menu, a task's own menu and its calendar, is
+in one file of its own, `panels.blood`: a value of `prim` for each, one message and one list of what is open.
+
+```blood file=examples/tasks/panels.blood region=App.panel
+```
+
 It draws the frame, and in it the screen the app is at:
 
 ```blood file=examples/tasks/app.blood region=draw
