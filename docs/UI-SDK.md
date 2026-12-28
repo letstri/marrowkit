@@ -160,7 +160,7 @@ yet (§8).
 Ours and not UI SDK's: the dock (tabs and splits), text selection across blocks, the editor, Markdown, the
 image viewer, the question card. They keep their behaviour and join the family of §4.
 
-**Counts** (marks in the two tables above): 188 same, 13 different and to follow, 18 different and ours stays, 29 missing, 8 rows not to be copied. The parity table has 130 scenarios, all held, and 7 of them hold ours to the Mac.
+**Counts** (marks in the two tables above): 188 same, 13 different and to follow, 18 different and ours stays, 29 missing, 8 rows not to be copied. The parity table has 131 scenarios, all held, and 7 of them hold ours to the Mac.
 
 ## 4. The composition
 
@@ -391,6 +391,7 @@ what holds.
 | dialog-outside | dialog, alert | Press outside | open (§2.5) |
 | dialog-cmd-period | dialog, alert | Cmd+. | closed; Sent EscapeKey |
 | pop-tab-leaves | popover | open, Tab past its last control | closed; Sent FocusOut; focus past the trigger |
+| pop-tab-back | popover, one from a button of a toolbar too | open, Shift+Tab from its first, Tab | open, on its button; in it again |
 | tip-delay | tooltip | Hover, Wait 550 / Wait 650 | hidden / shown |
 | tip-warm | tooltip | show one, Hover the next within 400 | at once |
 | tip-focus | tooltip | Tab to it | shown at once |

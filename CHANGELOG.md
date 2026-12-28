@@ -149,6 +149,11 @@ Take the new `kit/` and the packages together.
 - The keyboard follows a pick made in its group, not a chosen row that only comes into sight as its section unfolds. Letters typed
   in a menu or a list find "Évora" by "e".
 
+- The image viewer's bar is one Tab stop with the arrows in it, and its paper is none (`prim.paper`). While the keyboard is on
+  the bar Left and Right go along it, so step to another picture by them only from the paper.
+- A popover opened from one of a group (a button of a toolbar) is left by Tab past the whole group, and Shift-Tab goes back to
+  that button; a group no longer needs taking apart while one is open.
+
 ### If you copied the kit before 28 December 2026
 
 - `list_row` and its kin show no hover: the list's one highlight (`lit`) follows the pointer (`prim.row_under`). A row

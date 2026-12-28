@@ -5,14 +5,15 @@ namespace prim
 
 priv enum Gm { Pick { i: u64 }, Tap, Shut, Root { e: RootMsg }, Mine }
 
-priv struct Gs { at: u64 = 1, n: u64 = 3, held: bool = false, modal: bool = false, mine: bool = false, none: bool = false, taps: u64 = 0, shuts: u64 = 0, own: u64 = 0, root: Root = Root {} }
+priv struct Gs { at: u64 = 1, n: u64 = 3, held: bool = false, modal: bool = false, mine: bool = false, none: bool = false, pop: bool = false, taps: u64 = 0, shuts: u64 = 0, own: u64 = 0, root: Root = Root {} }
 
 priv fn g_page() -> ui.Id { ui.key("root").child("page") }
+priv fn g_pop() -> ui.Id { ui.key("root").child("pop") }
 priv fn g_pick(i: u64) -> ui.Id { g_page().child("picks").index(i) }
 priv fn g_move(i: u64) -> ui.Id { g_page().child("moves").index(i) }
 
 priv fn g_layers(s: Gs) -> Vec<Layer<Gm>> {
-    if s.modal { [Layer { scope: Scope { root: ui.key("root").child("scrim").child("card"), home: ui.key("root").child("scrim").child("card").child("yes"), modal: true }, esc: Gm.Shut, out: Gm.Shut }] } else { [] }
+    if s.pop { [Layer { scope: Scope { root: g_pop(), home: g_pop() }, esc: Gm.Shut, out: Gm.Shut, from: g_pick(0), pass: true }] } else if s.modal { [Layer { scope: Scope { root: ui.key("root").child("scrim").child("card"), home: ui.key("root").child("scrim").child("card").child("yes"), modal: true }, esc: Gm.Shut, out: Gm.Shut }] } else { [] }
 }
 
 priv fn g_box(mut v: ui.View<Gm>, i: u64, move msg: Gm, inner: bool) {
@@ -45,6 +46,7 @@ priv fn g_draw(s: Gs, mut v: ui.View<Gm>) {
             }
             v.button("after", "After", Gm.Tap)
         }
+        if s.pop { v.row("pop", ui.Box { pad: ui.Insets { top: 150.0 } }) { mut v => v.button("a", "A", Gm.Tap); v.button("b", "B", Gm.Tap) } }
         if s.modal {
             v.stack("scrim", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: true }), w: .Fill, h: .Fill }) { mut v =>
                 v.col("card", ui.Box { gap: 4.0 }) { mut v =>
@@ -127,6 +129,22 @@ test "group: Tab takes a group as one stop, on the item chosen or the one it lef
     assert w.focused() == g_page().child("after")
     g_key(mut w, mut s, .Tab)
     assert w.focused() == g_page().child("before")
+}
+
+test "group: a panel hung from one item comes after the whole group, and Tab leaves it both ways" {
+    // From the first of three, which is not the one chosen.
+    let (w, s) = g_open(Gs { pop: true })
+    w.input_with(mut s, .Focus { id: g_pick(0) }, g_draw, g_heard)
+    g_turn(mut w, mut s)
+    for to in [g_pop().child("a"), g_pop().child("b"), g_move(0)] {
+        g_key(mut w, mut s, .Tab)
+        assert w.focused() == to
+    }
+    // Back through it, to the very item it hangs from.
+    for to in [g_pop().child("b"), g_pop().child("a"), g_pick(0), g_page().child("before")] {
+        g_key(mut w, mut s, .Tab, true)
+        assert w.focused() == to
+    }
 }
 
 test "group: the arrows pick with the keyboard going along; a pick not taken keeps it" {
