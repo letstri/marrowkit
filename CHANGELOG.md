@@ -37,6 +37,8 @@ The first release.
   is the part of a control its ring goes round.
 - `accordion` and `collapsible`, `card`, `avatar` and `avatar_group`, and `breadcrumb`, which gives way in its middle
   (`prim.crumbs_hidden`), in the kit.
+- A button, a chip and a notice say that they are expanded while what they opened is up; `State.held` is the same fill for
+  a toggle that is on. `file_still` and `play_mark` take a `PlayMark`: none, in the middle, or small in the corner.
 - `table` in the kit over `prim.Table`: rows in columns, sorted (`prim.rows_by`), picked one or many by the keys and the
   pointer, opened, and only those in sight built.
 - `calendar` and `date_picker` in the kit over `prim.Calendar` and `prim.DatePicker`: a day or a range, bounds and days

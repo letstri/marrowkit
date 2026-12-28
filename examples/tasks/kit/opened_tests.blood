@@ -1,0 +1,49 @@
+namespace tasks
+
+// What a control says of what it opened, and where a still says that it plays.
+
+priv enum OpMsg { Go, Text { s: str } }
+
+priv struct OpApp { open: bool = false, play: PlayMark = .None, rtl: bool = false }
+
+priv fn op_page() -> ui.Id { ui.key("page") }
+
+impl ui.App<OpMsg> for OpApp {
+    fn draw(s: OpApp, mut v: ui.View<OpMsg>) {
+        let t = Theme.dark()
+        v.col("page", ui.Box { style: v.style(ui.Style { direction: if s.rtl { .RightToLeft } else { .Inherit } }), w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v =>
+            button_in(mut v, "button", "", "Sort", .Outline, .Default, State { open: s.open }, .Some(OpMsg.Go), t)
+            button_in(mut v, "held", "", "Keep", .Outline, .Default, State { held: s.open }, .Some(OpMsg.Go), t)
+            chip(mut v, "chip", "", "Place", .Some(s.open), .Some(OpMsg.Go), .None, t)
+            notice_bar(mut v, "notice", "folder", t.muted, "3 folders to tidy", 160.0, OpMsg.Go, "Review 3 folders", s.open, t.body, t) { mut _v => }
+            file_still(mut v, "still", ui.ImageId.none(), 0.0, 0.0, ui.ImageId.none(), "doc", 200.0, 120.0, true, s.play, t)
+        }
+    }
+    fn on(mut _s: OpApp, _m: OpMsg, mut _c: ui.Cmds<OpMsg>) {}
+}
+
+test "a button, a chip and a notice are expanded to a screen reader while what they open is, and a toggle never" {
+    for open in [false, true] {
+        let p = probe.open(OpApp { open }, 300.0, 400.0)
+        for name in ["Sort", "Place", "Review 3 folders"] { assert (p.get(.Button, name).flags & ui.EXPANDED != 0u8) == open }
+        assert p.get(.Button, "Keep").flags & ui.EXPANDED == 0u8
+    }
+    let t = Theme.dark()
+    assert button_surface_in(t, .Ghost, .Default, true, State { held: true }).bg == .Some(t.selected)
+}
+
+priv fn op_mark(p: probe.Page<OpApp, OpMsg>) -> Option<ui.Rect> { p.scene.rect_of(op_page().child("still").child("over").child("play")) }
+
+test "a still's play mark is in its middle, small in its last corner, or not there" {
+    let none = probe.open(OpApp {}, 300.0, 400.0)
+    assert op_mark(none) is .None
+    let mid = probe.open(OpApp { play: .Middle }, 300.0, 400.0)
+    let still = mid.scene.rect_of(op_page().child("still")) ?? ui.Rect.zero()
+    assert op_mark(mid) is .Some(r) && r.w == 40.0 && std.f32.abs(r.x + r.w / 2.0 - still.x - still.w / 2.0) <= 0.5 && std.f32.abs(r.y + r.h / 2.0 - still.y - still.h / 2.0) <= 0.5
+    for rtl in [false, true] {
+        let p = probe.open(OpApp { play: .Corner, rtl }, 300.0, 400.0)
+        let still = p.scene.rect_of(op_page().child("still")) ?? ui.Rect.zero()
+        assert op_mark(p) is .Some(r) && r.w == H_SM && probe.within(r, still) && still.y + still.h - r.y - r.h <= SPACE_4
+        assert op_mark(p) is .Some(r) && (if rtl { r.x - still.x } else { still.x + still.w - r.x - r.w }) <= SPACE_4
+    }
+}
