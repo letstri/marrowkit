@@ -84,10 +84,10 @@ same("the picture is as large as the window, at twice the dots", run(["sips", "-
 // Made on Linux, that is all this Mac has to say of it, but for what only Linux may refuse and what it asks of the linker.
 if (elsewhere) {
   run(["hdiutil", "verify", "-quiet", join(dist, base + ".dmg")])
-  const disk = run(["hdiutil", "attach", "-nomount", "-readonly", join(dist, base + ".dmg")]).match(/\/dev\/disk\d+/)![0]
+  // The one mounted above, by where it stands: others on this Mac come and go.
+  const disk = run(["df", at]).match(/^\/dev\/disk\d+/m)![0]
   const sound = ran(["fsck_hfs", "-fn", disk])
-  run(["hdiutil", "detach", "-quiet", disk])
-  holds("the image's volume is sound", sound.code === 0 && sound.out.includes("appears to be OK"), sound.out)
+  holds("the image's volume is sound", sound.code === 0 && sound.out.includes("appears to be OK"), disk + "\n" + sound.out)
   writeFileSync(join(app, "ship.blood"), description.replace('min_macos: "15.2",', () => 'min_macos: "15.2", lto: "full",'))
   const whole = released(["build", "--build-number", "41", "--dist", dist], app)
   holds("link-time optimization is done there too", whole.code === 0 && whole.out.includes("--lto full"), whole.out)
