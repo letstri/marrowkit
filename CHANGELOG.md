@@ -10,6 +10,12 @@ The first release. macOS on Apple silicon, Blood 0.0.25.
   `./marrow ci` writes a GitHub workflow that does the same.
 - **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
 
+### If you fetched it before 29 December 2026
+
+- What is dragged over a group splits it at the nearest edge once it is within a quarter of it (`Dock.rim`), and joins it in the
+  middle half both ways; it was a tenth, with the sides thirds. A group with no strip of tabs has its title in its zones, where a
+  drop on the title was a drop in the middle. A zone is left 6 points past its line (`Dock.cling`). `prim.zone_in` takes the rim last.
+
 ### If you fetched it before 28 December 2026
 
 Take the new `kit/` and the packages together.

@@ -23,8 +23,10 @@ whole app on them: a list of notes at the side, and panes any of them is dragged
 ```blood file=examples/panes/app.blood region=update
 ```
 
-A tab dragged near an edge of a group splits it that way, in the middle joins it, and among its tabs goes
-in at the bar. Escape puts it back. A line between groups drags, takes the arrow keys and evens out on a
+A tab dragged over the middle of a group, the half of it both ways, joins it; round that the nearest edge
+splits it, the corners parted by the lines from the group's to the middle's. Among its tabs it goes in at the
+bar. `Dock.rim` is how far in the edges reach, a quarter, and `Dock.cling` how many points past a line the
+pointer goes before the shade follows, so it does not flicker on one. Escape puts it back. A line between groups drags, takes the arrow keys and evens out on a
 double click. What the pointer changed moves to its place; what a key changed is there at once, and so is
 everything under Reduce Motion.
 

@@ -1,7 +1,7 @@
 namespace prim
 
 // Docking, as an editor's windows do: what a `Tiles` layout holds is dragged about it. Something
-// pressed (a tab, a row of a list, a title) and carried over a group splits it at an edge, joins it
+// pressed (a tab, a row of a list, a title) and carried over a group splits it at its nearest edge, joins it
 // in its middle or goes into its strip of tabs where it is let go; the seams between the groups
 // drag and take the arrow keys. This is the model of it: numbers and keys, no `ui` (as `tiles`,
 // `strip` and `pan` are), so any platform can draw it. One that does gives it `Dock.read` after
@@ -42,6 +42,10 @@ pub struct Dock {
     /// Each group holds one key, under a title and no strip of tabs: what is dropped in its middle
     /// takes that key's place, and two groups whose keys are dropped on each other change places.
     single: bool = false,
+    /// How near an edge of a group a drop splits it there, in shares of its width and height
+    /// (`zone_in`), and how many points past a line between two zones the pointer goes before it is in the other.
+    rim: f32 = ZONE_RIM,
+    cling: f32 = 6.0,
     /// The springs of what the pointer changed (`flight.blood`): the groups and the tabs, and the
     /// shade of where a drag would land.
     pace: motion.Spring = motion.Spring { duration: 0.20, bounce: 0.0 },
@@ -100,7 +104,8 @@ pub enum DragStep { Start, Move, End, Cancel }
 /// Something dragged: its key and title, where it was pressed and where the pointer is (window
 /// points), whether it has gone `DRAG_AFTER` (`live`: till then nothing shows), whether it is out
 /// of the window (`past`), and may be let go there (`out`), whether it was called off (Escape) with the button
-/// still down, and the strip it scrolls, held at its end (0 none), and how far.
+/// still down, the group it was last over (0 none) and the zone of it, which it clings to, and the
+/// strip it scrolls, held at its end (0 none), and how far.
 @derive(Eq, Show)
 pub struct Drag {
     key: str,
@@ -113,6 +118,8 @@ pub struct Drag {
     out: bool = false,
     past: bool = false,
     off: bool = false,
+    over: u64 = 0,
+    zone: Zone = Zone.Centre,
     pan_in: u64 = 0,
     pan: f32 = 0.0,
 }
@@ -246,7 +253,13 @@ priv fn Dock.under(d: Dock, t: Tiles, key: str, at_x: f32, at_y: f32) -> Option<
         let body = d.part(PartKind.Body, g.id)?
         if !(x >= body.x && x < body.x + body.w && y >= strip.y && y < body.y + body.h) { continue }
         let tabs = d.tabs(g.id)
-        if tabs.is_empty() || y >= strip.y + strip.h { return .Some((g.id, if y < body.y { Zone.Centre } else { zone_in(x - body.x, y - body.y, body.w, body.h) }, .None, none)) }
+        if tabs.is_empty() || y >= strip.y + strip.h {
+            // A title that is no strip of tabs is part of the group: its zones are of the whole.
+            let top = if tabs.is_empty() { std.f32.min(strip.y, body.y) } else { body.y }
+            let (dx, dy, h) = (x - body.x, y - top, body.y + body.h - top)
+            let zone = if d.drag is .Some(q) && q.over == g.id { zone_held(q.zone, dx, dy, body.w, h, d.rim, d.cling) } else { zone_in(dx, dy, body.w, h, d.rim) }
+            return .Some((g.id, zone, .None, none))
+        }
         let last = tabs[tabs.len() - 1]
         let at = tabs.len()
         let bar = last.x + last.w + d.tab_gap
@@ -301,6 +314,8 @@ pub fn Dock.on(mut d: Dock, t: Tiles, move m: DockMsg) -> DockDid {
                 d.drag = .Some(g.clone())
             }
             if step == DragStep.Move {
+                let (over, zone) = if d.under(t, g.key, x, y) is .Some((over, zone, at, _)) && at is .None { (over, zone) } else { (0u64, Zone.Centre) }
+                d.drag = .Some(Drag { over, zone, ..g })
                 d.hops(t, was)
                 return DockDid.Nothing
             }

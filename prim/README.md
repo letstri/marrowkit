@@ -173,8 +173,8 @@ the pane goes and whether it folds. `divider.size` is the pane's, 0 folded.
 ## Tabs and splits
 
 `prim.Tiles` is a layout: groups of tabs, side by side and one over another, each tab a key of the
-app's. `Root.dock` lets it be dragged about: a tab, or anything outside it, splits a group where it
-is let go at an edge, joins it in the middle, goes among its tabs over its strip. It knows where a
+app's. `Root.dock` lets it be dragged about: a tab, or anything outside it, splits a group at the
+edge it is let go nearest, joins it in the middle, goes among its tabs over its strip. It knows where a
 drop would land from the frame drawn, holds what is dragged by its key while a list reorders
 under it, joins where a split has no room, scrolls a strip that hides tabs, and lets go on Escape,
 behind another window and when what was pressed is gone. The app draws the groups, says what they are, sends one
@@ -256,6 +256,8 @@ Its frame is `Root.frame`, as above, and nothing more. `a.tiles.text()` is the l
 | --- | --- |
 | `Dock { gap, least_w, least_h, tab_gap, room_w, room_h, yields }` | the sizes, given once: the least a group is, how large a split may make the window, and how far what lies left of the groups gives way to them |
 | `Dock { single: true }` | each group holds one key under a title, with no strip of tabs: in a group's middle what is dropped takes that key's place, or, from another group, the two change places (`tiles.swap(a, b)` for a key or a command) |
+| `Dock { rim, cling }` | how near an edge of a group a drop splits it there, in shares of its width and height (a quarter: the middle half both ways joins, and lines from the group's corners to that rectangle's part the four sides); and how many points past such a line the pointer goes before the zone changes (6), so a trembling hand does not flicker. A group with no strip of tabs has its title in its zones |
+| `zone_in(x, y, w, h, rim)`, `zone_held(was, x, y, w, h, rim, cling)` | that rule alone |
 | `drags(v, dock, key, title, out, click, wrap)` | the control just drawn drags `key`; a press that does not travel is `click` |
 | `dock_sheet(v, dock, wrap)` | drawn over everything but the ghost: while something is dragged, nothing under it takes the hover |
 | `dock_strip`, `dock_tab`, `dock_body` `(v, group)` | what the node just drawn is |

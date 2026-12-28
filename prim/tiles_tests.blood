@@ -272,14 +272,45 @@ test "seams that meet are a crossing, one at the centre of a grid of four" {
     assert rx.len() == 1 && rx[0].seams.len() == 2
 }
 
-test "a point over a group splits it only near an edge, by VS Code's proportions" {
-    // 900 by 600: the rim is 90 at the sides, 60 over and under.
-    assert zone_in(450.0, 300.0, 900.0, 600.0) == Zone.Centre && zone_in(91.0, 61.0, 900.0, 600.0) == Zone.Centre
-    assert zone_in(89.0, 300.0, 900.0, 600.0) == Zone.Left && zone_in(811.0, 300.0, 900.0, 600.0) == Zone.Right
-    // In the rim's corners the side thirds win; between them it is up or down.
-    assert zone_in(299.0, 10.0, 900.0, 600.0) == Zone.Left && zone_in(601.0, 590.0, 900.0, 600.0) == Zone.Right
-    assert zone_in(301.0, 10.0, 900.0, 600.0) == Zone.Top && zone_in(599.0, 590.0, 900.0, 600.0) == Zone.Bottom
+/// The zone at shares `fx`, `fy` of a box `w` by `h`; and in one of 800 by 800, for a pointer that was in `was`.
+priv fn zone_of(fx: f32, fy: f32, w: f32, h: f32) -> Zone { zone_in(fx * w, fy * h, w, h) }
+priv fn held_of(was: Zone, x: f32, y: f32) -> Zone { zone_held(was, x, y, 800.0, 800.0, ZONE_RIM, 6.0) }
+
+test "a point over a group: the middle rectangle is its centre, and the nearest edge has the rest" {
+    // Across and down alike in a group as broad as tall, very wide, and very tall: the zones are shares of it.
+    for (w, h) in [(800.0f32, 800.0f32), (3200.0, 320.0), (360.0, 1600.0)] {
+        assert zone_of(0.5, 0.5, w, h) == Zone.Centre
+        // Each side of each of the rectangle's lines, on the line itself still the centre.
+        assert zone_of(0.24, 0.5, w, h) == Zone.Left && zone_of(0.25, 0.5, w, h) == Zone.Centre && zone_of(0.26, 0.5, w, h) == Zone.Centre
+        assert zone_of(0.76, 0.5, w, h) == Zone.Right && zone_of(0.75, 0.5, w, h) == Zone.Centre
+        assert zone_of(0.5, 0.24, w, h) == Zone.Top && zone_of(0.5, 0.25, w, h) == Zone.Centre && zone_of(0.5, 0.76, w, h) == Zone.Bottom && zone_of(0.5, 0.75, w, h) == Zone.Centre
+        // Just inside the rectangle's corners, and out past each on either side of the line to the box's corner.
+        for (x, y) in [(0.26f32, 0.26f32), (0.74, 0.26), (0.26, 0.74), (0.74, 0.74)] { assert zone_of(x, y, w, h) == Zone.Centre }
+        for d in [0.02f32, 0.12, 0.23] {
+            let e = d + 0.01
+            assert zone_of(d, e, w, h) == Zone.Left && zone_of(e, d, w, h) == Zone.Top
+            assert zone_of(1.0 - d, e, w, h) == Zone.Right && zone_of(1.0 - e, d, w, h) == Zone.Top
+            assert zone_of(d, 1.0 - e, w, h) == Zone.Left && zone_of(e, 1.0 - d, w, h) == Zone.Bottom
+            assert zone_of(1.0 - d, 1.0 - e, w, h) == Zone.Right && zone_of(1.0 - e, 1.0 - d, w, h) == Zone.Bottom
+        }
+        assert zone_of(0.0, 0.0, w, h) == Zone.Left && zone_of(1.0, 1.0, w, h) == Zone.Right
+    }
+    // The rim is the caller's: with a tenth, a fifth of the way in is the centre.
+    assert zone_in(160.0, 400.0, 800.0, 800.0, 0.1) == Zone.Centre && zone_in(70.0, 400.0, 800.0, 800.0, 0.1) == Zone.Left
     assert zone_in(0.0, 0.0, 0.0, 0.0) == Zone.Centre
+}
+
+test "a pointer on a line between two zones stays in the one it was in until it is well past" {
+    // The left's line is at 200: from either side it holds five points past, and gives way at seven.
+    assert held_of(Zone.Left, 205.0, 400.0) == Zone.Left && held_of(Zone.Left, 207.0, 400.0) == Zone.Centre
+    assert held_of(Zone.Centre, 195.0, 400.0) == Zone.Centre && held_of(Zone.Centre, 193.0, 400.0) == Zone.Left
+    assert held_of(Zone.Right, 595.0, 400.0) == Zone.Right && held_of(Zone.Bottom, 400.0, 595.0) == Zone.Bottom && held_of(Zone.Top, 400.0, 205.0) == Zone.Top
+    // The line from the corner, both ways, and straight across the group at once.
+    assert held_of(Zone.Left, 105.0, 100.0) == Zone.Left && held_of(Zone.Left, 107.0, 100.0) == Zone.Top
+    assert held_of(Zone.Top, 100.0, 105.0) == Zone.Top && held_of(Zone.Top, 100.0, 107.0) == Zone.Left
+    assert held_of(Zone.Left, 790.0, 400.0) == Zone.Right
+    // None to cling to: the zone itself.
+    assert zone_held(Zone.Left, 201.0, 400.0, 800.0, 800.0, ZONE_RIM, 0.0) == Zone.Centre
 }
 
 test "a group's only tab dropped at an edge gives its room back first, so three across still move" {

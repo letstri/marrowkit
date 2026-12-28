@@ -51,14 +51,34 @@ pub fn Zone.axis(z: Zone) -> Axis { if z == Zone.Top || z == Zone.Bottom { Axis.
 /// Whether a zone puts the new part after the group (right of it, under it).
 pub fn Zone.after(z: Zone) -> bool { z == Zone.Right || z == Zone.Bottom }
 
-/// The zone of a group's box `w` by `h` a point `x`, `y` in it (from its top left) falls in, by
-/// VS Code's proportions for an editor (`getSplitDirection` in its editorDropTarget.ts): the middle
-/// but for a tenth at each edge; in that rim the left and right thirds split that way, and what is
-/// between them up or down by the half it is in.
-pub fn zone_in(x: f32, y: f32, w: f32, h: f32) -> Zone {
+/// How near an edge of a group's box is that edge's zone, in shares of the box's width and height.
+pub const ZONE_RIM: f32 = 0.25
+
+/// The zone of a group's box `w` by `h` a point `x`, `y` in it (from its top left) falls in: the
+/// rectangle in the middle, `rim` of the box in from each edge, is its centre; round it are four
+/// trapezoids, cut by the lines from each corner of the box to the same corner of the rectangle. So the
+/// nearest edge has it, distances told in shares of the width and the height; on such a line, the side.
+pub fn zone_in(x: f32, y: f32, w: f32, h: f32, rim: f32 = ZONE_RIM) -> Zone {
     if w <= 0.0 || h <= 0.0 { return Zone.Centre }
-    if x > w * 0.1 && x < w * 0.9 && y > h * 0.1 && y < h * 0.9 { return Zone.Centre }
-    if x < w / 3.0 { Zone.Left } else if x > w * 2.0 / 3.0 { Zone.Right } else if y < h / 2.0 { Zone.Top } else { Zone.Bottom }
+    let (fx, fy) = (x / w, y / h)
+    let (across, down) = (std.f32.min(fx, 1.0 - fx), std.f32.min(fy, 1.0 - fy))
+    if std.f32.min(across, down) >= rim { return Zone.Centre }
+    if across <= down { if fx < 0.5 { Zone.Left } else { Zone.Right } } else if fy < 0.5 { Zone.Top } else { Zone.Bottom }
+}
+
+/// `zone_in` for a pointer that was in zone `was` of the same box: it is there still until it is `cling`
+/// points past the line, so a hand that trembles on one does not flicker between two zones.
+pub fn zone_held(was: Zone, x: f32, y: f32, w: f32, h: f32, rim: f32, cling: f32) -> Zone {
+    let to = zone_in(x, y, w, h, rim)
+    if to == was { return to }
+    let (bx, by) = match was {
+        Zone.Left => (x - cling, y),
+        Zone.Right => (x + cling, y),
+        Zone.Top => (x, y - cling),
+        Zone.Bottom => (x, y + cling),
+        Zone.Centre => (x + std.f32.max(0.0 - cling, std.f32.min(cling, w / 2.0 - x)), y + std.f32.max(0.0 - cling, std.f32.min(cling, h / 2.0 - y))),
+    }
+    if zone_in(bx, by, w, h, rim) == was { was } else { to }
 }
 
 /// Group `id`'s place in `groups`.
