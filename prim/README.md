@@ -133,7 +133,7 @@ window points needs the style `prim.placed()`. A dock's panes are not mirrored.
 | lists | `Listing`, `Finder` with `Command` and `Combo`, `window` (equal rows), `Column` (any height), `Table`, `Pointing` with `row_under` |
 | menus | `Menu`, `Context`, `Typed` |
 | values | `Steps`, `Number`, `Slider`, `Calendar`, `DatePicker`, `DateWords` |
-| text | `Selection`, `FieldPress`, `Lines` |
+| text | `Selection`, `FieldPress`, `Lines`, `found_in` with `found_shown` (which letters a search found, to mark them) |
 | the window | `Tiles` and `Dock`, `Sidebar`, `Divider`, `place_at`, `Focus`, `Scrolls` |
 | motion | `Sprung`: a value on a spring, a closed form of the time, so a test reads it at any moment |
 
@@ -146,6 +146,19 @@ toast and tell a screen reader.
 `prim.list_item` on each row, and take its message with `listing.on(m, items, kind)`, which says what came of it: `Chose`,
 `Took`, `Fold`. `ListKind` is how it behaves: one or `several`, the arrows choosing or `manual` (checks), rows that `opens`, a
 `tree`. Where only the rows in view are built, build `listing.keeps(items)` too: the keyboard is on them.
+
+## Text selected across rows
+
+A drag selects within one group: a message, an article's part. For groups that read on from one to the next, name them in order,
+and again when rows come or go:
+
+```text
+a.root.sel.along(ids)                                        // every row's group, built or not
+if !a.root.sel.empty() { prim.copy_key(mut v, Msg.Copy) }    // in draw, on the window: Copy is yours
+```
+
+`sel.groups()` are the groups reached, in order, and `sel.span(g).text(n, whole)` what is taken of text `n` of one. The drag goes on
+after its first row has left the window when `FrameIn` says whether the button is held.
 
 ## Values
 
