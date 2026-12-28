@@ -80,14 +80,14 @@ function listing(screen: string): Line[] {
   return text.split("\n").map((l, i) => ({ n: line + i, indent: l.length - l.trimStart().length, text: l.trim(), html: inks[i].trimStart() }))
 }
 
-/** What the example's screens call for each role a screen reader is told. */
-const CALLS: Record<string, RegExp> = { button: /^button(_named)?\(/, switch: /^(checkbox|switch)\(/, "radio button": /^button_in\(/, "text field": /^text_field\(/ }
+/** What the example's screens call for each role a screen reader is told: a date picker is a field and a button, "Choose Due". */
+const CALLS: Record<string, RegExp> = { button: /^(button(_named)?|date_picker)\(/, switch: /^(checkbox|switch)\(/, "radio button": /^button_in\(/, "text field": /^(text_field|date_picker)\(/ }
 /** The number of the line that draws a control: the one call for its role whose words are its name. */
 function drawnBy(n: Node, lines: Line[]): number | undefined {
   // The window's own button is above the screen.
   if (n.says === "Msg.Flip") return
   const calls = lines.filter((l) => CALLS[n.role].test(l.text))
-  const fits = (l: Line) => [...l.text.matchAll(/"([^"]*)"/g)].some(([, s]) => s &&  new RegExp("^" + s.split(/\$\{[^}]*\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+") + "$").test(n.name))
+  const fits = (l: Line) => [...l.text.matchAll(/"([^"]*)"/g)].some(([, s]) => s &&  new RegExp("^" + s.split(/\$\{[^}]*\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+") + "$").test(n.name.replace(/^Choose /, "")))
   const found = calls.length === 1 ? calls : calls.filter(fits)
   if (found.length !== 1) throw new Error(`${SCREENS}: ${found.length} lines draw the ${n.role} "${n.name}"`)
   return found[0].n
