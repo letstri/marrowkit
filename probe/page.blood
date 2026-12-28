@@ -70,13 +70,27 @@ pub fn Page.move_to<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S
 /// A click at a point: the pointer moves there, goes down and comes up.
 pub fn Page.click_at<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32) { p.drag(x, y, x, y) }
 
-/// A press and its release at a point with a given button and keys held, by the way the window's own
-/// presses go (so a test provides `ui.WindowHost`, which a page without a window does not touch): a secondary press is `.Right`, or `.Left` with Control held.
-pub fn Page.press_with<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32, button: ui.Button, mods: ui.Mods) needs { ui.WindowHost } {
+/// A press and its release at a point with a given button and keys held: a secondary press is
+/// `.Right`, or `.Left` with Control held.
+pub fn Page.press_with<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32, button: ui.Button, mods: ui.Mods) {
     p.give(.Move { x, y })
-    let bits = (match button { .Right => 1u32, .Middle => 2u32, _ => 0u32 } << ui.engine.BUTTON_SHIFT) | ui.engine.mac_mod_bits(mods)
-    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] {
-        let _ = ui.engine.route_event_dispatch(p.shell, ui.engine.HostEvent { kind, mods: bits, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: p.now_ns + 1 }, mut p.scene, mut p.app)
+    for ev in [ui.Input.Down { x, y }, ui.Input.Up { x, y }] {
+        let (drv, pump) = ui.engine.InputDriver.begin_input_with_meta(mut p.scene, ev, 0u64, ui.engine.InputMeta { button, mods, time_ns: p.now_ns + 1 })
+        loop {
+            match move pump {
+                .Done => break
+                .Draw => {
+                    ui.App.draw(p.app, mut p.scene.draft)
+                    pump = drv.after_draw(mut p.scene)
+                }
+                .On { msg } => {
+                    let cmds = ui.dispatch_prepare(mut p.scene)
+                    ui.App.on(mut p.app, msg, mut cmds)
+                    ui.dispatch_commit(mut p.scene, move cmds)
+                    pump = .Draw
+                }
+            }
+        }
         p.frame()
     }
 }
