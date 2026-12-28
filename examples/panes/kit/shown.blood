@@ -109,10 +109,12 @@ pub fn file_card<Msg>(mut v: ui.View<Msg>, key: str, icon: ui.ImageId, glyph: st
 }
 
 /// A sound's row, `w` wide and as tall as a file chip: a button that plays or pauses it (`toggle`,
-/// as a click on the row does, `body`), its name, and under it a scrubber at `share` of its length
-/// (a press or a drag there sends `seek` with where, from 0 to 1) beside `time` ("0:12 / 3:04").
-/// Nothing plays before a press.
-pub fn audio_bar<Msg>(mut v: ui.View<Msg>, key: str, name: str, time: str, w: f32, playing: bool, share: f32, move body: Msg, move toggle: Msg, seek: |f32| -> Msg, t: Theme) {
+/// as a click on the row does, `body`), its name, and under it a scrubber beside `time` ("0:12 / 3:04"),
+/// which a screen reader hears as where it is. The scrubber is a `slider` with a thinner look, by hand and
+/// by keyboard: `at` along `scale`, in seconds (a step of one, a page of ten), which goes along with what
+/// plays by `Slider.follow`; seek where it says once `audio_on` says `Commit`. Nothing plays before a press.
+pub fn audio_bar<Msg>(mut v: ui.View<Msg>, key: str, name: str, time: str, w: f32, playing: bool, at: prim.Slider, scale: prim.Scale, move body: Msg, move toggle: Msg, t: Theme, send: |move prim.SliderMsg| -> Msg) {
+    let rtl = v.rtl()
     let box = v.style(ui.Style { border: .Some(t.hairline), border_w: HAIRLINE, ..chip_surface(t, true, false) })
     let strong = ink(mut v, TEXT_MD, SANS_MEDIUM, t.fg)
     let quiet = ink(mut v, TEXT_SM, SANS_TABULAR, t.muted)
@@ -130,17 +132,24 @@ pub fn audio_bar<Msg>(mut v: ui.View<Msg>, key: str, name: str, time: str, w: f3
             v.row("line", ui.Box { w: .Fill, gap: SPACE_3, align: .Center }) { mut v =>
                 // The scrubber: a hairline rail, what has played in ink, and a taller room to press.
                 v.col("scrub", ui.Box { w: .Fixed { pt: track }, h: .Fixed { pt: AUDIO_HIT }, justify: .Center }) { mut v =>
-                    v.on_drag({ e => .Some(seek(e.ratio_x())) })
-                    v.describe(0u8, "Position")
                     v.row("rail", ui.Box { style: rail, w: .Fixed { pt: track }, h: .Fixed { pt: AUDIO_RAIL } }) { mut v =>
-                        v.row("done", ui.Box { style: done, w: .Fixed { pt: std.f32.floor(track * std.f32.min(1.0, std.f32.max(0.0, share))) }, h: .Fixed { pt: AUDIO_RAIL } }) { mut _v => }
+                        v.row("done", ui.Box { style: done, w: .Fixed { pt: std.f32.floor(track * scale.share(at.value()).to_f32()) }, h: .Fixed { pt: AUDIO_RAIL } }) { mut _v => }
                     }
                 }
+                v.on_input({ move e => if at.input(0, scale, e, 0.0, track, 0.0, rtl) is .Some(m) { ui.Reply.Send(send(move m)) } else { ui.Reply.Pass } })
+                v.describe(0u8, "Position, $time")
+                v.describe_range(at.value().to_f32(), scale.least.to_f32(), scale.most.to_f32(), true, true)
                 v.text_box("time", time, .Fixed { pt: time_w }, .Hug, quiet)
             }
         }
     }
 }
+
+/// Does what `m` says to the scrubber of `audio_bar` `key` under `under`, for `update`.
+pub fn audio_on(mut s: prim.Slider, m: prim.SliderMsg, scale: prim.Scale, mut r: prim.Root, under: ui.Id, key: str) -> prim.SliderDid { s.on(m, scale, mut r, [audio_scrub(under, key)]) }
+
+/// What has the keyboard while the scrubber of `audio_bar` `key` under `under` does.
+pub fn audio_scrub(under: ui.Id, key: str) -> ui.Id { under.child(key).child("words").child("line").child("scrub") }
 
 /// A sound's scrubber: its rail's thickness and the height that takes a press.
 pub const AUDIO_RAIL: f32 = 2.0

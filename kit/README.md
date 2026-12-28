@@ -72,7 +72,8 @@ screen reader, and `Change` comes at every move, `Commit` once what moved is let
 
     if slider_on(mut a.volume, m, LOUD, mut a.root, ui.key("root"), "volume") == .Commit { save(a.volume.value()) }
 
-It lies across; `audio_bar` keeps its own scrubber, whose place is the player's and not the app's.
+It lies across. `audio_bar`'s scrubber is one with a thinner look: `a.at.follow(player.seconds())` once a
+frame keeps it where the sound is, but while a hand or a key has it, and `audio_on` says `Commit` when to seek.
 
 `textarea.blood` is a text of several lines, `edit.Editor` in a field's box. It grows with what it holds
 between `least` and `most` lines, then scrolls, and needs its width to break its lines by:
