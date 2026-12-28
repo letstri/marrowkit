@@ -1,7 +1,7 @@
 ---
 title: Known limits
 line: What the kit does not do, and what was not verified.
-section: About
+section: Start
 order: 61
 ---
 

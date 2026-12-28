@@ -25,6 +25,40 @@ test "case and accents are no part of an answer, and what is lit is the text's o
     assert parts("Новый файл, 日本語") && !parts("ملف جديد") && !parts("शीर्षक")
 }
 
+test "what was found is every place it stands, by the words as they were typed" {
+    assert found_in("Dev server for the dev team", " dev ", .Contains) == [Lit { from: 0, to: 3 }, Lit { from: 19, to: 22 }]
+    assert found_in("Dev server for the dev team", "server for", .Contains) == [Lit { from: 4, to: 14 }]
+    // Side by side they are one, and they do not overlap.
+    assert found_in("aaaa b", "aa", .Contains) == [Lit { from: 0, to: 4 }] && found_in("ababa", "aba", .Contains) == [Lit { from: 0, to: 3 }]
+    assert found_in("anything", "  ", .Contains).is_empty() && found_in("anything", "zz", .Contains).is_empty()
+}
+
+priv fn shown_marks(text: str, shown: str, found: Vec<Lit>) -> Vec<str> { [shown[l.from..l.to].clone() for l in found_shown(text, shown, found)] }
+
+test "what was found is marked where the text was cut, on the ellipsis when it is behind it" {
+    let l: Vec<Lit> = [Lit { from: 0, to: 2 }, Lit { from: 6, to: 9 }]
+    assert found_shown("Apple tart", "Apple tart", l) == l
+    // Its middle partly behind the "…", then wholly.
+    assert shown_marks("Apple tart", "Apple t…", l) == ["Ap", "t…"]
+    assert shown_marks("Apple tart", "App…", l) == ["Ap", "…"]
+    assert shown_marks("Apple tart", "Ap…art", l) == ["Ap…ar"] && shown_marks("Apple tart", "A…rt", [Lit { from: 9, to: 10 }]) == ["t"]
+    assert shown_marks("Apple tart", "…", [Lit { from: 0, to: 1 }]) == ["…"]
+    // A "…" of its own is a letter as any other, and a first line alone hides the rest unsaid.
+    assert shown_marks("Rename… the file", "Rename… t…", [Lit { from: 13, to: 17 }]) == ["…"]
+    assert shown_marks("Rename… the file", "Rename… t…", [Lit { from: 0, to: 2 }]) == ["Re"]
+    assert found_shown("one\ntwo", "one", [Lit { from: 4, to: 7 }]).is_empty()
+    // Words found one by one, in any order and overlapping.
+    assert found_shown("Apple tart", "Apple tart", [Lit { from: 6, to: 9 }, Lit { from: 0, to: 2 }, Lit { from: 1, to: 4 }]) == [Lit { from: 0, to: 4 }, Lit { from: 6, to: 9 }]
+}
+
+test "a mark takes whole characters, and none stands in a script whose letters do not" {
+    assert shown_marks("a 👨‍👩‍👧 b", "a 👨‍👩‍👧 b", found_in("a 👨‍👩‍👧 b", "👩", .Contains)) == ["👨‍👩‍👧"]
+    assert shown_marks("I ❤️ it", "I ❤️ it", found_in("I ❤️ it", "❤", .Contains)) == ["❤️"]
+    assert shown_marks("Re\u{301}sume", "Re\u{301}sume", found_in("Re\u{301}sume", "re", .Contains)) == ["Re\u{301}"]
+    assert found_shown("تفاحة", "تفاحة", [Lit { from: 0, to: 2 }]).is_empty() && !parts("ملف dev") && !parts("a\u{202e}b")
+    assert parts("ภาษาไทย ქართული ❤️ 한국어")
+}
+
 priv fn some_items() -> Vec<Find> {
     [Find { key: "home", label: "Home" }, Find { key: "new", label: "New file", group: "File" }, Find { key: "open", label: "Open file", group: "File" }, Find { key: "print", label: "Print", group: "File", off: true }, Find { key: "theme", label: "Theme", words: ["dark", "light"], group: "View" }, Find { key: "zoom", label: "Zoom in", group: "View" }]
 }

@@ -6,18 +6,6 @@ A signal is a value with a revision. A memo is a value derived from signals, com
 after one it read has changed. An effect is the same for a side effect. What a function reads is
 recorded as it runs; you list no dependencies.
 
-Two things may differ from the signals you know, and both come from the language, where a stored
-closure cannot capture anything:
-
-- **Nothing runs on a write.** A write moves a revision. A memo's or an effect's function is
-  handed over at the call (`m.get(mut r) { mut r => … }`, `e.run(mut r) { mut r => … }`) and
-  runs then, if a revision it read has moved. So you call your derive function after each change
-  (an app does it once, after `update`), and there is no `batch`.
-- **Sources, derived values and the reactor are separate places at the call.** A memo is written
-  while its function reads the sources, and a closure borrows the whole of what it names. Keep
-  signals in one struct, memos in another, the `Reactor` beside them, and pass the three apart:
-  `derive(c.src, mut c.d, mut c.r)`.
-
 ```blood
 namespace demo
 
@@ -66,6 +54,31 @@ pub fn main() -> u8 {
 }
 ```
 
+Two things may differ from the signals you know, and both come from the language, where a stored
+closure cannot capture anything:
+
+- **Nothing runs on a write.** A write moves a revision. A memo's or an effect's function is
+  handed over at the call (`m.get(mut r) { mut r => … }`, `e.run(mut r) { mut r => … }`) and
+  runs then, if a revision it read has moved. So you call your derive function after each change
+  (an app does it once, after `update`), and there is no `batch`.
+- **Sources, derived values and the reactor are separate places at the call.** A memo is written
+  while its function reads the sources, and a closure borrows the whole of what it names. Keep
+  signals in one struct, memos in another, the `Reactor` beside them, and pass the three apart:
+  `derive(c.src, mut c.d, mut c.r)`.
+
+## Names
+
+| To | Write |
+|---|---|
+| make a signal | `r.signal(v)` |
+| read it, and be run again when it changes | `count.get(mut r)`, or `get_view` to borrow |
+| read it and no more | `peek()` |
+| write it | `count.set(mut r, v)` (an equal value is no change) |
+| change it in place | `list.update(mut r) { mut l => … }` (always a change) |
+| derive a value | `r.memo(init)`, then `m.get(mut r) { mut r => … }` |
+| do something when what it reads changes | `rx.Effect.new()`, then `e.run(mut r) { mut r => … }` |
+| batch, or clean up | nothing: nothing runs on a write |
+
 ## What to know
 
 - **One function per memo.** The function is given at each `get`; give the same one. Write each
@@ -94,8 +107,6 @@ pub fn main() -> u8 {
   a.slots = move slots
   a.r = move r
   ```
-- **Make signals where their reactor is made**, in one struct with one constructor, so the
-  state around them keeps its field defaults (`live: Live = Live.new()`).
 - **One Reactor a program.** With several, name them (`Reactor.named(2)`): a signal used with a
   reactor of another name traps at that call. Unnamed reactors cannot be told apart.
 - **Do not keep a `.clone()` of a signal** (a second value under one revision), and do not write
@@ -110,19 +121,4 @@ used again can cost what read it one more run and never a stale value. Release a
 you drop it, and forget its id: after the slot is used again the old id names the new signal. A memo checks one number
 for each thing it read; a signal read many times in one run is one of them.
 
-A `Stamp` always differs when exactly one number, flag or revision in it differs. Strings and
-hashed values pass through a 64-bit hash, and several values changing at once can give the same
-stamp: each with a chance of 1 in 2^64.
-
-## Names
-
-| To | Write |
-|---|---|
-| make a signal | `r.signal(v)` |
-| read it, and be run again when it changes | `count.get(mut r)`, or `get_view` to borrow |
-| read it and no more | `peek()` |
-| write it | `count.set(mut r, v)` (an equal value is no change) |
-| change it in place | `list.update(mut r) { mut l => … }` (always a change) |
-| derive a value | `r.memo(init)`, then `m.get(mut r) { mut r => … }` |
-| do something when what it reads changes | `rx.Effect.new()`, then `e.run(mut r) { mut r => … }` |
-| batch, or clean up | nothing: nothing runs on a write |
+Two different states give one `Stamp` with a chance of 1 in 2^64.

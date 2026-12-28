@@ -111,6 +111,7 @@ yet (§8).
 | Change, controlled state | messages | [=] the app decides every change (always controlled) · [≠] the message says why |
 | Direction | `v.rtl()` | [=] groups, trees, menus, dividers, sliders, calendars and placed panels turn |
 | Text match, fuzzy | `prim.fold`, `prim.Finder` | [=] accents and case folded, a word's start before its middle |
+| What a search found, marked | `matched_text`, `Row.found` on `prim.found_in` | [ours] every place, by the search's own rule, the words not moving; the "…" when it is in the part cut away; none in a script whose letters join |
 | Dates | `prim.DateWords`, `prim.Calendar` | [=] a day typed as people write it, months and days in the app's words |
 | Forms, server render, top layer, agent bridge, find-in-page, sheets, Android Back | | [no] |
 
@@ -157,7 +158,8 @@ yet (§8).
 | Menubar, navigation menu | none | [no] |
 | Carousel, timeline, waterfall, colour picker, image cropper, preferences | none | [no] |
 
-Ours and not UI SDK's: the dock (tabs and splits), text selection across blocks, the editor, Markdown, the
+Ours and not UI SDK's: the dock (tabs and splits), text selection across blocks and across the texts that read on
+from one to the next (which the parity table therefore does not hold, but the kit's own tests), the editor, Markdown, the
 image viewer, the question card. They keep their behaviour and join the family of §4.
 
 **Counts** (marks in the two tables above): 188 same, 13 different and to follow, 18 different and ours stays, 29 missing, 8 rows not to be copied. The parity table has 134 scenarios, all held, and 7 of them hold ours to the Mac.

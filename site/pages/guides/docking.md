@@ -1,5 +1,5 @@
 ---
-title: Docking
+title: Tabs and panes people drag
 line: Tabs and splits that are dragged about a window, and the layout behind them as plain values.
 section: Behaviour
 order: 41

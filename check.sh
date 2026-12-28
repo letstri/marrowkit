@@ -188,8 +188,8 @@ desktop() {
     say "desktop: an app of its own, as the READMEs say"
     consumer
     cd "$tmp/app"
-    # The root README's example, run as it says: main.blood beside that manifest.
-    awk '/^```blood$/ { k++; on = k == 1; next } /^```$/ { on = 0 } on' "$root/README.md" > main.blood
+    # rx's own example beside that manifest, in the namespace of its package.
+    awk '/^```blood$/ { k++; on = k == 1; next } /^```$/ { on = 0 } on' "$root/rx/README.md" | sed "1s/^namespace .*/namespace $app/" > main.blood
     as_app blood pkg lock
     as_app blood run
     # The kit README's steps: the kit in the app's namespace, motion after ui.app, its program.

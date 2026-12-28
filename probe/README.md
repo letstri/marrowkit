@@ -4,8 +4,6 @@ Tests for Blood `ui` views, written the way a person uses them: draw a view with
 find a control by its role and name, click, type, press Tab, let time pass, and hold the whole
 view to one interaction model, that of a browser's controls, with one line.
 
-    Dep { name: "probe" }
-
 ## A test
 
 ```blood
@@ -107,12 +105,9 @@ by what is drawn in it),
 of a large page). `p.walk(m)` returns the faults and how much was walked.
 The walk needs your state to be `Eq`: it puts the state back after a control that acts.
 
-What it cannot hold, it names: `Walked.unreached` is the controls scrolled out of view or under a
-layer's catcher, which take neither Tab nor a press (what a panel covers whole is not in the frame
-at all), and a live control in view that is no Tab stop at all. None of them is a fault by itself, since the
-walk cannot tell which was meant. Open the page tall enough to lay everything out, and assert that it is empty. The walk puts back the state and the messages sent, not
-where the keyboard is nor a timer a control started, so give it a page of its own. A test case is
-stopped at 30 seconds; over a view of many controls, use `only` and a test a rule.
+`Walked.unreached` lists what neither Tab nor a press could reach: open the page tall enough to lay everything out and assert that it is
+empty. Give the walk a page of its own: it puts back your state and messages, not the keyboard nor a timer. A test stops at 30
+seconds; over a large view use `only` and a test a rule.
 
 Which rules a view can break: one-stop, tab-order, press-ring, gives-back and let-go-away.
 Tab-ring, blur and disabled are what `prim` and `ui` do for every view; they are held so that a

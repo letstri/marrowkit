@@ -1,5 +1,5 @@
 ---
-title: Your copy of the kit
+title: Change or write a component
 line: The components are files of your app. How they get there, how to change one, how to write one.
 section: Components
 order: 32
@@ -17,8 +17,10 @@ writes no style. One that takes a body is `@inline`.
 ```blood file=kit/page.blood region=title
 ```
 
-## Starting an app on it
+## What holds for every component
 
-An app made by [Install](/install) has all of this. By hand:
+{{include kit/README.md#What holds for every component}}
+
+## Starting an app on it
 
 {{include kit/README.md#Starting an app on it}}

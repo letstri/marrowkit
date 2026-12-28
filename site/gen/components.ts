@@ -1,14 +1,26 @@
-import { items, region, type Item } from "./blood.ts"
+import { dedent, items, region, type Item } from "./blood.ts"
 import type { Frame, Key } from "./desk.ts"
 import { read, sources } from "./files.ts"
-import { h, type Block, type Cell, type Page } from "./page.ts"
+import { used } from "./used.ts"
+import { h, slug, type Block, type Cell, type Page } from "./page.ts"
 
 const kitFiles = sources("kit")
 const stem = (file: string) => file.split("/").at(-1)!.replace(/\.\w+$/, "")
 const first = (text: string) => /^[\s\S]*?[.:](?=\s|$)/.exec(text.replace(/\s\([^)]*\)/g, ""))?.[0].replace(/\s+/g, " ").replace(/:$/, ".").replaceAll("`", "")
 
-/** A public item: its declaration, and what is written over it. */
-export const item = (i: Item): Block[] => [h(i.name, 3), { code: i.sig, lang: "blood", file: i.file }, ...(i.doc ? [{ prose: i.doc }] : [])]
+/** Every public item, shut: its name and what it is in a sentence, and inside its declaration and all that is written over it. */
+export const listed = (all: Item[]): Block => ({ items: all.map((i) => ({ id: slug(i.name), name: i.name, line: i.doc ? first(i.doc + "\n") ?? "" : "", code: i.sig, file: i.file, doc: i.doc })) })
+const RANK: Record<string, number> = { fn: 0, enum: 1, struct: 1, trait: 1, type: 1, const: 2 }
+
+/** The body of a frame's function, as an app writes it: its own messages, and a width in points. */
+const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replace(/^[^\n]*\{\n?/, "").replace(/\s*\}$/, "").split("\n")).replace(/\bDid\./g, "Msg.").replace(/\bSHOW_W\b/g, "300.0")
+
+/** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
+const CALLED: Record<string, [string, string?]> = {
+  ask: ["Question card"], matched: ["Search matches"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], inline: ["Paragraph with links"], listbox: ["List to choose from"],
+  marks: ["Labels and shortcuts"], motion: ["Springs and times"], page: ["Page layout"], pixel: ["Icons and spinner"], row: ["List row"], sheet: ["Small table"], shown: ["File or picture"], suspense: ["Loading placeholder"],
+  tabbed: ["Tabs with panels"], theme: ["Colours and sizes", "Every colour, size and font the components use."], tile: ["Tiles"], title: ["Page title"], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
+}
 
 /** What every component stands on is no one's, whoever's example calls it first. */
 const UNDER = ["theme", "motion"]
@@ -17,6 +29,7 @@ const UNDER = ["theme", "motion"]
 export function components(frames: Frame[], keys: Record<string, Key[]>): Page[] {
   const kit = kitFiles.flatMap((f) => items(f))
   const fns = kit.filter((i) => i.kind === "fn" && !i.name.includes("."))
+  const uses = used()
   const shown = frames.map((f) => ({ frame: f, name: f.name, own: f.name.replaceAll("-", "_"), body: region("site/desk/shown.blood", "show_" + f.name.replaceAll("-", "_")).text, line: new RegExp(`^/// (.+)\\npriv fn show_${f.name.replaceAll("-", "_")}\\(`, "m").exec(read("site/desk/shown.blood"))?.[1] }))
   /** The component a function of the kit is of: the one it is named for, else the first whose example calls it. */
   const ownerOf = (f: Item) =>
@@ -26,24 +39,28 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
   const home = new Map(kitFiles.map((f) => [f, shown.find((s) => s.name === stem(f))?.name ?? fns.filter((i) => i.file === f).map(ownerOf).find(Boolean) ?? stem(f)]))
   const of = Map.groupBy(kit, (i) => (i.kind === "fn" && !i.name.includes(".") && ownerOf(i)) || home.get(i.file)!)
 
-  return [...new Set([...shown.map((s) => s.name), ...of.keys()])].sort().map((name) => {
+  for (const n of Object.keys(CALLED)) if (!of.has(n) && !shown.some((s) => s.name === n)) throw new Error(`gen/components.ts: there is no ${n} to call "${CALLED[n][0]}"`)
+  return [...new Set([...shown.map((s) => s.name), ...of.keys()])].map((name) => {
     const mine = of.get(name) ?? []
     const s = shown.find((s) => s.name === name)
     const from = mine[0]?.file ?? "kit"
-    const title = name[0].toUpperCase() + name.slice(1).replaceAll("-", " ")
-    const over = /^namespace \w+\n\n((?:\/\/ .*\n)+)/.exec(read(from))?.[1].replace(/^\/\/ ?/gm, "")
-    const line = s ? s.line : first(over ?? mine.find((i) => i.doc)?.doc ?? "")
+    const [title, said] = CALLED[name] ?? [name[0].toUpperCase() + name.slice(1).replaceAll("-", " ")]
+    const over = name === "motion" ? "How the kit moves, with its springs, steps and times." : /^namespace \w+\n\n((?:\/\/ .*\n)+)/.exec(read(from))?.[1].replace(/^\/\/ ?/gm, "")
+    const line = said ?? (s ? s.line : first(over ?? mine.find((i) => i.doc)?.doc ?? ""))
     if (!line) throw new Error(`nothing is written over ${s ? "show_" + s.own : from}`)
-    const blocks: Block[] = [{ prose: `Layer: [Components](/layers#components). In your app: \`${from}\`. [How to add one](/install#5-add-a-component).` }]
+    const blocks: Block[] = [{ prose: `Layer: [Components](/layers#components). In your app already: \`${from}\`.` }]
     if (s) {
       const { light, dark, nodes, lacks } = s.frame
       blocks.push({ frame: name, light, dark, label: true })
       if (lacks.length) blocks.push({ prose: `Not in this picture, though in the window: ${lacks.map((l) => l.split(" has no shape")[0]).join(", ")}, which the system draws.` })
-      blocks.push({ code: s.body.replace(/^(\/\/\/ .*\n)*priv fn show_/, "fn "), lang: "blood", file: "What draws it" }, h("Keyboard"))
+      blocks.push(h("In your app"), { code: uses.get(name) ?? call(s.body), lang: "blood" })
+      if (uses.has(name)) blocks.push({ prose: "In an app that Install made: a page is in `screens.blood`, the layers and what is drawn over the page in `panels.blood`, the rest in `app.blood`. [A small program with a menu](/guides/your-components#starting-an-app-on-it)" })
+      uses.delete(name)
+      blocks.push(h("Keyboard"))
       blocks.push(keys[name] ? { table: { head: ["Key", "What it does"], rows: keys[name].map((k): Cell[] => [{ code: k.key }, k.does]) }, label: "Keyboard" } : { prose: "It takes no key, and Tab does not stop on it." })
       blocks.push(h("What a screen reader is given"), { code: nodes.map((n) => `${n.role} "${n.name}"${n.off ? ", disabled" : ""}${n.on ? ", on" : ""}`).join("\n") || "words alone, nothing with a role", lang: "text" })
     }
-    if (mine.length) blocks.push(h("In the kit"), ...mine.flatMap(item))
-    return { path: "/components/" + name, title, line, section: "Components", blocks, from }
-  })
+    if (mine.length) blocks.push(h("All of it"), listed(mine.toSorted((a, b) => Number(b.name === s?.own) - Number(a.name === s?.own) || RANK[a.kind] - RANK[b.kind])))
+    return { path: "/components/" + name, title, ...(CALLED[name] && { code: name.replaceAll("-", "_") }), line, section: "By name", blocks, from }
+  }).sort((a, b) => a.title.localeCompare(b.title))
 }

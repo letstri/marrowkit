@@ -1,5 +1,5 @@
 ---
-title: Motion
+title: Animation
 line: Bitmaps change in steps, boxes move on a spring, and Reduce Motion keeps what helps.
 section: Components
 order: 33
@@ -11,15 +11,7 @@ often (typing, a hover, a list, the keyboard's moves) does not move at all.
 
 {{frame on-motion}}
 
-The times are constants in the kit's `motion.blood`, a [page of their own](/components/motion):
-
-```blood file=kit/motion.blood line="pub const STEP" to="pub const ROLL_STEPS"
-```
-
-A box that travels or grows does it on one of the kit's springs, none of which bounces:
-
-```blood file=kit/motion.blood line="pub const TICK" to="pub const ROOM:"
-```
+Its steps, times and springs, none of which bounces, are constants on [a page of their own](/components/motion).
 
 A component that moves does so by itself: a menu the pointer opened rises from its control, a switch's
 knob slides, toasts make room for one another, and a tab or a pane glides to where the pointer put it. For

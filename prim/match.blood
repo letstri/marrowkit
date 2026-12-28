@@ -113,34 +113,111 @@ pub fn score(f: Folded, q: Folded, how: Match) -> f32 {
     if letters == 0 { 0.0 } else { 0.1 + 0.4 * good.to_f32() / (2 * letters).to_f32() }
 }
 
-/// The runs of `f`'s text that answered `q`, for a row to show why it is there: the words typed
-/// where they stand whole, else, by `Fuzzy`, each letter found.
+/// The runs of `f`'s text that answered `q`, for a row to show why it is there: every place the
+/// words typed stand whole; by `Fuzzy` the best of them, else each letter found.
 pub fn lit_by(f: Folded, q: Folded, how: Match) -> Vec<Lit> {
     if q.chars.is_empty() { return [] }
-    let whole = if how != Match.Fuzzy { whole_at(f, q, 0) } else { best_at(f, q) }
-    if whole is .Some(at) { return [Lit { from: f.at[at], to: f.at[at + q.chars.len()] }] }
-    if how != Match.Fuzzy { return [] }
+    let m = q.chars.len()
     let out: Vec<Lit> = []
+    if how != Match.Fuzzy {
+        let from: u64 = 0
+        while whole_at(f, q, from) is .Some(at) {
+            add_lit(mut out, Lit { from: f.at[at], to: f.at[at + m] })
+            from = at + m
+        }
+        return out
+    }
+    if best_at(f, q) is .Some(at) { return [Lit { from: f.at[at], to: f.at[at + m] }] }
     let i: u64 = 0
     for c in q.chars {
         if c == 32u32 { continue }
         while i < f.chars.len() && f.chars[i] != c { i += 1 }
         if i == f.chars.len() { return [] }
-        let run = Lit { from: f.at[i], to: f.at[i + 1] }
-        if !out.is_empty() && out[out.len() - 1].to == run.from { out[out.len() - 1].to = run.to } else { out.push(run) }
+        add_lit(mut out, Lit { from: f.at[i], to: f.at[i + 1] })
         i += 1
     }
     out
 }
 
-/// Whether `text` can be drawn in pieces side by side and read as it does whole: not a script whose
-/// letters join or run from the right (Arabic, Hebrew, the Indic ones).
+/// The runs of `text` that answer what was typed, by the rule that found it (`lit_by`; the spaces
+/// around `typed` are no part of it). None when `text` is not what answered.
+pub fn found_in(text: str, typed: str, how: Match) -> Vec<Lit> {
+    let q = typed.trim()
+    if q.is_empty() { return [] }
+    lit_by(fold(text), fold(q), how)
+}
+
+/// `run` after the others of `out`, one with the last when it touches or overlaps it.
+priv fn add_lit(mut out: Vec<Lit>, run: Lit) {
+    let n = out.len()
+    if n > 0 && run.from <= out[n - 1].to { out[n - 1].to = std.num.max(out[n - 1].to, run.to) } else { out.push(run) }
+}
+
+/// The runs of `shown` to mark for `found`, runs of `text` in any order: `shown` is `text` as it
+/// was cut to its room (`ellipsize`, `ellipsize_middle`), whole when it fitted. What was found in
+/// the part cut away marks the "…" that stands for it. A run takes whole characters as they are
+/// read, an emoji of several with all of it. None when the script is not one whose letters stand
+/// where they are measured (`parts`).
+pub fn found_shown(text: str, shown: str, found: Vec<Lit>) -> Vec<Lit> {
+    if found.is_empty() || !parts(text) { return [] }
+    // What is left of the text, `head` bytes at its start and `tail` at its end, about the "…".
+    let (head, tail, dots) = cut_of(text, shown) ?? return []
+    let end = text.len() - tail
+    let runs = found.clone()
+    runs.sort_by({ (a: Lit, b: Lit) -> Ordering => a.from.cmp(b.from) })
+    let out: Vec<Lit> = []
+    for l in runs {
+        if l.to <= l.from || l.to > text.len() { continue }
+        if l.from < head { add_lit(mut out, whole_chars(shown, Lit { from: l.from, to: std.num.min(l.to, head) })) }
+        if dots > 0 && l.from < end && l.to > head { add_lit(mut out, Lit { from: head, to: head + dots }) }
+        // Where the tail starts in `shown`, and what of the run is in it.
+        if tail > 0 && l.to > end { add_lit(mut out, whole_chars(shown, Lit { from: head + dots + (std.num.max(l.from, end) - end), to: head + dots + (l.to - end) })) }
+    }
+    out
+}
+
+/// How `shown` was cut from `text`: the bytes of its start and of its end that are in it, and those
+/// of the "…" between them (0 when only a first line was taken, or nothing was).
+priv fn cut_of(text: str, shown: str) -> Option<(u64, u64, u64)> {
+    if text.starts_with(shown) { return .Some((shown.len(), 0, 0)) }
+    let dots = "…".len()
+    let i: u64 = 0
+    while i + dots <= shown.len() {
+        // A "…" of the text's own is not where it was cut.
+        if shown.is_char_boundary(i) && shown[i..shown.len()].starts_with("…") {
+            let tail = shown.len() - i - dots
+            if i + tail <= text.len() && text.starts_with(shown[0..i]) && text.ends_with(shown[i + dots..shown.len()]) { return .Some((i, tail, dots)) }
+        }
+        i += 1
+    }
+    .None
+}
+
+/// `l` widened to the characters it cuts through, as they are read.
+priv fn whole_chars(text: str, l: Lit) -> Lit {
+    let (from, at): (u64, u64) = (l.from, 0)
+    while at < text.len() {
+        let next = std.text.next_grapheme(text, at)
+        if at <= l.from && l.from < next { from = at }
+        if next >= l.to { return Lit { from, to: next } }
+        at = next
+    }
+    Lit { from, to: text.len() }
+}
+
+/// Whether the letters of `text` stand one after another from the left, so that a part of it is
+/// where the letters before it end: not a script whose letters join or run from the right (Arabic,
+/// Hebrew, the Indic ones), nor a text that turns its own direction round.
 pub fn parts(text: str) -> bool {
     let i: u64 = 0
     while i < text.len() {
         let d = std.text.decode_char(text, i)
-        if (d.c >= 0x590u32 && d.c < 0x1100u32) || (d.c >= 0x1780u32 && d.c < 0x1ab0u32) || (d.c >= 0xfb1du32 && d.c < 0xff00u32) { return false }
+        for (a, b) in JOINED { if d.c >= a && d.c < b { return false } }
         i += d.len
     }
     true
 }
+
+/// Those scripts' letters, from and up to: Hebrew to Tibetan but Thai and Lao, Khmer and Mongolian
+/// to Balinese, Arabic's forms, the marks that turn direction, and the old and rare ones past U+10800.
+priv const JOINED: [(u32, u32); 11] = [(0x590u32, 0xe00u32), (0xf00u32, 0x10a0u32), (0x1780u32, 0x1ab0u32), (0x1b00u32, 0x1c80u32), (0x200fu32, 0x2010u32), (0x202au32, 0x202fu32), (0x2066u32, 0x206au32), (0xfb1du32, 0xfe00u32), (0xfe70u32, 0xff00u32), (0x10800u32, 0x12000u32), (0x1e800u32, 0x1f000u32)]

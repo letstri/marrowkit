@@ -13,7 +13,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib"
 export const MOVED: Record<string, string> = {
   "/docs": "/layers", "/start": "/install", "/start/desktop": "/install", "/start/web": "/install", "/start/both": "/install",
   "/guides": "/guides/app", "/core": "/guides/app", "/screens": "/guides/app", "/shells": "/guides/app", "/one-source": "/guides/app",
-  "/guides/html-feel": "/guides/behaviour", "/guides/reactivity": "/packages/rx", "/guides/data": "/packages/flow", "/guides/static-pages": "/packages/snap", "/guides/editing": "/packages/edit",
+  "/guides/html-feel": "/packages/prim", "/guides/behaviour": "/packages/prim", "/guides/routing": "/packages/route", "/guides/testing": "/packages/probe", "/guides/reactivity": "/packages/rx", "/guides/data": "/packages/flow", "/guides/static-pages": "/packages/snap", "/guides/editing": "/packages/edit",
 }
 
 const HEADERS = {

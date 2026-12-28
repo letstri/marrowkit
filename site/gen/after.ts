@@ -22,9 +22,31 @@ const html = new Map(pages.map((p) => [p.path, text(file(p.path))]))
 const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html", ".md"))]))
 
 // Every thing has a page: this asks the repository itself and not the generator.
-const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : []))))
+const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? b.items.map((i) => i.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
 for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name === "all" || paths.has("/packages/" + name), `${name} has no page`)
+
+// What the menu says is for a person who knows no name of ours: words with a capital, and what code calls it only beside them.
+const names = new Set([...[...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]), ...[...read("marrow/README.md").matchAll(/\.\/marrow (\w+)/g)].map((m) => m[1])])
+for (const { path, title } of pages) must(/^\p{Lu}/u.test(title) && !/[`_.]/.test(title.replace(/\.$/, "")) && !names.has(title.toLowerCase()), `${path}: "${title}" is a name of code, or begins with no capital`)
+
+// A page is in one section and one group, the bar marks that section on it and the list beside it is that section's alone.
+const place = new Map<string, string>()
+const { side } = JSON.parse(read("site/.gen/site.json")) as { side: { name: string; to: string; groups: { pages: { path: string; under?: true }[] }[] }[] }
+must(side.length <= 5, `${side.length} sections in the bar`)
+for (const s of side) for (const p of s.groups.flatMap((g) => g.pages)) { must(!place.has(p.path), `${p.path} is in two sections`); place.set(p.path, s.name) }
+for (const { path } of pages) {
+  const nav = (name: string) => [...(new RegExp(`<nav[^>]*aria-label="${name}"[^>]*>(.*?)</nav>`, "s").exec(html.get(path)!)?.[1] ?? "").matchAll(/<a ([^>]*)>([^<]*)/g)].map((m) => ({ to: /href="([^"]*)"/.exec(m[1])![1].slice(base.length), on: m[1].includes("aria-current="), name: m[2] }))
+  const section = side.find((s) => s.name === place.get(path))
+  must(section || path === "/", `${path} is in no section`)
+  must(nav("Site").filter((a) => a.on).map((a) => a.name).join() === (section?.name ?? ""), `${path}: the bar does not mark ${section?.name}`)
+  if (section) must(nav("Pages").map((a) => a.to).join() === section.groups.flatMap((g) => g.pages.filter((p) => !p.under).map((p) => p.path)).join(), `${path}: the list beside it is not that of ${section.name}`)
+  if (section) must(nav("Pages").filter((a) => a.on).length === 1, `${path}: the list beside it does not mark it`)
+}
+
+// A command a page shows is one that marrow has.
+const verbs = new Set([...read("marrow/launcher.blood").matchAll(/Command \{ name: "([\w-]+)/g)].map((m) => m[1]))
+for (const f of files("site/pages")) for (const [, word] of read(f).matchAll(/^(?:[\w./]*\/)?marrow (\w+)/gm)) must(verbs.has(word), `${f}: marrow has no command ${word}`)
 
 // A page's text is in its file, for a reader with no JavaScript, and its twin beside it.
 for (const p of pages) {
@@ -36,7 +58,7 @@ for (const p of pages) {
 const llms = text("/llms.txt"), found = new Set((JSON.parse(text("/search.json")) as { p: string }[]).map((s) => s.p))
 for (const p of pages) {
   must(llms.includes(`(${site}${p.path === "/" ? "/index" : p.path}.md)`), `llms.txt does not name ${p.path}`)
-  for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) if ("h" in b) must(found.has(`${p.path}#${b.id}`), `the search has no ${p.path}#${b.id}`)
+  for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) for (const { id } of "h" in b ? [b] : "items" in b ? b.items : []) must(found.has(`${p.path}#${id}`), `the search has no ${p.path}#${id}`)
 }
 
 // Every link leads somewhere: a page and its anchor, or a file.

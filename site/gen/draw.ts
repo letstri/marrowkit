@@ -1,23 +1,28 @@
 import { Marked } from "marked"
 import { createHighlighter, type ThemeRegistration } from "shiki"
-import type { Block, Page } from "./page.ts"
+import type { Block, Listed, Page } from "./page.ts"
 import grammar from "./blood.grammar.ts"
 import { base } from "./files.ts"
 
 // Markdown and code as HTML, once, as the site is built: a reader's browser gets neither library.
 
-/** The site's three inks, and one weight for what is called: its classes in site.css. */
+/** What the inks of site.css are for, in every language shown: a class each, whose colour is the theme's, light or dark. */
 const inks: Record<string, string[]> = {
+  /** Neither is a string to a reader: an argument of a command, and what a string has put in it. */
+  "": ["string.unquoted.argument", "meta.interpolation"],
   c: ["comment", "punctuation.definition.comment"],
-  s: ["string", "constant.numeric", "constant.language", "constant.character"],
-  k: ["keyword", "storage", "support.type.primitive", "keyword.operator.new", "punctuation.definition.keyword"],
-  f: ["entity.name.function", "support.function", "entity.name.tag", "support.class.component"],
+  s: ["string", "markup.inserted", "constant.character"],
+  n: ["constant", "variable.other.option"],
+  k: ["keyword.control", "keyword.other", "storage"],
+  t: ["support.type"],
+  f: ["entity.name.function", "entity.name.command", "support.function", "entity.name.tag", "support.type.property-name"],
+  a: ["entity.other.attribute-name", "markup.deleted"],
 }
 const names = Object.keys(inks)
 const colour = (i: number) => "#00000" + (i + 1)
 const theme: ThemeRegistration = { name: "inks", type: "light", fg: "#000000", bg: "#ffffff", settings: names.map((n, i) => ({ scope: inks[n], settings: { foreground: colour(i) } })) }
 const shiki = await createHighlighter({
-  langs: [grammar],
+  langs: [grammar, "sh", "diff", "json", "yaml"],
   themes: [theme],
 })
 
@@ -58,14 +63,16 @@ export type Drawn =
   | { h: 2 | 3; text: string; id: string }
   | { html: string }
   | DrawnCode
-  | Extract<Block, { table: unknown } | { frame: unknown } | { layers: unknown } | { index: unknown }>
+  | Extract<Block, { table: unknown } | { frame: unknown } | { layers: unknown } | { index: unknown } | { aside: unknown } | { build: unknown }>
   | { columns: Drawn[][] }
+  | { items: Listed[] }
 export type DrawnCode = { code: string; file?: string; fold?: string }
 export type DrawnPage = Omit<Page, "blocks" | "from"> & { blocks: Drawn[]; from: string }
 
 export function drawn(b: Block): Drawn {
   if ("prose" in b) return { html: html(b.prose) }
   if ("code" in b) return { code: coloured(b.code, b.lang).join("\n"), file: b.file, fold: b.fold }
+  if ("items" in b) return { items: b.items.map((i) => ({ ...i, code: coloured(i.code, "blood").join("\n"), doc: i.doc && html(i.doc) })) }
   if ("columns" in b) return { columns: b.columns.map((c) => c.map(drawn)) }
   return b
 }

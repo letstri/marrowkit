@@ -34,7 +34,7 @@ cp -R examples/panes ../myapp && cp -R fonts ../myapp/ && cd ../myapp
 sed -i '' '1s/^namespace .*/namespace myapp/' *.blood kit/*.blood      # on macOS
 ```
 
-Then replace `package.blood` by the one under Install in the repository's README, with
+Then replace `package.blood` by the one under In an app that exists in the repository's README, with
 `Dep { name: "motion", source: .Blood }`, `Dep { name: "html", source: .Blood }` and
 `Dep { name: "md", source: .Blood }` more among its `deps`. Without the static page:
 

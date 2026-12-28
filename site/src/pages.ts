@@ -2,6 +2,8 @@ import type { DrawnPage } from "../gen/draw.ts"
 import all from "../.gen/site.json"
 
 export const site = all
+/** The section a page is in, and the group of it. */
+export const place = (path: string) => { for (const s of all.side) for (const g of s.groups) if (g.pages.some((p) => p.path === path)) return { section: s, group: g } }
 /** An address of the site under the path it is served under. */
 export const at = (path: string) => all.base + path
 

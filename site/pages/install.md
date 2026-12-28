@@ -27,7 +27,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood pkg fetch
 ```
 
-`install.sh` brings Blood, the language. The last line ends with `verified dependencies`. Put the `export` line in `~/.zshrc` too.
+`install.sh` brings Blood, the language, at the version MarrowKit needs. The last line ends with `verified dependencies`. Put the `export` line in `~/.zshrc` too.
 
 ## 3. Make an app
 
@@ -36,7 +36,7 @@ examples/tasks/marrow new ../notes --name Notes --id com.example.notes
 cd ../notes
 ```
 
-It says where the app is, and this is in it:
+The last line it prints says where the app is. In it:
 
 ```text typed=tree
 main.blood       opens the window
@@ -82,6 +82,8 @@ Package {
 ./marrow dev
 ```
 
+A task list opens. Cmd+Q ends it.
+
 {{window}}
 
 ## 5. Add a component
@@ -96,11 +98,11 @@ Package {
          }
 ```
 
-Run `./marrow dev` again and rest the pointer on Add. What opens, as a menu does, also keeps a value in the app: [a program with one](/guides/your-components#starting-an-app-on-it).
+Run `./marrow dev` again and rest the pointer on Add: the words appear. A menu or a dialog needs a few lines more, all on its page. [A small program with a menu](/guides/your-components#starting-an-app-on-it).
 
 ## 6. Change a component
 
-Edit its file in `kit/`. This makes the blue violet, and the kit's tests say whether words on it still read:
+Edit its file in `kit/`. This makes the blue violet, and the kit's tests check that words on it have enough contrast:
 
 ```sh typed=step
 sed -i '' 's/0x006eff/0x7a3cff/' kit/theme.blood
@@ -123,12 +125,11 @@ dist/latest-mac-arm64.json      tells them of it
 dist/SHA256SUMS.txt             checksums
 ```
 
-It opens on your Mac. For other people's it has to be signed: `./marrow doctor` says what is missing.
+It opens on your Mac. For other people's it has to be [signed](/guides/release#4-sign-it), which takes an Apple Developer account.
+
+{{cloud}}
 
 ## 8. Release it
-
-{{columns}}
-### On GitHub
 
 ```sh typed=once
 git init -b main
@@ -139,16 +140,13 @@ gh secret set KIT_TOKEN
 gh workflow run build.yml
 ```
 
-GitHub builds the same files. [The token, and signing](/guides/github)
+The app came with `build.yml`, so GitHub builds the same files. [The token](/guides/github#first-let-github-read-marrowkit)
 
-### With MarrowKit Cloud
-
-The same build, started from a page, with a download address. Only logins that were let in can enter. [MarrowKit Cloud](/cloud)
-{{end}}
+From your own Mac: [Build and release, step by step](/guides/release).
 
 ## Start another way
 
-In the clone, for an app you have: the builder alone.
+In the clone, for an app you have: the builder and its `ship.blood`, no components.
 
 ```sh typed=once
 examples/tasks/marrow add ~/code/myapp --id com.example.myapp

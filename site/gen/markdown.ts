@@ -23,7 +23,7 @@ const TYPED = ["tree", "step", "made", "once"]
 const pageOf = (path: string) => {
   const pkg = /^(\w+)(\/README\.md)?$/.exec(path)?.[1]
   if (pkg && pkg !== "kit" && pkg !== "examples" && there(`${pkg}/README.md`)) return "/packages/" + pkg
-  return ({ "kit/README.md": "/guides/your-components", kit: "/components", "README.md": "/install", "docs/GITHUB.md": "/guides/github" } as Record<string, string>)[path]
+  return ({ "kit/README.md": "/guides/your-components", kit: "/components", "README.md": "/install", "docs/GITHUB.md": "/guides/github", "docs/SHIPPING.md": "/guides/signing" } as Record<string, string>)[path]
 }
 
 /** A document's links, made to work from a page of the site, one to the site itself too. One to a file that is no page is its words alone. */
@@ -141,6 +141,6 @@ export function written(parts: Record<string, () => Block[]>): Page[] {
       out.push(...blocks(relink(section(take[1], take[2]), take[1]), take[1], true))
     }
     flush()
-    return { order: Number(said.order), path, title: said.title, line: said.line, section: said.section, blocks: out, from }
+    return { order: Number(said.order), path, title: said.title, code: said.code, line: said.line, section: said.section, blocks: out, from }
   }).sort((a, b) => a.order - b.order).map(({ order: _, ...p }) => p)
 }

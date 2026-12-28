@@ -639,7 +639,8 @@ for (const behaviour of ["", "crash"]) {
   await says(m, "is ready", "a release waits before the power goes")
   tell(m, "restart")
   await says(m, "0.1.2 starts", "it is on trial")
-  for (const p of running(m)) ran(["kill", "-9", p])
+  // At once, as power goes: one by one the watcher outlives the app and puts the old build back.
+  ran(["kill", "-9", ...running(m)])
   await until("all is dead", () => running(m).length === 0, m)
   same("the new build stands there, unproved by use", [buildOf(m), existsSync(join(m.up, "journal"))], ["43", true])
   if (behaviour === "crash") {
