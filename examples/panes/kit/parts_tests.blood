@@ -1,0 +1,168 @@
+namespace panes
+
+// What folds, a card, avatars and a breadcrumb as an app has them.
+
+priv enum FoldMsg { Part { i: u64 }, More, Go { i: u64 }, Dots, Step { s: ui.kit.MenuState }, Shut, Do, Text { s: str }, Took { turn: prim.Turn } }
+
+priv struct FoldApp { root: prim.Root = prim.Root {}, parts: ui.kit.AccordionState = ui.kit.AccordionState.new(3, .Single, true), more: bool = false, menu: ui.kit.MenuState = ui.kit.MenuState {}, crumbs: Vec<str> = ["Library", "Shelves", "Poetry", "Nineteenth century", "A long name of a book"], w: f32 = 300.0, did: Vec<str> = [], rtl: bool = false, light: bool = false }
+
+priv fn fold_page() -> ui.Id { ui.key("root").child("page") }
+
+impl ui.App<FoldMsg> for FoldApp {
+    fn draw(s: FoldApp, mut v: ui.View<FoldMsg>) {
+        let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
+        let way = v.style(ui.Style { bg: .Some(t.body), direction: if s.rtl { .RightToLeft } else { .Inherit } })
+        v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
+            prim.root(mut v, s.root, fold_layers(s), { turn => FoldMsg.Took { turn } })
+            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+                breadcrumb(mut v, "path", s.crumbs, s.w, s.menu.open, t, FoldMsg.Dots) { i => FoldMsg.Go { i } }
+                accordion(mut v, "faq", ["One", "Two", "A question so long that no line of it could ever hold all of it"], s.parts, s.w, t, { i => FoldMsg.Part { i } }) { mut v, i, _w => button(mut v, "in", "", "Inside $i", .Outline, .Default, .Some(FoldMsg.Do), t) }
+                collapsible(mut v, "more", "More", s.more, s.w, t, .Some(FoldMsg.More)) { mut v, _w => button(mut v, "deep", "", "Deep", .Outline, .Default, .Some(FoldMsg.Do), t) }
+                collapsible(mut v, "off", "Locked", false, s.w, t, Option<FoldMsg>.None) { mut _v, _w => }
+                card(mut v, "card", "A title long enough to go on to a second line of the card", "شرح طويل للبطاقة يمتد على أكثر من سطر واحد", s.w, t.body, t) { mut v, _w =>
+                    card_foot(mut v, "foot") { mut v => button(mut v, "save", "", "Save", .Primary, .Default, .Some(FoldMsg.Do), t) }
+                }
+                avatar_group(mut v, "team", ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Mary Shelley"], 2, AVATAR, t.body, t) { i => ui.ImageId { raw: if i == 1 { 7u32 } else { 0u32 } } }
+            }
+            if s.menu.open && s.root.rect(crumb_more(fold_page(), "path")) is .Some(at) {
+                let (from, _) = crumbs_from(mut v, s.crumbs, s.w)
+                menu(mut v, "menu", at, ui.Rect.new(0.0, 0.0, v.width(), v.vp().h), s.root, crumb_entries(mut v, s.crumbs, s.w), s.menu, 180.0, t.body, t, { s => FoldMsg.Step { s } }, { i => FoldMsg.Go { i: from + i } })
+            }
+            if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
+        }
+    }
+    fn on(mut s: FoldApp, m: FoldMsg, mut c: ui.Cmds<FoldMsg>) {
+        match m {
+            .Part { i } => { let _ = s.parts.toggle(i) }
+            .More => s.more = !s.more,
+            .Go { i } => {
+                s.menu = ui.kit.MenuState {}
+                s.did.push("go $i")
+            }
+            .Dots => s.menu = ui.kit.MenuState { open: true },
+            .Step { s: m } => s.menu = m,
+            .Shut => s.menu = ui.kit.MenuState {},
+            .Do => s.did.push("do"),
+            .Text { .. } => (),
+            .Took { turn } => { let _ = s.root.took(turn, mut c) }
+        }
+    }
+}
+
+priv fn fold_layers(s: FoldApp) -> Vec<prim.Layer<FoldMsg>> {
+    if !s.menu.open { return [] }
+    [prim.Layer { scope: prim.Scope { root: panel_id(ui.key("root"), "menu"), home: menu_home(ui.key("root"), "menu") }, close: FoldMsg.Shut }]
+}
+
+priv fn fold_looped(mut p: probe.Page<FoldApp, FoldMsg>) {
+    for _ in 0..4u64 {
+        p.now_ns += 16000000
+        let layers = fold_layers(p.app.state)
+        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
+        if out.told() is .Some(turn) { p.send(FoldMsg.Took { turn }) }
+        p.redraw()
+    }
+}
+
+priv fn fold_open(move s: FoldApp) -> probe.Page<FoldApp, FoldMsg> {
+    let p = probe.open(move s, 340.0, 640.0)
+    fold_looped(mut p)
+    p
+}
+
+test "accordion: a line opens its part and shuts the one before, by a press, Enter and Space, and the arrows do nothing" {
+    let p = fold_open(FoldApp {})
+    let (one, two) = (accordion_line(fold_page(), "faq", 0), accordion_line(fold_page(), "faq", 1))
+    p.focus(one)
+    p.key(.Enter)
+    assert p.app.state.parts.is_open(0) && p.scene.focused() == one
+    assert probe.node(p.scene, one) is .Some(n) && n.flags & ui.EXPANDED != 0u8
+    // Tab goes into what is open, then to the next line.
+    p.tab()
+    assert p.scene.focused() == p.get(.Button, "Inside 0").id
+    p.tab()
+    assert p.scene.focused() == two
+    for k in [ui.KeyIn.Down, ui.KeyIn.Up, ui.KeyIn.Home, ui.KeyIn.End, ui.KeyIn.Left] { p.key(k) }
+    assert p.scene.focused() == two && p.app.state.parts.is_open(0)
+    p.key(.Space)
+    assert p.app.state.parts.is_open(1) && !p.app.state.parts.is_open(0)
+    assert probe.node(p.scene, one) is .Some(n) && n.flags & ui.EXPANDED == 0u8
+    p.click(p.get(.Button, "Two").id)
+    assert p.app.state.parts.open_count() == 0
+    // One that may not all close keeps its last.
+    let q = fold_open(FoldApp { parts: ui.kit.AccordionState.new(3, .Multiple, false) })
+    q.click(q.get(.Button, "One").id)
+    q.click(q.get(.Button, "Two").id)
+    q.click(q.get(.Button, "One").id)
+    q.click(q.get(.Button, "Two").id)
+    assert q.app.state.parts.is_open(1) && q.app.state.parts.open_count() == 1
+}
+
+test "collapsible: what it folds is built only while it shows, and one with no message is disabled" {
+    let p = fold_open(FoldApp {})
+    assert probe.find(p.scene, .Button, "Deep") is .None
+    p.click(p.get(.Button, "More").id)
+    assert probe.find(p.scene, .Button, "Deep") is .Some(_)
+    p.click(p.get(.Button, "More").id)
+    assert probe.find(p.scene, .Button, "Deep") is .None
+    assert p.get(.Button, "Locked").disabled()
+}
+
+test "breadcrumb: places are buttons and the page is not; those hidden are in the menu of its middle" {
+    let p = fold_open(FoldApp {})
+    p.click(p.get(.Button, "Library").id)
+    assert p.app.state.did == ["go 0"]
+    assert probe.node(p.scene, fold_page().child("path").index(4)) is .Some(n) && (n.name == "A long name of a book, current page" && n.role != ui.engine.Role.Button)
+    let dots = crumb_more(fold_page(), "path")
+    assert probe.node(p.scene, dots) is .Some(n) && n.name.ends_with(" more")
+    p.focus(dots)
+    p.key(.Enter)
+    fold_looped(mut p)
+    p.key(.Down)
+    p.key(.Down)
+    p.key(.Enter)
+    assert p.app.state.did == ["go 0", "go 2"]
+    assert !p.app.state.menu.open
+    // Room for all, none hidden; nothing at all, nothing drawn; one place, the page alone.
+    let wide = probe.open(FoldApp { w: 800.0 }, 860.0, 640.0)
+    assert probe.node(wide.scene, dots) is .None && probe.find(wide.scene, .Button, "Nineteenth century") is .Some(_)
+    let none: Vec<str> = []
+    for crumbs in [none, ["Library"]] { assert probe.node(probe.open(FoldApp { crumbs: crumbs.clone() }, 340.0, 640.0).scene, dots) is .None }
+}
+
+test "parts: every one stays within its width, narrow, long and from right to left" {
+    for rtl in [false, true] {
+        for w in [120.0f32, 180.0, 300.0] {
+            let p = fold_open(FoldApp { w, rtl, more: true })
+            let row = p.scene.rect_of(fold_page().child("path")) ?? ui.Rect.zero()
+            for key in [fold_page().child("path").index(0), fold_page().child("path").index(4), crumb_more(fold_page(), "path"), fold_page().child("card").child("head"), accordion_line(fold_page(), "faq", 2).child("name")] {
+                if p.scene.rect_of(key) is .Some(r) { assert r.x >= row.x - 0.5 && r.x + r.w <= row.x + w + 0.5 }
+            }
+        }
+    }
+}
+
+test "avatar: letters of the first word and the last, one where there are no capitals, and a hue that stays" {
+    assert initials("Ada Lovelace") == "AL"
+    assert initials("  ada  king  lovelace ") == "AL"
+    assert initials("Plato") == "P"
+    assert initials("(ops) team") == "OT"
+    assert initials("élodie") == "É"
+    assert initials("王小明") == "王"
+    assert initials("محمد علي") == "م"
+    assert initials("") == "" && initials("—") == ""
+    assert hue_of("Ada Lovelace") == hue_of("Ada Lovelace")
+    let hues: Vec<u64> = []
+    for n in ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Mary Shelley", "Emmy Noether", "Plato", "Hypatia", "Euclid"] { if !hues.contains(hue_of(n)) { hues.push(hue_of(n)) } }
+    assert hues.len() >= 4
+}
+
+test "avatar: a group says who it shows and how many more, once, and a picture stands in the letters' place" {
+    let p = fold_open(FoldApp {})
+    let group = fold_page().child("team")
+    assert probe.node(p.scene, group) is .Some(n) && n.value == "Ada Lovelace, Grace Hopper and 2 more"
+    let (first, second) = (group.index(0).child("who"), group.index(1).child("who"))
+    assert probe.node(p.scene, first) is .None
+    assert p.scene.rect_of(first.child("mid")) is .Some(_) && p.scene.rect_of(first.child("picture")) is .None
+    assert p.scene.rect_of(second.child("mid")) is .None && p.scene.rect_of(second.child("picture")) is .Some(_)
+}

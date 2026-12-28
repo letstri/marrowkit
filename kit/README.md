@@ -100,6 +100,19 @@ An app that would rather show the system's own menu, which on a Mac is often rig
 `ContextMsg.Open` itself: it has the thing and the point, and `ui` opens no such menu, so the app
 brings the few lines of Objective-C that do.
 
+`accordion.blood` is what folds. Which are open is the app's state: `collapsible` takes a bool and the app's own
+message, `accordion` an `ui.kit.AccordionState` and a message with the part's place, for `a.parts.toggle(i)`. It opens
+and closes at once, as a list does; closing it from elsewhere while the keyboard is inside, `Root.give(fold_line(…))`.
+
+`card.blood` is raised paper with a title and a foot of buttons, and nothing one can press; `avatar.blood` a picture
+or a name's letters in a hue of its own (the app loads the picture and passes `ui.ImageId.none()` till it has one),
+and `avatar_group` several with "+3". `breadcrumb.blood` gives way in its middle to one "…", whose menu is `menu`:
+
+    if a.menu.open && a.root.rect(crumb_more(page, "path")) is .Some(at) {
+        let (from, _) = crumbs_from(mut v, a.path, 320.0)
+        menu(mut v, "menu", at, vp, a.root, crumb_entries(mut v, a.path, 320.0), a.menu, 180.0, t.body, t, { s => Msg.Step { s } }, { i => Msg.Go { i: from + i } })
+    }
+
 `markdown.blood` is Markdown (GFM). The app keeps a `Markdown`, which holds the text already read,
 and draws it by one call:
 

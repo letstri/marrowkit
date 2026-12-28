@@ -85,7 +85,7 @@ The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim
 `prim.Column` (the same for rows of any height), `prim.Finder` (a list found in by words or letters, and
 what is highlighted in it) with `prim.Command` and `prim.Combo` over it,
 `prim.context` and `prim.Context` (what a secondary press asks of), `prim.Tiles`, the editor's layout and drawing, `prim.Lines` (a form's text of several lines, over them),
-`prim.Slider` (a value or a range along a line, its steps and what is committed),
+`prim.Slider` (a value or a range along a line, its steps and what is committed), `prim.crumbs_hidden` (what of a path gives way),
 `prim.Sidebar` (a pane at a side: its width, its folds, hidden or over a narrow page).
 `Root` is those, called in the one order that is right.
 

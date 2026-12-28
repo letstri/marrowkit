@@ -35,6 +35,8 @@ The first release.
   the page in a narrow window. `Root.reveal_at` brings a row of a long list into sight before it is drawn.
 - `slider` in the kit over `prim.Slider`: a value or a range along a line, with steps and marks. `prim.rings`
   is the part of a control its ring goes round.
+- `accordion` and `collapsible`, `card`, `avatar` and `avatar_group`, and `breadcrumb`, which gives way in its middle
+  (`prim.crumbs_hidden`), in the kit.
 - `textarea` in the kit over `prim.Lines`: a text of several lines that grows with it, then scrolls.
 - `context_menu` in the kit over `prim.context`: a menu at the pointer, by a secondary press, Control-click,
   Control-Return or Shift-F10. `probe.Page.press_with` is a press of any button.
