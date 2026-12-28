@@ -34,7 +34,7 @@ export function make() {
     if (p.path !== "/" && !SECTIONS.includes(p.section)) throw new Error(`${p.from}: there is no section ${p.section}`)
     // An anchor is one place of its page.
     const seen = new Map<string, number>()
-    for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) if ("h" in b) { const n = seen.get(b.id) ?? 0; seen.set(b.id, n + 1); if (n) b.id += "-" + (n + 1) }
+    for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) for (const at of "h" in b ? [b] : "items" in b ? b.items : []) { const n = seen.get(at.id) ?? 0; seen.set(at.id, n + 1); if (n) at.id += "-" + (n + 1) }
   }
 
   const kept = new Set<string>()
@@ -45,7 +45,7 @@ export function make() {
   }
 
   const home = pages.find((p) => p.path === "/")!
-  const side = SECTIONS.map((s) => ({ section: s, pages: pages.filter((p) => p.section === s && p.path !== "/").map(({ path, title, line }) => ({ path, title, line })) }))
+  const side = SECTIONS.map((s) => ({ section: s, pages: pages.filter((p) => p.section === s && p.path !== "/").map(({ path, title, line, under }) => ({ path, title, line, under })) }))
   write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side }))
   write("tokens.css", tokens(all.inks) + all.style)
   const found = pages.flatMap(sought)
@@ -106,6 +106,7 @@ function sought(p: Page): Entry[] {
   let under = all[0]
   for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) {
     if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "" }))
+    else if ("items" in b) for (const { id, name, ...rest } of b.items) all.push({ t: name, s: all[0].t, p: `${p.path}#${id}`, x: words(rest).join(" ") })
     else if (!("frame" in b)) under.x += " " + words(b).join(" ")
   }
   for (const e of all) e.x = [...new Set(e.x.toLowerCase().split(/[^\p{L}\p{N}_@./-]+/u).map((w) => w.replace(/^[./]+|[./-]+$/g, "")))].filter((w) => w.length > 1).join(" ")

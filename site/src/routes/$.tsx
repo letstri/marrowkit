@@ -17,7 +17,7 @@ export const Route = createFileRoute("/$")({
 function Doc({ path }: { path: string }) {
   const p = use(page(path)!)
   const heads = p.blocks.flatMap((b) => ("h" in b && b.h === 2 ? [b] : []))
-  const next = every[every.findIndex((e) => e.path === path) + 1]
+  const next = every.slice(every.findIndex((e) => e.path === path) + 1).find((e) => !e.under)
   return (
     <>
       <main className="text doc" id="content">

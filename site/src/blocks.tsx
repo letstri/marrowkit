@@ -1,5 +1,5 @@
-import { Link, useNavigate } from "@tanstack/react-router"
-import { useRef, useState, type MouseEvent } from "react"
+import { Link, useLocation, useNavigate } from "@tanstack/react-router"
+import { useEffect, useRef, useState, type MouseEvent } from "react"
 import type { Drawn, DrawnCode } from "../gen/draw.ts"
 import type { Layer } from "../gen/layers.ts"
 import type { Cell } from "../gen/page.ts"
@@ -8,6 +8,9 @@ import { at } from "./pages"
 /** The blocks of a page, in order. */
 export function Blocks({ blocks }: { blocks: Drawn[] }) {
   const go = useNavigate()
+  // An item one was sent to is open.
+  const hash = useLocation({ select: (l) => l.hash })
+  useEffect(() => { const at = hash ? document.getElementById(hash)?.closest("details") : undefined; if (at && !at.open) { at.open = true; at.scrollIntoView() } }, [hash])
   // A link in the written text goes as the Router's own do.
   const follow = (e: MouseEvent) => {
     const a = (e.target as Element).closest?.("a")
@@ -25,6 +28,7 @@ function One({ b }: { b: Drawn }) {
   if ("html" in b) return <div className="prose" {...raw(b.html)} />
   if ("code" in b) return b.fold ? <details className="fold"><summary>{b.fold}</summary><Code {...b} /></details> : <Code {...b} />
   if ("columns" in b) return <div className="two">{b.columns.map((c, i) => <div key={i}>{c.map((x, j) => <One key={j} b={x} />)}</div>)}</div>
+  if ("items" in b) return <div className="items">{b.items.map((i) => <details key={i.id} id={i.id}><summary><code>{i.name}</code> <span>{i.line}</span></summary><Code code={i.code} file={i.file} />{i.doc && <div className="prose" {...raw(i.doc)} />}</details>)}</div>
   if ("index" in b) return <ul className="index">{b.index.map((i) => <li key={i.path}><Link to={i.path}>{i.title}</Link><span>{i.line}</span></li>)}</ul>
   if ("layers" in b) return <Layers layers={b.layers} small={b.small} />
   if ("frame" in b) return <div className="stage scroll" data-frame={b.frame} role="group" aria-label={`${b.frame.replace("on-", "")}, as the kit draws it`} tabIndex={b.label ? 0 : undefined}><div className="only-light" {...raw(b.light)} /><div className="only-dark" {...raw(b.dark)} /></div>

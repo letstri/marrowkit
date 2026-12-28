@@ -7,6 +7,8 @@ import type { Layer } from "./layers.ts"
 /** A cell of a table: words, or code. */
 export type Cell = string | { code: string }
 export type Code = { code: string; lang: string; file?: string; /** What it is, when it is shut until it is asked for. */ fold?: string }
+/** A public item, shut until it is asked for. */
+export type Listed = { id: string; name: string; line: string; code: string; file: string; doc: string }
 export type Block =
   | { h: 2 | 3; text: string; id: string }
   | { prose: string }
@@ -15,8 +17,9 @@ export type Block =
   | { frame: string; light: string; dark: string; label?: true }
   | { columns: Block[][] }
   | { layers: Layer[]; small: boolean }
+  | { items: Listed[] }
   | { index: { path: string; title: string; line: string }[] }
-export type Page = { path: string; title: string; line: string; section: string; blocks: Block[]; from: string }
+export type Page = { path: string; title: string; line: string; section: string; blocks: Block[]; from: string; /** It is reached from another page, and in no list beside the pages. */ under?: true }
 
 export const slug = (words: string) => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")
 export const h = (text: string, level: 2 | 3 = 2): Block => ({ h: level, text, id: slug(text) })
@@ -39,6 +42,7 @@ export function markdown(p: Page): string {
     if ("table" in b) return [b.table.head, b.table.head.map(() => "---"), ...b.table.rows.map((r) => r.map(cell))].map((r) => `| ${r.join(" | ")} |`).join("\n")
     if ("layers" in b) return ["| Layer | What it does | Parts | Stands on | Take only this if |", "|---|---|---|---|---|", ...b.layers.map((l) => `| ${l.name} | ${l.line} | ${l.parts.map((p) => `[${p.name}](${p.to.startsWith("/") ? base + p.to : p.to}): ${p.line}`).join("; ")} | ${l.id === "app" ? "what you take" : l.on.join(", ")} | ${l.only ?? ""} |`)].join("\n")
     if ("frame" in b) return `(A picture of it: ${b.frame.replace("on-", "")}.)`
+    if ("items" in b) return b.items.map((i) => [`### ${i.name}`, fence({ code: i.code, lang: "blood", file: i.file }), i.doc].filter(Boolean).join("\n\n")).join("\n\n")
     if ("index" in b) return b.index.map((i) => `- [${i.title}](${base}${twin(i.path)}): ${i.line}`).join("\n")
     return ""
   })

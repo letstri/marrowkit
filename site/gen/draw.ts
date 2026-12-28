@@ -1,6 +1,6 @@
 import { Marked } from "marked"
 import { createHighlighter, type ThemeRegistration } from "shiki"
-import type { Block, Page } from "./page.ts"
+import type { Block, Listed, Page } from "./page.ts"
 import grammar from "./blood.grammar.ts"
 import { base } from "./files.ts"
 
@@ -60,12 +60,14 @@ export type Drawn =
   | DrawnCode
   | Extract<Block, { table: unknown } | { frame: unknown } | { layers: unknown } | { index: unknown }>
   | { columns: Drawn[][] }
+  | { items: Listed[] }
 export type DrawnCode = { code: string; file?: string; fold?: string }
 export type DrawnPage = Omit<Page, "blocks" | "from"> & { blocks: Drawn[]; from: string }
 
 export function drawn(b: Block): Drawn {
   if ("prose" in b) return { html: html(b.prose) }
   if ("code" in b) return { code: coloured(b.code, b.lang).join("\n"), file: b.file, fold: b.fold }
+  if ("items" in b) return { items: b.items.map((i) => ({ ...i, code: coloured(i.code, "blood").join("\n"), doc: i.doc && html(i.doc) })) }
   if ("columns" in b) return { columns: b.columns.map((c) => c.map(drawn)) }
   return b
 }

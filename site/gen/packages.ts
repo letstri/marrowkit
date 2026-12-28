@@ -1,5 +1,5 @@
 import { items } from "./blood.ts"
-import { item } from "./components.ts"
+import { listed } from "./components.ts"
 import { read, sources, there } from "./files.ts"
 import { dep, layerOf } from "./layers.ts"
 import { blocks, relink, section } from "./markdown.ts"
@@ -15,13 +15,18 @@ function how(name: string): Block[] {
 export function packages(): Page[] {
   const table = section("README.md", "The packages")
   const names = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`))
-  return names.map((name) => {
+  return names.flatMap((name): Page[] => {
     const gives = new RegExp(`^\\| \\[${name}\\]\\([^|]*\\| ([^|]+) \\|`, "m").exec(table)?.[1]
     if (!gives) throw new Error(`README.md says nothing of ${name} under The packages`)
     const from = `${name}/README.md`
-    return {
-      path: "/packages/" + name, title: name, line: gives[0].toUpperCase() + gives.slice(1) + ".", section: layerOf(name).id === "release" ? "Build and release" : "Packages", from,
-      blocks: [...how(name), ...blocks(relink(section(from), from), from, true), h("Every public item"), ...sources(name).flatMap((f) => items(f)).flatMap(item)],
-    }
+    const all = sources(name).map((f) => ({ file: f, items: items(f) })).filter((f) => f.items.length)
+    const sect = layerOf(name).id === "release" ? "Build and release" : "Packages", n = all.reduce((n, f) => n + f.items.length, 0)
+    return [{
+      path: "/packages/" + name, title: name, line: gives[0].toUpperCase() + gives.slice(1) + ".", section: sect, from,
+      blocks: [...how(name), ...blocks(relink(section(from), from), from, true), { prose: `Next: [every public item of ${name}](/packages/${name}/all), ${n} of them.` }],
+    }, {
+      path: `/packages/${name}/all`, title: `All of ${name}`, line: "Every public item: its declaration, and what is written over it.", section: sect, from, under: true,
+      blocks: [{ prose: `How it is used: [${name}](/packages/${name}).` }, ...all.flatMap((f) => [h(f.file.split("/").at(-1)!), listed(f.items)])],
+    }]
   })
 }
