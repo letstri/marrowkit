@@ -161,7 +161,7 @@ on Blood's `ui`, with no component of the kit, and fetches `marrow` alone. Befor
 1. **Apple's command line tools**: `xcode-select --install`, a window a person answers. They bring `git` and `clang`.
 2. **Access to MarrowKit**, which is private: an account that may read its repository, and a credential `git` finds by itself,
    since Blood fetches packages with `git` and asks nothing. `gh auth login`, then `gh auth setup-git`.
-3. **The clone**, and **Blood** at the version its `workspace.blood` pins: `sh install.sh --version 0.0.24` in the clone puts it in
+3. **The clone**, and **Blood** at the version its `workspace.blood` pins: `sh install.sh --version 0.0.25` in the clone puts it in
    `~/.blood`, checked against its checksums. `~/.blood/bin` has to be on the `PATH`.
 4. `examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes --kit <MarrowKit's https address>`. It fetches Blood's
    own packages once. Without `--kit` the new app fetches it from that clone, which then has to stay where it is.
