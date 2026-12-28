@@ -1,11 +1,12 @@
 import { base } from "./files.ts"
+import type { Layer } from "./layers.ts"
 
 // What a page is: its head, and blocks. A person's page and a generated one are the same thing, drawn
 // by src/blocks.tsx and written as Markdown here.
 
 /** A cell of a table: words, or code. */
 export type Cell = string | { code: string }
-export type Code = { code: string; lang: string; file?: string }
+export type Code = { code: string; lang: string; file?: string; /** What it is, when it is shut until it is asked for. */ fold?: string }
 export type Block =
   | { h: 2 | 3; text: string; id: string }
   | { prose: string }
@@ -13,6 +14,7 @@ export type Block =
   | { table: { head: string[]; rows: Cell[][] }; label: string }
   | { frame: string; light: string; dark: string; label?: true }
   | { columns: Block[][] }
+  | { layers: Layer[]; small: boolean }
   | { index: { path: string; title: string; line: string }[] }
 export type Page = { path: string; title: string; line: string; section: string; blocks: Block[]; from: string }
 
@@ -22,7 +24,7 @@ export const h = (text: string, level: 2 | 3 = 2): Block => ({ h: level, text, i
 const cell = (c: Cell) => (typeof c === "string" ? c : c.code && "`" + c.code + "`").replaceAll("|", "\\|").replaceAll("\n", " ")
 const fence = (b: Code) => {
   const marks = "`".repeat(Math.max(3, ...[...b.code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
-  return `${b.file ? `${b.file}:\n\n` : ""}${marks}${b.lang}\n${b.code}\n${marks}`
+  return `${b.file ?? b.fold ? `${b.file ?? b.fold}:\n\n` : ""}${marks}${b.lang}\n${b.code}\n${marks}`
 }
 /** Where the same page is as Markdown. */
 export const twin = (path: string) => (path === "/" ? "/index" : path) + ".md"
@@ -35,6 +37,7 @@ export function markdown(p: Page): string {
     if ("prose" in b) return b.prose.replace(/\]\(\//g, `](${base}/`)
     if ("code" in b) return fence(b)
     if ("table" in b) return [b.table.head, b.table.head.map(() => "---"), ...b.table.rows.map((r) => r.map(cell))].map((r) => `| ${r.join(" | ")} |`).join("\n")
+    if ("layers" in b) return ["| Layer | What it does | Parts | Stands on | Take only this if |", "|---|---|---|---|---|", ...b.layers.map((l) => `| ${l.name} | ${l.line} | ${l.parts.map((p) => `[${p.name}](${p.to.startsWith("/") ? base + p.to : p.to}): ${p.line}`).join("; ")} | ${l.id === "app" ? "what you take" : l.on.join(", ")} | ${l.only ?? ""} |`)].join("\n")
     if ("index" in b) return b.index.map((i) => `- [${i.title}](${base}${twin(i.path)}): ${i.line}`).join("\n")
     return ""
   })

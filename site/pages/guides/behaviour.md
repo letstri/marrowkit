@@ -1,8 +1,8 @@
 ---
 title: Behaviour
 line: What people expect of a window without thinking of it, and what gives it to yours: focus, layers, selection, scroll.
-section: Guides
-order: 21
+section: Behaviour
+order: 40
 ---
 
 Blood's `ui` draws and lays out. The rest of how a window behaves is [prim](/packages/prim)'s, with no look of its own.

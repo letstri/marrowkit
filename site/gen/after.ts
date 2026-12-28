@@ -54,8 +54,8 @@ for (const [path, t] of html) for (const m of t.replace(/<script[\s\S]*?<\/scrip
 for (const [path, t] of twin) for (const m of t.replace(/^(`{3,})[\s\S]*?^\1$/gm, "").replace(/`[^`\n]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)) lead(path, m[1])
 for (const [from, to] of Object.entries(MOVED)) { must(paths.has(to), `host.ts: ${to} is no page`); must(!paths.has(from), `host.ts: ${from} is a page`) }
 
-// The kit is not open: no page gives a way to its repository or says a licence.
-for (const [path, t] of [...html, ...twin]) for (const [, shut] of t.matchAll(/(github\.com\/(?!anomalyco\/)[\w-]+|git clone|source: \.Git|\bMIT\b|open[- ]source)/gi)) wrong.push(`${path} says "${shut}"`)
+// The kit is private: a page names its repository only as the address one fetches from, and says no licence.
+for (const [path, t] of [...html, ...twin]) for (const [, shut] of t.replaceAll("https://github.com/wannabespace/marrowkit.git", "").matchAll(/(github\.com\/(?!anomalyco\/)[\w-]+|\bMIT\b|open[- ]source)/gi)) wrong.push(`${path} says "${shut}"`)
 
 // No page gives a command that would fetch nothing.
 if (!installers.length) for (const [path, t] of [...html, ...twin]) must(!/\/install\.(sh|ps1)\b/.test(t), `${path} names an installer that is not there`)

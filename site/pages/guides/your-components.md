@@ -1,20 +1,24 @@
 ---
-title: Components of your own
-line: A plain function, written as the kit's are.
-section: Guides
-order: 25
+title: Your copy of the kit
+line: The components are files of your app. How they get there, how to change one, how to write one.
+section: Components
+order: 32
 ---
 
-The kit is files an app owns. A component of yours is one more file.
+## Changing one
 
-It is a plain function, generic over the message type, taking the theme last. It writes every state it has
-itself, so a view that uses it writes no style. The kit's title is a small one:
+Edit its file in `kit/`. The tests that come with it say what no longer holds: `blood test`.
+
+## Writing one
+
+A plain function, generic over the message type, the theme last. It writes every state it has, so a view that uses it
+writes no style. One that takes a body is `@inline`.
 
 ```blood file=kit/page.blood region=title
 ```
 
-One that takes a body is `@inline`, and a new one must be too.
+## Starting an app on it
 
-## Changing one of the kit's
+An app made by [Install](/install) has all of this. By hand:
 
-Edit the file: the copy is the app's. The tests that come with the kit then say what no longer holds.
+{{include kit/README.md#Starting an app on it}}

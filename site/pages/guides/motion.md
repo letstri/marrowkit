@@ -1,8 +1,8 @@
 ---
 title: Motion
 line: Bitmaps change in steps, boxes move on a spring, and Reduce Motion keeps what helps.
-section: Guides
-order: 23
+section: Components
+order: 33
 ---
 
 The kit's look is drawn in whole cells, and its motion follows: a mark changes in a few steps, never by a

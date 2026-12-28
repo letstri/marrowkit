@@ -1,59 +1,37 @@
 ---
 title: MarrowKit Cloud
-line: A page that builds, signs and releases your Blood app, in your own GitHub Actions. What it does, what works today and what does not.
-section: Cloud
+line: Build, sign and release a Blood app from a page, on a computer or a phone.
+section: Build and release
 order: 90
 ---
 
-MarrowKit is one product in two parts. The libraries are what an app is made with, and most of this site is about them.
-MarrowKit Cloud is where an app is built, signed and released when you would rather not do that on your own Mac:
-[cloud.marrowkit.com](https://cloud.marrowkit.com).
+It is not open to everybody: at [cloud.marrowkit.com](https://cloud.marrowkit.com) you can sign in only if an organisation there
+has let your GitHub login in. The app needs a window, and none of MarrowKit's components.
 
-The app may use MarrowKit's components or none of them. It has to be written in Blood and to have a window.
+## Your Mac or the cloud
 
-## Two ways to build, sign and release
-
-You can do all of it with the command line on your own Mac, or with the cloud. Neither needs the other, and both give the same
-files: a zip, a disk image, their checksums, and the feed from which installed copies update.
-
-| | The command line | MarrowKit Cloud |
+| | On your Mac | MarrowKit Cloud |
 |---|---|---|
-| You work | in a terminal, with `./marrow release` | on a page, from a computer or a phone |
-| The app is built on | your Mac | a Mac of GitHub's, in your own GitHub Actions |
-| Account | none | GitHub's, to sign in |
-| The certificate, for a signed build | in your Mac's keychain | in the secrets of your own repository |
-| People download the app from | any host you choose | MarrowKit Cloud |
+| You work | in a terminal: `./marrow release` | on a page |
+| Built on | your Mac | a Mac of GitHub's, in your own GitHub Actions |
+| Account | none | GitHub |
+| Certificate | your keychain | your repository's secrets |
+| People download from | any host you choose | dl.marrowkit.com |
 
-Both read one description of the app, `ship.blood`. [marrow](/packages/marrow) is the command line, and
-[Builds and releases on GitHub](/guides/github) is the workflow that the cloud starts.
+Both give the same files from one `ship.blood`, and neither needs the other.
 
-## What the cloud does
+## What it does
 
-1. **Builds.** A press starts the workflow in your repository, and the page shows each step as it goes and where one failed.
-2. **Keeps the files** of the build.
-3. **Releases.** A signed build is given to everybody who has the app, or first to 5, 25 or 50 in a hundred of them. The first
-   download has an address that stays the same.
-4. **Takes a release back.** The one before it is served again. A copy that has updated already stays as it is.
+- **A build** starts with a press and shows each step, and where one failed. Its files are kept.
+- **A release** goes to everybody, or first to 5, 25 or 50 in a hundred of the copies.
+- **Taking one back** serves the one before again. A copy that has updated already stays as it is.
 
-It keeps no source code. Of the files in your repository it can read two, `package.blood` and `workspace.blood`, to see whether the
-app has a window.
+It keeps no source code. It reads two files of your repository: `package.blood` and `workspace.blood`.
 
-## What is there, and what is not
+## Not yet
 
-{{columns}}
-### Works today
+- Signing up.
+- Intel Macs, Windows, Linux, and programs without a window.
+- A certificate kept by the cloud.
 
-- Blood apps with a window, for macOS on Apple silicon.
-- Builds in your own GitHub Actions.
-- Signing with a certificate that your own repository holds.
-- Sign-in with GitHub, for the logins that an organisation in the cloud has let in.
-
-### Not yet
-
-- Signing up. A login that no organisation has let in is refused.
-- Intel Macs, Windows and Linux, and programs without a window.
-- Signing with a certificate that the cloud keeps for you.
-- The `marrow` program, which uses the cloud from a terminal. It cannot be downloaded.
-- MarrowKit for everybody. A build takes `marrow` from its private repository, so only those who can read that can set an app up:
-  [where it stands](/start).
-{{end}}
+Next: [the workflow it starts](/guides/github).
