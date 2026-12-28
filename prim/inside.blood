@@ -13,6 +13,9 @@ pub const MARK_PRIM: u8 = 225u8
 /// The traversal index `mark` asks `ui` to leave, to find the mark it then takes over.
 priv const MARK_SEEK: i32 = 1347569997
 
+/// The payload kind of what selectable text says of itself (`text_mark`), in words.
+const MARK_TEXT: u8 = 226u8
+
 /// `mark`, and where among the frame's marks it is; none with no node to leave it on.
 fn put_mark<Msg>(mut v: ui.View<Msg>, bits: u32, stamp: u32) -> Option<u64> {
     // `ui` keeps the target node to itself, so it is asked to mark it (a traversal index no view
@@ -111,6 +114,47 @@ fn word_mark<Msg>(mut v: ui.View<Msg>, k: u64, text: str) {
     v.decl.marks[k].value_at = v.decl.bytes.len().to_u32()
     v.decl.marks[k].value_len = text.len().to_u32()
     v.decl.bytes.push_bytes(text)
+}
+
+/// Leaves `words` on the target node: a group's id on what takes its presses (`group`), or what `leaf` says.
+fn text_mark<Msg>(mut v: ui.View<Msg>, group: bool, words: str) {
+    let .Some(k) = put_mark(mut v, if group { 1u32 } else { 0u32 }, 0u32) else { return }
+    v.decl.marks[k].extra = MARK_TEXT
+    word_mark(mut v, k, words)
+}
+
+/// A leaf of selectable text the last frame drew: its group, its place there, its node, and for an end of the
+/// selection in it which end that is and the bytes it falls on.
+@derive(Copy, Eq, Show)
+struct Text { group: ui.Id, leaf: u64, id: ui.Id, from: Option<(u64, u64, u64)> = .None, to: Option<(u64, u64, u64)> = .None }
+
+/// The leaves the last frame drew, in the order declared; one in no group is none.
+fn texts_of<Msg>(scene: ui.Scene<Msg>) -> Vec<Text> {
+    let d = scene.slab.v.decl
+    let bytes: [u8] = d.bytes.view_of()
+    let groups: Vec<(u32, u64)> = []
+    let leaves: Vec<(u32, Vec<str>)> = []
+    for mk in d.marks {
+        if mk.extra != MARK_TEXT { continue }
+        let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
+        if hi > bytes.len() { continue }
+        let words = std.text.from_utf8_lossy(bytes[lo..hi])
+        if mk.aux0 == 1u32 { groups.push((mk.node, words.parse_u64() ?? 0)) } else { leaves.push((mk.node, words.split(" "))) }
+    }
+    let out: Vec<Text> = []
+    for (node, w) in leaves {
+        let at = d.parent[node.to_u64()]
+        while at != ui.NO_NODE && !groups.any(|g| g.0 == at) { at = d.parent[at.to_u64()] }
+        let .Some(k) = groups.find_index(|g| g.0 == at) else { continue }
+        out.push(Text { group: ui.Id { bits: groups[k].1 }, leaf: w[0].parse_u64() ?? 0, id: d.id[node.to_u64()], from: end_words(w, 1), to: end_words(w, 4) })
+    }
+    out
+}
+
+/// The three numbers `leaf` says of an end, from word `i` on; none for one that is in another leaf.
+priv fn end_words(w: Vec<str>, i: u64) -> Option<(u64, u64, u64)> {
+    if w.len() < i + 3 || w[i] == "-" { return .None }
+    .Some((w[i].parse_u64() ?? 0, w[i + 1].parse_u64() ?? 0, w[i + 2].parse_u64() ?? 0))
 }
 
 /// The words of the tooltip left on node `id` (`tips`), as the last frame declared it.

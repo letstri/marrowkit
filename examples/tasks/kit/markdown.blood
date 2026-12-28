@@ -456,10 +456,9 @@ priv const PAN_BY: f32 = 60.0
 @derive(Eq)
 pub enum MarkdownMsg {
     Press { p: prim.Press },
-    /// Everything selected (⌘A), and what is selected copied (⌘C): its first byte in its first text,
-    /// and its last in its last.
+    /// Everything selected (⌘A), and what is selected copied (⌘C).
     All { group: ui.Id },
-    Copy { from: u64, to: u64 },
+    Copy { group: ui.Id },
     CopyCode { block: u64 },
     /// The button that said Copied is itself again, unless another copy came since.
     Copied { copies: u64 },
@@ -479,9 +478,9 @@ pub enum MarkdownDid { Nothing, Open { href: str }, Copy { text: str, source: st
 /// `HOLD`, and what is the app's to do is the answer.
 pub fn Markdown.on<Msg>(mut m: Markdown, msg: MarkdownMsg, mut r: prim.Root, mut c: ui.Cmds<Msg>, wrap: |MarkdownMsg| -> Msg) -> MarkdownDid {
     match msg {
-        .Press { p } => r.press(prim.Press { leaves: m.leaves(p.group), ..p }),
-        .All { group } => r.press(prim.Press { push: .All, x: 0.0, y: 0.0, group, owner: group, leaves: m.leaves(group) }),
-        .Copy { from, to } => return m.taken(r.sel, from, to),
+        .Press { p } => r.press(p.clone()),
+        .All { group } => r.press(prim.Press { push: .All, x: 0.0, y: 0.0, group, owner: group }),
+        .Copy { group } => return m.taken(r.sel.span(group)),
         .CopyCode { block } => if block < m.blocks.len() {
             m.copied = .Some(block)
             m.copies += 1
@@ -537,30 +536,12 @@ priv fn MarkdownBlock.texts(b: MarkdownBlock) -> u64 {
     }
 }
 
-/// The texts drawn under `group`, the id of what `markdown` draws, in reading order.
-fn Markdown.leaves(m: Markdown, group: ui.Id) -> Vec<ui.Id> {
-    let out: Vec<ui.Id> = []
-    for j in 0..m.blocks.len() {
-        let b = m.blocks[j]
-        let body = group.index(j).child("f").child("b").child("body")
-        match b.kind {
-            .Rule => {}
-            .Code => out.push(body.child("code").child("card").child("pan").child("lines").child("at").child("w").child("text")),
-            .Table => {
-                let rows = body.child("table").child("pan").child("lines").child("at").child("rows")
-                for ri in 0..b.cells.len() { for ci in 0..b.aligns.len() { out.push(rows.index(ri).child("cells").index(ci).child("w").child("text")) } }
-            }
-            _ => out.push(body.child("w").child("text")),
-        }
-    }
-    out
-}
-
-/// What selection `s` holds, from byte `from` of its first text to `to` of its last: list items with
-/// their marks, a table's cells by tabs.
-priv fn Markdown.taken(m: Markdown, s: prim.Selection, from: u64, to: u64) -> MarkdownDid {
-    if s.empty() { return .Nothing }
-    let (lo, hi) = (std.num.min(s.anchor.leaf, s.focus.leaf), std.num.max(s.anchor.leaf, s.focus.leaf))
+/// What the selection holds of this text, `p` what it holds of its group (`prim.Selection.span`), as it reads and as it
+/// is written: list items with their marks, a table's cells by tabs. It needs nothing drawn, so of texts that read
+/// on from one to the next (`prim.Selection.along`) an app copies each this way, those out of sight too.
+pub fn Markdown.taken(m: Markdown, p: prim.Span) -> MarkdownDid {
+    if !p.on || !p.known { return .Nothing }
+    let (lo, hi) = (p.from, p.to)
     let out = ""
     let (first, last): (Option<u64>, u64) = (.None, 0)
     let n: u64 = 0
@@ -573,11 +554,10 @@ priv fn Markdown.taken(m: Markdown, s: prim.Selection, from: u64, to: u64) -> Ma
                 if n + i < lo || n + i > hi { continue }
                 let cell = b.kind == .Table
                 let whole = runs_text(if cell { b.cells[i / b.aligns.len()][i % b.aligns.len()] } else { b.runs })
-                let a = if n + i == lo { std.num.min(from, whole.len()) } else { 0 }
-                let z = if n + i == hi { std.num.max(std.num.min(to, whole.len()), a) } else { whole.len() }
+                let part = p.text(n + i, whole)
                 if cell && !got.is_empty() { got.push(if i % b.aligns.len() == 0 { "\n" } else { "\t" }) }
-                if !cell && a == 0 { got.push(b.lead()) }
-                got.push(whole[a..z])
+                if !cell && (n + i > lo || p.from_byte == 0) { got.push(b.lead()) }
+                got.push(part)
             }
             if first is .None { first = .Some(j) } else { out.push(if b.in_list() && m.blocks[last].in_list() { "\n" } else { "\n\n" }) }
             last = j
@@ -645,10 +625,8 @@ pub fn markdown<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, m: Markdown, w: f
 /// true, or draws nothing and answers false: a fence is then code, an image a link to it.
 pub fn markdown_with<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, m: Markdown, w: f32, r: prim.Root, t: Theme, on: |MarkdownMsg| -> Msg, slot: |mut ui.View<Msg>, u64, f32| -> bool) {
     let g = v.scope_id().child(key)
-    let mine = r.sel.group == g && !r.sel.empty()
-    let (lo, hi) = (std.num.min(r.sel.anchor.leaf, r.sel.focus.leaf), std.num.max(r.sel.anchor.leaf, r.sel.focus.leaf))
+    let held = r.sel.span(g)
     let looks = markdown_stamp([t.fg, t.muted, t.link, t.input, t.hairline, t.selection, t.pill], w)
-    let (from, to): (u64, u64) = (0, 0)
     v.col(key, ui.Box { w: .Fixed { pt: w } }) { mut v =>
         let n: u64 = 0
         // How far down the column is, and what stands in for the blocks not built since the last that was.
@@ -668,8 +646,8 @@ pub fn markdown_with<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, m: Markdown,
             if how == .Gap { gap += h } else {
                 if gap > 0.0 { v.spacer("gap$j", .Fill, .Fixed { pt: gap }) }
                 gap = 0.0
-                let lit = mine && n + k > lo && n <= hi
-                let stamp = markdown_mix(markdown_mix(markdown_mix(looks, b.made), if lit { r.sel.stamp() ^ n } else { 0 }), (m.pans.at("$j") * 8.0).to_f64().to_u64() * 2 + (if m.copied == .Some(j) { 1 } else { 0 }))
+                let lit = held.on && n + k > held.from && n <= held.to
+                let stamp = markdown_mix(markdown_mix(markdown_mix(looks, b.made), if lit { held.stamp ^ n } else { 0 }), (m.pans.at("$j") * 8.0).to_f64().to_u64() * 2 + (if m.copied == .Some(j) { 1 } else { 0 }))
                 let tick: Option<Msg> = if m.ticks && !(b.task is .None) { .Some(on(MarkdownMsg.Tick { block: j })) } else { .None }
                 let clip = if how == .Boxed { v.style(ui.Style { clip_children: true }) } else { ui.StyleId.none() }
                 v.col_ix(j, ui.Box { style: clip, w: .Fill, h: if how == .Boxed { .Fixed { pt: h } } else { .Hug }, pad: ui.Insets { top } }) { mut v =>
@@ -683,23 +661,15 @@ pub fn markdown_with<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, m: Markdown,
                     }
                 }
             }
-            // Where in the text the selection's two ends are, for its copy.
-            if mine && r.sel.focused && k > 0 && b.kind != .Rule {
-                for l in [lo, hi] {
-                    if l < n || l >= n + k { continue }
-                    let (a, z) = markdown_cut(mut v, b, l - n, room, quoted, r.sel.cut(g, l), t)
-                    if l == lo { from = a }
-                    if l == hi { to = z }
-                }
-            }
             n += k
         }
         if gap > 0.0 { v.spacer("gap", .Fill, .Fixed { pt: gap }) }
     }
-    prim.select_input(mut v, r.sel, g, g, 0, [], { p => on(MarkdownMsg.Press { p: p.clone() }) })
+    prim.select_input(mut v, r.sel, g, g, 0, { p => on(MarkdownMsg.Press { p: p.clone() }) })
     v.describe(0u8, "Text")
     prim.all_key(mut v, on(MarkdownMsg.All { group: g }))
-    if mine && r.sel.focused { prim.copy_key(mut v, on(MarkdownMsg.Copy { from, to })) }
+    // Among texts that read on from one to the next the copy is the app's, which has them all.
+    if held.on && !r.sel.empty() && r.sel.focused && !r.sel.reads_on(g) { prim.copy_key(mut v, on(MarkdownMsg.Copy { group: g })) }
 }
 
 /// Block `j` as the app draws it, and whether it did.
@@ -766,38 +736,6 @@ priv fn block_inks<Msg>(mut v: ui.View<Msg>, b: MarkdownBlock, i: u64, quoted: b
         .Html => Inks.plain_as(ink(mut v, TEXT_CODE, MONO, t.muted), TEXT_CODE, MONO),
         _ => markdown_inks(mut v, TEXT_BODY, SANS, if quoted { t.muted } else { t.fg }, t),
     }
-}
-
-/// What of `lines` the part `cut` covers, as byte offsets in the text they were laid from.
-pub fn cut_bytes<Msg>(mut v: ui.View<Msg>, lines: Vec<Line>, k: Inks, cut: prim.Cut) -> (u64, u64) {
-    let base: u64 = 0
-    let from: Option<u64> = .None
-    let to: u64 = 0
-    for li in 0..lines.len() {
-        let line = lines[li]
-        if li > 0 && line.hard { base += 1 }
-        if cut.on && li >= cut.from_line && li <= cut.to_line {
-            let (b0, _, b1, _) = line_cut(mut v, line, k, cut, li)
-            if from is .None { from = .Some(base + b0) }
-            to = base + std.num.max(b0, b1)
-        }
-        base += line.text().len()
-    }
-    (from ?? 0, to)
-}
-
-/// Which bytes of text `i` of block `b` the selection's part `cut` covers, laid out as it is drawn.
-priv fn markdown_cut<Msg>(mut v: ui.View<Msg>, b: MarkdownBlock, i: u64, room: f32, quoted: bool, cut: prim.Cut, t: Theme) -> (u64, u64) {
-    if cut.from_line == 0 && cut.from_x <= -prim.SPOT_FAR && cut.to_line == prim.LINE_LAST { return (0, std.u64.MAX) }
-    let k = block_inks(mut v, b, i, quoted, t)
-    if b.kind == .Table {
-        let (widths, _) = table_widths(mut v, b, room - CARD_X * 2.0 - HAIRLINE * 2.0, t)
-        let c = i % b.aligns.len()
-        let lines = lay(mut v, b.cells[i / b.aligns.len()][c], k, widths[c])
-        return cut_bytes(mut v, lines, k, cut)
-    }
-    let lines = lay(mut v, b.runs, k, if b.kind == .Code { NO_WIDTH } else { room })
-    cut_bytes(mut v, lines, k, cut)
 }
 
 /// The width at which nothing wraps.

@@ -19,14 +19,14 @@ test "a selection cuts each leaf it spans" {
     let last = s.cut(g, 3)
     assert last.on && last.from_x == -SPOT_FAR && last.to_line == 1 && last.to_x == 5.0
     // A click without a drag selects nothing.
-    assert Selection { group: g, anchor: Spot { leaf: 1 }, focus: Spot { leaf: 1 } }.cut(g, 1) == Cut {}
+    assert Selection { group: g, anchor: Spot { leaf: 1 }, focus: Spot { leaf: 1 } }.cut(g, 1) == Cut { leaf: .Some(1) }
 }
 
 test "presses start, follow and end a drag in one group" {
     let s = Selection {}
     let g = ui.key("g")
-    s.press(Press { push: .Down, x: 1.0, y: 2.0, group: g, owner: g, tag: 4, leaves: [g.child("a")] })
-    assert s.dragging && s.fresh && s.finding && s.tag == 4 && s.leaves.len() == 1
+    s.press(Press { push: .Down, x: 1.0, y: 2.0, group: g, owner: g, tag: 4 })
+    assert s.dragging && s.fresh && s.finding && s.tag == 4
     s.press(Press { push: .Move, x: 5.0, y: 6.0, group: ui.key("h"), owner: g })
     assert s.x == 1.0
     s.press(Press { push: .Move, x: 5.0, y: 6.0, group: g, owner: g })
@@ -34,22 +34,26 @@ test "presses start, follow and end a drag in one group" {
     s.press(Press { push: .Up, x: 7.0, y: 6.0, group: g, owner: g })
     assert !s.dragging && s.x == 7.0
     s.clear()
-    assert s.empty() && s.leaves.is_empty()
+    assert s.empty()
 }
 
 test "a double click selects by words and a triple click whole leaves" {
     let g = ui.key("g")
     let s = Selection {}
-    s.press(Press { push: .Down, x: 1.0, y: 2.0, clicks: 2, group: g, owner: g, leaves: [g.child("a"), g.child("b")] })
+    s.press(Press { push: .Down, x: 1.0, y: 2.0, clicks: 2, group: g, owner: g })
     assert s.grain == 2
     s.anchor = Spot { leaf: 0, line: 1, x: 5.0 }
     s.focus = s.anchor
+    // Not found yet, it is nowhere.
+    assert !s.cut(g, 0).on
+    s.fresh = false
     // A point selects its word.
     assert !s.empty()
     let word = s.cut(g, 0)
     assert word.on && word.words && word.from_x == 5.0 && word.to_x == 5.0
-    s.press(Press { push: .Down, x: 1.0, y: 2.0, clicks: 3, group: g, owner: g, leaves: [g.child("a"), g.child("b")] })
+    s.press(Press { push: .Down, x: 1.0, y: 2.0, clicks: 3, group: g, owner: g })
     assert s.grain == 3
+    s.fresh = false
     let whole = s.cut(g, 0)
     assert whole.on && !whole.words && whole.from_line == 0 && whole.from_x == -SPOT_FAR && whole.to_line == LINE_LAST && whole.to_x == SPOT_FAR
     assert !s.cut(g, 1).on
@@ -63,7 +67,7 @@ test "a double click selects by words and a triple click whole leaves" {
 test "select all takes every leaf of the group whole" {
     let g = ui.key("g")
     let s = Selection {}
-    s.press(Press { push: .All, x: 0.0, y: 0.0, group: g, owner: g, tag: 7, leaves: [g.child("a"), g.child("b"), g.child("c")] })
+    s.press(Press { push: .All, x: 0.0, y: 0.0, group: g, owner: g, tag: 7 })
     assert !s.empty() && !s.dragging && !s.finding && s.tag == 7
     let first = s.cut(g, 0)
     assert first.on && first.from_x == -SPOT_FAR && first.to_x == SPOT_FAR
@@ -90,19 +94,72 @@ test "a word is a run of one kind of character round a point" {
 test "a Shift-press in the group selected extends it from its anchor; elsewhere it starts anew" {
     let g = ui.key("g")
     let s = Selection {}
-    s.press(Press { push: .Down, x: 1.0, y: 2.0, group: g, owner: g, leaves: [g.child("a")] })
+    s.press(Press { push: .Down, x: 1.0, y: 2.0, group: g, owner: g })
     s.press(Press { push: .Up, x: 9.0, y: 2.0, group: g, owner: g })
     s.anchor = Spot { leaf: 0, line: 0, x: 1.0 }
     s.focus = Spot { leaf: 0, line: 0, x: 9.0 }
     s.finding = false
-    s.press(Press { push: .Down, x: 30.0, y: 2.0, group: g, owner: g, leaves: [g.child("a")], extend: true })
+    s.press(Press { push: .Down, x: 30.0, y: 2.0, group: g, owner: g, extend: true })
     assert !s.fresh && s.dragging && s.finding && s.anchor == Spot { leaf: 0, line: 0, x: 1.0 } && s.x == 30.0
     // Another group: Shift or not, a new selection there.
     let h = ui.key("h")
-    s.press(Press { push: .Down, x: 4.0, y: 2.0, group: h, owner: h, leaves: [h.child("a")], extend: true })
+    s.press(Press { push: .Down, x: 4.0, y: 2.0, group: h, owner: h, extend: true })
     assert s.fresh && s.group == h
     // Nothing selected yet: a Shift-press is a plain one.
     let e = Selection {}
-    e.press(Press { push: .Down, x: 4.0, y: 2.0, group: g, owner: g, leaves: [g.child("a")], extend: true })
+    e.press(Press { push: .Down, x: 4.0, y: 2.0, group: g, owner: g, extend: true })
     assert e.fresh && e.group == g
+}
+
+test "groups that read on are taken from one end to the other, whatever lies between, whichever way" {
+    let (a, b, c, d) = (ui.key("a"), ui.key("b"), ui.key("c"), ui.key("d"))
+    let s = Selection { group: c, to: a, anchor: Spot { leaf: 1, line: 0, x: 5.0 }, focus: Spot { leaf: 2, line: 1, x: 7.0 } }
+    s.along([d, a, b, c])
+    assert s.groups() == [a, b, c] && s.reads_on(d) && !s.reads_on(ui.key("other"))
+    assert !s.span(d).on && !s.span(ui.key("other")).on && !s.cut(d, 0).on
+    // The first from where it begins, the last to where it ends, what is between whole.
+    let first = s.span(a)
+    assert first.on && first.from == 2 && first.to == LEAF_LAST && first.to_byte == BYTE_LAST && !first.known
+    assert !s.cut(a, 1).on && s.cut(a, 2).from_x == 7.0 && s.cut(a, 2).starts && !s.cut(a, 2).stops && s.cut(a, 9).on
+    let mid = s.span(b)
+    assert mid.on && mid.known && mid.from == 0 && mid.from_byte == 0 && mid.to_byte == BYTE_LAST && mid.text(4, "all") == "all"
+    let last = s.span(c)
+    assert last.from == 0 && last.to == 1 && !last.known && s.cut(c, 1).to_x == 5.0 && s.cut(c, 1).stops && !s.cut(c, 2).on
+    // What shows of the one between does not change as the ends move.
+    s.focus = Spot { leaf: 0, line: 0, x: 1.0 }
+    assert s.span(b).stamp == mid.stamp && s.span(a).stamp != first.stamp && s.stamp() != 0
+    // More rows, in another place: the same ones. One of an end's gone: nothing.
+    s.along([ui.key("e"), d, a, b, ui.key("f"), c])
+    assert s.groups() == [a, b, ui.key("f"), c]
+    s.along([ui.key("e"), d, b, c])
+    assert s.empty() && s.groups().is_empty()
+}
+
+test "a press reaches the groups that read on with its own, and no other" {
+    let (g, h, z) = (ui.key("g"), ui.key("h"), ui.key("z"))
+    let s = Selection {}
+    s.along([g, h])
+    s.press(Press { push: .Down, x: 1.0, y: 2.0, group: g, owner: g, tag: 3 })
+    s.fresh = false
+    s.anchor = Spot { x: 1.0 }
+    s.focus = Spot { x: 9.0 }
+    s.press(Press { push: .Up, x: 9.0, y: 2.0, group: g, owner: g })
+    // Shift in one that reads on keeps the anchor; the press that drags is that one's.
+    s.press(Press { push: .Down, x: 4.0, y: 2.0, group: h, owner: h, tag: 4, extend: true })
+    assert !s.fresh && s.group == g && s.tag == 3 && s.owner == h && s.grip == h
+    s.press(Press { push: .Move, x: 6.0, y: 2.0, group: g, owner: g })
+    assert s.x == 4.0
+    s.press(Press { push: .Up, x: 7.0, y: 2.0, group: h, owner: h })
+    assert !s.dragging && s.x == 7.0
+    // In one that does not, it starts anew.
+    s.press(Press { push: .Down, x: 4.0, y: 2.0, group: z, owner: z, extend: true })
+    assert s.fresh && s.group == z
+}
+
+test "what a span holds of a text is its bytes, never half a character" {
+    let p = Span { on: true, from: 1, from_byte: 2, to: 2, to_byte: 3 }
+    assert p.text(0, "abcdef") == "" && p.text(1, "abcdef") == "cdef" && p.text(2, "abcdef") == "abc" && p.text(3, "abcdef") == ""
+    assert Span { on: true, from: 0, from_byte: 1, to: 0, to_byte: 3 }.text(0, "éà") == "é"
+    assert Span { on: true, from: 0, from_byte: 9, to: 0, to_byte: 20 }.text(0, "abc") == ""
+    assert Span {}.text(0, "abc") == ""
 }
