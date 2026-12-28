@@ -94,14 +94,14 @@ yet (§8).
 | UI SDK | Ours | Behaviour by behaviour |
 | --- | --- | --- |
 | Modality, focus ring | `prim.Focus`, `Root.ring_at` | [=] ring only where the keyboard brought focus, never round text, none in a window behind · [=] focus moved by code is ringed only if a key caused it · [ours 2] a press leaves no focus on a button · [≠] a key pressed after a pointer's focus should ring it (browsers do; ours never) |
-| Roving focus | `prim.group`, `picks`, `rove` | [=] **one Tab stop a composite** · [=] entering lands on the remembered or the chosen item · [=] arrows by axis, Home, End, round · [=] `loop` off stays at the end (`rove` always goes round) [≠] · [∅] Left and Right swap right to left · [∅] a disabled item that still takes the keyboard · [=] a field in a group keeps its caret keys until its end (`prim.steps_out`) · [=] arrows with Option, Ctrl, Cmd left alone |
+| Roving focus | `prim.group`, `picks`, `rove` | [=] **one Tab stop a composite** · [=] entering lands on the remembered or the chosen item · [=] arrows by axis, Home, End, round · [=] `loop` off stays at the end (`rove` always goes round) [≠] · [=] Left and Right swap right to left · [∅] a disabled item that still takes the keyboard · [=] a field in a group keeps its caret keys until its end (`prim.steps_out`) · [=] arrows with Option, Ctrl, Cmd left alone |
 | Typeahead | `prim.Menu` | [=] buffer of 500 ms · [=] one letter looks after the lit row, more from it · [=] the same letter again steps on · [=] Space joins a running buffer · [=] at a label's start, disabled skipped · [∅] accents folded (`prim.fold` on `components` does it) |
 | Layers: Escape | `prim.Layer`, `dismiss`, `root`, `over` | [=] innermost only, a press a level · [=] a modal one keeps it from what is under · [∅] something inside may take Escape first (a field with text) by rule, not by luck of binding order · [∅] not while composing text |
 | Layers: outside press | `prim.Popup`, `Layer.out` | [=] menus, popovers: on press **down** · [=] non-modal popover: the press also reaches what it hit · [=] a menu swallows it · [≠] a dialog counts the whole click, so a selection dragged out does not close it · [=] one press closes every non-modal level |
 | Layers: reasons | `prim.Why` | [=] every close says why (Escape, outside, focus left, window behind, item taken, trigger) · [∅] a layer that may not be dismissed, and its refused attempt told |
 | Layers: focus | `Focus.sync`, `Opened` | [=] opened by key: home ringed; by pointer: unringed · [=] closed: back to the opener when a key opened it and it is still there · [ours 3] pointer-opened: to the home below · [=] modal: Tab **goes round inside** · [=] non-modal: Tab leaving closes it (`FocusOut`) · [=] window behind closes menus · [=] where focus first lands: an autofocus mark (`prim.first`), else the first control, a group's being its one stop; with neither nothing in it (theirs: the panel) · [∅] opener gone: what had the keyboard before · [=] closing a parent closes its children |
 | Hover intent | `Root.tip`, `TIP_MS`, `TIP_WARM_MS`, `Layer.rest` | [=] tooltip after 600 ms · [=] warm window 400 ms after one closed · [=] the next in the window at once · [=] keyboard focus shows it at once · [=] a press hides it until the pointer leaves and returns · [=] Escape hides it and closes nothing else · [=] the window going behind hides it, and coming back does not bring it · [=] a submenu after 100 ms · [=] a popover after 300 ms, gone at once (`Manner.Peek`) · [∅] a hover card, 600/300 · [≠] a key pressed on its control hides it (ours: a press does; Enter that a button takes is not seen by the root) · [=] the bridge: trigger and panel each 4 pt larger, the pointer may cross between · [=] the safe triangle for submenus |
-| Placement | `prim.place_at`, `place` | [=] four sides, three alignments · [=] flips only to the opposite side · [≠] only when that side overflows strictly less (ours: when it does not fit and the other has more room; same in effect, hold it by a scenario) · [=] shifts inside 8 pt of the edges · [≠] never shifted off its anchor · [∅] lies over its anchor when neither side fits · [=] a menu's height capped to its room, scrolling inside · [∅] sides named by reading direction · [∅] an arrow |
+| Placement | `prim.place_at`, `place` | [=] four sides, three alignments · [=] flips only to the opposite side · [≠] only when that side overflows strictly less (ours: when it does not fit and the other has more room; same in effect, hold it by a scenario) · [=] shifts inside 8 pt of the edges · [≠] never shifted off its anchor · [∅] lies over its anchor when neither side fits · [=] a menu's height capped to its room, scrolling inside · [=] sides named by reading direction (`place_at`'s `rtl`) · [∅] an arrow |
 | Presence, reduced motion | `kit/motion`, `FrameIn.still` | [ours 11] · [=] under Reduce Motion nothing moves |
 | Announce | `Root.say`, `FrameOut.said` | [=] a polite and an assertive channel, what comes in one frame said as one · [∅] "N results" 500 ms after typing rests · [=] "Loading" after a second pending · [=] a toast is said as it comes to show; a field's error is a live region |
 | Selection of several | `prim.Listing` | [=] one, turned beside the rest (Command, or Space in a list of checks), extended from an anchor, all and none again · [=] a range begun anew lets the last one go, with Command keeps it |
@@ -160,7 +160,7 @@ yet (§8).
 Ours and not UI SDK's: the dock (tabs and splits), text selection across blocks, the editor, Markdown, the
 image viewer, the question card. They keep their behaviour and join the family of §4.
 
-**Counts** (marks in the two tables above): 124 same, 11 different and to follow, 16 different and ours stays, 53 missing, 8 rows being made on `components`, 4 rows not to be copied.
+**Counts** (marks in the two tables above): 165 same, 12 different and to follow, 17 different and ours stays, 29 missing, 8 rows being made on `components`, 4 rows not to be copied.
 
 ## 4. The composition
 
@@ -244,6 +244,11 @@ own message (`prim.picks`) and the root moves the keyboard to the item that is `
 keeps it. Where they only move (toggles, a toolbar) the group says so (`prim.group(mut v, .Some(.Across))`) and the root binds
 them. Neither needs a value, and there is no `prim.Rove`: what a menu remembers beyond its popup is one highlight a panel and
 the letters typed, and the second is a value of its own (`prim.Typed`) that a listbox and a tree take as it is.
+
+Right to left `ui` mirrors what every box holds, a box's padding with it. So what stands at a place in window points (a panel, a
+tooltip, the ring, a dock's panes) is in a box that reads left to right (`prim.placed`), and what is in it reads as the page does. An arrow is
+turned where it is heard (`prim.facing`), so `rove`, a menu and a tree know only on and back. A dock keeps its panes and tabs where they
+were put, and its arrows and drags with them: UI SDK has none to follow, and a split a person made at the right is at the right.
 
 A menu is one flat list: a row that holds a menu is followed by its rows, `depth` 1 more (Blood has no type that holds a list of
 itself in an enum's payload, and a flat list needs no path to say which row was taken). The keyboard stays on the first panel's
@@ -432,7 +437,7 @@ Sizes: S about a day, M two or three, L four or five.
 | 6 | **Dialog family**: Tab round inside; first focus by rule; the popover opened by hover; non-modal dialog; a close that waits. Done, but the drawer, which waits for `components` | a dialog holds the keyboard without a flicker | M | `Popup.layer` and `confirm_home`: the home goes |
 | 7 | **Values**: `prim.step_key`; number input with hold to repeat; a divider outside a dock with Home, End, Enter and collapse; track press; meter. Done, but `prim.Slider` and the scrubber, which wait for `components` | arrows on everything with a value | M | `audio_bar(seek)` |
 | 8 | **Lists**: listbox with several chosen; tabs with panels; toolbar; tree; keys over rows not built, place and count read. Done | long and nested lists by keyboard | L | nothing |
-| 9 | **Right to left**: `Rove`, `Slider`, seams, submenus and `place_at` read `v.rtl()`; `group-rtl` on every specimen | Arabic and Hebrew apps are not mirrored wrongly | S | `Side.After`, `Before` become by reading direction |
+| 9 | **Right to left**: groups, picks, trees, menus and the panels beside them, dividers and `place_at` read `v.rtl()`; a scenario of it for each. Done, but the slider, which waits for `components` | Arabic and Hebrew apps are not mirrored wrongly | S | `Side.After`, `Before`, `Along.Start`, `End` go by reading direction |
 | 10 | Segmented date and time input, the list at the caret, hover card: only if an app asks | | L | |
 
 Steps 1 and 2 are what a person feels in the first minute; 3 and 4 carry the composition; after 4 every new

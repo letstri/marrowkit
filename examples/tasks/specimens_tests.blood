@@ -147,7 +147,7 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
         "tree" => tree(mut v, "one", "Files", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 200.0 } }, b.list, b.rows(), b.list_kind(), b.root, 200.0, t, { move e => Bmsg.List { e } }),
         "toolbar" => toolbar(mut v, "one", "Tools") { mut v =>
             for i in 0..3u64 {
-                if b.from == "field" && i == 1 {
+                if b.from.ends_with("field") && i == 1 {
                     v.col("room", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v =>
                         text_field(mut v, "find", "Find", "", "", b.words, .Outline, false, .None, t, { move text => Bmsg.Write { text } }) { mut v => prim.steps_out(mut v, b.root, { move e => Bmsg.Root { e } }) }
                     }
@@ -161,7 +161,7 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
         },
         "number" => number_field(mut v, "one", "Count", b.count, COUNTED, NUMBER_W, false, t, { move e => Bmsg.Count { e } }),
         "divider" => divider(mut v, "one", "Width of the list", b.width, WIDE, .Across, false, 60.0, t, { e => Bmsg.Width { e } }),
-        "seam" => v.stack("one", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 60.0 } }) { mut v =>
+        "seam" => v.stack("one", ui.Box { style: v.style(prim.placed()), w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 60.0 } }) { mut v =>
             let ts = prim.Tiles { groups: [prim.Group { id: 1, tabs: ["Notes"] }] }
             let _ = ts.split(1, prim.Zone.Right, "Plan")
             prim.seams(mut v, b.root, ts, prim.Area { w: 200.0, h: 60.0 }, { move _e => Bmsg.Said { what: "seam" } })
@@ -174,7 +174,7 @@ impl ui.App<Bmsg> for Bench {
     fn draw(b: Bench, mut v: ui.View<Bmsg>) {
         let t = Theme.dark().rooted(b.root)
         let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
-        v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { direction: if b.from.starts_with("rtl") { .RightToLeft } else { .Inherit } }) }) { mut v =>
             if b.from == "enter" { v.key(ui.KeyIn.Enter, ui.Mods {}, Bmsg.Said { what: "enter" }) }
             prim.root(mut v, b.root, b.layers(), { move e => Bmsg.Root { e } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_4), justify: if b.from == "low" { .End } else { .Start } }) { mut v =>
@@ -347,3 +347,43 @@ test "parity: menus and selects" { probe.assert_parity([.Menu, .Select, .Submenu
 test "parity: dialogs, popovers and what closes them" { probe.assert_parity([.Dialog, .Alert, .Beside, .Popover, .Peek], specimens(), bench) }
 test "parity: tooltips and toasts" { probe.assert_parity([.Tooltip, .Toast], specimens(), bench) }
 test "parity: values, lists and dates" { probe.assert_parity([.Slider, .Number, .Divider, .Seam, .Listbox, .Tree, .LongList, .Command, .Combobox, .Accordion, .Calendar], specimens(), bench) }
+
+test "parity: with motion reduced nothing of it changes" {
+    probe.assert_parity([.Button, .Checkbox, .Switch, .Radio, .Tabs, .Toggles, .Toolbar, .Panels, .Menu, .Select, .Submenu, .Dialog, .Alert, .Beside, .Popover, .Peek, .Tooltip, .Toast, .Number, .Divider, .Seam, .Listbox, .Tree, .LongList], specimens(), bench, true)
+}
+
+test "right to left: a menu, the one beside it and the ring stand at their control, not in a mirror" {
+    let p = bench("submenu", "rtl")
+    bench_rests(mut p)
+    p.key(.Tab)
+    bench_rests(mut p)
+    p.key(.Tab)
+    bench_rests(mut p)
+    let at = p.get(.Button, "File").rect
+    let ring = p.scene.rect_of(top().child("focus").child("ring")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert std.f32.abs(ring.x - at.x) < 1.0 && std.f32.abs(ring.w - at.w) < 1.0
+    // The bench is at the right, and its menu ends where its control does.
+    assert at.x > 240.0
+    p.key(.Enter)
+    bench_rests(mut p)
+    let one = p.scene.rect_of(panel_id(top(), "menu")) ?? at
+    assert std.f32.abs(one.x + one.w - at.x - at.w) < 1.0
+    p.key(.Down)
+    bench_rests(mut p)
+    p.key(.Left)
+    bench_rests(mut p)
+    let two = p.scene.rect_of(panel_id(top(), "menu-1")) ?? at
+    assert two.w > 0.0 && two.x + two.w <= one.x + 1.0
+}
+
+/// The page's loop until it rests.
+priv fn bench_rests(mut p: probe.Page<Bench, Bmsg>) {
+    for _ in 0..12u64 {
+        let (msgs, again) = probe.Bench.turn(mut p.app.state, mut p.scene, prim.FrameIn { now: 1000000000 + p.now_ns.to_i64() })
+        let told = !msgs.is_empty()
+        for m in move msgs { p.send(m) }
+        p.scene.invalidate()
+        p.frame()
+        if !told && !again { return }
+    }
+}

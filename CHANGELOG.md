@@ -110,6 +110,10 @@ Take the new `kit/` and the packages together.
   value of your own.
 - New: `listbox` and `tree` (`prim.Listing`), of one row chosen, several or checks; `toolbar` and `rule_up`, and `prim.steps_out`
   for a field in one; `tabbed`, tabs over the panel each shows. `Row` has `indent` and `state`.
+- Right to left (`direction: .RightToLeft` on the window's root) Left and Right change places in groups, trees, menus and dividers, and a menu opens
+  the other way. `Side.After` and `Before`, `Along.Start` and `End` go by reading direction: `prim.place_at` takes `v.rtl()` last. A box
+  of yours that stands at a place in window points has the style `prim.placed()`.
+- A spinner and a skeleton under Reduce Motion are no frames drawn from the clock.
 - `virtual_list` takes the rows it always builds before the theme: `[]`, or `listing.keeps(items)` where the keyboard goes about in it.
 - `prim.scroller` takes `{ m => … }` with a `prim.ScrollMsg`, handed to `scrolled.on(m)` where `scrolled.drag(kind, dy)` was;
   `RootMsg.Thumb` is `RootMsg.Scroll { list, m }`. A press on its track pages, and Escape puts a drag of its thumb back.

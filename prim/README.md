@@ -115,6 +115,11 @@ on its way to. The app hands it every message (`m.on(e, rows, mut root)`) and le
 on each row, and `m.layer(panels, home, wrap)` among the layers. `Layer.rest` is a message for when the pointer has
 rested a while, for any layer that waits: `FrameOut.sends` brings it. `prim.Typed` is the typing alone.
 
+Right to left (`ui.Style { direction: .RightToLeft }` on the window's root) Left and Right change places in every group, tree and menu,
+and `place_at` takes `v.rtl()`: `After` is then the left, and `Start` the right edge. `ui` mirrors what a box holds, so
+one whose padding is a place in window points (a panel, a ring, a tile) has the style `prim.placed()`, and what is in it
+`direction: prim.reads_on(rtl)`. `prim.facing(key, rtl)` turns an arrow of your own. A dock's panes stand where they were put.
+
 The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim.FieldPress`,
 `prim.rove`, `prim.place_at`, `prim.window` (equal rows of which only those in view are built),
 `prim.Column` (the same for rows of any height), `prim.Tiles`, the editor's layout and drawing.
@@ -181,7 +186,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                 prim.drags(mut v, d, key, key, true, .Some(open), { move e => Msg.Dock { e } })
             }
         }
-        v.stack("groups", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: at.x } }) { mut v =>
+        v.stack("groups", ui.Box { style: v.style(prim.placed()), w: .Fill, h: .Fill, pad: ui.Insets { left: at.x } }) { mut v =>
             let (boxes, _) = d.layout(a.tiles, at)
             for b in boxes {
                 let g = a.tiles.groups[a.tiles.at(b.group) ?? 0].clone()
@@ -205,7 +210,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
         // layout as it will be, or the gap in a strip.
         prim.dock_sheet(mut v, d, { move e => Msg.Dock { e } })
         if d.landing(a.tiles) is .Some(l) {
-            v.col("land", ui.Box { pad: ui.Insets { left: l.x, top: l.y } }) { mut v =>
+            v.col("land", ui.Box { style: v.style(prim.placed()), pad: ui.Insets { left: l.x, top: l.y } }) { mut v =>
                 v.rect("box", ui.Box { style: v.style(ui.Style { border: .Some(ui.Color.srgb(59u8, 130u8, 246u8, 1.0)), border_w: 2.0 }), w: .Fixed { pt: l.w }, h: .Fixed { pt: l.h } })
                 v.decorative()
             }

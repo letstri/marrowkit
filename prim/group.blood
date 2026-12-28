@@ -17,6 +17,8 @@ const GROUP: u32 = 16384u32
 const GROUP_ACROSS: u32 = 32768u32
 const GROUP_DOWN: u32 = 65536u32
 const CURRENT: u32 = 131072u32
+/// It reads right to left. (The bit is one `root.blood` left free.)
+const GROUP_RTL: u32 = 4096u32
 
 /// The target node is a composite: Tab stops at it once, on the item marked `current`, else the one
 /// that had the keyboard last, else its first. With `moves` the arrows (and Home and End) take the
@@ -28,18 +30,19 @@ pub fn group<Msg>(mut v: ui.View<Msg>, moves: Option<Arrows> = .None) {
         .None => 0u32,
         .Some(a) => (if a == Arrows.Down { 0u32 } else { GROUP_ACROSS }) | (if a == Arrows.Across { 0u32 } else { GROUP_DOWN }),
     }
-    mark(mut v, GROUP | by, 0u32)
+    mark(mut v, GROUP | by | (if v.rtl() { GROUP_RTL } else { 0u32 }), 0u32)
 }
 
 /// The target node, an item of a group, is the one chosen there: where Tab comes.
 pub fn current<Msg>(mut v: ui.View<Msg>) { mark(mut v, CURRENT, 0u32) }
 
 /// The target node is item `i` of a group of `n` whose arrows pick as they go (radios, tabs): each
-/// of `arrows`, and Home and End, sends `pick` of the item it goes to, round past either end. The
+/// of `arrows`, and Home and End, sends `pick` of the item it goes to, round past either end (right to left, Left goes on). The
 /// keyboard follows once that item is the `current` one; an app that does not take the pick keeps it.
 @inline
 pub fn picks<Msg>(mut v: ui.View<Msg>, i: u64, n: u64, arrows: Arrows, pick: |u64| -> Msg) {
-    for k in GROUP_KEYS { if goes(k, i, n, arrows) is .Some(to) { v.on_key(k, ui.Mods {}, pick(to)) } }
+    let rtl = v.rtl()
+    for k in GROUP_KEYS { if goes(facing(k, rtl), i, n, arrows) is .Some(to) { v.on_key(k, ui.Mods {}, pick(to)) } }
 }
 
 /// The field just closed is an item of a group whose arrows move (a toolbar's search): it keeps its keys, and lets
@@ -67,9 +70,9 @@ pub fn goes(key: ui.KeyIn, at: u64, n: u64, arrows: Arrows) -> Option<u64> {
 }
 
 /// A control Tab could stop at, as the last frame showed it: the group it is an item of (0: none), or
-/// lies inside an item of (`deep`), whether it is the chosen one, and how the group's arrows move.
+/// lies inside an item of (`deep`), whether it is the chosen one, how the group's arrows move, and whether it reads right to left.
 @derive(Copy, Eq, Show)
-pub struct Stop { id: ui.Id, group: u64 = 0, deep: bool = false, current: bool = false, moves: Option<Arrows> = .None }
+pub struct Stop { id: ui.Id, group: u64 = 0, deep: bool = false, current: bool = false, moves: Option<Arrows> = .None, rtl: bool = false }
 
 /// The arrows a group's mark says move the keyboard in it.
 fn moves_of(bits: u32) -> Option<Arrows> {
@@ -118,7 +121,7 @@ pub fn Root.step_to(r: Root, key: ui.KeyIn) -> ui.Id {
     let .Some(arrows) = s.moves else { return ui.Id.none() }
     let items = [x.id for x in r.stops if x.group == s.group && !x.deep]
     let .Some(at) = items.find_index(|x| x == s.id) else { return ui.Id.none() }
-    if goes(key, at, items.len(), arrows) is .Some(to) { items[to] } else { ui.Id.none() }
+    if goes(facing(key, s.rtl), at, items.len(), arrows) is .Some(to) { items[to] } else { ui.Id.none() }
 }
 
 /// After a frame, before focus is read: the stops there are now, the item each group had the
