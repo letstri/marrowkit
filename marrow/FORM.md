@@ -1,0 +1,41 @@
+# The form of ./marrow
+
+For a program that finds `./marrow` in a project. For an app of your own you need none of it: [marrow](README.md).
+
+Another program may find `./marrow` in a project, ask it what it does and hand it a command. It may count on this, and on
+nothing else of the file:
+
+- The first line is `#!/bin/sh`. The second begins with `# marrow 1:`, where 1 is the form; it goes up only when a caller
+  that knew the one before would be wrong. Read both lines before running it: it is code of the project's.
+- `./marrow --about --json` prints one line of JSON and ends, in a few milliseconds: nothing is built or fetched, and Blood need
+  not be there. Members are only ever added.
+
+  ```text
+  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"dev","args":"[-- args]","does":"run the program from its source"}, …]}
+  ```
+
+- It may be started from any folder; it goes to its own. Pass the arguments whole and in order.
+- It takes no process between: the terminal, standard input and output are the caller's, and `dev` ends with the program's own
+  exit code. SIGTERM sent to it ends it and what it runs. SIGINT and SIGHUP are to reach its process group, as a
+  terminal's do; a step already handed to a tool of macOS may finish by itself.
+- Exit codes:
+
+| Code | Means |
+|---|---|
+| 0 | done |
+| 1 | a step or the build failed; what failed said why |
+| 2 | refused before anything was made: the message says what to change |
+| 3 | not signed in where a command needs it |
+| 4 | the other side was not reached: the same command may be tried again |
+| 5 | a person has to confirm; kept for that, and given by nothing yet |
+| 6 | the project has no window, and marrow makes apps with a window for now |
+| 128 + n | ended by signal n |
+
+- With `--json` a command that stops ends with one line: `{"ok": false, "code": 6, "error": "…", "next": "…"}`. Code 6 has two
+  members more, `"cause": "noWindow"` and `"kind": "none"`. `doctor --json` that finds nothing missing ends with `{"ok": true, "kind": "window"}`.
+- `kind` is `window` when `package.blood` names `ui.app` among its `deps`; `unknown` when it does not and has an `ffi` of its own,
+  which may open one; else `none`. `doctor`, `build` and `release` stop at `none` before anything runs. The built program has
+  the last word: one that links none of AppKit, Cocoa and SwiftUI is `none`, and no bundle is laid out. A helper or a tool
+  inside an app's bundle is not asked. A window that comes from another package needs `ui.app` named in the app's own `deps` too.
+
+`./marrow launcher` writes the file again as the pinned version has it, and any command says when it is another's.

@@ -1,10 +1,81 @@
 # marrow
 
-From a Blood app to an application people install: a bundle with its icon and Info.plist, signed, notarized, a zip, a
-disk image, their checksums and the feed an updater reads. Any app written in Blood that opens a window will do, with
-MarrowKit's components or without; today for macOS on Apple silicon alone. A program that calls it, `ship.blood` in the app's folder,
-is the app's own command; what the app is, that file says once. Depends on `std` and on [update](../update), whose feed it
-writes, and uses only tools that come with macOS and its command line tools.
+`./marrow release` makes an app people can install from any Blood app with a window: a signed bundle, a zip, a disk image,
+checksums and the feed its updates come from. macOS on Apple silicon only. It needs no account and no server but Apple's notary.
+
+## The command
+
+```text
+./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app; --bare: with none of the kit
+./marrow doctor      # what this Mac lacks, each with how to get it
+./marrow config      # the description as read, the file names, the Info.plist it will write
+./marrow dev         # the program, from its source
+./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
+./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
+./marrow release --profile notes-notary    # for other people's Macs, signed by your Developer ID
+./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back; --from: the feed served now
+```
+
+`./marrow` runs the program that the app's `package.lock` pins. `./marrow help` lists every command and flag.
+
+- Each command is printed before it runs, and the first that fails stops the rest.
+- It never takes a password, a key or a token: `--identity` and `--profile` are names, which macOS looks up in your keychain.
+- With `--profile` and no `--identity` it takes the one Developer ID of this Mac, and guesses none of several.
+- `publish` makes a draft release, which nobody sees until a person publishes it.
+
+What to know before others install the app: [signing and updates](../docs/SHIPPING.md).
+
+| Code | Means |
+|---|---|
+| 0 | done |
+| 1 | a step or the build failed; what failed said why |
+| 2 | refused before anything was made: the message says what to change |
+| 3 | not signed in where a command needs it |
+| 4 | the other side was not reached: the same command may be tried again |
+| 5 | a person has to confirm; kept for that, and given by nothing yet |
+| 6 | the project has no window, and marrow makes apps with a window for now |
+| 128 + n | ended by signal n |
+
+A program that calls `./marrow` may count on [its form](FORM.md).
+
+## From a Mac with nothing on it
+
+```text
+xcode-select --install                                    # Apple's command line tools: git and clang
+gh auth login && gh auth setup-git                        # an account that may read MarrowKit, which is private
+git clone <MarrowKit's https address> && cd marrowkit
+sh install.sh --version 0.0.24                            # Blood, into ~/.blood; put ~/.blood/bin on your PATH
+blood pkg fetch                                          # once: what the clone stands on
+examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
+```
+
+`--bare` makes one window with none of the kit. No Apple account is needed until the app is for other people; `./marrow doctor` says what is missing.
+
+## Adding it to an app
+
+Run it in a clone of MarrowKit, which is private today:
+
+```text
+examples/tasks/marrow add ~/code/notes --id com.example.notes --kit <address>
+```
+
+`<address>` is that of MarrowKit's own repository, as its clone was given it. The app has a window, a `version` in its `package.blood` and a pinned Blood (`blood toolchain use <version>`). `--name` is the name people see,
+else the package's; `--rev` a commit, else the clone's own, which has to be pushed. Nothing is written before all of that is seen to be right. Then the app has:
+
+- in `package.blood`, one dependency and one grant, the grant in `workspace.blood` where the app is a member of one. Its other lines stay as they are;
+- `ship.blood`, the description below with a name and an identifier; `./marrow`; `dist/` in `.gitignore`; the lock;
+- the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](../docs/GITHUB.md).
+
+The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives for the umbrella package, with
+`marrow` as its `path`), after which `blood run <package>.ship.main -- launcher` writes `./marrow`, and `./marrow ci` the workflow:
+
+```text
+Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+```
+
+What is there already is left as it is, so the command may be run again. An app that has MarrowKit's umbrella package has
+`marrow` with it, and its manifest is not touched. Without `--kit` the app fetches from the address the clone was made from; from a clone with commits that are not pushed, from its folder, which no other machine has.
 
 ## The description
 
@@ -55,122 +126,9 @@ test "the README's refusals" {
 - **`min_macos`** left empty is what the linker recorded. One older than a program of the bundle was built for is refused.
 - **`dmg.background`** is a PNG exactly as large as the disk image's window, or twice that for a sharp screen.
 
-## Adding it to an app
-
-An app that exists needs one command, whatever it is made of, run in a clone of MarrowKit. Its repository is private today,
-so only a GitHub account that was given access to it can clone it: nobody else can add `marrow` to an app yet.
-
-```text
-examples/tasks/marrow add ~/code/notes --id com.example.notes --kit <address>
-```
-
-`<address>` is that of MarrowKit's own repository, as its clone was given it. The app has a window, a `version` in its `package.blood` and a pinned Blood (`blood toolchain use <version>`). `--name` is the name people see,
-else the package's; `--rev` a commit, else the clone's own, which has to be pushed. Nothing is written before all of that is seen to be right. Then the app has:
-
-- in `package.blood`, one dependency and one grant, the grant in `workspace.blood` where the app is a member of one. Its other lines stay as they are;
-- `ship.blood`, the description above with a name and an identifier; `./marrow`; `dist/` in `.gitignore`; the lock;
-- the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](../docs/GITHUB.md).
-
-The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives for the umbrella package, with
-`marrow` as its `path`), after which `blood run <package>.ship.main -- launcher` writes `./marrow`, and `./marrow ci` the workflow:
-
-```text
-Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-```
-
-What is there already is left as it is, so the command may be run again. An app that has MarrowKit's umbrella package has
-`marrow` with it, and its manifest is not touched. Without `--kit` the app fetches from the address the clone was made from; from a clone with commits that are not pushed, from its folder, which no other machine has.
-
-## The command
-
-```text
-./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app; --bare: with none of the kit
-./marrow doctor      # what this Mac lacks, each with how to get it
-./marrow config      # the description as read, the file names, the Info.plist it will write
-./marrow dev         # the program, from its source
-./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
-./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
-./marrow release --profile notes-notary    # for other people's Macs, signed by your Developer ID
-./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back; --from: the feed served now
-```
-
-`./marrow` is a few lines of shell beside `package.blood` that run the program above, so the tool is the one the app's
-`package.lock` pins. `./marrow help` lists every command and flag; [docs/SHIPPING.md](../docs/SHIPPING.md) is the whole
-way, with what is proved and what is not.
-
-- Each command is printed before it runs. The first that fails stops the rest, with its own output, and nothing is asked.
-- **Whole by itself.** It needs no account, no sign-in and no server of anyone's but Apple's notary. `publish`, for whoever
-  wants it, speaks to GitHub. The feed and the files go to any host that serves a folder over https.
-- **`doctor`** leads from nothing to an app for other people: what is missing, how each is made, and the one command to run next. It asks no
-  keychain until `--profile`, `--identity` or `--keychain` says so.
-- **The certificate**: with `--profile` and no `--identity` it takes the one Developer ID of this Mac, and guesses none of several.
-  With neither, a release is ad hoc, on every Mac alike.
-- **No secret passes through.** It takes no password, key or token. Of the keychain it asks for the names of signing
-  certificates, in `doctor` with one of those flags and where it has to pick one: `--identity` and `--profile` are
-  names, which `codesign` and `notarytool` look up.
-- Helpers are signed before the bundle, always with the hardened runtime. With no identity all is signed ad hoc: it opens on
-  the Mac that built it and is refused on another until its owner allows it.
-- `publish` makes a draft release. Nobody sees it until a person publishes it on its page.
-
-## The form of ./marrow
-
-Another program may find `./marrow` in a project, ask it what it does and hand it a command. It may count on this, and on
-nothing else of the file:
-
-- The first line is `#!/bin/sh`. The second begins with `# marrow 1:`, where 1 is the form; it goes up only when a caller
-  that knew the one before would be wrong. Read both lines before running it: it is code of the project's.
-- `./marrow --about --json` prints one line of JSON and ends, in a few milliseconds: nothing is built or fetched, and Blood need
-  not be there. Members are only ever added.
-
-  ```text
-  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"dev","args":"[-- args]","does":"run the program from its source"}, …]}
-  ```
-
-- It may be started from any folder; it goes to its own. Pass the arguments whole and in order.
-- It takes no process between: the terminal, standard input and output are the caller's, and `dev` ends with the program's own
-  exit code. SIGTERM sent to it ends it and what it runs. SIGINT and SIGHUP are to reach its process group, as a
-  terminal's do; a step already handed to a tool of macOS may finish by itself.
-- Exit codes:
-
-| Code | Means |
-|---|---|
-| 0 | done |
-| 1 | a step or the build failed; what failed said why |
-| 2 | refused before anything was made: the message says what to change |
-| 3 | not signed in where a command needs it |
-| 4 | the other side was not reached: the same command may be tried again |
-| 5 | a person has to confirm; kept for that, and given by nothing yet |
-| 6 | the project has no window, and marrow makes apps with a window for now |
-| 128 + n | ended by signal n |
-
-- With `--json` a command that stops ends with one line: `{"ok": false, "code": 6, "error": "…", "next": "…"}`. Code 6 has two
-  members more, `"cause": "noWindow"` and `"kind": "none"`. `doctor --json` that finds nothing missing ends with `{"ok": true, "kind": "window"}`.
-- `kind` is `window` when `package.blood` names `ui.app` among its `deps`; `unknown` when it does not and has an `ffi` of its own,
-  which may open one; else `none`. `doctor`, `build` and `release` stop at `none` before anything runs. The built program has
-  the last word: one that links none of AppKit, Cocoa and SwiftUI is `none`, and no bundle is laid out. A helper or a tool
-  inside an app's bundle is not asked. A window that comes from another package needs `ui.app` named in the app's own `deps` too.
-
-`./marrow launcher` writes the file again as the pinned version has it, and any command says when it is another's.
-
-## The first app on a Mac with nothing installed
-
-`marrow new` makes an app from MarrowKit's own example, so it runs in a clone of MarrowKit. With `--bare` the app is one window
-on Blood's `ui`, with no component of the kit, and fetches `marrow` alone. Before it, in order:
-
-1. **Apple's command line tools**: `xcode-select --install`, a window a person answers. They bring `git` and `clang`.
-2. **Access to MarrowKit**, which is private: an account that may read its repository, and a credential `git` finds by itself,
-   since Blood fetches packages with `git` and asks nothing. `gh auth login`, then `gh auth setup-git`.
-3. **The clone**, and **Blood** at the version its `workspace.blood` pins: `sh install.sh --version 0.0.24` in the clone puts it in
-   `~/.blood`, checked against its checksums. `~/.blood/bin` has to be on the `PATH`.
-4. `examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes`, after `blood pkg fetch` there, once.
-
-No Apple account is needed until an app is for other people. `doctor` says what is still missing.
-
 ## Limits
 
 - Apps with a window, on macOS and Apple silicon only, as Blood's `ui` is here. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
-- The proofs here notarize against stand-ins for Apple's tools, not with a real Developer ID, and start nothing on GitHub: they run the workflow's
-  own shell on this Mac.
+- The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
 - `publish` needs GitHub's command line, `gh`, signed in.
