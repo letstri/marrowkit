@@ -153,7 +153,7 @@ function lay(els: El[], ind: number, col: number, tail: number): string {
   const breaks = new Map<number, number>(), open = new Set<number>(), closed = new Set<number>()
   // [x for x in xs if x > 1], a part a line.
   const each = els.findIndex((e, i) => i > 0 && word(e, "for"))
-  if (each > 0 && !els.some((e) => word(e, "=>", "fn"))) { breaks.set(each, ind); const only = els.findIndex((e, i) => i > each && word(e, "if")); if (only > 0) breaks.set(only, ind) }
+  if (each > 0 && !els.some((e) => word(e, "=>", "fn", "impl"))) { breaks.set(each, ind); const only = els.findIndex((e, i) => i > each && word(e, "if")); if (only > 0) breaks.set(only, ind) }
   /** The width of what follows i up to where a line may next end. */
   const until = (i: number): number => {
     let n = 0

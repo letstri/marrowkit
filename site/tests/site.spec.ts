@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
-const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.json"), "utf8")) as { side: { section: string; pages: { path: string; title: string }[] }[] }
-const paths = ["/", ...site.side.flatMap((s) => s.pages.map((p) => p.path))]
+const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.json"), "utf8")) as { side: { name: string; to: string; groups: { name: string; pages: { path: string; title: string; under?: true }[] }[] }[] }
+const groups = site.side.flatMap((s) => s.groups)
+const paths = ["/", ...groups.flatMap((g) => g.pages.map((p) => p.path))]
 const tab = (browser: string) => (browser === "webkit" ? "Alt+Tab" : "Tab")
 
 /** What the page logs as wrong; a test ends by asking that it is nothing. */
@@ -39,7 +40,7 @@ const faint = (page: Page) => page.evaluate(() => {
   return [...out]
 })
 
-for (const [section, some] of [["the home page", ["/"]], ...site.side.map((s) => [s.section, s.pages.map((p) => p.path)] as const)] as const) {
+for (const [section, some] of [["the home page", ["/"]], ...groups.map((g) => [g.name, g.pages.map((p) => p.path)] as const)] as const) {
   test(`${section}: no error, nothing wider than the window, words that can be read in both themes`, async ({ page }) => {
     test.setTimeout(180_000)
     const wrong = listen(page)
@@ -95,10 +96,62 @@ test.describe("with JavaScript off", () => {
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto("/components/button")
     await expect(page.locator('[data-frame="button"]').getByText("Primary").filter({ visible: true })).toBeVisible()
-    await page.getByText("All pages").click()
-    await page.getByRole("navigation", { name: "All pages" }).getByRole("link", { name: "Screens and history" }).click()
+    // The menu has every section, and of the pages those of the one shown.
+    await page.getByText("Menu", { exact: true }).first().click()
+    const menu = page.getByRole("navigation", { name: "Menu" })
+    await expect(menu.getByRole("link", { name: "Card", exact: true })).toBeVisible()
+    await expect(menu.getByRole("link", { name: "Screens and history" })).toHaveCount(0)
+    await menu.getByRole("link", { name: "Packages" }).click()
+    await page.getByText("Menu", { exact: true }).first().click()
+    await menu.getByRole("link", { name: "Screens and history" }).click()
     await expect(page.getByRole("heading", { level: 1, name: "Screens and history" })).toBeVisible()
   })
+})
+
+test("previous and next go through a section and then into the next one", async ({ page }) => {
+  const read = site.side.flatMap((s) => s.groups.flatMap((g) => g.pages.filter((p) => !p.under).map((p) => ({ ...p, of: s.name }))))
+  const ways = page.getByRole("navigation", { name: "Before and after" })
+  for (const i of [0, ...read.flatMap((p, i) => (read[i + 1] && read[i + 1].of !== p.of ? [i, i + 1] : [])), read.length - 1]) {
+    await page.goto(read[i].path)
+    for (const [rel, to] of [["prev", read[i - 1]], ["next", read[i + 1]]] as const) {
+      const a = ways.locator(`a[rel=${rel}]`)
+      if (!to) { await expect(a).toHaveCount(0); continue }
+      await expect(a).toHaveAttribute("href", to.path)
+      await expect(a.locator("small")).toHaveText((rel === "prev" ? "Previous" : "Next") + (to.of === read[i].of ? "" : `, in ${to.of}`))
+    }
+  }
+  await page.goto("/packages/prim/all")
+  await expect(ways.getByRole("link")).toHaveText(["Previous Focus, keys and menus"])
+})
+
+test("one ring for every control: a pixel wide, two out, its corners in steps, and nothing moves for it", async ({ page, browserName }) => {
+  const picture = async (theme: "light" | "dark") => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
+    await page.goto("/components/button")
+    const door = page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Components" })
+    const box = (await door.boundingBox())!
+    for (let i = 0; i < 12 && !(await door.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press(tab(browserName))
+    expect(await door.evaluate((e) => e.matches(":focus-visible"))).toBe(true)
+    expect(await door.boundingBox()).toEqual(box)
+    // The corner of the ring, six pixels a side: "#" is its line.
+    const png = (await page.screenshot({ clip: { x: Math.round(box.x) - 3, y: Math.round(box.y) - 3, width: 6, height: 6 } })).toString("base64")
+    return page.evaluate(async (src) => {
+      const img = new Image(); img.src = "data:image/png;base64," + src; await img.decode()
+      const c = new OffscreenCanvas(6, 6).getContext("2d")!; c.drawImage(img, 0, 0)
+      const line = [...c.getImageData(5, 0, 1, 1).data].slice(0, 3)
+      return Array.from({ length: 4 }, (_, y) => Array.from({ length: 6 }, (_, x) => ([...c.getImageData(x, y, 1, 1).data].slice(0, 3).every((v, i) => Math.abs(v - line[i]) < 40) ? "#" : ".")).join(""))
+    }, png)
+  }
+  for (const theme of ["light", "dark"] as const) expect(await picture(theme), theme).toEqual(["..####", ".#....", "#.....", "#....."])
+  // Every kind of control has it, and an outline where the system's colours leave no shadow.
+  for (const [path, what] of [["/", ".find"], ["/", ".layers a"], ["/", ".src"], ["/components/button", ".side a"], ["/components/button", "summary:visible"], ["/components/button", "pre"], ["/cloud", ".hint a, .doc a"]]) {
+    await page.goto(path)
+    const at = page.locator(what).filter({ visible: true }).first()
+    await page.keyboard.press(tab(browserName))
+    await at.focus()
+    expect((await at.evaluate((e) => getComputedStyle(e).boxShadow)).split("px, ").length >= 9, `${path} ${what}`).toBe(true)
+    expect(await at.evaluate((e) => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth] }), `${path} ${what}`).toEqual(["solid", "1px"])
+  }
 })
 
 test("a page's links go without a load, and back returns", async ({ page }) => {
@@ -237,7 +290,7 @@ test("on a phone the search is a mark with a name", async ({ page }) => {
   expect(Math.min(home.width, home.height)).toBeGreaterThanOrEqual(28)
 })
 
-test("under a finger the bar has room for its doors on a phone", async ({ browser, browserName, baseURL }) => {
+test("under a finger the bar has room for its menu on a phone, which closes by Escape and a press outside", async ({ browser, browserName, baseURL }) => {
   const phone = await browser.newContext({ baseURL, hasTouch: true, ...(browserName === "firefox" ? {} : { isMobile: true }), viewport: { width: 375, height: 800 } })
   const page = await phone.newPage()
   await page.goto("/")
@@ -245,7 +298,17 @@ test("under a finger the bar has room for its doors on a phone", async ({ browse
     await page.setViewportSize({ width, height: 800 })
     expect(await page.locator(".bar").evaluate((e) => e.scrollWidth - e.clientWidth), String(width)).toBeLessThanOrEqual(0)
   }
-  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Cloud" }).click()
+  const open = page.locator(".menu summary"), menu = page.getByRole("navigation", { name: "Menu" })
+  await open.click()
+  await expect(menu.getByRole("link")).toHaveText(site.side.map((s) => s.name))
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
+  await expect(open).toBeFocused()
+  await open.click()
+  await page.mouse.click(180, 700)
+  await expect(menu).toBeHidden()
+  await open.click()
+  await menu.getByRole("link", { name: "Cloud" }).click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Build in the cloud")
   await expect(page.getByRole("main").getByRole("link", { name: "Open MarrowKit Cloud" })).toHaveAttribute("href", "https://cloud.marrowkit.com")
   await phone.close()

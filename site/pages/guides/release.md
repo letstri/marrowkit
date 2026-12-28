@@ -1,7 +1,7 @@
 ---
 title: Build and release, step by step
 line: From an app that runs on your Mac to one that people download and that updates itself.
-section: Release
+section: Build and release
 order: 69
 ---
 

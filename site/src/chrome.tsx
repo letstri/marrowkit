@@ -1,25 +1,19 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { usePreference } from "@ui-sdk/react/preferences"
-import { at, site } from "./pages"
+import { at, place, site } from "./pages"
 import { Search } from "./search"
 import { theme } from "./theme"
 
-/** The parts of the site: a name, where it leads, and the addresses that are of it. */
-const DOORS: { name: string; to: string; of: RegExp }[] = [
-  { name: "Layers", to: "/layers", of: /^\/layers\b/ },
-  { name: "Install", to: "/install", of: /^\/install\b/ },
-  { name: "Components", to: "/components", of: /^\/components\b/ },
-  { name: "Cloud", to: "/cloud", of: /^\/cloud\b/ },
-]
-
 export function Bar({ path }: { path: string }) {
+  const here = place(path)?.section
   return (
     <header className="bar">
       <Link to="/" className="brand"><span className="brand-mark" aria-hidden /><span>MarrowKit</span></Link>
       <nav aria-label="Site" className="nav">
-        {DOORS.map((d) => <Link key={d.to} className="button ghost" to={d.to} aria-current={d.of.test(path) ? "true" : undefined}>{d.name}</Link>)}
+        {site.side.map((s) => <Link key={s.name} className="button ghost" to={s.to} aria-current={s === here ? "true" : undefined}>{s.name}</Link>)}
       </nav>
+      <Menu key={path} path={path} />
       <span className="grow" />
       <Search />
       <Theme />
@@ -38,7 +32,22 @@ function Theme() {
   )
 }
 
-/** Every page, a section after another. It is a list of links and no more, so it needs no script; on a phone it folds. */
+/** The pages of the section one is in, a group after another. */
+function Pages({ path }: { path: string }): ReactNode {
+  const here = place(path)?.section
+  return here?.groups.map((g) => (
+    <section key={g.name} aria-label={g.name}>
+      {g.name !== here.name && <h2>{g.name}</h2>}
+      <ul>
+        {g.pages.filter((p) => !p.under).map((p) => (
+          <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }} aria-current={path === p.path ? "page" : path === p.path + "/all" ? "true" : undefined}>{p.title}{p.code && <code> {p.code}</code>}</Link></li>
+        ))}
+      </ul>
+    </section>
+  ))
+}
+
+/** The section's pages beside the one shown. It is a list of links and no more, so it needs no script. */
 export function Side({ path }: { path: string }) {
   const nav = useRef<HTMLElement>(null)
   // The page shown is in view in its list, which scrolls apart from the page.
@@ -46,23 +55,25 @@ export function Side({ path }: { path: string }) {
     const [box, a] = [nav.current!, nav.current!.querySelector<HTMLElement>("[aria-current]")]
     if (a && (a.offsetTop < box.scrollTop || a.offsetTop + a.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = a.offsetTop - box.clientHeight / 2
   }, [path])
-  const list = (pages: { path: string; title: string; code?: string }[]) => <ul>{pages.map((p) => <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }}>{p.title}{p.code && <code> {p.code}</code>}</Link></li>)}</ul>
-  const lists = site.side.map((all) => ({ ...all, pages: all.pages.filter((p) => !p.under) })).map((s) => {
-    // Every component is one line until a person is among them, so that what comes after is in sight.
-    const each = s.pages.filter((p) => p.path.startsWith("/components/"))
-    return (
-      <section key={s.section} aria-label={s.section}>
-        <h2>{s.section}</h2>
-        {list(s.pages.filter((p) => !each.includes(p)))}
-        {each.length > 0 && <details key={String(path.startsWith("/components/"))} open={path.startsWith("/components/")}><summary>By name</summary>{list(each)}</details>}
-      </section>
-    )
-  })
+  return <nav className="side" aria-label="Pages" ref={nav}><Pages path={path} /></nav>
+}
+
+/** On a phone the bar's sections and the list at the side are one menu: the sections, and under the present one its pages. */
+function Menu({ path }: { path: string }) {
+  const box = useRef<HTMLDetailsElement>(null)
+  const here = place(path)?.section
+  useEffect(() => {
+    const out = (e: Event) => { if (box.current?.open && !box.current.contains(e.target as Node)) box.current.open = false }
+    document.addEventListener("pointerdown", out)
+    return () => document.removeEventListener("pointerdown", out)
+  }, [])
   return (
-    <>
-      <nav className="side" aria-label="Pages" ref={nav}>{lists}</nav>
-      <details className="side-fold" key={path}><summary>All pages</summary><nav className="side" aria-label="All pages">{lists}</nav></details>
-    </>
+    <details className="menu" ref={box} onKeyDown={(e) => { if (e.key === "Escape" && box.current!.open) { box.current!.open = false; box.current!.querySelector("summary")!.focus() } }}>
+      <summary className="button ghost">Menu</summary>
+      <nav aria-label="Menu">
+        <ul>{site.side.map((s) => <li key={s.name}><Link className="menu-section" to={s.to} aria-current={s === here ? "true" : undefined}>{s.name}</Link>{s === here && <div className="side"><Pages path={path} /></div>}</li>)}</ul>
+      </nav>
+    </details>
   )
 }
 

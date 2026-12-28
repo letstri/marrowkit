@@ -2,7 +2,7 @@
 title: The app's own files
 code: native
 line: Where a built app finds its fonts and pictures, and where it may write.
-section: Release
+section: Build and release
 order: 74
 ---
 

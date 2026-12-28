@@ -3,7 +3,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@
 import { useEffect, useState } from "react"
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog"
 import { taken } from "./early"
-import { at } from "./pages"
+import { at, place } from "./pages"
 
 /** A page, a heading or a name: what it is called, where it stands, its address, the words under it, and what else people call it. */
 export type Entry = { t: string; s: string; p: string; x: string; a?: string[] }
@@ -29,6 +29,8 @@ export function rank(all: Entry[], query: string): Entry[] {
   }
   return all.map((e) => [score(e), e] as const).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).slice(0, MOST).map(([, e]) => e)
 }
+/** Where it is: the section, and in it what it is of. */
+const stands = (e: Entry) => { const s = place(e.p.split("#")[0])?.section.name; return !s || s === e.s ? e.s : `${s}, ${e.s}` }
 /** One row's own name: two may lead to one place. */
 const row = (e: Entry) => `${e.p} ${e.t}`
 
@@ -55,7 +57,7 @@ export default function Finder({ open, onOpenChange }: { open: boolean; onOpenCh
             onKeyDown={(e) => { if (e.key === "Enter" && !all && !e.nativeEvent.isComposing) setHeld(true) }} aria-label="Search" placeholder="A component, a function, a word" />
           <CommandList className="finder-list" aria-label="Found">
             {found.map((e) => (
-              <CommandItem key={row(e)} value={row(e)} label={e.t} className="finder-item"><span>{e.t}</span><small>{e.s}</small></CommandItem>
+              <CommandItem key={row(e)} value={row(e)} label={e.t} className="finder-item"><span>{e.t}</span><small>{stands(e)}</small></CommandItem>
             ))}
           </CommandList>
           <CommandEmpty className="finder-none">{!all ? "Looking…" : index ? "Nothing here is called that." : "The search did not come. Try once more."}</CommandEmpty>

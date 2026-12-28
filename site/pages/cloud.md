@@ -1,7 +1,7 @@
 ---
 title: Build in the cloud
 line: MarrowKit Cloud builds, signs and releases your app from a page, on a computer or a phone.
-section: Release
+section: Cloud
 order: 90
 ---
 

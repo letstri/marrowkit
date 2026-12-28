@@ -17,7 +17,7 @@ const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replac
 
 /** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
 const CALLED: Record<string, [string, string?]> = {
-  ask: ["Question card"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], inline: ["Paragraph with links"], listbox: ["List to choose from"],
+  ask: ["Question card"], matched: ["Search matches"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], inline: ["Paragraph with links"], listbox: ["List to choose from"],
   marks: ["Labels and shortcuts"], motion: ["Springs and times"], page: ["Page layout"], pixel: ["Icons and spinner"], row: ["List row"], sheet: ["Small table"], shown: ["File or picture"], suspense: ["Loading placeholder"],
   tabbed: ["Tabs with panels"], theme: ["Colours and sizes", "Every colour, size and font the components use."], tile: ["Tiles"], title: ["Page title"], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
 }
@@ -61,6 +61,6 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       blocks.push(h("What a screen reader is given"), { code: nodes.map((n) => `${n.role} "${n.name}"${n.off ? ", disabled" : ""}${n.on ? ", on" : ""}`).join("\n") || "words alone, nothing with a role", lang: "text" })
     }
     if (mine.length) blocks.push(h("All of it"), listed(mine.toSorted((a, b) => Number(b.name === s?.own) - Number(a.name === s?.own) || RANK[a.kind] - RANK[b.kind])))
-    return { path: "/components/" + name, title, ...(CALLED[name] && { code: name.replaceAll("-", "_") }), line, section: "Components", blocks, from }
+    return { path: "/components/" + name, title, ...(CALLED[name] && { code: name.replaceAll("-", "_") }), line, section: "By name", blocks, from }
   }).sort((a, b) => a.title.localeCompare(b.title))
 }

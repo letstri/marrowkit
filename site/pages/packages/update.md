@@ -2,7 +2,7 @@
 title: Updates
 code: update
 line: An installed app fetches its next version and takes it at the restart.
-section: Release
+section: Build and release
 order: 73
 ---
 

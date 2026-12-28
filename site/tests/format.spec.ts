@@ -27,6 +27,7 @@ const cases: Record<string, [string, string]> = {
     'let s = "a  ${ if x { "}" } else { "//" } }  b" // why:  two  spaces',
     'let s = "a  ${ if x { "}" } else { "//" } }  b" // why:  two  spaces'],
   "a line a person broke stays broken, and one that is empty stays": ["struct P {\n  a: u64,\n\n  b: u64\n}", "struct P {\n    a: u64,\n\n    b: u64\n}"],
+  "an impl stays on its line": ["impl Route for Screen {\n    fn path(r: Screen) -> str { r.0 }\n}", "impl Route for Screen {\n    fn path(r: Screen) -> str { r.0 }\n}"],
   "a manifest's list has no commas": ['deps: [\n  Dep { name: "rx" }\n  Dep { name: "ui" }\n]', 'deps: [\n    Dep { name: "rx" }\n    Dep { name: "ui" }\n]'],
   "what is not Blood comes back as it was": ["a ) b   (", "a ) b   ("],
 }
