@@ -159,9 +159,12 @@ priv fn pixels(path: str) -> (u64, u64) needs { std.sys.Process } {
     (number(after(said, "pixelWidth: ")), number(after(said, "pixelHeight: ")))
 }
 
-/// The description checked whole before anything runs: its values, then the files it names.
-priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let found = problems(app)
+/// Whether a command of the app's own runs before the build. It may make what the description names.
+priv fn makes_files(app: App) -> bool { app.hooks.any(|h| h.at == Step.BeforeBuild) }
+
+/// What is wrong with the files the description names.
+priv fn check_files(app: App, c: Ctx) -> Vec<Problem> needs { std.sys.Fs, std.sys.Process } {
+    let found: Vec<Problem> = []
     for i in 0..app.resources.len() {
         let from = app.resources[i].from.clone()
         if from.is_empty() { continue }
@@ -171,20 +174,12 @@ priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Std
     }
     for i in 0..app.helpers.len() {
         let h = app.helpers[i]
-        if h.name.lower() == c.exe.lower() { wrong(mut found, "helpers[$i].name", "${h.name} is the app's own program") }
         if h.file.is_empty() { continue }
         if !exists("${c.dir}/${h.file}") {
             wrong(mut found, "helpers[$i].file", "there is no ${h.file}")
         } else if !ask(["lipo", "-archs", "${c.dir}/${h.file}"], "").contains("arm64") { wrong(mut found, "helpers[$i].file", "${h.file} is not a program for Apple silicon") }
     }
-    if app.icon.ends_with(".png") {
-        if !exists("${c.dir}/${app.icon}") {
-            wrong(mut found, "icon", "there is no ${app.icon}")
-        } else {
-            let (w, h) = pixels("${c.dir}/${app.icon}")
-            if w != 1024 || h != 1024 { wrong(mut found, "icon", "${app.icon} is $w by $h, not 1024 by 1024") }
-        }
-    }
+    check_icon(app.icon, "${c.dir}/${app.icon}", mut found)
     let ground = app.dmg.background.clone()
     if ground.ends_with(".png") {
         if !exists("${c.dir}/${ground}") {
@@ -195,6 +190,42 @@ priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Std
             if !(w == x && h == y) && !(w == 2 * x && h == 2 * y) { wrong(mut found, "dmg.background", "${ground} is $w by $h: the window is $x by $y, and a sharp one is twice that") }
         }
     }
+    found
+}
+
+/// What is wrong with the icon at path, which the description calls name.
+priv fn check_icon(name: str, path: str, mut found: Vec<Problem>) needs { std.sys.Fs, std.sys.Process } {
+    if name.is_empty() { return }
+    if !exists(path) {
+        wrong(mut found, "icon", "there is no ${name}")
+        return
+    }
+    if name.ends_with(".png") {
+        let (w, h) = pixels(path)
+        if w != 1024 || h != 1024 { wrong(mut found, "icon", "${name} is $w by $h, not 1024 by 1024") }
+    } else if name.ends_with(".icns") {
+        // By how it begins: sips goes by its name.
+        let head = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+        if head.len() < 8 || head[0] != 105 || head[1] != 99 || head[2] != 110 || head[3] != 115 { wrong(mut found, "icon", "${name} is not an icon file") }
+    } else {
+        // iconutil leaves out what it does not know and says nothing, so each size is looked at here.
+        for s in ICON_SIZES {
+            let one = "icon_${s.1}.png"
+            if !exists("$path/$one") {
+                wrong(mut found, "icon", "${name} has no $one")
+                continue
+            }
+            let (w, h) = pixels("$path/$one")
+            if w != s.0 || h != s.0 { wrong(mut found, "icon", "${name}/$one is $w by $h, not ${s.0} by ${s.0}") }
+        }
+    }
+}
+
+/// The description checked before anything runs: its values, and the files it names unless a hook is to make them first.
+priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let found = problems(app)
+    for i in 0..app.helpers.len() { if app.helpers[i].name.lower() == c.exe.lower() { wrong(mut found, "helpers[$i].name", "${app.helpers[i].name} is the app's own program") } }
+    if !makes_files(app) { for p in check_files(app, c) { found.push(p.clone()) } }
     told(c, found)?
     if !made_of(c.version, ".-+") || !digit(c.version.byte(0)) { fail Stop { why: "package.blood: version: \"${c.version}\" is not a version, as 1.2.0", code: 2 } }
     let given = opt(c.args, "--build-number")
@@ -236,7 +267,7 @@ priv fn hooks(app: App, c: Ctx, at: Step) needs { std.sys.Process, std.sys.Stdio
     let f = facts(app, c)
     for h in app.hooks {
         if h.at != at { continue }
-        let words: Vec<str> = ["/usr/bin/env", "MARROW_STEP=${at.name()}", "MARROW_APP=${bundle(app, c)}", "MARROW_DIST=${c.dist}", "MARROW_VERSION=${f.version}", "MARROW_BUILD=${f.build}"]
+        let words: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "MARROW_STEP=${at.name()}", "MARROW_APP=${bundle(app, c)}", "MARROW_DIST=${c.dist}", "MARROW_VERSION=${f.version}", "MARROW_BUILD=${f.build}"]
         for w in h.run { words.push(w.clone()) }
         let said = sh(words, c.dir)?
         if !said.trim().is_empty() { say(said.trim()) }
@@ -250,13 +281,14 @@ priv const ICON_SIZES: [(u64, str); 10] = [(16, "16x16"), (32, "16x16@2x"), (32,
 pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     check(app, c)?
     hooks(app, c, Step.BeforeBuild)?
+    if makes_files(app) { told(c, check_files(app, c))? }
     let b = bundle(app, c)
     let stage = "${c.dist}/.marrow"
     let macos = "${b}/Contents/MacOS"
     let res = "${b}/Contents/Resources"
     let _ = sh(["rm", "-rf", b.clone(), "${b}.dSYM", stage.clone()], "")?
     let _ = sh(["mkdir", "-p", stage.clone()], "")?
-    live(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "build", c.entry.clone(), "--release", "--symbols", "-o", "${stage}/${c.exe}"], c.dir)?
+    compile(app, c, c.entry, ["--symbols", "-o", "${stage}/${c.exe}"])?
     links_window("${stage}/${c.exe}")?
     let _ = sh(["mkdir", "-p", macos.clone(), res.clone()], "")?
     let _ = sh(["cp", "${stage}/${c.exe}", "${macos}/${c.exe}"], "")?
@@ -265,7 +297,7 @@ pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     for i in 0..app.helpers.len() {
         let h = app.helpers[i]
         if h.file.is_empty() {
-            try { live(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "build", h.entry.clone(), "--release", "-o", "${stage}/${h.name}"], c.dir)? } catch {
+            try { compile(app, c, h.entry, ["-o", "${stage}/${h.name}"])? } catch {
                 Stop { .. } => {
                     let line = line_of(text_of("${c.dir}/ship.blood"), "helpers[$i].entry")
                     fail Stop { why: "ship.blood:${line}: helpers[$i].entry: ${h.entry} does not build (above)" }
@@ -281,7 +313,11 @@ pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     if !app.min_macos.is_empty() && older(app.min_macos, needs_macos) {
         told(c, [Problem { field: "min_macos", why: "${app.min_macos} is older than the ${needs_macos} its programs were built for" }])?
     }
-    if !app.icon.is_empty() {
+    if app.icon.ends_with(".icns") {
+        let _ = sh(["cp", "${c.dir}/${app.icon}", "${res}/AppIcon.icns"], "")?
+    } else if app.icon.ends_with(".iconset") {
+        let _ = sh(["iconutil", "-c", "icns", "${c.dir}/${app.icon}", "-o", "${res}/AppIcon.icns"], "")?
+    } else if !app.icon.is_empty() {
         let set = "${stage}/AppIcon.iconset"
         let _ = sh(["mkdir", "-p", set.clone()], "")?
         for s in ICON_SIZES {
@@ -309,6 +345,14 @@ pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
         fail Stop { why: "the bundle holds links (above): an update refuses them, so copy the files themselves" }
     }
     sign(app, c, "-")?
+}
+
+/// One program of the app compiled for release, by the version of Blood its folder pins.
+priv fn compile(app: App, c: Ctx, entry: str, more: Vec<str>) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let words: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "build", entry.clone(), "--release"]
+    if !app.lto.is_empty() { for w in ["--lto", app.lto.clone()] { words.push(w.clone()) } }
+    for w in more { words.push(w.clone()) }
+    live(words, c.dir)?
 }
 
 priv fn last_name(path: str) -> str {
@@ -519,9 +563,10 @@ priv fn binary(file: str, text: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Proc
 
 priv struct Need { tool: str, why: str, get: str, must: bool }
 
-/// doctor: what this Mac lacks to build, sign and notarize, how each is got, and the command to run next. Of
-/// the keychain it asks for the names of signing certificates alone, and of Apple only whether profile works.
-pub fn doctor(profile: str, keychain: str) -> bool needs { std.sys.Process, std.sys.Stdio } {
+/// doctor: what this Mac lacks to build, sign and notarize, how each is got, and the command to run next. A keychain is
+/// asked only when one of the three is named, and then for the names of signing certificates alone; Apple is asked
+/// only whether profile works.
+pub fn doctor(profile: str, who: str, keychain: str) -> bool needs { std.sys.Process, std.sys.Stdio } {
     let ok = true
     let arch = ask(["uname", "-m"], "").trim()
     if arch == "arm64" { say("ok       Apple silicon") } else {
@@ -560,10 +605,14 @@ pub fn doctor(profile: str, keychain: str) -> bool needs { std.sys.Process, std.
         return false
     }
     say("For other people's Macs, two things of yours, each made once:")
-    let ids = developer_ids(keychain)
+    let asked = !profile.is_empty() || !who.is_empty() || !keychain.is_empty()
+    let all: Vec<(str, str)> = if asked { developer_ids(keychain) } else { [] }
+    // By its name, a part of it or the letters macOS lists before it, as codesign takes one.
+    let ids = all.filter(|x| who.is_empty() || x.1.contains(who) || x.0 == who)
     for x in ids { say("ok       certificate: ${x.1}") }
     if ids.is_empty() {
-        say("absent   certificate: a Developer ID Application, which says who made the app. Get it:")
+        say(if !asked { "unseen   certificate: your keychain is not asked: ./marrow doctor --profile <name> has it name those it holds." } else if all.is_empty() { "absent   certificate: there is none that can sign for others." } else { "absent   certificate: none is named ${who}." })
+        say("         It is a Developer ID Application, which says who made the app. Get it:")
         say("           1. join the Apple Developer Program: https://developer.apple.com/programs/enroll")
         say("           2. as its Account Holder: Xcode, Settings, Accounts, Manage Certificates, +, Developer ID Application;")
         say("              without Xcode: https://developer.apple.com/account/resources/certificates/add, with a request")
@@ -580,7 +629,8 @@ pub fn doctor(profile: str, keychain: str) -> bool needs { std.sys.Process, std.
     }
     say("")
     let named = if known { profile.clone() } else { "<name>" }
-    if ids.is_empty() { say("next: ./marrow release makes it for this Mac today; for others, once the two are there: ./marrow release --profile $named") } else if ids.len() == 1 { say("next: ./marrow release --profile $named") } else { say("next: ./marrow release --profile $named --identity \"<one of the names above>\"") }
+    let by = if who.is_empty() { "" } else { " --identity \"${who}\"" }
+    if ids.is_empty() { say("next: ./marrow release makes it for this Mac today; for others, once the two are there: ./marrow release --profile $named") } else if ids.len() == 1 { say("next: ./marrow release --profile $named$by") } else { say("next: ./marrow release --profile $named --identity \"<one of the names above>\"") }
     true
 }
 
