@@ -132,14 +132,14 @@ priv fn sign_here(app: App, c: Ctx, name: str) needs { std.sys.Fs, std.sys.Proce
     if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
     let who = maker_of(c, name)?
     let tool = rcodesign()?
-    for i in 0..app.helpers.len() + 1 {
-        let helper = i < app.helpers.len()
-        let id = if helper { app.helpers[i].name.clone() } else { app.id.clone() }
-        let path = if helper { "${b}/Contents/MacOS/${id}" } else { b.clone() }
+    let signed: Vec<(str, str, Vec<Entitlement>)> = []
+    for h in app.helpers { signed.push((h.name.clone(), "${b}/Contents/MacOS/${h.name}", h.entitlements.clone())) }
+    signed.push((app.id.clone(), b.clone(), app.entitlements.clone()))
+    for (id, path, holds) in signed {
         let words = signing(tool, who, !c.args.contains("--no-timestamp"))
-        for w in ["--code-signature-flags", "runtime", "--binary-identifier", id.clone()] { words.push(w.clone()) }
+        for w in ["--code-signature-flags", "runtime", "--binary-identifier"] { words.push(w.clone()) }
+        words.push("${id}")
         ruled(c, who, id, mut words)?
-        let holds = if helper { app.helpers[i].entitlements.clone() } else { app.entitlements.clone() }
         if !holds.is_empty() {
             let file = "${c.dist}/.marrow/${id}.entitlements"
             let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
@@ -147,8 +147,8 @@ priv fn sign_here(app: App, c: Ctx, name: str) needs { std.sys.Fs, std.sys.Proce
             for w in ["--entitlements-xml-file", file] { words.push(w.clone()) }
         }
         // What is inside is signed already, each with its own.
-        if !helper { for w in ["--exclude", "**"] { words.push(w.clone()) } }
-        words.push(path)
+        if path == b { for w in ["--exclude", "**"] { words.push(w.clone()) } }
+        words.push(path.clone())
         let _ = sh(words, "")?
     }
     // It finds bytes that are not those signed. Whether macOS takes the app is for macOS to say, and for the notary.
@@ -213,20 +213,19 @@ priv fn package_here(app: App, c: Ctx, name: str, profile: str) needs { std.sys.
 }
 
 /// Signs the feed at path under id, apart from it, as codesign --detached does: the signature a file beside it.
-priv fn sign_feed_here(app: App, c: Ctx, name: str, id: str, sum: str, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let m = maker(c, name)?
+priv fn sign_feed_here(c: Ctx, m: Maker, id: str, sum: str, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let work = "${c.dist}/.marrow/feed"
     let _ = sh(["rm", "-rf", work.clone()], "")?
     let _ = sh(["mkdir", "-p", "-m", "700", work.clone()], "")?
-    let signed = try { feed_signature(c, m, id, sum, path, work)?; "" } catch { Stop { why, .. } => why }
+    let why = try { keep("${path}.sig", feed_signature(c, m, directory(id, unhex(sum), bytes_of(path)?.len()), work)?)?; "" } catch { Stop { why, .. } => why }
     // The key was there in the open, for openssl.
     let _ = sh(["rm", "-rf", work], "")?
-    if !signed.is_empty() { fail Stop { why: signed } }
+    if !why.is_empty() { fail Stop { why } }
+    let _ = sh(["chmod", "644", "${path}.sig"], "")?
 }
 
-priv fn feed_signature(c: Ctx, m: Maker, id: str, sum: str, path: str, work: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let len = bytes_of(path)?.len()
-    let what = directory(id, unhex(sum), len)
+/// The signature of what, as codesign keeps one apart; work is a folder for it alone.
+priv fn feed_signature(c: Ctx, m: Maker, what: Vec<u8>, work: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     keep("${work}/directory", what)?
     let open: Vec<str> = ["openssl", "pkcs12", "-legacy", "-in", m.file.clone(), "-passin", "file:${m.password}"]
     let key = open.clone()
@@ -261,8 +260,7 @@ priv fn feed_signature(c: Ctx, m: Maker, id: str, sum: str, path: str, work: str
         let _ = sh(["openssl", "ts", "-reply", "-in", "${work}/answer", "-token_out", "-out", "${work}/token"], "")?
         message = stamped(message, bytes_of("${work}/token")?) ?? fail Stop { why: "openssl's signature is not of the form marrow knows" }
     }
-    keep("${path}.sig", apart(what, message))?
-    let _ = ask(["chmod", "644", "${path}.sig"], "")
+    apart(what, message)
 }
 
 /// Whether the file at path is signed under id by m's own certificate, its signature beside it, as sign_feed_here signs.
