@@ -25,6 +25,8 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 - `proof/` holds what needs more than one program to prove: `proof/stand` is a windowless app that stands in for a real
   one, and `node proof/ship.ts` builds it and reads every field of its description back from the application.
   `proof/bare.ts` releases and opens a Blood app that has nothing of the kit; its windows show for a moment.
+- `marrow/scripts.blood` holds `install.sh` as `marrow ci` writes it, byte for byte: `proof/ship.ts` fails when they differ. After taking a new
+  `install.sh` from Blood, put it between that constant's quotes.
 - `examples/panes` is a small one on `prim.Dock` and the kit's `dock`, its copy of the kit made the same
   way, in namespace `panes`.
 - `site/` is the documentation: `pages/` is what a person writes, `gen/` reads the rest out of the

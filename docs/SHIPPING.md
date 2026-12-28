@@ -19,7 +19,8 @@ cd ~/code/notes
 ./marrow release       # dist/Notes.app, Notes-0.1.0-arm64.zip, .dmg, SHA256SUMS.txt, the feed
 ```
 
-An app that exists adds `marrow` in four steps ([marrow/README.md](../marrow/README.md)).
+An app that exists is given `marrow`, with its workflow, by one command: `examples/tasks/marrow add <folder> --id <its identifier>`
+([marrow/README.md](../marrow/README.md)).
 
 For other people's Macs (section 4): `./marrow release --profile notes-notary`, which signs with the one Developer ID of
 this Mac; where there are several, `--identity` names one.
@@ -27,15 +28,16 @@ this Mac; where there are several, `--identity` names one.
 | Command | Does one thing |
 |---|---|
 | `new <folder>` | a new app from the example: sources and kit under the new name, fonts, icon, `ship.blood`, the workflow, `AGENTS.md`, the lock; with `--bare`, one window on Blood's `ui` and nothing of the kit but `marrow` |
+| `add <folder>` | `marrow` in an app that exists, made with the kit or not: its dependency and grant, `ship.blood`, `./marrow`, the lock, the workflow; what is there stays |
 | `dev [-- args]` | `blood run` of the entry |
 | `build` | `dist/<Name>.app`: release build, icon, resources, helpers, Info.plist, hooks, ad hoc signature with the hardened runtime |
 | `sign` | signs again as `--identity`, helpers first, then verifies |
 | `notarize` | the notary with `--profile`, staple, `stapler validate`, `spctl` |
 | `package` | the zip, the disk image with its window laid out, checksums, the feed and its signature |
 | `release` | build, sign, notarize, package, in that order; ad hoc when no identity is given |
-| `doctor` | whether the project has a window, what is missing on this Mac, how to get it, and the command to run next; tries a notary profile when `--profile` names one |
+| `doctor` | whether the project has a window, what is missing on this Mac, how to get it, and the command to run next; asks the keychain and the notary only when `--profile` or `--identity` names something |
 | `config` | the description as read, the file names, the Info.plist it will write |
-| `ci` | writes `.github/workflows/build.yml` into an app that has none |
+| `ci` | writes the GitHub workflow and its two scripts at the top of the app's repository, or again; what a person changed is kept, or shown beside what is new ([GITHUB.md](GITHUB.md)) |
 | `rollback <build> --to <feed> --from <feed>` | signs a feed that has apps of that build go back to the release whose feed is named (section 6) |
 | `launcher` | writes `./marrow` again, as the pinned version has it |
 | `publish` | attaches `dist`'s files to a **draft** release; nothing is uploaded without this command |
@@ -101,7 +103,7 @@ pub fn main() -> u8 {
         marrow.run(marrow.App {
             name: "Notes",
             id: "com.example.notes",
-            icon: "icon.png",                                  // one PNG, 1024 a side
+            icon: "icon.png",                                  // one PNG, 1024 a side; or an .icns, or an .iconset
             category: "public.app-category.productivity",
             min_macos: "15.0",
             resources: [marrow.Res { from: "fonts", to: "fonts" }],
@@ -124,7 +126,8 @@ Only `name` and `id` are required. The build number is the count of commits, or 
 by Blood's own compiler at its line, before anything runs. Its values (an identifier that is not
 one, a file that is not there, a usage key with no sentence, a scheme with a space) are refused by
 `marrow` as `ship.blood:<line>: <field>: <why>`, the field written down to the item (`helpers[1].entry`), all of them at
-once and before anything is built. Two can only be told after the compiler has run: a helper's entry that does not
+once and before anything is built. The files it names are looked for before anything runs or, where there is a
+`BeforeBuild` hook, after it, since it may make them. Two can only be told after the compiler has run: a helper's entry that does not
 build, and a `min_macos` older than what the programs were built for. `blood show marrow.App` is the schema, with every default.
 
 Rejected: TOML or JSON (a second syntax, a parser and a schema to keep, errors to place by hand);
@@ -139,7 +142,8 @@ a bundle and empty, the folder it was started in, when it runs bare; a path writ
 
 `dist/<Name>.app` holds `Contents/MacOS/<program>` (a release build; its dSYM is kept beside the
 bundle, never inside), helpers beside it, `Contents/Resources` (`AppIcon.icns` made with `sips` and
-`iconutil` from the one PNG, then the resources), `Info.plist` and `PkgInfo`. Only tools that come
+`iconutil` from the one PNG, or as it was drawn, from an `.icns` or an `.iconset`; then the resources), `Info.plist` and `PkgInfo`. `lto` asks Blood for link-time
+optimization, `"thin"` or `"full"`. A `blood` that a hook starts is the one its own folder pins. Only tools that come
 with macOS and its command line tools are used: `codesign`, `hdiutil`, `ditto`, `plutil`, `sips`,
 `iconutil`, `vtool`, `shasum`.
 
@@ -163,7 +167,7 @@ unless `--build-number` says one: a number too low would be an update nobody get
 - **Verification is a step.** `codesign --verify --strict --deep`, `stapler validate` and
   `spctl --assess` for the app and for the image, `hdiutil verify`. A failure stops the release.
 - **No secret passes through.** `marrow` takes no password, key or token as an argument, opens no
-  keychain and stores nothing. The identity is a name; macOS is asked for those names in `doctor`, and where
+  keychain and stores nothing. The identity is a name; macOS is asked for those names in `doctor` when a flag says so, and where
   a command cannot do without a Developer ID and was given none. The notary profile is a name, made once by
   the person with Apple's own command, `xcrun notarytool store-credentials <name>`. In CI both come
   from the CI's secret store into a keychain made for that run and deleted at its end (section 8).
@@ -354,19 +358,29 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
 
 ## 8. CI
 
-`marrow new` and `marrow ci` write one workflow, `.github/workflows/build.yml`, which runs the same
-`./marrow release`:
+How a person sets it up, with each secret and how to make it, is one page: [GITHUB.md](GITHUB.md). This section is why it is as it is.
+`marrow new`, `marrow add` and `marrow ci` write one workflow, `.github/workflows/build.yml`, which runs the same
+`./marrow release`, and beside it Blood's installer and the script of its last job:
 
 - **Started** by hand (`workflow_dispatch`, all inputs optional: `sign`, `publish`, `channel`, empty for the
-  description's, `build`, an id its starter gives, which the run then carries in its name, and `upload`, which
-  does nothing yet), by a tag `v*` (signed and drafted) or by `gh workflow run build.yml`. From a phone: GitHub's
+  description's, `build`, an id its starter gives, which the run then carries in its name, and `upload`, where the last
+  job gives the files), by a tag `v*` (signed and drafted, or not signed where the variable `MARROW_UNSIGNED` says so) or by
+  `gh workflow run build.yml`. From a phone: GitHub's
   mobile app runs such workflows
   ([changelog, 2024-07-30](https://github.blog/changelog/2024-07-30-run-workflows-set-as-workflow_dispatch-manually/));
   whether it shows the inputs is not documented, so each defaults to the safe answer. A build
   carries its channel under its signature, so it cannot be released to another one afterwards.
-- **Result**: the files as the run's artifact, or a **draft** release, whose page opens on a phone.
+- **Result**: the files as the run's artifact, or a **draft** release, whose page opens on a phone. The crash symbols are an
+  artifact of their own, so that no release carries them.
 - **Jobs**: `mac` (ad hoc, no secrets), `mac-signed` (environment `release`), `draft` (the only one
-  with `contents: write`). One platform, because one is proved; another is another job once it is.
+  with `contents: write`), `give` (the only one with `id-token: write`: it runs when `upload` is given, checks out one script
+  and runs no program of the app's). One platform, because one is proved; another is another job once it is.
+- **The machine** is `macos-26`: how macOS draws a window goes by the SDK the app was linked with, and an older image has an older one.
+- **A new machine has nothing**: the version of Blood is read from `workspace.blood`, the app's or one above it, else from
+  `package.blood`; `blood pkg fetch` comes before the first `blood run`, which refuses packages it has not fetched.
+- **Slow releases**: the signed job signs the feed for each share (`--rollout steps`), so a host may go from one to the next with no key.
+- **Written again**: each file ends with a sum of what stands before it, by which `marrow ci` tells one nobody touched from one a person
+  changed. It merges nothing: a changed file is kept, or shown beside what is new and left until `--force`.
 - **Whoever may push can sign.** A branch carries its own copy of the workflow, which may ask for the environment and run
   anything beside the secrets; so may a tag `v*`. So the environment is to be open to the default branch and tags `v*` alone
   (Settings, Environments, release, Deployment branches and tags), with rulesets that say who may push those: the
@@ -378,8 +392,8 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
   release page is trusted as the actions are.
 - **Secrets**: five, in the environment `release`: the Developer ID as a `.p12` with its password,
   and an App Store Connect team key with its id and issuer. They go into a keychain created for
-  the run with a random password, never put in the search list, deleted in a step that always
-  runs. The two key files are removed however the step ends, and no password is a word of a command, which other accounts
+  the run with a random password, put first in the user's search list, since `codesign` finds a key nowhere else whatever
+  `--keychain` says, and deleted in a step that always runs, which takes it out of the list. A signed run that lacks one of the five stops at once and names it. The two key files are removed however the step ends, and no password is a word of a command, which other accounts
   of a runner could read in the list of processes: `security` reads them from its input (`proof/ship.ts`). Required reviewers on an environment are not available to private repositories below
   GitHub Enterprise ([environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments));
   on Team, limit the environment to protected tags and branches.
@@ -388,7 +402,8 @@ First release, few: resources (done), window state, opened-with, panels, Keychai
 - **A private repository to fetch from**, as MarrowKit's is: Blood fetches packages with `git` and lets only a credential helper answer
   for it. On a Mac: `gh auth setup-git`, as Blood's own guide says. In Actions: the secret
   `KIT_TOKEN`, a fine-grained token with Contents: read on that repository alone, handed to
-  `gh auth setup-git` in that step's environment. **Not proved here**: no private remote was used.
+  `gh auth setup-git` in that step's environment. The proofs here use no private remote and start nothing on GitHub: a first app was released this way on GitHub's machines, with
+  the steps that now stand in the workflow written into its own by hand.
 - **A runner of one's own**: the repository variable `MARROW_RUNNER` names it (section 10).
 
 Starting such a build from any system and following it is `marrow cloud`, which the universal `marrow` has

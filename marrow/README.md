@@ -48,26 +48,38 @@ test "the README's refusals" {
   Each has its own `entitlements` and none of the app's.
 - **Entitlements** are true, a text or a list. One that Apple grants to a team (an app group, say) needs that team's
   Developer ID and profile: macOS does not start a program signed ad hoc with it.
+- **The icon** is one PNG, 1024 a side, from which every size is made; or an `.icns`, or an `.iconset` folder of the ten sizes, each as it was drawn.
+- **`lto`** is `"thin"` or `"full"`, for the program and its helpers; left empty it is Blood's own choice.
+- **Hooks** are commands at a step. What a `BeforeBuild` hook makes may be named as a resource, an icon or a helper's file: these are looked
+  for after it. `config` says which are not there yet.
 - **`min_macos`** left empty is what the linker recorded. One older than a program of the bundle was built for is refused.
 - **`dmg.background`** is a PNG exactly as large as the disk image's window, or twice that for a sharp screen.
 
 ## Adding it to an app
 
-An app that exists needs four things, whatever it is made of. In `package.blood`, a line among its `deps` and one among its `grants`:
+An app that exists needs one command, whatever it is made of, run in a clone of MarrowKit:
+
+```text
+examples/tasks/marrow add ~/code/notes --id com.example.notes --kit <address>
+```
+
+`<address>` is that of MarrowKit's own repository, as its clone was given it. The app has a window, a `version` in its `package.blood` and a pinned Blood (`blood toolchain use <version>`). `--name` is the name people see,
+else the package's; `--rev` a commit, else the clone's own, which has to be pushed. Nothing is written before all of that is seen to be right. Then the app has:
+
+- in `package.blood`, one dependency and one grant, the grant in `workspace.blood` where the app is a member of one. Its other lines stay as they are;
+- `ship.blood`, the description above with a name and an identifier; `./marrow`; `dist/` in `.gitignore`; the lock;
+- the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](../docs/GITHUB.md).
+
+The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives for the umbrella package, with
+`marrow` as its `path`), after which `blood run <package>.ship.main -- launcher` writes `./marrow`, and `./marrow ci` the workflow:
 
 ```text
 Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
 Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
 ```
 
-`<source>` is the one MarrowKit's README gives for the umbrella package, with `marrow` as its `path`. Then `ship.blood` as above, in the app's own namespace, and `./marrow`, which is written by it:
-
-```text
-blood pkg lock
-blood run myapp.ship.main -- launcher
-```
-
-An app that has MarrowKit's umbrella package has `marrow` with it, and needs only the last two.
+What is there already is left as it is, so the command may be run again. An app that has MarrowKit's umbrella package has
+`marrow` with it, and its manifest is not touched. Without `--kit` the app fetches from the clone, a folder of this Mac, which no other machine has.
 
 ## The command
 
@@ -76,6 +88,7 @@ An app that has MarrowKit's umbrella package has `marrow` with it, and needs onl
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
 ./marrow dev         # the program, from its source
+./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
 ./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
 ./marrow release --profile notes-notary    # for other people's Macs, signed by your Developer ID
 ./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back; --from: the feed served now
@@ -88,11 +101,12 @@ way, with what is proved and what is not.
 - Each command is printed before it runs. The first that fails stops the rest, with its own output, and nothing is asked.
 - **Whole by itself.** It needs no account, no sign-in and no server of anyone's but Apple's notary. `publish`, for whoever
   wants it, speaks to GitHub. The feed and the files go to any host that serves a folder over https.
-- **`doctor`** leads from nothing to an app for other people: what is missing, how each is made, and the one command to run next.
+- **`doctor`** leads from nothing to an app for other people: what is missing, how each is made, and the one command to run next. It asks no
+  keychain until `--profile`, `--identity` or `--keychain` says so.
 - **The certificate**: with `--profile` and no `--identity` it takes the one Developer ID of this Mac, and guesses none of several.
   With neither, a release is ad hoc, on every Mac alike.
 - **No secret passes through.** It takes no password, key or token. Of the keychain it asks for the names of signing
-  certificates, in `doctor` and where it has to pick one: `--identity` and `--profile` are
+  certificates, in `doctor` with one of those flags and where it has to pick one: `--identity` and `--profile` are
   names, which `codesign` and `notarytool` look up.
 - Helpers are signed before the bundle, always with the hardened runtime. With no identity all is signed ad hoc: it opens on
   the Mac that built it and is refused on another until its owner allows it.
@@ -156,7 +170,7 @@ No Apple account is needed until an app is for other people. `doctor` says what 
 ## Limits
 
 - Apps with a window, on macOS and Apple silicon only, as Blood's `ui` is here. The App Store is not a target.
-- The icon is one PNG, 1024 a side.
 - A bundle holds no links: a hook that leaves one stops the build.
-- Notarization was tried against stand-ins for Apple's tools, not with a real Developer ID.
+- The proofs here notarize against stand-ins for Apple's tools, not with a real Developer ID, and start nothing on GitHub: they run the workflow's
+  own shell on this Mac.
 - `publish` needs GitHub's command line, `gh`, signed in.

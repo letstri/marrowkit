@@ -1,0 +1,92 @@
+namespace marrow
+
+// marrow add: an app that exists is given marrow. Its package.blood is changed in two places, found by its own brackets, and
+// the rest of it stays as the person wrote it.
+
+priv const CAPS: str = "caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio]"
+
+/// The manifest text with item put first in its list field, which is made when it has none. "" when text is no manifest.
+pub fn with_item(text: str, field_name: str, item: str) -> str {
+    let toks = tokens(text)
+    if field(toks, 0, field_name) is .Some(i) {
+        if i + 2 >= toks.len() || toks[i + 2].text != "[" { return "" }
+        let at = toks[i + 2].end
+        let line = text[at..at + (text[at..text.len()].find("\n") ?? text.len() - at)].trim().clone()
+        let put_in = if line.is_empty() || line.starts_with("//") { "\n        $item" } else if line.starts_with("]") { item.clone() } else { "$item, " }
+        return "${text[0..at]}${put_in}${text[at..text.len()]}"
+    }
+    // Before the brace that closes it, the last of all.
+    let last = toks.len()
+    if last == 0 || toks[last - 1].text != "}" { return "" }
+    "${text[0..toks[last - 1].end - 1].trim_end()}\n    ${field_name}: [${item}]\n}\n"
+}
+
+/// Whether a manifest names package among its dependencies.
+pub fn depends_on(manifest: str, package: str) -> bool { tight(manifest).contains("Dep{name:\"${package}\"") }
+
+/// add: marrow in an app of Blood's that has none: its dependency and its grant, ship.blood, ./marrow, the lock and the
+/// workflow. What the app has already of these is left as it is.
+priv fn add(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let named = destination(c, "add", "marrow add <folder> --id <com.example.name>")?
+    let dir = ask(["pwd", "-P"], named).trim().clone()
+    if dir.is_empty() || !exists("$dir/package.blood") { fail Stop { why: "$named has no package.blood: marrow add is for an app that exists", code: 2, next: "marrow new <folder> makes a new one" } }
+    let _ = windowed(dir)?
+    // What marrow reads of every app, said as it says it elsewhere.
+    let theirs = context(["--in", dir.clone()])?
+    let ship = "$dir/ship.blood"
+    let shipped = exists(ship)
+    let title = opt(c.args, "--name")
+    if title.is_empty() { title = theirs.exe.clone() }
+    let id = opt(c.args, "--id")
+    if !shipped {
+        if id.is_empty() { fail Stop { why: "the application needs an identifier, which is never changed later", code: 2, next: "the same command with --id <com.example.name>" } }
+        if in_source(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
+        for p in problems(App { name: title.clone(), id: id.clone() }) { fail Stop { why: "${p.field}: ${p.why}", code: 2 } }
+    }
+    let top = ask(["git", "rev-parse", "--show-toplevel"], dir).trim().clone()
+    if top.is_empty() { top = dir.clone() }
+    let _ = placed(dir, top)?
+
+    let manifest = read("$dir/package.blood")?
+    let from = source(c)?
+    // The umbrella package brings marrow, and its README the grants.
+    if !depends_on(manifest, "marrow") && !depends_on(manifest, "marrowkit") {
+        let dep = "Dep { name: \"marrow\", source: .Git { url: \"${from.url}\", rev: \"${from.rev}\", path: \"${from.marrow}\" }, $CAPS }"
+        let grant = "Grant { via: [\"marrow\", \"update\"], $CAPS }"
+        let changed = with_item(manifest, "deps", dep)
+        // Blood reads the grants of a workspace from its own file. A package named here directly takes none.
+        let holder = workspace_of(dir, top)
+        let granted = depends_on(manifest, "update")
+        let whole = if granted { "" } else { with_item(if holder.is_empty() { changed.clone() } else { read(holder)? }, "grants", grant) }
+        if changed.is_empty() || (!granted && whole.is_empty()) { fail Stop { why: "package.blood does not read as a manifest: marrow/README.md says the two lines it needs", code: 2 } }
+        put("$dir/package.blood", if holder.is_empty() && !granted { whole.clone() } else { changed })?
+        if !holder.is_empty() && !granted { put(holder, whole)? }
+        say("  + $dep")
+        if !granted { say("  + $grant") }
+    }
+    if !shipped { put(ship, BARE_SHIP.replace("{pkg}", theirs.exe).replace("{title}", title).replace("{id}", id))? }
+    let local = tight(read("$dir/package.blood")?).contains("url:\"file://")
+    relaunch(dir, theirs.exe, local)?
+    let had = text_of("$dir/.gitignore")
+    if !had.split("\n").contains("dist/") && ask(["git", "check-ignore", "dist"], dir).trim().is_empty() {
+        put("$dir/.gitignore", "${had}${if had.is_empty() || had.ends_with("\n") { "" } else { "\n" }}dist/\n")?
+    }
+    locked(dir, local)?
+    let file = ci(dir, top, "$dir/dist/.marrow/ci", false)?
+    say("")
+    say("$title has marrow. There, in $dir:")
+    say("  ./marrow release    dist/${if shipped { "<Name>" } else { title.clone() }}.app, its zip and its disk image, for this Mac")
+    say("  ship.blood          what the application is: its icon, resources, hooks; blood show marrow.App lists every field")
+    ci_next(dir, file)
+}
+
+/// The workspace.blood that dir stands in, no higher than top; "" for none.
+priv fn workspace_of(dir: str, top: str) -> str needs { std.sys.Fs } {
+    let at = dir.clone()
+    while !at.is_empty() {
+        if exists("$at/workspace.blood") { return "$at/workspace.blood" }
+        if at == top { break }
+        at = at[0..at.rfind("/") ?? 0].clone()
+    }
+    ""
+}
