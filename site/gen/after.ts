@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { MOVED } from "../host.ts"
 import type { DrawnPage } from "./draw.ts"
-import { base, files, read, root, site, sources } from "./files.ts"
+import { base, files, installers, read, root, site, sources } from "./files.ts"
 import { picture } from "./picture.ts"
 
 // What must hold of the built files, before any browser opens them. Every fault is said, then the build fails.
@@ -56,6 +56,9 @@ for (const [from, to] of Object.entries(MOVED)) { must(paths.has(to), `host.ts: 
 
 // The kit is not open: no page gives a way to its repository or says a licence.
 for (const [path, t] of [...html, ...twin]) for (const [, shut] of t.matchAll(/(github\.com\/(?!anomalyco\/)[\w-]+|git clone|source: \.Git|\bMIT\b|open[- ]source)/gi)) wrong.push(`${path} says "${shut}"`)
+
+// No page gives a command that would fetch nothing.
+if (!installers.length) for (const [path, t] of [...html, ...twin]) must(!/\/install\.(sh|ps1)\b/.test(t), `${path} names an installer that is not there`)
 
 // A colour no theme has would be none at all.
 const styles = [...built].filter((f) => f.endsWith(".css")).map(text).join("\n")

@@ -5,7 +5,7 @@ import { components } from "./components.ts"
 import { drawn as desk, keys, tokens, type Node } from "./desk.ts"
 import { coloured, drawn } from "./draw.ts"
 import { figure } from "./figures.ts"
-import { base, files, put, read, root, site } from "./files.ts"
+import { base, files, installers, put, read, root, site } from "./files.ts"
 import { written } from "./markdown.ts"
 import { packages } from "./packages.ts"
 import { markdown, twin, type Block, type Page } from "./page.ts"
@@ -58,6 +58,7 @@ export function make() {
   write("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${site}${p.path}</loc></url>`).join("\n")}\n</urlset>\n`)
   write("public/robots.txt", `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`)
   write("public/icon.svg", read("site/icon.svg"))
+  for (const f of installers) write("public/" + f, read("site/" + f))
 
   // The home page: the two screens of the example, a line at a time, and the app in every state a press
   // leads to. A control is given the line that draws it; one of a screen that no line does stops the build.

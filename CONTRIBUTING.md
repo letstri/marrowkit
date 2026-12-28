@@ -33,7 +33,8 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
   repository at each build. In `site/`, `pnpm install` once, then `pnpm dev`. `desk/` draws the kit's frames for it, which
   needs Blood and a Mac, so what it drew is committed: after changing the kit, a package or the tasks example, run
   `pnpm draw` and commit `drawn.json.gz` and the picture; a build stops without that. `also.json` is what else people call a component, for the search. `host.ts` serves the built site,
-  for the tests and in production, where the root's `Dockerfile` runs it.
+  for the tests and in production, where the root's `Dockerfile` runs it. The installers of the universal `marrow`, `site/install.sh` and
+  `site/install.ps1`, are served from the site's root once they are put there; until then both addresses are a 404 and a page that names one fails the build.
 - `fonts/` holds the kit's fonts and their licence.
 
 ## Rules a change keeps
