@@ -1,8 +1,8 @@
 ---
 title: Testing
 line: The core as plain functions, and the window with probe.
-section: Guides
-order: 26
+section: Packages
+order: 51
 ---
 
 What an app decides is in its core, so most of its tests are there and need no window. What the window adds is

@@ -1,8 +1,8 @@
 ---
 title: Docking
 line: Tabs and splits that are dragged about a window, and the layout behind them as plain values.
-section: Guides
-order: 22
+section: Behaviour
+order: 41
 ---
 
 Groups of tabs in a tree of splits, as an editor has. The kit draws them and moves them; your app keeps

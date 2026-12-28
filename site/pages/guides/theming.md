@@ -1,8 +1,8 @@
 ---
 title: Theming
 line: Dark and light, the tokens, and how to change a colour.
-section: Guides
-order: 24
+section: Components
+order: 31
 ---
 
 The colours, sizes and marks are declared once: colours, type, spacing and heights in `theme.blood`, marks in
