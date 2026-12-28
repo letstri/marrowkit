@@ -3,9 +3,10 @@ import { join } from "node:path"
 import { region } from "./blood.ts"
 import { parts as cloud } from "./cloud.ts"
 import { components } from "./components.ts"
-import { drawn as desk, keys, tokens, type Node } from "./desk.ts"
+import { drawn as desk, keys, tokens as colours, type Node } from "./desk.ts"
 import { coloured, drawn } from "./draw.ts"
 import { figure } from "./figures.ts"
+import { format, tokens } from "./format.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
 import { layers } from "./layers.ts"
 import { written } from "./markdown.ts"
@@ -33,6 +34,7 @@ export function make() {
   })
   const pages: Page[] = [...own, ...parts, ...lists(own)].sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section))
   for (const p of pages) {
+    p.blocks = p.blocks.map(shaped)
     if (p.path !== "/" && !SECTIONS.includes(p.section)) throw new Error(`${p.from}: there is no section ${p.section}`)
     // An anchor is one place of its page.
     const seen = new Map<string, number>()
@@ -49,7 +51,7 @@ export function make() {
   const home = pages.find((p) => p.path === "/")!
   const side = SECTIONS.map((s) => ({ section: s, pages: pages.filter((p) => p.section === s && p.path !== "/").map(({ path, title, code, line, under }) => ({ path, title, code, line, under })) }))
   write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side }))
-  write("tokens.css", tokens(all.inks) + all.style)
+  write("tokens.css", colours(all.inks) + all.style)
   const found = pages.flatMap(sought)
   for (const [at, names] of Object.entries(also)) {
     const e = found.find((e) => e.p === "/components/" + at)
@@ -78,12 +80,32 @@ export function make() {
   return pages.map((p) => p.path)
 }
 
+/** Blood as it is shown and copied: laid out, on a page and in its Markdown alike. */
+function shaped(b: Block): Block {
+  if ("code" in b) return b.lang === "blood" ? { ...b, code: format(b.code) } : b
+  if ("items" in b) return { items: b.items.map((i) => ({ ...i, code: format(i.code) })) }
+  if ("columns" in b) return { columns: b.columns.map((c) => c.map(shaped)) }
+  return b
+}
+
 const SCREENS = "examples/tasks/screens.blood"
-type Line = { n: number; indent: number; text: string; html: string }
+/** A line of the file, in as many as it is laid out in. */
+type Line = { n: number; text: string; rows: { indent: number; html: string }[] }
 function listing(screen: string): Line[] {
   const { text, line } = region(SCREENS, screen)
-  const inks = coloured(text, "blood")
-  return text.split("\n").map((l, i) => ({ n: line + i, indent: l.length - l.trimStart().length, text: l.trim(), html: inks[i].trimStart() }))
+  const own = text.split("\n"), code = format(text, 100)
+  const inks = coloured(code, "blood")
+  // The same tokens stand in both, so a line shown is of the line of the file its first token is on.
+  const from = tokens(text), first = new Map(tokens(code).map((t, i) => [t.line, from[i].line] as const).reverse())
+  const out: Line[] = []
+  let at = 1
+  for (const [i, l] of code.split("\n").entries()) {
+    const was = at
+    at = first.get(i + 1) ?? at
+    if (!out.length || at !== was) out.push({ n: line + at - 1, text: own[at - 1].trim(), rows: [] })
+    out.at(-1)!.rows.push({ indent: l.length - l.trimStart().length, html: inks[i].trimStart() })
+  }
+  return out
 }
 
 /** What the example's screens call for each role a screen reader is told: a date picker is a field and a button, "Choose Due". */

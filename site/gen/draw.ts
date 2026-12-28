@@ -6,18 +6,23 @@ import { base } from "./files.ts"
 
 // Markdown and code as HTML, once, as the site is built: a reader's browser gets neither library.
 
-/** The site's three inks, and one weight for what is called: its classes in site.css. */
+/** What the inks of site.css are for, in every language shown: a class each, whose colour is the theme's, light or dark. */
 const inks: Record<string, string[]> = {
+  /** Neither is a string to a reader: an argument of a command, and what a string has put in it. */
+  "": ["string.unquoted.argument", "meta.interpolation"],
   c: ["comment", "punctuation.definition.comment"],
-  s: ["string", "constant.numeric", "constant.language", "constant.character"],
-  k: ["keyword", "storage", "support.type.primitive", "keyword.operator.new", "punctuation.definition.keyword"],
-  f: ["entity.name.function", "support.function", "entity.name.tag", "support.class.component"],
+  s: ["string", "markup.inserted", "constant.character"],
+  n: ["constant", "variable.other.option"],
+  k: ["keyword.control", "keyword.other", "storage"],
+  t: ["support.type"],
+  f: ["entity.name.function", "entity.name.command", "support.function", "entity.name.tag", "support.type.property-name"],
+  a: ["entity.other.attribute-name", "markup.deleted"],
 }
 const names = Object.keys(inks)
 const colour = (i: number) => "#00000" + (i + 1)
 const theme: ThemeRegistration = { name: "inks", type: "light", fg: "#000000", bg: "#ffffff", settings: names.map((n, i) => ({ scope: inks[n], settings: { foreground: colour(i) } })) }
 const shiki = await createHighlighter({
-  langs: [grammar],
+  langs: [grammar, "sh", "diff", "json", "yaml"],
   themes: [theme],
 })
 

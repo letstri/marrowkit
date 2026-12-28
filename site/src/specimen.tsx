@@ -10,7 +10,7 @@ import { at } from "./pages"
 
 type State = { page: number; nodes: Node[] }
 type States = { pages: string[]; states: Record<string, State> }
-type Line = { n: number; indent: number; text: string; html: string }
+type Line = { n: number; text: string; rows: { indent: number; html: string }[] }
 const [light, dark] = data.first as { key: string; html: string; nodes: Node[] }[]
 const sources = data.sources as { list: Line[]; one: Line[] }
 
@@ -115,7 +115,7 @@ export function Specimen() {
             const live = linked.includes(l)
             return (
               <li key={l.n} id={`line-${l.n}`} role="option" aria-disabled={!live} data-linked={live || undefined} aria-selected={live && l === active} onPointerEnter={() => live && setLine(l.n)}>
-                <span className="no" aria-hidden>{l.n}</span><code style={{ paddingInlineStart: `${l.indent / 2 + 2}ch` }} dangerouslySetInnerHTML={{ __html: l.html }} />
+                <span className="no" aria-hidden>{l.n}</span><code>{l.rows.map((r, i) => <span key={i} style={{ paddingInlineStart: `${r.indent / 2 + 2}ch` }} dangerouslySetInnerHTML={{ __html: r.html }} />)}</code>
               </li>
             )
           })}
