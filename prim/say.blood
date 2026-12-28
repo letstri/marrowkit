@@ -1,0 +1,62 @@
+namespace prim
+
+// What a screen reader is told that no node says: a toast, a count of what was found, that something is
+// still going on. The root keeps it until the frame is over; the loop hands it to the window.
+
+/// Words for a screen reader. `loud` ones break in on what it is saying: an error.
+@derive(Eq, Show)
+pub struct Said { text: str, loud: bool = false }
+
+/// How long something is pending before that is said.
+pub const PENDING_SAID: i64 = 1000000000
+
+/// The bit `pending` marks by.
+const PENDS: u32 = 268435456u32
+
+/// Tells a screen reader `text` after this frame (`FrameOut.said`), after what it is saying; `loud`, at once.
+pub fn Root.say(mut r: Root, text: str, loud: bool = false) { if !text.is_empty() { r.saying.push(Said { text: text.clone(), loud }) } }
+
+/// `more` after `text`, as sentences.
+priv fn sentences(text: str, more: str) -> str {
+    if text.is_empty() { return more.clone() }
+    if more.is_empty() { return text.clone() }
+    let ended = text.ends_with(".") || text.ends_with("!") || text.ends_with("?") || text.ends_with("…")
+    "$text${if ended { " " } else { ". " }}$more"
+}
+
+/// All there is to say now, as one: what is loud, then the rest. A second announcement would cut the first short.
+fn Root.said(mut r: Root) -> Vec<Said> {
+    let (loud, soft) = ("", "")
+    for s in r.saying { if s.loud { loud = sentences(loud, s.text) } else { soft = sentences(soft, s.text) } }
+    r.saying = []
+    let out: Vec<Said> = []
+    if !loud.is_empty() { out.push(Said { text: loud, loud: true }) }
+    if !soft.is_empty() { out.push(Said { text: soft }) }
+    out
+}
+
+/// A toast that came to show is said, an error loudly.
+fn Root.say_toasts(mut r: Root) {
+    for t in r.toasts.shown() {
+        if t.id <= r.toasts.told { continue }
+        r.toasts.told = t.id
+        r.say(sentences(t.title, t.detail), t.tone is ui.kit.ToastTone.Error)
+    }
+}
+
+/// What is pending in the frame: once it has been for `PENDING_SAID`, that is said, once. When to look again.
+fn Root.say_pending<Msg>(mut r: Root, scene: ui.Scene<Msg>, now: i64) -> i64 {
+    let due: i64 = 0
+    let pends: Vec<(u64, i64)> = []
+    for (id, _) in marked_boxes(scene, PENDS) {
+        let since = now
+        for p in r.pends { if p.0 == id { since = p.1 } }
+        if since >= 0 && now - since >= PENDING_SAID {
+            r.say(r.pending_words)
+            since = -1
+        } else if since >= 0 { due = if due == 0 { PENDING_SAID - (now - since) } else { std.num.min(due, PENDING_SAID - (now - since)) } }
+        pends.push((id, since))
+    }
+    r.pends = pends
+    due
+}

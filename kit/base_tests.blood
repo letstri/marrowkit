@@ -337,14 +337,42 @@ test "base: a toast is drawn, can be dismissed, and goes by itself" {
     assert o.due > 0 && w.rect_of(b_root().child("toasts").index(a)) is .Some(_) && w.rect_of(b_root().child("toasts").index(b)) is .Some(_)
     b_click(mut w, mut s, b_root().child("toasts").index(b).child("dismiss"))
     let _ = b_turn(mut w, mut sh, mut s, 3 * ms)
-    assert s.root.toasts.len() == 1
-    let t: i64 = 3
-    while t < 7000 && !s.root.toasts.is_empty() {
+    assert s.root.toasts.items.len() == 1
+    // The other came down under the pointer: it stays until the pointer goes.
+    let _ = b_turn(mut w, mut sh, mut s, 900 * ms)
+    let _ = b_turn(mut w, mut sh, mut s, 1800 * ms)
+    assert s.root.toasts.items[0].elapsed_ms < 100u32
+    w.input_with(mut s, .Move { x: 10.0, y: 630.0 }, b_draw, b_heard)
+    let _ = b_turn(mut w, mut sh, mut s, 1801 * ms)
+    let t: i64 = 1801
+    while t < 9000 && !s.root.toasts.items.is_empty() {
         t += 500
         let _ = b_turn(mut w, mut sh, mut s, t * ms)
     }
-    assert s.root.toasts.is_empty() && t >= 5000 && t <= 5600
+    assert s.root.toasts.items.is_empty() && t >= 6700 && t <= 7400
     assert w.rect_of(b_root().child("toasts")) is .None
+}
+
+priv fn button_of(toast: u64) -> ui.Id { b_root().child("toasts").index(toast).child("dismiss") }
+
+test "base: with the keyboard in a toast none goes, Escape takes it down, and the keyboard goes to the next and then back where it was" {
+    let (w, sh, s) = b_open()
+    let ms: i64 = 1000000
+    let check = b_page().child("check")
+    let _ = b_turn(mut w, mut sh, mut s, 1 * ms)
+    w.input_with(mut s, .Focus { id: check }, b_draw, b_heard)
+    let _ = b_turn(mut w, mut sh, mut s, 2 * ms)
+    let ids = [s.root.toast(.Info, "One", ""), s.root.toast(.Info, "Two", ""), s.root.toast(.Info, "Three", "")]
+    let _ = b_turn(mut w, mut sh, mut s, 3 * ms)
+    w.input_with(mut s, .Focus { id: button_of(ids[1]) }, b_draw, b_heard)
+    for t in 0..20i64 { let _ = b_turn(mut w, mut sh, mut s, (4 + t * 500) * ms) }
+    assert s.root.toasts.items.len() == 3 && s.root.ring == button_of(ids[1])
+    for (gone, then) in [(ids[1], button_of(ids[2])), (ids[2], button_of(ids[0])), (ids[0], check)] {
+        b_key(mut w, mut s, .Escape)
+        for t in 0..3i64 { let _ = b_turn(mut w, mut sh, mut s, (10000 + t) * ms) }
+        assert !s.root.toasts.items.any(|i| i.id == gone)
+        assert w.focused() == then && s.root.ring == then
+    }
 }
 
 test "base: a virtual list of ten thousand rows builds only those in view, wherever it is scrolled" {
@@ -497,7 +525,7 @@ test "base: a menu, a confirmation and a toast stay inside a window as small as 
     let _ = b_turn(mut w, mut sh, mut s, 0)
     let _ = s.root.toast(.Error, "Could not upload", "The server did not answer.")
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    let shown: Vec<ui.Id> = [panel_id(b_root(), "menu"), b_root().child("toasts").index(s.root.toasts.items()[0].id)]
+    let shown: Vec<ui.Id> = [panel_id(b_root(), "menu"), b_root().child("toasts").index(s.root.toasts.items[0].id)]
     s.menu = prim.Menu {}
     for at in shown {
         let r = w.rect_of(at) ?? ui.Rect.zero()
@@ -525,7 +553,7 @@ test "base: a focused control that leaves is told as a blur, and the keyboard is
     let _ = b_turn(mut w, mut sh, mut s, 3 * ms)
     assert s.root.ring == dismiss
     b_key(mut w, mut s, .Enter)
-    assert s.root.toasts.is_empty()
+    assert s.root.toasts.items.is_empty()
     let o = b_turn(mut w, mut sh, mut s, 4 * ms)
     assert o.turn.moved is .Some(m) && m.from == dismiss && m.gone
     let _ = b_turn(mut w, mut sh, mut s, 5 * ms)
@@ -829,7 +857,7 @@ test "base: in a window narrower than their edges a toast and a confirmation are
     s.ask.open = true
     let _ = s.root.toast(.Error, "Could not upload", "The server did not answer.")
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    let toast = b_root().child("toasts").index(s.root.toasts.items()[0].id)
+    let toast = b_root().child("toasts").index(s.root.toasts.items[0].id)
     let card = dialog_id(b_root(), "sure")
     for id in [toast, toast.child("words"), card, card.child("actions")] {
         let r = w.rect_of(id) ?? { assert false; return }

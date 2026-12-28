@@ -26,8 +26,8 @@ to be called for it.
 The base set, a file a family: `check.blood` (checkbox, switch, radio group), `panel.blood` (the
 pop-up panel, popover, menu, select, tooltip), `dialog.blood` (dialog, confirmation), `form.blood` (a field
 with its label and error, progress, badge, empty state, rule), `toast.blood`, `list.blood` (a long
-list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are `prim`'s (`Menu`, `Popup`) and Blood's own
-(`CheckState`, `TooltipState`, `ToastQueue`); their behaviour is `prim`'s, through one
+list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are `prim`'s (`Menu`, `Popup`, `Toasts`) and Blood's own
+(`CheckState`, `TooltipState`); their behaviour is `prim`'s, through one
 `prim.Root` in the app's state, connected as the program below does. With it every control here
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
 Escape and as a press goes down outside it, and returns the keyboard to what opened it.
@@ -105,7 +105,8 @@ toast pushes the others up. What goes, goes at once. None makes a press or a key
 `FrameIn { still: true }` (the system's Reduce Motion) leaves only the fades.
 
 When to use which: an error belongs beside what caused it (`labelled`'s error line, an `alert`);
-a toast is for something that happened elsewhere and needs no answer; a `confirm` only before
+a toast is for something that happened elsewhere and needs no answer (three show, the rest wait, and none
+goes while it is looked at or the window is behind); a `confirm` only before
 what cannot be undone. A component that takes a `body` is `@inline`, and a new one must be too.
 
 A group of radios, a row of segments or of toggles and a strip of tabs is one Tab stop each, and the
@@ -214,6 +215,7 @@ pub fn main() -> u8 {
             if move r.take_slot(ix) is .Some(lw) {
                 out = a.root.frame(mut lw.session.scene, prim.FrameIn { now: std.perf.now_ns().to_i64() }, layers(a), ui.Id.none())
                 if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
+                for s in out.said { let _ = lw.sh.a11y_announce(s.text, !s.loud) }
                 r.restore_slot(ix, move lw)
             }
             for m in out.sends(layers(a), { move e => Msg.Root { e } }) { let _ = r.send(mut a, 0u64, m.clone(), update) }

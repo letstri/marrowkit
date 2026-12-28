@@ -122,10 +122,16 @@ pub struct Root {
     tip_text: str = "",
     /// The tooltip up now came right after another, with no rest between.
     tip_warm: bool = false,
-    /// The toasts up now (`Root.toast` adds one), timed by the frames.
-    toasts: ui.kit.ToastQueue = ui.kit.ToastQueue.new(),
+    /// The focused control of the last frame's ring, if it has a tooltip.
+    tip_ring: ui.Id = ui.Id.none(),
+    /// The toasts (`Root.toast` adds one), timed by the frames.
+    toasts: Toasts = Toasts {},
     /// Whether toasts were up as the frame before ended: only time since then ages them.
     toasting: bool = false,
+    /// What there is to tell a screen reader, what is pending and since when (-1: said), and the words for that.
+    saying: Vec<Said> = [],
+    pends: Vec<(u64, i64)> = [],
+    pending_words: str = "Loading",
     last: i64 = 0,
     /// What is dragged about a `Tiles` layout, its seams and its strips.
     dock: Dock = Dock {},
@@ -208,6 +214,8 @@ pub struct FrameOut {
     shut: Vec<(ui.Id, Why)> = [],
     /// The innermost layer has waited for what it asked to (`Layer.rest`).
     rested: bool = false,
+    /// What to tell a screen reader now: the loop gives each to `Window.a11y_announce(text, !loud)`.
+    said: Vec<Said> = [],
     /// Nanoseconds until the root next changes by the clock alone (a caret's blink, a tooltip's
     /// delay, a toast's end, a scroller's): a loop that sleeps wakes by then and calls
     /// `Root.frame` again. 0 for never.
@@ -342,6 +350,7 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     let focused = scene.focused()
     if focused != r.pressed { r.pressed = ui.Id.none() }
     if r.regroup(scene, focused, layers) { out.again = true }
+    r.toast_focus(scene, focused)
     let kind = kind_of(scene, r, focused, f.quiet)
     let turns = marked(scene, focused).0 & TURNS != 0u32
     if turns != r.turns {
@@ -432,22 +441,31 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         r.ring_at = ring_at
         out.again = true
     }
-    // 8. The tooltip: after the pointer rests on a control that has one, or the ring comes to it.
-    let cfg = ui.kit.TooltipConfig { cooldown_ms: TIP_WARM_MS }
+    // 8. The tooltip: after the pointer rests on a control that has one, at once as the ring comes to it.
+    let cfg = ui.kit.TooltipConfig { open_delay_ms: TIP_MS, cooldown_ms: TIP_WARM_MS }
     let over = scene.hovered()
-    let on = if !f.key { ui.Id.none() } else if marked(scene, over).0 & TIP != 0u32 { over } else if marked(scene, r.ring).0 & TIP != 0u32 { r.ring } else { ui.Id.none() }
+    let ringed = if marked(scene, r.ring).0 & TIP != 0u32 { r.ring } else { ui.Id.none() }
+    let on = if !f.key { ui.Id.none() } else if marked(scene, over).0 & TIP != 0u32 { over } else { ringed }
     let before = (r.tip_for, r.tip.is_visible())
     // The time since the frame before is the old control's; what is under the pointer now starts
     // from nothing, however long the loop slept.
     let dt = if r.last == 0 || f.now <= r.last { 0u32 } else { std.num.min((f.now - r.last) / 1000000, TICK_MOST).to_u32() }
     let _ = r.tip.tick(dt, cfg)
-    if on != r.tip_for {
-        if !r.tip_for.is_none() { r.tip.on_leave(cfg) }
-        if !on.is_none() {
-            r.tip_warm = r.tip is .Cooldown { elapsed_ms: _ }
-            r.tip.on_enter(cfg)
+    // Behind another window it goes, and what it was for stays without until it is left and come to again.
+    if !f.key { r.tip.reset() } else {
+        if on != r.tip_for {
+            if !r.tip_for.is_none() { r.tip.on_leave(cfg) }
+            if !on.is_none() {
+                r.tip_warm = r.tip is .Cooldown { elapsed_ms: _ }
+                r.tip.on_enter(cfg)
+            }
+            r.tip_for = on
         }
-        r.tip_for = on
+        if ringed != r.tip_ring && !ringed.is_none() && on == ringed {
+            r.tip = ui.kit.TooltipState.Visible
+            r.tip_warm = true
+        }
+        r.tip_ring = ringed
     }
     // The control may say something else while its tooltip is up.
     if !on.is_none() {
@@ -458,9 +476,13 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
         }
     }
     if f.press is .Some(_) || pointer_held(scene) { r.tip.on_pointer_down() }
-    if r.toasting && r.toasts.tick(dt) > 0 { out.again = true }
-    r.toasting = !r.toasts.is_empty()
+    if r.toasting && r.toasts.tick(dt) { out.again = true }
+    r.toasting = !r.toasts.items.is_empty() && !r.toasts_wait(scene)
     if r.toasting { out.wake(TOAST_TICK) }
+    r.say_toasts()
+    let pends = r.say_pending(scene, f.now)
+    if pends > 0 { out.wake(pends) }
+    out.said = r.said()
     // 9. What is dragged about a layout, and its seams; another app in front ends a drag.
     if out.left && r.dock.dragging() is .Some(_) {
         r.dock.cancel()
@@ -481,8 +503,10 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, layers
     out
 }
 
-/// How long after a tooltip goes the next control's shows with no rest.
-pub const TIP_WARM_MS: u32 = 600u32
+/// How long the pointer rests on a control before its tooltip shows, and how long after one goes the next
+/// control's shows with no rest.
+pub const TIP_MS: u32 = 600u32
+pub const TIP_WARM_MS: u32 = 400u32
 
 /// The longest a frame's time counts for a tooltip or a toast, in milliseconds.
 priv const TICK_MOST: i64 = 1000
@@ -552,9 +576,9 @@ priv fn Root.turn_page<Msg>(mut r: Root, scene: ui.Scene<Msg>, to: Page) {
 pub fn Root.wanted(r: Root) -> ui.Id { if r.focus.ask.is_none() { r.focus.at } else { r.focus.ask } }
 
 /// What the root sends: its turns (from `root` and `Root.frame`), the pointer down off what is open (`Off`), a press over selectable text
-/// (`select_input`), a drag of a scroller's thumb (`scroller`, of scroll view `list`), a toast dismissed.
+/// (`select_input`), a drag of a scroller's thumb (`scroller`, of scroll view `list`), a toast dismissed, the tooltip put away.
 @derive(Eq)
-pub enum RootMsg { Turn { turn: Turn }, Off, Press { p: Press }, Thumb { list: ui.Id, kind: ui.DragKind, dy: f32 }, Untoast { id: u64 } }
+pub enum RootMsg { Turn { turn: Turn }, Off, Press { p: Press }, Thumb { list: ui.Id, kind: ui.DragKind, dy: f32 }, Untoast { id: u64 }, Untip }
 
 /// What `Root.on` did that an app may act on: the keyboard moved, for it to end what a blur ends there.
 @derive(Copy, Eq, Show)
@@ -569,6 +593,7 @@ pub fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> Roo
         RootMsg.Press { p } => r.press(p),
         RootMsg.Thumb { list, kind, dy } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].drag(kind, dy) },
         RootMsg.Untoast { id } => r.untoast(id),
+        RootMsg.Untip => r.tip.reset(),
     }
     RootDid.Nothing
 }
@@ -604,11 +629,18 @@ pub fn Root.tip_shown(r: Root) -> Option<(str, ui.Rect)> {
 pub const TOAST_MS: u32 = 5000u32
 pub const TOAST_TICK: i64 = 250000000
 
-/// Shows a toast for `TOAST_MS`, which the person can dismiss; its id, for `Root.untoast`.
-pub fn Root.toast(mut r: Root, tone: ui.kit.ToastTone, title: str, detail: str) -> u64 { r.toasts.push(tone, title.clone(), detail.clone(), TOAST_MS, true) }
+/// Raises a toast, which shows for `TOAST_MS` once there is room for it (`TOAST_SHOWN`), said to a screen reader
+/// then; its id, for `Root.untoast`.
+pub fn Root.toast(mut r: Root, tone: ui.kit.ToastTone, title: str, detail: str) -> u64 { r.toasts.push(tone, title, detail, TOAST_MS) }
 
 /// Takes toast `id` down.
-pub fn Root.untoast(mut r: Root, id: u64) { let _ = r.toasts.dismiss(id) }
+pub fn Root.untoast(mut r: Root, id: u64) { r.toasts.items = [t.clone() for t in r.toasts.items if t.id != id] }
+
+/// What Escape does before it closes a layer: takes down the toast the keyboard is in, else puts the tooltip away.
+fn Root.escapes(r: Root) -> Option<RootMsg> {
+    if r.toasts.within is .Some(id) { return .Some(RootMsg.Untoast { id }) }
+    if r.tip.is_visible() { .Some(RootMsg.Untip) } else { .None }
+}
 
 /// The side of its anchor a panel opens on, and how it lines up along that side.
 @derive(Copy, Eq, Show)
@@ -671,12 +703,15 @@ pub fn Root.caret_on(r: Root) -> bool { !r.caret.off }
 pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, wrap: |move RootMsg| -> Msg) {
     // Under a modal layer the window's keys are gated: `over` binds these again over it.
     if !layers.any(|l| l.scope.modal) { root_keys(mut v, r, layers.is_empty(), wrap) }
-    if layers.is_empty() { return }
+    if layers.is_empty() {
+        if r.escapes() is .Some(m) { v.key(ui.KeyIn.Escape, ui.Mods {}, wrap(m)) }
+        return
+    }
     let top = layers[layers.len() - 1]
     // A modal layer takes every press itself and gates the window's keys: it binds its own Escape.
     if top.scope.modal { return }
     if top.pass { catcher(mut v, "under", false, wrap(RootMsg.Off)) } else { catcher(mut v, "catch", true, wrap(RootMsg.Off)) }
-    v.key(ui.KeyIn.Escape, ui.Mods {}, top.esc.clone())
+    v.key(ui.KeyIn.Escape, ui.Mods {}, if r.escapes() is .Some(m) { wrap(m) } else { top.esc.clone() })
 }
 
 /// The keys the root binds, in a node of no size: those of a page (`paging`), and those of its groups.
@@ -707,12 +742,15 @@ priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, wrap: |move R
 pub fn over<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, wrap: |move RootMsg| -> Msg) {
     if !layers.any(|l| l.scope.modal) { return }
     let top = layers[layers.len() - 1]
-    if !r.stops.is_empty() || r.turns {
-        v.stack("over-keys", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v => root_keys(mut v, r, false, wrap) }
+    if !r.stops.is_empty() || r.turns || r.escapes() is .Some(_) {
+        v.stack("over-keys", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v =>
+            root_keys(mut v, r, false, wrap)
+            if r.escapes() is .Some(m) { v.key(ui.KeyIn.Escape, ui.Mods {}, wrap(m)) }
+        }
     }
     if top.scope.modal { return }
     v.stack("over", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill }) { mut v =>
         if !top.pass { catcher(mut v, "catch", true, wrap(RootMsg.Off)) }
-        v.key(ui.KeyIn.Escape, ui.Mods {}, top.esc.clone())
+        v.key(ui.KeyIn.Escape, ui.Mods {}, if r.escapes() is .Some(m) { wrap(m) } else { top.esc.clone() })
     }
 }

@@ -83,6 +83,14 @@ Take the new `kit/` and the packages together.
   may be let go on a row; opened by the pointer it has nothing lit, and the pointer lights rows. More letters go on from the
   first, Page Up and Page Down go to its ends, and the arrows stop there in place of going round. A closed select takes
   letters, and opens by the arrows.
+- The loop passes on what there is to say: `for s in out.said { let _ = lw.sh.a11y_announce(s.text, !s.loud) }` beside
+  `set_cursor`. Without it a toast is silent, since it is no live region any more. `Root.say(text)` says words of your own.
+- A tooltip comes after 600 ms under the pointer (it was 450), at once for the keyboard, and with no wait within 400 ms of
+  another. Escape puts it away and closes nothing else, and so does another app in front.
+- Three toasts show and the rest wait their turn. None goes while the pointer is over them, the keyboard is in one or the
+  window is behind; Escape takes down the one the keyboard is in. `Root.toasts` is `prim.Toasts` in place of
+  `ui.kit.ToastQueue`: `.items`, and `.shown()` for those on screen. A toast you draw yourself says `prim.toasted(mut v, id)`.
+- A `busy` button says "Loading" after a second (`Root.pending_words`).
 - `popover` is new, and `State.open` is heard as expanded. `State.on` is for a button that stays on or off.
 
 ### If you copied the kit before 28 December 2026

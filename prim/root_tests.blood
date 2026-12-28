@@ -623,22 +623,22 @@ test "root: a tooltip waits its delay however long the loop slept, and the next 
     let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 1 * ms)
     // A minute with no frame, then the pointer comes: the delay starts then.
     let came = tf_turn(mut w, mut sh, mut s, .Move { x: a.x + 2.0, y: a.y + 2.0 }, 60000 * ms)
-    assert s.root.tip_shown() is .None && came.due > 0 && came.due <= 450 * ms
+    assert s.root.tip_shown() is .None && came.due > 0 && came.due <= 600 * ms
     // Nothing on screen changes while it waits, so nothing is drawn again for it.
     let none: Vec<Layer<Tm>> = []
     let wait = s.root.frame(mut w, FrameIn { now: 60100 * ms }, none, ui.Id.none())
-    assert !wait.again && wait.due == 350 * ms
-    let shown = s.root.frame(mut w, FrameIn { now: 60450 * ms }, none, ui.Id.none())
+    assert !wait.again && wait.due == 500 * ms
+    let shown = s.root.frame(mut w, FrameIn { now: 60600 * ms }, none, ui.Id.none())
     assert shown.again && s.root.tip_shown() is .Some(t) && t.0 == "Does A"
     // Its control says something else while it is up.
     s.tip = "Undoes A"
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, tf_draw)
-    assert s.root.frame(mut w, FrameIn { now: 60460 * ms }, none, ui.Id.none()).again && s.root.tip_shown() is .Some(t2) && t2.0 == "Undoes A"
+    assert s.root.frame(mut w, FrameIn { now: 60610 * ms }, none, ui.Id.none()).again && s.root.tip_shown() is .Some(t2) && t2.0 == "Undoes A"
     // Off it and onto another within the cooldown: no delay.
-    let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 60500 * ms)
+    let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 60620 * ms)
     assert s.root.tip_shown() is .None
-    let _ = tf_turn(mut w, mut sh, mut s, .Move { x: b.x + 2.0, y: b.y + 2.0 }, 60600 * ms)
+    let _ = tf_turn(mut w, mut sh, mut s, .Move { x: b.x + 2.0, y: b.y + 2.0 }, 60650 * ms)
     assert s.root.tip_shown() is .Some(t3) && t3.0 == "Does B"
     // Pressed, it goes and stays away while the pointer rests there, though no press was passed in.
     let _ = tf_turn(mut w, mut sh, mut s, .Down { x: b.x + 2.0, y: b.y + 2.0 }, 60700 * ms)
@@ -648,17 +648,32 @@ test "root: a tooltip waits its delay however long the loop slept, and the next 
     assert s.root.tip_shown() is .None && s.taps == 1
 }
 
-test "root: a tooltip comes to the control the keyboard rings too, and goes with the window's keys" {
+test "root: a tooltip comes at once to the control the keyboard rings, goes with the window's keys, and does not come back with them" {
     let (w, sh, s) = tf_open()
     let ms: i64 = 1000000
     let a = ui.key("page").child("a")
     let o = tf_turn(mut w, mut sh, mut s, .Focus { id: a }, 1 * ms)
-    assert o.turn.ring == a && s.root.tip_shown() is .None
     let none: Vec<Layer<Tm>> = []
-    let _ = s.root.frame(mut w, FrameIn { now: 500 * ms }, none, ui.Id.none())
-    assert s.root.tip_shown() is .Some(t) && t.0 == "Does A"
+    assert o.turn.ring == a && s.root.tip_shown() is .Some(t) && t.0 == "Does A" && s.root.tip_warm
     let _ = s.root.frame(mut w, FrameIn { now: 510 * ms, key: false }, none, ui.Id.none())
     assert s.root.tip_shown() is .None
+    for t in 1..4i64 { let _ = s.root.frame(mut w, FrameIn { now: (510 + t * 900) * ms }, none, ui.Id.none()) }
+    assert s.root.tip_shown() is .None
+}
+
+test "root: Escape puts a tooltip away before it does anything else, and it stays away until the pointer leaves" {
+    let (w, sh, s) = tf_open()
+    let ms: i64 = 1000000
+    let a = w.rect_of(ui.key("page").child("a")) ?? ui.Rect.zero()
+    let none: Vec<Layer<Tm>> = []
+    assert s.root.escapes() is .None
+    let _ = tf_turn(mut w, mut sh, mut s, .Move { x: a.x + 2.0, y: a.y + 2.0 }, 1 * ms)
+    let _ = s.root.frame(mut w, FrameIn { now: 700 * ms }, none, ui.Id.none())
+    assert s.root.escapes() == .Some(RootMsg.Untip)
+    let cmds = ui.Cmds.new<Tm>()
+    let _ = s.root.on(RootMsg.Untip, mut cmds)
+    for t in 1..4i64 { let _ = s.root.frame(mut w, FrameIn { now: (700 + t * 900) * ms }, none, ui.Id.none()) }
+    assert s.root.tip_shown() is .None && s.root.escapes() is .None
 }
 
 test "root: a toast lives its whole time after a loop that slept, and no longer" {
@@ -671,11 +686,58 @@ test "root: a toast lives its whole time after a loop that slept, and no longer"
     let o = s.root.frame(mut w, FrameIn { now: start * ms }, none, ui.Id.none())
     assert o.due == TOAST_TICK
     let t: i64 = 0
-    while !s.root.toasts.is_empty() && t < 10000 {
+    while !s.root.toasts.items.is_empty() && t < 10000 {
         t += 250
         let _ = s.root.frame(mut w, FrameIn { now: (start + t) * ms }, none, ui.Id.none())
     }
     assert t == TOAST_MS.to_i64()
+}
+
+test "root: three toasts show, the next as one goes, its whole time before it, and each is said once as it comes" {
+    let (w, sh, s) = tf_open()
+    let ms: i64 = 1000000
+    let none: Vec<Layer<Tm>> = []
+    let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 1 * ms)
+    let _ = s.root.toast(.Info, "One", "")
+    let _ = s.root.toast(.Error, "Two!", "It broke")
+    let _ = s.root.toast(.Success, "Three", "")
+    let _ = s.root.toast(.Info, "Four", "")
+    let o = s.root.frame(mut w, FrameIn { now: 2 * ms }, none, ui.Id.none())
+    assert o.said == [Said { text: "Two! It broke", loud: true }, Said { text: "One. Three" }]
+    assert s.root.toasts.shown().len() == 3 && s.root.frame(mut w, FrameIn { now: 3 * ms }, none, ui.Id.none()).said.is_empty()
+    let t: i64 = 3
+    while s.root.toasts.items.len() == 4 && t < 10000 {
+        t += 500
+        let _ = s.root.frame(mut w, FrameIn { now: t * ms }, none, ui.Id.none())
+    }
+    // Three went together; the fourth begins.
+    assert s.root.toasts.items.len() == 1 && s.root.toasts.items[0].elapsed_ms <= 500u32 && s.root.toasts.told == 4
+    s.root.untoast(4)
+    assert s.root.toasts.items.is_empty()
+}
+
+test "root: a toast's time stands still while the window is behind another" {
+    let (w, sh, s) = tf_open()
+    let ms: i64 = 1000000
+    let none: Vec<Layer<Tm>> = []
+    let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 1 * ms)
+    let _ = s.root.toast(.Info, "One", "")
+    for t in 0..20i64 { let _ = s.root.frame(mut w, FrameIn { now: (2 + t * 500) * ms, key: false }, none, ui.Id.none()) }
+    assert s.root.toasts.items.len() == 1
+    assert s.root.frame(mut w, FrameIn { now: 11000 * ms }, none, ui.Id.none()).due > 0
+    for t in 0..12i64 { let _ = s.root.frame(mut w, FrameIn { now: (11000 + t * 500) * ms }, none, ui.Id.none()) }
+    assert s.root.toasts.items.is_empty()
+}
+
+test "root: what is said is said as one, loud before soft, and nothing is nothing" {
+    let r = Root {}
+    r.say("")
+    assert r.said().is_empty()
+    r.say("3 results")
+    r.say("Not saved", true)
+    r.say("Done.")
+    r.say("Next")
+    assert r.said() == [Said { text: "Not saved", loud: true }, Said { text: "3 results. Done. Next" }] && r.said().is_empty()
 }
 
 test "root: a row no scroll moves is let go, and one not drawn is not waited for" {
@@ -769,12 +831,12 @@ test "root: a control under the pointer has no tooltip while the window is behin
     let a = w.rect_of(ui.key("page").child("a")) ?? ui.Rect.zero()
     let none: Vec<Layer<Tm>> = []
     let _ = tf_turn(mut w, mut sh, mut s, .Move { x: a.x + 2.0, y: a.y + 2.0 }, 1 * ms)
-    let _ = s.root.frame(mut w, FrameIn { now: 500 * ms }, none, ui.Id.none())
+    let _ = s.root.frame(mut w, FrameIn { now: 650 * ms }, none, ui.Id.none())
     assert s.root.tip_shown() is .Some(_)
     // Behind, the pointer still rests on it: the tooltip goes, and none comes however long it does.
-    let _ = s.root.frame(mut w, FrameIn { now: 510 * ms, key: false }, none, ui.Id.none())
+    let _ = s.root.frame(mut w, FrameIn { now: 660 * ms, key: false }, none, ui.Id.none())
     assert s.root.tip_shown() is .None
-    for t in 1..4i64 { let _ = s.root.frame(mut w, FrameIn { now: (510 + t * 900) * ms, key: false }, none, ui.Id.none()) }
+    for t in 1..4i64 { let _ = s.root.frame(mut w, FrameIn { now: (660 + t * 900) * ms, key: false }, none, ui.Id.none()) }
     assert s.root.tip_shown() is .None
 }
 
