@@ -24,7 +24,8 @@ The first release.
 - `native`: where a program's files are, bare and in a bundle, and where it may write.
 - `update`: a Blood app that updates itself from a feed its maker signed, and goes back when a build does not start.
 - `marrow`: any Blood app, with the kit or without, built, signed, notarized and packaged from one description, `ship.blood`; `rollback`; and `./marrow`, whose
-  form another program may count on.
+  form another program may count on. `marrow add` gives it to an app that exists, and `marrow ci` writes its GitHub workflow,
+  again when it is run again: `docs/GITHUB.md`.
 - The kit: the components listed in its README, in two themes, moving by `motion.blood`'s springs. `markdown` draws
   GFM: it selects, copies, streams, and leaves links, images and fences of its own kind to the app.
 - `prim.Column`: a long column of rows of any height, of which only those near what shows are built.
@@ -35,6 +36,14 @@ The first release.
 - The umbrella package, two example apps, and `check.sh` as the gate.
 - The documentation at https://marrowkit.com, made from the source and its tests at each build. Every page
   is also Markdown, listed in `llms.txt`.
+
+### If you had `marrow` before 28 December 2026
+
+- `./marrow launcher`, then `./marrow ci`: the workflow of before ends with no sum, so it is shown as one you changed, and `--force` writes the new one.
+  What it had to be patched for is in it: the keychain in the search list, `blood pkg fetch`, a feed for each share, the version from `workspace.blood`,
+  `macos-26`, the symbols, and a job that gives the files to MarrowKit Cloud.
+- `icon` takes an `.icns` or an `.iconset`, `lto` is new, and files a `BeforeBuild` hook makes are looked for after it.
+- `doctor` asks no keychain unless `--profile`, `--identity` or `--keychain` is given; `marrow.doctor` takes the identity between the other two.
 
 ### If you used the repository before 28 December 2026
 

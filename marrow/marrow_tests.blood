@@ -164,30 +164,106 @@ test "the image's layout is a whole store: its mark, its tree, both icons in ord
 }
 
 test "the workflow pins its actions and asks for no more than it needs" {
-    assert WORKFLOW.contains("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
-    assert WORKFLOW.contains("contents: read") && !WORKFLOW.contains("pull_request:")
-    assert WORKFLOW.contains("security delete-keychain")
+    let text = workflow("")
+    for line in text.split("\n") {
+        let at = line.find("uses: ") ?? continue
+        // The commit, whole, and beside it the release it is.
+        assert (line.find(" # v") ?? 0) == at + (line[at..line.len()].find("@") ?? 0) + 41
+    }
+    assert text.contains("\npermissions:\n  contents: read\n") && !text.contains("pull_request:")
+    // No place is left unfilled.
+    assert text.contains("security delete-keychain")
+    for hole in ["{start}", "{fetch}", "{keep}", "{within}", "{at}", "{pin}"] { assert !text.contains(hole) }
+}
+
+/// One job of the workflow, from its name to the next.
+priv fn job(name: str) -> str {
+    let from = workflow("").split("\n  $name:\n")[1].clone()
+    let out = ""
+    for line in from.split("\n") {
+        if line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(":") { break }
+        out.push("$line\n")
+    }
+    out
+}
+
+test "only the last job may ask GitHub for a word, and nothing of the app runs in it" {
+    let give = job("give")
+    assert workflow("").split("id-token: write").len() == 2 && give.contains("      contents: read\n      id-token: write\n")
+    assert give.contains("inputs.upload != ''") && give.contains("sparse-checkout: .github/give-files.sh\n") && give.contains("persist-credentials: false")
+    assert give.split("run: ").len() == 2 && give.contains("run: sh .github/give-files.sh files\n") && !give.contains("secrets.")
+    assert job("draft").contains("contents: write") && !job("draft").contains("checkout")
+}
+
+test "a signed run signs the feed for each share, and both runs fetch the packages before marrow" {
+    assert job("mac-signed").contains("--rollout steps") && !job("mac").contains("--rollout")
+    for name in ["mac", "mac-signed"] {
+        let text = job(name)
+        let helper = text.find("gh auth setup-git") ?? 0
+        let fetch = text.find("blood pkg fetch") ?? 0
+        assert helper > 0 && fetch > helper && (text.find("./marrow release") ?? 0) > fetch
+        assert text.contains("dist/*.dSYM") && text.contains("|| 'macos-26' }}")
+    }
+}
+
+test "an app in a folder of its repository is built there" {
+    let text = workflow("apps/notes/")
+    assert text.split("        working-directory: \"apps/notes\"\n").len() == 3 && !workflow("").contains("working-directory")
+    assert text.contains("            apps/notes/dist/*.zip\n") && text.contains("path: \"apps/notes/dist/*.dSYM\"") && !text.contains("            dist/")
+}
+
+test "a file marrow wrote is told from one a person changed" {
+    let old = summed("a: 1\n")
+    assert standing("", "a: 1\n") == .Absent && standing(old, "a: 1\n") == .Same && standing(old, "a: 2\n") == .Older
+    let mine = old.replace("a: 1", "a: 1\nb: 2")
+    assert standing(mine, "a: 1\n") == .Kept && standing(mine, "a: 2\n") == .Changed
+    // One written by hand, and one with more after marrow's last line.
+    assert standing("a: 1\n", "a: 1\n") == .Changed && standing("${old}b: 2\n", "a: 1\n") == .Kept && standing("${old}b: 2\n", "a: 2\n") == .Changed
+    for text in [workflow(""), INSTALLER.clone(), GIVE.clone()] { assert standing(summed(text), text) == .Same }
+}
+
+test "a repository's own build.yml is left to it" {
+    assert workflow_file("") == "build.yml" && workflow_file(workflow("")) == "build.yml" && workflow_file("jobs:\n  test:\n    run: make\n") == "marrow.yml"
+}
+
+test "a manifest is given a line, and the rest of it stays" {
+    let many = "Package {\n    name: \"a\" // deps: [no]\n    deps: [\n        Dep { name: \"ui\" }\n    ]\n}\n"
+    assert with_item(many, "deps", "X") == many.replace("deps: [\n        Dep", "deps: [\n        X\n        Dep")
+    assert with_item("Package { name: \"a\", deps: [Dep { name: \"ui\" }] }", "deps", "X") == "Package { name: \"a\", deps: [X, Dep { name: \"ui\" }] }"
+    assert with_item("Package {\n    deps: []\n}\n", "deps", "X") == "Package {\n    deps: [X]\n}\n"
+    // The field of that name in something deeper is another's.
+    assert with_item("Package {\n    ffi: Ffi { grants: [1] }\n}\n", "grants", "X") == "Package {\n    ffi: Ffi { grants: [1] }\n    grants: [X]\n}\n"
+    assert with_item("nonsense", "deps", "X") == ""
+    assert depends_on("deps: [ Dep { name: \"marrow\", caps: [] } ]", "marrow") && !depends_on("// Dep { name: \"marrow\" }\nname: \"marrow\"", "marrow")
+}
+
+test "the icon and the optimization are said in the ways there are" {
+    for icon in ["", "a.png", "a.icns", "art/A.iconset"] { assert problems(App { icon: icon.clone(), ..tasks() }).is_empty() }
+    assert problems(App { icon: "a.svg", ..tasks() })[0].field == "icon"
+    for lto in ["", "thin", "full"] { assert problems(App { lto: lto.clone(), ..tasks() }).is_empty() }
+    assert problems(App { lto: "fat", ..tasks() })[0].field == "lto"
 }
 
 test "the workflow takes five inputs, each of which may be left out, and carries an id in its name" {
-    let at = WORKFLOW.find("    inputs:\n") ?? 0
-    let end = WORKFLOW.find("  push:\n") ?? 0
+    let text = workflow("")
+    let at = text.find("    inputs:\n") ?? 0
+    let end = text.find("  push:\n") ?? 0
     assert at > 0 && end > at
     let names: Vec<str> = []
     let types = 0u64
     let defaults = 0u64
-    for line in WORKFLOW[at..end].trim().split("\n") {
+    for line in text[at..end].trim().split("\n") {
         if line.starts_with("      ") && !line.starts_with("       ") { names.push(line.trim().replace(":", "")) }
         if line.starts_with("        type: ") { types += 1 }
         if line == "        default: ''" || line == "        default: false" { defaults += 1 }
         assert !line.contains("required")
     }
     assert names == ["sign", "publish", "channel", "build", "upload"] && types == 5 && defaults == 5
-    assert WORKFLOW.contains("\nrun-name: $${{ inputs.build && format('build {0}', inputs.build) || '' }}\n")
+    assert text.contains("\nrun-name: $${{ inputs.build && format('build {0}', inputs.build) || '' }}\n")
     // An input is a stranger's text: a script reads it from its environment and never has it written into itself.
     let inside = false
-    for line in WORKFLOW.split("\n") {
-        if line.trim().starts_with("run:") { inside = true } else if line.trim().starts_with("- ") || line.trim().starts_with("env:") { inside = false }
+    for line in text.split("\n") {
+        if line.trim().starts_with("run:") { inside = true } else if line.trim().starts_with("- ") || line.trim().starts_with("env:") || (line.starts_with("  ") && !line.starts_with("   ")) { inside = false }
         assert !(inside && line.contains("inputs."))
     }
 }

@@ -12,10 +12,11 @@ priv const FLAGS: str = "  --in <folder>           the app's folder, when not th
   --rollout <n>           the share of installs, in a hundred, that take it by themselves; \"steps\" signs a feed
                           for 5, 25 and 50 too, for a host to go through
   --from <file>           the feed served now, which a rollback has to be newer than, when it is not in dist
+  --force                 ci: write marrow's workflow over one that was changed by hand
   --no-timestamp          sign without Apple's clock, to try things with no network: the notary refuses it
 
 Every command prints what it runs. marrow takes no password, key or token, and needs no account of ours.
-Of the keychain it asks for the names of your certificates, in doctor and where it has to pick one."
+Of the keychain it asks for the names of your certificates, in doctor when --profile or --identity asks, and where it has to pick one."
 
 priv fn usage() -> str {
     let out = "marrow: from a program written in Blood to a macOS application people install\n\n"
@@ -67,7 +68,7 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
         let within = opt(args, "--in")
         let kind = windowed(if within.is_empty() { "." } else { within })?
         say(if kind == .Window { "ok       window: ui.app" } else { "unseen   window: this project has C or Objective-C of its own, so the built program will tell" })
-        if !doctor(opt(args, "--profile"), opt(args, "--keychain")) { fail Stop { why: "this Mac cannot build yet (above)", code: 2 } }
+        if !doctor(opt(args, "--profile"), opt(args, "--identity"), opt(args, "--keychain")) { fail Stop { why: "this Mac cannot build yet (above)", code: 2 } }
         if args.contains("--json") { say("{\"ok\": true, \"kind\": ${quote(kind.name())}}") }
         return
     }
@@ -116,11 +117,12 @@ priv fn step(described: App, verb: str, args: Vec<str>) needs { std.sys.Fs, std.
     } else if verb == "new" {
         new_app(app, c)?
     } else if verb == "ci" {
-        let _ = sh(["mkdir", "-p", "${c.dir}/.github/workflows"], "")?
-        put("${c.dir}/.github/workflows/build.yml", WORKFLOW)?
-        say("Commit and push it, then start it on the Actions page or with: gh workflow run build.yml")
-        say("Before the environment \"release\" holds a certificate, let only your default branch and tags v* use it, and say who may push those:")
-        say("whoever can start this workflow from a branch the environment allows can sign as you. The file's first lines say where.")
+        // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
+        let top = ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
+        let file = ci(c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/ci", args.contains("--force"))?
+        ci_next(c.dir, file)
+    } else if verb == "add" {
+        add(app, c)?
     } else if verb == "launcher" {
         relaunch(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
         say("wrote ${c.dir}/marrow")
@@ -158,7 +160,10 @@ priv fn config(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, 
     say("files      ${artifact(app, f, "zip")}, ${artifact(app, f, "dmg")}")
     say("feed       ${feed_name(app, f)}")
     say("signs as   $who")
-    for r in app.resources { say("resource   ${r.from}") }
+    for r in app.resources {
+        let there = if is_pattern(r.from) { !named(c.dir, r.from).is_empty() } else { exists("${c.dir}/${r.from}") }
+        say("resource   ${r.from}${if there { "" } else { " (not there yet: it is looked for after the before-build hook)" }}")
+    }
     for h in app.helpers { say("helper     ${h.name}") }
     for h in app.hooks { say("hook       ${h.at.name()}: ${shown(h.run)}") }
     say("Info.plist:")
@@ -220,30 +225,58 @@ priv fn program_name(folder: str) -> str {
     out
 }
 
+/// The folder a command makes something in, its first word after verb; next is how the command is written.
+priv fn destination(c: Ctx, verb: str, next: str) -> str needs { std.sys.Env } fails { Stop } {
+    if c.args.len() < 2 || c.args[1].starts_with("--") { fail Stop { why: "marrow $verb needs a folder", code: 2, next: next.clone() } }
+    // ./marrow works in the app's folder; a folder named from where the person stands is still theirs.
+    if c.args[1].starts_with("/") { c.args[1].clone() } else { "${std.sys.Env.var("MARROW_FROM") ?? c.dir}/${c.args[1]}" }
+}
+
+/// Whether a name would end the string it is to stand in, in an app's source.
+priv fn in_source(name: str) -> bool { name.contains("\"") || name.contains("\\") || name.contains("$$") }
+priv const NOT_IN_SOURCE: str = "the name stands in the app's source: leave quotes, backslashes and dollar signs out of it"
+
+/// Where an app fetches MarrowKit from: its repository, the commit, and in it the umbrella package and marrow alone.
+priv struct Source { url: str, rev: str, umbrella: str, marrow: str }
+
+/// The clone this runs in, or --kit and --rev.
+priv fn source(c: Ctx) -> Source needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    let all = "${c.dir}/../../all"
+    if !exists("$all/package.blood") { fail Stop { why: "marrow ${c.args[0]} runs in a clone of MarrowKit, from its example", code: 2 } }
+    let url = opt(c.args, "--kit")
+    let rev = opt(c.args, "--rev")
+    if url.is_empty() { url = "file://${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}" }
+    if rev.is_empty() { rev = ask(["git", "rev-parse", "HEAD"], c.dir).trim() }
+    let path = ask(["git", "rev-parse", "--show-prefix"], all).trim()
+    if path.ends_with("/") { path = path[0..path.len() - 1].clone() }
+    // Beside the umbrella stands marrow, which is all of the kit an app of another make fetches.
+    Source { url, rev, marrow: "${path[0..path.len() - 3]}marrow", umbrella: path }
+}
+
+/// The app in dir locked: what it fetches is fetched once.
+priv fn locked(dir: str, local: bool) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let words: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE"]
+    if local { words.push("BLOOD_PKG_ALLOW_LOCAL=1") }
+    for w in ["blood", "pkg", "lock"] { words.push(w.clone()) }
+    live(words, dir)?
+}
+
 /// new: this app under another name in another folder, without its gallery and pages; from
 /// MarrowKit's own example, an app's start. With --bare a window on Blood's ui alone, with no component of the kit.
 priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let dest = if c.args.len() > 1 && !c.args[1].starts_with("--") { c.args[1].clone() } else { fail Stop { why: "marrow new needs a folder", code: 2, next: "marrow new <folder> --name <Name> --id <com.example.name>" } }
-    // ./marrow works in the app's folder; a folder named from where the person stands is still theirs.
-    if !dest.starts_with("/") { dest = "${std.sys.Env.var("MARROW_FROM") ?? c.dir}/${dest}" }
+    let dest = destination(c, "new", "marrow new <folder> --name <Name> --id <com.example.name>")?
     if exists(dest) { fail Stop { why: "${dest} is there already", code: 2 } }
     let pkg = program_name(last_name(dest))
     if pkg.is_empty() || !lower(pkg.byte(0)) { fail Stop { why: "the folder's name starts with a letter: it names the program", code: 2 } }
     let title = opt(c.args, "--name")
     if title.is_empty() { title = last_name(dest) }
-    if title.contains("\"") || title.contains("\\") || title.contains("$$") { fail Stop { why: "the name stands in the app's source: leave quotes, backslashes and dollar signs out of it", code: 2 } }
+    if in_source(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
     let id = opt(c.args, "--id")
     if id.is_empty() { id = "com.example.${pkg.replace("_", "-")}" }
     let home = "${c.dir}/../.."
-    if !exists("${home}/all/package.blood") { fail Stop { why: "marrow new runs in a clone of MarrowKit, from its example", code: 2 } }
-    let url = opt(c.args, "--kit")
-    let rev = opt(c.args, "--rev")
-    if url.is_empty() { url = "file://${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}" }
-    if rev.is_empty() { rev = ask(["git", "rev-parse", "HEAD"], c.dir).trim() }
-    let path = ask(["git", "rev-parse", "--show-prefix"], "${home}/all").trim()
-    if path.ends_with("/") { path = path[0..path.len() - 1].clone() }
+    let from = source(c)?
     let pin = quoted(read("${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}/workspace.blood")?, "toolchain")
-    let _ = sh(["mkdir", "-p", "${dest}/.github/workflows"], "")?
+    let _ = sh(["mkdir", "-p", dest.clone()], "")?
     let bare = c.args.contains("--bare")
     if bare {
         put("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", title))?
@@ -267,20 +300,15 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
         let _ = sh(["cp", "-R", fonts, "${dest}/fonts"], "")?
         if !app.icon.is_empty() { let _ = sh(["cp", "${c.dir}/${app.icon}", "${dest}/${app.icon}"], "")? }
     }
-    if exists("${home}/install.sh") { let _ = sh(["cp", "${home}/install.sh", "${dest}/.github/install-blood.sh"], "")? }
     let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
-    // Beside the umbrella stands marrow, which is all of the kit a bare app fetches.
-    let tool = "${path[0..path.len() - 3]}marrow"
-    put("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", url).replace("{rev}", rev).replace("{path}", if bare { tool } else { path }))?
-    relaunch(dest, pkg, url.starts_with("file://"))?
+    put("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", if bare { from.marrow } else { from.umbrella }))?
+    let local = from.url.starts_with("file://")
+    relaunch(dest, pkg, local)?
     put("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
-    put("${dest}/.github/workflows/build.yml", WORKFLOW)?
+    let _ = ci(dest, dest, "${dest}/dist/.marrow/ci", false)?
     put("${dest}/AGENTS.md", AGENTS.replace("{title}", title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows." } else { "on MarrowKit. `blood guide` is the language; `kit/README.md` the components." }))?
     // The lock: the kit at that commit and Blood's own packages, fetched once.
-    let lock: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE"]
-    if url.starts_with("file://") { lock.push("BLOOD_PKG_ALLOW_LOCAL=1") }
-    for w in ["blood", "pkg", "lock"] { lock.push(w.clone()) }
-    live(lock, dest)?
+    locked(dest, local)?
     say("")
     say("${title} is in ${dest}. There:")
     say("  ./marrow dev        run it")
