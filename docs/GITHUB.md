@@ -10,10 +10,8 @@ MarrowKit's repository is private: only an account that may read it can follow t
 In a clone of MarrowKit, for an app that has no `./marrow` yet:
 
 ```text
-examples/tasks/marrow add ~/code/notes --id com.example.notes --kit <address>
+examples/tasks/marrow add ~/code/notes --id com.example.notes
 ```
-
-`<address>` is that of MarrowKit's own repository, as its clone was given it.
 
 In an app that has it:
 

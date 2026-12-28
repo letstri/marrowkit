@@ -38,6 +38,7 @@ export function markdown(p: Page): string {
     if ("code" in b) return fence(b)
     if ("table" in b) return [b.table.head, b.table.head.map(() => "---"), ...b.table.rows.map((r) => r.map(cell))].map((r) => `| ${r.join(" | ")} |`).join("\n")
     if ("layers" in b) return ["| Layer | What it does | Parts | Stands on | Take only this if |", "|---|---|---|---|---|", ...b.layers.map((l) => `| ${l.name} | ${l.line} | ${l.parts.map((p) => `[${p.name}](${p.to.startsWith("/") ? base + p.to : p.to}): ${p.line}`).join("; ")} | ${l.id === "app" ? "what you take" : l.on.join(", ")} | ${l.only ?? ""} |`)].join("\n")
+    if ("frame" in b) return `(A picture of it: ${b.frame.replace("on-", "")}.)`
     if ("index" in b) return b.index.map((i) => `- [${i.title}](${base}${twin(i.path)}): ${i.line}`).join("\n")
     return ""
   })

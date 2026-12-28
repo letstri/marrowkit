@@ -27,7 +27,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood pkg fetch
 ```
 
-It ends with `verified dependencies`. Put the `export` line in `~/.zshrc` too.
+`install.sh` brings Blood, the language. The last line ends with `verified dependencies`. Put the `export` line in `~/.zshrc` too.
 
 ## 3. Make an app
 
@@ -36,11 +36,14 @@ examples/tasks/marrow new ../notes --name Notes --id com.example.notes
 cd ../notes
 ```
 
+It says where the app is, and this is in it:
+
 ```text typed=tree
 main.blood       opens the window
 app.blood        what is in it
 core.blood       what the app keeps and does
 screens.blood    how it is drawn
+panels.blood     its sidebar and menus
 kit/             the components, yours to change
 package.blood    what is fetched
 ship.blood       name, icon, identifier
@@ -71,6 +74,8 @@ Package {
 }
 ```
 
+`<commit>` is the clone's own. A `Grant` lets a package that came with another touch files or start programs.
+
 ## 4. Open its window
 
 ```sh typed=step
@@ -81,7 +86,7 @@ Package {
 
 ## 5. Add a component
 
-All of them are in `kit/` already: a component is one call, copied from [its page](/components). Add the `+` line:
+`kit/` has them all, so adding one is calling it. Add the `+` line:
 
 ```diff typed=step name=screens.blood
 @@ -17,3 +17,4 @@
@@ -91,7 +96,7 @@ All of them are in `kit/` already: a component is one call, copied from [its pag
          }
 ```
 
-Run `./marrow dev` again and rest the pointer on Add.
+Run `./marrow dev` again and rest the pointer on Add. What opens, as a menu does, also keeps a value in the app: [a program with one](/guides/your-components#starting-an-app-on-it).
 
 ## 6. Change a component
 

@@ -14,7 +14,7 @@ order: 0
 ## What it draws
 
 {{columns}}
-### {{figure components}} components
+### Components
 
 {{frame button}}
 
