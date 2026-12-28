@@ -37,10 +37,17 @@ until xdotool search --onlyvisible --class . > /tmp/windows 2> /dev/null && [ -s
   [ $i -lt 60 ] || { echo "no window came" >&2; cat /tmp/said >&2; exit 1; }
   sleep 0.5
 done
-sleep 4
+# Drawn in software on a busy machine the first frame takes a while. A picture of one colour is a window that draws nothing.
+i=0
+while :; do
+  sleep 2
+  import -window root "$picture" 2> /dev/null || magick import -window root "$picture"
+  colours=$(identify -format %k "$picture")
+  [ "$colours" -le 50 ] || break
+  i=$((i + 1))
+  [ $i -lt 45 ] || { echo "the window drew $colours colours" >&2; cat /tmp/said >&2; exit 1; }
+done
+sleep 2
 import -window root "$picture" 2> /dev/null || magick import -window root "$picture"
 xdotool getwindowname "$(tail -1 /tmp/windows)"
-# A picture of one colour is a window that draws nothing.
-colours=$(identify -format %k "$picture")
-[ "$colours" -gt 50 ] || { echo "the window drew $colours colours" >&2; exit 1; }
 if [ "$kind" = deb ]; then apt-get remove -qy "$name" > /dev/null 2>&1; [ ! -e "/usr/lib/$name" ] || { echo "removing it leaves files" >&2; exit 1; }; fi
