@@ -1,0 +1,58 @@
+namespace prim
+
+priv const FOLDS: Room = Room { least: 100.0, most: 300.0, start: 200.0, folds: true }
+priv const KEPT: Room = Room { least: 100.0, most: 300.0, start: 200.0 }
+
+test "divider: dragged past half its least it folds, before that it stays at its least" {
+    let d = Divider { size: 200.0 }
+    let _ = d.on(.Down { at: 500.0 }, FOLDS, false)
+    assert d.on(.Move { at: 420.0 }, FOLDS, false) == .Change && d.size == 120.0
+    assert d.on(.Move { at: 355.0 }, FOLDS, false) == .Change && d.size == 100.0
+    assert d.on(.Move { at: 345.0 }, FOLDS, false) == .Change && d.size == 0.0
+    // It comes out again in the same drag, and goes no wider than its most.
+    assert d.on(.Move { at: 360.0 }, FOLDS, false) == .Change && d.size == 100.0
+    assert d.on(.Move { at: 900.0 }, FOLDS, false) == .Change && d.size == 300.0
+    assert d.on(.Up, FOLDS, false) == .Commit && d.on(.Move { at: 0.0 }, FOLDS, false) == .Nothing
+    let k = Divider { size: 200.0 }
+    let _ = k.on(.Down { at: 0.0 }, KEPT, false)
+    assert k.on(.Move { at: -190.0 }, KEPT, false) == .Change && k.size == 100.0
+}
+
+test "divider: a press that moves nothing commits nothing, and Escape puts back what a drag moved" {
+    let d = Divider { size: 200.0 }
+    let _ = d.on(.Down { at: 10.0 }, KEPT, false)
+    assert d.on(.Up, KEPT, false) == .Nothing
+    let _ = d.on(.Down { at: 10.0 }, KEPT, false)
+    let _ = d.on(.Move { at: 50.0 }, KEPT, false)
+    assert d.on(.Undo, KEPT, false) == .Change && d.size == 200.0 && d.on(.Up, KEPT, false) == .Nothing
+}
+
+test "divider: a pane after it grows the other way" {
+    let d = Divider { size: 200.0 }
+    let _ = d.on(.Down { at: 10.0 }, KEPT, true)
+    assert d.on(.Move { at: 50.0 }, KEPT, true) == .Change && d.size == 160.0
+}
+
+test "divider: folded and brought back as wide as it was; one that does not fold goes to its start" {
+    let d = Divider { size: 260.0 }
+    assert d.on(.Fold, FOLDS, false) == .Commit && d.size == 0.0
+    assert d.on(.Fold, FOLDS, false) == .Commit && d.size == 260.0
+    let shut = Divider { size: 0.0 }
+    assert shut.on(.Fold, FOLDS, false) == .Commit && shut.size == 200.0
+    let k = Divider { size: 260.0 }
+    assert k.on(.Fold, KEPT, false) == .Commit && k.size == 200.0
+}
+
+/// What key `key` asks of one between panes side by side (`across`) or not, its pane after it (`far`), right to left.
+priv fn asks(key: ui.KeyIn, across: bool, far: bool, rtl: bool, room: Room) -> Option<DividerMsg> {
+    divider_input(Divider { size: 200.0 }, room, ui.InputEvent { kind: .Key { key, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 8.0, 80.0), mods: ui.Mods {}, time_ns: 0 }, Way { across, far, rtl })
+}
+
+test "divider: an arrow moves the line the way it points, whichever side its pane is on" {
+    assert asks(.Right, true, false, false, KEPT) == .Some(.Step { to: .Up }) && asks(.Right, true, true, false, KEPT) == .Some(.Step { to: .Down })
+    assert asks(.Right, true, false, true, KEPT) == .Some(.Step { to: .Down }) && asks(.Up, true, false, false, KEPT) == .None
+    assert asks(.Down, false, false, false, KEPT) == .Some(.Step { to: .Up }) && asks(.Down, false, true, false, KEPT) == .Some(.Step { to: .Down })
+    assert asks(.End, true, true, false, KEPT) == .Some(.Step { to: .Most })
+    // Enter is the window's where there is nothing to fold, and Escape while nothing is dragged.
+    assert asks(.Enter, true, false, false, KEPT) == .None && asks(.Enter, true, false, false, FOLDS) == .Some(.Fold) && asks(.Escape, true, false, false, FOLDS) == .None
+}

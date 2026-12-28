@@ -25,8 +25,8 @@ to be called for it.
 
 The base set, a file a family: `check.blood` (checkbox, switch, radio group), `panel.blood` (the
 pop-up panel, popover, menu, select, tooltip), `dialog.blood` (dialog, one beside the page, confirmation), `form.blood` (a field
-with its label and error, progress, badge, empty state, rule), `toast.blood`, `list.blood` (a long
-list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are `prim`'s (`Menu`, `Popup`, `Toasts`) and Blood's own
+with its label and error, progress, meter, badge, empty state, rule), `number.blood` (a number typed or stepped to), `divider.blood` (the line between two panes, outside a dock), `toast.blood`, `list.blood` (a long
+list that builds only the rows in view), `tile.blood` (tiles, segments), `toggle.blood` (toggles). Their state machines are `prim`'s (`Menu`, `Popup`, `Toasts`, `Number`, `Divider`) and Blood's own
 (`CheckState`, `TooltipState`); their behaviour is `prim`'s, through one
 `prim.Root` in the app's state, connected as the program below does. With it every control here
 rings only for the keyboard, gives the keyboard back after a press, and every pop-up closes on
@@ -149,7 +149,7 @@ things each on or off by itself.
 What a screen reader hears is `ui`'s to say, and it has no role for some of these: a checkbox is a
 switch, which macOS announces as a checkbox, both with their state; a tab, a menu's row and a select
 are buttons, with what they are in their words ("tab, 2 of 5") or their state; `segments` are radio
-buttons and `toggles` switches; a menu and progress are groups.
+buttons and `toggles` switches; a menu, progress and a meter are groups. A number field is a text field, its two buttons no Tab stops, as its arrows do the same.
 
 ## Starting an app on it
 

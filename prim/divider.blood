@@ -1,0 +1,139 @@
+namespace prim
+
+// The divider beside a pane: dragged, stepped by keys, folded away and brought back, with no look and no dock
+// (`seams` are those of a dock's groups). The kit's `divider` draws it.
+
+/// How wide its pane may be: from `least` to `most`, `start` at first. One that `folds` goes to nothing, dragged
+/// past half its least or by Enter.
+@derive(Copy, Eq)
+pub struct Room { least: f32 = 0.0, most: f32 = 10000.0, start: f32 = 240.0, folds: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum DividerMsg {
+    /// Taken at `at` along its way (points in the window), dragged there, let go; Escape as it is dragged.
+    Down { at: f32 },
+    Move { at: f32 },
+    Up,
+    Undo,
+    Step { to: StepTo },
+    Rest,
+    /// Enter, or a double click: folded away or brought back; one that does not fold goes back to its start.
+    Fold,
+}
+
+/// `Change` as it moves; `Commit` once, when the pointer or the key lets go of what changed: what an app keeps.
+@derive(Copy, Eq, Show)
+pub enum DividerDid { Nothing, Change, Commit }
+
+/// How wide the pane is, 0 while it is folded away.
+@derive(Copy, Eq, Show)
+pub struct Divider {
+    size: f32,
+    /// How wide it was before it folded.
+    open: f32 = 0.0,
+    /// Where the pointer took it, while it holds it.
+    held: Option<f32> = .None,
+    /// How wide it was as this change began, while it goes on.
+    began: Option<f32> = .None,
+}
+
+priv fn Divider.put(mut d: Divider, to: f32) -> DividerDid {
+    if to == d.size { return .Nothing }
+    if to == 0.0 { d.open = d.size }
+    d.size = to
+    .Change
+}
+
+/// `want` as the pane may have it. Between nothing and its least it is the one or the other: the far side of
+/// `turn` (a share of its least).
+priv fn Room.fit(room: Room, want: f32, turn: f32) -> f32 {
+    if want >= room.least { return std.f32.min(room.most, want) }
+    if room.folds && want < room.least * turn { 0.0 } else { room.least }
+}
+
+priv fn Divider.commit(mut d: Divider) -> DividerDid {
+    let was = d.began
+    d.began = .None
+    d.held = .None
+    if was is .Some(w) && w != d.size { .Commit } else { .Nothing }
+}
+
+/// Does what `m` says; `far` for a pane after its divider, which is wider as the divider goes back.
+pub fn Divider.on(mut d: Divider, m: DividerMsg, room: Room, far: bool) -> DividerDid {
+    match m {
+        .Down { at } => {
+            d.held = .Some(at)
+            d.began = .Some(d.size)
+            .Nothing
+        }
+        .Move { at } => {
+            let (.Some(from), .Some(was)) = (d.held, d.began) else { return .Nothing }
+            if at == from && d.size == was { return .Nothing }
+            d.put(room.fit(was + (if far { from - at } else { at - from }), 0.5))
+        }
+        .Up | .Rest => d.commit(),
+        .Undo => {
+            let was = d.began ?? return .Nothing
+            d.began = .None
+            d.held = .None
+            d.put(was)
+        }
+        .Step { to } => {
+            if d.held is .Some(_) { return .Nothing }
+            if d.began is .None { d.began = .Some(d.size) }
+            let by: f32 = match to { .Up => SEAM_STEP, .Down => -SEAM_STEP, .LargeUp => SEAM_LEAP, .LargeDown => -SEAM_LEAP, .SmallUp => 1.0, .SmallDown => -1.0, .Least => return d.put(if room.folds { 0.0 } else { room.least }), .Most => return d.put(room.most) }
+            // By a key it folds at once past its least, and from nothing comes back to it.
+            d.put(if d.size == 0.0 && room.folds { if by > 0.0 { room.least } else { 0.0 } } else { room.fit(d.size + by, 1.0) })
+        }
+        .Fold => {
+            d.began = .Some(d.size)
+            let back = if d.open >= room.least && d.open > 0.0 { std.f32.min(d.open, room.most) } else { room.start }
+            let _ = d.put(if !room.folds { room.start } else if d.size > 0.0 { 0.0 } else { back })
+            d.commit()
+        }
+    }
+}
+
+/// The divider's hit box, `w` by `h`, keyed `key` and `name` to a screen reader, on the line between the panes. `axis`: `Across` for one
+/// between panes side by side, dragged left and right. It has the resize cursor, drags, and is a Tab stop: the
+/// arrows along its way (Shift further, Option a point), Home and End, Enter to fold it when it `folds` (else
+/// Enter is the window's), Escape to put back what a drag moved.
+@inline
+pub fn divides<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, name: str, d: Divider, room: Room, axis: Axis, far: bool, w: f32, h: f32, wrap: |DividerMsg| -> Msg) {
+    let across = axis == Axis.Across
+    let way = Way { across, far, rtl: across && v.rtl() }
+    v.rect(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } })
+    v.on_input({ move e => if divider_input(d, room, e, way) is .Some(m) { ui.Reply.Send(wrap(m)) } else { ui.Reply.Pass } })
+    quiet(mut v, .Some(across))
+    v.describe(0u8, name)
+    v.describe_range(d.size, if room.folds { 0.0 } else { room.least }, room.most, true, true)
+}
+
+/// How a divider lies: between panes side by side, its own after it, right to left.
+@derive(Copy)
+struct Way { across: bool, far: bool, rtl: bool }
+
+fn divider_input(d: Divider, room: Room, e: ui.InputEvent, way: Way) -> Option<DividerMsg> {
+    let (across, far, rtl) = (way.across, way.far, way.rtl)
+    // Along the way it grows, which right to left is back.
+    let at = if !across { e.rect.y + e.y } else if rtl { 0.0 - e.rect.x - e.x } else { e.rect.x + e.x }
+    match e.kind {
+        .Down { button, clicks } => if !(button is .Left) || e.mods.ctrl { .None } else if clicks == 2 { .Some(DividerMsg.Fold) } else { .Some(DividerMsg.Down { at }) },
+        .Move => if d.held is .Some(_) { .Some(DividerMsg.Move { at }) } else { .None },
+        .Up { .. } | .Cancel => if d.held is .Some(_) { .Some(DividerMsg.Up) } else { .None },
+        .KeyUp { .. } | .Blur => if d.held is .None && d.began is .Some(_) { .Some(DividerMsg.Rest) } else { .None },
+        .Key { key, .. } => {
+            if key is ui.KeyIn.Escape { return if d.held is .Some(_) { .Some(DividerMsg.Undo) } else { .None } }
+            if key is ui.KeyIn.Enter { return if room.folds && (e.mods == ui.Mods {}) { .Some(DividerMsg.Fold) } else { .None } }
+            // The arrows move the line; for a pane after it that is the other way.
+            let to = step_key(key, e.mods, if across { .Across } else { .Down }, rtl)?
+            let swap = if across { far } else { !far }
+            .Some(DividerMsg.Step { to: if swap && !(key is ui.KeyIn.Home | ui.KeyIn.End | ui.KeyIn.PageUp | ui.KeyIn.PageDown) { back_of(to) } else { to } })
+        }
+        _ => .None,
+    }
+}
+
+priv fn back_of(to: StepTo) -> StepTo {
+    match to { .Up => .Down, .Down => .Up, .LargeUp => .LargeDown, .LargeDown => .LargeUp, .SmallUp => .SmallDown, .SmallDown => .SmallUp, .Least => .Most, .Most => .Least }
+}

@@ -6,7 +6,7 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
+priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, Dock { e: prim.DockMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
@@ -21,6 +21,8 @@ priv fn Did.words(d: Did) -> str {
         },
         Did.Text { s } => "text $s",
         Did.Seek { .. } => "seek",
+        Did.Count { e } => match e { prim.NumberMsg.Type { .. } => "type", prim.NumberMsg.Keep => "keep", prim.NumberMsg.Step { to } => "${to}".lower().replace("stepto.", ""), _ => "hold" },
+        Did.Width { e } => match e { prim.DividerMsg.Step { to } => "${to}".lower().replace("stepto.", ""), prim.DividerMsg.Fold => "fold", _ => "drag" },
         Did.Dock { .. } => "dock",
         Did.Close => "close",
         Did.Root { e } => if e is prim.RootMsg.Untoast { id } { "dismiss $id" } else { "focus" },
@@ -89,6 +91,27 @@ priv fn show_field(mut v: ui.View<Did>, t: Theme) {
 priv fn show_progress(mut v: ui.View<Did>, t: Theme) {
     progress(mut v, "part", "Uploading", 0.4, 240.0, t)
     progress(mut v, "whole", "Done", 1.0, 240.0, t)
+}
+
+/// A number typed or stepped to.
+priv fn show_number_field(mut v: ui.View<Did>, t: Theme) {
+    labelled(mut v, "field", "Copies", "1 to 99", "", t) { mut v =>
+        number_field(mut v, "copies", "Copies", prim.Number.of(12.0), prim.Steps { least: 1.0, most: 99.0 }, NUMBER_W, false, t, { move e => Did.Count { e } })
+    }
+}
+
+/// How much there is of something that has a full.
+priv fn show_meter(mut v: ui.View<Did>, t: Theme) {
+    labelled(mut v, "disk", "Disk", "12 of 20 GB used", "", t) { mut v => meter(mut v, "used", "Disk", 12.0, 0.0, 20.0, "12 of 20 GB used", 240.0, t) }
+}
+
+/// The line between a pane and what is beside it.
+priv fn show_divider(mut v: ui.View<Did>, t: Theme) {
+    v.row("panes", ui.Box { w: .Fixed { pt: SHOW_W }, h: .Fixed { pt: 96.0 } }) { mut v =>
+        v.col("list", ui.Box { w: .Fixed { pt: 120.0 }, pad: ui.Insets.all(SPACE_4) }) { mut v => v.text("name", "The pane", ink(mut v, TEXT_SM, SANS, t.muted)) }
+        divider(mut v, "width", "Width of the list", prim.Divider { size: 120.0 }, prim.Room { least: 80.0, most: 220.0, start: 120.0, folds: true }, .Across, false, 96.0, t, { e => Did.Width { e } })
+        v.col("page", ui.Box { w: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => v.text("name", "The page", ink(mut v, TEXT_SM, SANS, t.muted)) }
+    }
 }
 
 /// A word or a count in a small box, in one of four looks.
@@ -352,6 +375,9 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "text-field" => show_text_field(mut v, t),
         "field" => show_field(mut v, t),
         "progress" => show_progress(mut v, t),
+        "number-field" => show_number_field(mut v, t),
+        "meter" => show_meter(mut v, t),
+        "divider" => show_divider(mut v, t),
         "badge" => show_badge(mut v, t),
         "empty-state" => show_empty_state(mut v, t),
         "alert" => show_alert(mut v, t),
@@ -450,7 +476,7 @@ priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
     // The one on the home page is shown with the keyboard in it.
     let given: Vec<str> = if name == "on-focus" { ["Tab", "Tab"] } else { keys.clone() }
     for k in given {
-        scene.input(mut s, .Key { key: key_named(k), mods: ui.Mods { shift: k.starts_with("Shift+"), cmd: k.starts_with("Cmd+") } })
+        scene.input(mut s, .Key { key: key_named(k), mods: ui.Mods { shift: k.starts_with("Shift+"), cmd: k.starts_with("Cmd+"), opt: k.starts_with("Opt+") } })
         let _ = scene.step(s, mut shell, GeistText {})
         let out = s.root.frame(mut scene, prim.FrameIn { now: 1 }, s.layers(), ui.Id.none())
         for m in out.sends(s.layers(), { move e => Did.Root { e } }) { ui.dispatch(mut scene, mut s, m.clone()) }

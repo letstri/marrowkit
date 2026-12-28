@@ -1,0 +1,207 @@
+namespace prim
+
+// A number typed or stepped to: what the keys, the two buttons beside it and what is typed do, with no look. The
+// kit's `number_field` draws it.
+
+/// How long a button is held before it goes on by itself, and how often then.
+pub const HOLD_AFTER: i64 = 400000000
+pub const HOLD_EVERY: i64 = 60000000
+
+/// What a number field heard.
+@derive(Eq)
+pub enum NumberMsg {
+    Type { text: str },
+    /// Enter, or the keyboard left it.
+    Keep,
+    /// A key took it a step, and the key came up.
+    Step { to: StepTo },
+    Rest,
+    /// One of its buttons pressed by a screen reader, which holds nothing.
+    Press { up: bool },
+    /// One held; `field` takes the keyboard. Then the pointer off it and back, and let go.
+    Hold { up: bool, field: ui.Id },
+    Over { on: bool },
+    Let,
+    /// The time to go on, for the hold told `n`.
+    Again { n: u64 },
+}
+
+/// `Change` at every step and every letter that makes a number; `Commit` once, when what changed it is over: Enter,
+/// the keyboard leaving, a key or a button let go.
+@derive(Copy, Eq, Show)
+pub enum NumberDid { Nothing, Change, Commit }
+
+/// The number, none while the field is empty, and the words in the field.
+pub struct Number {
+    value: Option<f64> = .None,
+    text: str = "",
+    /// The words are typed and not yet read.
+    typed: bool = false,
+    /// What it was as this change began, while it goes on; by a key.
+    began: Option<Option<f64>> = .None,
+    keyed: bool = false,
+    /// The button held, up or down; whether the pointer is on it; the hold's number.
+    held: Option<bool> = .None,
+    over: bool = false,
+    n: u64 = 0,
+}
+
+pub fn Number.of(value: f64) -> Number { Number { value: .Some(value), text: number_text(value) } }
+
+/// `v` in words: "30", "0.5", "-2".
+pub fn number_text(v: f64) -> str {
+    let s = "$v"
+    if s.ends_with(".0") { s[0..s.len() - 2].clone() } else { s }
+}
+
+/// `text` as a number, or on its way to one when `partly` ("-", "1."): digits with a point or a comma, a minus in
+/// any of its shapes, and spaces anywhere.
+priv fn plain_number(text: str, partly: bool) -> Option<str> {
+    let bare = text.replace("\u{2212}", "-").replace("\u{2013}", "-").replace(" ", "").replace("\u{a0}", "").replace(",", ".")
+    let bytes: [u8] = bare
+    let (digits, points) = (0u64, 0u64)
+    for i in 0..bytes.len() {
+        let c = bytes[i]
+        if c >= '0' && c <= '9' { digits += 1 } else if c == '.' { points += 1 } else if !(c == '-' && i == 0) { return .None }
+    }
+    if points > 1 || (digits == 0 && !partly) { .None } else { .Some(bare) }
+}
+
+/// The number `text` is, none when it is not one.
+pub fn number_of(text: str) -> Option<f64> {
+    let s = plain_number(text, false)?
+    if s.starts_with(".") { s = "0$s" } else if s.starts_with("-.") { s = "-0${s[1..]}" }
+    if s.ends_with(".") { s = "${s}0" }
+    let v = std.num.parse_f64(s) catch { std.Malformed => return .None }
+    .Some(v)
+}
+
+priv fn Number.put(mut n: Number, to: Option<f64>) -> NumberDid {
+    if n.value == to { return .Nothing }
+    if n.began is .None { n.began = .Some(n.value) }
+    n.value = to
+    .Change
+}
+
+priv fn Number.commit(mut n: Number) -> NumberDid {
+    let was = n.began
+    n.began = .None
+    n.keyed = false
+    if was is .Some(w) && w != n.value { .Commit } else { .Nothing }
+}
+
+/// Goes by `to` from what is typed, else from its value, an empty one from nought.
+priv fn Number.step(mut n: Number, to: StepTo, g: Steps) -> NumberDid {
+    let from = (if n.typed { number_of(n.text) } else { n.value }) ?? (n.value ?? 0.0)
+    let next = g.go(from, to)
+    if std.f64.abs(next) >= ENDLESS { return .Nothing }
+    let did = n.put(.Some(next))
+    n.typed = false
+    n.text = number_text(next)
+    did
+}
+
+/// Whether a step that way changes nothing: its button is off then.
+pub fn Number.ended(n: Number, up: bool, g: Steps) -> bool { if n.value is .Some(v) { if up { v >= g.end() } else { v <= g.least } } else { false } }
+
+/// Does what `m` says. `c` is `update`'s, for a button held to go on by itself, and `wrap` makes the message then.
+@inline
+pub fn Number.on<Msg>(mut n: Number, m: NumberMsg, g: Steps, mut r: Root, mut c: ui.Cmds<Msg>, wrap: |NumberMsg| -> Msg) -> NumberDid {
+    let did = n.take(m, g, mut r)
+    // A button held goes on by itself, until there is no further to go.
+    let wait = match m { .Hold { .. } => HOLD_AFTER, .Again { n: k } => if k + 1 == n.n { HOLD_EVERY } else { 0i64 }, _ => 0i64 }
+    let more = if n.held is .Some(up) { !n.ended(up, g) } else { false }
+    if wait > 0 && more { c.after(std.time.Duration { ns: wait }, wrap(NumberMsg.Again { n: n.n })) }
+    did
+}
+
+fn Number.take(mut n: Number, m: NumberMsg, g: Steps, mut r: Root) -> NumberDid {
+    match m {
+        .Type { text } => {
+            let .Some(bare) = plain_number(text, true) else { return .Nothing }
+            if g.least >= 0.0 && bare.starts_with("-") { return .Nothing }
+            n.text = text.clone()
+            n.typed = true
+            if text.is_empty() { return n.put(.None) }
+            // What is out of its range is no value yet: more may be typed.
+            if number_of(text) is .Some(v) { if v >= g.least && v <= g.most { return n.put(.Some(v)) } }
+            .Nothing
+        }
+        .Keep => {
+            if n.typed {
+                n.typed = false
+                if number_of(n.text) is .Some(v) { let _ = n.put(.Some(g.near(v))) }
+                n.text = if n.value is .Some(v) { number_text(v) } else { "" }
+            }
+            n.commit()
+        }
+        .Step { to } => {
+            let did = n.step(to, g)
+            if did == .Change { n.keyed = true }
+            did
+        }
+        .Rest => if n.keyed { n.commit() } else { .Nothing },
+        .Press { up } => {
+            let _ = n.step(if up { .Up } else { .Down }, g)
+            n.commit()
+        }
+        .Hold { up, field } => {
+            n.held = .Some(up)
+            n.over = true
+            r.give(field)
+            n.go_on(g)
+        }
+        .Over { on } => {
+            n.over = on
+            .Nothing
+        }
+        .Let => {
+            n.held = .None
+            n.n += 1
+            n.commit()
+        }
+        .Again { n: k } => {
+            if k != n.n || n.held is .None { return .Nothing }
+            n.go_on(g)
+        }
+    }
+}
+
+/// A step of the button held, unless the pointer is off it; what was to come before is not now.
+priv fn Number.go_on(mut n: Number, g: Steps) -> NumberDid {
+    n.n += 1
+    let .Some(up) = n.held else { return .Nothing }
+    if n.over { n.step(if up { .Up } else { .Down }, g) } else { .Nothing }
+}
+
+/// What an input event on its field asks, none to leave it to the field and the window: Enter is its own only
+/// while something typed waits to be read, so the next one is the dialog's.
+pub fn Number.input(n: Number, g: Steps, e: ui.InputEvent) -> Option<NumberMsg> {
+    match e.kind {
+        .Key { key, .. } => {
+            if key is ui.KeyIn.Enter { return if n.typed && (e.mods == ui.Mods {}) { .Some(NumberMsg.Keep) } else { .None } }
+            let to = step_key(key, e.mods, .Down, false)?
+            if (to == .Least && g.least <= ENDLESS_LOW) || (to == .Most && g.most >= ENDLESS) { .None } else { .Some(NumberMsg.Step { to }) }
+        }
+        .KeyUp { .. } => if n.keyed { .Some(NumberMsg.Rest) } else { .None },
+        .Blur => if n.typed || n.began is .Some(_) { .Some(NumberMsg.Keep) } else { .None },
+        _ => .None,
+    }
+}
+
+/// The button just closed steps number `n` `up` or down while it is held; `field` takes the keyboard.
+@inline
+pub fn number_holds<Msg>(mut v: ui.View<Msg>, n: Number, up: bool, field: ui.Id, wrap: |move NumberMsg| -> Msg) {
+    v.on_drag({ e => if hold_of(e, n, up, field) is .Some(m) { .Some(wrap(m)) } else { .None } })
+}
+
+fn hold_of(e: ui.DragEvent, n: Number, up: bool, field: ui.Id) -> Option<NumberMsg> {
+    match e.kind {
+        .Start => .Some(NumberMsg.Hold { up, field }),
+        .Move => {
+            let on = e.rect.contains(e.x, e.y)
+            if on == n.over { .None } else { .Some(NumberMsg.Over { on }) }
+        }
+        .End | .Cancel => .Some(NumberMsg.Let),
+    }
+}

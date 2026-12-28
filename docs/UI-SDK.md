@@ -106,8 +106,8 @@ yet (§8).
 | Selection of several | none | [∅] toggle, replace, extend from an anchor, all |
 | Shortcuts | `v.key`, `prim.chord`, `menu_key` | [=] a modal layer holds the window's keys · [=] a chord shown on a menu row and read with it · [∅] a row's chord runs it while its menu is closed · [∅] typing in a field stays typing |
 | Virtual lists | `prim.window`, `Column`, `virtual_list` | [=] only rows in view built, a few past each edge · [=] rows of any height · [∅] Home, End, typeahead over rows not built · [∅] place and count told for each row · [≠] a key's highlight scrolls into sight, a pointer's does not (`Root.reveal` is called for both) |
-| Drag | `prim.Dock`, `on_drag` | [=] a threshold (ours 4 pt, theirs 3) · [=] Escape calls it off, value back · [=] ends when the window goes behind · [∅] hold to repeat: 400 ms, then every 60 |
-| Number steps | none | [∅] step, large step (×10), Home and End, snapping to a grid counted from the least |
+| Drag | `prim.Dock`, `on_drag` | [=] a threshold (ours 4 pt, theirs 3) · [=] Escape calls it off, value back · [=] ends when the window goes behind · [=] hold to repeat: 400 ms, then every 60 |
+| Number steps | `prim.Steps`, `prim.step_key` | [=] step, large step (×10), Home and End, snapping to a grid counted from the least |
 | Change, controlled state | messages | [=] the app decides every change (always controlled) · [≠] the message says why |
 | Direction | `ui` has `v.rtl()`; nothing reads it | [∅] all of it |
 | Text match, fuzzy | `prim.match` on `components` | [new] |
@@ -144,12 +144,12 @@ yet (§8).
 | Toast | `toasts`, `Root.toast` | [=] 5 s · [=] a close button · [=] polite, and [=] an error breaks in · [=] pauses under the pointer, with the keyboard in it, with the window behind · [=] three show, the rest wait with their clocks stopped · [=] Escape on a focused one dismisses it, and the keyboard goes to the next, or back where it was · [ours 8] · [∅] an action |
 | Accordion, collapsible | `fold_button`, `alert_fold` | [new] |
 | Slider | none (`audio_bar`'s scrubber: a drag) | [new]; the scrubber is to be one |
-| Number input | none | [∅] Up, Down, Shift and Page for ×10, Option for ÷10, Home, End, hold to repeat |
+| Number input | `number_field`, `prim.Number` | [=] Up, Down, Shift and Page for ×10, Option for ÷10, Home, End · [=] a button held goes on, and rests while the pointer is off it · [=] one Tab stop · [=] what is typed is read on Enter or as the keyboard leaves, into the range · [no] the wheel, which theirs has off · [no] scrubbing its label, and grouped thousands, until an app asks · [∅] Shift with a press on a button (ui: a drag says no modifiers) |
 | Progress | `progress` | [=] value and name read · [=] indeterminate |
-| Meter | `gauge` (a drawing) | [∅] read as a meter |
+| Meter | `meter` | [=] its name, and its value in the app's words · [≠] read as a group (ui has no such role) |
 | Separator | `rule`, `separator` | [=] |
-| Scroll area | `faded_scroll`, `prim.scroller` | [=] wheel and keys as the system's · [=] thumb drag · [=] stick to the end (`pin_end`) · [ours 10] · [∅] a press on the track pages toward it, repeating · [∅] Escape while dragging the thumb puts it back |
-| Resizable | `prim.seams` (in a dock only) | [=] arrows step, Shift a larger step · [=] double click evens · [=] named and valued for a screen reader · [∅] Home, End to least and most · [∅] Enter collapses and restores · [∅] collapse past halfway when dragged · [∅] usable outside a dock (the sidebar needs it) |
+| Scroll area | `faded_scroll`, `prim.scroller` | [=] wheel and keys as the system's · [=] thumb drag · [=] stick to the end (`pin_end`) · [ours 10] · [=] a press on the track pages toward it, again while it is held (only while the scroller shows, as the system's) · [=] Escape while dragging the thumb puts it back |
+| Resizable | `divider`, `prim.Divider`; `prim.seams` in a dock | [=] arrows step, Shift a larger step · [=] double click evens · [=] named and valued for a screen reader · [=] Home, End to least and most · [=] Enter collapses and restores · [=] collapse past halfway when dragged · [=] Escape puts a drag back · a dock's own keep to the first three: its panes fold by closing |
 | Avatar, calendar, date picker, textarea | none | [new] |
 | Date input, time input (segments) | none | [∅] |
 | OTP, token input, password, file input, rating, stepper, pagination | none | [no] until an app asks (§7) |
@@ -397,6 +397,9 @@ what holds.
 | slider-keys | slider, scrubber | focus, Right, Shift+Right, Home, End | +1, +10, least, most; Sent StepKey each, one commit a key |
 | slider-escape-drag | slider, seam, scroller thumb | Down, move, Escape | value as before; nothing committed |
 | slider-press-no-ring | slider | Press the track | thumb focused, no ring |
+| number-keys, number-typed, number-enter, number-one-stop | number field | Up, Shift+Up, Page Down, Option+Up, Home, End; type; Enter twice; Tab | the steps on the grid; typed words read into the range; the second Enter the window's; one stop |
+| number-hold, number-hold-off | number field | Down on a button, wait; off it; on it | one step, after 400 ms one each 60; none while off |
+| divider-keys, divider-fold, divider-escape-drag | divider | Right, Shift+Left, Home, End; Enter twice; drag, Escape | 16 and 80 points, least, most; folded and as wide again; as before |
 | find-keys | command, combobox | type, Down, Page Down, Home | next; ten on; caret to the start, highlight unmoved |
 | find-said | command, combobox | type, Wait 500 | Said "3 results" |
 | combo-escape | combobox | choose, type, Escape | closed and the chosen label back, in one press |
@@ -425,7 +428,7 @@ Sizes: S about a day, M two or three, L four or five.
 | 4 | **Menu**: `prim.Menu`; typeahead with its buffer; Page keys; pointer opens with nothing lit; the pointer lights rows; press, drag, release; Tab closes; checkbox and radio rows; submenus and the safe triangle; the select's closed keys. Done, but the context menu, which waits for `components` | menus feel like menus | L | `menu`, `select` signatures; `menu_opened`, `menu_lit`, `menu_home` go |
 | 5 | **Hover, time, speech**: tooltip 600 / at once on focus / warm 400, Escape, window behind; toasts pause, three at a time, Escape, assertive errors; `Root.say` and `FrameOut.said`, which the app's loop gives `Window.a11y_announce`; "Loading". Done, but "N results" and the month a calendar turns to, which wait for `components`; other delays are a layer's `Rest` | tooltips stop arriving early; a screen reader hears results | M | the loop passes `out.said` on; `Root.toasts` is `prim.Toasts` |
 | 6 | **Dialog family**: Tab round inside; first focus by rule; the popover opened by hover; non-modal dialog; a close that waits. Done, but the drawer, which waits for `components` | a dialog holds the keyboard without a flicker | M | `Popup.layer` and `confirm_home`: the home goes |
-| 7 | **Values**: `prim.step_key`, `prim.Slider`; the scrubber; number input with hold to repeat; seams outside a dock with Home, End, Enter and collapse; track press; meter | arrows on everything with a value | M | `audio_bar(seek)` |
+| 7 | **Values**: `prim.step_key`; number input with hold to repeat; a divider outside a dock with Home, End, Enter and collapse; track press; meter. Done, but `prim.Slider` and the scrubber, which wait for `components` | arrows on everything with a value | M | `audio_bar(seek)` |
 | 8 | **Lists**: listbox with several chosen; tabs with panels; toolbar; tree; keys over rows not built, place and count read | long and nested lists by keyboard | L | nothing |
 | 9 | **Right to left**: `Rove`, `Slider`, seams, submenus and `place_at` read `v.rtl()`; `group-rtl` on every specimen | Arabic and Hebrew apps are not mirrored wrongly | S | `Side.After`, `Before` become by reading direction |
 | 10 | Segmented date and time input, the list at the caret, hover card: only if an app asks | | L | |

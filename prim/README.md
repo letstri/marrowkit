@@ -120,6 +120,16 @@ The parts stand alone too: `prim.Focus`, `prim.Selection`, `prim.Scrolls`, `prim
 `prim.Column` (the same for rows of any height), `prim.Tiles`, the editor's layout and drawing.
 `Root` is those, called in the one order that is right.
 
+## Values
+
+`Steps` is a range and its grid, counted from its least: `steps.go(value, to)` is where a step leads, and
+`step_key(key, mods, axis, rtl)` which step a key asks: an arrow one, Shift or a Page key ten, Option a tenth, Home
+and End the ends. `Number` is a field on it: hand it what `on_input` hears (`number.input`), put `number_holds` on
+its two buttons, and take its message with `number.on(m, steps, mut a.root, mut c, wrap)`, which says `Change` at every step
+and `Commit` once, as the key or the button comes up, on Enter or as the keyboard leaves. `Divider` is the line between two
+panes: `divides` draws its hit box, `divider.on(m, room, far)` takes its message, and `Room` says how small and large
+the pane goes and whether it folds. `divider.size` is the pane's, 0 folded.
+
 ## Tabs and splits
 
 `prim.Tiles` is a layout: groups of tabs, side by side and one over another, each tab a key of the

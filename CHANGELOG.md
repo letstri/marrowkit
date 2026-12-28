@@ -106,6 +106,10 @@ Take the new `kit/` and the packages together.
   goes on working under. `Popup.busy` keeps a dialog open while its work goes on, `confirm` showing that on its buttons, and
   `State.dimmed` is a button that does nothing for now and keeps the keyboard.
 - `State.open` is heard as expanded. `State.on` is for a button that stays on or off.
+- New: `number_field` (`prim.Number`), `divider` (`prim.Divider`) and `meter`; `prim.Steps` and `prim.step_key` for a
+  value of your own.
+- `prim.scroller` takes `{ m => … }` with a `prim.ScrollMsg`, handed to `scrolled.on(m)` where `scrolled.drag(kind, dy)` was;
+  `RootMsg.Thumb` is `RootMsg.Scroll { list, m }`. A press on its track pages, and Escape puts a drag of its thumb back.
 
 ### If you copied the kit before 28 December 2026
 

@@ -26,6 +26,9 @@ pub struct Scrolled {
     shown: bool = false,
     /// The offset a thumb drag started from, while one runs.
     grab: Option<f32> = .None,
+    /// How far down the track a press is held, while one is, and when it pages next (0 at once).
+    track: Option<f32> = .None,
+    due: i64 = 0,
     /// An offset asked for (a thumb drag, a jump to the end), applied on the next sync.
     to: Option<f32> = .None,
     /// Put past its end (`pin_end`): the next read is the layout's doing, not the hand's.
@@ -40,7 +43,7 @@ pub fn Scrolled.at_end(s: Scrolled) -> bool { s.y >= s.most - SCROLL_SLACK }
 
 /// Whether the scroller should show at wall time `now`.
 pub fn Scrolled.visible(s: Scrolled, now: i64) -> bool {
-    s.most > 0.0 && (s.grab is .Some(_) || (s.moved != 0 && now - s.moved < SCROLLER_LINGER))
+    s.most > 0.0 && (s.grab is .Some(_) || s.track is .Some(_) || (s.moved != 0 && now - s.moved < SCROLLER_LINGER))
 }
 
 /// Asks for the end and holds on to it.
@@ -69,9 +72,26 @@ pub fn edge_step(s: Scrolled, y: f32, dt: f32) -> f32 {
 /// The fastest a drag past the edge scrolls, in points a second.
 pub const EDGE_MOST: f32 = 2400.0
 
-/// A thumb drag: `Start` notes where the view was, `Move` asks for the offset `dy` points of
-/// thumb travel lead to, `End` and `Cancel` let go.
-pub fn Scrolled.drag(mut s: Scrolled, kind: ui.DragKind, dy: f32) {
+/// What the hand does to a scroller: its thumb dragged `dy` points from where it was, or its track pressed
+/// `at` points down it, until it is let go.
+@derive(Copy, Eq, Show)
+pub enum ScrollMsg { Thumb { kind: ui.DragKind, dy: f32 }, Track { at: f32 }, Let }
+
+/// Takes what a scroller sent. The thumb goes with the hand, and back to where it was on Escape. A press on
+/// the track pages toward it, again and again while it is held, until the thumb is under it (`sync_scroll`).
+pub fn Scrolled.on(mut s: Scrolled, m: ScrollMsg) {
+    let (kind, dy) = match m {
+        .Thumb { kind, dy } => (kind, dy),
+        .Track { at } => {
+            s.track = .Some(at)
+            s.due = 0
+            return
+        }
+        .Let => {
+            s.track = .None
+            return
+        }
+    }
     match kind {
         ui.DragKind.Start => s.grab = .Some(s.y),
         ui.DragKind.Move => {
@@ -81,7 +101,11 @@ pub fn Scrolled.drag(mut s: Scrolled, kind: ui.DragKind, dy: f32) {
                 if room > 0.0 { s.to = .Some(from + dy * s.most / room) }
             }
         }
-        ui.DragKind.End | ui.DragKind.Cancel => s.grab = .None,
+        ui.DragKind.End => s.grab = .None,
+        ui.DragKind.Cancel => {
+            if s.grab is .Some(_) { s.to = s.grab }
+            s.grab = .None
+        }
     }
 }
 
@@ -111,6 +135,14 @@ pub fn sync_scroll<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, mut s: Scrolled, no
     s.view = range.height
     s.most = range.most
     s.y = y
+    if s.track is .Some(at) {
+        let (h, top) = s.thumb()
+        if now >= s.due {
+            if at < top { s = paged(s, .Up) } else if at > top + h { s = paged(s, .Down) }
+            s.due = now + if s.due == 0 { HOLD_AFTER } else { HOLD_EVERY }
+            s.moved = now
+        }
+    }
     // Content that got shorter (a card collapsing, a run folding) can leave the offset past
     // the end, which shows nothing: it goes back to the end, followed or not.
     s.short = s.follow && s.to is .None && y < range.most - 0.5
@@ -130,7 +162,7 @@ pub fn sync_scroll<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, mut s: Scrolled, no
     // opening on its end, following new content, keeping its place through a resize.
     if s.y != before.y && (user || s.grab is .Some(_)) { s.moved = now }
     let shown = s.visible(now)
-    let changed = s.y != before.y || s.most != before.most || s.view != before.view || shown != s.shown || s.follow != before.follow
+    let changed = s.track is .Some(_) || s.y != before.y || s.most != before.most || s.view != before.view || shown != s.shown || s.follow != before.follow
     s.shown = shown
     changed
 }
@@ -179,9 +211,10 @@ pub fn pin_at<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, mut s: Scrolled, y: f32)
 }
 
 /// The overlay scroller for a view: a thin thumb in `thumb` with corners of `radius` on the right
-/// edge, shown while the view moves and on hover, dragged to scroll. Lay it over the scroll view in
+/// edge, shown while the view moves and on hover, dragged to scroll; while it is shown a press on its track
+/// pages toward it. Lay it over the scroll view in
 /// a `stack`.
-pub fn scroller<Msg>(mut v: ui.View<Msg>, key: str, s: Scrolled, thumb: ui.Color, radius: f32, send: |ui.DragEvent| -> Option<Msg>) {
+pub fn scroller<Msg>(mut v: ui.View<Msg>, key: str, s: Scrolled, thumb: ui.Color, radius: f32, wrap: |ScrollMsg| -> Msg) {
     if s.most <= 0.0 { return }
     let (h, top) = s.thumb()
     let pill = v.style(ui.Style {
@@ -191,12 +224,17 @@ pub fn scroller<Msg>(mut v: ui.View<Msg>, key: str, s: Scrolled, thumb: ui.Color
         hover_opacity: .Some(1.0),
         inherit_hover: true,
     })
-    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { top: top + 2.0, right: 2.0 } }) { mut v =>
-        v.col("grip", ui.Box { w: .Fixed { pt: 11.0 }, h: .Fixed { pt: std.f32.max(0.0, h - 4.0) }, align: .Center }) { mut v =>
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .End }) { mut v => v.stack("bar", ui.Box { w: .Fixed { pt: 13.0 }, h: .Fill }) { mut v =>
+        // Hidden, it leaves the press to what is under it.
+        if s.shown {
+            v.rect("track", ui.Box { w: .Fill, h: .Fill })
+            v.on_drag({ e => match e.kind { .Start => .Some(wrap(ScrollMsg.Track { at: e.y - e.rect.y })), .Move => .None, _ => .Some(wrap(ScrollMsg.Let)) } })
+        }
+        v.col("room", ui.Box { w: .Fill, align: .End, pad: ui.Insets { top: top + 2.0, right: 2.0 } }) { mut v => v.col("grip", ui.Box { w: .Fixed { pt: 11.0 }, h: .Fixed { pt: std.f32.max(0.0, h - 4.0) }, align: .Center }) { mut v =>
             // On the thumb, not the grip round it: a grip that takes a drag is a control the
             // keyboard would stop at.
             v.rect("thumb", ui.Box { style: pill, w: .Fixed { pt: 7.0 }, h: .Fill })
-            v.on_drag(send)
-        }
-    }
+            v.on_drag({ e => .Some(wrap(ScrollMsg.Thumb { kind: e.kind, dy: e.dy })) })
+        } }
+    } }
 }

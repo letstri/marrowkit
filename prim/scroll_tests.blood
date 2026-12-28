@@ -16,10 +16,10 @@ test "a thumb is as tall as the share of content in view, and travels with it" {
 
 test "dragging the thumb asks for the offset its travel leads to" {
     let s = Scrolled { y: 100.0, view: 400.0, most: 400.0 }
-    s.drag(ui.DragKind.Start, 0.0)
-    s.drag(ui.DragKind.Move, 50.0)
+    s.on(.Thumb { kind: .Start, dy: 0.0 })
+    s.on(.Thumb { kind: .Move, dy: 50.0 })
     assert s.to == .Some(200.0)
-    s.drag(ui.DragKind.End, 0.0)
+    s.on(.Thumb { kind: .End, dy: 0.0 })
     assert s.grab is .None
 }
 
@@ -38,4 +38,60 @@ test "the scroller shows around a movement and while dragged" {
     assert s.visible(1000 + SCROLLER_LINGER * 10)
     s.to_end()
     assert s.follow && s.to is .Some(_)
+}
+
+@derive(Copy) priv enum Sm { Scroller { m: ScrollMsg } }
+
+@derive(Copy) priv struct Long { at: Scrolled = Scrolled {} }
+
+impl ui.App<Sm> for Long {
+    fn draw(s: Long, mut v: ui.View<Sm>) {
+        v.stack("all", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.scroll("long", ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("tall", .Fill, .Fixed { pt: 2000.0 }) }
+            scroller(mut v, "scroller", s.at, ui.Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }, 3.0, { m => Sm.Scroller { m } })
+        }
+    }
+    fn on(mut s: Long, m: Sm, mut _c: ui.Cmds<Sm>) { if m is Sm.Scroller { m: it } { s.at.on(it) } }
+}
+
+/// `s` as the frame at `now` milliseconds left it, one more drawn when it changed.
+priv fn at_ms(mut s: Long, mut scene: ui.Scene<Sm>, mut shell: ui.Window, now: i64) -> f32 {
+    if sync_scroll(mut scene, ui.key("all").child("long"), mut s.at, now * 1000000) { scene.invalidate() }
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    let _ = sync_scroll(mut scene, ui.key("all").child("long"), mut s.at, now * 1000000)
+    scene.invalidate()
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    s.at.y
+}
+
+test "a press on the track pages toward it, again and again while it is held, until the thumb is under it" {
+    let (s, scene, shell) = (Long {}, ui.Scene.new<Sm>(300.0, 200.0), ui.Window.headless(ui.tokens.Theme.Dark))
+    scene.prefer(.Instant)
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    assert at_ms(mut s, mut scene, mut shell, 1000) == 0.0 && s.at.most == 1800.0
+    // Hidden, the press is the page's.
+    scene.input(mut s, .Down { x: 295.0, y: 150.0 })
+    assert s.at.track is .None
+    scene.input(mut s, .Up { x: 295.0, y: 150.0 })
+    s.at.moved = 1000000000
+    assert at_ms(mut s, mut scene, mut shell, 1001) == 0.0 && s.at.shown
+    scene.input(mut s, .Down { x: 295.0, y: 90.0 })
+    assert at_ms(mut s, mut scene, mut shell, 1010) == 160.0
+    assert at_ms(mut s, mut scene, mut shell, 1300) == 160.0
+    assert at_ms(mut s, mut scene, mut shell, 1420) == 320.0
+    assert at_ms(mut s, mut scene, mut shell, 1490) == 480.0
+    // The thumb is there: no further.
+    for t in 0..20i64 { let _ = at_ms(mut s, mut scene, mut shell, 1600 + t * 70) }
+    let (h, top) = s.at.thumb()
+    assert top <= 90.0 && top + h >= 90.0
+    scene.input(mut s, .Up { x: 295.0, y: 90.0 })
+    assert s.at.track is .None
+}
+
+test "Escape puts back what a drag of the thumb moved" {
+    let s = Scrolled { y: 100.0, view: 400.0, most: 400.0 }
+    s.on(.Thumb { kind: .Start, dy: 0.0 })
+    s.on(.Thumb { kind: .Move, dy: 50.0 })
+    s.on(.Thumb { kind: .Cancel, dy: 50.0 })
+    assert s.to == .Some(100.0) && s.grab is .None
 }

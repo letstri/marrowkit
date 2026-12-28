@@ -1,0 +1,71 @@
+namespace prim
+
+// What a value goes by: the least and the most it may be, its steps, and the keys that take them. A number
+// field steps by it; what holds a value of its own (a slider, a divider) asks `step_key` the same way.
+
+/// No least, or no most.
+pub const ENDLESS: f64 = 1.0e300
+const ENDLESS_LOW: f64 = -1.0e300
+
+/// From `least` to `most` (either may be endless) by `step`, counted from `least` when there is one. `large` is what Shift
+/// and Page Up go by (0: ten steps) and `small` what Option does (0: a tenth of one).
+@derive(Copy, Eq)
+pub struct Steps { least: f64 = ENDLESS_LOW, most: f64 = ENDLESS, step: f64 = 1.0, large: f64 = 0.0, small: f64 = 0.0 }
+
+/// Where a key takes a value.
+@derive(Copy, Eq, Show)
+pub enum StepTo { Up, Down, LargeUp, LargeDown, SmallUp, SmallDown, Least, Most }
+
+/// What `key` asks of a value whose way lies along `arrows`, more being up and right (left, `rtl`): an arrow a
+/// step, with Shift a large one, with Option a small one; Page Up and Page Down a large one; Home and End the least
+/// and the most. None for any other key, and with Cmd or Ctrl held, which are the window's.
+pub fn step_key(key: ui.KeyIn, mods: ui.Mods, arrows: Arrows, rtl: bool) -> Option<StepTo> {
+    if mods.cmd || mods.ctrl { return .None }
+    let (on, back) = if rtl { (ui.KeyIn.Left, ui.KeyIn.Right) } else { (ui.KeyIn.Right, ui.KeyIn.Left) }
+    let up = (key is ui.KeyIn.Up && arrows != Arrows.Across) || (key == on && arrows != Arrows.Down)
+    let down = (key is ui.KeyIn.Down && arrows != Arrows.Across) || (key == back && arrows != Arrows.Down)
+    if up { return .Some(if mods.shift { StepTo.LargeUp } else if mods.opt { StepTo.SmallUp } else { StepTo.Up }) }
+    if down { return .Some(if mods.shift { StepTo.LargeDown } else if mods.opt { StepTo.SmallDown } else { StepTo.Down }) }
+    if mods.opt { return .None }
+    match key { .PageUp => .Some(StepTo.LargeUp), .PageDown => .Some(StepTo.LargeDown), .Home => .Some(StepTo.Least), .End => .Some(StepTo.Most), _ => .None }
+}
+
+/// Counted steps leave 0.30000000000000004 behind; this is what was meant.
+priv fn clean(v: f64) -> f64 { if std.f64.abs(v) > 1000000.0 { v } else { std.f64.floor(v * 1000000000.0 + 0.5) / 1000000000.0 } }
+
+priv fn Steps.base(g: Steps) -> f64 { if g.least > ENDLESS_LOW { g.least } else { 0.0 } }
+
+/// The most a step comes to: with 0 to 10 by 4, 8.
+pub fn Steps.end(g: Steps) -> f64 {
+    if g.most >= ENDLESS || !(g.step > 0.0) { return g.most }
+    clean(g.base() + std.f64.floor((g.most - g.base()) / g.step + 0.000001) * g.step)
+}
+
+/// `v` on the nearest step there is.
+pub fn Steps.near(g: Steps, v: f64) -> f64 {
+    let to = if g.step > 0.0 { clean(g.base() + std.f64.floor((v - g.base()) / g.step + 0.5) * g.step) } else { v }
+    std.f64.max(g.least, std.f64.min(g.end(), to))
+}
+
+/// Where `v` goes by `to`: from between two steps to the next one that way.
+pub fn Steps.go(g: Steps, v: f64, to: StepTo) -> f64 {
+    let large = if g.large > 0.0 { g.large } else { g.step * 10.0 }
+    let small = if g.small > 0.0 { g.small } else { g.step / 10.0 }
+    match to {
+        .Up => g.count(v, g.step, true, g.end()),
+        .Down => g.count(v, g.step, false, g.end()),
+        .SmallUp => g.count(v, small, true, g.most),
+        .SmallDown => g.count(v, small, false, g.most),
+        .LargeUp => g.near(std.f64.min(g.most, v + large)),
+        .LargeDown => g.near(std.f64.max(g.least, v - large)),
+        .Least => g.least,
+        .Most => g.end(),
+    }
+}
+
+priv fn Steps.count(g: Steps, v: f64, by: f64, up: bool, most: f64) -> f64 {
+    if !(by > 0.0) { return v }
+    let k = (v - g.base()) / by
+    let to = clean(g.base() + (if up { std.f64.floor(k + 0.000001) + 1.0 } else { std.f64.ceil(k - 0.000001) - 1.0 }) * by)
+    std.f64.max(g.least, std.f64.min(most, to))
+}

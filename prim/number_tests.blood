@@ -1,0 +1,58 @@
+namespace prim
+
+@derive(Eq) priv enum Counted { On { e: NumberMsg } }
+
+/// Tells `n` each of `all`, its answers in a row.
+priv fn told(mut n: Number, g: Steps, all: Vec<NumberMsg>) -> Vec<NumberDid> {
+    let (r, c) = (Root {}, ui.Cmds.new<Counted>())
+    let out: Vec<NumberDid> = []
+    for m in all {
+        let did = n.on(m, g, mut r, mut c, { e => Counted.On { e: e.clone() } })
+        out.push(did)
+    }
+    out
+}
+
+priv fn field_event(move kind: ui.InputKind) -> ui.InputEvent { ui.InputEvent { kind, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 10.0, 10.0), mods: ui.Mods {}, time_ns: 0 } }
+
+test "number: what is no number is refused as it is typed, and what is out of range waits to be read" {
+    let (n, g) = (Number.of(5.0), Steps { least: 0.0, most: 50.0 })
+    assert told(mut n, g, [.Type { text: "5a" }, .Type { text: "-5" }, .Type { text: "5.1.2" }]) == [NumberDid.Nothing, .Nothing, .Nothing]
+    assert n.text == "5"
+    assert told(mut n, g, [.Type { text: "7" }, .Type { text: "70" }]) == [NumberDid.Change, .Nothing]
+    assert n.value == .Some(7.0) && n.text == "70"
+    assert told(mut n, g, [.Keep, .Keep]) == [NumberDid.Commit, .Nothing]
+    assert n.value == .Some(50.0) && n.text == "50"
+}
+
+test "number: a comma is a point, a minus has shapes, and an empty field has no number" {
+    assert number_of("1,5") == .Some(1.5) && number_of("\u{2212}3") == .Some(-3.0) && number_of("1 000") == .Some(1000.0) && number_of(".5") == .Some(0.5) && number_of("2.") == .Some(2.0)
+    assert number_of("-") == .None && number_of("") == .None && number_of("1e5") == .None
+    assert number_text(30.0) == "30" && number_text(-0.5) == "-0.5"
+    let (n, g) = (Number.of(5.0), Steps {})
+    assert told(mut n, g, [.Type { text: "" }, .Keep]) == [NumberDid.Change, .Commit]
+    assert n.value == .None && n.text.is_empty()
+    assert told(mut n, g, [.Step { to: .Up }]) == [NumberDid.Change] && n.text == "1"
+}
+
+test "number: one commit for a key held, as it comes up, and none for one that changed nothing" {
+    let (n, g) = (Number.of(8.0), Steps { least: 0.0, most: 10.0 })
+    assert n.input(g, field_event(.KeyUp { key: .Up })) == .None
+    assert told(mut n, g, [.Step { to: .Up }, .Step { to: .Up }, .Step { to: .Up }]) == [NumberDid.Change, .Change, .Nothing]
+    assert n.input(g, field_event(.KeyUp { key: .Up })) == .Some(NumberMsg.Rest) && n.input(g, field_event(.Blur)) == .Some(NumberMsg.Keep)
+    assert told(mut n, g, [.Rest, .Rest]) == [NumberDid.Commit, .Nothing]
+    assert n.ended(true, g) && !n.ended(false, g)
+    // Its keys are its own; Enter only while something waits to be read, and Home with no least never.
+    assert n.input(Steps {}, field_event(.Key { key: .Home, repeat: false })) == .None && n.input(g, field_event(.Key { key: .Home, repeat: false })) == .Some(NumberMsg.Step { to: .Least })
+    assert n.input(g, field_event(.Key { key: .Enter, repeat: false })) == .None
+}
+
+test "number: a button let go, and one of an older hold, goes no further" {
+    let (n, g) = (Number.of(1.0), Steps {})
+    let _ = told(mut n, g, [.Hold { up: true, field: ui.Id.none() }])
+    let k = n.n
+    assert told(mut n, g, [.Again { n: k }, .Again { n: k }]) == [NumberDid.Change, .Nothing] && n.value == .Some(3.0)
+    let last = n.n
+    assert told(mut n, g, [.Let, .Again { n: last }]) == [NumberDid.Commit, .Nothing]
+    assert told(mut n, g, [.Press { up: false }]) == [NumberDid.Commit] && n.value == .Some(2.0)
+}
