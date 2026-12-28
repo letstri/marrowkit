@@ -7,15 +7,19 @@ namespace update
 /// How many bytes at the end of an AppImage are its seal. What stands before them is what was built.
 pub const SEAL: u64 = 512
 
-/// The lines signed for the application id of version and build, whose bytes before the seal have the SHA-256 sum.
-pub fn app_words(id: str, version: str, build: str, sum: str) -> str { "marrow app 1\n${id}\n${version}\n${build}\n${sum}\n" }
 
 /// The lines signed for a feed of the application id whose bytes have the SHA-256 sum.
 pub fn feed_words(id: str, sum: str) -> str { "marrow feed 1\n${id}\n${sum}\n" }
 
 /// What a seal says, its signature in base64.
 @derive(Eq, Show)
-pub struct Seal { id: str, version: str, build: str, signature: str }
+pub struct Seal { id: str, version: str, build: str, signature: str = "" }
+
+/// Words and the signature, in base64, that is to be theirs.
+pub struct Signed { words: str, signature: str }
+
+/// The lines signed for the application s speaks of, whose bytes before the seal have the SHA-256 sum.
+pub fn app_words(s: Seal, sum: str) -> str { "marrow app 1\n${s.id}\n${s.version}\n${s.build}\n${sum}\n" }
 
 /// s as the last SEAL bytes of an AppImage; "" when it does not fit.
 pub fn seal_text(s: Seal) -> str {
@@ -52,21 +56,21 @@ priv fn key_file(key: Vec<u8>) -> str {
     "-----BEGIN PUBLIC KEY-----\n${std.enc.base64_str(all, std.enc.Base64.Standard)}\n-----END PUBLIC KEY-----\n"
 }
 
-/// Whether signature is key's over words. Two have to say so: the system's OpenSSL, which many have looked at, and Blood's
+/// Whether the signature of what is key's over its words. Two have to say so: the system's OpenSSL, which many have looked at, and Blood's
 /// own, which few have, but which reads these bytes where they are and not from files another program could change
 /// meanwhile. dir is a folder of the caller's own, where those files stand for a moment.
-pub fn signed_by(key: str, words: str, signature: str, dir: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+pub fn signed_by(key: str, what: Signed, dir: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let k = bytes_of(key, 32) ?? return false
-    let s = bytes_of(signature, 64) ?? return false
+    let s = bytes_of(what.signature, 64) ?? return false
     let raw: [u8; 32] = [0; 32]
     for i in 0..32u64 { raw[i] = k[i] }
-    if std.crypto.ed25519_verify_bytes(raw, std.bytes.of_str(words), s) != .Valid { return false }
+    if std.crypto.ed25519_verify_bytes(raw, std.bytes.of_str(what.words), s) != .Valid { return false }
     let at = "${dir}/proof-${std.sys.Process.pid()}"
     gone(at)
     let made = try {
         std.sys.Fs.create_dir_mode(at, 448)?
         std.sys.Fs.write("${at}/key", std.bytes.of_str(key_file(k)))?
-        std.sys.Fs.write("${at}/words", std.bytes.of_str(words))?
+        std.sys.Fs.write("${at}/words", std.bytes.of_str(what.words))?
         std.sys.Fs.write("${at}/signature", s)?
         true
     } catch { std.sys.IoError { .. } => false }
@@ -81,5 +85,5 @@ pub fn sealed_by(key: str, path: str, dir: str) -> Option<Seal> needs { std.sys.
     if size <= SEAL { return .None }
     let s = read_seal(ran(["/usr/bin/tail", "-c", "${SEAL}", path.clone()]).1) ?? return .None
     let sum = first_sum(ran(["/bin/sh", "-c", "head -c \"$$1\" \"$$0\" | sha256sum", path.clone(), "${size - SEAL}"]).1)
-    if !sum.is_empty() && signed_by(key, app_words(s.id, s.version, s.build, sum), s.signature, dir) { .Some(s) } else { .None }
+    if !sum.is_empty() && signed_by(key, Signed { words: app_words(s, sum), signature: s.signature.clone() }, dir) { .Some(s) } else { .None }
 }

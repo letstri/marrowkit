@@ -335,7 +335,7 @@ priv fn signer(h: Here) -> Result<str, str> needs { std.sys.Fs, std.sys.Process,
     if linux() {
         if h.key.is_empty() { return .Err(NO_KEY.clone()) }
         if !there("/usr/bin/curl") || !there("/usr/bin/openssl") { return .Err(NO_TOOLS.clone()) }
-        return if sealed(h, h.bundle, h.key, "", "") { .Ok(h.key.clone()) } else { .Err(CHANGED.clone()) }
+        return if sealed(h, h.bundle, h.key, Of {}) { .Ok(h.key.clone()) } else { .Err(CHANGED.clone()) }
     }
     if h.bundle.contains("/AppTranslocation/") { return .Err(AWAY.clone()) }
     let cmd = command([CODESIGN.clone(), "--display", "--requirements", "-", h.bundle.clone()])
@@ -351,21 +351,24 @@ priv fn signer(h: Here) -> Result<str, str> needs { std.sys.Fs, std.sys.Process,
 priv fn believed(h: Here, rule: str, path: str) -> Result<Feed, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let text = text_of(path, FEED_MOST)
     let sum = if text.is_empty() { "" } else { sum_of(text) }
-    let good = if sum.is_empty() { false } else if linux() { signed_by(rule, feed_words(h.me.id, sum), text_of("${path}.sig", 1024).trim(), h.dir) } else { does([CODESIGN.clone(), "--verify", "--strict", "--detached", "${path}.sig", "-R=${feed_rule(rule, h.me.id, sum)}", path.clone()]) }
+    let good = if sum.is_empty() { false } else if linux() { signed_by(rule, Signed { words: feed_words(h.me.id, sum), signature: text_of("${path}.sig", 1024).trim().clone() }, h.dir) } else { does([CODESIGN.clone(), "--verify", "--strict", "--detached", "${path}.sig", "-R=${feed_rule(rule, h.me.id, sum)}", path.clone()]) }
     if !good {
         return .Err("The news of updates is not signed by this app's maker, so nothing was taken from it.")
     }
     match read_feed(text) { .Ok(f) => .Ok(f), .Err(why) => .Err("The news of updates is not written as it should be: ${why}.") }
 }
 
-/// Whether app is this app by its signer, of one version and build unless they are "", and is whole, every program in it
+/// One release of the app; any of them when it says nothing.
+priv struct Of { version: str = "", build: str = "" }
+
+/// Whether app is this app by its signer, the release of, and is whole, every program in it
 /// too. Nothing is asked of the network.
-priv fn sealed(h: Here, app: str, rule: str, version: str, build: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+priv fn sealed(h: Here, app: str, rule: str, of: Of) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     if linux() {
         let s = sealed_by(rule, app, h.dir) ?? return false
-        return s.id == h.me.id && (version.is_empty() || (s.version == version && s.build == build))
+        return s.id == h.me.id && (of.version.is_empty() || (s.version == of.version && s.build == of.build))
     }
-    let whole = if version.is_empty() { rule.clone() } else { bundle_rule(rule, version, build) }
+    let whole = if of.version.is_empty() { rule.clone() } else { bundle_rule(rule, of.version, of.build) }
     does([CODESIGN.clone(), "--verify", "--strict", "--deep", "-R=${whole}", app.clone()])
 }
 
@@ -487,7 +490,7 @@ priv fn weigh(h: Here, rule: str, f: Feed, by_person: bool) -> Result<(File, boo
     }
     // What an earlier check left here is this release: only its feed is newer.
     let waiting = laid(h, "new")
-    if !waiting.is_empty() && sealed(h, waiting, rule, f.version, f.build) { return .Err(if made_ready(h) { ready(f, down) } else { no("failed", NO_ROOM) }) }
+    if !waiting.is_empty() && sealed(h, waiting, rule, Of { version: f.version.clone(), build: f.build.clone() }) { return .Err(if made_ready(h) { ready(f, down) } else { no("failed", NO_ROOM) }) }
     settle(h)
     .Ok((file.clone(), down))
 }
@@ -583,7 +586,7 @@ priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs,
         gone("${h.dir}/fresh")
         let made = try { std.sys.Fs.create_dir_mode("${h.dir}/fresh", 448)?; true } catch { std.sys.IoError { .. } => false }
         if !made || !moved(zip, app) || !does(["/bin/chmod", "755", app.clone()]) { return NO_ROOM.clone() }
-        return if sealed(h, app, rule, f.version, f.build) { "" } else { UNSIGNED.clone() }
+        return if sealed(h, app, rule, Of { version: f.version.clone(), build: f.build.clone() }) { "" } else { UNSIGNED.clone() }
     }
     let (named, names) = ran(["/usr/bin/zipinfo", "-1", zip.clone()])
     let (kinded, kinds) = ran(["/usr/bin/zipinfo", zip.clone()])
@@ -599,7 +602,7 @@ priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs,
     let (looked, strange) = ran(["/usr/bin/find", new, "!", "-type", "f", "!", "-type", "d"])
     let app = laid(h, "fresh")
     if looked != 0 || !strange.is_empty() || app.is_empty() { return ODD.clone() }
-    if !sealed(h, app, rule, f.version, f.build) { return UNSIGNED.clone() }
+    if !sealed(h, app, rule, Of { version: f.version.clone(), build: f.build.clone() }) { return UNSIGNED.clone() }
     if vouched(app, rule) { "" } else { UNKNOWN.clone() }
 }
 
@@ -609,7 +612,7 @@ priv fn waiting(h: Here, rule: str) -> Option<(Feed, str, bool)> needs { std.sys
     if app.is_empty() || !there("${h.dir}/ready") { return .None }
     let .Ok(f) = believed(h, rule, "${h.dir}/ready") else { return .None }
     let .Take { down, .. } = judge(f, h.me, true) else { return .None }
-    if !sealed(h, app, rule, f.version, f.build) { return .None }
+    if !sealed(h, app, rule, Of { version: f.version.clone(), build: f.build.clone() }) { return .None }
     .Some((f, app, down))
 }
 
@@ -680,7 +683,7 @@ priv fn word(h: Here, how: str, title: str, text: str) needs { std.sys.Fs, std.s
 /// not is never started, and the person is told.
 priv fn resume(h: Here, how: str, exact: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let whole = match rule(h) {
-        .Ok(r) => sealed(h, h.bundle, r, if exact { h.me.version } else { "" }, h.me.build),
+        .Ok(r) => sealed(h, h.bundle, r, if exact { Of { version: h.me.version.clone(), build: h.me.build.clone() } } else { Of {} }),
         // Where it cannot update itself it may well run.
         .Err(why) => why != CHANGED,
     }
@@ -735,7 +738,7 @@ priv fn undo(h: Here, rule: str, j: Journal, how: str) needs { std.sys.Fs, std.s
     let _ = keep(h, k)
     let old = laid(h, "new")
     let fell = "${h.name} ${j.to_version} did not start well"
-    let whole = !old.is_empty() && sealed(h, old, rule, j.from_version, j.from)
+    let whole = !old.is_empty() && sealed(h, old, rule, Of { version: j.from_version.clone(), build: j.from.clone() })
     if whole && !exchanged_soon(old, j.bundle) {
         // The right to change the folder is gone, or a full disk has no room even for that. The new build stays, and its next start is a new trial.
         k.last = ""
@@ -743,7 +746,7 @@ priv fn undo(h: Here, rule: str, j: Journal, how: str) needs { std.sys.Fs, std.s
         word(h, how, fell, "The version before it could not be put back. Open ${h.name} again, or download it again from where you got it.")
         return
     }
-    if whole && !sealed(h, j.bundle, rule, j.from_version, j.from) {
+    if whole && !sealed(h, j.bundle, rule, Of { version: j.from_version.clone(), build: j.from.clone() }) {
         // It was changed on the way in: out again.
         whole = false
         let _ = exchanged(old, j.bundle)
@@ -766,7 +769,7 @@ priv fn swapped(h: Here, rule: str) -> Option<Journal> needs { std.sys.Fs, std.s
         for f in ["journal", "trial", "spare"] { gone("${h.dir}/$f") }
         return .None
     }
-    if sealed(h, h.bundle, rule, f.version, f.build) { return .Some(j) }
+    if sealed(h, h.bundle, rule, Of { version: f.version.clone(), build: f.build.clone() }) { return .Some(j) }
     // It changed between the proof and the swap.
     let _ = exchanged(app, h.bundle)
     settle(h)
