@@ -3,21 +3,15 @@
 One command puts a Blood app's builds and releases into its own repository on GitHub. The app may be made with MarrowKit's
 components or on Blood's `ui` alone.
 
-## Who can do this now
-
-MarrowKit cannot be downloaded or installed today. Its repository is private, and the commands on this page and the machines
-of GitHub both fetch from it. So only those who were given read access to that repository can follow this page now. For
-everybody else it shows how it is done.
+MarrowKit's repository is private: only an account that may read it can follow this page.
 
 ## The command
 
 In a clone of MarrowKit, for an app that has no `./marrow` yet:
 
 ```text
-examples/tasks/marrow add ~/code/notes --id com.example.notes --kit <address>
+examples/tasks/marrow add ~/code/notes --id com.example.notes
 ```
-
-`<address>` is that of MarrowKit's own repository, as its clone was given it.
 
 In an app that has it:
 

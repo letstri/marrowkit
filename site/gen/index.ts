@@ -6,6 +6,7 @@ import { drawn as desk, keys, tokens, type Node } from "./desk.ts"
 import { coloured, drawn } from "./draw.ts"
 import { figure } from "./figures.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
+import { layers } from "./layers.ts"
 import { written } from "./markdown.ts"
 import { packages } from "./packages.ts"
 import { markdown, twin, type Block, type Page } from "./page.ts"
@@ -15,7 +16,7 @@ import type { Entry } from "../src/finder.tsx"
 // each is as Markdown, the lists for search and for agents, the colours, and the states of the app on
 // the home page.
 
-const SECTIONS = ["Start", "Guides", "Cloud", "Components", "Packages", "About"]
+const SECTIONS = ["Start", "Components", "Behaviour", "Packages", "Build and release", "About"]
 
 export function make() {
   const all = desk()
@@ -24,7 +25,9 @@ export function make() {
   const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, line }) => ({ path, title, line })) }]
   const pages: Page[] = [...written({
     components: () => index(parts),
-    packages: () => index(packs),
+    layers: () => [{ layers, small: false }],
+    "layers small": () => [{ layers, small: true }],
+    window: () => { const page = (dark: 0 | 1) => all.pages[all.states.find((s) => s.key === `${dark} / / 1`)!.page]; return [{ frame: "window", light: page(0), dark: page(1) }] },
     ...Object.fromEntries(all.frames.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.light, dark: f.dark }]])),
   }), ...parts, ...packs].sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section))
   for (const p of pages) {

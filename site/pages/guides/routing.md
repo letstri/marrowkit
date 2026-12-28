@@ -1,8 +1,8 @@
 ---
 title: Routing
 line: Where an app can be is an enum, each value with an address, and a history of them.
-section: Guides
-order: 20
+section: Packages
+order: 50
 ---
 
 A window has no address bar, but it has places: a list, one task, a filter. Kept as values they can be gone back to, saved,

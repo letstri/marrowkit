@@ -65,14 +65,14 @@ test("a primary button has the kit's ink, in both themes", async ({ page }) => {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme })
     await page.goto("/")
-    const link = page.getByRole("link", { name: "Where it stands", exact: true })
+    const link = page.getByRole("main").getByRole("link", { name: "Install", exact: true })
     expect(await link.evaluate((e) => { const i = document.createElement("i"); i.style.color = "var(--mk-color-button-fg)"; e.after(i); const [a, b] = [getComputedStyle(e).color, getComputedStyle(i).color]; i.remove(); return a === b })).toBe(true)
   }
 })
 
 test("a chosen theme is there before the page is drawn, and kept", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" })
-  await page.goto("/start")
+  await page.goto("/install")
   await page.getByRole("button", { name: /^Theme: system/ }).click()
   await page.getByRole("button", { name: /^Theme: light/ }).click()
   // The first element of the page is parsed with the theme already on it.
@@ -265,7 +265,7 @@ test("a label of a desktop frame stands in the middle of its button", async ({ p
 })
 
 test("Tab reaches every control of a page once, in order, each with a ring", async ({ page, browserName }) => {
-  for (const path of ["/", "/components/checkbox", "/start"]) {
+  for (const path of ["/", "/components/checkbox", "/layers", "/install"]) {
     await page.goto(path, { waitUntil: "networkidle" })
     const stops = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a[href], button, input, summary, [tabindex='0']")].filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !(e as HTMLButtonElement).disabled).map((e, i) => { e.dataset.stop = String(i); return i }))
     const seen: number[] = []
@@ -304,8 +304,8 @@ test("right to left and in forced colours a page still reads", async ({ page, br
   test.skip(browserName === "webkit", "Safari has no forced colours")
   await page.emulateMedia({ forcedColors: "active" })
   await page.goto("/")
-  await expect(page.getByRole("link", { name: "Where it stands", exact: true })).toBeVisible()
-  expect(await page.getByRole("link", { name: "Where it stands", exact: true }).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid")
+  await expect(page.getByRole("main").getByRole("link", { name: "Install", exact: true })).toBeVisible()
+  expect(await page.getByRole("main").getByRole("link", { name: "Install", exact: true }).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid")
 })
 
 test("the server: headers, types, caching, compression, health", async ({ request }) => {
@@ -329,11 +329,11 @@ test("the server: headers, types, caching, compression, health", async ({ reques
 
 test("the server: addresses that moved, and those that lead nowhere", async ({ request, baseURL }) => {
   const leads = async (path: string, host?: string) => { const a = await request.get(path, { maxRedirects: 0, headers: host ? { host } : {} }); return [a.status(), a.headers().location] }
-  expect(await leads("/start/web?a=b")).toEqual([308, "/start?a=b"])
-  expect(await leads("/start/")).toEqual([308, "/start"])
-  expect(await leads("/start.html")).toEqual([308, "/start"])
+  expect(await leads("/start/web?a=b")).toEqual([308, "/install?a=b"])
+  expect(await leads("/install/")).toEqual([308, "/install"])
+  expect(await leads("/install.html")).toEqual([308, "/install"])
   expect(await leads("/index.html")).toEqual([308, "/"])
-  expect(await leads("/start?a=b", "www.marrowkit.com")).toEqual([308, "https://marrowkit.com/start?a=b"])
+  expect(await leads("/install?a=b", "www.marrowkit.com")).toEqual([308, "https://marrowkit.com/install?a=b"])
   expect((await leads(`${baseURL}//nowhere.test/`))[1]).toBe("/nowhere.test")
   for (const gone of ["/r/button.json", "/play/tasks", "/compiler/errors", "/nope", "/package.json", "/../host.ts", "/%2e%2e/host.ts"]) expect((await leads(gone))[0], gone).toBe(404)
 })

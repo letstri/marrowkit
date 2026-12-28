@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useRef, useState, type MouseEvent } from "react"
 import type { Drawn, DrawnCode } from "../gen/draw.ts"
+import type { Layer } from "../gen/layers.ts"
 import type { Cell } from "../gen/page.ts"
 import { at } from "./pages"
 
@@ -22,9 +23,10 @@ const raw = (html: string) => ({ dangerouslySetInnerHTML: { __html: html } })
 function One({ b }: { b: Drawn }) {
   if ("h" in b) { const H = b.h === 2 ? "h2" : "h3"; return <H id={b.id}><a className="anchor" href={"#" + b.id}>{b.text}</a></H> }
   if ("html" in b) return <div className="prose" {...raw(b.html)} />
-  if ("code" in b) return <Code {...b} />
+  if ("code" in b) return b.fold ? <details className="fold"><summary>{b.fold}</summary><Code {...b} /></details> : <Code {...b} />
   if ("columns" in b) return <div className="two">{b.columns.map((c, i) => <div key={i}>{c.map((x, j) => <One key={j} b={x} />)}</div>)}</div>
   if ("index" in b) return <ul className="index">{b.index.map((i) => <li key={i.path}><Link to={i.path}>{i.title}</Link><span>{i.line}</span></li>)}</ul>
+  if ("layers" in b) return <Layers layers={b.layers} small={b.small} />
   if ("frame" in b) return <div className="stage scroll" data-frame={b.frame} role="group" aria-label={`${b.frame.replace("on-", "")}, as the kit draws it`} tabIndex={b.label ? 0 : undefined}><div className="only-light" {...raw(b.light)} /><div className="only-dark" {...raw(b.dark)} /></div>
   return (
     <div className="scroll" role="region" aria-label={b.label} tabIndex={0}>
@@ -37,6 +39,23 @@ function One({ b }: { b: Drawn }) {
 }
 
 const Words = ({ c }: { c: Cell }) => (typeof c === "string" ? c : <code>{c.code}</code>)
+
+/** What MarrowKit is made of, as it stands: what is over another stands on it. Read out, it is a list from the top down. */
+function Layers({ layers, small }: { layers: Layer[]; small: boolean }) {
+  return (
+    <ol className="layers" data-small={small || undefined} aria-label="The layers, from the top down">
+      {layers.map((l) => (
+        <li key={l.id} id={l.id} data-layer={l.id}>
+          <p className="layer-name">{l.name}</p>
+          <p>{l.line}</p>
+          <ul>{l.parts.map((p) => <li key={p.name}>{p.to.startsWith("/") ? <Link to={p.to}>{p.name}</Link> : <a href={p.to}>{p.name}</a>}{!small && <span> {p.line}</span>}</li>)}</ul>
+          {!small && l.on.length > 0 && <p className="layer-on">Stands on {l.on.join(", ")}</p>}
+          {!small && l.only && <p className="layer-only">Take only this if {l.only}.</p>}
+        </li>
+      ))}
+    </ol>
+  )
+}
 
 /** Code with the file it is from. Its lines scroll in their own room, and its edge fades where there is more. */
 export function Code({ code, file }: DrawnCode) {

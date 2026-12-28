@@ -7,7 +7,8 @@ import { theme } from "./theme"
 
 /** The parts of the site: a name, where it leads, and the addresses that are of it. */
 const DOORS: { name: string; to: string; of: RegExp }[] = [
-  { name: "Docs", to: "/start", of: /^\/(start|guides|limits)\b/ },
+  { name: "Layers", to: "/layers", of: /^\/layers\b/ },
+  { name: "Install", to: "/install", of: /^\/install\b/ },
   { name: "Components", to: "/components", of: /^\/components\b/ },
   { name: "Packages", to: "/packages/prim", of: /^\/packages\b/ },
   { name: "Cloud", to: "/cloud", of: /^\/cloud\b/ },
@@ -46,12 +47,18 @@ export function Side({ path }: { path: string }) {
     const [box, a] = [nav.current!, nav.current!.querySelector<HTMLElement>("[aria-current]")]
     if (a && (a.offsetTop < box.scrollTop || a.offsetTop + a.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = a.offsetTop - box.clientHeight / 2
   }, [path])
-  const lists = site.side.map((s) => (
-    <section key={s.section} aria-label={s.section}>
-      <h2>{s.section}</h2>
-      <ul>{s.pages.map((p) => <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }}>{p.title}</Link></li>)}</ul>
-    </section>
-  ))
+  const list = (pages: { path: string; title: string }[]) => <ul>{pages.map((p) => <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }}>{p.title}</Link></li>)}</ul>
+  const lists = site.side.map((s) => {
+    // Every component is one line until a person is among them, so that what comes after is in sight.
+    const each = s.pages.filter((p) => p.path.startsWith("/components/"))
+    return (
+      <section key={s.section} aria-label={s.section}>
+        <h2>{s.section}</h2>
+        {list(s.pages.filter((p) => !each.includes(p)))}
+        {each.length > 0 && <details key={String(path.startsWith("/components/"))} open={path.startsWith("/components/")}><summary>By name</summary>{list(each)}</details>}
+      </section>
+    )
+  })
   return (
     <>
       <nav className="side" aria-label="Pages" ref={nav}>{lists}</nav>

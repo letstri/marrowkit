@@ -34,7 +34,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
     const over = /^namespace \w+\n\n((?:\/\/ .*\n)+)/.exec(read(from))?.[1].replace(/^\/\/ ?/gm, "")
     const line = s ? s.line : first(over ?? mine.find((i) => i.doc)?.doc ?? "")
     if (!line) throw new Error(`nothing is written over ${s ? "show_" + s.own : from}`)
-    const blocks: Block[] = []
+    const blocks: Block[] = [{ prose: `Layer: [Components](/layers#components). In your app: \`${from}\`. [How to add one](/install#5-add-a-component).` }]
     if (s) {
       const { light, dark, nodes, lacks } = s.frame
       blocks.push({ frame: name, light, dark, label: true })

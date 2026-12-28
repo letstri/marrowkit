@@ -37,7 +37,7 @@ The tasks are kept in `.tasks/tasks.json` in the folder it runs in, and by the a
 ## Starting from it
 
 One command does all of this section, with an icon, a workflow and the lock:
-`examples/tasks/marrow new ~/code/myapp --name "My App" --id com.example.myapp`. By hand, copy this folder out of the
+`examples/tasks/marrow new ~/code/myapp --name "My App" --id com.example.myapp`, after `blood pkg fetch` once. By hand, copy this folder out of the
 repository, `fonts/` into it, and give it a name of its own:
 
 ```text

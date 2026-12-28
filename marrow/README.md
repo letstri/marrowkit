@@ -80,7 +80,7 @@ Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, 
 ```
 
 What is there already is left as it is, so the command may be run again. An app that has MarrowKit's umbrella package has
-`marrow` with it, and its manifest is not touched. Without `--kit` the app fetches from the clone, a folder of this Mac, which no other machine has.
+`marrow` with it, and its manifest is not touched. Without `--kit` the app fetches from the address the clone was made from; from a clone with commits that are not pushed, from its folder, which no other machine has.
 
 ## The command
 
@@ -163,8 +163,7 @@ on Blood's `ui`, with no component of the kit, and fetches `marrow` alone. Befor
    since Blood fetches packages with `git` and asks nothing. `gh auth login`, then `gh auth setup-git`.
 3. **The clone**, and **Blood** at the version its `workspace.blood` pins: `sh install.sh --version 0.0.25` in the clone puts it in
    `~/.blood`, checked against its checksums. `~/.blood/bin` has to be on the `PATH`.
-4. `examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes --kit <MarrowKit's https address>`. It fetches Blood's
-   own packages once. Without `--kit` the new app fetches it from that clone, which then has to stay where it is.
+4. `examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes`, after `blood pkg fetch` there, once.
 
 No Apple account is needed until an app is for other people. `doctor` says what is still missing.
 

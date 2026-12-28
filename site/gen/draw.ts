@@ -58,14 +58,14 @@ export type Drawn =
   | { h: 2 | 3; text: string; id: string }
   | { html: string }
   | DrawnCode
-  | Extract<Block, { table: unknown } | { frame: unknown } | { index: unknown }>
+  | Extract<Block, { table: unknown } | { frame: unknown } | { layers: unknown } | { index: unknown }>
   | { columns: Drawn[][] }
-export type DrawnCode = { code: string; file?: string }
+export type DrawnCode = { code: string; file?: string; fold?: string }
 export type DrawnPage = Omit<Page, "blocks" | "from"> & { blocks: Drawn[]; from: string }
 
 export function drawn(b: Block): Drawn {
   if ("prose" in b) return { html: html(b.prose) }
-  if ("code" in b) return { code: coloured(b.code, b.lang).join("\n"), file: b.file }
+  if ("code" in b) return { code: coloured(b.code, b.lang).join("\n"), file: b.file, fold: b.fold }
   if ("columns" in b) return { columns: b.columns.map((c) => c.map(drawn)) }
   return b
 }
