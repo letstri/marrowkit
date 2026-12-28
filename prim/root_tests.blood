@@ -297,6 +297,71 @@ test "root: a layer takes the keyboard as it opens and gives it back to what ope
     assert rf_frame(mut w, mut s, 0, home).turn.ask == home
 }
 
+/// The list opened by the pointer from the name field, the window's home, and what Escape gives back:
+/// `apart` with a frame between the button going down and coming up.
+priv fn rf_by_hand(apart: bool) needs { std.test.Asserts } {
+    let (w, sh, s) = rf_open()
+    let home = rf_page().child("name")
+    w.input_with(mut s, .Focus { id: home }, rf_draw, rf_heard)
+    let _ = rf_frame(mut w, mut s, 0, home)
+    let (x, y) = rf_over(w, rf_page().child("go"))
+    w.input_with(mut s, .Move { x, y }, rf_draw, rf_heard)
+    w.input_with(mut s, .Down { x, y }, rf_draw, rf_heard)
+    if apart {
+        for _ in 0..3u64 {
+            let o = rf_frame(mut w, mut s, 0, home)
+            rf_give(mut w, mut sh, mut s, o)
+        }
+    }
+    w.input_with(mut s, .Up { x, y }, rf_draw, rf_heard)
+    if !apart {
+        // Read once before the layer is drawn: the press gives the keyboard home, and that lands as the layer opens.
+        let o = rf_frame(mut w, mut s, 0, home)
+        assert o.turn.ask == home
+        rf_give(mut w, mut sh, mut s, o)
+    }
+    s.open = true
+    rf_redraw(mut w, mut sh, s)
+    assert !s.root.opened_by_key(ui.key("root").child("list"))
+    let o = rf_frame(mut w, mut s, 0, home)
+    rf_give(mut w, mut sh, mut s, o)
+    assert s.root.focus.open.len() == 2 && !s.root.focus.open[1].keys
+    s.open = false
+    rf_redraw(mut w, mut sh, s)
+    for _ in 0..3u64 {
+        let o = rf_frame(mut w, mut s, 0, home)
+        rf_give(mut w, mut sh, mut s, o)
+    }
+    assert w.focused() == home
+}
+
+test "root: a layer a click opens is the pointer's, though its down and up came in one frame" { rf_by_hand(false) }
+test "root: a layer a click opens is the pointer's, though the keyboard went home while the button was down" { rf_by_hand(true) }
+
+test "root: a layer a key opens gives the keyboard back to the field it was in, though a press put it there" {
+    let (w, sh, s) = rf_open()
+    let name = rf_page().child("name")
+    rf_click(mut w, mut s, name)
+    for _ in 0..3u64 {
+        let o = rf_frame(mut w, mut s, 0, rf_none())
+        rf_give(mut w, mut sh, mut s, o)
+    }
+    s.open = true
+    rf_redraw(mut w, mut sh, s)
+    for _ in 0..3u64 {
+        let o = rf_frame(mut w, mut s, 0, rf_none())
+        rf_give(mut w, mut sh, mut s, o)
+    }
+    assert w.focused() == ui.key("root").child("list").child("find")
+    s.open = false
+    rf_redraw(mut w, mut sh, s)
+    for _ in 0..3u64 {
+        let o = rf_frame(mut w, mut s, 0, rf_none())
+        rf_give(mut w, mut sh, mut s, o)
+    }
+    assert w.focused() == name
+}
+
 test "root: a modal layer keeps the keyboard inside it" {
     let (w, sh, s) = rf_open()
     let p = rf_page()
@@ -676,6 +741,56 @@ test "root: Escape puts a tooltip away before it does anything else, and it stay
     assert s.root.tip_shown() is .None && s.root.escapes() is .None
 }
 
+test "root: what a press left the keyboard on shows neither ring nor pressed fill, until a key goes to it" {
+    let (w, sh, s) = rf_open()
+    let home = rf_page().child("ok")
+    let settle = 4u64
+    rf_click(mut w, mut s, rf_page().child("go"))
+    for _ in 0..settle {
+        let o = rf_frame(mut w, mut s, 0, home)
+        rf_give(mut w, mut sh, mut s, o)
+    }
+    assert w.focused() == home && s.root.ring.is_none() && !w.focus_visible()
+    // A key that goes nowhere changes nothing of it.
+    w.input_with(mut s, .Key { key: .Char { ch: 'a' } }, rf_draw, rf_heard)
+    for _ in 0..settle {
+        let o = rf_frame(mut w, mut s, 0, home)
+        rf_give(mut w, mut sh, mut s, o)
+    }
+    assert s.root.ring.is_none() && !w.focus_visible()
+    w.input_with(mut s, .Key { key: .Tab }, rf_draw, rf_heard)
+    for _ in 0..settle {
+        let o = rf_frame(mut w, mut s, 0, home)
+        rf_give(mut w, mut sh, mut s, o)
+    }
+    assert w.focused() == rf_page().child("go") && s.root.ring == w.focused() && w.focus_visible()
+}
+
+test "root: a press gone before its frame asks for one more, so a key after it is a key's" {
+    let (w, _sh, s) = rf_open()
+    let ok = rf_page().child("ok")
+    let _ = rf_pressed(mut w, mut s, ok)
+    let _ = rf_frame(mut w, mut s, 0, rf_none())
+    let _ = rf_frame(mut w, mut s, 0, rf_none())
+    // Pressed again, the keyboard on it already: nothing else changes in this frame.
+    assert rf_pressed(mut w, mut s, ok).again && !s.root.opened_by_key(ui.key("root").child("list"))
+    let _ = rf_frame(mut w, mut s, 0, rf_none())
+    assert s.root.opened_by_key(ui.key("root").child("list"))
+}
+
+test "root: a click quicker than a frame puts a tooltip off as a slow one does" {
+    let (w, sh, s) = tf_open()
+    let ms: i64 = 1000000
+    let a = w.rect_of(ui.key("page").child("a")) ?? ui.Rect.zero()
+    let (x, y) = (a.x + 2.0, a.y + 2.0)
+    let none: Vec<Layer<Tm>> = []
+    let _ = tf_turn(mut w, mut sh, mut s, .Move { x, y }, 1 * ms)
+    w.input_with(mut s, .Down { x, y }, tf_draw, tf_heard)
+    let _ = tf_turn(mut w, mut sh, mut s, .Up { x, y }, 100 * ms)
+    for t in 1..4i64 { let _ = s.root.frame(mut w, FrameIn { now: (100 + t * 900) * ms }, none, ui.Id.none()) }
+    assert s.root.tip_shown() is .None
+}
+
 test "root: a toast lives its whole time after a loop that slept, and no longer" {
     let (w, sh, s) = tf_open()
     let ms: i64 = 1000000
@@ -714,6 +829,30 @@ test "root: three toasts show, the next as one goes, its whole time before it, a
     assert s.root.toasts.items.len() == 1 && s.root.toasts.items[0].elapsed_ms <= 500u32 && s.root.toasts.told == 4
     s.root.untoast(4)
     assert s.root.toasts.items.is_empty()
+}
+
+priv fn tf_under(_s: Rf, mut v: ui.View<Rm>) {
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.button("low", "Low", Rm.Tap)
+        v.col("toast", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 100.0 }, justify: .End }) { mut v => v.button("shut", "Dismiss", Rm.Tap) }
+        toasted(mut v, 1)
+    }
+}
+
+test "root: the keyboard is in a toast by what the toast holds, not by what lies under it" {
+    let sh = ui.Window.headless(.Dark)
+    let s = Rf {}
+    let w = ui.Scene.open<Rm>(64u64, 320.0, 400.0)
+    w.prefer(.Instant)
+    let _ = s.root.toast(.Info, "Saved", "")
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, tf_under)
+    let none: Vec<Layer<Rm>> = []
+    w.input_with(mut s, .Focus { id: ui.key("root").child("low") }, tf_under, rf_heard)
+    let _ = s.root.frame(mut w, FrameIn { now: 1 }, none, ui.Id.none())
+    assert w.focused() == ui.key("root").child("low") && s.root.toasts.within is .None
+    w.input_with(mut s, .Focus { id: ui.key("root").child("toast").child("shut") }, tf_under, rf_heard)
+    let _ = s.root.frame(mut w, FrameIn { now: 2 }, none, ui.Id.none())
+    assert s.root.toasts.within is .Some(_)
 }
 
 test "root: a toast's time stands still while the window is behind another" {

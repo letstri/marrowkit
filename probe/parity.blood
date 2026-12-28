@@ -8,7 +8,7 @@ namespace probe
 /// What a component is to the hand and the keyboard. A `Peek` is a popover the pointer opens too by resting on
 /// its control; a `Beside` a dialog the page goes on working under.
 @derive(Copy, Eq, Show)
-pub enum Pattern { Button, Checkbox, Switch, Radio, Segments, Toggles, Toolbar, Tabs, Panels, Menu, Submenu, ContextMenu, Select, Listbox, Tree, LongList, Command, Combobox, Popover, Peek, Dialog, Alert, Beside, Tooltip, Toast, Slider, Scrubber, Number, Seam, Divider, Accordion, Collapsible, Calendar }
+pub enum Pattern { Button, Checkbox, Switch, Radio, Segments, Toggles, Toolbar, Tabs, Panels, Menu, Submenu, ContextMenu, Select, Listbox, Tree, LongList, Command, Combobox, Popover, Peek, Dialog, Alert, Beside, Viewer, Tooltip, Toast, Slider, Scrubber, Number, Seam, Divider, Accordion, Collapsible, Calendar }
 
 /// What a step is done to and an expectation speaks of. A bench stands every component between two
 /// buttons, "Before" and "After"; an item is told by its place in `Specimen.items`.
@@ -28,6 +28,8 @@ pub enum Part {
     Last,
     /// The window's own paper, with nothing on it.
     Paper,
+    /// Where typing goes when nothing else has the keyboard: a field in the page.
+    Home,
 }
 
 /// One thing a person does.
@@ -40,6 +42,8 @@ pub enum Step {
     Write { text: str },
     /// Down and up at once.
     Press { on: Part },
+    /// The same quicker than a frame: the loop hears of both together.
+    Click { on: Part },
     Down { on: Part },
     Up { on: Part },
     Hover { on: Part },
@@ -58,7 +62,7 @@ pub enum Step {
 pub enum Expect {
     /// The keyboard is there (on the panel: on it or inside it).
     Focus { on: Part },
-    /// The ring shows, or does not.
+    /// The ring shows, or does not, and then nothing is filled as pressed for having the keyboard.
     Ring { on: bool },
     /// What opens is open: its panel, or its first item, is in the frame.
     Open { is: bool },
@@ -89,7 +93,7 @@ pub struct Leg { steps: Vec<Step>, then: Vec<Expect> }
 /// One behaviour. `todo` says which step of the plan brings it, or why it is not to be: a scenario
 /// with one must fail, and fails the gate once it holds, so the word is taken out. `but` is that for
 /// one component of several: its name, and why (nothing said: there it holds). `from` is how the bench stands at first ("low": at the
-/// window's foot; "small": in a window of 280 by 240; "rtl"; or a word a component's bench knows). `mac`
+/// window's foot; "small": in a window of 280 by 240; "rtl"; "typing": with a field in the page that is the keyboard's home; or a word a component's bench knows). `mac`
 /// says what a Mac does where UI SDK does otherwise: then the scenario holds ours to the Mac.
 pub struct Scenario { id: str, of: Vec<Pattern>, from: str = "", legs: Vec<Leg>, todo: str = "", but: Vec<(str, str)> = [], mac: str = "" }
 
@@ -177,6 +181,7 @@ priv fn Run.id<S, Msg>(r: Run<S, Msg>, on: Part) -> ui.Id {
             if all.is_empty() { ui.Id.none() } else { all[if on == Part.First { 0 } else { all.len() - 1 }] }
         }
         Part.Paper => ui.Id.none(),
+        Part.Home => named_so(scene, "Draft"),
     }
 }
 
@@ -260,6 +265,14 @@ priv fn Run.act<S: ui.App<Msg> + Bench<Msg>, Msg: std.Clone + std.Storable>(mut 
             r.page.give(.Up { x, y })
             r.held = false
         }
+        Step.Click { on } => {
+            let (x, y) = r.point(on)
+            r.page.give(.Move { x, y })
+            r.rest()
+            r.push(x, y)
+            r.page.give(.Up { x, y })
+            r.held = false
+        }
         Step.Down { on } => {
             let (x, y) = r.point(on)
             r.page.give(.Move { x, y })
@@ -336,7 +349,8 @@ priv fn Run.sees<S: ui.App<Msg> + Bench<Msg>, Msg>(r: Run<S, Msg>, e: Expect) ->
         }
         Expect.Ring { on } => {
             let at = Bench.ring(r.page.app.state)
-            if on == !at.is_none() { "" } else if on { "a ring" } else { "no ring, not one on ${describe(scene, at)}" }
+            // What shows no ring must not look pressed either, which `ui` does to what it thinks a key focused.
+            if !on && at.is_none() && looks_pressed(scene, scene.focused()) { "nothing of the keyboard shown, not ${describe(scene, scene.focused())} filled as pressed" } else if on == !at.is_none() { "" } else if on { "a ring" } else { "no ring, not one on ${describe(scene, at)}" }
         }
         Expect.Open { is } => if is == r.open() { "" } else if is { "it open" } else { "it closed" },
         Expect.Lit { at } => {

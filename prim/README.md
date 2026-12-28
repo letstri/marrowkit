@@ -59,7 +59,8 @@ runner.set_idle_wait_ms(out.wait_ms(60000))
 ```
 
 `FrameIn` also takes `still` (Reduce Motion), a press's click count and whether the button is held. Without the last two a press on
-nothing does not clear a selection, and a double click in a field does not select a word. [A complete program](../kit/README.md).
+nothing does not clear a selection, a double click in a field does not select a word, and a dialog a quick click opens has a ring on its
+first control. [A complete program](../kit/README.md).
 
 ## What is open: layers
 
@@ -71,7 +72,7 @@ fn layers(a: App) -> Vec<prim.Layer<Msg>> {
 }
 ```
 
-`panel` is the panel's id, `control` what it hangs from, marked `prim.anchor`. The keyboard goes to what is marked `prim.first(mut v)`, else
+`panel` is the id of the node that holds all the panel draws, `control` what it hangs from, marked `prim.anchor`. The keyboard goes to what is marked `prim.first(mut v)`, else
 to the first control, and back when it closes. `a.size.on(e)` says why it opened or closed (`prim.Why`); an app refuses a close
 by not passing the message on.
 
