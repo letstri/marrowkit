@@ -225,6 +225,32 @@ pub fn tab_stops<Msg>(scene: ui.Scene<Msg>, skip: ui.Id) -> Vec<(ui.Id, ui.Rect)
     out
 }
 
+/// The controls Tab stops at with the group each is in (`group`); what catches presses under a panel
+/// (`catcher`) is none.
+fn group_stops<Msg>(scene: ui.Scene<Msg>) -> Vec<Stop> {
+    let d = scene.slab.v.decl
+    let groups: Vec<(u32, u32)> = [(mk.node, mk.aux0) for mk in d.marks if mk.extra == MARK_PRIM && mk.aux0 & GROUP != 0u32]
+    let ids = [s.0 for s in tab_stops(scene, ui.Id.none()) if marked(scene, s.0).0 & CATCHES == 0u32]
+    let out: Vec<Stop> = []
+    for id in ids {
+        let s = Stop { id }
+        let inner = false
+        if d.find(id) is .Some(node) {
+            let at = d.parent[node.to_u64()]
+            while at != ui.NO_NODE {
+                if groups.find_index(|g| g.0 == at) is .Some(k) {
+                    s = Stop { id, group: d.id[at.to_u64()].bits, deep: inner, current: marked(scene, id).0 & CURRENT != 0u32, moves: if inner { .None } else { moves_of(groups[k].1) } }
+                    break
+                }
+                if ids.contains(d.id[at.to_u64()]) { inner = true }
+                at = d.parent[at.to_u64()]
+            }
+        }
+        out.push(s)
+    }
+    out
+}
+
 /// Tells `ui` whether motion is reduced; a scene that shows no motion at all (`Instant`, a test's)
 /// is left as it is.
 fn reduce_motion<Msg>(mut scene: ui.Scene<Msg>, still: bool) {
@@ -241,6 +267,9 @@ fn pointer_at<Msg>(scene: ui.Scene<Msg>) -> (f32, f32) { (scene.eph.pointer_x, s
 /// Whether a control, or a view that takes input itself (`on_input`: text selected, a catch), holds
 /// a press that has not lifted, or is dragged.
 fn pointer_held<Msg>(scene: ui.Scene<Msg>) -> bool { !scene.eph.press.is_none() || !scene.drag_id().is_none() || scene.eph.input_grip is .Some(_) }
+
+/// Whether the button is down on anything: a control, or a surface with a handler of its own.
+fn pointer_down<Msg>(scene: ui.Scene<Msg>) -> bool { pointer_held(scene) || scene.eph.input_grip is .Some(_) }
 
 /// The scroll views the last frame showed, in the order drawn.
 fn scroll_views<Msg>(scene: ui.Scene<Msg>) -> Vec<ui.Id> {

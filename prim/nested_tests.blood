@@ -4,9 +4,9 @@ namespace prim
 // place, a modal one over what it covers, and what each gives the keyboard back to.
 
 @derive(Eq)
-priv enum Nm { Text { s: str }, Tap, CloseA, CloseB }
+priv enum Nm { Text { s: str }, Tap, Off, CloseA, CloseB }
 
-priv struct Nl { v: str = "", a: bool = false, b: bool = false, modal: bool = false, wide: bool = false, root: Root = Root {} }
+priv struct Nl { v: str = "", a: bool = false, b: bool = false, modal: bool = false, wide: bool = false, hung: bool = false, root: Root = Root {} }
 
 priv fn nl_a() -> ui.Id { ui.key("root").child("a") }
 priv fn nl_b() -> ui.Id { ui.key("root").child("b") }
@@ -14,13 +14,14 @@ priv fn nl_page() -> ui.Id { ui.key("root").child("page") }
 
 priv fn nl_layers(s: Nl) -> Vec<Layer<Nm>> {
     let out: Vec<Layer<Nm>> = []
-    if s.a { out.push(Layer { scope: Scope { root: nl_a(), home: nl_a().child("find"), modal: s.modal }, close: Nm.CloseA }) }
-    if s.b { out.push(Layer { scope: Scope { root: nl_b(), home: nl_b().child("find") }, close: Nm.CloseB }) }
+    if s.a { out.push(Layer { scope: Scope { root: nl_a(), home: nl_a().child("find"), modal: s.modal }, esc: Nm.CloseA, out: Nm.CloseA }) }
+    if s.b { out.push(Layer { scope: Scope { root: nl_b(), home: nl_b().child("find") }, esc: Nm.CloseB, out: Nm.CloseB, left: if s.hung { .Some(Nm.CloseB) } else { .None }, from: if s.hung { nl_a().child("pick") } else { ui.Id.none() } }) }
     out
 }
 
 priv fn nl_draw(s: Nl, mut v: ui.View<Nm>) {
     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        catcher(mut v, "under", false, Nm.Off)
         v.col("page", ui.Box { gap: 8.0 }) { mut v =>
             v.field("name", "Name", s.v, ui.FieldSpec {}, { move t => Nm.Text { s: t } })
             v.button("ok", "OK", Nm.Tap)
@@ -31,6 +32,7 @@ priv fn nl_draw(s: Nl, mut v: ui.View<Nm>) {
             v.col("a", ui.Box { w: .Fixed { pt: if s.wide { 300.0 } else { 140.0 } }, h: if s.wide { .Fixed { pt: 300.0 } } else { .Hug }, gap: 4.0, style: v.style(ui.Style { overlay: true }) }) { mut v =>
                 v.field("find", "Find", s.v, ui.FieldSpec {}, { move t => Nm.Text { s: t } })
                 v.button("pick", "Pick", Nm.Tap)
+                anchor(mut v)
             }
         }
         if s.b {
@@ -46,6 +48,7 @@ priv fn nl_heard(mut s: Nl, move msg: Nm, move cmds: ui.Cmds<Nm>) -> ui.Cmds<Nm>
     match msg {
         Nm.Text { s: t } => s.v = t,
         Nm.Tap => (),
+        Nm.Off => { let _ = s.root.on(RootMsg.Off, mut cmds) }
         Nm.CloseA => s.a = false,
         Nm.CloseB => s.b = false,
     }
@@ -230,4 +233,62 @@ test "layers: closed in one frame, a layer opened by the pointer gives the keybo
     nl_redraw(mut w, mut sh, s)
     nl_settle(mut w, mut sh, mut s, home)
     assert w.focused() == home
+}
+
+/// What a press at a point closes, asked in the frame it goes down in; held and let go, it closes nothing more.
+priv fn nl_shut(mut w: ui.Scene<Nm>, mut s: Nl, x: f32, y: f32) -> Vec<(ui.Id, Why)> {
+    let home = nl_page().child("name")
+    w.input_with(mut s, .Move { x, y }, nl_draw, nl_heard)
+    w.input_with(mut s, .Down { x, y }, nl_draw, nl_heard)
+    let down = nl_frame(mut w, mut s, home).shut
+    assert nl_frame(mut w, mut s, home).shut.is_empty()
+    w.input_with(mut s, .Up { x, y }, nl_draw, nl_heard)
+    assert nl_frame(mut w, mut s, home).shut.is_empty()
+    down
+}
+
+test "layers: a press closes, as it goes down and once, every layer it is outside of: none in the inner, the inner in the outer, both on the page, and none under a modal one" {
+    let (w, sh, s) = nl_open()
+    let home = nl_page().child("name")
+    s.a = true
+    s.b = true
+    s.wide = true
+    nl_redraw(mut w, mut sh, s)
+    // The frame a layer opens in closes nothing, though the press that opened it is outside of it.
+    assert nl_shut(mut w, mut s, 310.0, 390.0).is_empty()
+    nl_settle(mut w, mut sh, mut s, home)
+    assert nl_shut(mut w, mut s, 20.0, 20.0).is_empty()
+    nl_settle(mut w, mut sh, mut s, home)
+    assert nl_shut(mut w, mut s, 200.0, 20.0) == [(nl_b(), Why.OutsidePress)]
+    nl_settle(mut w, mut sh, mut s, home)
+    assert nl_shut(mut w, mut s, 310.0, 390.0) == [(nl_b(), Why.OutsidePress), (nl_a(), Why.OutsidePress)]
+    s.modal = true
+    nl_settle(mut w, mut sh, mut s, home)
+    assert nl_shut(mut w, mut s, 310.0, 390.0) == [(nl_b(), Why.OutsidePress)]
+}
+
+test "layers: one hung from a control in another closes as that control leaves the window, and not before" {
+    let (w, sh, s) = nl_open()
+    let home = nl_page().child("name")
+    s.a = true
+    s.b = true
+    s.hung = true
+    nl_redraw(mut w, mut sh, s)
+    nl_settle(mut w, mut sh, mut s, home)
+    assert s.root.rect(nl_a().child("pick")) is .Some(_) && nl_frame(mut w, mut s, home).shut.is_empty()
+    s.a = false
+    nl_redraw(mut w, mut sh, s)
+    assert nl_frame(mut w, mut s, home).shut == [(nl_b(), Why.FocusOut)]
+}
+
+test "layers: a click on nothing that was over before a frame saw it closes what is open, once, and that surface is no Tab stop" {
+    let (w, sh, s) = nl_open()
+    let home = nl_page().child("name")
+    s.a = true
+    nl_redraw(mut w, mut sh, s)
+    nl_settle(mut w, mut sh, mut s, home)
+    ui.dispatch_with(mut w, mut s, Nm.Off, nl_draw, nl_heard)
+    assert nl_frame(mut w, mut s, home).shut == [(nl_a(), Why.OutsidePress)] && nl_frame(mut w, mut s, home).shut.is_empty()
+    let under = ui.key("root").child("under")
+    assert w.rect_of(under) is .Some(_) && !group_stops(w).any(|s| s.id == under)
 }

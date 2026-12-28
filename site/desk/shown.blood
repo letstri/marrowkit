@@ -6,7 +6,7 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Close, Focused { turn: prim.Turn } }
+priv enum Did { Press, Take { i: u64 }, Step { s: ui.kit.MenuState }, Text { s: str }, Seek { to: f32 }, Dock { e: prim.DockMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
 
 priv fn Did.words(d: Did) -> str {
     match d {
@@ -17,7 +17,8 @@ priv fn Did.words(d: Did) -> str {
         Did.Seek { .. } => "seek",
         Did.Dock { .. } => "dock",
         Did.Close => "close",
-        Did.Focused { .. } => "focus",
+        Did.Root { e } => if e is prim.RootMsg.Untoast { id } { "dismiss $id" } else { "focus" },
+        Did.Pop { e } => match e { prim.PopupMsg.Close { value, .. } => if value == 1 { "yes" } else { "close" }, _ => "open" },
     }
 }
 
@@ -113,7 +114,7 @@ priv fn show_alert(mut v: ui.View<Did>, t: Theme) {
 
 /// A question over the window that is answered before anything else.
 priv fn show_dialog(mut v: ui.View<Did>, t: Theme) {
-    confirm(mut v, "sure", Confirm { title: "Delete the note?", text: "It cannot be brought back.", yes: "Delete", destructive: true }, Did.Press, Did.Close, t)
+    confirm(mut v, "sure", Confirm { title: "Delete the note?", text: "It cannot be brought back.", yes: "Delete", destructive: true }, prim.Popup { open: true }, t, { e => Did.Pop { e } })
 }
 
 /// Messages at the window's corner that go by themselves, unless one has a button.
@@ -121,15 +122,17 @@ priv fn show_toaster(mut v: ui.View<Did>, t: Theme) {
     let r = prim.Root {}
     let _ = r.toast(.Success, "Saved", "A moment ago")
     let _ = r.toast(.Error, "Not sent", "The network is away.")
-    toasts(mut v, "toasts", r.toasts, t, { i => Did.Take { i } })
+    toasts(mut v, "toasts", r, t, { move e => Did.Root { e } })
 }
 
 /// A strip of tabs, each with a button that closes it.
 priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
     v.row("strip", ui.Box { gap: TAB_GAP, align: .Center }) { mut v =>
+        prim.group(mut v)
         let names = ["Overview", "Activity", "Billing"]
         for i in 0..names.len() {
             tab(mut v, "$i", Tab { title: names[i].clone(), shown: i == 0, n: i + 1, of: names.len() }, tab_width(mut v, names[i]), Did.Take { i }, Did.Close, t)
+            prim.picks(mut v, i, names.len(), .Across, { to => Did.Take { i: to } })
         }
     }
 }
@@ -138,6 +141,17 @@ priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
 priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
     let entries = [ui.kit.MenuEntry.Action { id: "edit", label: "Edit", shortcut: "⌘E" }, ui.kit.MenuEntry.Action { id: "copy", label: "Duplicate" }, ui.kit.MenuEntry.Action { id: "move", label: "Move", disabled: true }, ui.kit.MenuEntry.Separator, ui.kit.MenuEntry.Action { id: "delete", label: "Delete", destructive: true }]
     menu(mut v, "menu", ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, entries, menu_opened(entries), 200.0, t.body, t, { s => Did.Step { s } }, { i => Did.Take { i } })
+}
+
+/// A panel beside the page, opened from its control, with controls of its own.
+priv fn show_popover(mut v: ui.View<Did>, t: Theme) {
+    let size = prim.Popup { open: true }
+    button_in(mut v, "size", "", "Size", .Outline, .Default, State { open: size.open }, .Some(Did.Pop { e: .Toggle }), t)
+    prim.anchor(mut v)
+    popover(mut v, "panel", "Size of the page", ui.Rect.new(0.0, 0.0, 100.0, H_CONTROL), ui.Rect.new(0.0, 0.0, v.width(), v.vp().h), prim.Root {}, 220.0, H_CONTROL * 2.0 + SPACE_4, t) { mut v =>
+        checkbox(mut v, "wide", "Wide", ui.kit.CheckState.Unchecked, .Some(Did.Press), t)
+        button(mut v, "done", "", "Done", .Outline, .Default, .Some(Did.Pop { e: .Close { why: .ClosePress } }), t)
+    }
 }
 
 /// A card that asks one question at a time and offers answers.
@@ -268,10 +282,19 @@ priv fn show_suspense(mut v: ui.View<Did>, t: Theme) {
 priv fn show_tile(mut v: ui.View<Did>, t: Theme) {
     let w = tile_width(SHOW_W)
     v.row("tiles", ui.Box { gap: TILE_GAP }) { mut v =>
+        prim.group(mut v)
         let names = ["Small", "Medium", "Large"]
-        for i in 0..names.len() { tile(mut v, i, names[i], "${(i + 1) * 8} px", "", i == 1, false, true, Did.Take { i }, w, t) }
+        for i in 0..names.len() {
+            tile(mut v, i, names[i], "${(i + 1) * 8} px", "", i == 1, false, true, Did.Take { i }, w, t)
+            prim.picks(mut v, i, names.len(), .Both, { to => Did.Take { i: to } })
+        }
     }
-    segments(mut v, "scale", "Density", ["Low", "Medium", "High"], 1, SHOW_W, { to => Did.Seek { to } }, t)
+    segments(mut v, "scale", "Density", ["Low", "Medium", "High"], 1, SHOW_W, t, { i => Did.Take { i } })
+}
+
+/// A few things each on or off by itself, side by side.
+priv fn show_toggles(mut v: ui.View<Did>, t: Theme) {
+    toggles(mut v, "style", "Style", ["Bold", "Italic", "Underline"], [true, false, true], SHOW_W, true, t, { i => Did.Take { i } })
 }
 
 /// An image over the whole window, with its actions in a bar.
@@ -323,6 +346,7 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "empty-state" => show_empty_state(mut v, t),
         "alert" => show_alert(mut v, t),
         "dialog" => show_dialog(mut v, t),
+        "popover" => show_popover(mut v, t),
         "toaster" => show_toaster(mut v, t),
         "tabs" => show_tabs(mut v, t),
         "menu" => show_menu(mut v, t),
@@ -343,6 +367,7 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "shown" => show_shown(mut v, t),
         "suspense" => show_suspense(mut v, t),
         "tile" => show_tile(mut v, t),
+        "toggles" => show_toggles(mut v, t),
         "viewer" => show_viewer(mut v, t),
         "on-focus" => part_focus(mut v, t),
         "on-selection" => part_selection(mut v, t),
@@ -354,7 +379,7 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
 /// How tall the window is, for what stands at a window's own edges.
 priv fn tall(name: str) -> f32 {
     match name {
-        "dialog" => 200.0,
+        "dialog" | "popover" => 200.0,
         "empty-state" => 170.0,
         "toaster" => 190.0,
         "viewer" => 240.0,
@@ -365,10 +390,18 @@ priv fn tall(name: str) -> f32 {
 /// A window with one component in it, its focus and ring `prim`'s.
 priv struct Stage { name: str, dark: bool, root: prim.Root = prim.Root {}, sent: Vec<str> = [] }
 
+/// What is open in it: the popover, for its keys.
+priv fn Stage.layers(s: Stage) -> Vec<prim.Layer<Did>> {
+    let at = ui.key("root").child("shown")
+    let p = prim.Popup { open: s.name == "popover" }
+    prim.layers([p.layer(.Popover, panel_id(at, "panel"), popover_in(at, "panel").child("wide"), at.child("size"), { e => Did.Pop { e } })])
+}
+
 impl ui.App<Did> for Stage {
     fn draw(s: Stage, mut v: ui.View<Did>) {
         let t = (if s.dark { Theme.dark() } else { Theme.light() }).rooted(s.root)
         v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            prim.root(mut v, s.root, s.layers(), { move e => Did.Root { e } })
             // A row stands on a panel's paper, which its notched corners are cut into.
             if s.name is "virtual-list" | "row" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.input) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
             if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
@@ -376,8 +409,8 @@ impl ui.App<Did> for Stage {
     }
 
     fn on(mut s: Stage, msg: Did, mut c: ui.Cmds<Did>) {
-        if msg is Did.Focused { turn } {
-            let _ = s.root.took(turn, mut c)
+        if msg is Did.Root { e } && !(e is prim.RootMsg.Untoast { .. }) {
+            let _ = s.root.on(e.clone(), mut c)
         } else { s.sent.push(msg.words()) }
     }
 }
@@ -390,13 +423,25 @@ priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
     let shell = ui.Window.headless(ui.tokens.Theme.Dark)
     scene.prefer(.Instant)
     for _ in 0..2 { let _ = scene.step(s, mut shell, GeistText {}) }
+    let first = s.root.frame(mut scene, prim.FrameIn { now: 1 }, s.layers(), ui.Id.none())
+    // What is open has the keyboard when keys are pressed; it is drawn without.
+    if !keys.is_empty() {
+        for m in first.sends(s.layers(), { move e => Did.Root { e } }) { ui.dispatch(mut scene, mut s, m.clone()) }
+        for _ in 0..3 {
+            scene.invalidate()
+            let _ = scene.step(s, mut shell, GeistText {})
+            for m in s.root.frame(mut scene, prim.FrameIn { now: 1 }, s.layers(), ui.Id.none()).sends(s.layers(), { move e => Did.Root { e } }) { ui.dispatch(mut scene, mut s, m.clone()) }
+        }
+    }
+    scene.invalidate()
+    let _ = scene.step(s, mut shell, GeistText {})
     // The one on the home page is shown with the keyboard in it.
     let given: Vec<str> = if name == "on-focus" { ["Tab", "Tab"] } else { keys.clone() }
     for k in given {
-        scene.input(mut s, .Key { key: key_named(k) })
+        scene.input(mut s, .Key { key: key_named(k), mods: ui.Mods { shift: k.starts_with("Shift+"), cmd: k.starts_with("Cmd+") } })
         let _ = scene.step(s, mut shell, GeistText {})
-        let out = s.root.frame(mut scene, prim.FrameIn { now: 1 }, [], ui.Id.none())
-        if out.told() is .Some(turn) { ui.dispatch(mut scene, mut s, Did.Focused { turn }) }
+        let out = s.root.frame(mut scene, prim.FrameIn { now: 1 }, s.layers(), ui.Id.none())
+        for m in out.sends(s.layers(), { move e => Did.Root { e } }) { ui.dispatch(mut scene, mut s, m.clone()) }
         scene.invalidate()
         let _ = scene.step(s, mut shell, GeistText {})
     }
