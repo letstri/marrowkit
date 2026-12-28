@@ -165,7 +165,7 @@ function announce(m: Made, over: Record<string, unknown> = {}, by = maker, as = 
   const b = served[m.name]
   const f = Buffer.from(JSON.stringify({ feed: 1, id: ID, channel: "latest", version: m.version, build: m.build, date: new Date(Date.now() + ++minute * 60000).toISOString().slice(0, 19) + "Z", os: "linux", arch: FEED_ARCH, min_os: "2.34", rollout: 100, withdrawn: [], notes: "", files: [{ url: base + m.name, size: b.length, sha256: sum(b) }], ...over }))
   served[FEED] = f
-  served[FEED + ".sig"] = Buffer.from(signWith(null, Buffer.from(as(ID, sum(f))), by).toString("base64") + "\n")
+  served[FEED + ".sig"] = Buffer.from(ID + ".feed." + sum(f) + "\n" + signWith(null, Buffer.from(as(ID, sum(f))), by).toString("base64") + "\n")
 }
 
 // ---- A person's computer

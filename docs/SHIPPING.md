@@ -608,7 +608,8 @@ randomness, keeps the private half in `~/.config/marrow/<id>.pem`, readable by i
 where it goes into every copy. Three things are signed, each in words that say what it is, so that one never passes for another:
 
 - the **AppImage**, by a seal in its last 512 bytes: the app's id, version, build and the SHA-256 of all before it;
-- the **feed**, by `<feed>.sig`: the app's id and the feed's SHA-256;
+- the **feed**, by `<feed>.sig`: the app's id and the feed's SHA-256. Its last line is the signature; the one before names the feed, for a host to
+  pair the two by, and no app believes it;
 - the feeds for each share, and the one of a rollback, in the same way.
 
 The .deb is held by its checksum in the signed feed. An installed app proves its own file, the feed, the download, and that file again where it stands,
