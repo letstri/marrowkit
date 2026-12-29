@@ -121,7 +121,7 @@ Leave a filter or a tab out of the key, or each is a new screen.
 | `tooltip(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
 | `button_keys`, `toggle_keys` | a button of your own (Enter and Space), a switch of your own (Space alone) |
 | `focusable_disabled`, `busy` | can do nothing for now; is at work. Both keep their Tab stop |
-| `listed`, `switches(on)`, `pointer_only` | a list, a switch to a screen reader; hears the pointer and is no Tab stop |
+| `listed`, `pointer_only` | a list to a screen reader; hears the pointer and is no Tab stop |
 
 ## Right to left
 
