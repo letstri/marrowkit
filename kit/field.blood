@@ -1,19 +1,27 @@
 namespace app
 
-/// A field's look. `Filled` narrows a list (a soft fill whose edge shows under the pointer: the
-/// search fields); `Outline` takes words that are kept (raised paper in a hairline that lifts
-/// under the pointer and while it has the keyboard: the composer, a bot's instructions);
-/// `Title` is a name edited where it is read (no box at rest, the Outline's edge under the pointer
-/// and while it has the keyboard: a new bot's name; `H_BAR` tall, its words `TEXT_H1` medium,
-/// where the others are `FIELD_H` and `TEXT_MD`); `Head` is the first line of a panel it narrows (a
-/// command menu's: no box, `H_BAR` tall, the panel's edge its own). Fields are square; focus is their caret and the
-/// lifted edge, never the window's ring.
+// One-line text fields: the plain field, the search field, and a title that is renamed in place.
+//
+// Read in this order: `FieldKind` (the variants), `text_field` (what you usually call) and
+// `field_with` (the function that draws it), then the title pieces: `title_edit` shows a title
+// that turns into a `title_field` when it is being renamed.
+//
+// A field never gets the window's focus ring. Its caret and its brighter border show focus.
+
+/// A field's variant.
+///
+/// - `Filled`: a soft fill; its border shows on hover. For search fields that filter a list.
+/// - `Outline`: a bordered box that brightens on hover and focus. For text that is kept, such as
+///   a form input.
+/// - `Title`: a name that is edited where it is read. No box at rest; the Outline border on hover
+///   and focus. `H_BAR` tall with `TEXT_H1` medium text (the others are `FIELD_H` and `TEXT_MD`).
+/// - `Head`: the first line of a panel it filters, such as a command menu's. No box of its own,
+///   `H_BAR` tall; the panel's border is its border.
 @derive(Copy, Eq, Show)
 pub enum FieldKind { Filled, Outline, Title, Head }
 
-/// A field's box in every state; `focused` while it has the keyboard, `refused` while what it
-/// holds cannot be taken (its edge in `destructive`, under the pointer too, and one line under it
-/// says why).
+/// The style of a field's box. `focused` is true while it has focus. `refused` is true while its
+/// value is invalid: the border turns destructive, and the caller shows a line under it saying why.
 pub fn field_surface(t: Theme, kind: FieldKind, focused: bool, refused: bool) -> ui.Style {
     let (bg, edge, hover) = match kind {
         FieldKind.Filled => (t.accent, t.body_clear, t.hairline),
@@ -30,28 +38,35 @@ pub fn field_surface(t: Theme, kind: FieldKind, focused: bool, refused: bool) ->
     }
 }
 
-/// The height of a search field and a form's one-line field.
+/// The height of a search field and of a one-line form field.
 pub const FIELD_H: f32 = H_ROW
 
-/// How far a one-line field's words sit in from its sides (its line is centred in its height).
+/// The horizontal padding of a one-line field. (Vertically, its line is centred.)
 pub const FIELD_INSET: f32 = SPACE_5
 
-/// The padding that leaves a one-line field `h` tall just its words' line, since `ui` draws the
-/// caret and the selection as tall as what the padding leaves: as in a browser, a little taller
-/// than the words and never the whole field.
+/// The padding that leaves just one line of text inside a field `h` tall.
+///
+/// `ui` draws the caret and the selection as tall as the space inside the padding. With this
+/// padding they are a little taller than the text, as in a browser, and never as tall as the field.
 pub fn line_pad(size: f32, h: f32) -> ui.Insets {
     let line = std.f32.floor(size * 0.7) * 2.0
     let side = std.f32.max(0.0, (h - line) / 2.0)
     ui.Insets { left: 0.0, right: 0.0, top: side, bottom: side }
 }
 
-/// A one-line field, `name` to a screen reader (empty, its placeholder is its name): an optional leading glyph (`symbol`, muted, on the rows' glyph column), the
-/// words (`placeholder` in `muted` while `value` is empty, the caret in `primary`), and with
-/// `clear` a trailing button that empties it; `refused` as `field_surface` has it. Its edge lifts
-/// while it has the keyboard (`Theme.at`). The field is exactly the box's inside,
-/// so a press anywhere in it is the field's, and its line is `line_pad`'s. The box is
-/// keyed `key`, the field in it `"field"`; `keys` runs right after the field, so a `v.on_key` in
-/// it is the field's own. A Title's words are centred.
+/// A one-line text field.
+///
+/// - `name`: the accessible name. If empty, the placeholder is used.
+/// - `symbol`: an optional leading icon ("" for none).
+/// - `placeholder`: shown muted while `value` is empty.
+/// - `refused`: the value is invalid (see `field_surface`).
+/// - `clear`: if given, a trailing button that sends it, to empty the field.
+/// - `send`: makes the message for each change of the text.
+/// - `keys`: runs right after the field is declared, so a `v.on_key` inside it binds a key on
+///   the field itself.
+///
+/// The outer box has the key `key` and the field inside it the key "field". The field fills the
+/// box, so a press anywhere in the box goes to the field. A `Title` field centres its text.
 pub fn text_field<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -69,8 +84,10 @@ pub fn text_field<Msg: std.Clone>(
     field_with(mut v, key, name, symbol, placeholder, value, kind, refused, false, clear, t, { move s => send(move s) }, { mut v => keys(mut v) })
 }
 
-/// `text_field` whose `end` says a control of the caller's stands at its end, drawn by `keys` after what
-/// it binds (a combobox's chevron), as near the edge as the clear button.
+/// A `text_field` that can leave room at its end for a control of the caller's.
+///
+/// With `end` true, `keys` also draws that control (a combobox's chevron, for example), placed
+/// as near the edge as the clear button would be.
 @inline
 pub fn field_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
@@ -127,16 +144,18 @@ pub fn field_with<Msg: std.Clone>(
     }
 }
 
-/// How far a title strip's title sits in from the edge of the box that shows it renamable.
+/// The horizontal padding between a renamable title and the box that shows it can be renamed.
 pub const TITLE_INSET: f32 = SPACE_2
 
-/// A title edited where it is read (a chat's row, an agent's, a title strip, a tab): the field
-/// alone, keyed `key` and `w` by `h` (the title's own room and line, so a longer name scrolls
-/// inside it), in the title's own face (`font`, `trim`) and content's ink with no fill, no box
-/// and no padding, so its words are where the title's were to the pixel; the one sign that it is
-/// a field is the caret and a hairline in the focused field's edge (`hairline_hover`) along its
-/// foot, `SPACE_1` up. The field is `"field"`, read as `label`; Enter sends `keep`, Escape `cancel`; losing the
-/// keyboard is the window's to keep.
+/// The field a title becomes while it is renamed (a list row's name, a tab's title).
+///
+/// It has no fill, box or padding and uses the title's own `font` and `trim`, so the text does
+/// not move by a pixel when editing starts. The only signs that it is a field are the caret and
+/// a thin line under the text. It is `w` by `h`, the title's own space; a longer name scrolls
+/// inside it.
+///
+/// Enter sends `keep` and Escape sends `cancel`. What happens when it loses focus is up to the
+/// app. The field has the key "field" under `key`, and `label` is its accessible name.
 pub fn title_field<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -181,19 +200,22 @@ pub fn title_field<Msg>(
     }
 }
 
-/// How wide a title that hugs its words is, `text` in `font` to the whole point and room for the
-/// caret, at most `room`: the same at rest and renamed, so nothing after it moves as an edit starts.
+/// The width of a title that hugs its text: the text's width rounded up, plus room for the caret,
+/// at most `room`. It is the same at rest and while renaming, so nothing after the title moves
+/// when an edit starts.
 pub fn title_width<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, room: f32) -> f32 {
     std.f32.max(0.0, std.f32.min(std.f32.ceil(v.measure_text(text, font) + SPACE_1), room))
 }
 
-/// A title read where it is and renamed there (a chat's in its title strip): at rest its words in
-/// `font` and content's ink, cut to fit `w`, in the `Title` field's box (no edge at rest, the
-/// `hairline_hover` edge under the pointer), which a click, or Enter or Space with the keyboard on
-/// it, asks to rename (`edit`); `editing`, the same box with no edge and its words a `title_field`
-/// where they were, growing as they are typed up to `w`. `H_SM` tall either way. A screen reader
-/// hears `said` ("Rename <title>"), then the field as `label`. Keyed `key`, its words `"words"`, the field
-/// `"words"`'s `"field"`.
+/// A title that can be renamed in place.
+///
+/// At rest it shows `value` in `font`, truncated to `w`, inside a `Title` box whose border shows
+/// on hover. A click, or Enter or Space while it has focus, sends `edit`. While `editing` is
+/// true the same box holds a `title_field` in the same place, which grows with the text up to `w`.
+/// Both states are `H_SM` tall.
+///
+/// A screen reader hears `said` (for example "Rename <title>") for the title at rest and `label`
+/// for the field. Keys: the box is `key`, the text "words", the field "field" under "words".
 pub fn title_edit<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -238,12 +260,12 @@ pub fn title_edit<Msg>(
     }
 }
 
-/// A one-line title field's line in a title strip or a tab: a chat row's line, so its hairline
-/// sits as far under the words there as in a row.
+/// The line height of a one-line title field in a title bar or a tab. It equals a list row's
+/// line, so the thin line under the text sits at the same distance in both.
 pub const LINE_FIELD_H: f32 = 22.0
 
-/// A field that narrows a list (the chats, the machines, the places, the models): a `Filled`
-/// `text_field` led by a magnifying glass, with or without a clear button.
+/// A search field for filtering a list: a `Filled` `text_field` with a magnifying glass, with or
+/// without a clear button.
 pub fn search_field<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -257,8 +279,8 @@ pub fn search_field<Msg: std.Clone>(
     text_field(mut v, key, "", "magnifyingglass", placeholder, value, .Filled, false, clear, t, send, keys)
 }
 
-/// The inks an editor draws with (the composer's draft): the words in `fg`, the
-/// placeholder in `muted`, the selection, and the caret in `primary`, at `TEXT_BODY`.
+/// The colours a multi-line editor draws with (`prim.EditInk`): text, placeholder, selection and
+/// caret, at `TEXT_BODY`.
 pub fn edit_ink<Msg>(mut v: ui.View<Msg>, t: Theme) -> prim.EditInk {
     prim.EditInk {
         text: ink(mut v, TEXT_BODY, SANS, t.fg),
@@ -268,5 +290,5 @@ pub fn edit_ink<Msg>(mut v: ui.View<Msg>, t: Theme) -> prim.EditInk {
     }
 }
 
-/// A line of the composer's draft.
+/// The line height of a multi-line editor's text.
 pub const DRAFT_LINE_H: f32 = 20.0

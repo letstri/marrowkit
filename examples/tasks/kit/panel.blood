@@ -1,19 +1,28 @@
 namespace tasks
 
-// What opens over the window from a control: a panel placed against its anchor, a menu and a select
-// on it, a tooltip. Each is drawn in the window's root stack, after the page, and is a
-// `prim.Layer` in the app's list while it is open, so the root closes it and returns the keyboard.
+// What opens over the window from a trigger: a panel placed against its anchor, and on top of it
+// a menu, a select, a popover and the tooltip.
+//
+// Each is drawn in the window's root stack, after the page, so it is on top. While it is open it
+// is also a `prim.Layer` in the app's list of layers: that is how the root knows to close it on
+// Escape or a press outside, and where to return focus.
+//
+// Read in this order: `panel` (the raised box they all share), `menu` with `menu_button`,
+// `select` with `select_menu`, `popover`, then `tooltip` with `tip_layer`.
 
-/// The gap between a panel and what it opens from, and the padding inside a panel of rows.
+/// The gap between a panel and its trigger, and the padding inside a panel of rows.
 pub const POP_GAP: f32 = SPACE_3
 pub const PANEL_PAD: f32 = SPACE_2
 
-/// A raised panel at `at` (window points, from `prim.place_at`): raised paper in a hairline on the
-/// one corner, notched into `paper` (the colour under it), a dithered shadow under its foot. It is
-/// keyed `key`, and its box, the layer's root, is `key`/"panel". `body` lays out what it holds.
-/// Opened by the pointer it fades in rising from its control, which is under it when it stands
-/// `above` it; opened by a key it is there at once (`r` knows which). It takes presses and keys
-/// while it comes, and goes at once.
+/// A raised panel at `at` (in window points, from `prim.place_at`): a bordered box with corners
+/// notched into `paper` (the colour behind it) and a dithered shadow under it. `body` lays out
+/// its content.
+///
+/// Its key is `key`. Its box, which is the root of its layer, is `panel_id(scope, key)`.
+///
+/// Opened with the pointer, it fades in while rising from its trigger (`above` says the panel is
+/// above the trigger, so it rises the other way). Opened with a key, it appears at once; `r`
+/// knows which it was. It takes input while it fades in, and it closes at once.
 @inline
 pub fn panel<Msg: std.Clone>(
     mut v: ui.View<Msg>,
@@ -41,16 +50,16 @@ pub fn panel<Msg: std.Clone>(
     }
 }
 
-/// The id of the panel `key` declared in scope `under`: its layer's root.
+/// The id of the panel `key` declared in scope `under`. It is the root of its layer.
 pub fn panel_id(under: ui.Id, key: str) -> ui.Id { under.child(key).child("panel") }
 
-/// The room round what a popover holds.
+/// The padding around a popover's content.
 pub const POPOVER_PAD: f32 = SPACE_4
 
-/// The room a menu's rule takes.
+/// The height a separator takes in a menu.
 pub const MENU_RULE_H: f32 = SPACE_4 + CELL
 
-/// How tall a menu of `items` is, to place it before it is drawn.
+/// The height of a menu with these `items`, so it can be placed before it is drawn.
 pub fn menu_height(items: [prim.Entry]) -> f32 {
     let h: f32 = PANEL_PAD * 2.0
     for e in items { if e.depth == 0 { h += entry_h(e) } }
@@ -64,19 +73,25 @@ priv fn entry_h(e: prim.Entry) -> f32 {
 /// The room before a row's words for the mark of one that is on, in a panel that has such rows.
 priv const MENU_MARK_W: f32 = 12.0 + ROW_GAP
 
-/// A menu `w` wide, drawn while `m` is open, in the window's root stack after the page, under the control
-/// that opened it (over it where there is more room) in a window `vp`: `items` as rows, an action with its
-/// shortcut at its end, a destructive one in that ink, one that is off dimmed, a mark before one that is on,
-/// a chevron after one that opens a panel of its own beside it. Everything it hears is `wrap`, for `m.on`:
+/// A menu `w` wide, drawn while `m` is open. It appears under its trigger, or above it when
+/// there is more room there; `vp` is the window's rectangle.
 ///
-/// - Up and Down move the highlight past rows that cannot be taken and stop at the ends; Home, End, Page Up,
-///   Page Down and Cmd or Option with an arrow go to an end; the start of a row's words goes to it.
-/// - Enter and Space take the row lit. Space on one that turns on or off keeps the menu open.
-/// - Right opens a row's own panel, Left closes it. Escape, Tab and a press outside close it all.
-/// - The pointer lights the row it moves to, opens its panel after a moment, and may cross other rows on its
-///   way there. A press on the control may be held and let go on a row.
+/// `items` are its rows: an action with its shortcut at the end, a destructive action in the
+/// destructive colour, a disabled item dimmed, a check mark before an item that is on, and a
+/// chevron after an item that opens a submenu. Every event is wrapped with `wrap` into a message
+/// for `m.on`:
 ///
-/// Its layer is `menu_layer(m, scope, key, wrap)`. One taller than the window scrolls, its fades from `r`.
+/// - Up and Down move the highlight, skip disabled items and stop at the ends. Home, End, Page
+///   Up, Page Down, and Cmd or Option with an arrow jump to an end. Typing letters jumps to the
+///   item that starts with them.
+/// - Enter and Space activate the highlighted item. Space on a checkable item keeps the menu open.
+/// - Right opens a submenu and Left closes it. Escape, Tab and a press outside close everything.
+/// - The pointer highlights the item it moves to and opens its submenu after a short delay. On
+///   its way to a submenu it may cross other items. A press on the trigger can be held, dragged
+///   and released on an item.
+///
+/// Draw it in the window's root stack after the page, and add `menu_layer(m, scope, key, wrap)`
+/// to the app's layers. A menu taller than the window scrolls.
 pub fn menu<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -92,7 +107,8 @@ pub fn menu<Msg: std.Clone>(
     if r.rect(m.from) is .Some(at) { menu_panels(mut v, key, m, items, .None, at, vp, r, w, paper, t, wrap) }
 }
 
-/// `menu` from the box `anchor`, with `chosen` marked: a select's list, and a context menu at a point.
+/// `menu` opened from the rectangle `anchor`, with the item `chosen` checked. A select's list and
+/// a context menu at a point both use it.
 fn menu_panels<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -125,7 +141,7 @@ fn menu_panels<Msg: std.Clone>(
 
 priv fn sub_key(key: str, level: u64) -> str { if level == 0 { key.clone() } else { "$key-$level" } }
 
-/// One panel of a menu at `at`: over its control when it stands above `top`.
+/// One panel of a menu (the menu itself or a submenu) at `at`.
 priv fn menu_panel<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -159,7 +175,7 @@ priv fn menu_panel<Msg: std.Clone>(
     }
 }
 
-/// Row `i` of a menu's panel, `w` wide.
+/// Item `i` of a menu panel, `w` wide.
 priv fn menu_line<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     m: prim.Menu,
@@ -247,19 +263,21 @@ priv fn menu_line<Msg: std.Clone>(
     }
 }
 
-/// The layer of menu `key` (drawn in scope `under`) while `m` is open, for `prim.layers`.
+/// The layer of menu `key` (drawn in scope `under`) while `m` is open. Pass it to `prim.layers`.
 pub fn menu_layer<Msg>(m: prim.Menu, under: ui.Id, key: str, wrap: |move prim.MenuMsg| -> Msg) -> Option<prim.Layer<Msg>> {
     m.layer([panel_id(under, sub_key(key, level)) for level in 0..m.lit.len()], menu_home(under, key), wrap)
 }
 
-/// Where the keyboard is while menu `key` (declared in scope `under`) is open: its layer's home.
+/// The node that has focus while menu `key` (declared in scope `under`) is open.
 pub fn menu_home(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("scroll").child("list").child("rows") }
 
-/// The rows of the panel a menu's row opened, `level` 1 for the first such.
+/// The node that holds the rows of a submenu. `level` is 1 for the first submenu.
 pub fn submenu_rows(under: ui.Id, key: str, level: u64) -> ui.Id { menu_home(under, sub_key(key, level)) }
 
-/// A button that opens `m`, held in its pressed fill while it is open: a press as it goes down, Enter, Space
-/// and Down on the first row, Up on the last. `live` false disables it.
+/// A button that opens the menu `m`. It keeps its pressed look while the menu is open.
+///
+/// The menu opens on pointer down, on Enter and Space, on Down (first item highlighted) and on
+/// Up (last item highlighted). `live` false disables the button.
 pub fn menu_button<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -283,11 +301,14 @@ pub fn menu_button<Msg: std.Clone>(
     if live { prim.menu_trigger(mut v, m, id, .None, false, wrap) }
 }
 
-/// A select's control: an Outline box `w` wide and `H_CONTROL` tall with the words of the one `chosen` of
-/// `items` (or `placeholder`, muted) and the pop-up chevron, held in its pressed fill while its list is up.
-/// A press as it goes down, Enter, Space, Up and Down open the list on the one chosen, Home and End on its
-/// ends; letters choose without opening it. With nothing to choose from it is disabled. `name` is what a
-/// screen reader hears before its value. Its list is `select_menu`, its layer `menu_layer`.
+/// The trigger of a select: a bordered box `w` wide showing the label of the `chosen` item of
+/// `items`, or `placeholder` in muted text, and a chevron.
+///
+/// Pointer down, Enter, Space, Up and Down open the list on the chosen item; Home and End open
+/// it on its first and last item. Typing letters changes the choice without opening the list.
+/// With no items it is disabled. `name` is the accessible name, announced before the value.
+///
+/// Draw the list with `select_menu`; its layer is `menu_layer`.
 pub fn select<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -342,8 +363,9 @@ pub fn select<Msg: std.Clone>(
     if live { prim.menu_trigger(mut v, m, id, chosen, true, wrap) }
 }
 
-/// A select's list, drawn while `m` is open in the window's root stack: `menu` as wide as its control at
-/// least, with the one `chosen` marked. `m.on` answers `Took { at, .. }` for a row and for a letter alike.
+/// The list of a select, drawn while `m` is open: a `menu` at least as wide as its trigger, with
+/// the `chosen` item checked. `m.on` returns `Took { at, .. }` both for an item that was
+/// activated and for one chosen by typing.
 pub fn select_menu<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -359,21 +381,23 @@ pub fn select_menu<Msg: std.Clone>(
     menu_panels(mut v, key, m, items, .Some(chosen ?? items.len()), at, vp, r, fit_window(std.f32.max(at.w, SELECT_MIN_W), vp.w, prim.PLACE_EDGE), t.body, t, wrap)
 }
 
-/// The narrowest a select's list is.
+/// The narrowest a select's list can be.
 pub const SELECT_MIN_W: f32 = 140.0
 
-/// The widest a tooltip grows; longer words are cut.
+/// The widest a tooltip can be. Longer text is truncated.
 pub const TIP_MAX_W: f32 = 240.0
 
-/// A control's tooltip: called right after the control, it leaves `text` on it (`prim.tooltip`). It
-/// draws nothing: `tip_layer` shows the one tooltip the root has up.
+/// Gives the control declared just before it a tooltip. It draws nothing: `tip_layer` draws the
+/// one tooltip that is showing.
 pub fn tooltip<Msg: std.Clone>(mut v: ui.View<Msg>, text: str) { prim.tooltip(mut v, text) }
 
-/// The tooltip the root shows now, drawn once, last in the window's root stack: its words in a
-/// small inverted box over the control they are for, centred on it, under it when there is no
-/// room over it (`vp` is the window). The first after a rest fades in quickly; one shown soon after
-/// another is there at once, as each goes. It takes no input and no room, and a screen reader hears
-/// nothing of it: the control's own name says what it does.
+/// Draws the tooltip the root is showing now. Call it once, last in the window's root stack.
+///
+/// The tooltip is a small inverted box centred above its control, or below it when there is no
+/// room above (`vp` is the window's rectangle). The first tooltip after a pause fades in quickly;
+/// moving on to another control shows the next one at once. It takes no input and no layout
+/// space. A screen reader does not hear it: the control's accessible name has to say what the
+/// control does.
 pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect, t: Theme) {
     let .Some((text, anchor)) = r.tip_shown() else { return }
     let font = ui.Font.sized(TEXT_XS, SANS_MEDIUM)
@@ -400,14 +424,18 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
     v.decorative()
 }
 
-/// A popover: a panel `w` wide beside the page, opened from the control whose box is `anchor` in a window
-/// `vp`, holding what `body` lays out in a column, `h` tall (more than the window has room for scrolls, its
-/// fades from `r`). It is under its control, or over it where there is more room. A screen reader hears a
-/// dialog named `name`. Draw it while its `prim.Popup` is open, after the page, with its control's
-/// `State.open` and `prim.anchor`, and `p.layer(.Popover, panel_id(scope, key), control, wrap)` among
-/// the layers (`.Peek` for one the pointer opens too by resting on its control): a press outside closes it and still does what it does there, Tab goes from the control
-/// into it and past its last control out of it, which closes it. The keyboard goes
-/// to what is marked `prim.autofocus` in it, else to its first control. What is in it is under `popover_in(scope, key)`.
+/// A popover: a panel `w` wide and `h` tall, opened from the trigger whose rectangle is `anchor`.
+/// `body` lays out its content in a column. It appears under the trigger, or above it when there
+/// is more room there (`vp` is the window's rectangle). Content taller than the window scrolls.
+///
+/// Draw it while its `prim.Popup` is open, after the page. Give the trigger `State.open` and
+/// mark it `prim.anchor`. Add `p.layer(.Popover, panel_id(scope, key), trigger, wrap)` to the
+/// app's layers, or `.Peek` for a hover card that also opens when the pointer rests on the trigger.
+///
+/// A press outside closes it and still does what it would do where it landed. Tab goes from the
+/// trigger into the popover; Tab past its last control leaves and closes it. Focus goes to the
+/// control marked `prim.autofocus`, else to the first control. A screen reader hears a dialog
+/// named `name`. Ids of its content start at `popover_in(scope, key)`.
 @inline
 pub fn popover<Msg: std.Clone>(
     mut v: ui.View<Msg>,
@@ -437,5 +465,5 @@ pub fn popover<Msg: std.Clone>(
     }
 }
 
-/// The scope popover `key` (declared in scope `under`) lays out in: the parent of what it holds, for its home.
+/// The scope that the content of popover `key` (declared in scope `under`) is laid out in.
 pub fn popover_in(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("scroll").child("list").child("body") }
