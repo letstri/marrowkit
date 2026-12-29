@@ -48,7 +48,7 @@ test("a line of the source marks what it draws, by the pointer and by the keyboa
   await page.keyboard.press("ArrowDown")
   await expect(source(page).getByRole("option", { selected: true })).toContainText("button(")
   await app(page).getByRole("button", { name: "Open", exact: true }).hover()
-  await expect(source(page).getByRole("option", { selected: true })).toContainText("button_in(")
+  await expect(source(page).getByRole("option", { selected: true })).toContainText("chosen:")
 })
 
 test("the app is in the page's theme, and its own button changes the app alone", async ({ page }) => {

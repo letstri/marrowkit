@@ -92,6 +92,30 @@ name), its sources and tests, and a README with one block. Add it to `all/packag
 the `caps` it needs, which a consumer then grants), to the umbrella's test, to the table in
 `README.md`, to rule 1 above and to `workspace.blood`.
 
+## How a component is called
+
+Every component of the kit is called the same way, so a call reads without its signature:
+
+```blood
+button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)
+```
+
+1. **What every call has is positional, always in this order:** the view, the key, what it
+   shows (a label, a value), its state and messages, the theme, then its closures.
+2. **What a call may leave out is one struct, the last parameter,** named `<Component>Opts`,
+   each field with a default: `o: ButtonOpts = ButtonOpts {}`. A call fills it with labels
+   (`kind: .Outline`), and a call that wants the defaults writes nothing. Blood makes the struct
+   from the labels; it holds enums, numbers and string literals, so nothing is allocated.
+3. **A message is never an option.** The options struct cannot be generic, so an optional
+   message stays positional as `Option<Msg>`: `.None` there means "this does nothing".
+4. **One function, not a family.** A variant that only adds an argument (`button_named`,
+   `button_in`) is an option of the one function.
+5. **A size every call gives stays positional** in a component that takes a body, so that
+   nothing is left dangling after a long closure.
+
+Inside the kit, a function that passes on a string it was lent calls the component's worker
+(`button_as`) instead: an option takes ownership, and a `.clone()` every frame is an allocation.
+
 ## A new kit component
 
 A plain function generic over the message type, in the file of its family, taking the theme

@@ -27,6 +27,7 @@ different. These public names changed, each because the old one misled or was no
 
 | Package | Old | New | Why |
 |---|---|---|---|
+| `kit` | `button(v, key, symbol, label, kind, size, msg, t)`, `button_named`, `button_in` | `button(v, key, label, msg, t, …)` with `symbol:`, `kind:`, `size:`, `name:`, `state:` | a call says what each thing is; one function, not three. `kind` is `.Primary` and `size` `.Default` when left out |
 | `marrow` | `./marrow release` | `./marrow build` | the same word here and in MarrowKit Cloud; `release` now stops with exit 2 and says so |
 | `marrow` | `./marrow build` | `./marrow build --app` | `build` is the whole now |
 | `marrow` | `./marrow publish` | `gh release create v<version> --draft dist/<files>` | it only wrapped that; `publish` stops with exit 2 and says so |

@@ -34,7 +34,7 @@ A long command would freeze the window if you waited for it. `flow.Jobs` starts 
 
 The button shows that it is at work. `busy` also stops a second press:
 
-```blood file=examples/path/5-files/app.blood line="let busy" to="button_in("
+```blood file=examples/path/5-files/app.blood line="let busy" to="button("
 ```
 
 ## Wait for something
