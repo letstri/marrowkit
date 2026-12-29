@@ -22,7 +22,7 @@ const LAYERS: Omit<Layer, "on">[] = [
   { id: "blood", name: "Blood", line: "The language, its windows and its drawing. Not ours.", parts: [{ name: "Windows and drawing", code: "ui", to: "https://github.com/anomalyco/blood", line: "a package of Blood" }] },
 ]
 
-const all = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`) && n !== "seal") // seal is a program of a signer's, which no app takes
+const all = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`) && n !== "seal")
 /** What README.md's table says a package stands on. */
 const needs = (name: string) => [...(new RegExp(`^\\| \\[${name}\\]\\(.* \\| ([^|]+) \\|$`, "m").exec(read("README.md"))?.[1] ?? "").matchAll(/`([\w.]+)`/g)].map((m) => m[1])
 

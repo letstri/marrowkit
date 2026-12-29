@@ -22,7 +22,7 @@ const TYPED = ["tree", "step", "made", "once"]
 /** Which page a document of the repository is, for the links between them. */
 const pageOf = (path: string) => {
   const pkg = /^(\w+)(\/README\.md)?$/.exec(path)?.[1]
-  if (pkg && pkg !== "kit" && pkg !== "examples" && there(`${pkg}/README.md`)) return "/packages/" + pkg
+  if (pkg && pkg !== "kit" && pkg !== "examples" && pkg !== "seal" && there(`${pkg}/README.md`)) return "/packages/" + pkg
   return ({ "kit/README.md": "/guides/your-components", kit: "/components", "README.md": "/install", "docs/GITHUB.md": "/guides/github", "docs/SHIPPING.md": "/guides/signing" } as Record<string, string>)[path]
 }
 

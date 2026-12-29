@@ -24,7 +24,7 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? b.items.map((i) => i.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
-for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name === "all" || paths.has("/packages/" + name), `${name} has no page`)
+for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name === "all" || name === "seal" || paths.has("/packages/" + name), `${name} has no page`)
 
 // What the menu says is for a person who knows no name of ours: words with a capital, and what code calls it only beside them.
 const names = new Set([...[...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]), ...[...read("marrow/README.md").matchAll(/\.\/marrow (\w+)/g)].map((m) => m[1])])
