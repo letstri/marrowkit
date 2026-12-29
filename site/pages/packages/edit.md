@@ -25,8 +25,8 @@ In your app write `edit.Editor`.
 | [`Editor.set`](/packages/edit/all#editor-set) | starts over with a text |
 | [`Editor.insert`](/packages/edit/all#editor-insert), [`Editor.replace`](/packages/edit/all#editor-replace) | change it |
 | [`Editor.selected`](/packages/edit/all#editor-selected), [`Editor.span`](/packages/edit/all#editor-span) | what is selected |
-| [`Editor.wrap`](/packages/edit/all#editor-wrap) | puts a mark on both sides, or takes it off |
-| [`Editor.landed`](/packages/edit/all#editor-landed) | takes an undo in |
+| [`Editor.toggle_wrap`](/packages/edit/all#editor-toggle-wrap) | puts a mark on both sides, or takes it off |
+| [`Editor.undo`](/packages/edit/all#editor-undo), [`Editor.redo`](/packages/edit/all#editor-redo) | steps back and forward |
 
 ## Limits
 

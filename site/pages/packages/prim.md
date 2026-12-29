@@ -31,7 +31,7 @@ Three buttons that Tab stops at once and the arrows go through:
 | [`group`](/packages/prim/all#group), [`picks`](/packages/prim/all#picks) | several controls on one Tab stop, with the arrows inside |
 | [`Menu`](/packages/prim/all#menu), [`Context`](/packages/prim/all#context) | a menu under a button, or at the pointer |
 | [`Listing`](/packages/prim/all#listing), [`Table`](/packages/prim/all#table) | rows to choose from |
-| [`Finder`](/packages/prim/all#finder), [`Typed`](/packages/prim/all#typed) | a list narrowed or found by typing |
+| [`Finder`](/packages/prim/all#finder), [`Typeahead`](/packages/prim/all#typeahead) | a list narrowed or found by typing |
 | [`Selection`](/packages/prim/all#selection) | text selected across rows |
 | [`Number`](/packages/prim/all#number), [`Slider`](/packages/prim/all#slider), [`Steps`](/packages/prim/all#steps) | a value changed in steps |
 | [`Tiles`](/packages/prim/all#tiles), [`Dock`](/packages/prim/all#dock) | tabs and panes that are dragged: [how](/components/dock) |
