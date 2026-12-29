@@ -11,17 +11,17 @@ const stem = (file: string) => file.split("/").at(-1)!.replace(/\.\w+$/, "")
 const RANK: Record<string, number> = { fn: 0, enum: 1, struct: 1, trait: 1, type: 1, const: 2 }
 
 /** The body of a frame's function, as an app writes it: its own messages, and a width in points. */
-const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replace(/^[^\n]*\{\n?/, "").replace(/\s*\}$/, "").split("\n")).replace(/\bDid\./g, "Msg.").replace(/\bSHOW_W\b/g, "300.0")
+const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replace(/^[^\n]*\{\n?/, "").replace(/\s*\}$/, "").split("\n")).replace(/\bDid\./g, "Msg.").replace(/\bSHOW_W\b/g, "300.0").replace(/\bread_back\("\w+"\)/g, "r.scrolls")
 
 /** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
 const CALLED: Record<string, [string, string?]> = {
   ask: ["Question card"], highlight: ["Search matches"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], "rich-text": ["Paragraph with links"], listbox: ["List to choose from"],
-  marks: ["Labels and shortcuts"], motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], page: ["Page layout"], pixel: ["Icons and spinner"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], suspense: ["Loading placeholder"],
+  kbd: ["Keyboard shortcut"], motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], page: ["Page layout"], pixel: ["Icons and spinner"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], suspense: ["Loading placeholder"],
   tabbed: ["Tabs with panels"], theme: ["Colours and themes", "Every colour, size and font the components use, in dark and light, and how to change one."], tile: ["Tiles"], title: ["Page title"], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
 }
 
 /** What is no component, and what every component is made with. */
-const FOUNDATIONS = ["theme", "motion", "pixel", "marks", "page"]
+const FOUNDATIONS = ["theme", "motion", "pixel", "page"]
 /** What every component stands on is no one's, whoever's example calls it first. */
 const UNDER = ["theme", "motion"]
 
