@@ -8,8 +8,8 @@
 #   desktop    the packages and the kit in a tree of their own, as a stranger's clone would be: they
 #              lock, check, test and lint with no finding; every blood block of every README compiles,
 #              and one with a main and no window is run; an app in another folder, made as the READMEs
-#              say, fetches the umbrella from a Git repository made of that tree, runs, names every
-#              package and builds
+#              say, fetches the packages from a Git repository made of that tree, runs, names each
+#              and builds
 #   example    each example: its copy of the kit is the kit, every component that acts stands on its bench (the table of
 #              behaviours in probe), it checks, tests, lints and builds, writes
 #              its pages as static HTML, and an app started from it as its README says checks and tests
@@ -91,7 +91,7 @@ lint() {
     [ -z "$out" ] || { printf '%s\n' "$out" >&2; die "lint has findings (above); blood-lint.json holds the answered ones"; }
 }
 
-# The manifest README.md says an app has, fetching the umbrella from a Git repository made of the
+# The manifest README.md says an app has, fetching the packages from a Git repository made of the
 # packages as they are here: $tmp/app/package.blood, whose app is $app.
 consumer() {
     [ -z "${app:-}" ] || return 0
@@ -113,8 +113,8 @@ consumer() {
     rev=$(cd "$tmp/repo" && git rev-parse HEAD)
     awk '/^```blood$/ { on = 1; next } /^```$/ { on = 0 } on && /^Package \{/ { it = 1 } on && it' README.md > "$tmp/consumer.blood"
     [ -s "$tmp/consumer.blood" ] || die "README.md has no blood block that is the consumer's manifest"
-    sed "s|source: \.Git { url: \"[^\"]*\", [a-z]*: \"[^\"]*\", path: \"all\" }|source: .Git { url: \"file://$tmp/repo\", rev: \"$rev\", path: \"all\" }|" "$tmp/consumer.blood" > "$tmp/app/package.blood"
-    grep -q "file://$tmp/repo" "$tmp/app/package.blood" || die "the README's manifest has no .Git source for the umbrella to point at this tree"
+    sed "s|source: \.Git { url: \"[^\"]*\", [a-z]*: \"[^\"]*\", path: \"\([a-z]*\)\" }|source: .Git { url: \"file://$tmp/repo\", rev: \"$rev\", path: \"\1\" }|" "$tmp/consumer.blood" > "$tmp/app/package.blood"
+    grep -q "file://$tmp/repo" "$tmp/app/package.blood" || die "the README's manifest has no .Git source to point at this tree"
     grep -q "toolchain: \"$toolchain\"" "$tmp/app/package.blood" || die "the README's manifest does not pin Blood $toolchain"
     app=$(name_of "$tmp/app")
     # The package cache is a copy, so the person's own is not written. Its hidden files, and those that
@@ -206,20 +206,17 @@ desktop() {
     cat > names_tests.blood <<EOF
 namespace $app
 
-test "one dependency brings every package, by its own name" {
+test "every package of the manifest goes by its own name" {
     let r = rx.Reactor.new()
     let n = r.signal(1u64)
     assert n.get(mut r) == 1
     assert route.Pattern.new("/a/:b") is .Some(_)
     assert flow.Resource<u64> {}.due(5, 1, 1)
-    assert edit.Editor {}.text == ""
     assert prim.Root {}.caret_on()
-    assert probe.contrast(0x000000, 0xffffff) > 20.0
-    assert snap.file_of("out", "/docs") == .Some("out/docs/index.html")
     assert native.resources_of("/A.app/Contents/MacOS/a") == "/A.app/Contents/Resources/"
     assert marrow.problems(marrow.App { name: "A", id: "com.example.a" }).is_empty()
     assert update.earlier("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")
-    assert marrowkit.VERSION == "$version"
+    assert marrow.VERSION == "$version"
 }
 EOF
     as_app blood pkg lock

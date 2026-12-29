@@ -18,11 +18,11 @@ xcode-select --install
 Blood is the language apps are written in.
 
 ```sh typed=once
-curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version {{figure blood}}
+curl -fsSL https://blood-lang.org/install.sh | sh
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-The version is the one MarrowKit is made with; a newer Blood refuses it for now. Put the `export` line in `~/.zshrc` too, so that the next terminal finds Blood.
+It brings the newest Blood; MarrowKit is made with {{figure blood}}. Put the `export` line in `~/.zshrc` too, so that the next terminal finds Blood.
 
 ## 3. Get MarrowKit
 
@@ -62,24 +62,23 @@ Package {
     entry: "notes.main"
     toolchain: "{{figure blood}}"
     deps: [
-        Dep { name: "marrowkit", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "all" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+        Dep { name: "rx", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "rx" } }
+        Dep { name: "route", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "route" } }
+        Dep { name: "flow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "flow" }, caps: [.Fs, .Process] }
+        Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "prim" } }
+        Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "native" }, caps: [.Process, .Env] }
+        Dep { name: "update", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "update" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+        Dep { name: "marrow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "marrow" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "motion", source: .Blood }
-        Dep { name: "html", source: .Blood }
         Dep { name: "md", source: .Blood }
     ]
-    grants: [
-        Grant { via: ["marrowkit", "flow"], caps: [.Fs, .Process] }
-        Grant { via: ["marrowkit", "snap"], caps: [.Fs] }
-        Grant { via: ["marrowkit", "marrow"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Grant { via: ["marrowkit", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Grant { via: ["marrowkit", "native"], caps: [.Process, .Env] }
-    ]
+    test_deps: [Dep { name: "probe", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", rev: "<commit>", path: "probe" } }]
 }
 ```
 
-`<commit>` is the clone's own. A `Grant` lets a package that came with another touch files or start programs.
+`<commit>` is the clone's own. A package your code names has a line here, and `caps` is what the app lets it touch.
 
 ## 5. Open its window
 
@@ -199,6 +198,6 @@ It prints `900`. [What packages are](/packages), and the command for each.
 | `already installed`, for Apple's tools | Go on |
 | `blood: command not found`, `not on the PATH` | The `export` line of step 2, in this terminal |
 | `missing or invalid package provenance receipt` | `blood pkg fetch` in the clone |
-| `pins Blood`, `raise the pin` | Another version of Blood is installed: step 2, as it stands |
+| `pins Blood`, `raise the pin` | Your Blood is another than MarrowKit's: in step 2, end the first line with `sh -s -- --version {{figure blood}}` |
 | `is there already` | Another folder name |
 | macOS will not open the app on another Mac | It is not signed: step 8 |

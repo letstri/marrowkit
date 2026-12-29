@@ -2,9 +2,9 @@
 
 ## 0.1.0 (unreleased)
 
-The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.25.
+The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.26.
 
-- **Packages**: `rx`, `route`, `flow`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, and the umbrella that brings them.
+- **Packages**: `rx`, `route`, `flow`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **The kit**: the components at https://marrowkit.com/components, in a dark and a light theme.
 - **Shipping**: `./marrow release` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow ci` writes a GitHub workflow that does the same.
@@ -18,6 +18,11 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 
 ### If you fetched it before 30 December 2026
 
+- Blood is 0.0.26: raise your app's `toolchain`, then `blood pkg update`. A package your code names has to be among
+  its `deps`, so the one line of `marrowkit` with its `grants` gives way to a line for each package you use: [the README](README.md#in-an-app-that-exists)
+  has them. `.Dark` and `.Light` name no package.
+- A node's events go to its first `View.on_input` alone, whatever it replies. What listens to a node after another does it with
+  `prim.hears`, in place of `prim.event_of` and `prim.pass_on`, which are gone. A copy of the kit needs the new one.
 - `./marrow ci` writes nothing for MarrowKit Cloud any more: delete `.github/give-files.sh`. The inputs `build` and `upload` are gone.
 
 ### If you fetched it before 29 December 2026

@@ -10,8 +10,9 @@ import { done, forget, holds, join, read, root, run, same, tmp, writeFileSync } 
 
 const [url, rev] = process.argv.slice(2)
 if (!url || !rev) throw new Error("proof/install.ts needs a repository's address and a commit")
-const env = { BLOOD_PKG_ALLOW_LOCAL: "1" }
 const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
+// A new program pins no Blood, so it is told this tree's, whatever this machine's own is.
+const env = { BLOOD_PKG_ALLOW_LOCAL: "1", BLOOD_TOOLCHAIN: pin }
 const here = (text: string) => text.replace(/url: "https:[^"]+", branch: "main"/g, () => `url: "${url}", rev: "${rev}"`)
 /** A command of the page, for this tree and not for what the address has today. */
 const taken = (line: string) => line.replace(/https:\S+ (--path=\w+) --branch=main/, (_, path) => `${url} ${path} --rev=${rev}`)
@@ -20,7 +21,7 @@ const fences = [...page.matchAll(/^```(\w+) typed=(step|made|add)(?: name=(\S+))
 
 let at = root, commands = 0
 for (const [, lang, kind, name, start, text] of fences) {
-  if (kind === "made") { same("package.blood is as the page shows it", read(join(at, "package.blood")).trim().replace(/url: "[^"]+", rev: "\w+"/, ""), text.trim().replace(/url: "[^"]+", rev: "<commit>"/, "")); continue }
+  if (kind === "made") { same("package.blood is as the page shows it", read(join(at, "package.blood")).trim().replace(/url: "[^"]+", rev: "\w+"/g, ""), text.trim().replace(/url: "[^"]+", rev: "<commit>"/g, "")); continue }
   if (kind === "add") {
     const own = read(join(at, name)).split("\n"), shown = text.trim().split("\n"), n = shown.findIndex((l) => l.startsWith(start))
     const over = own.flatMap((l, i) => (l.trim() === shown[n - 1] ? [i] : []))
@@ -33,7 +34,7 @@ for (const [, lang, kind, name, start, text] of fences) {
   for (const line of text.trim().split("\n")) {
     commands++
     if (line.startsWith("cd ../")) at = join(tmp, line.slice(6))
-    else if (line.startsWith("blood new ")) { run(["sh", "-c", line], tmp); at = tmp }
+    else if (line.startsWith("blood new ")) { run(["sh", "-c", line], tmp, env); at = tmp }
     else if (line.startsWith("cd ")) at = join(at, line.slice(3))
     else if (line.startsWith("examples/tasks/marrow new ../")) { run(["sh", "-c", `${line.replace("../", tmp + "/")} --kit ${url} --rev ${rev}`], root); same("a new app claims no address of the example's", /marrowkit-tasks|"Tasks"/.test(read(join(tmp, "notes/ship.blood")) + read(join(tmp, "notes/main.blood"))), false) }
     else if (line === "./marrow dev") holds("the app starts", run(["./marrow", "dev", "--where"], at, env).includes("fonts=true"))
@@ -51,7 +52,7 @@ for (const [f] of page.matchAll(/^(?!dist)[\w.]+\/?(?=  )/gm)) holds(f + " is th
 
 for (const name of layers.flatMap((l) => l.parts.filter((p) => p.to.startsWith("/packages/") && p.code !== "marrow").map((p) => p.code!))) {
   const alone = join(tmp, "alone_" + name)
-  run(["blood", "new", "alone_" + name], tmp)
+  run(["blood", "new", "alone_" + name], tmp, env)
   for (const line of add(name).split("\n")) run(["sh", "-c", taken(line)], alone, env)
   run(["blood", "check"], alone, env)
   const wrote = read(join(alone, "package.blood"))
