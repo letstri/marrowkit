@@ -188,11 +188,17 @@ pub fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Ms
     let subs: Vec<(u64, u64, ui.Id)> = []
     // What components that keep their own state said of their nodes (`held_ids`).
     let parts: Vec<HeldParts> = []
+    r.wake = 0
     for mk in d.marks {
         if mk.extra != MARK_PRIM || mk.aux0 & HELD == 0u32 { continue }
         let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
         if hi > bytes.len() { continue }
         if hi < lo + 2 { continue }
+        if bytes[lo] == HELD_WAKE {
+            let at = hex_of(bytes[lo + 1..hi]).to_i64()
+            if r.wake == 0 || at < r.wake { r.wake = at }
+            continue
+        }
         if bytes[lo] == HELD_IDS {
             if seen_ids(bytes[lo..hi]) is .Some(found) { parts.push(move found) }
             continue
@@ -338,6 +344,28 @@ priv fn hex16(n: u64) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
+/// The number that hex digits spell.
+priv fn hex_of(digits: [u8]) -> u64 {
+    let n = 0u64
+    for b in digits { n = n * 16 + (HEX.find_index(|h| h == b) ?? 0) }
+    n
+}
+
+/// The first byte of the mark `wake_at` leaves: the letter w.
+const HELD_WAKE: u8 = 119u8
+
+/// Asks for a frame at the time `at` (the root's clock, `Root.now`): something drawn now will
+/// look different then with nothing having happened, as a suspense boundary does. The loop
+/// sleeps no longer than until the earliest time asked for.
+pub fn wake_at<Msg>(mut v: ui.View<Msg>, at: i64) {
+    let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
+    word_mark(mut v, k, "w${hex16(std.num.max(at, 0).to_u64())}")
+}
+
+/// The time on the root's clock, in ns: that of the frame being drawn, or of the last one drawn.
+/// `update` gives it to a `flow.Resource` as it asks, resolves and fails.
+pub fn Root.now(r: Root) -> i64 { if r.last > 0 { r.last } else { std.perf.now_ns().to_i64() } }
+
 /// Reads the words `held_ids` wrote. `.None` when they are not whole.
 priv fn seen_ids(words: [u8]) -> Option<HeldParts> {
     if words.len() < 3 { return .None }
@@ -346,9 +374,7 @@ priv fn seen_ids(words: [u8]) -> Option<HeldParts> {
     let ids: Vec<(u8, ui.Id)> = []
     for i in 0..n {
         let at = 3 + i * 17
-        let bits = 0u64
-        for b in words[at + 1..at + 17] { bits = bits * 16 + (HEX.find_index(|h| h == b) ?? 0) }
-        ids.push((words[at], ui.Id { bits }))
+        ids.push((words[at], ui.Id { bits: hex_of(words[at + 1..at + 17]) }))
     }
     .Some(HeldParts { name: std.text.from_utf8_lossy(words[3 + n * 17..]), family: HELD_FAMILIES[family], ids })
 }

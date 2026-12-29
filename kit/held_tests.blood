@@ -419,3 +419,89 @@ test "held sidebar: a row pressed is taken; over a narrow page its button opens 
     assert !q.app.state.side.over
     assert q.app.state.root.faults.is_empty()
 }
+
+// A suspense boundary on a clock the test holds.
+
+priv enum Wm { Kit { e: prim.RootMsg }, Retry }
+
+impl prim.Rooted for Wm {
+    fn root(e: prim.RootMsg) -> Wm { Wm.Kit { e: e.clone() } }
+    fn as_root(m: Wm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+priv struct Ws { root: prim.Root = prim.Root {}, price: flow.Resource<u64> = w_none(), retried: u64 = 0 }
+
+priv fn w_none() -> flow.Resource<u64> { flow.Resource {} }
+
+impl ui.App<Wm> for Ws {
+    fn draw(s: Ws, mut v: ui.View<Wm>) {
+        let t = Theme.dark().rooted(s.root)
+        let node = host_under(mut v, s.root, t)
+        suspense(mut v, "price", s.price, Wm.Retry, s.root, t) { mut v =>
+            if s.price.value() is .Some(price) { v.text("p", "Price $price", ink(mut v, TEXT_MD, SANS, t.fg)) }
+        }
+        host_over(mut v, s.root, t)
+        v.end(move node)
+    }
+    fn on(mut s: Ws, m: Wm, mut c: ui.Cmds<Wm>) {
+        if m is .Retry { s.retried += 1 }
+        if prim.Rooted.as_root<Wm>(m) is .Some(e) { let _ = s.root.on(e.clone(), mut c) }
+    }
+}
+
+priv const MS: i64 = 1000000
+
+/// A frame at the time `at`, as the entry runs one.
+priv fn w_at(mut p: probe.Page<Ws, Wm>, at: i64) {
+    p.app.state.root.last = at
+    p.redraw()
+    let layers: Vec<prim.Layer<Wm>> = p.app.state.root.held_layers(p.scene)
+    let _ = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: at }, layers, ui.Id.none())
+}
+
+priv fn w_bars(p: probe.Page<Ws, Wm>) -> bool { p.scene.rect_of(ui.key("root").child("price").child("bar").index(0)) is .Some(_) }
+
+test "suspense: blank for a moment, then bars that stay their least time, then the value; and it asks for the frame of each change" {
+    let t0 = 5000 * MS
+    let p = probe.open(Ws {}, 400.0, 300.0)
+    p.app.state.price.ask(t0)
+    w_at(mut p, t0 + 50 * MS)
+    assert !w_bars(p) && !probe.shows(p.scene, "Price 42")
+    assert p.app.state.root.wake == t0 + flow.SUSPENSE_DELAY
+    w_at(mut p, t0 + 200 * MS)
+    assert w_bars(p)
+    p.app.state.price.resolve(42, t0 + 250 * MS)
+    w_at(mut p, t0 + 300 * MS)
+    assert w_bars(p) && !probe.shows(p.scene, "Price 42")
+    assert p.app.state.root.wake == t0 + flow.SUSPENSE_DELAY + flow.SUSPENSE_HOLD
+    w_at(mut p, t0 + 600 * MS)
+    assert !w_bars(p) && probe.shows(p.scene, "Price 42")
+    assert p.app.state.root.wake == 0
+}
+
+test "suspense: an answer that comes fast shows at once, with no bars before it" {
+    let t0 = 5000 * MS
+    let p = probe.open(Ws {}, 400.0, 300.0)
+    p.app.state.price.ask(t0)
+    p.app.state.price.resolve(7, t0 + 30 * MS)
+    w_at(mut p, t0 + 40 * MS)
+    assert !w_bars(p) && probe.shows(p.scene, "Price 7")
+}
+
+test "suspense: a failure says why with Retry, and a value asked for again stays on screen" {
+    let t0 = 5000 * MS
+    let p = probe.open(Ws {}, 400.0, 300.0)
+    p.app.state.price.ask(t0)
+    p.app.state.price.fail("The server did not answer", t0 + 30 * MS)
+    w_at(mut p, t0 + 40 * MS)
+    assert probe.shows(p.scene, "The server did not answer")
+    assert p.click(ui.key("root").child("price").child("failed").child("retry"))
+    assert p.app.state.retried == 1
+    p.app.state.price.ask(t0 + 100 * MS)
+    p.app.state.price.resolve(9, t0 + 110 * MS)
+    w_at(mut p, t0 + 120 * MS)
+    assert probe.shows(p.scene, "Price 9")
+    p.app.state.price.ask(t0 + 2000 * MS)
+    w_at(mut p, t0 + 2500 * MS)
+    assert probe.shows(p.scene, "Price 9") && !w_bars(p)
+}
