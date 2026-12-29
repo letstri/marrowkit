@@ -130,10 +130,11 @@ priv fn Stand.key(s: Stand) -> str { "${if s.dark { "1" } else { "0" }} ${route.
 
 priv fn Stand.app(s: Stand) -> App {
     let a = App { dark: s.dark, ..App.new() }
-    a.file.resolve(TITLES.len(), a.now)
-    a.act(Act.Loaded { tasks: [Task { id: i + 1, title: TITLES[i].clone(), done: (s.done >> i) & 1 == 1 } for i in 0..TITLES.len()] })
-    if s.from != HOME { a.act(Act.Go { to: s.from }) }
-    if s.at != s.from { a.act(Act.Go { to: s.at }) }
+    let r = prim.Root {}
+    a.file.resolve(TITLES.len(), 1)
+    a.act(Act.Loaded { tasks: [Task { id: i + 1, title: TITLES[i].clone(), done: (s.done >> i) & 1 == 1 } for i in 0..TITLES.len()] }, mut r)
+    if s.from != HOME { a.act(Act.Go { to: s.from }, mut r) }
+    if s.at != s.from { a.act(Act.Go { to: s.at }, mut r) }
     a
 }
 
@@ -151,14 +152,17 @@ priv fn stand_of(a: App) -> Stand {
     Stand { dark: a.dark, at, from, done }
 }
 
-priv struct Host { app: App, says: str = "" }
+/// The app as `run` holds it, and what its last message was.
+priv struct Host { held: Hosted<App, Msg>, says: str = "" }
+
+priv fn host_of(s: Stand) -> Host { Host { held: hosted(s.app(), !s.dark) } }
 
 impl ui.App<Msg> for Host {
-    fn draw(h: Host, mut v: ui.View<Msg>) { draw(0, h.app, mut v) }
+    fn draw(h: Host, mut v: ui.View<Msg>) { hosted_draw(h.held, mut v, draw) }
     fn on(mut h: Host, msg: Msg, mut c: ui.Cmds<Msg>) {
         if msg is Msg.Core { act } { h.says = "$act" }
         if msg is Msg.Flip { h.says = "Msg.Flip" }
-        update(mut h.app, msg.clone(), mut c)
+        host_on(mut h.held, msg.clone(), mut c, update)
     }
 }
 
@@ -170,20 +174,20 @@ priv fn every_state() -> (Vec<str>, Vec<At>) {
     while n < next.len() {
         let s = next[n]
         n += 1
-        let host = Host { app: s.app() }
+        let host = host_of(s)
         let scene = opened(host)
         let nodes = nodes_of(scene)
         for i in 0..nodes.len() {
             // Typing would lead to more states than can be drawn, so the field stands still on the page.
             // So would the calendar: its button stands still too.
             if nodes[i].off || nodes[i].role == "text field" || nodes[i].name.starts_with("Choose Due") { continue }
-            let after = Host { app: s.app() }
+            let after = host_of(s)
             let other = opened(after)
             let (x, y) = (nodes[i].x + nodes[i].w / 2.0, nodes[i].y + nodes[i].h / 2.0)
             other.input(mut after, .Move { x, y })
             other.input(mut after, .Down { x, y })
             other.input(mut after, .Up { x, y })
-            let to = stand_of(after.app)
+            let to = stand_of(after.held.app)
             nodes[i].says = after.says.clone()
             nodes[i].to = to.key()
             if !next.contains(to) { next.push(to) }

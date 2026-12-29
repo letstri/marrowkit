@@ -1,7 +1,7 @@
 namespace tasks
 
-// The window around the core: where the app is, what is on its way to the file, focus and
-// toasts, and the window's frame round each screen. main.blood runs it.
+// The window around the core: where the app is, what is on its way to the file, and the
+// window's frame round each screen. main.blood runs it.
 
 pub struct App {
     core: Core,
@@ -11,15 +11,11 @@ pub struct App {
     file: flow.Resource<u64>,
     /// Tasks to write; the window loop does it.
     unsaved: Option<Vec<Task>> = .None,
-    /// Focus, tooltips and toasts (prim).
-    root: prim.Root = prim.Root {},
     /// What stands beside the screens and over them (panels.blood).
     panels: Panels = Panels {},
     /// What there is to say of updates, nothing most of the time, and whether its button was pressed.
     news: News = News {},
     answered: bool = false,
-    /// The time, in nanoseconds. The window loop sets it each turn.
-    now: i64 = 1,
     dark: bool = true,
 }
 
@@ -36,6 +32,8 @@ pub enum Msg {
     /// The file was read, or could not be.
     Read { list: Vec<Task> }
     Unread { why: str }
+    /// Read it again, asked with the failure's Retry.
+    Reread
     /// It could not be written.
     Unsaved
     /// Updates have something new to say; and their button, which the window loop answers.
@@ -43,35 +41,42 @@ pub enum Msg {
     Answer
     /// The other theme.
     Flip
-    Panel { m: PanelMsg }
-    /// What the root has to say: the keyboard moved, or should, or a toast is dismissed.
-    Root { e: prim.RootMsg }
+    /// Open the command menu.
+    Find
+    /// What the kit's own parts say: a row of a menu or of the lists taken, a day picked, the
+    /// keyboard moved.
+    Kit { e: prim.RootMsg }
 }
 
-pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
+/// The kit's components send their messages as `Msg.Kit`.
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+/// `r` is the kit's root: toasts, what is open over the page, and its clock.
+pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
     match move msg {
-        Msg.Core { act } => a.act(move act),
+        Msg.Core { act } => a.act(move act, mut r),
         Msg.Read { list } => {
-            a.file.resolve(list.len(), a.now)
-            a.act(Act.Loaded { tasks: move list })
+            a.file.resolve(list.len(), r.now())
+            a.act(Act.Loaded { tasks: move list }, mut r)
         }
-        Msg.Unread { why } => a.file.fail(why, a.now),
+        Msg.Unread { why } => a.file.fail("The tasks could not be read: $why", r.now()),
+        Msg.Reread => a.file = flow.Resource<u64> {},
         Msg.Unsaved => {
-            let _ = a.root.toast(.Error, "Not saved", "The tasks could not be written.")
+            let _ = r.toast(.Error, "Not saved", "The tasks could not be written.")
         }
         Msg.News { news } => a.news = move news,
         Msg.Answer => a.answered = true,
         Msg.Flip => a.dark = !a.dark,
-        Msg.Panel { m } => a.panel(move m),
-        Msg.Root { e } => {
-            let did = a.root.on(move e, mut c)
-            a.left_field(did)
-        }
+        Msg.Find => a.panels.find.show(commands(a)),
+        Msg.Kit { e } => a.kit(e, mut r),
     }
 }
 
 /// Navigation is the shell's; the rest is the core's, and its effects are done here.
-fn App.act(mut a: App, move act: Act) {
+fn App.act(mut a: App, move act: Act, mut r: prim.Root) {
     if act is Act.Go { to } {
         go(a.core, mut a.nav, to)
         return a.show_due()
@@ -84,7 +89,7 @@ fn App.act(mut a: App, move act: Act) {
         match e {
             Effect.Save { tasks } => a.unsaved = .Some(tasks.clone()),
             Effect.Toast { title } => {
-                let _ = a.root.toast(.Success, title, "")
+                let _ = r.toast(.Success, title, "")
             }
         }
     }
@@ -100,53 +105,42 @@ priv fn go(core: Core, mut nav: route.History<Screen>, to: Screen) {
 /// The page on screen, by its address. The list filtered is the same page, so a filter pressed keeps the keyboard.
 fn App.page_key(a: App) -> str { if a.nav.now() is Screen.List { .. } { "/" } else { route.Route.path(a.nav.now()) } }
 
-pub fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
-    let t = (if a.dark { Theme.dark() } else { Theme.light() }).rooted(a.root)
-    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) }) { mut v =>
-        // `prim.root` comes first in the window; toasts, tooltips and the focus ring come last.
-        prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
-        v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Msg.Panel { m: PanelMsg.Find })
-        beside(mut v, a, t) { mut v, w =>
-            v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                // Its end is the end of the page's column under it, however wide the window is.
-                v.row("bar", ui.Box {
-                    w: .Fill,
-                    justify: .Center,
-                    pad: ui.Insets { left: SPACE_8, top: SPACE_4, right: SPACE_8 },
-                }) { mut v =>
-                    v.row("column", ui.Box { w: .Fill, max_w: PAGE_W, justify: .End, align: .Center, gap: SPACE_2 }) { mut v =>
-                        if !a.news.words.is_empty() {
-                            v.text_box("news", a.news.words, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_SM, SANS), color: .Some(t.muted) }))
-                            button(mut v, "answer", if a.news.ready { "Restart" } else { "Dismiss" }, .Some(Msg.Answer), t, kind: .Outline, size: .Sm)
-                        }
-                        button(mut v, "theme", if a.dark { "Light" } else { "Dark" }, .Some(Msg.Flip), t, kind: .Outline, size: .Sm)
+/// The window. `t` is the theme of this frame and `r` the kit's root.
+pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+    v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Msg.Find)
+    beside(mut v, a, r, t) { mut v, w =>
+        v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            // Its end is the end of the page's column under it, however wide the window is.
+            v.row("bar", ui.Box {
+                w: .Fill,
+                justify: .Center,
+                pad: ui.Insets { left: SPACE_8, top: SPACE_4, right: SPACE_8 },
+            }) { mut v =>
+                v.row("column", ui.Box { w: .Fill, max_w: PAGE_W, justify: .End, align: .Center, gap: SPACE_2 }) { mut v =>
+                    if !a.news.words.is_empty() {
+                        v.text_box("news", a.news.words, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_SM, SANS), color: .Some(t.muted) }))
+                        button(mut v, "answer", if a.news.ready { "Restart" } else { "Dismiss" }, .Some(Msg.Answer), t, kind: .Outline, size: .Sm)
                     }
+                    button(mut v, "theme", if a.dark { "Light" } else { "Dark" }, .Some(Msg.Flip), t, kind: .Outline, size: .Sm)
                 }
-                // Another page puts the keyboard on its title.
-                page(mut v, a.page_key(), a.root.scrolls, t) { mut v => screen(mut v, a, w, t) }
             }
+            // Another page puts the keyboard on its title.
+            page(mut v, a.page_key(), r.scrolls, t) { mut v => screen(mut v, a, w, r, t) }
         }
-        panels_over(mut v, a, t)
-        toasts(mut v, "toasts", a.root, t, { move e => Msg.Root { e } })
-        tip_layer(mut v, a.root, ui.Rect.new(0.0, 0.0, v.width(), v.height()), t)
-        if a.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
     }
+    // What opens over the page comes after it.
+    panels_over(mut v, a, r, t)
 }
 
 /// The screen the app is at, or what stands in its place until the file is read: nothing for a
-/// moment, then bars, or why it could not be. `w` is the room beside the lists.
+/// moment, then bars, or why it could not be, with Retry. `w` is the room beside the lists.
 @inline
-priv fn screen(mut v: ui.View<Msg>, a: App, w: f32, t: Theme) {
-    let phase = a.file.phase(a.now)
-    if phase != .Shown {
-        suspense_with(mut v, "wait", phase, std.f32.min(PAGE_W, w - SPACE_8 * 2.0), 96.0, t.still, t) { mut v =>
-            v.text_box("why", "The tasks could not be read: ${a.file.error()}", .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_MD, SANS), color: .Some(t.muted) }))
+priv fn screen(mut v: ui.View<Msg>, a: App, w: f32, r: prim.Root, t: Theme) {
+    suspense(mut v, "wait", a.file, Msg.Reread, r, t, SuspenseOpts { w: std.f32.min(PAGE_W, w - SPACE_8 * 2.0) }) { mut v =>
+        match a.nav.now() {
+            // The lists are the filter wherever they show.
+            Screen.List { show } => list_screen(mut v, a.core.list(show), !a.panels.side.shown(v.width()), r, t),
+            Screen.One { id } => one_screen(mut v, a.core.one(id), a.panels.due, t),
         }
-        return
-    }
-    match a.nav.now() {
-        // The lists are the filter wherever they show.
-        Screen.List { show } => list_screen(mut v, a.core.list(show), !a.panels.side.shown(v.width()), a.panels.row, t),
-        Screen.One { id } => one_screen(mut v, a.core.one(id), a.panels.due, t),
     }
 }

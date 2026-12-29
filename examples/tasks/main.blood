@@ -5,8 +5,7 @@ namespace tasks
 /// The bundle identifier, which ship.blood gives the application too.
 pub const ID: str = "com.example.marrowkit-tasks"
 
-/// The one window's id, and how long after a failure the file is read again.
-priv const WINDOW: u64 = 0
+/// How long after a failure the file is read again.
 priv const RETRY: i64 = 10000000000
 
 pub fn main() -> u8 {
@@ -16,57 +15,38 @@ pub fn main() -> u8 {
     provide { std.sys.Host } { if update.asked() { return update.run() } }
     provide { std.sys.Host } { if where_asked() is .Some(code) { return code } }
     provide { ui.WindowHost, std.sys.Host } {
-        let r = ui.app.Runner.open<u64, Msg>()
-        defer r.close()
-        let files = native.resources()
-        for f in FACES { r.font(f.0, "${files}fonts/${f.1}") }
-        let a = App.new()
         // A bundle cannot write beside itself: its tasks go to the person's Application Support.
         let store = if native.bundled() { native.support(ID) } else { STORE }
         // Nothing is asked of the network until ship.blood names an address for updates.
         let updates = update.Updates.open(update.Settings {}, std.perf.now_ns().to_i64())
-        // Each turn: `next` draws and hands events to `update`; then the loop does what `update`
-        // cannot, which is to read, write and look at the frame just drawn.
-        while r.next(mut a, { _a, mut sh => sh.window(WINDOW, "Tasks", 760.0, 640.0) }, draw, update) {
-            a.now = std.perf.now_ns().to_i64()
+        // `run_each` opens the window and runs the loop; once a turn it does what `update`
+        // cannot, which is to read and write.
+        let code = run_each("Tasks", 760.0, 640.0, App.new(), draw, update, { mut a, mut turn =>
+            turn.light = !a.dark
+            turn.wait_ms = 10000
             a.panels.due.cal.today = try { std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })?.date } catch { std.sys.IoError { .. } => a.panels.due.cal.today }
 
             // Read the tasks once, and again a while after each failure. Write what changed.
-            if a.file.due(a.now, std.i64.MAX, RETRY) {
-                a.file.ask(a.now)
-                let _ = r.send(mut a, WINDOW, read_tasks(store), update)
+            if a.file.due(turn.now, std.i64.MAX, RETRY) {
+                a.file.ask(turn.now)
+                turn.sends.push(read_tasks(store))
             }
             if a.unsaved is .Some(list) {
-                if !write_tasks(store, list) { let _ = r.send(mut a, WINDOW, Msg.Unsaved, update) }
+                if !write_tasks(store, list) { turn.sends.push(Msg.Unsaved) }
                 a.unsaved = .None
             }
 
             // An update that waits says so in the window's bar; its button restarts into it.
-            if updates.tick(a.now) {
-                let _ = r.send(mut a, WINDOW, Msg.News { news: News { words: updates.state.words(), ready: updates.state is .Ready { .. } } }, update)
-            }
+            if updates.tick(turn.now) { turn.sends.push(Msg.News { news: News { words: updates.state.words(), ready: updates.state is .Ready { .. } } }) }
             if a.answered {
                 a.answered = false
-                if updates.restart() { break }
-                updates.dismiss()
+                if updates.restart() { turn.quit = true } else { updates.dismiss() }
             }
-
-            // Let prim read the frame: focus, layers, the caret, tooltips, toasts.
-            let .Some(ix) = r.find_slot(WINDOW) else { continue }
-            let out = prim.FrameOut {}
-            if move r.take_slot(ix) is .Some(lw) {
-                out = a.root.frame(mut lw.session.scene, prim.FrameIn { now: a.now }, layers(a), ui.Id.none())
-                if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
-                for s in out.announcements { let _ = lw.sh.a11y_announce(s.text, !s.assertive) }
-                r.restore_slot(ix, move lw)
-            }
-            for m in out.sends(layers(a), { move e => Msg.Root { e } }) { let _ = r.send(mut a, WINDOW, m.clone(), update) }
-            if out.again { r.invalidate(WINDOW) }
-            // Sleep until something happens, a toast ends, or it is time to read again.
-            r.set_idle_wait_ms(updates.wait_ms(a.now, out.wait_ms(10000).to_i64()).to_u64())
-        }
+            // Sleep until something happens, or it is time to look for an update or read again.
+            turn.wait_ms = updates.wait_ms(turn.now, turn.wait_ms.to_i64()).to_u64()
+        }, RunOpts { fonts: "${native.resources()}fonts/" })
         updates.close()
-        0
+        code
     }
 }
 
