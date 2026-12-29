@@ -3,7 +3,8 @@ namespace marrow
 // sign and notarize, on a Mac, with Apple's own tools: codesign, notarytool and stapler. Who
 // signs is a name in the keychain (`identity`), never a secret that marrow reads.
 
-/// The identity asked for: --identity, else MARROW_IDENTITY, else "-", ad hoc. A name, never a secret.
+/// Who was asked to sign: `--identity`, else the MARROW_IDENTITY variable, else "-", which means
+/// an ad hoc signature. It is a name in the keychain, never a secret.
 priv fn identity(c: Ctx) -> str needs { std.sys.Env } {
     let named = flag_value(c.args, "--identity")
     if !named.is_empty() { return named }
@@ -11,8 +12,9 @@ priv fn identity(c: Ctx) -> str needs { std.sys.Env } {
     if env.is_empty() { "-" } else { env }
 }
 
-/// The Developer IDs a person can sign with, each its hash and its name, as macOS lists them: names of valid
-/// certificates whose key is here too. No secret is read, and nothing is asked of the person.
+/// The Developer IDs this person can sign with, each as (hash, name), as macOS lists them: valid
+/// certificates whose private key is in the keychain too. Listing them reads no secret and asks
+/// the person nothing.
 priv fn developer_ids(keychain: str) -> Vec<(str, str)> needs { std.sys.Process } {
     let words: Vec<str> = ["security", "find-identity", "-v", "-p", "codesigning"]
     if !keychain.is_empty() { words.push(keychain.clone()) }
@@ -26,7 +28,8 @@ priv fn developer_ids(keychain: str) -> Vec<(str, str)> needs { std.sys.Process 
     out
 }
 
-/// The one Developer ID there is, for a command that cannot do without and was given none.
+/// The one Developer ID in the keychain, for a command that needs one and was given none. Stops
+/// when there is none, or more than one to choose from.
 priv fn only_developer_id(c: Ctx) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     let all = developer_ids(flag_value(c.args, "--keychain"))
     if all.is_empty() {
@@ -48,7 +51,8 @@ priv fn only_developer_id(c: Ctx) -> str needs { std.sys.Process, std.sys.Stdio 
     all[0].1.clone()
 }
 
-/// One program or bundle signed as who, base the words of the command common to all.
+/// Signs one program or bundle as `who`. `base` holds the words of the codesign command that are
+/// the same for everything signed in this run.
 priv fn codesign(
     base: Vec<str>,
     c: Ctx,
@@ -67,8 +71,11 @@ priv fn codesign(
     let _ = sh(words, "")?
 }
 
-/// sign: every helper with its own entitlements, then the bundle with the app's, always with the
-/// hardened runtime; then codesign's own verification. Never --deep to sign: inside out.
+/// sign: signs every helper with its own entitlements, then the bundle with the app's, all with
+/// the hardened runtime, and then has codesign verify the result.
+///
+/// It signs from the inside out and never uses `--deep`, which would give the helpers the app's
+/// entitlements.
 pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
@@ -85,7 +92,8 @@ pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std
     run_hooks(app, c, Step.AfterSign)?
 }
 
-/// Sends file to Apple's notary with the keychain profile, waits, and stops unless it is accepted.
+/// Sends `file` to Apple's notary under the keychain profile, waits for the answer, and stops
+/// unless it was accepted.
 priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     let words: Vec<str> = ["xcrun", "notarytool", "submit", file.clone(), "--keychain-profile", profile.clone(), "--wait"]
     if !keychain.is_empty() {
@@ -99,8 +107,8 @@ priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Process, 
     }
 }
 
-/// notarize: the bundle zipped and sent, the ticket stapled to it, then stapler's and
-/// Gatekeeper's own checks.
+/// notarize: zips the bundle and sends it to the notary, staples the ticket to the bundle, then
+/// runs stapler's and Gatekeeper's own checks.
 pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let b = bundle(app, c)
     if profile.is_empty() {

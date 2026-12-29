@@ -2,11 +2,16 @@ namespace marrow
 
 // doctor and tools: what this machine lacks to build, sign and notarize, and how to get each.
 
+/// One thing doctor looks for: the tool, why it is needed, how to get it, and whether nothing
+/// can be built without it (`must`).
 priv struct Need { tool: str, why: str, get: str, must: bool }
 
-/// doctor: what this Mac lacks to build, sign and notarize, how each is got, and the command to run next. A keychain is
-/// asked only when one of the three is named, and then for the names of signing certificates alone; Apple is asked
-/// only whether profile works.
+/// doctor, on a Mac: prints what this Mac lacks to build, sign and notarize, how to get each, and
+/// the command to run next. Returns whether it can build.
+///
+/// It looks in the keychain only when a profile, an identity or a keychain was named, and then
+/// only for the names of signing certificates. Apple is contacted only to ask whether the
+/// profile works.
 pub fn doctor(profile: str, who: str, keychain: str) -> bool needs { std.sys.Process, std.sys.Stdio } {
     let ok = true
     let arch = capture(["uname", "-m"], "").trim()
@@ -94,8 +99,8 @@ pub fn doctor(profile: str, who: str, keychain: str) -> bool needs { std.sys.Pro
     true
 }
 
-/// doctor on Linux: what this machine lacks to build and package, and whether there is a key to sign with. key is its
-/// file, "" when no app is there to ask.
+/// doctor, on Linux: prints what this machine lacks to build and package, and whether there is a
+/// key to sign with. `key` is the key's file, or "" when it runs outside an app's folder.
 priv fn doctor_linux(key: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let ok = true
     let cpu = processor()
@@ -156,7 +161,8 @@ priv fn doctor_linux(key: str) -> bool needs { std.sys.Fs, std.sys.Process, std.
     true
 }
 
-/// What building and packaging runs on Linux; for the macOS app when mac.
+/// The programs that building and packaging run on Linux. With `mac`, those for making the
+/// macOS app there.
 priv fn linux_tools(mac: bool) -> Vec<str> needs { std.sys.Process } {
     if mac {
         ["clang", "ld.lld", "llvm-strip", drawing(), "zip", "perl", "openssl", "curl", "sha256sum", "git"]
@@ -165,7 +171,7 @@ priv fn linux_tools(mac: bool) -> Vec<str> needs { std.sys.Process } {
     }
 }
 
-/// Which of those this machine lacks.
+/// Which of `linux_tools` this machine does not have.
 priv fn missing_tools(mac: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
     let out = linux_tools(mac).filter(|t| capture(["/bin/sh", "-c", "command -v ${t}"], "").trim().is_empty())
     if mac { return out }
@@ -179,8 +185,9 @@ priv fn missing_tools(mac: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Process
     out
 }
 
-/// tools: installs what this Linux machine lacks, by the script marrow ci writes, or for the macOS app the packages
-/// docs/MAC-ON-LINUX.md names; nothing where all is there. On a Mac nothing is installed.
+/// tools: installs what this Linux machine lacks, with the script that `marrow ci` writes; for
+/// the macOS app, the packages that docs/MAC-ON-LINUX.md names. It does nothing when everything
+/// is there, and on a Mac it installs nothing.
 priv fn tools(mac: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     if !on_linux() { return say("On a Mac nothing is installed: ./marrow doctor says what is missing, with how to get it") }
     let lacks = missing_tools(mac)
@@ -204,7 +211,8 @@ priv fn tools(mac: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fa
     }
 }
 
-/// Whether Apple's notary knows the profile: it is asked for what it was sent before, and sent nothing.
+/// Whether Apple's notary accepts the profile. It asks for the history of what was sent before,
+/// and sends nothing.
 priv fn profile_works(profile: str, keychain: str) -> bool needs { std.sys.Process } {
     let words: Vec<str> = ["xcrun", "notarytool", "history", "--keychain-profile", profile.clone()]
     if !keychain.is_empty() {

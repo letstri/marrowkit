@@ -21,6 +21,9 @@ priv fn bundle_min_macos(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Pr
     most
 }
 
+/// What every step after the build needs to know: the program's name, the version, the build
+/// number (`--build-number`, else the count of commits, else 1), the oldest system it opens on,
+/// and for Linux the processor.
 priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Fs, std.sys.Process } {
     let build = flag_value(c.args, "--build-number")
     if build.is_empty() { build = capture(["git", "rev-list", "--count", "HEAD"], c.dir).trim() }
@@ -31,23 +34,26 @@ priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Fs, std.sys.Process } {
             exe: c.exe.clone(),
             version: c.version.clone(),
             build,
-            min_os: if min.is_empty() { LEAST_GLIBC.clone() } else { min },
+            min_os: if min.is_empty() { DEFAULT_MIN_GLIBC.clone() } else { min },
             arch: processor(),
             system: System.Linux,
         }
     }
     let min = app.min_macos.clone()
     if min.is_empty() { min = bundle_min_macos(app, c) }
-    if min.is_empty() { min = LEAST.clone() }
+    if min.is_empty() { min = DEFAULT_MIN_MACOS.clone() }
     Facts { exe: c.exe.clone(), version: c.version.clone(), build, min_os: min }
 }
 
-/// The glibc of the oldest system Blood's window is built on, said before there is a build to read it from.
-priv const LEAST_GLIBC: str = "2.35"
+/// The oldest glibc a Linux build needs, used until there is a build to read it from: the
+/// glibc of the oldest system Blood's window is built on.
+priv const DEFAULT_MIN_GLIBC: str = "2.35"
 
-/// The least macOS of a program on Blood's ui, said before there is a build to read it from.
-priv const LEAST: str = "15.0"
+/// The oldest macOS a program on Blood's ui needs, used until there is a build to read it from.
+priv const DEFAULT_MIN_MACOS: str = "15.0"
 
+/// Runs the app's hooks for one step, in order, in the app's folder, with MARROW_STEP, MARROW_APP,
+/// MARROW_DIST, MARROW_VERSION and MARROW_BUILD set. One that fails stops the command.
 priv fn run_hooks(app: App, c: Ctx, at: Step) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
     for h in app.hooks {
@@ -59,6 +65,7 @@ priv fn run_hooks(app: App, c: Ctx, at: Step) needs { std.sys.Fs, std.sys.Proces
     }
 }
 
+/// The pictures of an .iconset: each a side in pixels and the name Apple gives that size.
 priv const ICON_SIZES: [(u64, str); 10] = [(16, "16x16"), (32, "16x16@2x"), (32, "32x32"), (64, "32x32@2x"), (128, "128x128"), (256, "128x128@2x"), (256, "256x256"), (512, "256x256@2x"), (512, "512x512"), (1024, "512x512@2x")]
 
 /// build: the program compiled for release and laid out as <name>.app in dist, with its icon,
@@ -68,7 +75,10 @@ pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     if c.makes == .Mac { sign_mac(app, c, "-")? }
 }
 
-/// All of build but the signature.
+/// All of build but the signature. For macOS, in order: check the description, run the
+/// before-build hooks, compile the program into a staging folder, copy it into the bundle and
+/// strip it, add the helpers, the icon, the resources, Info.plist and PkgInfo, then run the
+/// after-bundle hooks. A Linux build goes to `build_linux`.
 priv fn lay_out_bundle(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     check(app, c)?
     run_hooks(app, c, Step.BeforeBuild)?
@@ -89,6 +99,33 @@ priv fn lay_out_bundle(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, st
     if on_linux() { let _ = sh(["cp", "${stage}/${c.exe}", "${c.dist}/${app.name}.symbols"], "")? }
     let strip = if on_linux() { "llvm-strip" } else { "strip" }
     let _ = sh([strip.clone(), "-x", "${macos}/${c.exe}"], "")?
+    add_helpers(app, c, stage, macos, strip)?
+    let needs_macos = bundle_min_macos(app, c)
+    if !app.min_macos.is_empty() && older(app.min_macos, needs_macos) {
+        report_problems(c, [Problem { field: "min_macos", why: "${app.min_macos} is older than the ${needs_macos} its programs were built for" }])?
+    }
+    write_icon(app, c, stage, res)?
+    copy_resources(app, c, res)?
+    write_file("${b}/Contents/Info.plist", info_plist(app, facts(app, c)))?
+    write_file("${b}/Contents/PkgInfo", "APPL????")?
+    if !on_linux() { let _ = sh(["plutil", "-lint", "${b}/Contents/Info.plist"], "")? }
+    run_hooks(app, c, Step.AfterBundle)?
+    let links = capture(["find", b.clone(), "-type", "l"], "").trim()
+    if !links.is_empty() {
+        say(links)
+        fail Stop { why: "the bundle holds links (above): an update refuses them, so copy the files themselves" }
+    }
+}
+
+/// Puts each helper beside the app's program in Contents/MacOS: compiled and stripped when it
+/// is another main of the package, copied when it is a file that exists already.
+priv fn add_helpers(
+    app: App,
+    c: Ctx,
+    stage: str,
+    macos: str,
+    strip: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     for i in 0..app.helpers.len() {
         let h = app.helpers[i]
         if h.file.is_empty() {
@@ -99,10 +136,17 @@ priv fn lay_out_bundle(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, st
             let _ = sh(["cp", "${c.dir}/${h.file}", "${macos}/${h.name}"], "")?
         }
     }
-    let needs_macos = bundle_min_macos(app, c)
-    if !app.min_macos.is_empty() && older(app.min_macos, needs_macos) {
-        report_problems(c, [Problem { field: "min_macos", why: "${app.min_macos} is older than the ${needs_macos} its programs were built for" }])?
-    }
+}
+
+/// Writes Contents/Resources/AppIcon.icns from whatever the description gives: an .icns is
+/// copied, an .iconset folder is packed, and one PNG is first resized to every size of
+/// `ICON_SIZES`. Nothing when the app has no icon.
+priv fn write_icon(
+    app: App,
+    c: Ctx,
+    stage: str,
+    res: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     if app.icon.ends_with(".icns") {
         let _ = sh(["cp", "${c.dir}/${app.icon}", "${res}/AppIcon.icns"], "")?
     } else if app.icon.ends_with(".iconset") {
@@ -116,25 +160,16 @@ priv fn lay_out_bundle(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, st
         }
         make_icns(set, "${res}/AppIcon.icns")?
     }
-    copy_resources(app, c, res)?
-    write_file("${b}/Contents/Info.plist", info_plist(app, facts(app, c)))?
-    write_file("${b}/Contents/PkgInfo", "APPL????")?
-    if !on_linux() { let _ = sh(["plutil", "-lint", "${b}/Contents/Info.plist"], "")? }
-    run_hooks(app, c, Step.AfterBundle)?
-    let links = capture(["find", b.clone(), "-type", "l"], "").trim()
-    if !links.is_empty() {
-        say(links)
-        fail Stop { why: "the bundle holds links (above): an update refuses them, so copy the files themselves" }
-    }
 }
 
-/// The icon file at to, of the folder of pictures at set.
+/// Packs the .iconset folder `set` into the .icns file `to`.
 priv fn make_icns(set: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     if on_linux() { return icon_here(set, to)? }
     let _ = sh(["iconutil", "-c", "icns", set.clone(), "-o", to.clone()], "")?
 }
 
-/// The files the description names, copied where the application keeps its own.
+/// Copies the resources the description names into `res`, the bundle's Resources folder. A
+/// pattern keeps each file's path from where the pattern starts.
 priv fn copy_resources(app: App, c: Ctx, res: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     for r in app.resources {
         if is_pattern(r.from) {
@@ -148,7 +183,8 @@ priv fn copy_resources(app: App, c: Ctx, res: str) needs { std.sys.Fs, std.sys.P
     }
 }
 
-/// A file or a folder copied to be to, the folders above it made. A folder's files join those there.
+/// Copies a file or a folder so that it becomes `to`, making the folders above it. A folder
+/// copied onto one that exists merges into it.
 priv fn copy(from: str, to: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     if !on_linux() {
         let _ = sh(["ditto", from.clone(), to.clone()], "")?
@@ -158,7 +194,8 @@ priv fn copy(from: str, to: str) needs { std.sys.Process, std.sys.Stdio } fails 
     let _ = sh(["cp", "-RT", from.clone(), to.clone()], "")?
 }
 
-/// Helper i of the app compiled to a file, its line in ship.blood said when it does not build.
+/// Compiles helper `i` to the file `to`. When it does not build, the error names its line in
+/// ship.blood.
 priv fn compile_helper(
     app: App,
     c: Ctx,
@@ -174,8 +211,11 @@ priv fn compile_helper(
     }
 }
 
-/// One program of the app compiled for release, by the version of Blood its folder pins; for macOS on Linux with the
-/// parts only a Mac could make.
+/// Compiles one program of the app for release, with the version of Blood the app's folder
+/// pins. `more` is the rest of the command line (`-o <file>`).
+///
+/// For a macOS app made on Linux it cross-compiles with the parts that only a Mac could make
+/// (`parts`), and explains a failure, since Blood does not pass on what its C compiler said.
 priv fn compile(
     app: App,
     c: Ctx,
@@ -209,6 +249,7 @@ priv fn compile(
     }
 }
 
+/// The last part of a path: its file or folder name.
 priv fn last_name(path: str) -> str {
     let p = if path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
     let cut = p.rfind("/") ?? return p
