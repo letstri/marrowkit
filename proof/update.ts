@@ -160,7 +160,8 @@ const running = (m: Mac) => ran(["pgrep", "-f", m.dir + "/"]).out.trim().split("
 after(() => { for (const p of ran(["pgrep", "-f", tmp + "/(mac|disk)"]).out.trim().split("\n").filter(Boolean)) ran(["kill", "-9", p]) })
 async function quit(m: Mac) { if (running(m).length) tell(m, "quit"); await until("all that ran is gone", () => running(m).length === 0, m) }
 const buildOf = (m: Mac) => run(["plutil", "-extract", "CFBundleVersion", "raw", join(m.app, "Contents/Info.plist")]).trim()
-const left = (m: Mac) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", ".lock.lock", ".net.lock", "feed", "feed.sig"].includes(f)) : [])
+/** What is there and should not be. A fetch stopped as it wrote may leave its half of a file, which the next one takes away. */
+const left = (m: Mac) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", ".lock.lock", ".net.lock", "feed", "feed.sig"].includes(f) && !f.startsWith(".kept.blood-tmp-")) : [])
 /** The app is as it was: its build, its signature, and nothing left of what was refused. */
 function untouched(what: string, m: Mac, b = "41") {
   same(what + ": the app is as it was", buildOf(m), b)
@@ -226,9 +227,12 @@ const zipAsks = () => asks.filter((a) => a.at.endsWith(".zip"))
   await until("a new build that quits at once in good order is well", () => left(m).length === 0 && running(m).length === 0, m)
   asks = []
   served = { ...second }
+  const half = join(m.up, ".kept.blood-tmp-1-1")
+  writeFileSync(half, "{")
   open(m)
   tell(m, "check")
   await says(m, "This is the newest version.", "a feed from before, served again, is no news")
+  same("what a stopped fetch had half written is taken away", existsSync(half), false)
   await quit(m)
   same("and nothing was asked for", zipAsks(), [])
 }

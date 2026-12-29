@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign as signWith, type KeyObject } from "node:crypto"
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { after, done, holds, join, ran, read, root, run, same, tmp } from "./lib.ts"
@@ -190,7 +190,8 @@ const log = (m: Box) => { try { return read(join(m.home, "stand/log")) } catch {
 const tell = (m: Box, word: string) => { writeFileSync(join(m.home, "stand/word"), word); renameSync(join(m.home, "stand/word"), join(m.home, "stand/do")) }
 /** Every process of a box: those whose home it is. */
 const running = (m: Box, what = "") => readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => { try { return read("/proc/" + p + "/environ").includes("HOME=" + m.home + "\0") && read("/proc/" + p + "/cmdline").includes(what) } catch { return false } })
-const window = (m: Box) => running(m).filter((p) => { try { return readlinkSync("/proc/" + p + "/exe").endsWith("/usr/lib/stand/stand") && !read("/proc/" + p + "/cmdline").includes("--marrow-update") } catch { return false } })
+/** Its window. Its command line and not its executable: in an emulator that is the emulator. */
+const window = (m: Box) => running(m).filter((p) => { try { const line = read("/proc/" + p + "/cmdline").split("\0"); return line.slice(0, 4).some((w) => w.endsWith("/usr/lib/stand/stand")) && !line.includes("--marrow-update") } catch { return false } })
 const kill = (all: string[]) => { for (const p of all) try { process.kill(Number(p), "SIGKILL") } catch { /* gone */ } }
 after(() => { for (let i = 1; i <= boxes; i++) kill(running({ dir: "", home: join(tmp, "box" + i, "home"), app: "", up: "" })) })
 async function until(what: string, ok: () => boolean, m: Box, seconds = 40) {
@@ -200,7 +201,8 @@ async function until(what: string, ok: () => boolean, m: Box, seconds = 40) {
 const says = (m: Box, text: string, what = text) => until(what, () => log(m).includes(text), m)
 async function quit(m: Box) { if (window(m).length) tell(m, "quit"); await until("all that ran is gone", () => running(m).length === 0, m) }
 const buildOf = (m: Box) => /marrow-seal 1 \S+ \S+ (\S+)/.exec(readFileSync(m.app).subarray(-512).toString())?.[1] ?? "none"
-const left = (m: Box) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", ".lock.lock", ".net.lock", "feed", "feed.sig"].includes(f)) : [])
+/** What is there and should not be. A fetch stopped as it wrote may leave its half of a file, which the next one takes away. */
+const left = (m: Box) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", ".lock.lock", ".net.lock", "feed", "feed.sig"].includes(f) && !f.startsWith(".kept.blood-tmp-")) : [])
 const untouched = (what: string, m: Box, b = "41") => { same(what + ": the app is as it was", buildOf(m), b); same(what + ": nothing of it is left", left(m), []) }
 const imageAsks = () => asks.filter((a) => a.endsWith(".AppImage"))
 async function refused(what: string, why: string, fetched = false) {
@@ -235,10 +237,13 @@ async function refused(what: string, why: string, fetched = false) {
   served = { ...first, ...files(join(tmp, "back")) }
   // As of an app that ended in the middle of a proof: no process has this number.
   mkdirSync(join(m.up, "proof-99999999"))
+  const half = join(m.up, ".kept.blood-tmp-1-1")
+  writeFileSync(half, "{")
   open(m)
   await sleep(300)
   tell(m, "check")
   await says(m, "Version 0.1.0 is back in place of this one. Restart to use it.", "a build taken back goes to the one before it")
+  same("what a stopped fetch had half written is taken away", existsSync(half), false)
   tell(m, "restart")
   await until("the older build starts", () => log(m).split("0.1.0 starts").length === 3, m)
   same("and stands there", buildOf(m), "41")
