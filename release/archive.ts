@@ -17,6 +17,8 @@ const bloods = (dir: string) => readdirSync(join(root, dir)).filter((f) => f.end
 
 /** The packages an app may take, in the order it takes them: Blood's that the kit is made with, then MarrowKit's. */
 const PACKAGES = ["motion", "md", ...LAYERED.filter((n) => n !== "prim" && n !== "probe" && n !== "snap"), "prim", "probe", "snap"]
+/** Those the kit and MarrowKit's own proofs stand on, which are not offered in the list. */
+const UNLISTED = ["edit", "snap"]
 /** What an app lets a package reach, as all/package.blood has it. */
 const caps = (name: string) => new RegExp(`name: "${name}"[^\\n]*caps: \\[([^\\]]*)\\]`).exec(read("all/package.blood"))?.[1].replace(/[. ]/g, "") || "-"
 
@@ -99,15 +101,15 @@ function contents(): Map<string, Buffer> {
   for (const f of kit) lines.push(`file ${f} ${needs.get(f)!.join(",") || "-"} ${PACKAGES.filter((p) => new RegExp(`(?<![\\w.])${p}\\.`).test(bare(read("kit/" + f)))).join(",") || "-"}`)
   for (const name of PACKAGES) {
     const line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line
-    lines.push(`package ${name} ${line ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", line && draws(name) && "window", ...(line ? allows(name) : [])].filter(Boolean).join(",") || "-"} ${line ?? "Blood's own"}`)
+    lines.push(`package ${name} ${line ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", UNLISTED.includes(name) && "unlisted", line && draws(name) && "window", ...(line ? allows(name) : [])].filter(Boolean).join(",") || "-"} ${line ?? "Blood's own"}`)
   }
   const sources = files.map((f) => read("examples/tasks/" + f)), parts = whole(from(sources.join("\n")))
   lines.push("starter " + parts.join(","))
   put("starter/package.blood", manifest(sources, parts.map((f) => read("kit/" + f))))
-  // What an app's window needs once, as the path's own has it.
-  const main = read("examples/path/3-components/main.blood"), fonts = /^ *(for .*\bFACES\b.*)$/m.exec(main)?.[1]
-  if (fonts) lines.push("fonts " + fonts)
-  if (main.includes(".root.frame(")) lines.push("loop .root.frame(")
+  // How an app opens its window with components in it, as the path's own does: the kit's file that does it, and the call.
+  const run = /^ *(.*\brun\(.*)$/m.exec(read("examples/path/3-components/main.blood"))?.[1]
+  if (!run || !home.has("run")) throw new Error("release/archive.ts: examples/path/3-components/main.blood does not open its window with the kit's run")
+  lines.push(`run ${home.get("run")} ${run}`)
   put("index", lines.join("\n") + "\n")
   return out
 }

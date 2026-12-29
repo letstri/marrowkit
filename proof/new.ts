@@ -46,6 +46,7 @@ const add = (...words: string[]) => ran(["./marrow", "add", ...words], app, { ..
 const kit = () => readdirSync(join(app, "kit")).sort().map((f) => [f, at("kit/" + f)])
 const list = add()
 holds("with no name it lists them", list.code === 0 && /^  table {2,}Rows in columns/m.test(list.out) && /^\* button +A/m.test(list.out), list.out)
+holds("what only the kit stands on is not offered", !/^. (edit|snap) /m.test(list.out), list.out)
 holds("the table is new", !existsSync(join(app, "kit/table.blood")))
 const added = add("dialog", "table")
 holds("two are added", added.code === 0 && at("kit/table.blood").startsWith("namespace my_notes\n") && added.out.includes("https://marrowkit.com/components/table"), added.out)
@@ -147,10 +148,31 @@ run(["blood", "toolchain", "use", pin], hand, env)
 const first = marrow(hand, "add", "button", "dialog")
 holds("an app of blood new gets components", first.code === 0 && read(join(hand, "kit/button.blood")).startsWith("namespace by_hand\n") && existsSync(join(hand, "fonts")) && !existsSync(join(hand, "ship.blood")), first.out)
 holds("they are of the commit marrow is of", read(join(hand, "package.lock")).includes(rev))
-holds("what only a person can put in is said", first.out.includes("Once, by hand: the fonts and the keyboard need a few lines where the window opens: https://marrowkit.com/start/components#"), first.out)
+holds("what only a person can put in is said", first.out.includes("Once, by hand: open the window with the kit's run") && first.out.includes("App {}, draw, update)") && existsSync(join(hand, "kit/run.blood")), first.out)
 run(["blood", "check"], hand, env)
 const had = files(hand)
 same("a second time changes nothing there", [marrow(hand, "add", "button", "dialog").code, files(hand)], [0, had])
+// What a person then puts in, once: the path's own lines, around this app's window.
+writeFileSync(join(hand, "main.blood"), `namespace by_hand
+
+pub struct App {}
+
+@derive(Eq)
+pub enum Msg { Kit { e: prim.RootMsg } }
+
+${/^impl prim\.Rooted for Msg [^]*?^}$/m.exec(read(join(root, "examples/path/3-components/app.blood")))![0]}
+
+fn draw(_a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) { confirm(mut v, "sure", "Sure?", r, t, ConfirmOpts {}) }
+
+fn update(mut _a: App, move _m: Msg, mut _r: prim.Root, mut _c: ui.Cmds<Msg>) {}
+
+pub fn main() -> u8 {
+${/^ .*\brun\(.*$/m.exec(read(join(root, "examples/path/3-components/main.blood")))![0]}
+}
+`)
+run(["blood", "build", ".", "-o", join(tmp, "by_hand.out")], hand, env)
+const wired = marrow(hand, "add", "menu")
+holds("with those lines in, nothing more is said", wired.code === 0 && !wired.out.includes("Once, by hand"), wired.out)
 
 const space = join(tmp, "space")
 run(["blood", "new", "space", "--workspace"], tmp, env)
@@ -159,7 +181,7 @@ const member = windowed(join(space, "apps"), "desk", looped)
 writeFileSync(join(space, "workspace.blood"), 'Workspace { members: ["apps/desk"] }\n')
 run(["blood", "toolchain", "use", pin], space, env)
 const second = marrow(member, "add", "button")
-holds("an app of a workspace gets them, and the fonts are put where its window opens", second.code === 0 && read(join(member, "main.blood")).includes('Runner.open<u64, u64>()\n        for f in FACES { win.font(f.0, "fonts/${f.1}") }\n        defer'), second.out)
+holds("an app of a workspace gets them", second.code === 0 && read(join(member, "kit/button.blood")).startsWith("namespace desk\n"), second.out)
 run(["blood", "check"], member, env)
 const drawn = files(space)
 same("nor a second time in a workspace", [marrow(member, "add", "button").code, files(space)], [0, drawn])
@@ -170,8 +192,8 @@ const bare = plain(tmp, "no_window"), was0 = files(bare)
 const refused = marrow(bare, "add", "button")
 holds("a program with no window is told so, and the way to one", refused.code === 6 && refused.out.includes("no_window has no window") && refused.out.includes(ui), refused.out)
 same("and is left as it was", files(bare), was0)
-const rx = marrow(bare, "add", "rx")
-holds("a package that needs no window is added all the same", rx.code === 0 && read(join(bare, "package.blood")).includes('name: "rx"'), rx.out)
+const flow = marrow(bare, "add", "flow")
+holds("a package that needs no window is added all the same", flow.code === 0 && read(join(bare, "package.blood")).includes('name: "flow"'), flow.out)
 mkdirSync(join(tmp, "nothing"))
 const empty = marrow(join(tmp, "nothing"), "add", "button")
 holds("a folder with no app is told so", empty.code === 2 && empty.out.includes("there is no Blood app in") && empty.out.includes("next: marrow new"), empty.out)
