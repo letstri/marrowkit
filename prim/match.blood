@@ -1,23 +1,25 @@
 namespace prim
 
-// Finding by typing: how well a text answers what was typed, and which of its letters answered.
+// Search as you type: how well a text matches what was typed, and which of its letters matched.
 // Case and the accents of Latin letters are ignored, so "resume" finds "Résumé".
 
-/// How typed words find a text: `Contains` them as they are, or `Fuzzy`, where the letters in
-/// their order are enough ("gp" finds "Git push") and a better answer comes first. `Given` finds all there is, as it
-/// is: the app asked something else (a server) and gives what that found.
+/// How typed text matches a candidate. `Contains`: the candidate must contain the typed text as it
+/// is. `Fuzzy`: the typed letters only have to appear in order ("gp" finds "Git push"), and better
+/// matches come first. `Given`: everything matches, in the order given; use it when the app
+/// searched somewhere else (a server) and passes in the results.
 @derive(Copy, Eq, Show)
 pub enum Match { Contains, Fuzzy, Given }
 
-/// A run of a text's bytes, `from` to `to`, that answered what was typed.
+/// A range of a text's bytes, `from` to `to`, that matched what was typed.
 @derive(Copy, Eq, Show)
 pub struct Lit { from: u64, to: u64 }
 
-/// A text as it is compared: its letters small and without accents, and the byte each began at in
-/// the text, its length last.
+/// A text prepared for comparing: its letters in lower case without accents, and for each letter
+/// the byte where it began in the original text. `at` has one extra entry at the end, the text's
+/// length.
 pub struct Folded { chars: Vec<u32> = [], at: Vec<u64> = [0] }
 
-/// Each Latin letter, then the accented ones read as it.
+/// Each plain Latin letter, followed by the accented letters that are read as it.
 priv const ACCENTS: [str; 21] = ["aàáâãäåāăąǎạảấầẩẫậắằẳẵặ", "cçćĉċč", "dďđ", "eèéêëēĕėęěẹẻẽếềểễệ", "gĝğġģǧ", "hĥħ", "iìíîïĩīĭįıǐỉị", "jĵ", "kķ", "lĺļľŀł", "nñńņňŉ", "oòóôõöøōŏőơǒọỏốồổỗộớờởỡợ", "rŕŗř", "sśŝşšș", "tţťŧț", "uùúûüũūŭůűųưǔụủứừửữự", "wŵẁẃẅ", "yýÿŷỳỵỷỹ", "zźżž", "еѐё", "иѝ"]
 
 priv fn plain_letter(c: u32) -> u32 {
@@ -35,7 +37,8 @@ priv fn plain_letter(c: u32) -> u32 {
     c
 }
 
-/// `text` ready to be compared. A mark that joins the letter before it (U+0300 to U+036F) is left out.
+/// `text` prepared for comparing. A combining mark (U+0300 to U+036F), which attaches to the letter
+/// before it, is left out.
 pub fn fold(text: str) -> Folded {
     let f = Folded { chars: Vec.with_capacity<u32>(text.len()), at: Vec.with_capacity<u64>(text.len() + 1) }
     let i: u64 = 0
@@ -51,7 +54,7 @@ pub fn fold(text: str) -> Folded {
     f
 }
 
-/// Whether letter `i` starts a word: the first, or after a space or a mark that parts words.
+/// Whether letter `i` starts a word: it is the first letter, or it follows a space or a separator.
 priv fn starts_word(f: Folded, i: u64) -> bool { i == 0 || parting(f.chars[i - 1]) }
 
 priv fn parting(c: u32) -> bool {
@@ -59,10 +62,10 @@ priv fn parting(c: u32) -> bool {
     false
 }
 
-/// ` -_/.:,()[]@#`
+/// The separators: ` -_/.:,()[]@#`
 priv const PARTING: [u32; 13] = [32u32, 45u32, 95u32, 47u32, 46u32, 58u32, 44u32, 40u32, 41u32, 91u32, 93u32, 64u32, 35u32]
 
-/// Where `q` first stands whole in `f` at or after `from`.
+/// The first position at or after `from` where `q` appears in `f` as a whole.
 priv fn whole_at(f: Folded, q: Folded, from: u64) -> Option<u64> {
     let (n, m) = (f.chars.len(), q.chars.len())
     let i = from
@@ -75,7 +78,8 @@ priv fn whole_at(f: Folded, q: Folded, from: u64) -> Option<u64> {
     .None
 }
 
-/// Where `q` stands whole in `f`: at the start of a word when it does anywhere, else the first.
+/// A position where `q` appears in `f` as a whole: at the start of a word if there is such a place,
+/// otherwise the first place.
 priv fn best_at(f: Folded, q: Folded) -> Option<u64> {
     let first = whole_at(f, q, 0)?
     let at = first
@@ -86,11 +90,14 @@ priv fn best_at(f: Folded, q: Folded) -> Option<u64> {
     }
 }
 
-/// How well `f` answers what was typed, `q` (both folded, `q` with no space at its ends): 0 not at
-/// all, 1 when they are the same or nothing was typed. By `Contains` it does or does not. By
-/// `Fuzzy` words at its start come before those at the start of a word, then those inside one,
-/// each the better the more of it they are; then letters found in their order, the better the
-/// more of them start words or stand together.
+/// How well `f` matches the typed text `q`. Both are folded, and `q` has no spaces at its ends. 0
+/// means no match; 1 means they are equal or nothing was typed.
+///
+/// With `Contains` the score only says whether `f` contains `q`. With `Fuzzy`, a match at the start
+/// of the text scores highest, then a match at the start of a word, then a match inside a word;
+/// within each, the larger the share of the text that matched, the higher the score. Below those
+/// come matches where the letters only appear in order; they score higher the more of the letters
+/// start words or are next to each other.
 pub fn score(f: Folded, q: Folded, how: Match) -> f32 {
     if q.chars.is_empty() || how == Match.Given { return 1.0 }
     if how == Match.Contains { return if whole_at(f, q, 0) is .Some(_) { 1.0 } else { 0.0 } }
@@ -113,8 +120,9 @@ pub fn score(f: Folded, q: Folded, how: Match) -> f32 {
     if letters == 0 { 0.0 } else { 0.1 + 0.4 * good.to_f32() / (2 * letters).to_f32() }
 }
 
-/// The runs of `f`'s text that answered `q`, for a row to show why it is there: every place the
-/// words typed stand whole; by `Fuzzy` the best of them, else each letter found.
+/// The ranges of `f`'s text that matched `q`, so that a row can show why it was found. Normally
+/// these are all the places where the typed text appears as a whole. With `Fuzzy` it is the best
+/// such place, or failing that each letter that matched.
 pub fn lit_by(f: Folded, q: Folded, how: Match) -> Vec<Lit> {
     if q.chars.is_empty() { return [] }
     let m = q.chars.len()
@@ -139,28 +147,30 @@ pub fn lit_by(f: Folded, q: Folded, how: Match) -> Vec<Lit> {
     out
 }
 
-/// The runs of `text` that answer what was typed, by the rule that found it (`lit_by`; the spaces
-/// around `typed` are no part of it). None when `text` is not what answered.
+/// The ranges of `text` that match `typed`, by the same rule that found it (`lit_by`). Spaces
+/// around `typed` are ignored. Empty when `text` is not what matched.
 pub fn found_in(text: str, typed: str, how: Match) -> Vec<Lit> {
     let q = typed.trim()
     if q.is_empty() { return [] }
     lit_by(fold(text), fold(q), how)
 }
 
-/// `run` after the others of `out`, one with the last when it touches or overlaps it.
+/// Appends `run` to `out`, merging it with the last range when it touches or overlaps it.
 priv fn add_lit(mut out: Vec<Lit>, run: Lit) {
     let n = out.len()
     if n > 0 && run.from <= out[n - 1].to { out[n - 1].to = std.num.max(out[n - 1].to, run.to) } else { out.push(run) }
 }
 
-/// The runs of `shown` to mark for `found`, runs of `text` in any order: `shown` is `text` as it
-/// was cut to its room (`ellipsize`, `ellipsize_middle`), whole when it fitted. What was found in
-/// the part cut away marks the "…" that stands for it. A run takes whole characters as they are
-/// read, an emoji of several with all of it. None when the script is not one whose letters stand
-/// where they are measured (`parts`).
+/// Converts match ranges in a full text to ranges in the text as shown. `shown` is `text` after it
+/// was cut to fit (`ellipsize`, `ellipsize_middle`), or all of it when it fitted. `found` are
+/// ranges of `text`, in any order. A match inside the part that was cut away marks the "…" that
+/// stands for it. A range always covers whole characters as a person reads them, so an emoji made
+/// of several code points is marked whole. Returns nothing for a script whose letters are not drawn
+/// at the positions they are measured at (see `parts`).
 pub fn found_shown(text: str, shown: str, found: Vec<Lit>) -> Vec<Lit> {
     if found.is_empty() || !parts(text) { return [] }
-    // What is left of the text, `head` bytes at its start and `tail` at its end, about the "…".
+    // What is left of the text around the "…": `head` bytes from its start and `tail` bytes from
+    // its end.
     let (head, tail, dots) = cut_of(text, shown) ?? return []
     let end = text.len() - tail
     let runs = found.clone()
@@ -170,7 +180,7 @@ pub fn found_shown(text: str, shown: str, found: Vec<Lit>) -> Vec<Lit> {
         if l.to <= l.from || l.to > text.len() { continue }
         if l.from < head { add_lit(mut out, whole_chars(shown, Lit { from: l.from, to: std.num.min(l.to, head) })) }
         if dots > 0 && l.from < end && l.to > head { add_lit(mut out, Lit { from: head, to: head + dots }) }
-        // Where the tail starts in `shown`, and what of the run is in it.
+        // Where the tail starts in `shown`, and the part of the range that lies in it.
         if tail > 0 && l.to > end {
             add_lit(mut out, whole_chars(shown, Lit { from: head + dots + (std.num.max(l.from, end) - end), to: head + dots + (l.to - end) }))
         }
@@ -178,14 +188,15 @@ pub fn found_shown(text: str, shown: str, found: Vec<Lit>) -> Vec<Lit> {
     out
 }
 
-/// How `shown` was cut from `text`: the bytes of its start and of its end that are in it, and those
-/// of the "…" between them (0 when only a first line was taken, or nothing was).
+/// How `shown` was cut from `text`: the number of bytes kept from the start, the number kept from
+/// the end, and the length of the "…" between them (0 when only the first line was kept or nothing
+/// was cut).
 priv fn cut_of(text: str, shown: str) -> Option<(u64, u64, u64)> {
     if text.starts_with(shown) { return .Some((shown.len(), 0, 0)) }
     let dots = "…".len()
     let i: u64 = 0
     while i + dots <= shown.len() {
-        // A "…" of the text's own is not where it was cut.
+        // A "…" that is part of the text itself is not the place where it was cut.
         if shown.is_char_boundary(i) && shown[i..shown.len()].starts_with("…") {
             let tail = shown.len() - i - dots
             if i + tail <= text.len() && text.starts_with(shown[0..i]) && text.ends_with(shown[i + dots..shown.len()]) {
@@ -197,7 +208,7 @@ priv fn cut_of(text: str, shown: str) -> Option<(u64, u64, u64)> {
     .None
 }
 
-/// `l` widened to the characters it cuts through, as they are read.
+/// `l`, widened so that it does not cut through a character as a person reads it.
 priv fn whole_chars(text: str, l: Lit) -> Lit {
     let (from, at): (u64, u64) = (l.from, 0)
     while at < text.len() {
@@ -209,9 +220,10 @@ priv fn whole_chars(text: str, l: Lit) -> Lit {
     Lit { from, to: text.len() }
 }
 
-/// Whether the letters of `text` stand one after another from the left, so that a part of it is
-/// where the letters before it end: not a script whose letters join or run from the right (Arabic,
-/// Hebrew, the Indic ones), nor a text that turns its own direction round.
+/// Whether the letters of `text` are laid out one after another from the left, so that a part of
+/// the text starts where the letters before it end. This is false for scripts whose letters join or
+/// run from the right (Arabic, Hebrew, the Indic scripts) and for text that contains
+/// direction-changing marks.
 pub fn parts(text: str) -> bool {
     let i: u64 = 0
     while i < text.len() {
@@ -222,6 +234,7 @@ pub fn parts(text: str) -> bool {
     true
 }
 
-/// Those scripts' letters, from and up to: Hebrew to Tibetan but Thai and Lao, Khmer and Mongolian
-/// to Balinese, Arabic's forms, the marks that turn direction, and the old and rare ones past U+10800.
+/// The code point ranges of those scripts, as (from, up to): Hebrew to Tibetan except Thai and Lao,
+/// Khmer and Mongolian to Balinese, the Arabic presentation forms, the direction marks, and the old
+/// and rare scripts from U+10800 up.
 priv const JOINED: [(u32, u32); 11] = [(0x590u32, 0xe00u32), (0xf00u32, 0x10a0u32), (0x1780u32, 0x1ab0u32), (0x1b00u32, 0x1c80u32), (0x200fu32, 0x2010u32), (0x202au32, 0x202fu32), (0x2066u32, 0x206au32), (0xfb1du32, 0xfe00u32), (0xfe70u32, 0xff00u32), (0x10800u32, 0x12000u32), (0x1e800u32, 0x1f000u32)]
