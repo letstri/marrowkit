@@ -229,12 +229,12 @@ holds("with what each does", about.commands.every((c: { args: string; does: stri
 const none = ran([script, "release"], "/", bare)
 holds("with no Blood it says how to get it", none.code === 2 && none.out.includes("next: "), none.out)
 same("it is found from any folder, and a command there is none of is refused", ran([script, "nonsense"], "/").code, 2)
-same("dev ends as the program ends", ran([script, "dev", "--", "--seven"], "/").code, 7)
-same("dev has the terminal", ran(["sh", "-c", "script -q /dev/null \"$0\" dev -- --terminal < /dev/null", script], "/").code, 0)
-holds("and without one has none", ran([script, "dev", "--", "--terminal"], "/").code !== 0)
+same("it ends as the command ends", ran([script, "--seven"], "/").code, 7)
+same("the command has the terminal", ran(["sh", "-c", "script -q /dev/null \"$0\" --terminal < /dev/null", script], "/").code, 0)
+holds("and without one has none", ran([script, "--terminal"], "/").code !== 0)
 // SIGTERM to ./marrow alone; what a terminal sends goes to all of its group.
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-  const k = spawn(script, ["dev", "--", "--wait"], { stdio: ["ignore", "pipe", "ignore"], detached: true })
+  const k = spawn(script, ["--wait"], { stdio: ["ignore", "pipe", "ignore"], detached: true })
   await new Promise((r) => k.stdout.once("data", r))
   const ended = new Promise<unknown>((r) => k.on("exit", (code, by) => r(by ?? code)))
   const kid = run(["pgrep", "-P", String(k.pid)]).trim()

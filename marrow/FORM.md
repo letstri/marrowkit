@@ -11,11 +11,11 @@ nothing else of the file:
   not be there. Members are only ever added.
 
   ```text
-  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"dev","args":"[-- args]","does":"run the program from its source"}, …]}
+  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"doctor","args":"","does":"…"}, …]}
   ```
 
 - It may be started from any folder; it goes to its own. Pass the arguments whole and in order.
-- It takes no process between: the terminal, standard input and output are the caller's, and `dev` ends with the program's own
+- It takes no process between: the terminal, standard input and output are the caller's, and it ends with the command's own
   exit code. SIGTERM sent to it ends it and what it runs. SIGINT and SIGHUP are to reach its process group, as a
   terminal's do; a step already handed to a tool of macOS may finish by itself.
 - Exit codes:

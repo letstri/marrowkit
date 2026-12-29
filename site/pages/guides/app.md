@@ -18,7 +18,7 @@ blood pkg fetch
 ```sh typed=step
 examples/tasks/marrow new ../todo --name Todo --id com.example.todo
 cd ../todo
-./marrow dev
+blood run
 ```
 
 A task list opens. The new app has the components, every package, `ship.blood` and a workflow for GitHub already.

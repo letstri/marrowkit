@@ -10,7 +10,6 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 ./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app; --bare: with none of the kit
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
-./marrow dev         # the program, from its source
 ./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
 ./marrow pack        # the app unsigned, in dist/packed/<target>, for a signer that runs nothing of yours: docs/SHIPPING.md
 ./marrow tools       # Debian and Ubuntu: install what the machine lacks

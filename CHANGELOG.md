@@ -14,6 +14,8 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
+- **No `./marrow dev`**: it was `blood run`, and marrow does not do again what `blood` does. An app's `./marrow`
+  written before says how to run it; `./marrow launcher` writes the file again.
 - **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
 
 ### If you fetched it before 31 December 2026: names
