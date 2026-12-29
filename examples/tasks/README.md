@@ -7,7 +7,7 @@ Read the files in this order:
 
 | File | What it holds |
 | --- | --- |
-| `core.blood` | the app itself: the screens and their addresses (`route`), the tasks and the draft as signals with a memo that counts (`rx`), what can happen (`Act`), what is then done outside (`Effect`), and what each screen shows (`ListVm`, `OneVm`) |
+| `core.blood` | the app itself: the screens and their addresses (`route`), the tasks, the draft and how many are left as plain fields, what can happen (`Act`), what is then done outside (`Effect`), and what each screen shows (`ListVm`, `OneVm`) |
 | `screens.blood` | the two screens, made of the kit's components; they compute nothing |
 | `panels.blood` | what stands beside the screens and over them: the lists at the side, the command menu (Cmd+K), a task's own menu (a secondary press) and the day it is due; each may be taken out |
 | `app.blood` | the window around them: where the app is (`route.History`), whether the file is read (`flow.Resource`), focus and toasts (`prim.Root`), the theme |
