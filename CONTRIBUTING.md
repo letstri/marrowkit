@@ -106,6 +106,10 @@ button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)
    each field with a default: `o: ButtonOpts = ButtonOpts {}`. A call fills it with labels
    (`kind: .Outline`), and a call that wants the defaults writes nothing. Blood makes the struct
    from the labels; it holds enums, numbers and string literals, so nothing is allocated.
+   A string option owns its text. A literal costs nothing; a string the caller only holds is
+   passed as `hint: m.hint.clone()`, a copy every frame. So a string most calls take from
+   their state stays positional, and only one that is usually a literal, or left out, is an
+   option.
 3. **A message is never an option.** The options struct cannot be generic, so an optional
    message stays positional as `Option<Msg>`: `.None` there means "this does nothing".
 4. **One function, not a family.** A variant that only adds an argument (`button_named`,

@@ -283,7 +283,7 @@ After:
 // messages         Size { e: prim.MenuMsg }
 fn layers(s) { prim.layers([menu_layer(s.size, root, "size", { e => Msg.Size { e } })]) }
 // draw
-select(mut v, "size", "Size", s.size, sizes, s.chosen, "", 160.0, t, { e => Msg.Size { e } })          // in the page
+select(mut v, "size", "Size", s.size, sizes, s.chosen, 160.0, t, { e => Msg.Size { e } })          // in the page
 select_menu(mut v, "size", s.size, sizes, s.chosen, vp, s.root, t, { e => Msg.Size { e } })        // in the root stack
 // update
 Msg.Size { e } => if s.size.on(move e, sizes, mut s.root) is prim.MenuDid.Took { at, .. } { s.chosen = at }
@@ -292,7 +292,7 @@ Msg.Size { e } => if s.size.on(move e, sizes, mut s.root) is prim.MenuDid.Took {
 The closed select's arrows and letters, the highlight, the reveal, the reasons and the return of the keyboard
 are the value's, once.
 
-**A radio group.** Before: `radio_group(mut v, "radio", "Size", names, s.radio, true, t, { i => Msg.Pick { i } })`
+**A radio group.** Before: `radio_group(mut v, "radio", "Size", names, s.radio, t, { i => Msg.Pick { i } })`
 and in `update` `Msg.Pick { i } => { s.radio = i; s.root.give(radio_id(root.child("page").child("radio"), i)) }`,
 every radio a Tab stop. After: the same draw call, and
 `Msg.Pick { i } => s.radio = i`. A radio group remembers nothing but what the app already holds (the picked

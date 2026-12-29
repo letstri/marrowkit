@@ -32,6 +32,20 @@ different. These public names changed, each because the old one misled or was no
 | `kit` | `dialog(v, key, title, w, p, enter, t, wrap, body)` | `dialog(v, key, title, p, enter, t, wrap, …) { body }` with `w:` | the width is `DIALOG_W` unless the call says another |
 | `kit` | `confirm(v, key, Confirm { title, … }, ask, t, wrap)`, `Confirm` | `confirm(v, key, title, ask, t, wrap, …)` with `text:`, `yes:`, `no:`, `destructive:`; `ConfirmOpts` | the same shape as every component: the title every confirm has is positional, the rest named |
 | `kit` | `virtual_list(v, key, b, r, n, row_h, w, keep, t, row)` | `virtual_list(v, key, b, r, n, w, t, …) { row }` with `row_h:`, `keep:` | a row is `ROW_H` tall and nothing is kept unless the call says so |
+| `kit` | `menu_button(v, key, symbol, label, kind, size, m, live, t, wrap)` | `menu_button(v, key, label, m, t, wrap, …)` with `symbol:`, `kind:`, `size:`, `live:` | `kind` is `.Outline`, `live` true when left out |
+| `kit` | `select(…, placeholder, w, t, wrap)`, `combobox(…, placeholder, c, w, refused, t, send)`, `date_picker(…, placeholder, p, w, t, send)`, `search_field(v, key, placeholder, value, …)` | the same without them, with `placeholder:` (and `refused:` for the combobox) | a placeholder is an option everywhere, as in `text_field` |
+| `kit` | `number_field(v, key, name, n, steps, w, refused, t, wrap)` | `number_field(v, key, name, n, steps, t, wrap, …)` with `w:`, `refused:` | `w` is `NUMBER_W` when left out |
+| `kit` | `slider(…, scale, marks, w, how, t, says, send)` | `slider(…, scale, w, t, says, send, …)` with `marks:`, `how:` | no marks and `.Write` when left out |
+| `kit` | `radio_group(…, at, live, t, pick)`, `toggles(…, on, w, live, t, toggle)` | the same without `live`, with `live:` | live unless the call says not |
+| `kit` | `labelled(v, key, label, hint, error, t, body)` | `labelled(v, key, label, t, …) { body }` with `hint:`, `error:` | most fields have neither |
+| `kit` | `empty_state(v, key, bits, title, text, t, body)` | `empty_state(v, key, title, t, …) { body }` with `bits:`, `text:` | |
+| `kit` | `meter(v, key, name, value, least, most, words, w, t)` | `meter(v, key, name, value, w, t, …)` with `least:`, `most:`, `words:` | 0 to 100 when left out, as Base UI's |
+| `kit` | `tile(v, i, name, under, said, checked, lit, live, msg, w, t)` | `tile(v, i, name, checked, msg, w, t, …)` with `under:`, `said:`, `lit:`, `live:` | three booleans in a row said nothing |
+| `kit` | `tabbed(…, at, by_press, w, t, pick, body)` | `tabbed(…, at, w, t, pick, …) { body }` with `by_press:` | |
+| `kit` | `section_label(v, key, symbol, text, rule, pad, t, glide)` | `section_label(v, key, text, t, …)` with `symbol:`, `rule:`, `pad:`, `glide:` | |
+| `kit` | `avatar(v, key, name, said, picture, side, paper, t)` | `avatar(v, key, name, side, paper, t, …)` with `said:`, `picture:` | |
+| `kit` | `divider(v, key, name, d, room, axis, far, length, t, wrap)` | `divider(v, key, name, d, axis, length, t, wrap, …)` with `room:`, `far:` | |
+| `kit` | `chip(v, key, symbol, label, list, msg, roll_at, t)`, `chip_named` | `chip(v, key, label, msg, t, …)` with `symbol:`, `list:`, `name:`, `roll_at:` | one function; `chip_named` is its `name:` option |
 | `marrow` | `./marrow release` | `./marrow build` | the same word here and in MarrowKit Cloud; `release` now stops with exit 2 and says so |
 | `marrow` | `./marrow build` | `./marrow build --app` | `build` is the whole now |
 | `marrow` | `./marrow publish` | `gh release create v<version> --draft dist/<files>` | it only wrapped that; `publish` stops with exit 2 and says so |

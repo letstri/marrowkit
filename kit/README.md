@@ -36,7 +36,7 @@ fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
         prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
         v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
             checkbox(mut v, "check", "Remember me", a.check, .Some(Msg.Check), t)
-            select(mut v, "size", "Size", a.size, sizes(), a.chosen, "Choose a size", 180.0, t, { move e => Msg.Size { e } })
+            select(mut v, "size", "Size", a.size, sizes(), a.chosen, 180.0, t, { move e => Msg.Size { e } }, placeholder: "Choose a size")
             button(mut v, "save", "Save", .Some(Msg.Saved), t)
             tooltip(mut v, "Saves what you chose")
         }
