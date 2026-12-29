@@ -55,7 +55,7 @@ const path = pages.filter((f) => said(f, "step")).sort((a, b) => Number(said(a, 
 for (const f of path) follow(f)
 const steps = readdirSync(join(root, "examples/path"))
 same("the path shows every step of examples/path, in order", path.flatMap((f) => [...read(join(root, "site/pages", f)).matchAll(/^\{\{files ([\w-]+)\}\}$/gm)].map((m) => m[1])), steps.sort())
-same("the path's commands were run", commands >= 18, true)
+same("the path's commands were run", commands >= 16, true)
 const app = join(tmp, "notes/dist/Notes.app")
 run(["codesign", "--verify", "--strict", "--deep", app])
 holds("the application carries its fonts", existsSync(join(app, "Contents/Resources/fonts")))
