@@ -108,12 +108,35 @@ pub fn apart(directory: Vec<u8>, message: Vec<u8>) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move out)
 }
 
-/// The two parts again out of what apart made.
+/// The two parts again, out of what apart made or codesign --detached, which has more beside them.
 pub fn apart_of(b: Vec<u8>) -> Option<(Vec<u8>, Vec<u8>)> {
-    if b.len() < 36 || four(b, 0) != 4208856256 || four(b, 4) != b.len() || four(b, 8) != 2 { return .None }
-    let (one, two) = (four(b, 16), four(b, 24))
-    if one != 28 || two < one + 8 || two + 8 > b.len() { return .None }
-    .Some((b[one..two].to_vec(), b[two + 8..b.len()].to_vec()))
+    if b.len() < 28 || four(b, 0) != 4208856256 || four(b, 4) != b.len() || four(b, 8) > 16 { return .None }
+    let what: Vec<u8> = []
+    let message: Vec<u8> = []
+    for i in 0..four(b, 8) {
+        if 20 + 8 * i > b.len() { return .None }
+        let (kind, at) = (four(b, 12 + 8 * i), four(b, 16 + 8 * i))
+        if at + 8 > b.len() { return .None }
+        let end = at + four(b, at + 4)
+        if end < at + 8 || end > b.len() { return .None }
+        if kind == 0 { what = b[at..end].to_vec() }
+        if kind == 65536 { message = b[at + 8..end].to_vec() }
+    }
+    if what.is_empty() || message.is_empty() { return .None }
+    .Some((what, message))
+}
+
+/// Whether what is signed is this file: signed under id, len bytes in one page, whose SHA-256 is this. codesign says more
+/// of it, its team and its rule, after which this does not ask.
+pub fn directs(what: Vec<u8>, id: str, sha256: Vec<u8>, len: u64) -> bool {
+    if what.len() < 48 || sha256.len() != 32 || four(what, 0) != 4208856066 || four(what, 8) < 131328 { return false }
+    let (hash, name) = (four(what, 16), four(what, 20))
+    if four(what, 28) != 1 || four(what, 32) != len || what[36] != 32 || what[37] != 2 || what[39] != 0 || four(what, 44) != 0 { return false }
+    if hash + 32 > what.len() || name + id.len() + 1 > what.len() { return false }
+    let named = std.bytes.Bytes.new()
+    named.push_str(id)
+    named.push_byte(0)
+    what[name..name + id.len() + 1] == std.bytes.Bytes.into_vec(move named)[..] && what[hash..hash + 32] == sha256[..]
 }
 
 /// The signed message in the signature of a disk image, whose last 512 bytes say where that is.
