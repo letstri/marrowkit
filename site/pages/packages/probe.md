@@ -1,18 +1,26 @@
 ---
-title: probe
+title: Test a window
 code: probe
 line: Press, type and read a window in a test, with no window open.
-section: Every package
-order: 45
+section: For tests and pictures
+order: 47
 ---
 
-[Test it](/start/tests) adds it and writes the first tests.
+In code this package is `probe`. [Test it](/start/tests) adds it and writes the first tests.
 
 {{add probe}}
 
 ## A small example
 
-{{include probe/README.md#A test}}
+Open the app, press a button, look at what the window says:
+
+```blood file=examples/small/small_tests.blood region=press
+```
+
+For this, say once in your tests which functions draw and change your app:
+
+```blood file=examples/small/small_tests.blood region=app
+```
 
 ## Main parts
 

@@ -1,20 +1,20 @@
 ---
-title: rx
+title: Values worked out from others
 code: rx
 line: Values worked out from other values, and only again when those change.
-section: Every package
-order: 44
+section: For your app
+order: 46
 ---
 
-Many apps do not need it: a plain struct that is drawn again is enough. Take it when working a value out each time costs too much. [When that is](/guides/state).
+In code this package is `rx`. Many apps do not need it: a plain struct that is drawn again is enough. Take it when working a value out each time costs too much. [When that is](/guides/state).
 
 {{add rx}}
 
 ## A small example
 
-A price that follows three values:
+A total that follows a price and a count:
 
-```blood file=rx/README.md fence="namespace demo"
+```blood file=examples/small/values.blood region=total
 ```
 
 ## Main parts

@@ -1,18 +1,20 @@
 ---
-title: native
+title: The app's own files
 code: native
 line: Where a built app finds its fonts and pictures, and where it may write.
-section: Every package
-order: 47
+section: For your app
+order: 43
 ---
 
-You need it when your app brings a file along or keeps one: [Make it an application](/start/app).
+In code this package is `native`. You need it when your app brings a file along or keeps one: [Make it an application](/start/app).
 
 {{add native}}
 
 ## A small example
 
-```blood file=native/README.md fence="namespace myapp"
+Where a font of yours is, both when you run the app from its source and when it is built:
+
+```blood file=examples/small/files.blood region=font
 ```
 
 ## Main parts

@@ -1,20 +1,20 @@
 ---
-title: snap
+title: Picture of a window
 code: snap
 line: Draws a screen to a file: a web page that looks as the window does, for documents and for tests.
-section: Every package
-order: 46
+section: For tests and pictures
+order: 48
 ---
 
-An app does not need it to work. Every picture on this site was made with it.
+In code this package is `snap`. An app does not need it to work. Every picture on this site was made with it.
 
 {{add snap}}
 
 ## A small example
 
-A site of two pages. In your app write `snap.` before `still`, `page`, `site` and the rest:
+Draw the app with no window, and make a web page of it:
 
-```blood file=snap/README.md fence="@derive(Eq, Show, Copy)"
+```blood file=examples/small/small_tests.blood region=picture
 ```
 
 ## Main parts

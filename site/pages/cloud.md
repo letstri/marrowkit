@@ -39,4 +39,4 @@ The app has to be written in Blood. It may be made without MarrowKit's component
 
 ## What is free
 
-5 signed builds a month, 3 apps and 5 GB of files, one build at a time. Paid plans are not sold yet.
+3 signed builds a month, 3 apps and 5 GB of files, one build at a time.

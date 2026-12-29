@@ -148,11 +148,11 @@ test.describe("with JavaScript off", () => {
     await page.getByText("Menu", { exact: true }).first().click()
     const menu = page.getByRole("navigation", { name: "Menu" })
     await expect(menu.getByRole("link", { name: "Card", exact: true })).toBeVisible()
-    await expect(menu.getByRole("link", { name: "route", exact: true })).toHaveCount(0)
+    await expect(menu.getByRole("link", { name: "Screens and Back", exact: true })).toHaveCount(0)
     await menu.getByRole("link", { name: "Packages" }).click()
     await page.getByText("Menu", { exact: true }).first().click()
-    await menu.getByRole("link", { name: "route", exact: true }).click()
-    await expect(page.getByRole("heading", { level: 1, name: "route" })).toBeVisible()
+    await menu.getByRole("link", { name: "Screens and Back", exact: true }).click()
+    await expect(page.getByRole("heading", { level: 1, name: "Screens and Back" })).toBeVisible()
   })
 })
 
@@ -169,7 +169,7 @@ test("previous and next go through a section and then into the next one", async 
     }
   }
   await page.goto("/packages/prim/all")
-  await expect(ways.getByRole("link")).toHaveText(["Previous prim"])
+  await expect(ways.getByRole("link")).toHaveText(["Previous How controls behave"])
 })
 
 test("the path leads from its first page to its last, each to the next", async ({ page }) => {
@@ -246,8 +246,8 @@ test("the search finds a component, a function and a word by the keyboard alone,
     ["radio group", "Radio group", /\/components\/radio-group$/],
     ["round_trips", /^route reference/, /\/packages\/route\/all#round-trips$/],
     ["route.Pattern", /^route reference/, /\/packages\/route\/all#pattern$/],
-    ["prim", /^prim$/, /\/packages\/prim$/],
-    ["reactive", /^rx$/, /\/packages\/rx$/],
+    ["prim", /^How controls behave$/, /\/packages\/prim$/],
+    ["reactive", /^Values worked out from others$/, /\/packages\/rx$/],
     ["memoised", /./, /\/packages\//],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")

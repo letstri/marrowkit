@@ -9,17 +9,17 @@ order: 39
 
 A package is ready-made code your app calls. Blood fetches it, and you never edit it. [The path](/start) adds the ones an app needs, each with why.
 
-| Package | What for | Do you need it |
+| What for | In code | Do you need it |
 |---|---|---|
-| [`prim`](/packages/prim) | how controls act: keyboard, menus, dragging | the components bring it |
-| [`edit`](/packages/edit) | a text with a caret and undo | only to change a text outside a field |
-| [`flow`](/packages/flow) | waiting for a file, a program, a server | the components bring it |
-| [`route`](/packages/route) | screens, and the way back | from the second screen on |
-| [`rx`](/packages/rx) | values worked out from others | only when working them out each time is slow |
-| [`probe`](/packages/probe) | tests that press and type | to test your windows |
-| [`snap`](/packages/snap) | a picture of a screen in a file | for documents and tests |
-| [`native`](/packages/native) | finds the app's own fonts and pictures | once you build the app |
-| [`update`](/packages/update) | the app updates itself | once other people have it |
+| [How controls behave](/packages/prim): keyboard, menus, dragging | `prim` | the components bring it |
+| [Screens and Back](/packages/route) | `route` | from the second screen on |
+| [Waiting for something](/packages/flow): a file, a program, a server | `flow` | the components bring it |
+| [The app's own files](/packages/native): its fonts and pictures | `native` | once you build the app |
+| [Updates](/packages/update): the app updates itself | `update` | once other people have it |
+| [Text with undo](/packages/edit) | `edit` | only to change a text outside a field |
+| [Values worked out from others](/packages/rx) | `rx` | only when working them out each time is slow |
+| [Test a window](/packages/probe): press, type, read | `probe` | to test your windows |
+| [Picture of a window](/packages/snap) in a file | `snap` | for documents and tests |
 
 The buttons, menus and tables are not packages. They are files copied into your app, so that you can change them: [Components](/components). The command that builds, signs and packs is [marrow](/marrow).
 

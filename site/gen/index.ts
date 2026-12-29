@@ -22,7 +22,7 @@ import type { Entry } from "../src/finder.tsx"
 export const SECTIONS = [
   { name: "Start", groups: ["Begin", "Build", "Release", "More on releasing", "Advanced"] },
   { name: "Components", groups: ["Overview", "Foundations", "Components"] },
-  { name: "Packages", groups: ["About packages", "Every package"] },
+  { name: "Packages", groups: ["About packages", "For your app", "For tests and pictures"] },
 ]
 /** A page of a section that the bar names beside the sections. */
 const DOORS = [{ name: "Cloud", to: "/cloud" }]
@@ -152,7 +152,7 @@ const also = JSON.parse(read("site/also.json")) as Record<string, string[]>
 
 /** What the search knows of a page: the page, and each heading with every word under it. */
 function sought(p: Page): Entry[] {
-  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: sectionOf(p.section), p: p.path, x: p.line, ...(p.code && { a: [p.code.replaceAll("_", " ")] }) }]
+  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: sectionOf(p.section), p: p.path, x: p.line, ...(p.code && !p.under && { a: [p.code.replaceAll("_", " ")] }) }]
   let under = all[0]
   for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) {
     if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "" }))

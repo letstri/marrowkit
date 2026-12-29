@@ -1,21 +1,21 @@
 ---
-title: prim
+title: How controls behave
 code: prim
 line: How the controls of a window act: where the keyboard is, what Escape closes, what the arrows do. It draws nothing.
-section: Every package
+section: For your app
 order: 40
 ---
 
-The components are made on it, so an app that has them has it: [Add components](/start/components). Most apps call no more of it than [Keyboard and focus](/start/keyboard) does.
+In code this package is `prim`. The components are made on it, so an app that has them has it: [Add components](/start/components). Most apps call no more of it than [Keyboard and focus](/start/keyboard) does.
 You need the rest for a control you draw yourself.
 
 {{add prim}}
 
 ## A small example
 
-Three buttons that Tab stops at once and the arrows go through:
+Three buttons in one group: Tab stops at them once, and the arrows go from one to the next.
 
-```blood file=prim/README.md fence="namespace myapp"
+```blood file=examples/small/sizes.blood region=sizes
 ```
 
 ## Connecting it
