@@ -78,7 +78,7 @@ Known gaps:
 
 `marrow-seal` ([seal/README.md](../seal/README.md)) signs it on Linux, a step at a time, with nothing of the project there: no `ship.blood`, no hook, no
 program of the bundle, no Blood. The files it makes are named `{name}-{version}-{arch}.{ext}`, whatever `artifact` in `ship.blood` says.
-[MarrowKit Cloud](https://marrowkit.com/cloud) does that for you: the app's page there adds its workflow by a pull request, or `marrow cloud ci`.
+[MarrowKit Cloud](https://marrowkit.com/cloud) does that for you: the app's page there gives its workflow, and so does `marrow cloud ci`.
 
 ## Linux
 
