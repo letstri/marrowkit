@@ -1,25 +1,30 @@
 namespace prim
 
-// Everything of this package that reads or writes what `ui` keeps to itself: the frame it declared
-// and laid out (`Scene.slab`, `View.decl`), what it remembers between frames (`Scene.eph`), its
-// routes (`Scene.routing`, `Scene.latch`) and the marks on its nodes. None of it is promised by
-// `ui`, so a Blood upgrade that breaks these primitives breaks them here, and no other file of the
-// package names any of it. Each is here because `ui` has no public way to it yet.
+// Everything in this package that reads or writes the internals of `ui`: the frame it declared and
+// laid out (`Scene.slab`, `View.decl`), what it remembers between frames (`Scene.eph`), its event
+// routes (`Scene.routing`, `Scene.latch`) and the marks on its nodes.
+//
+// `ui` promises none of this. A Blood upgrade that breaks these primitives therefore breaks them in
+// this file only, because no other file of the package touches these internals. Each function is
+// here because `ui` has no public API for it yet.
 
-/// The payload kind of the marks the primitives leave on nodes (`ui.engine.Mark.extra`): far past
-/// `ui`'s own kinds, which its accessibility tree reads and this one it does not.
+/// The payload kind of the marks that the primitives leave on nodes (`ui.engine.Mark.extra`). The
+/// number is far above `ui`'s own kinds. `ui`'s accessibility tree reads its own kinds and ignores
+/// this one.
 pub const MARK_PRIM: u8 = 225u8
 
-/// The traversal index `mark` asks `ui` to leave, to find the mark it then takes over.
+/// A traversal index that no view uses. `put_mark` asks `ui` to mark a node with it, then looks for
+/// it to find the mark and take it over.
 priv const MARK_SEEK: i32 = 1347569997
 
-/// The payload kind of what selectable text says of itself (`text_mark`), in words.
+/// The payload kind of the mark that selectable text leaves about itself (`text_mark`), as words.
 const MARK_TEXT: u8 = 226u8
 
-/// `mark`, and where among the frame's marks it is; none with no node to leave it on.
+/// Leaves a mark with `bits` and `stamp` on the target node. Returns the mark's index among the
+/// frame's marks, or `.None` when there is no node to mark.
 fn put_mark<Msg>(mut v: ui.View<Msg>, bits: u32, stamp: u32) -> Option<u64> {
-    // `ui` keeps the target node to itself, so it is asked to mark it (a traversal index no view
-    // uses), and that mark is made the primitives' own.
+    // `ui` does not say which node is the target. So ask it to mark that node with a traversal
+    // index no view uses, find that mark, and turn it into one of the primitives' own.
     let n = v.decl.marks.len()
     v.describe_traversal(MARK_SEEK)
     if v.decl.marks.len() == n { return .None }
@@ -55,24 +60,26 @@ pub fn hears<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.Reply<Ms
     }
 }
 
-/// The target node, a button's box given no message, is a button that cannot be pressed. `ui` gives a
-/// button's role to what takes a press or a drag, so one that takes neither is only a part of the page
-/// to a screen reader: this declares a drag, which the disabled mark keeps from ever starting. It is
-/// no Tab stop, as a disabled button on the web is none.
+/// Marks the target node as a button that cannot be pressed. Use it on a button's box that was
+/// given no message. `ui` gives the button role only to something that takes a press or a drag, so
+/// a box that takes neither is plain content to a screen reader. This declares a drag, which the
+/// disabled flag then keeps from ever starting. The node is not a Tab stop, like a disabled button
+/// on the web.
 pub fn disabled<Msg>(mut v: ui.View<Msg>) {
     v.on_drag({ _e => .None })
     v.describe(ui.DISABLED, "")
 }
 
-/// Names the field just declared `name` for a screen reader, apart from what it shows while empty,
-/// which `View.field` makes its name. An empty `name` leaves that.
+/// Gives the field that was just declared the name `name` for a screen reader. Without it the name
+/// is the field's placeholder, which is what `View.field` uses. An empty `name` leaves the
+/// placeholder as the name.
 pub fn named<Msg>(mut v: ui.View<Msg>, name: str) {
     if !name.is_empty() { v.describe_label(name) }
 }
 
-/// The target node, one that takes input, is a text field to a screen reader, `name` its name and `value`
-/// what it holds: for an editor drawn here, which `ui` does not know for a field. `flags` as
-/// `View.describe` has them (`READ_ONLY`, `DISABLED`).
+/// Marks the target node, which must take input, as a text field for a screen reader, with the name
+/// `name` and the content `value`. It is for an editor drawn by this package, which `ui` does not
+/// recognise as a field. `flags` are the ones `View.describe` takes (`READ_ONLY`, `DISABLED`).
 pub fn writes<Msg>(mut v: ui.View<Msg>, name: str, value: str, flags: u8) {
     let .Some(k) = put_mark(mut v, 0u32, 0u32) else { return }
     v.decl.marks[k].field_label = .Some((v.decl.bytes.len().to_u32(), name.len().to_u32()))
@@ -80,10 +87,11 @@ pub fn writes<Msg>(mut v: ui.View<Msg>, name: str, value: str, flags: u8) {
     v.describe(flags, value)
 }
 
-/// A column a screen reader hears as a list, each node `body` declares straight in it one of its
-/// items ("2 of 5"), whatever its height. An item is a list's item and nothing else, so a control
-/// goes inside one. `ui` gives those roles only to its virtual list, which must be told how many
-/// rows it has before they are drawn: here they are counted after.
+/// A column that a screen reader announces as a list. Each node that `body` declares directly in it
+/// is one item ("2 of 5"), whatever its height. An item has the list-item role and nothing else, so
+/// a control goes inside an item, not in its place. `ui` gives these roles only to its virtual
+/// list, which must be told the number of rows before they are drawn; here the rows are counted
+/// afterwards.
 @inline
 pub fn listed<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
     let at = v.decl.len()
@@ -105,26 +113,30 @@ pub fn count_list<Msg>(mut v: ui.View<Msg>, at: u64) {
     v.decl.lists[ix.to_u64()].count = n
 }
 
-/// The words of mark `k` (`put_mark`).
+/// Stores `text` as the words of mark `k` (an index from `put_mark`).
 fn word_mark<Msg>(mut v: ui.View<Msg>, k: u64, text: str) {
     v.decl.marks[k].value_at = v.decl.bytes.len().to_u32()
     v.decl.marks[k].value_len = text.len().to_u32()
     v.decl.bytes.push_bytes(text)
 }
 
-/// Leaves `words` on the target node: a group's id on what takes its presses (`group`), or what `leaf` says.
+/// Leaves `words` on the target node as a text mark. With `group` the words are a selection group's
+/// id, on the node that takes the group's presses. Otherwise they are what `leaf` says about a
+/// piece of text.
 fn text_mark<Msg>(mut v: ui.View<Msg>, group: bool, words: str) {
     let .Some(k) = put_mark(mut v, if group { 1u32 } else { 0u32 }, 0u32) else { return }
     v.decl.marks[k].extra = MARK_TEXT
     word_mark(mut v, k, words)
 }
 
-/// A leaf of selectable text the last frame drew: its group, its place there, its node, and for an end of the
-/// selection in it which end that is and the bytes it falls on.
+/// One piece of selectable text that the last frame drew: its group, its index in the group, and
+/// its node. If an end of the selection is in this piece, `from` or `to` says which end and which
+/// bytes it falls on.
 @derive(Eq, Show)
 struct Text { group: ui.Id, leaf: u64, id: ui.Id, from: Option<(u64, u64, u64)> = .None, to: Option<(u64, u64, u64)> = .None }
 
-/// The leaves the last frame drew, in the order declared; one in no group is none.
+/// The pieces of selectable text the last frame drew, in the order they were declared. A piece
+/// outside any group is left out.
 fn texts_of<Msg>(scene: ui.Scene<Msg>) -> Vec<Text> {
     let d = scene.slab.v.decl
     let bytes: [u8] = d.bytes.view_of()
@@ -153,7 +165,8 @@ fn texts_of<Msg>(scene: ui.Scene<Msg>) -> Vec<Text> {
     out
 }
 
-/// The three numbers `leaf` says of an end, from word `i` on; none for one that is in another leaf.
+/// The three numbers that `leaf` wrote for one end of the selection, starting at word `i`. `.None`
+/// when that end is in another piece.
 priv fn end_words(w: Vec<str>, i: u64) -> Option<(u64, u64, u64)> {
     if w.len() < i + 3 || w[i] == "-" { return .None }
     .Some((w[i].parse_u64() ?? 0, w[i + 1].parse_u64() ?? 0, w[i + 2].parse_u64() ?? 0))
@@ -207,8 +220,9 @@ fn marked_boxes<Msg>(scene: ui.Scene<Msg>, bits: u32) -> Vec<(u64, ui.Rect)> {
     out
 }
 
-/// The marks holding any of `bits` in the last frame, in the order declared: each one's bits, stamp and
-/// box. (`rect_of` finds a node's box, which one scrolled out of sight has too.)
+/// The marks that have any of `bits` in the last frame, in the order they were declared: the bits,
+/// the stamp and the node's rectangle of each. (`rect_of` finds the rectangle, which exists even
+/// for a node scrolled out of sight.)
 fn marked_parts<Msg>(scene: ui.Scene<Msg>, bits: u32) -> Vec<(u32, u32, ui.Rect)> {
     let d = scene.slab.v.decl
     let out: Vec<(u32, u32, ui.Rect)> = []
@@ -219,7 +233,8 @@ fn marked_parts<Msg>(scene: ui.Scene<Msg>, bits: u32) -> Vec<(u32, u32, ui.Rect)
     out
 }
 
-/// The words left on every node marked with any of `bits` in the last frame, each with its box as far as it shows.
+/// The words on every node marked with any of `bits` in the last frame, each with the part of its
+/// rectangle that is visible.
 fn marked_words<Msg>(scene: ui.Scene<Msg>, bits: u32) -> Vec<(str, ui.Rect)> {
     let d = scene.slab.v.decl
     let out: Vec<(str, ui.Rect)> = []
@@ -234,7 +249,8 @@ fn marked_words<Msg>(scene: ui.Scene<Msg>, bits: u32) -> Vec<(str, ui.Rect)> {
     out
 }
 
-/// A menu's rows in the last frame: the stamp of each, and what shows of it.
+/// The rows of a menu in the last frame: the stamp of each, and the part of its rectangle that is
+/// visible.
 fn row_boxes<Msg>(scene: ui.Scene<Msg>) -> Vec<(u32, ui.Rect)> {
     let d = scene.slab.v.decl
     let out: Vec<(u32, ui.Rect)> = []
@@ -245,8 +261,9 @@ fn row_boxes<Msg>(scene: ui.Scene<Msg>) -> Vec<(u32, ui.Rect)> {
     out
 }
 
-/// The first node the primitives marked with any of `bits` in the last frame, `root` or inside it
-/// (`root` none: anywhere); none when there is none.
+/// The first node in the last frame that the primitives marked with any of `bits` and that is
+/// `root` or inside it. A `root` of none means anywhere. Returns the none id when there is no such
+/// node.
 fn first_marked<Msg>(scene: ui.Scene<Msg>, bits: u32, root: ui.Id) -> ui.Id {
     let d = scene.slab.v.decl
     for mk in d.marks {
@@ -257,7 +274,7 @@ fn first_marked<Msg>(scene: ui.Scene<Msg>, bits: u32, root: ui.Id) -> ui.Id {
     ui.Id.none()
 }
 
-/// Whether `id` is `root` or declared inside it, wherever their boxes lie.
+/// Whether `id` is `root` or is declared inside it, wherever their rectangles are.
 fn nested<Msg>(scene: ui.Scene<Msg>, id: ui.Id, root: ui.Id) -> bool {
     let d = scene.slab.v.decl
     let (.Some(i), .Some(r)) = (d.find(id), d.find(root)) else { return false }
@@ -277,7 +294,8 @@ fn scrolls_round<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Vec<ui.Id> {
     out
 }
 
-/// Whether the last frame bound `key` with `mods` for the window (`View.key`) anywhere but in `but`.
+/// Whether the last frame bound `key` with `mods` as a window shortcut (`View.key`) anywhere
+/// outside `but`.
 fn key_bound<Msg>(scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, but: ui.Id) -> bool {
     scene.slab.v.decl.keys.any(|k| k.key == key && k.mods == mods && k.owner.is_none() && k.scope != but)
 }
@@ -288,8 +306,8 @@ pub fn is_field<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> bool {
     false
 }
 
-/// What shows of box `id` inside whatever clips it (a scroll, a panel), as the last frame showed
-/// it: where the focus ring goes. None when less than a point of it shows.
+/// The visible part of node `id`, inside whatever clips it (a scroll view, a panel), as the last
+/// frame showed it. The focus ring is drawn there. `.None` when less than a point of it is visible.
 pub fn shown_box<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<ui.Rect> {
     if id.is_none() { return .None }
     let r = scene.rect_of(id)?
@@ -305,8 +323,8 @@ pub fn shown_box<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<ui.Rect> {
     if w < 1.0 || h < 1.0 { .None } else { .Some(ui.Rect.new(x, y, w, h)) }
 }
 
-/// The controls Tab stops at, in its order (the order they are drawn in), with their boxes, but
-/// `skip` (a control only the pointer takes) and any with no room.
+/// The controls that Tab stops at, in Tab order (the order they are drawn in), with their
+/// rectangles. `skip` (a control only the pointer uses) and controls with no size are left out.
 pub fn tab_stops<Msg>(scene: ui.Scene<Msg>, skip: ui.Id) -> Vec<(ui.Id, ui.Rect)> {
     let out: Vec<(ui.Id, ui.Rect)> = []
     for t in scene.routing.displayed.tabs {
@@ -317,8 +335,8 @@ pub fn tab_stops<Msg>(scene: ui.Scene<Msg>, skip: ui.Id) -> Vec<(ui.Id, ui.Rect)
     out
 }
 
-/// The controls Tab stops at with the group each is in (`group`); what catches presses under a panel
-/// (`catcher`) is none.
+/// The controls that Tab stops at, each with the group it belongs to (`group`). The node that
+/// catches presses under a panel (`catcher`) is left out.
 fn group_stops<Msg>(scene: ui.Scene<Msg>) -> Vec<Stop> {
     let d = scene.slab.v.decl
     let groups: Vec<(u32, u32)> = [(mk.node, mk.aux0) for mk in d.marks if mk.extra == MARK_PRIM && mk.aux0 & GROUP != 0u32]
@@ -350,25 +368,27 @@ fn group_stops<Msg>(scene: ui.Scene<Msg>) -> Vec<Stop> {
     out
 }
 
-/// Tells `ui` whether motion is reduced; a scene that shows no motion at all (`Instant`, a test's)
-/// is left as it is.
+/// Tells `ui` whether to reduce motion. A scene that shows no motion at all (`Instant`, as in a
+/// test) is left as it is.
 fn reduce_motion<Msg>(mut scene: ui.Scene<Msg>, still: bool) {
     if scene.motion.pref is .Instant { return }
     scene.prefer(if still { .Reduced } else { .Full })
 }
 
-/// Whether the keyboard is where it is because of a press.
+/// Whether the keyboard focus is where it is because of a press.
 fn from_pointer<Msg>(scene: ui.Scene<Msg>) -> bool { scene.eph.pointer_focus }
 
-/// Has `ui` take what has the keyboard for a press's doing, so it is not filled as pressed: `ui` fills
-/// what a key or the app itself focused, and forgets a press at the next key.
+/// Makes `ui` treat the current focus as the result of a press, so that it does not fill the
+/// control as pressed. `ui` fills whatever a key or the app itself focused, and forgets a press at
+/// the next key.
 fn as_pressed<Msg>(mut scene: ui.Scene<Msg>) { scene.eph.pointer_focus = true }
 
 /// Where the pointer is, in window points.
 fn pointer_at<Msg>(scene: ui.Scene<Msg>) -> (f32, f32) { (scene.eph.pointer_x, scene.eph.pointer_y) }
 
-/// Whether a control, or a view that takes input itself (`on_input`: text selected, a catch), holds
-/// a press that has not lifted, or is dragged.
+/// Whether a press is in progress: a control, or a view that handles input itself (`on_input`, as
+/// for text selection or a press catcher), holds a press that has not been released, or something
+/// is being dragged.
 fn pointer_held<Msg>(scene: ui.Scene<Msg>) -> bool {
     !scene.eph.press.is_none() || !scene.drag_id().is_none() || scene.eph.input_grip is .Some(_)
 }
@@ -387,17 +407,18 @@ fn scroll_move<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, dy: f32, most: f32) {
     let _ = scene.eph.scroll_by(id, dy, most, scene.now_ns)
 }
 
-/// The one-line field with a caret, and the byte it is at.
+/// The one-line field that has the caret, and the byte the caret is at.
 fn caret_at<Msg>(scene: ui.Scene<Msg>) -> Option<(ui.Id, u64)> {
     if scene.eph.caret is .Some(c) { .Some((c.field, c.at.to_u64())) } else { .None }
 }
 
-/// The one-line field with a selection, its anchor and its head.
+/// The one-line field that has a selection, with the selection's anchor and head.
 fn field_range<Msg>(scene: ui.Scene<Msg>) -> Option<(ui.Id, u64, u64)> {
     if scene.eph.selection is .Some(s) { .Some((s.field, s.anchor.to_u64(), s.head.to_u64())) } else { .None }
 }
 
-/// Selects from `anchor` to `head` in field `id`, or puts the caret there when they are one; whether it changed.
+/// Selects from `anchor` to `head` in field `id`, or puts the caret there when the two are equal.
+/// Returns whether anything changed.
 fn field_select<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, anchor: u64, head: u64) -> bool {
     if anchor == head { scene.eph.caret_to(id, head.to_u32()) } else { scene.eph.select(id, anchor.to_u32(), head.to_u32()) }
 }
@@ -413,7 +434,8 @@ fn field_words<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
     ""
 }
 
-/// The byte of field `id`'s text nearest `x` (window points), from the glyphs drawn.
+/// The byte of field `id`'s text nearest to `x` (window points), found from the glyphs that were
+/// drawn.
 fn field_at<Msg>(scene: ui.Scene<Msg>, id: ui.Id, x: f32) -> Option<u64> {
     let route = scene.field_route(id)?
     let stops = scene.latch.routes().stops
@@ -446,9 +468,10 @@ fn field_at<Msg>(scene: ui.Scene<Msg>, id: ui.Id, x: f32) -> Option<u64> {
     .None
 }
 
-/// Where each character of the field just declared starts, in `font`: `ui` spaces a plain field's
-/// characters evenly over its words' width, so its caret, its selection and a press would fall
-/// inside the letters. Right after the `v.field` that shows `value`.
+/// Tells `ui` where each character of the field that was just declared starts, measured in `font`.
+/// Without it `ui` spaces a plain field's characters evenly over the width of its text, so the
+/// caret, the selection and a press would fall inside letters. Call it right after the `v.field`
+/// that shows `value`.
 pub fn field_stops<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font) {
     if value.is_empty() || v.fields.is_empty() || v.is_probe { return }
     let k = v.fields.len() - 1
@@ -465,10 +488,10 @@ pub fn field_stops<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font) {
     v.fields[k].stop_count = n
 }
 
-/// Whether the frame `scene` last laid out shows a canvas painted from the frame's time (a
-/// spinner, a moving band, a skeleton: `View.canvas`, not the timeless `canvas_static`), not
-/// faded out, and on screen inside whatever clips it. A window that draws again on a clock for
-/// such marks needs to only while one shows.
+/// Whether the frame that `scene` last laid out shows a canvas that is painted from the frame's
+/// time (a spinner, a moving band, a skeleton: `View.canvas`, not the time-independent
+/// `canvas_static`), that is not faded out, and that is on screen inside whatever clips it. A
+/// window that redraws on a timer for such things only needs to do so while one is visible.
 pub fn timed_in_view<Msg>(scene: ui.Scene<Msg>) -> bool {
     let decl = scene.slab.v.decl
     let shown = scene.slab.shown
