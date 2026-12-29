@@ -110,8 +110,8 @@ holds("a host that is down is a reason to try again", down.code === 4 && down.ou
 // Apps that marrow never saw: no init, no ./marrow, no ship.blood. The installed marrow finds the app's folder and asks this.
 const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
 const ui = "blood pkg add ui --allow-ffi --allow-callback=blood_ui_live_relayout_cb && blood pkg add ui.app --allow-ffi"
-/** A program of blood new at `where`, on MarrowKit's Blood, with no window. */
-const plain = (where: string, name: string) => { run(["blood", "new", name], where, env); run(["blood", "toolchain", "use", pin], join(where, name), env); return join(where, name) }
+/** A program of blood new at `where`, with no window, on MarrowKit's Blood where no workspace says which. */
+const plain = (where: string, name: string) => { run(["blood", "new", name], where, env); if (where === tmp) run(["blood", "toolchain", "use", pin], join(where, name), env); return join(where, name) }
 /** The same with a window, opened by `main`. */
 const windowed = (where: string, name: string, main: string) => {
   const dir = plain(where, name)
