@@ -1,40 +1,45 @@
 namespace update
 
-// Who may change an app on Linux, where no system knows a maker: whoever holds the private half of the app's own Ed25519
-// key, whose public half every copy carries. The maker signs a few lines of text, one kind for an application and one for a
-// feed, so that neither passes for the other. An AppImage ends with its own: the seal.
+// Who may replace an app on Linux, where no system service knows who made it. The answer is whoever
+// holds the private half of the app's own Ed25519 key; every copy of the app carries the public
+// half. The maker signs a few lines of text. The text for an application differs from the text for
+// a feed, so that one signature can never pass for the other. An AppImage ends with its signature
+// block: the seal.
 
-/// How many bytes at the end of an AppImage are its seal. What stands before them is what was built.
+/// How many bytes at the end of an AppImage are its seal. Everything before them is the built file.
 pub const SEAL: u64 = 512
 
-/// The lines signed for a feed of the application id whose bytes have the SHA-256 sum.
+/// The lines that are signed for a feed of the application `id`, where `sum` is the SHA-256 of the
+/// feed's bytes.
 pub fn feed_words(id: str, sum: str) -> str { "marrow feed 1\n${id}\n${sum}\n" }
 
-/// The signature in a feed's .sig: its last line. The one before it names the feed (feed_id), so that a host with no key can tell
-/// whose it is; nothing believes that line.
+/// The signature in a feed's .sig file, which is its last line. The line before it names the feed
+/// (`feed_id`) so that a server without the key can tell which feed it belongs to. Nothing trusts
+/// that line.
 pub fn last_line(text: str) -> str {
     let lines = text.trim().split("\n")
     if lines.is_empty() { "" } else { lines[lines.len() - 1].trim().clone() }
 }
 
-/// What a seal says, its signature in base64.
+/// What a seal says. `signature` is in base64.
 @derive(Eq, Show)
 pub struct Seal { id: str, version: str, build: str, signature: str = "" }
 
-/// Words and the signature, in base64, that is to be theirs.
+/// A text and the base64 signature that should match it.
 pub struct Signed { words: str, signature: str }
 
-/// The lines signed for the application s speaks of, whose bytes before the seal have the SHA-256 sum.
+/// The lines that are signed for the application that seal `s` describes, where `sum` is the
+/// SHA-256 of the file's bytes before the seal.
 pub fn app_words(s: Seal, sum: str) -> str { "marrow app 1\n${s.id}\n${s.version}\n${s.build}\n${sum}\n" }
 
-/// s as the last SEAL bytes of an AppImage; "" when it does not fit.
+/// `s` as the last `SEAL` bytes of an AppImage, or "" when it does not fit.
 pub fn seal_text(s: Seal) -> str {
     let text = "\nmarrow-seal 1 ${s.id} ${s.version} ${s.build} ${s.signature}"
     if text.len() + 1 > SEAL { return "" }
     "${text}${" ".repeat(SEAL - text.len() - 1)}\n"
 }
 
-/// The seal that text, the end of a file, is.
+/// The seal in `text`, which is the end of a file.
 pub fn read_seal(text: str) -> Option<Seal> {
     let w = text.trim().split(" ")
     if w.len() != 6 || w[0] != "marrow-seal" || w[1] != "1" { return .None }
@@ -42,19 +47,20 @@ pub fn read_seal(text: str) -> Option<Seal> {
     if seal_text(s) == text { .Some(s) } else { .None }
 }
 
-/// s decoded when it is n bytes in base64, written the one way there is.
+/// `s` decoded from base64, if it decodes to exactly `n` bytes and is written in the one canonical
+/// form.
 priv fn bytes_of(s: str, n: u64) -> Option<Vec<u8>> {
     let out = try { std.enc.base64_decode_vec(std.bytes.of_str(s), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => return .None }
     if out.len() == n { .Some(out) } else { .None }
 }
 
-/// Whether key is a public key as a description gives it: 32 bytes in base64.
+/// Whether `key` is a public key in the form a description gives it: 32 bytes in base64.
 pub fn is_key(key: str) -> bool { bytes_of(key, 32) is .Some(_) }
 
-/// What stands before the 32 bytes of a public key in the file OpenSSL reads.
+/// The bytes that come before the 32 bytes of a public key in the file format OpenSSL reads.
 priv const KEY_HEAD: [u8; 12] = [48, 42, 48, 5, 6, 3, 43, 101, 112, 3, 33, 0]
 
-/// key as a file OpenSSL reads.
+/// `key` as a file OpenSSL can read.
 priv fn key_file(key: Vec<u8>) -> str {
     let all: Vec<u8> = []
     for b in KEY_HEAD { all.push(b) }
@@ -62,10 +68,11 @@ priv fn key_file(key: Vec<u8>) -> str {
     "-----BEGIN PUBLIC KEY-----\n${std.enc.base64_str(all, std.enc.Base64.Standard)}\n-----END PUBLIC KEY-----\n"
 }
 
-/// Whether the signature of what is key's over its words. Two have to say so: the system's OpenSSL,
-/// which many have looked at, and Blood's own, which few have, but which reads these bytes where
-/// they are and not from files another program could change meanwhile. dir is a folder of the
-/// caller's own, where those files stand for a moment.
+/// Whether the signature in `what` was made with `key` over the words in `what`. Two verifiers must
+/// both agree. One is the system's OpenSSL, which many people have reviewed. The other is Blood's
+/// own, which few have reviewed, but which reads the bytes in memory instead of from files that
+/// another program could change meanwhile. `dir` is a folder that belongs to the caller; the files
+/// for OpenSSL are there for a moment.
 pub fn signed_by(key: str, what: Signed, dir: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let k = bytes_of(key, 32) ?? return false
     let s = bytes_of(what.signature, 64) ?? return false
@@ -87,7 +94,8 @@ pub fn signed_by(key: str, what: Signed, dir: str) -> bool needs { std.sys.Fs, s
     good
 }
 
-/// What a proof cut off by its app's end left in dir: the folders of processes that are no more.
+/// Removes what a check left in `dir` when its app quit halfway: the folders of processes that no
+/// longer run.
 priv fn swept(dir: str) needs { std.sys.Fs, std.sys.Process } {
     let all = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
     for e in all {
@@ -97,7 +105,7 @@ priv fn swept(dir: str) needs { std.sys.Fs, std.sys.Process } {
     }
 }
 
-/// The seal of the file at path, when key's holder made it over the bytes before it.
+/// The seal of the file at `path`, if the holder of `key` signed it over the bytes before it.
 pub fn sealed_by(key: str, path: str, dir: str) -> Option<Seal> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let size = size_of(path)
     if size <= SEAL { return .None }

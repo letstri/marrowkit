@@ -1,62 +1,66 @@
 namespace update
 
-// What an app holds: where its updates stand, told by the roles in work.blood, which it starts and reads a
-// little of each turn of its loop. How it is shown is the app's own.
+// The state an app keeps about its updates. The roles in work.blood report it; the app starts them
+// and reads a little of their output on each turn of its loop. How the state is shown is up to the
+// app.
 
-/// Where the updates of this app stand.
+/// The state of this app's updates.
 @derive(Eq, Show)
 pub enum State {
-    /// Nothing to say, or not looked yet.
+    /// Nothing to report, or no check has run yet.
     Idle,
-    /// A person asked, and it is being looked for.
+    /// The person asked for a check and it is running.
     Checking,
-    /// A person asked, and version is on its way.
+    /// The person asked for a check and `version` is downloading.
     Downloading { version: str, percent: u64 },
-    /// version is here, proved, and takes the app's place once it restarts. down when it is an older one that
-    /// its maker went back to; notes are the maker's words, plain text.
+    /// `version` is downloaded and proved, and replaces the app when it restarts. `down` is true
+    /// when it is an older version that the maker went back to. `notes` are the maker's release
+    /// notes, as plain text.
     Ready { version: str, notes: str, down: bool },
-    /// version did not start well, and the one before it is back.
+    /// `version` did not start well, and the previous version is back.
     Back { version: str },
-    /// A person asked: this is the newest there is.
+    /// The person asked for a check, and this is the newest version.
     Newest,
-    /// A person asked, and there can be no update: why, as a sentence.
+    /// The person asked for a check, and this app cannot update at all. `why` is a sentence.
     Refused { why: str },
-    /// A person asked, and it did not work this time: why, as a sentence.
+    /// The person asked for a check, and it failed this time. `why` is a sentence.
     Failed { why: str },
 }
 
 /// How an app updates itself.
 pub struct Settings {
-    /// The channel followed; "" is the one it was released in.
+    /// The channel to follow. "" means the channel the app was released in.
     channel: str = ""
-    /// Between two looks, and before the first, in nanoseconds.
+    /// The time between two checks, and before the first one, in nanoseconds.
     every: i64 = 21600000000000
     first: i64 = 20000000000
-    /// Started by its program instead of by macOS, and nothing said in a dialog. For tests: nothing is left in Launch Services.
+    /// For tests: the app is started through its program instead of through macOS, and no dialog is
+    /// shown, so nothing is left in Launch Services.
     bare: bool = false
 }
 
-/// How long the app's loop has to run before a new build counts as well started.
+/// How long the app's loop must run before a new build counts as started well.
 pub const WELL_AFTER: i64 = 5000000000
 
 /// The updates of the running app.
 pub struct Updates {
     state: State
     settings: Settings
-    /// Whether what goes on was asked for by a person, who then hears of whatever comes of it.
+    /// Whether the person asked for the current work. If so, they are told whatever comes of it.
     priv by_person: bool
-    /// When the loop began, and when to look next.
+    /// When the loop began, and when to check next.
     priv began: i64
     priv next: i64
-    /// Whether this is the first start of a new build, which still has to say it is well.
+    /// Whether this is the first start of a new build, which still has to report that it started
+    /// well.
     priv trial: bool
-    /// The roles at work, and what each has said since its last whole line.
+    /// The roles that are running, and what each has printed since its last complete line.
     priv roles: Vec<str>
     priv heard: Vec<std.bytes.Bytes>
     priv kids: Vec<std.sys.IoChild>
 }
 
-/// Starts to look at what the last run left; now is the loop's clock, in nanoseconds.
+/// Starts reading what the last run left. `now` is the loop's clock, in nanoseconds.
 pub fn Updates.open(settings: Settings, now: i64) -> Updates needs { std.sys.Process } {
     let u = Updates {
         state: State.Idle,
@@ -75,14 +79,16 @@ pub fn Updates.open(settings: Settings, now: i64) -> Updates needs { std.sys.Pro
 
 priv fn Updates.busy(u: Updates, role: str) -> bool { u.roles.contains(role) }
 
-/// Starts a role in a session of its own, so that it may outlive the app; what it says is read by tick.
+/// Starts a role in a session of its own, so that it can outlive the app. `tick` reads what it
+/// prints.
 priv fn Updates.start(mut u: Updates, role: str, how: str) -> bool needs { std.sys.Process } {
     let program = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => return false }
     let cut = program.rfind("/") ?? return false
     let dir = program[0..cut].clone()
-    // A Linux package's own start puts a role on a mount that does not go with the app's.
+    // A Linux package's own launcher would put a role on a mount that goes away with the app, so
+    // the role is started through "start" instead.
     if dir.ends_with("/lib${program[cut..program.len()]}") { program = "${dir}/start" }
-    // A program run from its source has nothing to look at.
+    // A program run from its source has nothing to update.
     else if !dir.ends_with(".app/Contents/MacOS") { return false }
     let cmd = std.sys.command(program)
     for w in [WORD.clone(), role.clone(), "${std.sys.Process.pid()}", u.settings.channel.clone(), how.clone()] {
@@ -101,14 +107,15 @@ priv fn Updates.start(mut u: Updates, role: str, how: str) -> bool needs { std.s
     true
 }
 
-/// Lets go of role i: stopped with all it started, or left to its work.
+/// Lets go of role `i`: with `stop` it is stopped together with everything it started, otherwise it
+/// is left to finish.
 priv fn Updates.drop(mut u: Updates, i: u64, stop: bool) needs { std.sys.Process } {
     let kid = u.kids.remove(i) ?? return
     if stop { kid.abort() } else { let_be(move kid) }
     let _ = try { u.roles.remove(i)?; u.heard.remove(i)?; true } catch { std.NotFound { .. } => false }
 }
 
-/// Looks for an update because a person asked, so whatever comes of it is told.
+/// Checks for an update because the person asked, so they are told whatever comes of it.
 pub fn Updates.check(mut u: Updates, now: i64) needs { std.sys.Process } {
     if u.state is .Ready { .. } { return }
     u.by_person = true
@@ -117,8 +124,9 @@ pub fn Updates.check(mut u: Updates, now: i64) needs { std.sys.Process } {
     u.state = if u.start("fetch", "asked") { State.Checking } else { State.Refused { why: SOURCE.clone() } }
 }
 
-/// Reads what has been said since the last turn, looks for an update when it is time, and says a new build is
-/// well once its loop has run for WELL_AFTER. Call it each turn of the loop; whether state changed.
+/// Call this on each turn of the loop. It reads what the roles printed since the last turn, starts
+/// a check when one is due, and reports that a new build started well once its loop has run for
+/// `WELL_AFTER`. Returns whether `state` changed.
 pub fn Updates.tick(mut u: Updates, now: i64) -> bool needs { std.sys.Process } {
     let was = u.state.clone()
     let i = 0u64
@@ -131,13 +139,13 @@ pub fn Updates.tick(mut u: Updates, now: i64) -> bool needs { std.sys.Process } 
             u.take(t)
         }
         if over && u.roles[i] == "fetch" {
-            // It ended without a word.
+            // The role ended without printing anything.
             if u.by_person && (u.state is .Checking || u.state is .Downloading { .. }) {
                 u.state = State.Failed { why: UNREACHED.clone() }
             }
             u.by_person = false
         }
-        // One that follows a first start has to outlive this process.
+        // A role that watches a first start has to outlive this process.
         if follows || over { u.drop(i, false) } else { i += 1 }
     }
     if u.trial && now - u.began > WELL_AFTER { u.well() }
@@ -148,7 +156,7 @@ pub fn Updates.tick(mut u: Updates, now: i64) -> bool needs { std.sys.Process } 
     u.state != was
 }
 
-/// The whole lines kid has written, without waiting, and whether it has ended.
+/// The complete lines `kid` has printed so far, read without waiting, and whether it has ended.
 priv fn hear(mut kid: std.sys.IoChild, mut heard: std.bytes.Bytes) -> (Vec<str>, bool) {
     let over = false
     for _ in 0..64u64 {
@@ -169,14 +177,16 @@ priv fn hear(mut kid: std.sys.IoChild, mut heard: std.bytes.Bytes) -> (Vec<str>,
     (lines[0..lines.len() - 1].to_vec(), over)
 }
 
-/// What one line changes. Without a person asking only what there is to do is told.
+/// Applies one message from a role to the state. When the person did not ask, only messages that
+/// call for an action change it.
 priv fn Updates.take(mut u: Updates, t: Told) {
     match t.what {
         "ready" => { u.state = State.Ready { version: t.version.clone(), notes: t.text.clone(), down: t.down } },
         "back" => { u.state = State.Back { version: t.version.clone() } },
         "trial" => { u.trial = true },
         "downloading" => { if u.by_person { u.state = State.Downloading { version: t.version.clone(), percent: t.percent } } },
-        // Reached or not, what is ready stays ready; what is no longer to be had goes.
+        // Whether or not the server was reached, a release that is ready stays ready. One that is
+        // no longer offered is dropped.
         "failed" => { if u.by_person { u.state = State.Failed { why: t.text.clone() } } },
         "busy" => { if u.by_person { u.state = State.Failed { why: "Another update is still at work. Try again in a moment." } } },
         "refused" | "not" => { if u.by_person { u.state = State.Refused { why: t.text.clone() } } else if u.state is .Ready { .. } { u.state = State.Idle } },
@@ -185,17 +195,18 @@ priv fn Updates.take(mut u: Updates, t: Told) {
     }
 }
 
-/// Puts what was told away, as when a person has read it. What is ready stays ready.
+/// Clears what was reported, once the person has read it. A release that is ready stays ready.
 pub fn Updates.dismiss(mut u: Updates) { if !(u.state is .Ready { .. }) { u.state = State.Idle } }
 
-/// Says this build started well, sooner than WELL_AFTER would: the one before it is then let go.
+/// Reports that this build started well, without waiting for `WELL_AFTER`. The previous build is
+/// then deleted.
 pub fn Updates.well(mut u: Updates) needs { std.sys.Process } {
     u.trial = false
     let _ = u.start("well", "")
 }
 
-/// Has the ready version take the app's place once the app has quit, and start. True when the app is now to
-/// quit, as it does when a person quits it.
+/// Arranges for the ready version to replace the app and start, once the app has quit. Returns true
+/// when the app should now quit, the way it does when the person quits it.
 pub fn Updates.restart(mut u: Updates) -> bool needs { std.sys.Process } {
     if !(u.state is .Ready { .. }) { return false }
     let i = 0u64
@@ -203,8 +214,8 @@ pub fn Updates.restart(mut u: Updates) -> bool needs { std.sys.Process } {
     u.start("install", if u.settings.bare { "program" } else { "open" })
 }
 
-/// As the app quits. A new build that quits in good order started well; a download stops, and is gone on with
-/// the next time.
+/// Call this as the app quits. A new build that quits normally counts as started well. A download
+/// is stopped, and continues next time.
 pub fn Updates.close(move u: Updates) needs { std.sys.Process } {
     if u.trial || u.busy("look") { u.well() }
     while !u.kids.is_empty() { u.drop(0, u.roles[0] == "fetch") }
@@ -212,14 +223,14 @@ pub fn Updates.close(move u: Updates) needs { std.sys.Process } {
     Vec.drain_with(move kids) { move k => k.abort() }
 }
 
-/// How long the loop may sleep before the next tick is wanted, in milliseconds, at most most.
+/// How long the loop may sleep before `tick` should run again, in milliseconds, and at most `most`.
 pub fn Updates.wait_ms(u: Updates, now: i64, most: i64) -> i64 {
     if !u.kids.is_empty() { return std.num.min(most, 200) }
     let at = if u.trial { std.num.min(u.next, u.began + WELL_AFTER) } else { u.next }
     std.num.clamp((at - now) / 1000000 + 1, 1, most)
 }
 
-/// The state in a few words, "" while there is nothing to do or to answer.
+/// The state in a few words, or "" when there is nothing to do or to answer.
 pub fn State.words(s: State) -> str {
     match s {
         .Idle => "",
