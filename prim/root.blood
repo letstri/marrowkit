@@ -115,6 +115,27 @@ pub struct Root {
     rows: Vec<(u32, ui.Rect)> = [],
     /// The menu row a key highlighted last.
     sought: ui.Id = ui.Id.none(),
+    /// The popups the root holds for the app, in the order they opened (`held.blood`).
+    held: Vec<HeldPopup> = [],
+    /// Mistakes of the app that the root found, each a sentence, each once (`Root.fault`).
+    faults: Vec<str> = [],
+    /// The held popup the message being applied closed, and the value it closed with (`Root.answer`).
+    shut: Option<(str, u64)> = .None,
+    /// The held menu the message being applied is for, until `Root.took` has applied it.
+    asked: Option<str> = .None,
+    /// Closed menus that still hold something: letters typed on a shut select (`Root.menu`).
+    shut_menus: Vec<(str, Menu)> = [],
+    /// The context menu the root holds: the thing it is for, where it opened, its menu.
+    context: Context = Context {},
+    /// Where the nodes of components that keep their own state were in the last frame (`held_ids`).
+    parts: Vec<HeldParts> = [],
+    /// What `update` asked of the clipboard (`clipboard`, `paste`), until the loop has done it.
+    clip_out: Option<str> = .None,
+    clip_ask: bool = false,
+    /// The earliest time something drawn asked for another frame (`wake_at`), or 0.
+    wake: i64 = 0,
+    /// What the root's message being applied did (`Root.on`'s answer), for `Root.date`.
+    did: RootDid = RootDid.Nothing,
     /// What a layer waits for the pointer to rest for (`Rest`): its number, and since when (-1 once sent).
     resting: Option<(u64, i64)> = .None,
     /// The hover-card trigger the pointer is on.
@@ -952,6 +973,29 @@ pub enum RootMsg {
     Untoast { id: u64 },
     /// The tooltip was dismissed.
     Untip,
+    /// A control opens or closes the popup `name`, which the root holds (`held.blood`).
+    Popup { name: str, m: PopupMsg, kind: PopupKind, trigger: ui.Id },
+    /// For the menu or the select the root holds by `name`. `Root.took` applies it, in `update`,
+    /// since only the app knows the menu's entries.
+    Menu { name: str, m: MenuMsg },
+    /// A context menu was asked for. `Root.context_took` applies it, in `update`.
+    Context { m: ContextMsg },
+    /// For the combobox, the date picker or the command menu `name`, whose state the app keeps:
+    /// `Root.combo`, `Root.date` and `Root.command` pass them on, in `update`.
+    Combo { name: str, m: ComboMsg },
+    Date { name: str, m: DateMsg },
+    Command { name: str, m: CommandMsg },
+    /// For the sidebar `name`: `Root.side` passes it on.
+    Side { name: str, m: SidebarMsg },
+    /// The clipboard's text, after `Root.paste` asked for it.
+    Pasted { text: str },
+    /// The entry that runs the app hands `update` the messages it found after the last frame.
+    /// The root does nothing for it.
+    Deliver { batch: u64 },
+    /// Nothing happened in the window: the loop was woken for the app's own work.
+    Wake,
+    /// The window's close button was pressed in an app that asked to be asked.
+    CloseAsked,
 }
 
 /// What `Root.on` did that an app may want to react to.
@@ -967,14 +1011,30 @@ pub enum RootDid {
 /// It requests the focus the root wants from `ui`, moves focus where Tab or an arrow key goes,
 /// keeps a scroll key for the next frame, and applies a press, a scrollbar drag or a dismissal.
 pub fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid {
+    r.shut = .None
+    r.did = RootDid.Nothing
     match move e {
-        RootMsg.Focus { update } => return r.apply_focus(update, mut cmds),
+        RootMsg.Focus { update } => {
+            r.did = r.apply_focus(update, mut cmds)
+            return r.did
+        }
         RootMsg.Field { .. } => (),
         RootMsg.Off => r.off = true,
         RootMsg.Press { p } => r.press(p),
         RootMsg.Scroll { list, m } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].on(m) },
         RootMsg.Untoast { id } => r.untoast(id),
         RootMsg.Untip => r.tip.reset(),
+        RootMsg.Popup { name, m, kind, trigger } => { let _ = r.hold(name, m, kind, trigger) },
+        RootMsg.Menu { name, .. } => r.asked = .Some(name),
+        RootMsg.Context { .. } => r.asked = .Some(HELD_CONTEXT),
+        RootMsg.Combo { name, .. } => r.asked = .Some(name),
+        RootMsg.Date { name, .. } => r.asked = .Some(name),
+        RootMsg.Command { name, .. } => r.asked = .Some(name),
+        RootMsg.Side { name, .. } => r.asked = .Some(name),
+        RootMsg.Deliver { .. } => (),
+        RootMsg.Wake => (),
+        RootMsg.Pasted { .. } => (),
+        RootMsg.CloseAsked => (),
     }
     RootDid.Nothing
 }

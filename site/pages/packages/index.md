@@ -17,7 +17,6 @@ A package is ready-made code your app calls. Blood fetches it, and you never edi
 | [The app's own files](/packages/native): its fonts and pictures | `native` | once you build the app |
 | [Updates](/packages/update): the app updates itself | `update` | once other people have it |
 | [Text with undo](/packages/edit) | `edit` | only to change a text outside a field |
-| [Values worked out from others](/packages/rx) | `rx` | only when working them out each time is slow |
 | [Test a window](/packages/probe): press, type, read | `probe` | to test your windows |
 | [Picture of a window](/packages/snap) in a file | `snap` | for documents and tests |
 
@@ -25,13 +24,13 @@ The buttons, menus and tables are not packages. They are files copied into your 
 
 ## How to add one
 
-In your app's folder. This adds `rx`; every package's page has its own command.
+In your app's folder. This adds `route`; every package's page has its own command.
 
-{{adding rx}}
+{{adding route}}
 
 `package.blood` then names it, at the same version as the rest you have of MarrowKit, with what it may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
 
-Your code then calls it by its name, with nothing to import: `rx.Reactor.new()`.
+Your code then calls it by its name, with nothing to import: `route.History.new(…)`.
 
 ## How it fits together
 

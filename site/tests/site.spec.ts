@@ -247,8 +247,7 @@ test("the search finds a component, a function and a word by the keyboard alone,
     ["round_trips", /^route reference/, /\/packages\/route\/all#round-trips$/],
     ["route.Pattern", /^route reference/, /\/packages\/route\/all#pattern$/],
     ["prim", /^How controls behave$/, /\/packages\/prim$/],
-    ["reactive", /^Values worked out from others$/, /\/packages\/rx$/],
-    ["memoised", /./, /\/packages\//],
+    ["reactive", /^State$/, /\/guides\/state$/],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")
     const field = page.getByRole("combobox", { name: "Search" })

@@ -37,7 +37,7 @@ A control is found by the keys it is drawn under, from the outside in:
 
 After a button is pressed, the keyboard returns to one place. In Notes that is the field:
 
-```blood file=examples/path/4-keyboard/main.blood line="out = a.root.frame"
+```blood file=examples/path/4-keyboard/main.blood line="provide { ui.WindowHost }"
 ```
 
 ## Say that the key is there

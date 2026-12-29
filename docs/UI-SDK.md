@@ -162,7 +162,7 @@ Ours and not UI SDK's: the dock (tabs and splits), text selection across blocks 
 from one to the next (which the parity table therefore does not hold, but the kit's own tests), the editor, Markdown, the
 image viewer, the question card. They keep their behaviour and join the family of §4.
 
-**Counts** (marks in the two tables above): 188 same, 13 different and to follow, 18 different and ours stays, 29 missing, 8 rows not to be copied. The parity table has 134 scenarios, all held, and 7 of them hold ours to the Mac.
+**Counts** (marks in the two tables above): 187 same, 12 different and to follow, 18 different and ours stays, 28 missing, 7 rows not to be copied. The parity table has 134 scenarios, all held, and 7 of them hold ours to the Mac.
 
 ## 4. The composition
 

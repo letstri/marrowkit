@@ -24,7 +24,7 @@ type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: S
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
-const PACKAGES = ["rx", "route", "flow", "edit", "prim", "probe", "snap"]
+const PACKAGES = ["route", "flow", "edit", "prim", "probe", "snap"]
 /** The steps of the path whose app its pages show. */
 const STEPS = ["3-components", "6-screens"]
 export const keys = JSON.parse(read("site/keys.json")) as Record<string, Key[]>

@@ -8,8 +8,9 @@ namespace panes
 priv const SKELETON_BAR: f32 = 10.0
 priv const SKELETON_GAP: f32 = 14.0
 
-/// Draws the area of a suspense boundary, `w` by `h`, for every phase except `Shown` (which the
-/// caller draws).
+/// The area of a suspense boundary for an app that works out the phase itself: `w` by `h`, for
+/// every phase except `Shown` (which the caller draws). `suspense` is the one that takes the
+/// resource.
 ///
 /// At first it is blank, so that content which arrives quickly never flashes a fallback. Then it
 /// shows a skeleton: as many dithered bars as fit, in the muted colour. Their widths vary in turn,
@@ -20,7 +21,7 @@ priv const SKELETON_GAP: f32 = 14.0
 /// The area has the same size in every phase, so nothing around it moves when the phase changes.
 /// The bars and the failure fade in. The real content replaces them at once, because it is what the
 /// person was waiting for.
-pub fn suspense<Msg>(
+pub fn suspense_with<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     phase: flow.Phase,
@@ -49,3 +50,79 @@ pub fn suspense<Msg>(
     }
 }
 priv const SKELETON_STEP_NS: u64 = 240000000
+
+/// What a `suspense` call may leave out: the room it keeps while there is nothing to show.
+@derive(Copy)
+pub struct SuspenseOpts {
+    w: f32 = 320.0,
+    h: f32 = 96.0,
+    /// When the screen came up before its data, if it did (`route.History.early_at`): the bars
+    /// then stay `flow.SUSPENSE_HOLD` from that moment, not from when the data was asked for.
+    since: i64 = 0,
+}
+
+/// A suspense boundary: `body` drawn once `res` has a value, and until then what stands in its
+/// place.
+///
+///     suspense(mut v, "price", a.price, Msg.AskPrice, r, t) { mut v =>
+///         if a.price.value() is .Some(price) { v.text("p", "$price", …) }
+///     }
+///
+/// The body reads the value from the app's state: Blood does not let a boundary lend a value
+/// to its body beside the view.
+///
+/// - Nothing for a moment (`flow.SUSPENSE_DELAY`), so a fast answer never flashes; then bars,
+///   which stay at least `flow.SUSPENSE_HOLD` once shown.
+/// - A failure: why, in the resource's own words, and a Retry button that sends `retry`.
+/// - A value being asked for again stays on screen until the new one comes.
+///
+/// The room kept while there is no value is `w:` by `h:`. The clock is the root's (`r.now()`,
+/// which `update` passes to `Resource.ask`, `resolve` and `fail`), Reduce Motion is the theme's,
+/// and the boundary asks the loop for the frame in which its phase changes.
+@inline
+pub fn suspense<Msg: std.Clone, T: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    res: flow.Resource<T>,
+    retry: Msg,
+    r: prim.Root,
+    t: Theme,
+    o: SuspenseOpts = SuspenseOpts {},
+    body: |mut ui.View<Msg>| -> (),
+) {
+    // What stands in the content's place is drawn by a function of its own: a closure here that
+    // held `res` or `retry` would, in Blood 0.0.26, take them from the caller's state for good.
+    suspense_until(mut v, key, res, retry.clone(), r, t, o)
+    if suspense_phase_of(res, r.now(), o.since) == .Shown { body(mut v) }
+}
+
+/// The phase a boundary is in at `now`. One shown since `since` before its value came (0: it
+/// was not) shows bars at once, and keeps them their least time.
+priv fn suspense_phase_of<T>(res: flow.Resource<T>, now: i64, since: i64) -> flow.Phase {
+    let phase = res.phase(now)
+    if since > 0 && phase != .Failed && (res.is_pending() || now < since + flow.SUSPENSE_HOLD) { return .Fallback }
+    phase
+}
+
+/// What stands in the content's place: nothing, bars, or the failure over Retry. It asks the
+/// loop for the frame in which that changes.
+priv fn suspense_until<Msg: std.Clone, T: std.Clone>(mut v: ui.View<Msg>, key: str, res: flow.Resource<T>, move retry: Msg, r: prim.Root, t: Theme, o: SuspenseOpts) {
+    let now = r.now()
+    let phase = suspense_phase_of(res, now, o.since)
+    if o.since > 0 && phase == .Fallback && !res.is_pending() && now < o.since + flow.SUSPENSE_HOLD { prim.wake_at(mut v, o.since + flow.SUSPENSE_HOLD) }
+    // The frame in which a blank turns to bars, or held bars to the content.
+    if phase == .Waiting { prim.wake_at(mut v, res.asked_at + flow.SUSPENSE_DELAY) }
+    if phase == .Fallback && !res.is_pending() { prim.wake_at(mut v, res.asked_at + flow.SUSPENSE_DELAY + flow.SUSPENSE_HOLD) }
+    if phase == .Shown { return }
+    if phase != .Failed {
+        suspense_with(mut v, key, phase, o.w, o.h, t.still, t) { mut _v => }
+        return
+    }
+    // The failure, in the room `suspense_with` keeps.
+    v.col(key, ui.Box { w: .Fixed { pt: o.w }, h: .Fixed { pt: o.h }, gap: SKELETON_GAP }) { mut v =>
+        v.col("failed", ui.Box { style: appear(mut v), w: .Fill }) { mut v =>
+            v.text_box("why", res.error(), .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_MD, SANS), color: .Some(t.muted) }))
+            button(mut v, "retry", "Retry", .Some(retry.clone()), t, kind: .Outline, size: .Sm)
+        }
+    }
+}

@@ -1,39 +1,30 @@
 ---
-title: Values that follow others
-line: A sum or a filtered list, worked out again only when what it depends on changes.
+title: State
+line: An app's state is a plain struct. What is worked out from it is a plain field, set where the data changes.
 section: Advanced
 order: 22
 ---
 
-Most apps do not need this: Notes sorts its list at every drawing, and nobody can tell. Take it when working something out each time makes the app slow.
+There is no store and there are no signals. `App` is a struct, `update` changes it, and `draw` reads it again after every message.
 
-`rx` does it, and needs no window. A new program to try it in:
+Most of what is worked out needs no place at all: Notes sorts its list at every drawing, and nobody can tell.
 
-```sh typed=step
-blood new hello
-cd hello
-marrow add rx
-```
+When working something out each time is slow, keep it in a field, and set it in the one function that changes what it depends on:
 
-In `main.blood`:
+```blood typed=step name=app.blood
+pub struct App {
+    tasks: Vec<Task> = [],
+    /// How many are not done. Set by `keep`, read by `draw`.
+    left: u64 = 0,
+}
 
-```blood typed=step name=main.blood
-namespace hello
-
-pub fn main() {
-    let r = rx.Reactor.new()
-    let price = r.signal(300u64)
-    let total = r.memo(0u64)
-    let _ = price.set(mut r, 450)
-    let sum = total.get(mut r) { mut r => price.get(mut r) * 2 }.get(mut r)
-    provide { std.sys.Host } { std.sys.Stdio.eprintln("$sum") }
+/// The one way the tasks change.
+fn App.keep(mut a: App, move tasks: Vec<Task>) {
+    a.left = tasks.count(|t| !t.done)
+    a.tasks = move tasks
 }
 ```
 
-```sh typed=step
-blood run
-```
+`update` calls `keep`, and `draw` reads `a.left`. [The tasks example](https://github.com/wannabespace/marrowkit/tree/main/examples/tasks) is written this way.
 
-It prints `900`. A signal is a value you set. A memo is worked out from signals, and asked again it gives what it has until one of them changes.
-
-[`rx` in full](/packages/rx)
+What comes from outside the program, and has to be waited for, is a [`flow.Resource`](/packages/flow).

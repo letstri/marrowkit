@@ -14,7 +14,7 @@ pub struct DatePickerOpts {
 /// Text that does not name a day that can be picked stays as it was typed and sets `p.refused`, so
 /// that `labelled` can say why. The field's button opens the calendar, and so does Option-Down.
 /// `placeholder` should show how a date is written.
-pub fn date_picker<Msg: std.Clone + std.Storable>(
+pub fn date_picker_with<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -44,7 +44,7 @@ priv const DATE_PAD: f32 = SPACE_2
 /// and shows the picked day, or today when none is picked. A press or Enter on a day picks it and
 /// closes the panel. Escape, a press outside it, and Tab past its last control close it too. Its
 /// `prim.Layer` comes from `date_picker_layer`.
-pub fn date_picker_panel<Msg: std.Clone>(
+pub fn date_picker_panel_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     p: prim.DatePicker,
@@ -83,4 +83,34 @@ pub fn date_picker_layer<Msg>(
 /// scope `under`. When the keyboard leaves the field, the typed text is applied.
 pub fn date_picker_heard(mut p: prim.DatePicker, did: prim.RootDid, under: ui.Id, key: str) -> prim.DateDid {
     p.heard(did, date_picker_field(under, key))
+}
+
+/// The message that carries `m` to the date picker `name`.
+priv fn date_msg<Msg: prim.Rooted>(name: str, move m: prim.DateMsg) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Date { name: name.clone(), m }) }
+
+/// The field of a date picker, `w` wide, announced as `name`. The app keeps its state, `p`; the
+/// root finds its nodes and lists its layer.
+///
+///     date_picker(mut v, "due", "Due", a.due, 240.0, t, placeholder: "1 October 2026")   // where the field stands
+///     date_picker_panel(mut v, "due", a.due, r, t)                                       // after the page
+///     Msg.Kit { e } => { let _ = r.date(e, "due", mut a.due) }                           // in update
+///
+/// What is typed is parsed when Enter is pressed or the keyboard leaves the field, and then
+/// written out in full; text that names no day that can be picked sets `p.refused`. The field's
+/// button opens the calendar, and so does Option-Down.
+pub fn date_picker<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, p: prim.DatePicker, w: f32, t: Theme, o: DatePickerOpts = DatePickerOpts {}) {
+    date_picker_with(mut v, key, name, p, w, t, { move m => date_msg<Msg>(key, move m) }, o)
+    let under = v.scope_id()
+    prim.held_ids(mut v, key, .Parts, [("f", date_picker_field(under, key)), ("b", date_picker_box(under, key))])
+}
+
+/// The calendar of the date picker `key`, drawn while it is open, against its field. Declare it
+/// after the page, outside any scroll view.
+pub fn date_picker_panel<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, p: prim.DatePicker, r: prim.Root, t: Theme) {
+    if !p.open { return }
+    let box = r.part(key, "b")
+    let .Some(anchor) = r.rect(box) else { return }
+    let (vp, under, panel) = (ui.Rect.new(0.0, 0.0, v.width(), v.height()), v.scope_id(), prim.held_key(key))
+    date_picker_panel_with(mut v, panel, p, anchor, vp, r, t.body, t, { move m => date_msg<Msg>(key, move m) })
+    prim.held_ids(mut v, key, .Date, [("p", panel_id(under, panel)), ("b", box)])
 }

@@ -14,8 +14,8 @@ pub const SCRIM_LEVEL: f32 = 0.5
 @derive(Copy)
 pub struct DialogOpts { w: f32 = DIALOG_W }
 
-/// A modal dialog: a card with `title` and `body` over a backdrop that dims the window and
-/// blocks every press. It draws nothing while `p` is closed.
+/// A modal dialog whose `prim.Popup` the app holds itself: what `dialog` draws, for an app that
+/// lists its own layers. It draws nothing while `p` is closed.
 ///
 /// `body`, the block after the call, lays out the text, the fields and then `dialog_actions`.
 /// The card is `DIALOG_W` wide unless the call says `w:`, and narrower in a window that has no
@@ -34,7 +34,7 @@ pub struct DialogOpts { w: f32 = DIALOG_W }
 /// A screen reader hears a dialog named `title`. The backdrop and the card fade in; the dialog
 /// takes input while it fades in and disappears at once.
 @inline
-pub fn dialog<Msg: std.Clone + std.Storable>(
+pub fn dialog_with<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     title: str,
@@ -66,6 +66,8 @@ pub fn dialog<Msg: std.Clone + std.Storable>(
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.col("card", ui.Box { style: card, w: .Fixed { pt: wide }, gap: SPACE_4 }) { mut v =>
                 v.describe_dialog()
+                // By this mark the root finds the card of a dialog it holds (`dialog`).
+                prim.held_panel(mut v, key, prim.PopupKind.Dialog)
                 v.describe_pane_title(title)
                 v.text("title", prim.ellipsize(mut v, title, ui.Font.sized(TEXT_H3, SANS_MEDIUM), wide - DIALOG_PAD * 2.0 - HAIRLINE * 2.0), ink(mut v, TEXT_H3, SANS_MEDIUM, t.fg))
                 v.describe_heading()
@@ -73,6 +75,48 @@ pub fn dialog<Msg: std.Clone + std.Storable>(
             }
         }
     }
+}
+
+/// A modal dialog: a card with `title` and `body` over a backdrop that dims the window and
+/// blocks every press. The root holds it by its name, `key`.
+///
+///     dialog(mut v, "rename", "Rename the note", r, t) { mut v =>
+///         text_field(…)
+///         dialog_actions(mut v) { mut v => button(mut v, "ok", "Rename", .Some(Msg.Rename), t) }
+///     }
+///
+/// Declare it after the page, outside any scroll view. `update` opens it with
+/// `r.open("rename")` and closes it with `r.close("rename")`; Escape and Cmd+. close it too. A
+/// press on the backdrop does nothing. Focus stays inside it, goes to the control marked
+/// `prim.autofocus` (else the first) when it opens, and back to where it was when it closes.
+///
+/// `enter:` is the message Enter sends from a field, a checkbox or a radio: the action of the
+/// default button. `w:` is the card's width.
+@inline
+pub fn dialog<Msg: prim.Rooted + std.Clone + std.Storable>(
+    mut v: ui.View<Msg>,
+    key: str,
+    title: str,
+    r: prim.Root,
+    t: Theme,
+    enter: Option<Msg> = .None,
+    o: DialogOpts = DialogOpts {},
+    body: |mut ui.View<Msg>| -> (),
+) {
+    if !r.is_open(key) { return }
+    let (under, panel) = (v.scope_id(), prim.held_key(key))
+    dialog_with(mut v, panel, title, r.popup(key), enter, t, { e => prim.held_msg<Msg>(key, e, prim.PopupKind.Dialog, ui.Id.none()) }, o) { mut v => body(mut v) }
+    modal_over(mut v, dialog_id(under, panel), r)
+}
+
+/// Declares the root's keys again above a modal layer the root lists, whose node is `panel`:
+/// it covers the keys under it. So Tab works inside it, and a panel that opens over it closes
+/// on Escape and a press outside. Only the modal layer opened last declares them.
+pub fn modal_over<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, panel: ui.Id, r: prim.Root) {
+    let layers: Vec<prim.Layer<Msg>> = r.layers_held()
+    let modal = [l.scope.root for l in layers if l.scope.modal]
+    if modal.is_empty() || modal[modal.len() - 1] != panel { return }
+    prim.over(mut v, r, layers, { move e => prim.Rooted.root<Msg>(e) })
 }
 
 /// A non-modal dialog: a card `w` wide with its top left corner at `at`, kept inside the window
@@ -153,19 +197,20 @@ pub fn dialog_actions<Msg>(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) 
 
 /// What a `confirm` call may leave out: what the answer means (`text`) and the labels of its
 /// two buttons. Fill it with labels:
-/// `confirm(mut v, "sure", "Delete this note?", a.ask, t, wrap, yes: "Delete", destructive: true)`.
+/// `confirm_with(mut v, "sure", "Delete this note?", a.ask, t, wrap, yes: "Delete", destructive: true)`.
 ///
 /// `no` is an Outline button and comes first. `yes` is Destructive when `destructive` is set,
 /// else Primary. The dialog opens with focus on `no`, so pressing Enter right away is safe.
 pub struct ConfirmOpts { text: str = "", yes: str = "OK", no: str = "Cancel", destructive: bool = false }
 
-/// A confirmation dialog showing `c`, drawn while `ask` is open.
+/// A confirmation dialog whose `prim.Popup` the app holds itself: what `confirm` draws, for an
+/// app that lists its own layers. It shows `c` while `ask` is open.
 ///
 /// Every answer closes it through `wrap`, and `Popup.on` then returns `Closed` with the value 1
 /// for `yes` and 0 for `no`, Escape and Cmd+.. If the confirmed action takes a while, set
 /// `ask.busy` instead of passing the close message on, and call `ask.done()` when the action
 /// has finished: the dialog stays open with `yes` showing a spinner.
-pub fn confirm<Msg: std.Clone + std.Storable>(
+pub fn confirm_with<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     title: str,
@@ -175,7 +220,7 @@ pub fn confirm<Msg: std.Clone + std.Storable>(
     c: ConfirmOpts = ConfirmOpts {},
 ) {
     let (yes, no) = (wrap(prim.PopupMsg.Close { why: .ClosePress, value: 1 }), wrap(prim.PopupMsg.Close { why: .ClosePress }))
-    dialog(mut v, key, title, ask, .None, t, { e => wrap(e) }) { mut v =>
+    dialog_with(mut v, key, title, ask, .None, t, { e => wrap(e) }) { mut v =>
         if !c.text.is_empty() { dialog_text(mut v, "text", c.text, t) }
         dialog_actions(mut v) { mut v =>
             // Both words whole while they fit side by side; else each in its half.
@@ -188,4 +233,20 @@ pub fn confirm<Msg: std.Clone + std.Storable>(
             button_as(mut v, "yes", "", "", 0, prim.ellipsize(mut v, c.yes, font, most), c.yes, if c.destructive { .Destructive } else { .Primary }, .Default, State { busy: ask.busy }, .Some(yes.clone()), t)
         }
     }
+}
+
+/// A confirmation dialog the root holds by its name, `key`: a question, and two buttons.
+///
+///     confirm(mut v, "sure", "Delete this note?", r, t, text: "It cannot be brought back.", yes: "Delete", destructive: true)
+///
+/// Declare it after the page. `update` opens it with `r.open("sure")` and reads the answer in
+/// the arm of the root's messages: `r.answer(e, "sure")` is `.Some(1)` for `yes` and `.Some(0)`
+/// for `no`, Escape and Cmd+.. If the confirmed action takes a while, call
+/// `r.set_busy("sure", true)` when the answer comes: the dialog stays open with `yes` showing a
+/// spinner until `r.set_busy("sure", false)`.
+pub fn confirm<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, title: str, r: prim.Root, t: Theme, c: ConfirmOpts = ConfirmOpts {}) {
+    if !r.is_open(key) { return }
+    let (under, panel) = (v.scope_id(), prim.held_key(key))
+    confirm_with(mut v, panel, title, r.popup(key), t, { e => prim.held_msg<Msg>(key, e, prim.PopupKind.Dialog, ui.Id.none()) }, c)
+    modal_over(mut v, dialog_id(under, panel), r)
 }

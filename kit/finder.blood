@@ -119,7 +119,7 @@ priv fn bind_keys<Msg: std.Clone>(mut v: ui.View<Msg>, keys: Vec<(ui.KeyIn, ui.M
 ///
 /// Enter chooses the highlighted command, as a press does. Escape first clears what was typed, then
 /// goes back one page. Backspace in an empty field goes back one page.
-pub fn command<Msg: std.Clone + std.Storable>(
+pub fn command_with<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     c: prim.Command,
@@ -188,7 +188,7 @@ pub fn command_rows(under: ui.Id, key: str) -> ui.Id { under.child(key).child("b
 /// command's own shortcut works here too. Its `prim.Layer` comes from `command_layer`, and its rows
 /// are at `command_dialog_rows(scope, key)`. It appears the way a dialog does, and at once when a
 /// key opened it.
-pub fn command_dialog<Msg: std.Clone + std.Storable>(
+pub fn command_dialog_with<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     c: prim.Command,
@@ -266,7 +266,7 @@ pub struct ComboboxOpts {
 /// where Backspace removes the focused one.
 ///
 /// `refused` works as in a text field. The label, hint and error come from `labelled`.
-pub fn combobox<Msg: std.Clone + std.Storable>(
+pub fn combobox_with<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -347,7 +347,7 @@ pub fn combobox_box(under: ui.Id, key: str) -> ui.Id { under.child(key).child("b
 /// is placed against `anchor`, the box of its field, inside the window `vp`, and it is as wide as
 /// the field. A press outside it closes it, and the press still goes to whatever is under it. Its
 /// `prim.Layer` comes from `combobox_layer`, and its rows are at `combobox_rows(scope, key)`.
-pub fn combobox_list<Msg: std.Clone>(
+pub fn combobox_list_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     c: prim.Combo,
@@ -399,3 +399,61 @@ pub fn combobox_layer<Msg>(
 /// Call this in `update` after `Root.on`, with the message the root sent, for the combobox `key`
 /// declared in the scope `under`. It makes a press in the field open the list.
 pub fn combobox_heard(mut c: prim.Combo, e: prim.RootMsg, under: ui.Id, key: str) { c.heard(e, combobox_field(under, key)) }
+
+/// The message that carries `m` to the combobox `name`.
+priv fn combo_msg<Msg: prim.Rooted>(name: str, move m: prim.ComboMsg) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Combo { name: name.clone(), m }) }
+
+/// The message that carries `m` to the command menu `name`.
+priv fn command_msg<Msg: prim.Rooted>(name: str, move m: prim.CommandMsg) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Command { name: name.clone(), m }) }
+
+/// The field of a combobox, `w` wide, announced as `name`. The app keeps its state, `c`; the
+/// root finds its nodes and lists its layer.
+///
+///     combobox(mut v, "city", "City", a.city, 240.0, t)        // where the field stands
+///     combobox_list(mut v, "city", a.city, r, t)               // after the page
+///     Msg.Kit { e } => { let _ = r.combo(e, "city", mut a.city) }   // in update
+///
+/// The field shows what is chosen. Typing in it filters the options of the list. A press in the
+/// field, its chevron, Down, Up and typing all open the list; Enter chooses the highlighted
+/// option; Escape and Tab close the list and change nothing. With `c.many` the chosen options
+/// are chips above the field (`combobox_with` says how they are removed).
+pub fn combobox<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, c: prim.Combo, w: f32, t: Theme, o: ComboboxOpts = ComboboxOpts {}) {
+    combobox_with(mut v, key, name, c, w, t, { move m => combo_msg<Msg>(key, move m) }, o)
+    let under = v.scope_id()
+    prim.held_ids(mut v, key, .Parts, [("f", combobox_field(under, key)), ("b", combobox_box(under, key))])
+}
+
+/// The list of the combobox `key`, drawn while it is open, as wide as its field and against it.
+/// Declare it after the page, outside any scroll view. `none:` is what it says when nothing is
+/// found.
+pub fn combobox_list<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Combo, r: prim.Root, t: Theme, none: NoneFound = NoneFound {}) {
+    if !c.open { return }
+    let (box, field) = (r.part(key, "b"), r.part(key, "f"))
+    let .Some(anchor) = r.rect(box) else { return }
+    let (vp, under, panel) = (ui.Rect.new(0.0, 0.0, v.width(), v.height()), v.scope_id(), prim.held_key(key))
+    combobox_list_with(mut v, panel, c, anchor, vp, none, r, t.body, t, { move m => combo_msg<Msg>(key, move m) })
+    prim.held_ids(mut v, key, .Combo, [("p", panel_id(under, panel)), ("r", combobox_rows(under, panel)), ("f", field), ("b", box)])
+}
+
+/// A command menu over the window, drawn while `c.open`: a card near the top, over a scrim, its
+/// field with the keyboard. The app keeps its state, `c`; the root lists its layer.
+///
+///     command_dialog(mut v, "find", a.find, "Type a command", r, t)    // after the page
+///     Msg.Kit { e } => if r.command(e, "find", mut a.find) is prim.CommandDid.Took { key } { a.run(key) }
+///
+/// A press outside the card closes it, and so does Escape once there is nothing left to undo.
+pub fn command_dialog<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, c: prim.Command, placeholder: str, r: prim.Root, t: Theme, none: NoneFound = NoneFound {}) {
+    if !c.open { return }
+    let (under, panel) = (v.scope_id(), prim.held_key(key))
+    command_dialog_with(mut v, panel, c, placeholder, none, r, t, { move m => command_msg<Msg>(key, move m) })
+    prim.held_ids(mut v, key, .Command, [("p", command_dialog_id(under, panel)), ("r", command_dialog_rows(under, panel))])
+    modal_over(mut v, command_dialog_id(under, panel), r)
+}
+
+/// A command menu in the layout, `w` wide: its field and its list. The app keeps its state, `c`.
+/// `update` passes the root's messages on with `r.command(e, key, mut a.find)`.
+pub fn command<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, c: prim.Command, placeholder: str, w: f32, r: prim.Root, t: Theme, none: NoneFound = NoneFound {}) {
+    let under = v.scope_id()
+    command_with(mut v, key, c, placeholder, w, none, r, t, { move m => command_msg<Msg>(key, move m) })
+    prim.held_ids(mut v, key, .Parts, [("r", command_rows(under, key))])
+}

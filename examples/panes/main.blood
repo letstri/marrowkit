@@ -6,30 +6,12 @@ pub fn main() -> u8 {
     // With `--site <folder>` it writes a static page and opens no window (site.blood).
     provide { std.sys.Host } { if site_asked() is .Some(code) { return code } }
     provide { ui.WindowHost, std.sys.Host } {
-        let r = ui.app.Runner.open<u64, Msg>()
-        defer r.close()
-        for f in FACES { r.font(f.0, "fonts/${f.1}") }
         let kept = flow.Kept { dir: ".panes" }
         let a = App {}
         // The layout of last time, one empty pane when there is none.
         let was = kept.read("layout")
         if !was.is_empty() { a.tiles = prim.parse_tiles(was) }
-        while r.next(mut a, { _a, mut sh => sh.window(WINDOW, "Panes", 900.0, 600.0) }, draw, update) {
-            let _ = kept.save("layout", a.tiles.text())
-            let .Some(ix) = r.find_slot(WINDOW) else { continue }
-            let out = prim.FrameOut {}
-            if move r.take_slot(ix) is .Some(lw) {
-                out = a.root.frame(mut lw.session.scene, prim.FrameIn { now: std.perf.now_ns().to_i64() }, [], ui.Id.none())
-                if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
-                for s in out.announcements { let _ = lw.sh.a11y_announce(s.text, !s.assertive) }
-                r.restore_slot(ix, move lw)
-            }
-            for m in out.sends([], { move e => Msg.Root { e } }) { let _ = r.send(mut a, WINDOW, m.clone(), update) }
-            if out.again { r.invalidate(WINDOW) }
-            r.set_idle_wait_ms(out.wait_ms(10000))
-        }
-        0
+        // Once a turn the layout is written, if it changed.
+        run_each("Panes", 900.0, 600.0, move a, draw, update, { mut a, mut _turn => let _ = kept.save("layout", a.tiles.text()) })
     }
 }
-
-priv const WINDOW: u64 = 0
