@@ -1,73 +1,82 @@
 namespace prim
 
-// A pane at a window's side: how wide it is, whether it shows, which of its sections are folded and
-// where the keyboard goes in it, with no look. The kit's `sidebar` and `sidebar_list` draw it.
+// The behaviour of a sidebar, a pane at the side of a window: how wide it is, whether it is shown,
+// which of its sections are collapsed, and where the keyboard goes inside it. It has no look. The
+// kit's `sidebar` and `sidebar_list` draw it.
 
-/// What a sidebar heard.
+/// A message to a sidebar.
 @derive(Eq)
 pub enum SidebarMsg {
-    /// A row pressed, or Enter on it; its `Aside`, the button at its end.
+    /// `Take`: a row was pressed, or Enter was pressed on it. `Aside`: the button at the end of a
+    /// row was pressed.
     Take { key: str },
     Aside { key: str },
     Fold { section: str, open: bool },
-    /// An arrow, to the row whose node is `row`, the `at`-th of those that show, `y` points down the list.
+    /// An arrow key moved to the row whose node is `row`. It is row number `at` of the rows shown,
+    /// and `y` points down the list.
     Go { row: ui.Id, at: u64, y: f32 },
-    /// Its button, or the app's own key: hides or shows it. `narrow`, the window has no room beside the page (`Sidebar.narrow`).
+    /// The sidebar's button, or the app's own shortcut, was used: hide or show the sidebar.
+    /// `narrow` says that the window has no room for it beside the page (see `Sidebar.narrow`).
     Toggle { narrow: bool },
-    /// Its divider, which goes no further than `most` in the window it is in (`Sidebar.room_in`).
+    /// A message from the sidebar's divider. The sidebar can be made at most `most` wide in the
+    /// current window (see `Sidebar.room_in`).
     Edge { m: DividerMsg, most: f32 },
-    /// A press on nothing of it while it stands over the page.
+    /// A press inside the sidebar that hit no control, while the sidebar is open over the page. The
+    /// sidebar stays open.
     Stay,
 }
 
-/// `Changed`: what an app keeps from one launch to the next (`w()`, `open()`, `shut`) is another.
+/// `Changed` means that something an app saves between launches is different now: `w()`, `open()`
+/// or `shut`.
 @derive(Eq)
 pub enum SidebarDid { Nothing, Took { key: str }, Aside { key: str }, Changed }
 
-/// The least a page keeps beside a sidebar; with less, the sidebar opens over it.
+/// The smallest width the page keeps beside a sidebar. If there is less room, the sidebar opens
+/// over the page instead.
 pub const BESIDE_LEAST: f32 = 320.0
 
-/// How wide a sidebar may be, unless it says.
+/// The default limits on a sidebar's width.
 pub const SIDE_ROOM: Room = Room { least: 180.0, most: 400.0, start: 240.0, folds: true }
 
 pub struct Sidebar {
-    /// Its divider: how wide it is, 0 hidden.
+    /// The sidebar's divider. Its `size` is the sidebar's width, or 0 when the sidebar is hidden.
     edge: Divider = Divider { size: 240.0 },
     room: Room = SIDE_ROOM,
-    /// The keys of the sections folded.
+    /// The keys of the collapsed sections.
     shut: Vec<str> = [],
-    /// Open over the page of a narrow window, which it goes from with the first row taken.
+    /// Whether the sidebar is open over the page, in a narrow window. It closes again as soon as a
+    /// row is chosen.
     over: bool = false,
-    /// The row a key went to last, by its place among those that show: built wherever the list is scrolled, so it
-    /// keeps the keyboard.
+    /// The row a key last moved to, as its position among the rows shown. That row is always built,
+    /// however far the list is scrolled, so that it keeps the keyboard.
     on_row: Option<u64> = .None,
 }
 
-/// One `w` wide within `room`, `open` or hidden.
+/// A sidebar `w` wide, within the limits `room`, shown (`open`) or hidden.
 pub fn Sidebar.of(w: f32, room: Room = SIDE_ROOM, open: bool = true) -> Sidebar {
     Sidebar { edge: if open { Divider { size: w } } else { Divider { size: 0.0, open: w } }, room }
 }
 
-/// How wide it is, hidden or not.
+/// The sidebar's width, whether or not it is hidden.
 pub fn Sidebar.w(s: Sidebar) -> f32 {
     if s.edge.size > 0.0 { s.edge.size } else if s.edge.open > 0.0 { s.edge.open } else { s.room.start }
 }
 
-/// Whether it stands beside the page in a window with room for both.
+/// Whether the sidebar is set to show beside the page, in a window with room for both.
 pub fn Sidebar.open(s: Sidebar) -> bool { s.edge.size > 0.0 }
 
-/// Whether a window `w` wide has no room for it beside the page.
+/// Whether a window `w` wide has no room for the sidebar beside the page.
 pub fn Sidebar.narrow(s: Sidebar, w: f32) -> bool { w - s.w() < BESIDE_LEAST }
 
-/// How wide it may be made in a window `w` wide, whose page keeps its least.
+/// The limits on the sidebar's width in a window `w` wide, leaving the page its minimum width.
 pub fn Sidebar.room_in(s: Sidebar, w: f32) -> Room {
     Room { most: std.f32.max(s.room.least, std.f32.min(s.room.most, w - BESIDE_LEAST)), ..s.room }
 }
 
-/// Whether it shows in a window `w` wide.
+/// Whether the sidebar is visible in a window `w` wide.
 pub fn Sidebar.shown(s: Sidebar, w: f32) -> bool { if s.narrow(w) { s.over } else { s.open() } }
 
-/// Does what `m` says. `list` is the scroll view its rows are in, each `row_h` tall.
+/// Handles the message `m`. `list` is the scroll view that holds the rows, each `row_h` tall.
 pub fn Sidebar.on(mut s: Sidebar, m: SidebarMsg, mut r: Root, list: ui.Id, row_h: f32) -> SidebarDid {
     match m {
         .Take { key } => {
