@@ -13,6 +13,8 @@ impl prim.Rooted for Hm {
 priv struct Hs { root: prim.Root = prim.Root {}, did: Vec<str> = [], cut: bool = false, ghost: bool = false, colour: Option<u64> = .None }
 
 priv fn h_orders() -> Vec<prim.Entry> { [prim.Entry { label: "Newest" }, prim.Entry { label: "Oldest", disabled: true }, prim.Entry { label: "By name" }] }
+/// The entries of the context menu of `thing`.
+priv fn h_context(thing: str) -> Vec<prim.Entry> { if thing == "other" { h_orders() } else { [] } }
 priv fn h_colours() -> Vec<prim.Entry> { [prim.Entry { label: "Red" }, prim.Entry { label: "Green" }, prim.Entry { label: "Blue" }] }
 
 impl ui.App<Hm> for Hs {
@@ -23,6 +25,7 @@ impl ui.App<Hm> for Hs {
         v.row("page", ui.Box { w: .Fill, gap: SPACE_2, pad: ui.Insets.all(SPACE_4) }) { mut v =>
             popover_button(mut v, "page", "Page", s.root, t)
             button(mut v, "other", "Other", .Some(Hm.Tap { n: 9 }), t)
+            context_area(mut v, "other", s.root)
             button(mut v, "ask", "Ask", .Some(Hm.Ask), t)
             button(mut v, "edit", "Edit", .Some(Hm.Edit), t)
             menu_button(mut v, "sort", "Sort", s.root, t)
@@ -48,6 +51,7 @@ impl ui.App<Hm> for Hs {
         menu(mut v, "sort", h_orders(), s.root, t)
         menu(mut v, "lost", h_orders(), s.root, t)
         select_menu(mut v, "colour", h_colours(), s.colour, s.root, t)
+        context_menu(mut v, h_context(s.root.context.target), s.root, t)
         confirm(mut v, "sure", "Delete this note?", s.root, t, yes: "Delete", destructive: true)
         dialog(mut v, "edit", "Edit the note", s.root, t) { mut v =>
             popover_button(mut v, "colour", "Colour", s.root, t)
@@ -67,6 +71,9 @@ impl ui.App<Hm> for Hs {
         if s.root.answer(e, "sure") is .Some(n) { s.did.push("answer $n") }
         if s.root.took(e, "sort", h_orders()) is .Some(at) { s.did.push("sort $at") }
         if s.root.took(e, "colour", h_colours()) is .Some(at) { s.colour = .Some(at) }
+        if s.root.context_for(e) is .Some(thing) {
+            if s.root.context_took(e, h_context(thing)) is .Some(at) { s.did.push("context $thing $at") }
+        }
         s.root.unasked()
     }
 }
@@ -270,5 +277,24 @@ test "held select: its list opens on the chosen row, a row chosen shows in the b
     p.write("r")
     h_looped(mut p)
     assert p.app.state.colour == .Some(0) && !p.app.state.root.is_open("colour")
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held context menu: a secondary click opens it at the pointer for the thing under it, a row is taken once, Escape closes it" {
+    let p = h_open(Hs {})
+    let at = p.scene.rect_of(h_page().child("other")) ?? ui.Rect.zero()
+    p.press_with(at.x + 5.0, at.y + 5.0, .Right, ui.Mods {})
+    h_looped(mut p)
+    assert probe.shows(p.scene, "By name") && p.app.state.root.context.target == "other"
+    assert p.app.state.did.is_empty()
+    h_key(mut p, .Down)
+    h_key(mut p, .Enter)
+    assert !probe.shows(p.scene, "By name")
+    assert p.app.state.did == ["context other 0"]
+    p.press_with(at.x + 5.0, at.y + 5.0, .Right, ui.Mods {})
+    h_looped(mut p)
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "By name") && p.app.state.root.held.is_empty()
+    assert p.app.state.did == ["context other 0"]
     assert p.app.state.root.faults.is_empty()
 }

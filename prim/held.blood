@@ -339,3 +339,51 @@ pub fn Root.unasked(mut r: Root) {
     if r.asked is .Some(name) { r.fault("the menu \"${name}\" was used, and update never asked what it took: call r.took(e, \"${name}\", its entries) where update gets the root's messages") }
     r.asked = .None
 }
+
+/// The name the root holds the context menu by. There is one at a time.
+pub const HELD_CONTEXT: str = "context menu"
+
+/// The message that carries `m` to the context menu the root holds.
+pub fn context_msg<Msg: Rooted>(move m: ContextMsg) -> Msg {
+    if m is ContextMsg.Menu { e } { return menu_msg<Msg>(HELD_CONTEXT, e.clone()) }
+    Rooted.root<Msg>(RootMsg.Context { m })
+}
+
+/// The root's message `e` as one for the context menu, if it is one.
+priv fn as_context(e: RootMsg) -> Option<ContextMsg> {
+    match e {
+        RootMsg.Context { m } => .Some(m.clone()),
+        RootMsg.Menu { name, m } => if name == HELD_CONTEXT { .Some(ContextMsg.Menu { e: m.clone() }) } else { .None },
+        _ => .None,
+    }
+}
+
+/// The thing the context menu's message `e` is about: the key its area was marked with
+/// (`context_area`). `.None` when `e` is no message of the context menu.
+///
+/// `update` asks it first, to pick the entries of that thing's menu, then `context_took`:
+///
+///     Msg.Kit { e } => if r.context_for(e) is .Some(thing) {
+///         if r.context_took(e, entries_of(thing)) is .Some(at) { a.act(thing, at) }
+///     }
+pub fn Root.context_for(r: Root, e: RootMsg) -> Option<str> { .Some(r.context.target_of(as_context(e)?, r)) }
+
+/// Applies the context menu's message `e` and returns the row that was chosen, if one was: its
+/// index in `items`, the entries of the menu for the thing `context_for` named.
+pub fn Root.context_took(mut r: Root, e: RootMsg, items: [Entry]) -> Option<u64> {
+    let m = as_context(e)?
+    r.asked = .None
+    let c = r.context.clone()
+    let panel = if r.held_named(HELD_CONTEXT) is .Some(h) { h.panel } else { ui.Id.none() }
+    let did = c.on(move m, items, mut r, panel)
+    r.held = [h.clone() for h in r.held if h.name != HELD_CONTEXT || c.open()]
+    if c.open() {
+        if r.held.find_index(|h| h.name == HELD_CONTEXT) is .Some(i) {
+            r.held[i].menu = c.menu.clone()
+        } else {
+            r.held.push(HeldPopup { name: HELD_CONTEXT, p: Popup { open: true }, kind: PopupKind.Menu, trigger: ui.Id.none(), menu: c.menu.clone() })
+        }
+    }
+    r.context = move c
+    if did is ContextDid.Took { at, .. } { .Some(at) } else { .None }
+}
