@@ -1,7 +1,7 @@
 import type { DrawnPage } from "../gen/draw.ts"
 import all from "../.gen/site.json"
 
-type Entry = { path: string; title: string; line: string; under?: boolean; /** Its place on the path from the beginning. */ step?: number }
+type Entry = { path: string; title: string; line: string; under?: boolean }
 export const site: { site: string; base: string; version: string; blood: string; about: string; side: { name: string; to: string; groups: { name: string; pages: Entry[] }[] }[]; doors: { name: string; to: string }[] } = all
 /** The section a page is in, and the group of it. */
 export const place = (path: string) => { for (const s of site.side) for (const g of s.groups) if (g.pages.some((p) => p.path === path)) return { section: s, group: g } }

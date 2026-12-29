@@ -1,7 +1,7 @@
 ---
 title: Release from GitHub
 line: Push a tag, and GitHub builds the app, signs it and makes a draft release.
-section: Release
+section: More on releasing
 order: 72
 ---
 
@@ -9,7 +9,7 @@ order: 72
 
 ## The command
 
-In your app's folder:
+In your app's folder, which has `./marrow` from `marrow new` or `marrow init`:
 
 ```sh typed=once
 marrow ci

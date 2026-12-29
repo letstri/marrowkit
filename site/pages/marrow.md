@@ -2,7 +2,7 @@
 title: The marrow command
 code: marrow
 line: It builds your app, signs it and packs it for download. Every command, and what you may write in ship.blood.
-section: Release
+section: More on releasing
 order: 74
 ---
 

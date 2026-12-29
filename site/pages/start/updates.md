@@ -46,7 +46,7 @@ marrow build
 ## Send a version
 
 1. Raise `version` in `package.blood`.
-2. Release it as in [step 10](/guides/release).
+2. Release it as in [Sign it and give it to people](/guides/release).
 3. Put these files of `dist` in the folder on your server, over the old ones:
 
 ```text typed=tree
