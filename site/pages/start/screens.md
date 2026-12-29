@@ -45,9 +45,12 @@ The app keeps where it is:
 
 ## Copy and paste
 
-The note's text is a [`textarea`](/components/textarea). Copy and paste need the window, so `update` only asks, and the loop does it:
+The note's text is a [`textarea`](/components/textarea). Copy and paste need the window, so `update` only asks the root, which does it after the frame; what was on the clipboard comes back as a message:
 
-```blood file=examples/path/6-screens/main.blood line="if a.copied is" to="if a.paste"
+```blood file=examples/path/6-screens/app.blood line="Msg.Text { m } =>" to="_ => ()"
+```
+
+```blood file=examples/path/6-screens/app.blood line="if e is prim.RootMsg.Pasted" to="}"
 ```
 
 ## Run it
