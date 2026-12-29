@@ -32,6 +32,26 @@ different. These public names changed, each because the old one misled or was no
 | `flow` | `Jobs.sh(…)`, `Jobs.since(name)` | `Jobs.start_sh(…)`, `Jobs.started_at(name)` | beside `start`; a time, not a duration |
 | `flow` | `Kept.hold(name, text)`, field `was` | `Kept.remember(name, text)`, field `known` | it records what the file holds |
 | `flow` | `Beats.strike`, `.at`, `.phase`, `.sweep`; `Beat.at`, `.life` | `Beats.start`, `.step_at`, `.revision`, `.prune`; `Beat.started_at`, `.duration` | `phase` was not a `flow.Phase`; the rest are the usual words |
+| `prim` | `pressed_once`, `turned_once` | `button_keys`, `toggle_keys` | they bind a button's keys (Enter and Space) and a toggle's (Space) |
+| `prim` | `pending`, `dimmed`, `paper` | `busy`, `focusable_disabled`, `pointer_only` | the usual words; `pending` is `flow`'s word for a fetch |
+| `prim` | `reads`, `link`, `rings`, `quiet`, `types`, `tips`, `first`, `toasted` | `text_cursor`, `link_cursor`, `ring_target`, `no_ring`, `editor_mark`, `tooltip`, `autofocus`, `toast_mark` | a mark's name says what it gives the node |
+| `prim` | `reach`, `reads_on(v)` | `extend_selection`, `content_direction(v)` | says what it does |
+| `prim` | `Shown`, `shown()`, `Shown.Gap` | `RowRender`, `row_render()`, `RowRender.Spacer` | `shown` named four different things |
+| `prim` | `Window`, `window()` | `VisibleRows`, `visible_rows()` | it is the range of rows in view, not the app's window |
+| `prim` | `Steps.near`, `Glide.mark`, `Glide.on`, `FieldPress.was` | `Steps.snap`, `Glide.start`, `Glide.active`, `FieldPress.last_field` | the usual words |
+| `prim` | `Said { loud }`, `Root.say`, `Root.say_later`, `FrameOut.said`, `PENDING_SAID`, `LATER_SAID` | `Announcement { assertive }`, `Root.announce`, `Root.announce_later`, `FrameOut.announcements`, `BUSY_ANNOUNCED_AFTER`, `ANNOUNCE_LATER_AFTER` | a screen reader announcement, as ARIA live regions name it |
+| `prim` | `Manner` | `PopupKind` | it is the kind of popup: popover, hover card, dialog |
+| `prim` | `Layer` fields `esc`, `out`, `left`, `away`, `from`, `pass`, `beside`, `rest`, `near`, `waits` | `on_escape`, `on_outside_press`, `on_focus_out`, `on_window_blur`, `trigger`, `click_through`, `siblings`, `on_pointer_rest`, `on_trigger_hover`, `closed` | a message field says when it is sent; `trigger` is the usual word |
+| `prim` | `Context.on`, `Context.about`, `context_asked`; `ContextMsg.Open { on, down }`, `.Again { down }`; `ContextDid.Took { on, at }` | `Context.target`, `Context.target_of`, `context_request`; `ContextMsg.Open { target, pressed_at }`, `.Reopen { pressed_at }`; `ContextDid.Took { target, at }` | `on` was a field beside the method `on(msg)` |
+| `prim` | `Came`, `Kind`, `Moved { came }`, `Opened`, `Page`, `Turn` | `FocusSource`, `FocusKind`, `FocusMove { source }`, `OpenScope`, `PageScroll`, `FocusUpdate` | the bare names said nothing outside focus.blood |
+| `prim` | `Focus.came`, `FrameOut.turn`, `RootMsg.Turn { turn }`, `RootDid.Moved` | `Focus.source`, `FrameOut.focus`, `RootMsg.Focus { update }`, `RootDid.FocusMoved` | follows the types above |
+| `prim` | `facing`, `inside`, `holds`, `round_step`, `rove` | `rtl_key`, `rect_inside`, `node_contains`, `wrap_step`, `roving_index` | says what it works on; roving focus is the usual name |
+| `prim` | `picks`, `steps_out`, `goes` | `select_on_arrows`, `arrows_leave_field`, `arrow_target` | says what the arrows do |
+| `prim` | `Typed { going }`, `Typed.goes`, `TYPE_REST` | `Typeahead { active }`, `Typeahead.find`, `TYPEAHEAD_RESET` | type-to-select has a name |
+| `prim` | `opens`, `Entry.takes()`, `Entry.keys`, `Entry.off`, `Item.off` | `menu_trigger`, `Entry.can_highlight()`, `Entry.shortcut`, `Entry.disabled`, `Item.disabled` | the usual words |
+| `prim` | files `focus.blood`, `root.blood` | also `shortcut.blood`, `geometry.blood`, `mark.blood`, `caret.blood`, `placement.blood` | one subject a file; nothing to change in an app |
+
+In the kit no name changed; `kit/` only follows `prim`'s names, so take the new `kit/` with the packages.
 
 ### If you fetched it before 30 December 2026
 
