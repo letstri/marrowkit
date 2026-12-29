@@ -16,6 +16,23 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
 - **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
 
+### If you fetched it before 31 December 2026: names
+
+The sources were rewritten to be read: plain comments, short lines, the usual words. Nothing behaves or looks
+different. These public names changed, each because the old one misled or was not the word people use.
+
+| Package | Old | New | Why |
+|---|---|---|---|
+| `edit` | `Editor.wrap(mark)` | `Editor.toggle_wrap(mark)` | it also removes the marks when they are there |
+| `edit` | `Editor.landed(delta)` | `Editor.sync_after(delta)`; `Editor.undo()` and `Editor.redo()` are new | says what it does; undo and redo no longer need the document's own call |
+| `flow` | `Resource.now`, `.asked`, `.came` | `Resource.state`, `.asked_at`, `.settled_at` | `now` was a state beside parameters named `now` that are times |
+| `flow` | `Resource.got(value, at)` | `Resource.resolve(value, at)` | the usual word |
+| `flow` | `Resource.pending()`, `Resource.why()` | `Resource.is_pending()`, `Resource.error()` | a question reads as one; `why` did not say it is the failure |
+| `flow` | `Jobs.done(name)` | `Jobs.poll(name)` | it reads output and may answer "not yet"; it does not say the job is done |
+| `flow` | `Jobs.sh(…)`, `Jobs.since(name)` | `Jobs.start_sh(…)`, `Jobs.started_at(name)` | beside `start`; a time, not a duration |
+| `flow` | `Kept.hold(name, text)`, field `was` | `Kept.remember(name, text)`, field `known` | it records what the file holds |
+| `flow` | `Beats.strike`, `.at`, `.phase`, `.sweep`; `Beat.at`, `.life` | `Beats.start`, `.step_at`, `.revision`, `.prune`; `Beat.started_at`, `.duration` | `phase` was not a `flow.Phase`; the rest are the usual words |
+
 ### If you fetched it before 30 December 2026
 
 - `./marrow ci` writes nothing for MarrowKit Cloud any more: delete `.github/give-files.sh`. The inputs `build` and `upload` are gone.

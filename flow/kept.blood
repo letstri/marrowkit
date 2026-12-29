@@ -1,36 +1,61 @@
 namespace flow
 
-// Small state kept in the files of one folder (an app's own folder): each read whole and written
-// whole, and written only when what is kept is not what the file was last known to hold, so a
-// loop can offer its state every turn and the disk sees only its changes.
+// Small settings files that are written only when their content changed.
+//
+// `Kept` remembers the last known text of each file in one folder. `save` compares against it and
+// skips the write when nothing changed, so a frame loop can call `save` every frame and the disk
+// is touched only on a real change. Each file is read and written whole.
 
-/// The folder, and each file's text as last read, held or written.
-pub struct Kept { dir: str, was: Vec<(str, str)> = [] }
+/// A folder of small text files, with the last known text of each.
+pub struct Kept {
+    /// The folder the files are in.
+    dir: str,
+    /// `(file name, text)`: what each file is known to hold, from the last read, save or `remember`.
+    known: Vec<(str, str)> = [],
+}
 
-/// File `name`'s text, "" when there is none to read (not written yet, or not text); known
-/// from then on as what the file holds.
+/// Reads the file `name` and remembers its text.
+///
+/// Returns "" when the file is missing or is not valid text.
 pub fn Kept.read(mut k: Kept, name: str) -> str needs { std.sys.Fs } {
-    let text = text_or_none("${k.dir}/$name")
-    k.hold(name, text)
+    let text = read_or_empty("${k.dir}/$name")
+    k.remember(name, text)
     text
 }
 
-/// A file's text, or "" when there is none to read.
-priv fn text_or_none(path: str) -> str needs { std.sys.Fs } {
-    try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" }
+/// A file's text, or "" when it cannot be read as text.
+priv fn read_or_empty(path: str) -> str needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => return "",
+        std.Malformed { .. } => return "",
+    }
 }
 
-/// Takes `text` as what file `name` holds without writing it: what the caller made of the file
-/// as it read it, so that saving the same writes nothing.
-pub fn Kept.hold(mut k: Kept, name: str, text: str) {
-    k.was = k.was.filter(|w| w.0 != name)
-    k.was.push((name.clone(), text.clone()))
+/// Records `text` as what the file `name` holds, without writing it.
+///
+/// Use it after reading a file and normalising its content: saving that same content later then
+/// writes nothing.
+pub fn Kept.remember(mut k: Kept, name: str, text: str) {
+    k.known = k.known.filter(|entry| entry.0 != name)
+    k.known.push((name.clone(), text.clone()))
 }
 
-/// Writes `text` as file `name` (making the folder when it is missing) unless that is what the
-/// file is known to hold; best-effort, and known as written either way. Whether it wrote.
+/// Writes `text` to the file `name` unless the file is already known to hold it.
+///
+/// Creates the folder when it is missing. Returns whether it wrote. A write that fails returns
+/// false and is not retried: the text still counts as known, so a failing disk is not hit on
+/// every frame.
 pub fn Kept.save(mut k: Kept, name: str, text: str) -> bool needs { std.sys.Fs } {
-    if k.was.any(|w| w.0 == name && w.1 == text) { return false }
-    k.hold(name, text)
-    try { std.sys.Fs.make_dir_all(k.dir)?; std.sys.write_text("${k.dir}/$name", text)?; true } catch { std.sys.IoError { .. } => false }
+    let unchanged = k.known.any(|entry| entry.0 == name && entry.1 == text)
+    if unchanged { return false }
+    k.remember(name, text)
+    try {
+        std.sys.Fs.make_dir_all(k.dir)?
+        std.sys.write_text("${k.dir}/$name", text)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
 }
