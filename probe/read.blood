@@ -1,12 +1,14 @@
 namespace probe
 
-// What a frame shows, read back from the scene: its words, its controls by role and name, its
-// Tab stops. Each takes any `ui.Scene`, a page's (`p.scene`) or one a test stepped itself. What
-// the package reads that `ui` keeps to itself (`Scene.slab`, `Scene.a11y`, the GPU's buffers) is
-// read here and nowhere else in it, so a Blood upgrade that moves it breaks this file alone.
+// Functions that read back what a frame shows: its text, its controls by role and name, and its Tab
+// stops. Each takes any `ui.Scene`, either a page's (`p.scene`) or one that a test stepped itself.
+//
+// This package reads some things that `ui` does not promise to keep stable (`Scene.slab`,
+// `Scene.a11y`, the GPU buffers). All of that reading happens in this file and nowhere else in the
+// package, so an upgrade of Blood that changes them breaks only this file.
 
-/// The frame as the GPU would get it: every quad and every text run. For what is not wrapped
-/// here (a run's face, a quad's fill).
+/// The frame as the GPU would receive it: every quad and every text run. Use it for what this
+/// package does not wrap, such as the font of a run or the fill of a quad.
 pub fn frame<Msg>(scene: ui.Scene<Msg>) -> ui.engine.FrameBuffers {
     let fb = ui.engine.FrameBuffers.new()
     fb.ensure_for(scene.slab.v.decl, scene.slab.shown)
@@ -14,35 +16,35 @@ pub fn frame<Msg>(scene: ui.Scene<Msg>) -> ui.engine.FrameBuffers {
     fb
 }
 
-/// Every text run the frame shows, in paint order: those in view with any ink. One something
-/// opaque is painted over is still told.
+/// Every text run the frame shows, in paint order. It includes the runs that are in view and have
+/// any opacity. A run that something opaque is painted over is still included.
 pub fn texts<Msg>(scene: ui.Scene<Msg>) -> Vec<str> {
     let fb = frame(scene)
     let bytes = scene.slab.v.decl.bytes
     [std.text.from_utf8_lossy(bytes[r.byte_off.to_u64()..r.byte_off.to_u64() + r.byte_len.to_u64()]) for r in fb.runs if r.rgba[3] > 0u8]
 }
 
-/// Whether a run of the frame is exactly `text`.
+/// Whether some text run of the frame is exactly `text`.
 pub fn shows<Msg>(scene: ui.Scene<Msg>, text: str) -> bool { texts(scene).any(|t| t == text) }
 
-/// How many runs of the frame start with `prefix`.
+/// How many text runs of the frame start with `prefix`.
 pub fn shows_from<Msg>(scene: ui.Scene<Msg>, prefix: str) -> u64 { texts(scene).filter(|t| t.starts_with(prefix)).len() }
 
-/// The alpha `id` showed at in the last frame, or -1 when it did not show.
+/// The opacity at which `id` was drawn in the last frame, or -1 when it was not drawn.
 pub fn alpha<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> f32 {
     let shown = scene.slab.shown
     for i in 0..shown.id.len() { if shown.id[i] == id { return shown.alpha[i] } }
     -1.0
 }
 
-/// WCAG's contrast ratio of two colours written as 0xRRGGBB: 1 to 21.
+/// The WCAG contrast ratio of two colours written as 0xRRGGBB, from 1 to 21.
 pub fn contrast(a: u64, b: u64) -> f32 {
     let la = luminance(a)
     let lb = luminance(b)
     (std.f32.max(la, lb) + 0.05) / (std.f32.min(la, lb) + 0.05)
 }
 
-/// WCAG's relative luminance of a colour written as 0xRRGGBB: 0 to 1.
+/// The WCAG relative luminance of a colour written as 0xRRGGBB, from 0 to 1.
 pub fn luminance(c: u64) -> f32 {
     let parts: [f32; 3] = [0.0, 0.0, 0.0]
     for k in 0..3u64 {
@@ -52,17 +54,19 @@ pub fn luminance(c: u64) -> f32 {
     0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
 }
 
-/// The controls Tab stops at, in its order, with their boxes (`prim.tab_stops`).
+/// The controls that Tab stops at, in Tab order, with their boxes (from `prim.tab_stops`).
 pub fn stops<Msg>(scene: ui.Scene<Msg>) -> Vec<(ui.Id, ui.Rect)> { prim.tab_stops(scene, ui.Id.none()) }
 
-/// The control a press at the point would reach, none when nothing takes it there.
+/// The control that a press at this point would reach, or the empty id when nothing there takes a
+/// press.
 pub fn hit<Msg>(scene: ui.Scene<Msg>, x: f32, y: f32) -> ui.Id {
     if scene.pick(.Control, x, y) is .Some(p) { ui.Id { bits: p.target.owner.key } } else { ui.Id.none() }
 }
 
-/// A point where a press reaches control `id` itself: its middle, else near an edge of it when
-/// something in it or over it has its middle; none when no such point does (it is scrolled out of
-/// view, or covered).
+/// A point at which a press reaches the control `id` itself. It tries the middle first. If
+/// something inside or on top of the control takes a press there, it tries points near the
+/// control's edges. Returns `.None` when there is no such point, because the control is scrolled
+/// out of view or covered.
 pub fn reach<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(f32, f32)> {
     let r = scene.rect_of(id)?
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
@@ -72,31 +76,32 @@ pub fn reach<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(f32, f32)> {
     .None
 }
 
-/// `root` and everything drawn inside it, by nesting and not by where the boxes lie (what an open
-/// layer covers is not in it); empty when `root` is not in the frame.
+/// `root` and everything drawn inside it. This goes by nesting in the tree and not by where the
+/// boxes are on screen, so something an open layer draws over `root` is not included. Empty when
+/// `root` is not in the frame.
 pub fn subtree<Msg>(scene: ui.Scene<Msg>, root: ui.Id) -> Vec<ui.Id> {
     let d = scene.slab.v.decl
     for i in 0..d.id.len() { if d.id[i] == root { return [d.id[k] for k in i..std.num.max(d.end[i].to_u64(), i + 1)] } }
     []
 }
 
-/// Whether box `r` lies within box `o`, half a point forgiven.
+/// Whether the box `r` lies inside the box `o`, with a tolerance of half a point.
 pub fn within(r: ui.Rect, o: ui.Rect) -> bool {
     r.x >= o.x - 0.5 && r.y >= o.y - 0.5 && r.x + r.w <= o.x + o.w + 0.5 && r.y + r.h <= o.y + o.h + 0.5
 }
 
-/// One thing of the frame as a screen reader has it: its role, its accessible name (its label,
-/// or what `View.describe` said when it has none), its value, its state bits (`ui.DISABLED`,
+/// One element of the frame as a screen reader sees it: its role, its accessible name (its label,
+/// or what `View.describe` set when it has no label), its value, its state flags (`ui.DISABLED`,
 /// `ui.CHECKED`, …) and the box it was drawn in.
 pub struct Node { id: ui.Id, role: ui.engine.Role, name: str, value: str, flags: u8, rect: ui.Rect }
 
 /// Whether the node is disabled.
 pub fn Node.disabled(n: Node) -> bool { (n.flags & ui.DISABLED) != 0u8 }
 
-/// Whether the node is checked (a switch that is on).
+/// Whether the node is checked (for example a switch that is on).
 pub fn Node.checked(n: Node) -> bool { (n.flags & ui.CHECKED) != 0u8 }
 
-/// The node as a failure names it: `button "Save" at 12,40 80x24`.
+/// The node as a failure message names it: `button "Save" at 12,40 80x24`.
 pub fn Node.text(n: Node) -> str {
     if n.name.is_empty() { return "${n.role.name()} with no name at ${place(n.rect)}" }
     "${n.role.name()} \"${n.name}\" at ${place(n.rect)}"
@@ -114,7 +119,7 @@ priv fn said<Msg>(scene: ui.Scene<Msg>, at: u32, len: u32) -> str {
     std.text.from_utf8_lossy(bytes[from..to])
 }
 
-/// `id` as a screen reader has it, when it is in the frame's accessibility tree.
+/// The node for `id` as a screen reader sees it, if `id` is in the frame's accessibility tree.
 pub fn node<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<Node> {
     let .Some(s) = scene.a11y.node(id) else { return .None }
     let label = said(scene, s.label_at, s.label_len)
@@ -123,17 +128,18 @@ pub fn node<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<Node> {
     .Some(Node { id, role: s.role, name: if label.is_empty() { value.clone() } else { label }, value, flags: s.flags, rect })
 }
 
-/// The nodes marked disabled that the last frame showed, with their boxes.
+/// The nodes that are marked disabled in the last frame, with their boxes.
 fn disabled_marks<Msg>(scene: ui.Scene<Msg>) -> Vec<(ui.Id, ui.Rect)> {
     let shown = scene.slab.shown
     let n = std.num.min(shown.id.len(), shown.presented.len())
     [(shown.id[mk.node.to_u64()], shown.presented[mk.node.to_u64()]) for mk in scene.slab.v.decl.marks if (mk.flags & ui.DISABLED) != 0u8 && mk.node.to_u64() < n]
 }
 
-/// The roles of what a person presses or types in.
+/// The roles of things a person presses or types in.
 priv const CONTROLS: [ui.engine.Role; 4] = [.Button, .TextField, .Switch, .RadioButton]
 
-/// Every node of `role` in the frame, in the order drawn, what is scrolled out of view too.
+/// Every node with the role `role` in the frame, in the order drawn, including nodes that are
+/// scrolled out of view.
 pub fn all<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role) -> Vec<Node> {
     let out: Vec<Node> = []
     for id in scene.slab.shown.id {
@@ -142,14 +148,15 @@ pub fn all<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role) -> Vec<Node> {
     out
 }
 
-/// The node of `role` named exactly `name`: the first drawn when several are,
-/// none when there is none.
+/// The node with the role `role` whose name is exactly `name`. If there are several, the first one
+/// drawn. `.None` if there is none.
 pub fn find<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role, name: str) -> Option<Node> {
     for n in all(scene, role) { if n.name == name { return .Some(n.clone()) } }
     .None
 }
 
-/// `id` as a failure names it: its role, name and box when a screen reader has it, else its box.
+/// `id` as a failure message names it: its role, name and box when a screen reader sees it,
+/// otherwise only its box.
 pub fn describe<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
     if id.is_none() { return "nothing" }
     if node(scene, id) is .Some(n) { return n.text() }
@@ -157,13 +164,15 @@ pub fn describe<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
     "a control not drawn (id ${id.bits})"
 }
 
-/// What a click on a control no press reaches says: the control, and what has the press there when a control does.
+/// The message for a click on a control that no press can reach. It names the control and, when
+/// another control takes the press at that point, names that one too.
 pub fn unreachable<Msg>(scene: ui.Scene<Msg>, n: Node) -> str {
     let over = hit(scene, n.rect.x + n.rect.w / 2.0, n.rect.y + n.rect.h / 2.0)
     "no press reaches ${n.text()}: ${if over.is_none() { "it is out of view, or under something" } else { "${describe(scene, over)} takes it there" }}"
 }
 
-/// What a failed search says: the role and name wanted and the names that role has here.
+/// The message for a search that found nothing. It names the role and name that were looked for and
+/// lists the names that role has in this frame.
 pub fn missing<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role, name: str) -> str {
     let have = ""
     for n in all(scene, role) {
@@ -174,7 +183,7 @@ pub fn missing<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role, name: str) -> st
     "no ${role.name()} named \"${name}\"; the frame has ${have}"
 }
 
-/// Whether `id`, which has the keyboard, is filled as one held down is.
+/// Whether `id`, which has the keyboard, is drawn with the fill of a control that is held down.
 fn looks_pressed<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> bool {
     if id.is_none() || !scene.focus_visible() || scene.field_route(id) is .Some(_) { return false }
     let shown = scene.slab.shown

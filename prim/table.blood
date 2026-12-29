@@ -1,23 +1,25 @@
 namespace prim
 
-// Rows in columns: which way they are sorted, which have been picked, and where the keyboard is. What it looks
-// like is a kit's, and what is in the cells the app's.
+// The behaviour of a table: how its rows are sorted, which rows are selected, and where the
+// keyboard is. How it looks is up to a kit, and what is in the cells is up to the app.
 
-/// How many of a table's rows can be picked.
+/// How many rows of a table can be selected.
 @derive(Copy, Eq, Show)
 pub enum Picks { None, One, Many }
 
-/// Where the keyboard goes among the rows: one, `page` of them, or an end.
+/// A move of the keyboard among the rows: by one row, by a page of them, or to either end.
 @derive(Copy, Eq, Show)
 pub enum RowStep { Up, Down, PageUp, PageDown, First, Last }
 
-/// How a row is gone to: alone, with all from where the last was picked (Shift), or with nothing picked (Option,
-/// so that Space may add it).
+/// What moving to a row does to the selection: `Alone` selects just that row, `Extend` selects
+/// everything from the last selected row to it (Shift), and `Only` moves without selecting (Option,
+/// so that Space can then add the row).
 @derive(Copy, Eq, Show)
 pub enum RowReach { Alone, Extend, Only }
 
-/// What a person does in a table: sorts it by a column, goes from row to row, presses the row in place `at`
-/// (`add`, with ⌘), picks the one the keyboard is on or lets go of it (`Toggle`), picks them all, opens one.
+/// What a person does in a table: sorts it by a column; moves from row to row; presses the row at
+/// position `at` (with ⌘, `add` is set); selects or deselects the row the keyboard is on
+/// (`Toggle`); selects all rows; opens a row.
 @derive(Copy, Eq)
 pub enum TableMsg { Sort { col: u64 }, Step {
     by: RowStep,
@@ -25,13 +27,14 @@ pub enum TableMsg { Sort { col: u64 }, Step {
     reach: RowReach,
 }, Press { at: u64, reach: RowReach, add: bool, twice: bool }, Toggle, All, Open }
 
-/// What it comes to: the rows are to be sorted anew (`sort`, then `show`), other rows are `picked`, or the row that
-/// `row` says is to be opened.
+/// What `Table.on` did. `Sort`: the app should sort the rows again (read `sort`, then call `show`).
+/// `Pick`: the selection in `picked` changed. `Open`: the row that `row` returns should be opened.
 @derive(Copy, Eq, Show)
 pub enum TableDid { Nothing, Sort, Pick, Open }
 
-/// A table of the app's rows, each known by its number: `order` has those that show, as they show. `sort` is the
-/// column they are sorted by and whether down, `picked` the rows picked, the least first.
+/// A table of the app's rows. Each row is known by its number. `order` lists the rows that are
+/// shown, in the order shown. `sort` is the column they are sorted by and whether the order is
+/// descending. `picked` are the selected rows, smallest number first.
 pub struct Table {
     order: Vec<u64> = [],
     picks: Picks = .One,
@@ -41,14 +44,15 @@ pub struct Table {
     from: u64 = 0,
 }
 
-/// A table of `n` rows as they come, of which `picks` can be picked.
+/// A table of `n` rows in their original order. `picks` says how many can be selected.
 pub fn Table.of(n: u64, picks: Picks) -> Table { Table { order: [i for i in 0..n], picks } }
 
-/// The row the keyboard is on, if there is one.
+/// The row the keyboard is on, if any.
 pub fn Table.row(t: Table) -> Option<u64> { if t.at < t.order.len() { .Some(t.order[t.at]) } else { .None } }
 
-/// Shows the rows of `order`: sorted, or fewer of them. The keyboard stays with its row, and a row that no longer
-/// shows is no longer picked, so nothing is done to what one cannot see.
+/// Shows the rows in `order`, which may be sorted or filtered. The keyboard stays on the same row.
+/// A row that is no longer shown is deselected, so that nothing happens to rows the person cannot
+/// see.
 pub fn Table.show(mut t: Table, move order: Vec<u64>) {
     let (at, from) = (t.row(), if t.from < t.order.len() { Option.Some(t.order[t.from]) } else { Option<u64>.None })
     let last = std.num.max(order.len(), 1) - 1
@@ -67,10 +71,10 @@ pub fn Table.show(mut t: Table, move order: Vec<u64>) {
     t.order = move order
 }
 
-/// Whether row `r` is picked.
+/// Whether row `r` is selected.
 pub fn Table.has(t: Table, r: u64) -> bool { t.place(r).1 }
 
-/// Where `r` is, or would be, among those picked, and whether it is there.
+/// The index where `r` is, or would be inserted, among the selected rows, and whether it is there.
 priv fn Table.place(t: Table, r: u64) -> (u64, bool) {
     let (lo, hi): (u64, u64) = (0, t.picked.len())
     while lo < hi {
@@ -80,12 +84,14 @@ priv fn Table.place(t: Table, r: u64) -> (u64, bool) {
     (lo, lo < t.picked.len() && t.picked[lo] == r)
 }
 
-/// Does what `m` says; `list` is the scroll view its rows are in, each `row_h` tall, for the row gone to to come into sight.
+/// Handles the message `m`. `list` is the scroll view that holds the rows, each `row_h` tall. It is
+/// used to scroll the row that was moved to into view.
 pub fn Table.on(mut t: Table, m: TableMsg, mut r: Root, list: ui.Id, row_h: f32) -> TableDid {
     let n = t.order.len()
     match m {
         .Sort { col } => {
-            // Up, then down, then as the rows come.
+            // A column sorts ascending first, then descending, then goes back to the original
+            // order.
             t.sort = match t.sort {
                 .Some((c, down)) => if c != col { .Some((col, false)) } else if down { .None } else { .Some((col, true)) },
                 .None => .Some((col, false)),
@@ -125,7 +131,7 @@ pub fn Table.on(mut t: Table, m: TableMsg, mut r: Root, list: ui.Id, row_h: f32)
 
 priv fn ascending(a: u64, b: u64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
 
-/// Picks as `reach` says from where the keyboard is.
+/// Changes the selection as `reach` says, for the row the keyboard is on.
 priv fn Table.go(mut t: Table, reach: RowReach) -> TableDid {
     if t.picks == .None || reach == .Only { return .Nothing }
     if reach == .Extend && t.picks == .Many {
@@ -159,8 +165,8 @@ priv fn Table.pick(mut t: Table, move rows: Vec<u64>) -> TableDid {
     .Pick
 }
 
-/// What an input event on the rows asks, each `row_h` tall, `y` points of them hidden above and `view` in sight; none
-/// to leave it to the window.
+/// The message for an input event on the rows. Each row is `row_h` tall; `y` points of the rows are
+/// scrolled out above and `view` points are visible. `.None` leaves the event to the window.
 pub fn Table.input(t: Table, ev: ui.InputEvent, y: f32, view: f32, row_h: f32) -> Option<TableMsg> {
     let m = ev.mods
     let reach: RowReach = if m.shift { .Extend } else if m.opt { .Only } else { .Alone }
@@ -198,8 +204,9 @@ pub fn Table.input(t: Table, ev: ui.InputEvent, y: f32, view: f32, row_h: f32) -
     }
 }
 
-/// The rows whose words in one column are `cells`, in the order it gives them: numbers by what they are and before
-/// words, words with no heed to capitals, and the empty last whichever way; rows that are the same stay as they were.
+/// The row numbers sorted by one column, where `cells` holds each row's text in that column.
+/// Numbers sort by value and come before words. Words sort without regard to case. Empty cells come
+/// last in both directions. Rows that compare equal keep their original order.
 pub fn rows_by(cells: Vec<str>, down: bool) -> Vec<u64> {
     let keys = [cell_key(cells[i], i) for i in 0..cells.len()]
     keys.sort_by(|a, b| {
@@ -223,7 +230,8 @@ pub fn rows_by(cells: Vec<str>, down: bool) -> Vec<u64> {
     [k.3 for k in keys]
 }
 
-/// What a cell is sorted by: a number (0), a word (1) or nothing (2), its number, its word, its row.
+/// The sort key of a cell: its kind (0 for a number, 1 for a word, 2 for empty), then its number,
+/// its word and its row.
 priv fn cell_key(cell: str, i: u64) -> (u64, f64, str, u64) {
     let s = cell.trim()
     if s.is_empty() { return (2, 0.0, "", i) }

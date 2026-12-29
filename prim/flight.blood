@@ -1,24 +1,31 @@
 namespace prim
 
-// How what the pointer changed about a layout gets there: the groups, the tabs in a strip, and the
-// shade of where a drag would land. The model answers with where things will be (`Dock.layout`,
-// `Dock.landing`), so a press or a drop never waits; this says how far short of it each edge still
-// is, a closed form of the time in whole points, so all that share an edge move as one, nothing
-// overlaps on the way and it rests on a whole point. A layout that comes any other way (a key, a
-// seam dragged, one kept from last time) has no lag and is there at once. No `ui`, as `dock`.
+// The animation of a layout change made with the pointer: the groups, the tabs in a strip, and the
+// shade that shows where a drag would land.
+//
+// The model answers at once with the final positions (`Dock.layout`, `Dock.landing`), so a press or
+// a drop never waits. This file only says how far each edge still is from its final position. That
+// distance is computed directly from the elapsed time (a spring in closed form) and rounded to
+// whole points. Everything that shares an edge therefore moves together, nothing overlaps on the
+// way, and everything comes to rest on a whole point.
+//
+// A layout that changes any other way (through a key, a dragged seam, or a layout restored from
+// last time) is not animated and appears at once. Like `dock`, this file uses no `ui`.
 
-/// How far an edge is from its place, and how fast it goes, when it was sent there.
+/// How far an edge is from its final position (`x`) and how fast it is moving (`v`), at the moment
+/// it was sent there.
 @derive(Copy, Eq, Show)
 struct Lag { x: f32 = 0.0, v: f32 = 0.0 }
 
-/// Where it is after `secs` on `s`.
+/// The same edge after `secs` seconds on the spring `s`.
 priv fn Lag.at(l: Lag, secs: f32, s: motion.Spring) -> Lag {
     if l.x == 0.0 && l.v == 0.0 { return l }
     let p = motion.sample(s, l.x, l.v, 0.0, secs)
     Lag { x: p.x, v: p.v }
 }
 
-/// The lags of a box's edges; `made`: a group that was not there before, opening out of its neighbour.
+/// The lags of the four edges of a group's rectangle. `made` marks a group that did not exist
+/// before and is opening out of its neighbour.
 @derive(Copy, Eq, Show)
 struct Lags { group: u64 = 0, made: bool = false, l: Lag = Lag {}, t: Lag = Lag {}, r: Lag = Lag {}, b: Lag = Lag {} }
 
@@ -31,13 +38,14 @@ priv fn Lags.rests(g: Lags) -> bool {
     true
 }
 
-/// `a`, its edges short of their places by `g`.
+/// The rectangle `a` with each edge moved back from its final position by the lags in `g`.
 priv fn Lags.of(g: Lags, a: Area) -> Area {
     let (l, t) = (a.x + whole(g.l.x), a.y + whole(g.t.x))
     Area { x: l, y: t, w: std.f32.max(0.0, a.x + a.w + whole(g.r.x) - l), h: std.f32.max(0.0, a.y + a.h + whole(g.b.x) - t) }
 }
 
-/// What to add to a box at `to` for it to show at `from`, going as `v` does.
+/// The lags that make a rectangle whose final position is `to` appear at `from`, with the speeds of
+/// `v`.
 priv fn lags(from: Area, to: Area, v: Lags) -> Lags {
     Lags {
         l: Lag { x: from.x - to.x, v: v.l.v },
@@ -50,33 +58,35 @@ priv fn lags(from: Area, to: Area, v: Lags) -> Lags {
 
 priv fn whole(x: f32) -> f32 { std.f32.floor(x + 0.5) }
 
-/// The groups on their way to the layout whose tree is `nodes` (another has none), since `since`:
-/// 0 until a frame has drawn them where they start.
+/// The groups on their way to the layout whose tree is `nodes` (a different layout has no
+/// animation). `since` is when they set out; it is 0 until a frame has drawn them at their starting
+/// positions.
 @derive(Eq, Show)
 struct Flight { nodes: Vec<Split> = [], since: i64 = 0, all: Vec<Lags> = [] }
 
-/// Group `group`'s tabs changed: those that were there glide till `until` (0: not drawn yet) but
-/// `moved`, the one dropped, which is at its place at once.
+/// The tabs of group `group` changed. The tabs that were already there glide until `until` (0 means
+/// not drawn yet). The tab `moved`, which was just dropped, is at its position at once.
 @derive(Eq, Show)
 struct Slid { group: u64, moved: str, until: i64 = 0 }
 
-/// The shade on its way from where a drag would have landed before.
+/// The shade on its way from the place where the drag would have landed before.
 @derive(Copy, Eq, Show)
 struct Hop { since: i64 = 0, lags: Lags = Lags {} }
 
-/// Seconds from `since` to `now`; none before a frame has drawn it.
+/// The seconds from `since` to `now`. 0 before a frame has drawn the starting positions.
 priv fn gone(since: i64, now: i64) -> f32 {
     if since == 0 { 0.0 } else { (std.num.max(now - since, 0).to_f64() / 1.0e9).to_f32() }
 }
 
-/// A group as a frame draws it: its box now, and the room to lay its content out in. That is its
-/// box, but for one that is opening: its whole room from the start, clipped to the box, so no line
-/// of it wraps on the way.
+/// A group as one frame draws it: its rectangle now (`at`), and the size to lay its content out in
+/// (`w`, `h`). The two are the same except for a group that is opening. That one lays its content
+/// out at its final size from the start and is clipped to its rectangle, so that no line of text
+/// re-wraps on the way.
 @derive(Copy, Eq, Show)
 pub struct Pane { group: u64, at: Area, w: f32, h: f32 }
 
-/// The groups of `t` laid out in `at` as they show at `now` (the frame's own clock, `v.now_ns`):
-/// `Dock.layout`'s boxes once they rest.
+/// The groups of `t` laid out in `at`, as they appear at `now` (the frame's own clock, `v.now_ns`).
+/// Once nothing is moving these are the rectangles of `Dock.layout`.
 pub fn Dock.shown(d: Dock, t: Tiles, at: Area, now: i64) -> Vec<Pane> {
     let (tiles, _) = d.layout(t, at)
     let flies = d.flies(t)
@@ -90,7 +100,7 @@ pub fn Dock.shown(d: Dock, t: Tiles, at: Area, now: i64) -> Vec<Pane> {
     out
 }
 
-/// Whether the groups of `t` are on their way.
+/// Whether the groups of `t` are still moving.
 pub fn Dock.flies(d: Dock, t: Tiles) -> bool { !d.flight.all.is_empty() && d.flight.nodes == t.nodes }
 
 fn Dock.lag(d: Dock, group: u64, now: i64) -> Lags {
@@ -98,10 +108,11 @@ fn Dock.lag(d: Dock, group: u64, now: i64) -> Lags {
     Lags { group }
 }
 
-/// The layout went from `was` to `to`, tab `moved` ("" none) dropped: what the pointer changed sets
-/// out from where it shows. `Dock.on` says it of all it does; an app says it of what it changes
-/// itself (a close button of its own). A key's change, and any under Reduce Motion, is there at
-/// once. Announcement twice of one change, it is said once.
+/// Call this when the layout went from `was` to `to`, with `moved` the tab that was dropped ("" for
+/// none). What the pointer changed then starts moving from where it is shown now. `Dock.on` calls
+/// this for everything it does; an app calls it for changes it makes itself, such as its own close
+/// button. A change made by a key, and any change under Reduce Motion, appears at once. Calling it
+/// twice for one change has the effect of calling it once.
 pub fn Dock.went(mut d: Dock, was: Tiles, to: Tiles, moved: str) {
     if d.by_key || d.reduced || d.at.w <= 0.0 {
         d.flight = Flight {}
@@ -109,7 +120,8 @@ pub fn Dock.went(mut d: Dock, was: Tiles, to: Tiles, moved: str) {
     }
     for g in to.groups {
         let .Some(k) = was.at(g.id) else { continue }
-        // One in another's place, as a chat picked in a list is, moves nothing.
+        // One tab replacing another in the same place, as when a chat is picked from a list, moves
+        // nothing.
         if was.groups[k].tabs == g.tabs || (moved.is_empty() && was.groups[k].tabs.len() == g.tabs.len()) || d.slid.any(|s| s.group == g.id && s.until == 0) {
             continue
         }
@@ -117,7 +129,8 @@ pub fn Dock.went(mut d: Dock, was: Tiles, to: Tiles, moved: str) {
         d.slid.push(Slid { group: g.id, moved: moved.clone() })
     }
     if was.nodes == to.nodes || (d.flight.since == 0 && d.flight.nodes == to.nodes) { return }
-    // Groups that change places would cross: each is there at once.
+    // Groups that swap places would cross each other on the way, so each one appears in its new
+    // place at once.
     if was.traded(to) {
         d.flight = Flight {}
         return
@@ -142,8 +155,9 @@ pub fn Dock.went(mut d: Dock, was: Tiles, to: Tiles, moved: str) {
     d.flight = Flight { nodes: to.nodes.clone(), all }
 }
 
-/// The edges of `b`, a group that is new, each kept to what it meets across the gap: so it opens
-/// out of the group it was split from, and shares that one's other edges.
+/// The lags for the edges of `b`, a new group. Each edge starts at the edge it meets across the
+/// gap, so the group opens out of the group it was split from and moves together with that group's
+/// other edges.
 priv fn opening(b: Tile, tiles: Vec<Tile>, all: Vec<Lags>, gap: f32) -> Lags {
     let out = Lags { group: b.group, made: true }
     for o in tiles {
@@ -162,12 +176,12 @@ priv fn opening(b: Tile, tiles: Vec<Tile>, all: Vec<Lags>, gap: f32) -> Lags {
 
 priv fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 1.0 }
 
-/// Whether tab `key` of group `group` glides to its place, the tabs beside it having changed: only
-/// then does it carry a transition.
+/// Whether tab `key` of group `group` is gliding to its position because the tabs beside it
+/// changed. Only then is it drawn with a transition.
 pub fn Dock.gliding(d: Dock, group: u64, key: str) -> bool { d.slid.any(|s| s.group == group && s.moved != key) }
 
-/// Where what is dragged would land (`Dock.landing`) and what to show for it at `now`: from one
-/// place to the next it travels, and comes and goes at once.
+/// Where the dragged thing would land (`Dock.landing`) and the rectangle to draw for it at `now`.
+/// The shade travels from one landing place to the next, but appears and disappears at once.
 pub fn Dock.shade(d: Dock, t: Tiles, now: i64) -> Option<(Landing, Area)> {
     let l = d.landing(t)?
     let at = d.hop.lags.at(gone(d.hop.since, now), d.hop_pace).of(l.area())
@@ -176,7 +190,7 @@ pub fn Dock.shade(d: Dock, t: Tiles, now: i64) -> Option<(Landing, Area)> {
 
 priv fn Landing.area(l: Landing) -> Area { Area { x: l.x, y: l.y, w: l.w, h: l.h } }
 
-/// What is dragged would land elsewhere than `was` (as it showed) now.
+/// Call this when the dragged thing would now land somewhere other than `was` (as it was shown).
 fn Dock.hops(mut d: Dock, t: Tiles, was: Option<(Landing, Area)>) {
     let .Some(l) = d.landing(t) else {
         d.hop = Hop {}
@@ -188,7 +202,8 @@ fn Dock.hops(mut d: Dock, t: Tiles, was: Option<(Landing, Area)>) {
     }
     if o.area() == l.area() { return }
     let v = d.hop.lags.at(gone(d.hop.since, d.clock), d.hop_pace)
-    // A bar in a strip and the shade of a card are not one thing.
+    // A bar in a tab strip and the shade over a group are different things, so there is no travel
+    // between them.
     d.hop = if d.by_key || d.reduced || (o.at is .Some(_)) != (l.at is .Some(_)) {
         Hop {}
     } else {
@@ -196,11 +211,11 @@ fn Dock.hops(mut d: Dock, t: Tiles, was: Option<(Landing, Area)>) {
     }
 }
 
-/// `p` where its group is going, whatever the frame at `now` showed.
+/// The part `p` at the place its group is going to, whatever the frame at `now` showed.
 fn Dock.lands(d: Dock, p: Part, now: i64) -> Part {
     let g = d.lag(p.group, now)
     let (l, t, r, b) = (whole(g.l.x), whole(g.t.x), whole(g.r.x), whole(g.b.x))
-    // A strip hangs from its group's top; a tab from its left too.
+    // A strip moves with its group's top edge. A tab moves with the group's left edge as well.
     if p.kind == PartKind.Tab { return Part { at: Area { x: p.at.x - l, y: p.at.y - t, ..p.at }, ..p } }
     Part { at: Area {
         x: p.at.x - l,
@@ -210,8 +225,9 @@ fn Dock.lands(d: Dock, p: Part, now: i64) -> Part {
     }, ..p }
 }
 
-/// After a frame that shows `now`: what set out since is under way from `next`, the clock of the one
-/// that draws it first, and what has arrived is let go. Whether the next frame draws something else.
+/// Call this after the frame that shows `now`. Whatever set out since the last call starts its
+/// clock at `next`, the clock of the first frame that will draw it, and whatever has arrived is
+/// dropped. Returns whether the next frame would draw something different.
 fn Dock.fly(mut d: Dock, now: i64, next: i64) -> bool {
     d.clock = now
     let again = false

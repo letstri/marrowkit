@@ -1,46 +1,51 @@
 namespace prim
 
-// A number typed or stepped to: what the keys, the two buttons beside it and what is typed do, with no look. The
-// kit's `number_field` draws it.
+// The behaviour of a number field: what the keys, the two step buttons beside it and typed text do.
+// It has no look. The kit's `number_field` draws it.
 
-/// How long a button is held before it goes on by itself, and how often then.
+/// How long a step button must be held before it starts repeating, and the interval between
+/// repeats.
 pub const HOLD_AFTER: i64 = 400000000
 pub const HOLD_EVERY: i64 = 60000000
 
-/// What a number field heard.
+/// A message to a number field.
 @derive(Eq)
 pub enum NumberMsg {
     Type { text: str },
-    /// Enter, or the keyboard left it.
+    /// Enter was pressed, or the keyboard left the field.
     Keep,
-    /// A key took it a step, and the key came up.
+    /// A key moved the value by a step, and the key was released.
     Step { to: StepTo },
     Rest,
-    /// One of its buttons pressed by a screen reader, which holds nothing.
+    /// A screen reader pressed one of the step buttons. A screen reader cannot hold a button.
     Press { up: bool },
-    /// One held; `field` takes the keyboard. Then the pointer off it and back, and let go.
+    /// A step button is held down, and `field` gets the keyboard. The messages after it: the
+    /// pointer left the button, came back to it, and the button was released.
     Hold { up: bool, field: ui.Id },
     Over { on: bool },
     Let,
-    /// The time to go on, for the hold told `n`.
+    /// It is time to repeat the step, for hold number `n`.
     Again { n: u64 },
 }
 
-/// `Change` at every step and every letter that makes a number; `Commit` once, when what changed it is over: Enter,
-/// the keyboard leaving, a key or a button let go.
+/// `Change` is returned at every step and for every typed character that still gives a number.
+/// `Commit` is returned once, when the action that changed the value is over: Enter, the keyboard
+/// leaving, or a key or button being released.
 @derive(Copy, Eq, Show)
 pub enum NumberDid { Nothing, Change, Commit }
 
-/// The number, none while the field is empty, and the words in the field.
+/// The value (`.None` while the field is empty) and the text in the field.
 pub struct Number {
     value: Option<f64> = .None,
     text: str = "",
-    /// The words are typed and not yet read.
+    /// Whether the text was typed and has not been parsed yet.
     typed: bool = false,
-    /// What it was as this change began, while it goes on; by a key.
+    /// The value at the start of the current change made with a key, while that change is still
+    /// going on.
     began: Option<Option<f64>> = .None,
     keyed: bool = false,
-    /// The button held, up or down; whether the pointer is on it; the hold's number.
+    /// The step button that is held (true for up), whether the pointer is on it, and the number of
+    /// this hold.
     held: Option<bool> = .None,
     over: bool = false,
     n: u64 = 0,
@@ -48,14 +53,15 @@ pub struct Number {
 
 pub fn Number.of(value: f64) -> Number { Number { value: .Some(value), text: number_text(value) } }
 
-/// `v` in words: "30", "0.5", "-2".
+/// `v` as text: "30", "0.5", "-2".
 pub fn number_text(v: f64) -> str {
     let s = "$v"
     if s.ends_with(".0") { s[0..s.len() - 2].clone() } else { s }
 }
 
-/// `text` as a number, or on its way to one when `partly` ("-", "1."): digits with a point or a comma, a minus in
-/// any of its shapes, and spaces anywhere.
+/// `text` cleaned up into a number's digits, or, with `partly`, into something that could still
+/// become a number ("-", "1."). It accepts digits with a point or a comma as the decimal separator,
+/// a minus sign in any of its Unicode forms, and spaces anywhere.
 priv fn plain_number(text: str, partly: bool) -> Option<str> {
     let bare = text.replace("\u{2212}", "-").replace("\u{2013}", "-").replace(" ", "").replace("\u{a0}", "").replace(",", ".")
     let bytes: [u8] = bare
@@ -67,7 +73,7 @@ priv fn plain_number(text: str, partly: bool) -> Option<str> {
     if points > 1 || (digits == 0 && !partly) { .None } else { .Some(bare) }
 }
 
-/// The number `text` is, none when it is not one.
+/// The number that `text` is, or `.None` when it is not a number.
 pub fn number_of(text: str) -> Option<f64> {
     let s = plain_number(text, false)?
     if s.starts_with(".") { s = "0$s" } else if s.starts_with("-.") { s = "-0${s[1..]}" }
@@ -90,7 +96,8 @@ priv fn Number.commit(mut n: Number) -> NumberDid {
     if was is .Some(w) && w != n.value { .Commit } else { .Nothing }
 }
 
-/// Goes by `to` from what is typed, else from its value, an empty one from nought.
+/// Moves by the step `to`, starting from the typed text if there is some, otherwise from the value.
+/// An empty field starts from zero.
 priv fn Number.step(mut n: Number, to: StepTo, g: Steps) -> NumberDid {
     let from = (if n.typed { number_of(n.text) } else { n.value }) ?? (n.value ?? 0.0)
     let next = g.go(from, to)
@@ -101,12 +108,13 @@ priv fn Number.step(mut n: Number, to: StepTo, g: Steps) -> NumberDid {
     did
 }
 
-/// Whether a step that way changes nothing: its button is off then.
+/// Whether a step in that direction would change nothing. The button for it is then disabled.
 pub fn Number.ended(n: Number, up: bool, g: Steps) -> bool {
     if n.value is .Some(v) { if up { v >= g.end() } else { v <= g.least } } else { false }
 }
 
-/// Does what `m` says. `c` is `update`'s, for a button held to go on by itself, and `wrap` makes the message then.
+/// Handles the message `m`. `c` is the command list from `update`; it is used to schedule the
+/// repeat of a held button, and `wrap` makes the app's message for it.
 @inline
 pub fn Number.on<Msg>(
     mut n: Number,
@@ -117,7 +125,7 @@ pub fn Number.on<Msg>(
     wrap: |NumberMsg| -> Msg,
 ) -> NumberDid {
     let did = n.take(m, g, mut r)
-    // A button held goes on by itself, until there is no further to go.
+    // A held button keeps repeating until the value can go no further.
     let wait = match m { .Hold { .. } => HOLD_AFTER, .Again { n: k } => if k + 1 == n.n { HOLD_EVERY } else { 0i64 }, _ => 0i64 }
     let more = if n.held is .Some(up) { !n.ended(up, g) } else { false }
     if wait > 0 && more { c.after(std.time.Duration { ns: wait }, wrap(NumberMsg.Again { n: n.n })) }
@@ -132,7 +140,8 @@ fn Number.take(mut n: Number, m: NumberMsg, g: Steps, mut r: Root) -> NumberDid 
             n.text = text.clone()
             n.typed = true
             if text.is_empty() { return n.put(.None) }
-            // What is out of its range is no value yet: more may be typed.
+            // A typed number outside the range is not a value yet, because the person may still be
+            // typing.
             if number_of(text) is .Some(v) { if v >= g.least && v <= g.most { return n.put(.Some(v)) } }
             .Nothing
         }
@@ -176,15 +185,17 @@ fn Number.take(mut n: Number, m: NumberMsg, g: Steps, mut r: Root) -> NumberDid 
     }
 }
 
-/// A step of the button held, unless the pointer is off it; what was to come before is not now.
+/// One repeat of the held button, unless the pointer has left it. A repeat that was scheduled for
+/// an earlier hold is ignored.
 priv fn Number.go_on(mut n: Number, g: Steps) -> NumberDid {
     n.n += 1
     let .Some(up) = n.held else { return .Nothing }
     if n.over { n.step(if up { .Up } else { .Down }, g) } else { .Nothing }
 }
 
-/// What an input event on its field asks, none to leave it to the field and the window: Enter is its own only
-/// while something typed waits to be read, so the next one is the dialog's.
+/// The message for an input event on the field. `.None` leaves the event to the field and the
+/// window. Enter is handled here only while typed text is waiting to be applied, so a second Enter
+/// goes to the dialog.
 pub fn Number.input(n: Number, g: Steps, e: ui.InputEvent) -> Option<NumberMsg> {
     match e.kind {
         .Key { key, .. } => {
@@ -202,7 +213,8 @@ pub fn Number.input(n: Number, g: Steps, e: ui.InputEvent) -> Option<NumberMsg> 
     }
 }
 
-/// The button just closed steps number `n` `up` or down while it is held; `field` takes the keyboard.
+/// Makes the button that was just closed step the number `n` up or down for as long as it is held.
+/// `field` gets the keyboard.
 @inline
 pub fn number_holds<Msg>(mut v: ui.View<Msg>, n: Number, up: bool, field: ui.Id, wrap: |move NumberMsg| -> Msg) {
     v.on_drag({ e => if hold_of(e, n, up, field) is .Some(m) { .Some(wrap(m)) } else { .None } })

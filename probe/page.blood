@@ -1,9 +1,11 @@
 namespace probe
 
-// A view drawn with no window: opened, fed inputs one at a time as a person's hands would give
-// them, and stepped a frame after each, so a test reads the screen a person would see.
+// A view that is drawn without a window. A test opens it, gives it inputs one at a time, as a
+// person's hands would, and a frame is drawn after each. So a test reads the same screen a person
+// would see.
 
-/// The app's state as the page holds it, and every message its `on` was handed, oldest first.
+/// The app's state as the page holds it, and every message that the app's `on` received, oldest
+/// first.
 pub struct Seen<S, Msg> { state: S, sent: Vec<Msg> = [] }
 
 impl<S: ui.App<Msg>, Msg: std.Clone + std.Storable> ui.App<Msg> for Seen<S, Msg> {
@@ -15,25 +17,27 @@ impl<S: ui.App<Msg>, Msg: std.Clone + std.Storable> ui.App<Msg> for Seen<S, Msg>
     }
 }
 
-/// A headless window on one app (any `ui.App`): `app.state` is its state (change it, then
-/// `redraw`), `app.sent` what its controls sent, `scene` the frame as `ui` holds it, for the
-/// readers of this package (`probe.shows(p.scene, …)`) and anything not wrapped here.
+/// A headless window for one app (any `ui.App`). `app.state` is the app's state; a test may change
+/// it and then call `redraw`. `app.sent` holds the messages the app's controls sent. `scene` is the
+/// frame as `ui` holds it, for this package's reading functions (`probe.shows(p.scene, …)`) and for
+/// anything this package does not wrap.
 pub struct Page<S, Msg> {
     app: Seen<S, Msg>,
     scene: ui.Scene<Msg>,
     shell: ui.Window,
-    /// The page's clock, in nanoseconds since it opened: only `advance` and `settle` move it.
+    /// The page's clock, in nanoseconds since it was opened. Only `advance` and `settle` move it.
     now_ns: u64 = 0,
 }
 
-/// How many frames warm a view: the second lays out what the first measured.
+/// The number of frames drawn when a view is opened. Two are needed because the second frame lays
+/// out what the first one measured.
 pub const WARM: u64 = 2
 
-/// One frame of the page's clock: 16 ms.
+/// The length of one frame on the page's clock: 16 ms.
 pub const FRAME_MS: u64 = 16
 
-/// A page `w` by `h` points on `state`, warmed, in the dark theme, with motion off
-/// (`p.scene.prefer(.Full)` turns it on).
+/// Opens a page of `w` by `h` points showing `state`. It draws the first frames, uses the dark
+/// theme, and has motion turned off (`p.scene.prefer(.Full)` turns it on).
 pub fn open<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(move state: S, w: f32, h: f32) -> Page<S, Msg> {
     let p = Page {
         app: Seen { state: move state },
@@ -45,36 +49,37 @@ pub fn open<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(move state: S, w: f32
     p
 }
 
-/// One frame, as the window draws one after every event.
+/// Draws one frame, as a window does after every event.
 pub fn Page.frame<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>) {
     let _ = p.scene.step(p.app, mut p.shell, ui.OutlineText {})
 }
 
-/// Draws again from scratch, after the test changed `p.app.state` by hand.
+/// Draws the page again from scratch. Call it after the test has changed `p.app.state` directly.
 pub fn Page.redraw<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>) {
     p.scene.invalidate()
     for _ in 0..WARM { p.frame() }
 }
 
-/// One input, then the frame the window would draw after it. Every other input here is this.
+/// Gives the page one input, then draws the frame a window would draw after it. Every other input
+/// function here is built on this one.
 pub fn Page.give<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, ev: ui.Input) {
     p.scene.input(mut p.app, ev)
     p.frame()
 }
 
-/// `msg` as if a control had sent it, then a frame.
+/// Delivers `msg` as if a control had sent it, then draws a frame.
 pub fn Page.send<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, msg: Msg) {
     ui.dispatch(mut p.scene, mut p.app, msg)
     p.frame()
 }
 
-/// The pointer moved to a point of the window.
+/// Moves the pointer to a point in the window.
 pub fn Page.move_to<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32) { p.give(.Move { x, y }) }
 
-/// A click at a point: the pointer moves there, goes down and comes up.
+/// A click at a point: the pointer moves there, is pressed and is released.
 pub fn Page.click_at<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32) { p.drag(x, y, x, y) }
 
-/// A press and its release at a point with a given button and keys held: a secondary press is
+/// A press and release at a point with a given mouse button and modifier keys. A secondary click is
 /// `.Right`, or `.Left` with Control held.
 pub fn Page.press_with<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     mut p: Page<S, Msg>,
@@ -88,7 +93,8 @@ pub fn Page.press_with<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     p.give_with(.Up { x, y }, button, mods)
 }
 
-/// One event of the pointer's, with a button and keys held: a press that stays down is `.Down` alone.
+/// A single pointer event with a given button and modifier keys. For a press that stays down, send
+/// `.Down` alone.
 pub fn Page.give_with<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     mut p: Page<S, Msg>,
     ev: ui.Input,
@@ -114,7 +120,8 @@ pub fn Page.give_with<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     p.frame()
 }
 
-/// A press at one point let go at another: move, down, move, up. A click released away.
+/// A press at one point that is released at another: move, down, move, up. This is a drag, or a
+/// click that is released away from where it began.
 pub fn Page.drag<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32, to_x: f32, to_y: f32) {
     p.give(.Move { x, y })
     p.give(.Down { x, y })
@@ -122,51 +129,55 @@ pub fn Page.drag<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, M
     p.give(.Up { x: to_x, y: to_y })
 }
 
-/// A click on the middle of the box `id` was drawn in; false, and nothing done, when it was not drawn.
+/// A click in the middle of the box that `id` was drawn in. Returns false and does nothing when
+/// `id` was not drawn.
 pub fn Page.click<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, id: ui.Id) -> bool {
     let .Some(r) = p.scene.rect_of(id) else { return false }
     p.click_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
     true
 }
 
-/// A key with no modifier, to what has the keyboard and then the window's bindings.
+/// A key press with no modifiers. It goes to whatever has the keyboard, and then to the window's
+/// key bindings.
 pub fn Page.key<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, key: ui.KeyIn) { p.give(.Key { key }) }
 
-/// A key with modifiers: `p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })`.
+/// A key press with modifiers: `p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })`.
 pub fn Page.chord<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, key: ui.KeyIn, mods: ui.Mods) {
     p.give(.Key { key, mods })
 }
 
-/// Tab: the keyboard to the next stop.
+/// Tab: moves the keyboard to the next Tab stop.
 pub fn Page.tab<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>) { p.give(.Key { key: .Tab }) }
 
-/// Shift-Tab: the keyboard to the stop before.
+/// Shift-Tab: moves the keyboard to the previous Tab stop.
 pub fn Page.back_tab<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>) {
     p.give(.Key { key: .Tab, mods: ui.Mods { shift: true } })
 }
 
-/// The keyboard put on `id` as an assistive tool or the window would put it (no pointer).
+/// Puts the keyboard on `id` the way an assistive tool or the window itself would, without the
+/// pointer.
 pub fn Page.focus<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, id: ui.Id) { p.give(.Focus { id }) }
 
-/// Text typed into what has the keyboard, a character at a time, as keys would commit it.
+/// Types text into whatever has the keyboard, one character at a time, as key presses would.
 pub fn Page.write<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, text: str) {
     for ch in text.chars() { p.give(.Commit { text: std.text.from_scalar(ch.to_i32().to_u32()) }) }
 }
 
-/// A wheel turned `dy` points at a point (positive scrolls on, toward the end).
+/// Turns the mouse wheel by `dy` points at a point. A positive `dy` scrolls forward, towards the
+/// end.
 pub fn Page.wheel<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32, dy: f32) {
     p.give(.Move { x, y })
     p.give(.Wheel { x, y, dy })
 }
 
-/// The window resized.
+/// Resizes the window.
 pub fn Page.resize<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, w: f32, h: f32) {
     p.give(.Resize { width: w, height: h })
     p.frame()
 }
 
-/// `ms` of the page's clock pass, a frame every `FRAME_MS`: timers (`Cmds.after`) come due and
-/// motion moves, with no real waiting.
+/// Lets `ms` milliseconds pass on the page's clock, drawing a frame every `FRAME_MS`. Timers
+/// (`Cmds.after`) fire and animations move, without any real waiting.
 pub fn Page.advance<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, ms: u64) {
     let left = ms
     while left > 0 {
@@ -177,8 +188,9 @@ pub fn Page.advance<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S
     }
 }
 
-/// Frames until the scene asks for no more (motion at rest, no timer due), at most `most_ms` of
-/// the page's clock; whether it came to rest.
+/// Draws frames until the scene asks for no more, which means that animations have finished and no
+/// timer is pending. It stops after at most `most_ms` of the page's clock. Returns whether the
+/// scene came to rest.
 pub fn Page.settle<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, most_ms: u64) -> bool {
     let spent: u64 = 0
     while p.scene.wants_frame() && spent < most_ms {
@@ -188,7 +200,8 @@ pub fn Page.settle<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S,
     !p.scene.wants_frame()
 }
 
-/// The node of `role` named `name`; fails the test, saying which names that role has, when there is none.
+/// The node with the role `role` and the name `name`. If there is none, it fails the test with a
+/// message that lists the names that role has on the page.
 pub fn Page.get<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     p: Page<S, Msg>,
     role: ui.engine.Role,
@@ -199,9 +212,10 @@ pub fn Page.get<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     Node { id: ui.Id.none(), role, name: "", value: "", flags: 0u8, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 }
 
-/// A click on the node of `role` named `name`, where a press reaches it. Fails the test when there
-/// is none, and when it is a control no press reaches (scrolled out of view, or covered), since the
-/// click would go to something else. A disabled one takes the click and does nothing, as in the app.
+/// Clicks the node with the role `role` and the name `name`, at a point where a press reaches it.
+/// It fails the test when there is no such node, and also when the node is a control that no press
+/// can reach (it is scrolled out of view, or covered), because the click would then go to something
+/// else. A disabled control receives the click and does nothing, as in the app.
 pub fn Page.click_on<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     mut p: Page<S, Msg>,
     role: ui.engine.Role,
@@ -211,8 +225,8 @@ pub fn Page.click_on<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     p.click_node(n)
 }
 
-/// A click on a node found: a control where a press reaches it, anything else (a text in a row, a
-/// disabled button) on its middle.
+/// Clicks a node that was found. A control is clicked where a press reaches it. Anything else (text
+/// in a row, a disabled button) is clicked in its middle.
 priv fn Page.click_node<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, n: Node) needs { std.test.Asserts } {
     if reach(p.scene, n.id) is .Some(at) {
         p.click_at(at.0, at.1)
@@ -222,8 +236,8 @@ priv fn Page.click_node<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Pa
     let _ = p.click(n.id)
 }
 
-/// `text` in place of what the field named `name` holds: a click on it, ⌘A, then the text typed.
-/// Fails the test when there is no such field, or no press reaches it.
+/// Replaces the contents of the field named `name` with `text`: it clicks the field, presses ⌘A and
+/// types the text. It fails the test when there is no such field, or when no press reaches it.
 pub fn Page.fill<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
     mut p: Page<S, Msg>,
     name: str,
