@@ -484,10 +484,9 @@ test("the server: headers, types, caching, compression, health", async ({ reques
   expect(paths.length).toBeGreaterThan(45)
 })
 
-test("the server: addresses that moved, and those that lead nowhere", async ({ request, baseURL }) => {
+test("the server: one address a page, and those that lead nowhere", async ({ request, baseURL }) => {
   const leads = async (path: string, host?: string) => { const a = await request.get(path, { maxRedirects: 0, headers: host ? { host } : {} }); return [a.status(), a.headers().location] }
-  expect(await leads("/start/web?a=b")).toEqual([308, "/install?a=b"])
-  expect(await leads("/install/")).toEqual([308, "/install"])
+  expect(await leads("/install/?a=b")).toEqual([308, "/install?a=b"])
   expect(await leads("/install.html")).toEqual([308, "/install"])
   expect(await leads("/index.html")).toEqual([308, "/"])
   expect(await leads("/install?a=b", "www.marrowkit.com")).toEqual([308, "https://marrowkit.com/install?a=b"])
