@@ -89,6 +89,42 @@ different. These public names changed, each because the old one misled or was no
 
 In the kit no name changed; `kit/` only follows `prim`'s names, so take the new `kit/` with the packages.
 
+### If you fetched it before 31 December 2026: one call
+
+What opens over the page is now one call where it is drawn, and the kit runs the window. An app that asks for
+none of it sees no `Root.frame`, `prim.root`, `prim.over` nor a list of layers. To move an app over:
+
+1. Give the kit one variant of your message type, once:
+
+   ```blood
+   enum Msg { …, Kit { e: prim.RootMsg } }
+
+   impl prim.Rooted for Msg {
+       fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+       fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+   }
+   ```
+
+2. `main` is `provide { ui.WindowHost } { run("Notes", 480.0, 520.0, App {}, draw, update) }`; `run_each` is the
+   same with your own work once a turn (reading, writing, a timer). Take `prim.Root` out of your state.
+3. `draw(a, mut v, t, r)` gets the theme and the root; `update(mut a, move msg, mut r, mut c)` gets the root.
+4. One arm, `Msg.Kit { e } => …`, asks the root what was done: `r.took(e, "sort", rows)`, `r.answer(e, "sure")`.
+
+An app with a loop of its own keeps the calls it had, under the names below.
+
+| Package | Old | New | Why |
+|---|---|---|---|
+| `kit` | `popover`, `dialog`, `confirm`, `menu_button`, `menu`, `select`, `select_menu`, `context_menu`, `combobox`, `combobox_list`, `date_picker`, `date_picker_panel`, `command`, `command_dialog`, `sidebar`, `sidebar_list`, `sidebar_button`, `suspense` | the same names with `_with` | the short name is now the one call, which takes a name and the root: `menu(mut v, "sort", rows, r, t)`. The `_with` form takes the value, the rectangles and the wrap, for an app that holds them itself |
+| `kit` | a `prim.Popup` and a message of yours for each dialog and menu | `r.open(name)`, `r.close(name, value)`, `r.answer(e, name)`, `r.took(e, name, rows)`, `r.is_open(name)` | the root holds what is open by its name |
+| `kit` | `prim.context(…)` on a row, a `prim.Context` in your state | `context_area(mut v, thing, r)`, `context_menu(mut v, rows, r, t)`, `r.context_for(e)`, `r.context_took(e, rows)` | the same |
+| `kit` | `Combobox.on`, `DatePicker.on`, `Command.on`, `sidebar_on` with the boxes they need | `r.combo(e, name, mut c)`, `r.date(e, name, mut p)`, `r.command(e, name, mut c)`, `r.side(e, name, mut s, row_h)` | the root knows where each was drawn |
+| `kit` | `suspense(v, key, phase, w, h, retry, t) { body }` | `suspense(v, key, res, retry, r, t, …) { body }` with `w:`, `h:`, `since:`; `SuspenseOpts` | it takes the `flow.Resource` itself and works out the phase; Retry sends your message |
+| `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `hosted`, `hosted_draw`, `hosted_frame`, `host_on` over `Hosted<App, Msg>` | the loop is written once |
+| `kit` | copy and paste done in your loop | `r.clipboard(text)`, `r.paste()`, answered by `prim.RootMsg.Pasted { text }` | `update` can ask for both |
+| `prim` | | `Rooted`, `RootMsg.Side`, `RootMsg.Pasted`, `wake_at(mut v, at)`, `Root.now()` | new: what the one call stands on |
+| `flow` | | `Resource.value()` | new: the value, once it is there |
+| `route` | `History.hold`, `land`, `held` | `History.wait(to, coming, now)`, `settle(coming, now)`, `waiting()`, with `wait_due()`, `early_at()` and `WAIT_DELAY` | a screen that waits for its data: the old one stays a second, then the new one shows what it waits for |
+
 ### If you fetched it before 30 December 2026
 
 - Blood is 0.0.26: raise your app's `toolchain`, then `blood pkg update`. A package your code names has to be among
