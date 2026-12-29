@@ -6,7 +6,7 @@ section: Build and release
 order: 73
 ---
 
-An app from [Install](/install) has it already. It works once the app is signed and its files are on a server.
+[Step 11 of the path](/start/updates) puts it in an app. It works once the app is signed and its files are on a server.
 
 {{add update}}
 

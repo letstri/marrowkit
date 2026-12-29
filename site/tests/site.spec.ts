@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
-const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.json"), "utf8")) as { side: { name: string; to: string; groups: { name: string; pages: { path: string; title: string; under?: true }[] }[] }[] }
+const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.json"), "utf8")) as { side: { name: string; to: string; groups: { name: string; pages: { path: string; title: string; under?: true; step?: number }[] }[] }[]; doors: { name: string }[] }
 const groups = site.side.flatMap((s) => s.groups)
 const paths = ["/", ...groups.flatMap((g) => g.pages.map((p) => p.path))]
 const tab = (browser: string) => (browser === "webkit" ? "Alt+Tab" : "Tab")
@@ -172,6 +172,27 @@ test("previous and next go through a section and then into the next one", async 
   await expect(ways.getByRole("link")).toHaveText(["Previous Focus, keys and menus"])
 })
 
+test("the path is numbered from its first page to its last, and each page leads to the next", async ({ page }) => {
+  const path = groups.flatMap((g) => g.pages.filter((p) => p.step))
+  expect(path.map((p) => p.step)).toEqual(path.map((_, i) => i + 1))
+  await page.goto(path[0].path)
+  await expect(page.locator(".docs > .side .step")).toHaveText(path.map((p) => `${p.step} `))
+  for (const [i, p] of path.entries()) {
+    await expect(page.locator(".crumb")).toHaveText(new RegExp(`, step ${i + 1} of ${path.length}$`))
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(p.title)
+    if (path[i + 1]) await page.getByRole("navigation", { name: "Before and after" }).locator("a[rel=next]").click()
+  }
+})
+
+test("a step of the path marks the lines that are new since the one before, and copies as plain code", async ({ page }) => {
+  await page.goto("/start/screens")
+  await page.getByText("The whole of main.blood").click()
+  const file = page.locator("details[open]")
+  await expect(file.locator("pre ins").first()).toBeVisible()
+  await expect(file.locator("ins", { hasText: "clipboard_read" })).toHaveCount(1)
+  await expect(file.locator("ins", { hasText: "pub fn main" })).toHaveCount(0)
+})
+
 test("one ring for every control: a pixel wide, two out, its corners in steps, and nothing moves for it", async ({ page, browserName }) => {
   const picture = async (theme: "light" | "dark") => {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
@@ -205,11 +226,11 @@ test("one ring for every control: a pixel wide, two out, its corners in steps, a
 test("a page's links go without a load, and back returns", async ({ page }) => {
   await page.goto("/guides/app")
   await page.evaluate(() => { (window as { same?: boolean }).same = true })
-  await page.getByRole("main").getByRole("link", { name: "Testing an app" }).click()
-  await expect(page.getByRole("heading", { level: 1, name: "Testing an app" })).toBeVisible()
-  await expect(page).toHaveTitle("Testing an app · MarrowKit")
+  await page.getByRole("main").getByRole("link", { name: "Test it" }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Test it" })).toBeVisible()
+  await expect(page).toHaveTitle("Test it · MarrowKit")
   await page.goBack()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your first app")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A bigger app to start from")
   expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true)
 })
 
@@ -348,7 +369,7 @@ test("under a finger the bar has room for its menu on a phone, which closes by E
   }
   const open = page.locator(".menu summary"), menu = page.getByRole("navigation", { name: "Menu" })
   await open.click()
-  await expect(menu.getByRole("link")).toHaveText(site.side.map((s) => s.name))
+  await expect(menu.getByRole("link")).toHaveText([...site.side, ...site.doors].map((s) => s.name))
   await page.keyboard.press("Escape")
   await expect(menu).toBeHidden()
   await expect(open).toBeFocused()
@@ -378,7 +399,7 @@ test("a label of a desktop frame stands in the middle of its button", async ({ p
 })
 
 test("Tab reaches every control of a page once, in order, each with a ring", async ({ page, browserName }) => {
-  for (const path of ["/", "/components/checkbox", "/layers", "/install"]) {
+  for (const path of ["/", "/components/checkbox", "/start", "/start/components"]) {
     await page.goto(path, { waitUntil: "networkidle" })
     const stops = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a[href], button, input, summary, [tabindex='0']")].filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !(e as HTMLButtonElement).disabled).map((e, i) => { e.dataset.stop = String(i); return i }))
     const seen: number[] = []

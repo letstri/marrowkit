@@ -1,12 +1,11 @@
 ---
 title: What packages are
-line: A package is ready-made code your app calls. Blood fetches it for you, and you never edit it.
+line: Look up a package here. The path adds each at the moment you need it.
 section: About packages
 order: 39
 ---
 
-You may need none of this page: an app made as [Install](/install) says has every package already, and most apps never call more than a few.
-Read on when you add one to another app, or want to know what each is for.
+A package is ready-made code your app calls. Blood fetches it, and you never edit it. [The path](/start) adds the ones an app needs, each with why.
 
 ## Which one to take
 

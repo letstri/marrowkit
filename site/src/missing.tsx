@@ -6,7 +6,7 @@ export function Missing() {
     <main className="missing" id="content">
       <h1>There is no page at this address.</h1>
       <p>Every page is in the list of the docs, and the search in the bar finds a component or a function.</p>
-      <Link className="button outline" to={"/layers" as string}>The layers</Link>
+      <Link className="button outline" to={"/start" as string}>Start</Link>
     </main>
   )
 }

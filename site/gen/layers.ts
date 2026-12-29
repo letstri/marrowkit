@@ -12,7 +12,7 @@ const LAYERS: Omit<Layer, "on">[] = [
     pkg("marrow", "the builder, a command"), pkg("update", "a new version comes by itself"), pkg("native", "fonts and pictures inside it"),
     { name: "MarrowKit Cloud", to: "/cloud", line: "the same from a page" },
   ] },
-  { id: "app", name: "Your app", line: "Your state and your screens.", parts: [{ name: "Your first app", to: "/guides/app", line: "a task list to start from" }] },
+  { id: "app", name: "Your app", line: "Your state and your screens.", parts: [{ name: "Notes", to: "/start", line: "the app the path builds" }] },
   { id: "components", name: "Components", line: "Buttons, menus, tables, drawn. You copy the files and own them.", only: "you want controls that are finished", parts: [{ name: "All components", code: "kit", to: "/components", line: "a folder in your app" }] },
   { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "lists, selection and dragging too"), pkg("edit", "caret, selection and undo")] },
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [

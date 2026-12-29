@@ -12,7 +12,7 @@ const every = new Map(PACKAGES.map((name) => [name, sources(name).map((f) => ({ 
 /** What a package's page takes: how an app gets the package, and the way to all it has. */
 export const parts: Record<string, () => Block[]> = Object.fromEntries(PACKAGES.flatMap((name) => [
   [`add ${name}`, () => [
-    h("Add it"), { prose: `Package: \`${name}\`. An app made as [Install](/install) says has it already. In another app's folder, run:` },
+    h("Add it"), { prose: `Package: \`${name}\`. In your app's folder, run:` },
     { code: add(name), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" },
   ]],
   [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],

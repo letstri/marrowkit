@@ -1,8 +1,8 @@
 ---
 title: Tabs and panes people drag
 line: Tabs and splits that are dragged about a window, and the layout behind them as plain values.
-section: Behaviour
-order: 41
+section: Advanced
+order: 21
 ---
 
 Groups of tabs in a tree of splits, as an editor has. The kit draws them and moves them; your app keeps

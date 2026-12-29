@@ -1,11 +1,11 @@
 ---
 title: All components
-line: Every component of the kit, with a picture it drew itself.
+line: Look up a component here. To put the first ones in an app, follow the path.
 section: Overview
 order: 30
 ---
 
-An app made as [Install](/install) says has them all, as files in its `kit/` folder. They are yours to change. Each page has the code to put in your app.
+[Step 4 of the path](/start/components) puts them all in your app, as files in its `kit/` folder. After that, using one is a call: each page has it.
 
 ## Which to use
 

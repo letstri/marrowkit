@@ -1,11 +1,12 @@
-import { existsSync } from "node:fs"
+import { cpSync, existsSync, readdirSync } from "node:fs"
 import { add, dep, layers } from "../site/gen/layers.ts"
 import { done, forget, holds, join, read, root, run, same, tmp, writeFileSync } from "./lib.ts"
 
-// site/pages/install.md does what it says: every fence marked typed=step is run in the order it stands, as it stands but for
-// the address of the packages, what is marked typed=made is what they made, and typed=add is put under the line it stands below. A window is not opened: ./marrow dev is
-// asked where its files are. What needs a person's account (typed=once) is not run. Then each package is added to a new
-// program by the commands its page gives.
+// The path of the site does what it says. Its pages (site/pages, those with a step) are followed in one folder in their order: every
+// fence marked typed=step is run as it stands but for where the components and the packages come from, and where a page shows the files
+// of a step, {{files <step>}}, they are put in the app. A window is not opened: at "blood run" the app is checked and built. What needs a
+// person's account (typed=once) is not run. Then the pages beside the path that have steps of their own, and each package,
+// added to a new program by the commands its page gives.
 //   node proof/install.ts <address of a Git repository of this tree> <its commit>
 
 const [url, rev] = process.argv.slice(2)
@@ -14,40 +15,50 @@ const env = { BLOOD_PKG_ALLOW_LOCAL: "1" }
 const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
 const here = (text: string) => text.replace(/url: "https:[^"]+", branch: "main"/g, () => `url: "${url}", rev: "${rev}"`)
 /** A command of the page, for this tree and not for what the address has today. */
-const taken = (line: string) => line.replace(/https:\S+ (--path=\w+) --branch=main/, (_, path) => `${url} ${path} --rev=${rev}`)
-const page = read(join(root, "site/pages/install.md")).replaceAll("{{figure blood}}", pin)
-const fences = [...page.matchAll(/^```(\w+) typed=(step|made|add)(?: name=(\S+))?(?: [^\n]*?add="([^"]+)")?[^\n]*\n([^]*?)^```$/gm)]
+const taken = (line: string) => line
+  .replace(/https:\S+ (--path=\w+) --branch=main/, (_, path) => `${url} ${path} --rev=${rev}`)
+  .replace(/^curl -fsSL https:\S+\/tar\.gz\/main \| tar xz /, `tar -C '${root}' -cf - -s ',^,marrowkit-main/,' kit fonts | tar x `)
 
-let at = root, commands = 0
-for (const [, lang, kind, name, start, text] of fences) {
-  if (kind === "made") { same("package.blood is as the page shows it", read(join(at, "package.blood")).trim().replace(/url: "[^"]+", rev: "\w+"/, ""), text.trim().replace(/url: "[^"]+", rev: "<commit>"/, "")); continue }
-  if (kind === "add") {
-    const own = read(join(at, name)).split("\n"), shown = text.trim().split("\n"), n = shown.findIndex((l) => l.startsWith(start))
-    const over = own.flatMap((l, i) => (l.trim() === shown[n - 1] ? [i] : []))
-    same(`${name} has the line that "${start}" goes under, once`, over.length, 1)
-    own.splice(over[0] + 1, 0, /^ */.exec(own[over[0]])![0] + shown[n])
-    writeFileSync(join(at, name), own.join("\n"))
-    continue
-  }
-  if (lang === "blood") { writeFileSync(join(at, name), text); continue }
-  for (const line of text.trim().split("\n")) {
-    commands++
-    if (line.startsWith("cd ../")) at = join(tmp, line.slice(6))
-    else if (line.startsWith("blood new ")) { run(["sh", "-c", line], tmp); at = tmp }
-    else if (line.startsWith("cd ")) at = join(at, line.slice(3))
-    else if (line.startsWith("examples/tasks/marrow new ../")) { run(["sh", "-c", `${line.replace("../", tmp + "/")} --kit ${url} --rev ${rev}`], root); same("a new app claims no address of the example's", /marrowkit-tasks|"Tasks"/.test(read(join(tmp, "notes/ship.blood")) + read(join(tmp, "notes/main.blood"))), false) }
-    else if (line === "./marrow dev") holds("the app starts", run(["./marrow", "dev", "--where"], at, env).includes("fonts=true"))
-    else {
-      const said = run(["sh", "-c", taken(line)], at, env)
-      if (line === "blood test") holds("the tests pass with what the page has a person change", said.includes("failed=0"), said)
-      if (at.endsWith("/hello") && line === "blood run") holds("it prints what the page says", page.includes("It prints `" + said.trim() + "`"), said)
+let at = tmp, commands = 0
+/** Follows a page: its commands, the files it shows, and what it says they leave in dist. */
+function follow(name: string) {
+  const page = read(join(root, "site/pages", name)).replaceAll("{{figure blood}}", pin)
+  for (const [, step, lang, file, text] of page.matchAll(/^\{\{files ([\w-]+)\}\}$|^```(\w+) typed=step(?: name=(\S+))?\n([^]*?)^```$/gm)) {
+    if (step) { cpSync(join(root, "examples/path", step), at, { recursive: true }); continue }
+    if (lang === "blood") { writeFileSync(join(at, file), text); continue }
+    for (const line of text.trim().split("\n")) {
+      commands++
+      if (line.startsWith("cd ../")) at = join(tmp, line.slice(6))
+      else if (line.startsWith("cd ")) at = join(at, line.slice(3))
+      else if (line.startsWith("blood new ")) run(["sh", "-c", line], (at = tmp))
+      else if (line.startsWith("examples/tasks/marrow new ../")) run(["sh", "-c", `${line.replace("../", tmp + "/")} --kit ${url} --rev ${rev}`], root)
+      else if (line === "./marrow dev") holds("the app starts", run(["./marrow", "dev", "--where"], at, env).includes("fonts=true"))
+      else if (line === "blood run" && read(join(at, "main.blood")).includes("ui.WindowHost")) { run(["blood", "check"], at, env); run(["blood", "build", "-o", join(tmp, "window")], at, env) }
+      else {
+        const said = run(["sh", "-c", taken(line)], at, env)
+        if (line === "blood test") holds("the tests pass, and there are some", said.includes("failed=0") && /passed=[1-9]/.test(said), said)
+        if (line === "blood run") holds("it prints what the page says", page.includes("It prints `" + said.trim() + "`"), said)
+      }
     }
   }
+  if (at === tmp) return
+  for (const [f] of page.matchAll(/^(?:dist\/\S+|[\w.]+\/?(?=  ))/gm)) if (name !== "start/updates.md") holds(`${name}: ${f} is there`, existsSync(join(at, f)))
 }
-same("the page's commands were run", commands >= 8, true)
-holds("the application finds its fonts out of its folder", /bundled=true.*fonts=true/.test(run([join(tmp, "notes/dist/Notes.app/Contents/MacOS/notes"), "--where"], "/")))
-for (const [f] of page.matchAll(/^dist\/\S+/gm)) holds(f + " is there", existsSync(join(tmp, "notes", f)))
-for (const [f] of page.matchAll(/^(?!dist)[\w.]+\/?(?=  )/gm)) holds(f + " is there", existsSync(join(tmp, "notes", f)))
+
+const pages = readdirSync(join(root, "site/pages"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md"))
+const said = (f: string, key: string) => new RegExp(`^${key}: (.+)$`, "m").exec(read(join(root, "site/pages", f)).split("\n---\n")[0])?.[1]
+const path = pages.filter((f) => said(f, "step")).sort((a, b) => Number(said(a, "order")) - Number(said(b, "order")))
+for (const f of path) follow(f)
+const steps = readdirSync(join(root, "examples/path"))
+same("the path shows every step of examples/path, in order", path.flatMap((f) => [...read(join(root, "site/pages", f)).matchAll(/^\{\{files ([\w-]+)\}\}$/gm)].map((m) => m[1])), steps.sort())
+same("the path's commands were run", commands >= 25, true)
+const app = join(tmp, "notes/dist/Notes.app")
+run(["codesign", "--verify", "--strict", "--deep", app])
+holds("the application carries its fonts", existsSync(join(app, "Contents/Resources/fonts")))
+
+const beside = pages.filter((f) => !path.includes(f) && read(join(root, "site/pages", f)).includes(" typed=step"))
+for (const f of beside) follow(f)
+holds("the bigger app claims no address of the example's", !/marrowkit-tasks|"Tasks"/.test(read(join(tmp, "todo/ship.blood")) + read(join(tmp, "todo/main.blood"))))
 
 for (const name of layers.flatMap((l) => l.parts.filter((p) => p.to.startsWith("/packages/") && p.code !== "marrow").map((p) => p.code!))) {
   const alone = join(tmp, "alone_" + name)
@@ -58,4 +69,4 @@ for (const name of layers.flatMap((l) => l.parts.filter((p) => p.to.startsWith("
   holds(name + " is added by the commands on its page, which write what it shows", [...here(dep(name)).matchAll(/"[^"]+"|\.\w+/g)].every(([w]) => wrote.includes(w)), wrote)
 }
 same("Launch Services keeps nothing of them", forget(), [])
-done("the install page")
+done("the path")

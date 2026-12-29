@@ -72,7 +72,7 @@ export type DrawnPage = Omit<Page, "blocks"> & { blocks: Drawn[]; /** The page's
 
 export function drawn(b: Block): Drawn {
   if ("prose" in b) return { html: html(b.prose) }
-  if ("code" in b) { const own = b.code.split("\n"); return { code: coloured(b.code, b.lang).map((l, i) => (b.add && own[i].startsWith(b.add) ? `<ins>${l}</ins>` : l)).join("\n"), lang: b.lang, file: b.file, fold: b.fold } }
+  if ("code" in b) return { code: coloured(b.code, b.lang).map((l, i) => (b.fresh?.includes(i) ? `<ins>${l}</ins>` : l)).join("\n"), lang: b.lang, file: b.file, fold: b.fold }
   if ("items" in b) return { ...b, items: b.items.map((i) => ({ ...i, code: coloured(i.code, "blood").join("\n"), doc: i.doc && html(i.doc) })) }
   if ("columns" in b) return { columns: b.columns.map((c) => c.map(drawn)) }
   return b

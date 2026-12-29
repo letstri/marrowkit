@@ -6,7 +6,7 @@ section: Tests
 order: 60
 ---
 
-Take it once your app has a screen. What an app decides needs no window to test: [Your first app](/guides/app#a-test-with-no-window) has such a test.
+[Step 8 of the path](/start/tests) adds it and writes the first tests.
 
 {{add probe}}
 

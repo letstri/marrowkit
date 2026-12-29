@@ -6,7 +6,7 @@ import type { Layer } from "./layers.ts"
 
 /** A cell of a table: words, or code. */
 export type Cell = string | { code: string }
-export type Code = { code: string; lang: string; file?: string; /** What it is, when it is shut until it is asked for. */ fold?: string; /** The line a reader adds, by how it starts. */ add?: string }
+export type Code = { code: string; lang: string; file?: string; /** What it is, when it is shut until it is asked for. */ fold?: string; /** The lines that are new since the step before, from 0. */ fresh?: number[]; /** Its calls stay on one line longer. */ wide?: true }
 /** A public item, shut until it is asked for; constants that one comment is written over are one, each with an address of its own. */
 export type Listed = { names: { id: string; name: string }[]; line: string; code: string; file: string; doc: string }
 export type Block =
@@ -27,7 +27,7 @@ export type Block =
 /** What of a block an address may lead to. */
 type At = { id: string }
 export const anchors = (b: object): At[] => { const { id, items = [], also = [] } = b as Partial<At & { items: Listed[]; also: At[] }>; return id ? [b as At] : [...items.flatMap((i) => i.names), ...also] }
-export type Page = { path: string; /** What it is for, in words. */ title: string; /** What code calls it: a package, a command, a component. The page says it where it is used, and the search finds it. */ code?: string; line: string; section: string; blocks: Block[]; from: string; /** It is reached from another page, and in no list beside the pages. */ under?: true }
+export type Page = { path: string; /** What it is for, in words. */ title: string; /** What code calls it: a package, a command, a component. The page says it where it is used, and the search finds it. */ code?: string; line: string; section: string; blocks: Block[]; from: string; /** It is reached from another page, and in no list beside the pages. */ under?: true; /** Its place on the path from the beginning, for a page that is on it. */ step?: number }
 
 export const slug = (words: string) => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")
 export const h = (text: string, level: 2 | 3 = 2): Block => ({ h: level, text, id: slug(text) })
@@ -35,7 +35,6 @@ export const h = (text: string, level: 2 | 3 = 2): Block => ({ h: level, text, i
 const cell = (c: Cell) => (typeof c === "string" ? c : c.code && "`" + c.code + "`").replaceAll("|", "\\|").replaceAll("\n", " ")
 const fence = (b: Code) => {
   const marks = "`".repeat(Math.max(3, ...[...b.code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
-  if (b.add) b = { ...b, lang: "diff", code: b.code.split("\n").map((l) => (l.startsWith(b.add!) ? "+ " : "  ") + l).join("\n") }
   return `${b.file ?? b.fold ? `${b.file ?? b.fold}:\n\n` : ""}${marks}${b.lang}\n${b.code}\n${marks}`
 }
 /** Where the same page is as Markdown. */

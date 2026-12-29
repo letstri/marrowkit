@@ -18,7 +18,7 @@ function Home() {
         <h1 className="display">{home.title}</h1>
         <div className="sub"><p>{home.line}</p><Blocks blocks={home.blocks.slice(0, 1)} /></div>
         <div className="acts">
-          <Link className="button" to={"/layers" as string}>Start</Link>
+          <Link className="button" to={"/start" as string}>Start</Link>
           <Link className="button outline" to={"/install" as string}>Install</Link>
         </div>
         <p className="truth">{site.version} · macOS on Apple silicon</p>

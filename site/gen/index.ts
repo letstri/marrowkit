@@ -20,12 +20,12 @@ import type { Entry } from "../src/finder.tsx"
 
 /** The site's parts, each an item of the bar with a list of its own at the side; a page's head names the group it is in. */
 export const SECTIONS = [
-  { name: "Start", groups: ["Start"] },
+  { name: "Start", groups: ["Begin", "Build", "Release", "Advanced"] },
   { name: "Components", groups: ["Overview", "Foundations", "Components"] },
-  { name: "Packages", groups: ["About packages", "Behaviour", "State and data", "Tests"] },
-  { name: "Build and release", groups: ["Build and release", "Command line"] },
-  { name: "Cloud", groups: ["Cloud"] },
+  { name: "Packages", groups: ["About packages", "Behaviour", "State and data", "Tests", "Build and release"] },
 ]
+/** A page of a section that the bar names beside the sections. */
+const DOORS = [{ name: "Cloud", to: "/cloud" }]
 const GROUPS = SECTIONS.flatMap((s) => s.groups)
 const sectionOf = (group: string) => SECTIONS.find((s) => s.groups.includes(group))?.name ?? group
 
@@ -33,15 +33,20 @@ export function make() {
   const all = desk()
   const parts = components(all.frames.filter((f) => !f.name.startsWith("on-")), keys)
   const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, line }) => ({ path, title, line })) }]
+  // The path from the beginning, which its first page lists: its pages are known once they are read.
+  const path: { path: string; title: string; line: string }[] = []
   const own = written({
     ...takes, ...cloud,
+    path: () => [{ index: path }],
     components: () => index(parts.filter((p) => p.section === "Components")),
     foundations: () => index(parts.filter((p) => p.section === "Foundations")),
     layers: () => [{ layers, small: false }],
     "layers small": () => [{ layers, small: true }],
     window: () => { const page = (dark: 0 | 1) => all.pages[all.states.find((s) => s.key === `${dark} / / 1`)!.page]; return [{ frame: "window", light: page(0), dark: page(1) }] },
+    ...Object.fromEntries(all.path.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.html, dark: f.html, label: true }]])),
     ...Object.fromEntries(all.frames.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.light, dark: f.dark }]])),
   })
+  for (const [i, p] of own.filter((p) => p.step).entries()) path.push({ path: p.path, title: `${(p.step = i + 1)}. ${p.title}`, line: p.line.replace(/^At the end (.)/, (_, c: string) => c.toUpperCase()) })
   // What a person wrote of a file of the kit stands over what is generated from it, and names the file itself.
   const both = parts.map((p) => { const w = own.find((o) => o.path === p.path); return w ? { ...p, title: w.title, line: w.line, blocks: [...w.blocks, ...p.blocks.slice(1)] } : p })
   const pages: Page[] = [...own.filter((o) => !both.some((p) => p.path === o.path)), ...both, ...lists(own)].sort((a, b) => GROUPS.indexOf(a.section) - GROUPS.indexOf(b.section))
@@ -62,10 +67,10 @@ export function make() {
 
   const home = pages.find((p) => p.path === "/")!
   const side = SECTIONS.map((s) => {
-    const groups = s.groups.map((name) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, line, under }) => ({ path, title, line, under })) }))
+    const groups = s.groups.map((name) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, line, under, step }) => ({ path, title, line, under, step })) }))
     return { name: s.name, to: groups[0].pages[0].path, groups }
   })
-  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side }))
+  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side, doors: DOORS }))
   write("tokens.css", colours(all.inks) + all.style)
   const found = pages.flatMap(sought)
   for (const [at, names] of Object.entries(also)) {
@@ -97,7 +102,15 @@ export function make() {
 
 /** Blood as it is shown and copied: laid out, on a page and in its Markdown alike. */
 function shaped(b: Block): Block {
-  if ("code" in b) return b.lang === "blood" ? { ...b, code: format(b.code) } : b
+  if ("code" in b) {
+    if (b.lang !== "blood") return b
+    const code = format(b.code, b.wide ? 100 : undefined)
+    if (!b.fresh) return { ...b, code }
+    // The same tokens stand in both, so a line laid out is as new as the line its first token was on.
+    const from = tokens(b.code), first = new Map(tokens(code).map((t, i) => [t.line, from[i].line] as const).reverse())
+    let at = 1
+    return { ...b, code, fresh: code.split("\n").flatMap((l, i) => { at = first.get(i + 1) ?? at; return l.trim() && b.fresh!.includes(at - 1) ? [i] : [] }) }
+  }
   if ("items" in b) return { ...b, items: b.items.map((i) => ({ ...i, code: format(i.code) })) }
   if ("columns" in b) return { columns: b.columns.map((c) => c.map(shaped)) }
   return b

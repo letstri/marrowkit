@@ -6,7 +6,7 @@ section: Build and release
 order: 74
 ---
 
-An app from [Install](/install) uses it already. You need it when your app brings a file along or keeps one.
+You need it when your app brings a file along or keeps one: [step 9 of the path](/start/app).
 
 {{add native}}
 
