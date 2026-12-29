@@ -3,31 +3,33 @@ namespace marrow
 // A Linux package: the folder an application is laid out in, and out of it an AppImage, one file that runs where it is
 // put and updates itself, and a .deb, which the system installs, shows in its menu and removes.
 
-/// The runtime an AppImage begins with, which mounts the rest of it: a static program of the AppImage project's, by its
-/// version and what it is to be, whoever serves it.
+/// The runtime every AppImage starts with: a static program of the AppImage project that
+/// mounts the rest of the file. It is fetched by version, and held to the checksums below
+/// whoever serves it.
 priv const RUNTIME: str = "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-"
 priv const RUNTIME_X64: str = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 priv const RUNTIME_ARM64: str = "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
 
-/// Libraries a program links that not every desktop has: carried in the package.
+/// Libraries the program links that not every desktop has. The package carries them.
 priv const CARRIED: [str; 3] = ["libwgpu_native.so", "libxkbcommon.so.0", "libxcb-randr.so.0"]
 
-/// The packages a .deb asks the system for. Mesa's brings a driver that draws on the processor, for a machine whose
-/// graphics card has none of its own.
+/// The packages a .deb asks the system for. Mesa's Vulkan drivers include one that draws on the
+/// processor, for a machine whose graphics card has no driver.
 priv const DEPENDS: str = "libgcc-s1, libfontconfig1, libfreetype6, libharfbuzz0b, libwayland-client0, libxcb1, libxcb-randr0, libxkbcommon0, libvulkan1, mesa-vulkan-drivers"
 
-/// The sizes of an icon theme.
+/// The icon sizes of a freedesktop icon theme.
 priv const THEME_SIZES: [u64; 7] = [16, 32, 48, 64, 128, 256, 512]
 
-/// The processor of this machine as files and feeds name it, "" for one nothing is made for.
+/// This machine's processor as files and feeds name it ("x64" or "arm64"); "" for one that
+/// nothing is made for.
 priv fn processor() -> str needs { std.sys.Process } {
     match capture(["uname", "-m"], "").trim() { "x86_64" => "x64", "aarch64" | "arm64" => "arm64", _ => "" }
 }
 
-/// Where the program is in the folder an application is laid out in.
+/// Where the program is inside the AppDir.
 priv fn inside(app: App, c: Ctx) -> str { "${bundle(app, c)}/usr/lib/${c.exe}" }
 
-/// Apple's category as freedesktop.org names the nearest of its own.
+/// The freedesktop.org menu categories nearest to the app's Apple category.
 pub fn categories(app: App) -> Vec<str> {
     if !app.linux.categories.is_empty() { return app.linux.categories.clone() }
     [(match app.category.replace("public.app-category.", "") {
@@ -41,10 +43,10 @@ pub fn categories(app: App) -> Vec<str> {
     }).clone()]
 }
 
-/// The type a kind of document has on Linux.
+/// The MIME type of one of the app's document kinds on Linux.
 priv fn mime(d: Document) -> str { "application/vnd.${d.uti.lower()}" }
 
-/// The entry of the menu.
+/// The app's .desktop file: its entry in the desktop's menu.
 pub fn desktop_entry(app: App, exe: str) -> str {
     let opens: Vec<str> = []
     for d in app.documents { opens.push(mime(d)) }
@@ -60,7 +62,7 @@ pub fn desktop_entry(app: App, exe: str) -> str {
     out
 }
 
-/// The kinds of documents the app opens, as the system's list of types takes them.
+/// The app's document kinds as the XML the system's MIME database takes.
 pub fn mime_types(app: App) -> str {
     let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n"
     for d in app.documents {
@@ -72,10 +74,10 @@ pub fn mime_types(app: App) -> str {
     out
 }
 
-/// The .deb's name for the app: its program's, in the letters such a name has.
+/// The .deb's package name: the program's name in the letters such a name allows.
 pub fn deb_name(exe: str) -> str { exe.lower().replace("_", "-") }
 
-/// What the .deb says of itself; size is what it takes installed, in kibibytes.
+/// The .deb's control file. `size` is what it takes when installed, in kibibytes.
 pub fn deb_control(app: App, f: Facts, size: u64) -> str {
     let maker = if app.linux.maker.is_empty() { app.name.clone() } else { app.linux.maker.clone() }
     let summary = if app.linux.summary.is_empty() { app.name.clone() } else { app.linux.summary.clone() }
@@ -83,7 +85,8 @@ pub fn deb_control(app: App, f: Facts, size: u64) -> str {
     "Package: ${deb_name(f.exe)}\nVersion: ${f.version.replace("-", "~")}-${f.build}\nArchitecture: ${if f.arch == "x64" { "amd64" } else { f.arch }}\nMaintainer: ${maker}\nInstalled-Size: ${size}\nDepends: libc6 (>= ${f.min_os}), ${DEPENDS}\nSection: misc\nPriority: optional\nDescription: ${summary}\n"
 }
 
-/// The newest glibc a program asks for, out of what "objdump -T" says of it; "" when it asks for none.
+/// The newest glibc version a program asks for, read from the output of `objdump -T`; "" when
+/// it asks for none.
 pub fn newest_glibc(said: str) -> str {
     let most = ""
     for part in said.split("GLIBC_") {
@@ -95,24 +98,25 @@ pub fn newest_glibc(said: str) -> str {
     most
 }
 
-/// The oldest glibc everything in the package runs on, "" when nothing is laid out yet.
+/// The oldest glibc everything in the package runs on; "" when nothing is laid out yet.
 priv fn glibc(app: App, c: Ctx) -> str needs { std.sys.Process } {
     newest_glibc(capture(["sh", "-c", "for f in \"$$0\"/*; do [ -f \"$$f\" ] && objdump -T \"$$f\" 2> /dev/null; done; true", inside(app, c)], ""))
 }
 
-/// The sides of the PNG at path, read from its head.
+/// The width and height of the PNG at `path`, read from its first bytes.
 priv fn png_sides(path: str) -> (u64, u64) needs { std.sys.Fs } {
     let b = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return (0, 0) }
     if b.len() < 24 || b[0] != 137 || b[1] != 80 || b[2] != 78 || b[3] != 71 { return (0, 0) }
     (four(b, 16), four(b, 20))
 }
 
-/// The four bytes of b at i as a number, the first the greatest.
+/// The four bytes of `b` from `i` as one number, big-endian.
 priv fn four(b: Vec<u8>, i: u64) -> u64 {
     b[i].to_u64() * 16777216 + b[i + 1].to_u64() * 65536 + b[i + 2].to_u64() * 256 + b[i + 3].to_u64()
 }
 
-/// build on Linux: the program compiled for release and laid out with what it needs as <Name>.AppDir in dist.
+/// build, on Linux: compiles the program for release and lays it out, with what it needs, as
+/// <Name>.AppDir in dist.
 priv fn build_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let b = bundle(app, c)
     let stage = "${c.dist}/.marrow"
@@ -168,22 +172,24 @@ priv fn build_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.s
     run_hooks(app, c, Step.AfterBundle)?
 }
 
-/// Where the icon of a size stands for the menu.
+/// The path of the app's icon of one size in the icon theme, for the menu.
 priv fn themed(app: App, b: str, size: u64) -> str { "${b}/usr/share/icons/hicolor/${size}x${size}/apps/${app.id}.png" }
 
-/// ImageMagick's command, by the name its version has.
+/// ImageMagick's command, under the name its installed version has (`magick` or `convert`).
 priv fn drawing() -> str needs { std.sys.Process } {
     if capture(["sh", "-c", "command -v magick"], "").is_empty() { "convert" } else { "magick" }
 }
 
-/// A program without its symbols, which finds the libraries carried with it beside it.
+/// Copies a program without its symbols, and sets it to look for the carried libraries beside
+/// itself.
 priv fn trimmed(from: str, to: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     let _ = sh(["strip", "--strip-unneeded", "-o", to.clone(), from.clone()], "")?
     let _ = sh(["patchelf", "--set-rpath", "$$ORIGIN", to.clone()], "")?
     let _ = sh(["chmod", "755", to.clone()], "")?
 }
 
-/// What the package says of itself to its own updates, and, as a .deb, that it takes none.
+/// The file that tells the app's own updater what kind of package it is in; a .deb says that
+/// it takes no updates.
 priv fn about_linux(app: App, f: Facts, packed: str) -> str {
     std.json.encode(update.About {
         id: app.id.clone(),
@@ -197,14 +203,15 @@ priv fn about_linux(app: App, f: Facts, packed: str) -> str {
     })
 }
 
-/// package on Linux: the AppImage and the .deb, their checksums, and the channel's feed beside them, none of it signed yet.
+/// package, on Linux: makes the AppImage and the .deb, their checksums, and the channel's feed
+/// beside them. Nothing is signed yet.
 priv fn package_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = facts(app, c)
     feeds(app, c, f, "-", summed_files(c, f, packages_of(app, c, f)?)?)?
     run_hooks(app, c, Step.AfterPackage)?
 }
 
-/// The AppImage and the .deb, made in dist; gives their names.
+/// Makes the AppImage and the .deb in dist and returns their names.
 priv fn packages_of(
     app: App,
     c: Ctx,
@@ -240,7 +247,7 @@ priv fn packages_of(
     [image, deb]
 }
 
-/// The checksums of files in dist, written beside them and given as a feed lists them.
+/// Writes the checksums of `files` in dist beside them, and returns each as a feed lists it.
 priv fn summed_files(
     c: Ctx,
     f: Facts,
@@ -260,12 +267,14 @@ priv fn summed_files(
     files
 }
 
-/// The checksums' file. The Mac's has kept its first name; the others stand beside it in one release.
+/// The name of the checksums' file. The Mac's keeps its first name (SHA256SUMS.txt); the
+/// others have the system and processor in theirs, so all can be in one release.
 pub fn sums_name(f: Facts) -> str {
     if f.system == .Mac { "SHA256SUMS.txt" } else { "SHA256SUMS-${f.system.name()}-${f.arch}.txt" }
 }
 
-/// The AppImage runtime for a processor, fetched once and kept in the person's cache, and what it has to be each time.
+/// The AppImage runtime for a processor: fetched once, kept in the person's cache, and checked
+/// against its checksum each time.
 priv fn runtime(arch: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let sum = if arch == "x64" { RUNTIME_X64 } else { RUNTIME_ARM64 }
     let to = "${cache()}/appimage-runtime-${sum[0..16]}"
