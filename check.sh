@@ -235,6 +235,14 @@ example() {
         e=$(dirname "$m")
         name=$(name_of "$e")
         say "example: $e"
+        # Pieces the site shows, and an app of plain ui: neither has the kit, nor a page to write.
+        if [ ! -d "$e/kit" ]; then
+            run blood check "$e"
+            run blood test "$e"
+            lint "$e"
+            [ ! -f "$e/main.blood" ] || run blood build "$e" -o "$tmp/$name"
+            continue
+        fi
         kit_into "$tmp/kit-$name" "$name"
         diff -r "$e/kit" "$tmp/kit-$name" >&2 || die "$e/kit is not the kit: copy kit/*.blood over it, in the namespace $name"
         run blood check "$e"
