@@ -2,28 +2,12 @@ import { dedent, items, region, type Item } from "./blood.ts"
 import type { Frame, Key } from "./desk.ts"
 import { read, sources } from "./files.ts"
 import { used } from "./used.ts"
-import { h, slug, type Block, type Cell, type Listed, type Page } from "./page.ts"
+import { h, type Block, type Cell, type Page } from "./page.ts"
+import { first, listed } from "./reference.ts"
 
 const kitFiles = sources("kit")
 const stem = (file: string) => file.split("/").at(-1)!.replace(/\.\w+$/, "")
-const first = (text: string) => /^[\s\S]*?[.:](?=\s|$)/.exec(text.replace(/\s\([^)]*\)/g, ""))?.[0].replace(/\s+/g, " ").replace(/:$/, ".").replaceAll("`", "")
 
-/** Every public item, shut: its name and what it is in a sentence, and inside its declaration and all that is written over it.
-    Constants that stand line under line are one, with the comment over the first; what has none over it is named at the end. */
-export function listed(all: Item[]): Block {
-  const found: { item: Item; as: Listed }[] = [], also: Item[] = []
-  const over = new Map<string, Listed>()
-  for (const i of all.toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line)) {
-    const at = (line: number) => `${i.file}:${line}`, one = { id: slug(i.name), name: i.name }, next = i.line + i.sig.split("\n").length
-    const run = i.kind === "const" && !i.doc ? over.get(at(i.line)) : undefined
-    if (run) { run.names.push(one); run.code += "\n" + i.sig }
-    const mine = run ?? (i.doc ? { names: [one], line: first(i.doc + "\n") ?? i.doc.split("\n")[0], code: i.sig, file: i.file, doc: i.doc } : undefined)
-    if (mine && !run) found.push({ item: i, as: mine })
-    if (!mine) also.push(i)
-    else if (i.kind === "const") over.set(at(next), mine)
-  }
-  return { items: found.sort((a, b) => all.indexOf(a.item) - all.indexOf(b.item)).map((f) => f.as), also: also.map((i) => ({ id: slug(i.name), name: i.name })) }
-}
 const RANK: Record<string, number> = { fn: 0, enum: 1, struct: 1, trait: 1, type: 1, const: 2 }
 
 /** The body of a frame's function, as an app writes it: its own messages, and a width in points. */
@@ -64,13 +48,13 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
     const over = /^namespace \w+\n\n((?:\/\/ .*\n)+)/.exec(read(from))?.[1].replace(/^\/\/ ?/gm, "")
     const line = said ?? (s ? s.line : first(over ?? mine.find((i) => i.doc)?.doc ?? ""))
     if (!line) throw new Error(`nothing is written over ${s ? "show_" + s.own : from}`)
-    const blocks: Block[] = [{ prose: `File: \`${from}\`, in your app already when it was made as [Install](/install) says.` }]
+    const blocks: Block[] = [{ prose: `File: \`${from}\`, in your app once it [has the components](/start/components#get-them).` }]
     if (s) {
       const { light, dark, nodes, lacks } = s.frame
       blocks.push({ frame: name, light, dark, label: true })
       if (lacks.length) blocks.push({ prose: `Not in this picture, though in the window: ${lacks.map((l) => l.split(" has no shape")[0]).join(", ")}, which the system draws.` })
       blocks.push(h("In your app"), { code: uses.get(name) ?? call(s.body), lang: "blood" })
-      if (uses.has(name)) blocks.push({ prose: "In an app that Install made: a page is in `screens.blood`, the layers and what is drawn over the page in `panels.blood`, the rest in `app.blood`. [A small program with a menu](/guides/your-components#starting-an-app-on-it)" })
+      if (uses.has(name)) blocks.push({ prose: "The control goes where the page is drawn, and what opens over the page is drawn after it. [Where each goes, step by step](/start/components)" })
       uses.delete(name)
       blocks.push(h("Keyboard"))
       blocks.push(keys[name] ? { table: { head: ["Key", "What it does"], rows: keys[name].map((k): Cell[] => [{ code: k.key }, k.does]) }, label: "Keyboard" } : { prose: "It takes no key, and Tab does not stop on it." })

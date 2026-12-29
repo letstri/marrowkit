@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
-const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.json"), "utf8")) as { side: { name: string; to: string; groups: { name: string; pages: { path: string; title: string; under?: true }[] }[] }[] }
+const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.json"), "utf8")) as { side: { name: string; to: string; groups: { name: string; pages: { path: string; title: string; under?: true; step?: number }[] }[] }[]; doors: { name: string }[] }
 const groups = site.side.flatMap((s) => s.groups)
 const paths = ["/", ...groups.flatMap((g) => g.pages.map((p) => p.path))]
 const tab = (browser: string) => (browser === "webkit" ? "Alt+Tab" : "Tab")
@@ -78,7 +78,7 @@ test("every block of code on every page is coloured, a part of a file too, and n
   expect(plain).toEqual([])
 })
 
-test("no name of code stands in a list of pages or a title", async ({ page }) => {
+test("no name of code is set as code in a list of pages or a title", async ({ page }) => {
   for (const { to } of site.side) {
     await page.goto(to)
     await expect(page.locator(".side code, h1 code")).toHaveCount(0)
@@ -128,7 +128,7 @@ test("a chosen theme is there before the page is drawn, and kept", async ({ page
   await page.addInitScript(() => {
     new MutationObserver((_, o) => { if (document.querySelector("header")) { (window as { first?: string }).first = document.documentElement.dataset.theme; o.disconnect() } }).observe(document, { childList: true, subtree: true })
   })
-  await page.goto("/limits")
+  await page.goto("/guides/state")
   expect(await page.evaluate(() => (window as { first?: string }).first)).toBe("dark")
   await expect(page.getByRole("button", { name: /^Theme: dark/ })).toBeVisible()
 })
@@ -148,11 +148,11 @@ test.describe("with JavaScript off", () => {
     await page.getByText("Menu", { exact: true }).first().click()
     const menu = page.getByRole("navigation", { name: "Menu" })
     await expect(menu.getByRole("link", { name: "Card", exact: true })).toBeVisible()
-    await expect(menu.getByRole("link", { name: "Screens and history" })).toHaveCount(0)
+    await expect(menu.getByRole("link", { name: "route", exact: true })).toHaveCount(0)
     await menu.getByRole("link", { name: "Packages" }).click()
     await page.getByText("Menu", { exact: true }).first().click()
-    await menu.getByRole("link", { name: "Screens and history" }).click()
-    await expect(page.getByRole("heading", { level: 1, name: "Screens and history" })).toBeVisible()
+    await menu.getByRole("link", { name: "route", exact: true }).click()
+    await expect(page.getByRole("heading", { level: 1, name: "route" })).toBeVisible()
   })
 })
 
@@ -169,7 +169,28 @@ test("previous and next go through a section and then into the next one", async 
     }
   }
   await page.goto("/packages/prim/all")
-  await expect(ways.getByRole("link")).toHaveText(["Previous Focus, keys and menus"])
+  await expect(ways.getByRole("link")).toHaveText(["Previous prim"])
+})
+
+test("the path is numbered from its first page to its last, and each page leads to the next", async ({ page }) => {
+  const path = groups.flatMap((g) => g.pages.filter((p) => p.step))
+  expect(path.map((p) => p.step)).toEqual(path.map((_, i) => i + 1))
+  await page.goto(path[0].path)
+  await expect(page.locator(".docs > .side .step")).toHaveText(path.map((p) => `${p.step} `))
+  for (const [i, p] of path.entries()) {
+    await expect(page.locator(".crumb")).toHaveText(new RegExp(`, step ${i + 1} of ${path.length}$`))
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(p.title)
+    if (path[i + 1]) await page.getByRole("navigation", { name: "Before and after" }).locator("a[rel=next]").click()
+  }
+})
+
+test("a step of the path marks the lines that are new since the one before, and copies as plain code", async ({ page }) => {
+  await page.goto("/start/screens")
+  await page.getByText("The whole of main.blood").click()
+  const file = page.locator("details[open]")
+  await expect(file.locator("pre ins").first()).toBeVisible()
+  await expect(file.locator("ins", { hasText: "clipboard_read" })).toHaveCount(1)
+  await expect(file.locator("ins", { hasText: "pub fn main" })).toHaveCount(0)
 })
 
 test("one ring for every control: a pixel wide, two out, its corners in steps, and nothing moves for it", async ({ page, browserName }) => {
@@ -192,7 +213,7 @@ test("one ring for every control: a pixel wide, two out, its corners in steps, a
   }
   for (const theme of ["light", "dark"] as const) expect(await picture(theme), theme).toEqual(["..####", ".#....", "#.....", "#....."])
   // Every kind of control has it, and an outline where the system's colours leave no shadow.
-  for (const [path, what] of [["/", ".find"], ["/", ".layers a"], ["/", ".src"], ["/components/button", ".side a"], ["/components/button", "summary:visible"], ["/components/button", "pre"], ["/cloud", ".doc a"]]) {
+  for (const [path, what] of [["/", ".find"], ["/packages", ".layers a"], ["/", ".src"], ["/components/button", ".side a"], ["/components/button", "summary:visible"], ["/components/button", "pre"], ["/cloud", ".doc a"]]) {
     await page.goto(path)
     const at = page.locator(what).filter({ visible: true }).first()
     await page.keyboard.press(tab(browserName))
@@ -205,11 +226,11 @@ test("one ring for every control: a pixel wide, two out, its corners in steps, a
 test("a page's links go without a load, and back returns", async ({ page }) => {
   await page.goto("/guides/app")
   await page.evaluate(() => { (window as { same?: boolean }).same = true })
-  await page.getByRole("main").getByRole("link", { name: "Testing an app" }).click()
-  await expect(page.getByRole("heading", { level: 1, name: "Testing an app" })).toBeVisible()
-  await expect(page).toHaveTitle("Testing an app · MarrowKit")
+  await page.getByRole("main").getByRole("link", { name: "Test it" }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Test it" })).toBeVisible()
+  await expect(page).toHaveTitle("Test it · MarrowKit")
   await page.goBack()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your first app")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A bigger app to start from")
   expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true)
 })
 
@@ -226,10 +247,10 @@ test("the search finds a component, a function and a word by the keyboard alone,
   expect(asked).toEqual([])
   for (const [words, heading, address] of [
     ["radio group", "Radio group", /\/components\/radio-group$/],
-    ["round_trips", /^Screens and history: reference/, /\/packages\/route\/all#round-trips$/],
-    ["route.Pattern", /^Screens and history: reference/, /\/packages\/route\/all#pattern$/],
-    ["prim", /^Focus, keys and menus/, /\/packages\/prim$/],
-    ["reactive", /^Reactive state/, /\/packages\/rx$/],
+    ["round_trips", /^route reference/, /\/packages\/route\/all#round-trips$/],
+    ["route.Pattern", /^route reference/, /\/packages\/route\/all#pattern$/],
+    ["prim", /^prim$/, /\/packages\/prim$/],
+    ["reactive", /^rx$/, /\/packages\/rx$/],
     ["memoised", /./, /\/packages\//],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")
@@ -265,9 +286,10 @@ test("a component is found first by its own name, however little of it is typed,
   await page.goto("/", { waitUntil: "networkidle" })
   await page.keyboard.press("ControlOrMeta+k")
   const field = page.getByRole("combobox", { name: "Search" }), first = page.getByRole("option").first()
+  await expect(field).toBeFocused()
   for (const [words, name] of [
     ["markdo", /^Markdown/], ["markdown", /^Markdown/], ["md", /^Markdown/], ["gfm", /^Markdown/], ["rich text", /^Markdown/], ["code block", /^Markdown/],
-    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^Toggle buttons/], ["popover", /^Popover/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toasts/], ["resizable", /^(Tabs in panes|Dragged divider)/],
+    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^Toggle buttons/], ["popover", /^Popover/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toasts/], ["resizable", /^(Tabs and panes|Dragged divider)/],
   ] as const) {
     await field.fill(words)
     await expect(first, words).toHaveText(name)
@@ -348,7 +370,7 @@ test("under a finger the bar has room for its menu on a phone, which closes by E
   }
   const open = page.locator(".menu summary"), menu = page.getByRole("navigation", { name: "Menu" })
   await open.click()
-  await expect(menu.getByRole("link")).toHaveText(site.side.map((s) => s.name))
+  await expect(menu.getByRole("link")).toHaveText([...site.side, ...site.doors].map((s) => s.name))
   await page.keyboard.press("Escape")
   await expect(menu).toBeHidden()
   await expect(open).toBeFocused()
@@ -378,7 +400,7 @@ test("a label of a desktop frame stands in the middle of its button", async ({ p
 })
 
 test("Tab reaches every control of a page once, in order, each with a ring", async ({ page, browserName }) => {
-  for (const path of ["/", "/components/checkbox", "/layers", "/install"]) {
+  for (const path of ["/", "/components/checkbox", "/start", "/start/components"]) {
     await page.goto(path, { waitUntil: "networkidle" })
     const stops = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a[href], button, input, summary, [tabindex='0']")].filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !(e as HTMLButtonElement).disabled).map((e, i) => { e.dataset.stop = String(i); return i }))
     const seen: number[] = []
@@ -448,7 +470,7 @@ test("the server: headers, types, caching, compression, health", async ({ reques
   const page = await get("/")
   expect(page.headers()["content-security-policy"]).toContain("default-src 'none'")
   expect(page.headers()["cache-control"]).toContain("must-revalidate")
-  expect((await get("/limits.md")).headers()["content-type"]).toBe("text/markdown; charset=utf-8")
+  expect((await get("/marrow.md")).headers()["content-type"]).toBe("text/markdown; charset=utf-8")
   expect((await get("/picture.png")).headers()["content-type"]).toBe("image/png")
   const asset = await get(/\/assets\/[^"]+\.js/.exec(await page.text())![0], { "accept-encoding": "gzip, br" })
   expect(asset.headers()).toMatchObject({ "cache-control": "public, max-age=31536000, immutable", "content-encoding": "br", vary: "accept-encoding" })

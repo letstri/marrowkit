@@ -1,29 +1,33 @@
-import { items } from "./blood.ts"
-import { listed } from "./components.ts"
-import { read, sources, there } from "./files.ts"
-import { add, dep } from "./layers.ts"
+import { items, type Item } from "./blood.ts"
+import { sources } from "./files.ts"
+import { add, dep, PACKAGES, repo } from "./layers.ts"
 import { h, type Block, type Page } from "./page.ts"
+import { listed, reference } from "./reference.ts"
 
-/** The packages are the members of the workspace that have a README of their own. Each has a page in site/pages/packages, which says what it is for. */
-// seal is a program of a signer's, which no app takes.
-export const PACKAGES = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`) && n !== "seal")
-const every = new Map(PACKAGES.map((name) => [name, sources(name).map((f) => ({ file: f, items: items(f) })).filter((f) => f.items.length)]))
+const every = new Map([...PACKAGES, "marrow"].map((name) => [name, sources(name).flatMap((f) => items(f))]))
+
+/** A type of marrow's and those its declaration names: what a person writes in ship.blood, and nothing else of marrow. */
+function fields(name: string): Item[] {
+  const all = every.get("marrow")!.filter((i) => i.file === "marrow/app.blood" && i.kind !== "fn"), out = [all.find((i) => i.name === name)!]
+  for (const i of out) out.push(...all.filter((o) => !out.includes(o) && new RegExp(`\\b${o.name}\\b`).test(i.sig.replace(/\/\/.*$/gm, ""))))
+  return out
+}
 
 /** What a package's page takes: how an app gets the package, and the way to all it has. */
-export const parts: Record<string, () => Block[]> = Object.fromEntries(PACKAGES.flatMap((name) => [
-  [`add ${name}`, () => [
-    h("Add it"), { prose: `Package: \`${name}\`. An app made as [Install](/install) says has it already. In another app's folder, run:` },
-    { code: add(name), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" },
-  ]],
-  [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],
-  [`every ${name}`, () => [h("Reference"), { prose: `[Everything \`${name}\` has](/packages/${name}/all): ${every.get(name)!.reduce((n, f) => n + f.items.length, 0)} public items.` }]],
-]))
+export const parts: Record<string, () => Block[]> = {
+  ...Object.fromEntries(PACKAGES.flatMap((name) => [
+    [`add ${name}`, () => [h("Add it"), { prose: "In your app's folder, run:" }, { code: add(name), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" }]],
+    [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],
+    [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.\n- [Its README on GitHub](${repo}/blob/main/${name}/README.md): how it is made, and more of how to use it.` }]],
+  ])),
+  "every field": () => { const all = fields("App"); return [listed(all, [all[0]])] },
+}
 
 /** A page for every public item of a package, with what is written over it. */
 export const lists = (pages: Page[]): Page[] => PACKAGES.map((name) => {
-  const { title, code, section, from } = pages.find((p) => p.path === "/packages/" + name)!
+  const { section, from } = pages.find((p) => p.path === "/packages/" + name)!
   return {
-    path: `/packages/${name}/all`, title: `${title}: reference`, code, line: "Each function and type: how it is declared and what it does.", section, from, under: true,
-    blocks: [{ prose: `Package: \`${name}\`. How to add and use it: [${title}](/packages/${name}).` }, ...every.get(name)!.flatMap((f) => [h(f.file.split("/").at(-1)!), listed(f.items)])],
+    path: `/packages/${name}/all`, title: `${name} reference`, code: name, line: "Each function and type: how it is declared and what it does.", section, from, under: true,
+    blocks: [{ prose: `How to add and use it: [${name}](/packages/${name}).` }, ...reference(every.get(name)!)],
   }
 })

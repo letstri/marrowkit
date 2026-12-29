@@ -1,8 +1,30 @@
 ---
 title: Release from GitHub
-line: One command puts them into an app's own repository: the workflow, each secret and how to make it.
-section: Build and release
+line: Push a tag, and GitHub builds the app, signs it and makes a draft release.
+section: Release
 order: 72
 ---
 
-{{include docs/GITHUB.md}}
+{{cloud}}
+
+## The command
+
+In your app's folder, which has `./marrow` since [step 9 of the path](/start/app):
+
+```sh typed=once
+./marrow ci
+```
+
+It writes `.github/workflows/build.yml` and the script it needs. Commit and push them.
+
+## The first build
+
+{{include docs/GITHUB.md#The first build}}
+
+## The secrets
+
+{{include docs/GITHUB.md#The secrets}}
+
+## More
+
+[The whole document on GitHub](https://github.com/wannabespace/marrowkit/blob/main/docs/GITHUB.md) says the rest: apps for Linux, private repositories, releases with no certificate, and how to change the workflow.

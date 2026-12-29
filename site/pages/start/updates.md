@@ -1,0 +1,60 @@
+---
+title: Update it
+line: At the end a copy people already have fetches your next version and offers to restart into it.
+section: Release
+order: 11
+step: yes
+---
+
+Skip this page if people will download new versions themselves. It works only in a signed app.
+
+## Say where to look
+
+One line more in `ship.blood`, the folder on your server that holds the files of a release:
+
+```blood file=examples/path/9-updates/ship.blood line="marrow.run(" until="}"
+```
+
+## Look for it
+
+First thing in `main`: a new version is put in place by the same program, started again for that alone.
+
+```blood file=examples/path/9-updates/main.blood line="provide { std.sys.Host }"
+```
+
+Then once before the loop, and in each turn of it:
+
+```blood file=examples/path/9-updates/main.blood line="let updates"
+```
+
+```blood file=examples/path/9-updates/main.blood line="if updates.tick" until="// Then the root"
+```
+
+It looks 20 seconds after the app starts and every six hours, and proves that you made what it found. The window only shows what it says:
+
+```blood file=examples/path/9-updates/app.blood line="if !a.news" until='v.row("add"'
+```
+
+## Build it
+
+{{files 9-updates}}
+
+```sh typed=step
+./marrow release
+```
+
+## Send a version
+
+1. Raise `version` in `package.blood`.
+2. Release it as in [step 10](/guides/release).
+3. Put these files of `dist` in the folder on your server, over the old ones:
+
+```text typed=tree
+Notes-0.2.0-arm64.zip           the new version
+latest-mac-arm64.json           says that there is one
+latest-mac-arm64.json.sig       proves that you said so
+```
+
+With MarrowKit Cloud the files are served for you, to a few people first if you like: [how](/cloud).
+
+That is the whole path: Notes is an app that people have and that you can improve.

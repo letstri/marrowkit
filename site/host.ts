@@ -9,13 +9,15 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib"
 //
 //   PORT  3000 when it is not said      HOST  0.0.0.0      MK_BASE  the path it was built for, if any
 
-/** Addresses that are no more, and the nearest page to each. */
-export const MOVED: Record<string, string> = {
-  "/docs": "/layers", "/start": "/install", "/start/desktop": "/install", "/start/web": "/install", "/start/both": "/install",
-  "/guides": "/guides/app", "/core": "/guides/app", "/screens": "/guides/app", "/shells": "/guides/app", "/one-source": "/guides/app",
+/** Pages that are no more, and the nearest to each, which may name a heading. */
+const GONE: Record<string, string> = {
+  "/docs": "/start", "/layers": "/packages", "/limits": "/packages#known-limits", "/start/desktop": "/install", "/start/web": "/install", "/start/both": "/install",
+  "/guides": "/start", "/guides/how": "/packages", "/core": "/guides/app", "/screens": "/guides/app", "/shells": "/guides/app", "/one-source": "/guides/app",
   "/guides/html-feel": "/packages/prim", "/guides/behaviour": "/packages/prim", "/guides/routing": "/packages/route", "/guides/testing": "/packages/probe", "/guides/reactivity": "/packages/rx", "/guides/data": "/packages/flow", "/guides/static-pages": "/packages/snap", "/guides/editing": "/packages/edit",
-  "/guides/theming": "/components/theme", "/guides/motion": "/components/motion",
+  "/guides/theming": "/components/theme", "/guides/motion": "/components/motion", "/guides/docking": "/components/dock", "/packages/marrow": "/marrow", "/packages/marrow/all": "/marrow",
 }
+/** The same addresses, and each page as Markdown. */
+export const MOVED: Record<string, string> = { ...GONE, ...Object.fromEntries(Object.entries(GONE).map(([from, to]) => [from + ".md", to.split("#")[0] + ".md"])) }
 
 export const HEADERS: Record<string, string> = {
   "x-content-type-options": "nosniff",
@@ -51,7 +53,7 @@ function serve() {
     // No .html and no slash at the end of an address.
     const clean = path.replace(/(\/index)?\.html$/, "").replace(/(.)\/+$/, "$1") || "/"
     const to = MOVED[clean] ?? clean
-    if (to !== path) return end(308, { location: base + encodeURI(to).replace(/^\/+/, "/") + search })
+    if (to !== path) { const [page, at] = to.split("#"); return end(308, { location: base + encodeURI(page).replace(/^\/+/, "/") + search + (at ? "#" + at : "") }) }
 
     const name = find(path) ?? "/404.html", f = files.get(name)!, found = name !== "/404.html"
     const headers: Record<string, string | number> = { "content-type": f.type, vary: "accept-encoding", "cache-control": !found ? "no-store" : name.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate" }

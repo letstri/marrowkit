@@ -15,3 +15,5 @@ every background, so a colour that is too faint fails there first.
 
 An app keeps which theme it is in as a value of its own, so a press changes it and the next frame is in the other. The app on the
 [home page](/) has a button for it.
+
+{{the theme}}

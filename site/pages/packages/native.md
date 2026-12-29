@@ -1,15 +1,30 @@
 ---
-title: The app's own files
+title: native
 code: native
 line: Where a built app finds its fonts and pictures, and where it may write.
-section: Build and release
-order: 74
+section: Every package
+order: 47
 ---
 
-An app from [Install](/install) uses it already. You need it when your app brings a file along or keeps one.
+You need it when your app brings a file along or keeps one: [step 9 of the path](/start/app).
 
 {{add native}}
 
-{{include native/README.md}}
+## A small example
+
+```blood file=native/README.md fence="namespace myapp"
+```
+
+## Main parts
+
+| Name | What it is for |
+|---|---|
+| [`resources`](/packages/native/all#resources) | the folder of the files you packed; empty when the app runs from its source |
+| [`support`](/packages/native/all#support) | the folder for what the app keeps; it is not made for you |
+| [`bundled`](/packages/native/all#bundled) | whether this is the built app |
+
+## Limits
+
+{{include native/README.md#Limits}}
 
 {{every native}}
