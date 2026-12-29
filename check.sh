@@ -63,7 +63,9 @@ private() {
         list=$1; what=$2; shift 2
         if tr '\n' '\0' < "$list" | xargs -0 grep -n "$@" /dev/null >&2; then die "$what (above)"; fi
     }
-    found "$tmp/files" "another application's name" -IE -e "$apps"
+    # The README alone names the app that shows what all this is for.
+    grep -vx 'README\.md' "$tmp/files" > "$tmp/unnamed"
+    found "$tmp/unnamed" "another application's name" -IE -e "$apps"
     found "$tmp/files" "a maker's name" -IiE -e "$makers"
     found "$tmp/ours" "a person's folder or address" -IE -e "$person"
     # Fonts and pictures too: a build can leave its folder in them.
