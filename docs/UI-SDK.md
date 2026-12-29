@@ -119,7 +119,7 @@ yet (§8).
 
 | UI SDK | Ours | Behaviour by behaviour |
 | --- | --- | --- |
-| Button | `button`, `button_in`, `chip` | [=] a press is down and up on it; let go away, nothing · [=] Space and Enter press it · [=] Enter once on key down with no repeat · [≠] Space on key up (ui) · [ours 2] · [∅] disabled yet a Tab stop (an option) · [=] pending: busy, refuses a second press, "Loading" after 1 s · [=] disabled: no stop, no press, read as dimmed |
+| Button | `button`, `chip` | [=] a press is down and up on it; let go away, nothing · [=] Space and Enter press it · [=] Enter once on key down with no repeat · [≠] Space on key up (ui) · [ours 2] · [∅] disabled yet a Tab stop (an option) · [=] pending: busy, refuses a second press, "Loading" after 1 s · [=] disabled: no stop, no press, read as dimmed |
 | Toggle, toggle group | `toggles`, `State.on` | [=] read as on or off · [=] a group is one stop; arrows move and never press · [∅] may be unpressed or not |
 | Checkbox | `checkbox` | [=] Space toggles · [=] **Enter never toggles**: it is the window's (a dialog's default) · [=] mixed, and a press on it checks · [=] read as checked, unchecked, mixed · [∅] read-only |
 | Switch | `switch` | [=] Space · [=] Enter, as the checkbox · [=] no drag on the thumb · [∅] read-only |

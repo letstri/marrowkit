@@ -112,8 +112,8 @@ button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)
    option.
 3. **A message is never an option.** The options struct cannot be generic, so an optional
    message stays positional as `Option<Msg>`: `.None` there means "this does nothing".
-4. **One function, not a family.** A variant that only adds an argument (`button_named`,
-   `button_in`) is an option of the one function.
+4. **One function, not a family.** A variant that only adds an argument (a button with
+   an accessible name, a button with a state) is an option of the one function.
 5. **A block comes after the options.** A component that takes a body (or a field its keys)
    declares that closure last, after the options, so the call ends in a block as `v.row` does:
    `text_field(mut v, "name", a.name, .None, t, send, placeholder: "Name") { mut v => }`.
