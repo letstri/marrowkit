@@ -1,20 +1,30 @@
 ---
-title: route
+title: Screens and Back
 code: route
 line: Each screen of an app has an address, so it can be gone back to, saved, opened from a link and tested.
-section: Every package
-order: 43
+section: For your app
+order: 41
 ---
 
-An app of one screen does not need it. [Step 7 of the path](/start/screens) adds a second screen with it.
+In code this package is `route`. An app of one screen does not need it. [A second screen](/start/screens) adds a second screen with it.
 
 {{add route}}
 
 ## A small example
 
-An app's screens, and the address of each. In your app write `route.` before the names that are not yours, as in `route.History`:
+Go to a screen, and back:
 
-```blood file=route/README.md fence="@derive(Eq, Show)"
+```blood file=examples/small/screens.blood region=moves
+```
+
+Open one from a link:
+
+```blood file=examples/small/screens.blood region=link
+```
+
+The screens are your own list. For each you say its address, and which screen an address is:
+
+```blood file=examples/small/screens.blood region=screens
 ```
 
 ## Main parts

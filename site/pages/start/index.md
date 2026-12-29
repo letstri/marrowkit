@@ -20,9 +20,17 @@ You take what you need. Nothing here has to be used as a whole.
 
 | | |
 |---|---|
-| Yes | You want a small native app for Macs with Apple silicon, and to own its code, the buttons' too. |
-| Partly | For Linux, apps are built and packed, but only macOS is tested whole. |
+| Yes | You want a small native app for Macs with Apple silicon, for Linux, or for both, and to own its code, the buttons' too. |
 | Not now | You need Windows, Intel Macs, a phone, a web page, or an API that stays as it is: everything here is 0.x. |
+
+Linux is whole too: apps are built, packed as an AppImage and a .deb, signed and updated there. Their windows have been used by people mostly on macOS so far.
+
+## It will change
+
+Blood is young and changes quickly, and MarrowKit changes with it. Until both reach 1.0, a new version may rename things or ask you to edit your code.
+
+- **Your app does not change by itself.** It keeps the versions written in `package.blood` and `package.lock` until you update.
+- **What to edit** is in the [changelog](https://github.com/wannabespace/marrowkit/blob/main/CHANGELOG.md), old name beside new.
 
 [Known limits](/packages#known-limits)
 

@@ -1,7 +1,7 @@
 ---
 title: Signing and safe updates
 line: What changes when an app is signed, how an update reaches people, and what somebody could do to it.
-section: Release
+section: More on releasing
 order: 73
 ---
 

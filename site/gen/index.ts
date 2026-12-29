@@ -20,9 +20,9 @@ import type { Entry } from "../src/finder.tsx"
 
 /** The site's parts, each an item of the bar with a list of its own at the side; a page's head names the group it is in. */
 export const SECTIONS = [
-  { name: "Start", groups: ["Begin", "Build", "Release", "Advanced"] },
+  { name: "Start", groups: ["Begin", "Build", "Release", "More on releasing", "Advanced"] },
   { name: "Components", groups: ["Overview", "Foundations", "Components"] },
-  { name: "Packages", groups: ["About packages", "Every package"] },
+  { name: "Packages", groups: ["About packages", "For your app", "For tests and pictures"] },
 ]
 /** A page of a section that the bar names beside the sections. */
 const DOORS = [{ name: "Cloud", to: "/cloud" }]
@@ -46,7 +46,7 @@ export function make() {
     ...Object.fromEntries(all.path.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.html, dark: f.html, label: true }]])),
     ...Object.fromEntries(all.frames.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.light, dark: f.dark }]])),
   })
-  for (const [i, p] of own.filter((p) => p.step).entries()) path.push({ path: p.path, title: `${(p.step = i + 1)}. ${p.title}`, line: p.line.replace(/^At the end (.)/, (_, c: string) => c.toUpperCase()) })
+  for (const p of own.filter((p) => p.step)) path.push({ path: p.path, title: p.title, line: p.line.replace(/^At the end (.)/, (_, c: string) => c.toUpperCase()) })
   // What a person wrote of a component stands in place of its generated page, and says with {{the <name>}} where that goes.
   const both = parts.map((p) => { const w = own.find((o) => o.path === p.path); return w ? { ...p, title: w.title, line: w.line, blocks: w.blocks } : p })
   const pages: Page[] = [...own.filter((o) => !both.some((p) => p.path === o.path)), ...both, ...lists(own)].sort((a, b) => GROUPS.indexOf(a.section) - GROUPS.indexOf(b.section))
@@ -65,7 +65,7 @@ export function make() {
 
   const home = pages.find((p) => p.path === "/")!
   const side = SECTIONS.map((s) => {
-    const groups = s.groups.map((name) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, line, under, step }) => ({ path, title, line, under, step })) }))
+    const groups = s.groups.map((name) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, line, under }) => ({ path, title, line, under })) }))
     return { name: s.name, to: groups[0].pages[0].path, groups }
   })
   write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side, doors: DOORS }))
@@ -152,7 +152,7 @@ const also = JSON.parse(read("site/also.json")) as Record<string, string[]>
 
 /** What the search knows of a page: the page, and each heading with every word under it. */
 function sought(p: Page): Entry[] {
-  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: sectionOf(p.section), p: p.path, x: p.line, ...(p.code && { a: [p.code.replaceAll("_", " ")] }) }]
+  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: sectionOf(p.section), p: p.path, x: p.line, ...(p.code && !p.under && { a: [p.code.replaceAll("_", " ")] }) }]
   let under = all[0]
   for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) {
     if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "" }))

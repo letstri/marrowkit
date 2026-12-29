@@ -36,10 +36,10 @@ function Pages({ path }: { path: string }): ReactNode {
   const here = place(path)?.section
   return here?.groups.map((g, i) => (
     <section key={g.name} aria-label={g.name}>
-      {(i > 0 || g.pages[0].step) && <h2>{g.name}</h2>}
+      {(i > 0 || here.name === "Start") && <h2>{g.name}</h2>}
       <ul>
         {g.pages.filter((p) => !p.under).map((p) => (
-          <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }} aria-current={path === p.path ? "page" : path === p.path + "/all" ? "true" : undefined}>{p.step && <span className="step">{p.step} </span>}{p.title}</Link></li>
+          <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }} aria-current={path === p.path ? "page" : path === p.path + "/all" ? "true" : undefined}>{p.title}</Link></li>
         ))}
       </ul>
     </section>

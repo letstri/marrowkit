@@ -18,7 +18,7 @@ export const Route = createFileRoute("/$")({
 function Doc({ path }: { path: string }) {
   const p = use(page(path)!)
   const heads = p.blocks.flatMap((b) => ("h" in b && b.h === 2 ? [b] : []))
-  const { section, group } = place(path)!, step = read[read.findIndex((e) => e.path === path)]?.step
+  const { section, group } = place(path)!
   // One after another within a section, and then into the next; a page under another leads back to it.
   const here = read.findIndex((e) => e.path === path)
   const [before, after] = here < 0 ? [read.findLast((e) => path.startsWith(e.path + "/"))] : [read[here - 1], read[here + 1]]
@@ -26,7 +26,7 @@ function Doc({ path }: { path: string }) {
   return (
     <>
       <main className="text doc" id="content">
-        <p className="crumb">{section.name !== "Start" ? section.name : group.name}{step && `, step ${step} of ${read.filter((p) => p.step).length}`}</p>
+        <p className="crumb">{section.name !== "Start" ? section.name : group.name}</p>
         <h1>{p.title}</h1>
         <p className="lead" dangerouslySetInnerHTML={{ __html: p.lead }} />
         <Blocks blocks={p.blocks} />
