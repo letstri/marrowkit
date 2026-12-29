@@ -38,7 +38,7 @@ reason, nothing is announced, and nothing reads right to left.
 
 | | UI SDK | Ours |
 | --- | --- | --- |
-| Have | modality ring, layers and Escape, give-back on close, placement, virtual lists, reduced motion, drag with Escape | the same, in `prim.Root`, `Layer`, `place_at`, `window`, `Column`, `Dock` |
+| Have | modality ring, layers and Escape, give-back on close, placement, virtual lists, reduced motion, drag with Escape | the same, in `prim.Root`, `Layer`, `place_at`, `visible_rows`, `Column`, `Dock` |
 | Have in another form | controlled or uncontrolled, change + cancel | always controlled: the app stores what a message asks, or does not. No reason on the message yet |
 | | parts composed in markup, state in a store | functions called in `draw`, state in the app, one message type |
 | | behaviours meeting in a primitive's `api` | `prim` values meeting in `update`; four shapes today (§4) |
@@ -93,7 +93,7 @@ yet (§8).
 | UI SDK | Ours | Behaviour by behaviour |
 | --- | --- | --- |
 | Modality, focus ring | `prim.Focus`, `Root.ring_at` | [=] ring only where the keyboard brought focus, never round text, none in a window behind · [=] focus moved by code is ringed only if a key caused it · [ours 2] a press leaves no focus on a button · [≠] a key pressed after a pointer's focus should ring it (browsers do; ours never) |
-| Roving focus | `prim.group`, `picks`, `rove` | [=] **one Tab stop a composite** · [=] entering lands on the remembered or the chosen item · [=] arrows by axis, Home, End, round · [=] `loop` off stays at the end (`rove` always goes round) [≠] · [=] Left and Right swap right to left · [∅] a disabled item that still takes the keyboard · [=] a field in a group keeps its caret keys until its end (`prim.arrows_leave_field`) · [=] arrows with Option, Ctrl, Cmd left alone |
+| Roving focus | `prim.group`, `select_on_arrows`, `roving_index` | [=] **one Tab stop a composite** · [=] entering lands on the remembered or the chosen item · [=] arrows by axis, Home, End, round · [=] `loop` off stays at the end (`roving_index` always goes round) [≠] · [=] Left and Right swap right to left · [∅] a disabled item that still takes the keyboard · [=] a field in a group keeps its caret keys until its end (`prim.arrows_leave_field`) · [=] arrows with Option, Ctrl, Cmd left alone |
 | Typeahead | `prim.Menu` | [=] buffer of 500 ms · [=] one letter looks after the lit row, more from it · [=] the same letter again steps on · [=] Space joins a running buffer · [=] at a label's start, disabled skipped · [=] accents folded (`prim.fold`) |
 | Layers: Escape | `prim.Layer`, `dismiss`, `root`, `over` | [=] innermost only, a press a level · [=] a modal one keeps it from what is under · [∅] something inside may take Escape first (a field with text) by rule, not by luck of binding order · [∅] not while composing text |
 | Layers: outside press | `prim.Popup`, `Layer.out` | [=] menus, popovers: on press **down** · [=] non-modal popover: the press also reaches what it hit · [=] a menu swallows it · [≠] a dialog counts the whole click, so a selection dragged out does not close it · [=] one press closes every non-modal level |
@@ -173,7 +173,7 @@ Four shapes for one job:
 | Shape | Who | In `update` |
 | --- | --- | --- |
 | a message enum, `on`, a result enum | `Dock`, `Markdown` | `a.root.dock.on(a.tiles, e)` → `DockDid` |
-| a struct the app wraps, each with its own verb | focus (`Turn` → `Root.took`), selection (`Press` → `Root.press`), a thumb (`Scrolled.drag`) | three messages, three verbs |
+| a struct the app wraps, each with its own verb | focus (`FocusUpdate` → `Root.on`), selection (`Press` → `Root.press`), a thumb (`Scrolled.drag`) | three messages, three verbs |
 | closures an event, the state the app's | menu (`step`, `take`, and `menu_lit` by hand), radio (`pick`, and `root.give` by hand), tabs, `roving` | the app repeats the component's work |
 | only in the frame | tooltips, toasts' clock, field presses, scrolls | nothing |
 
@@ -249,7 +249,7 @@ the letters typed, and the second is a value of its own (`prim.Typeahead`) that 
 
 Right to left `ui` mirrors what every box holds, a box's padding with it. So what stands at a place in window points (a panel, a
 tooltip, the ring, a dock's panes) is in a box that reads left to right (`prim.placed`), and what is in it reads as the page does. An arrow is
-turned where it is heard (`prim.rtl_key`), so `rove`, a menu and a tree know only on and back. A dock keeps its panes and tabs where they
+turned where it is heard (`prim.rtl_key`), so `roving_index`, a menu and a tree know only on and back. A dock keeps its panes and tabs where they
 were put, and its arrows and drags with them: UI SDK has none to follow, and a split a person made at the right is at the right.
 
 A menu is one flat list: a row that holds a menu is followed by its rows, `depth` 1 more (Blood has no type that holds a list of

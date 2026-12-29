@@ -95,7 +95,7 @@ by not passing the message on.
 | `prim.group(mut v)` | what holds the items |
 | `prim.current(mut v)` | the one chosen, where Tab comes |
 | `prim.select_on_arrows(mut v, i, n, arrows, pick)` | each item, when an arrow picks (radios, tabs) |
-| `prim.group(mut v, .Some(.Across))` | a row whose arrows only move; it needs no `picks` |
+| `prim.group(mut v, .Some(.Across))` | a row whose arrows only move; it needs no `select_on_arrows` |
 | `prim.arrows_leave_field(mut v, a.root, wrap)` | a field in a group: Left and Right leave it only at its text's ends |
 
 A control inside an item (a tab's close button) is no Tab stop: give it a key.
@@ -112,14 +112,16 @@ Leave a filter or a tab out of the key, or each is a new screen.
 
 | Call | Says |
 |---|---|
-| `reads`, `link` | text to read (the I-beam), a link (the hand) |
-| `quiet(resize)` | keeps the keyboard and is never ringed |
-| `types(editor)` | an editor the app draws |
+| `text_cursor`, `link_cursor` | selectable text (the I-beam), a link (the hand) |
+| `no_ring(resize)` | keeps focus and never gets a focus ring |
+| `ring_target` | the part of a control the ring goes around |
+| `autofocus` | gets focus when its panel opens |
+| `editor_mark(editor)` | an editor the app draws |
 | `anchor` | a panel opens from here: `root.rect(id)` |
-| `tips(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
+| `tooltip(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
 | `button_keys`, `toggle_keys` | a button of your own (Enter and Space), a switch of your own (Space alone) |
-| `dimmed`, `pending` | can do nothing for now; is at work. Both keep their Tab stop |
-| `listed`, `switches(on)`, `paper` | a list, a switch to a screen reader; hears the pointer and is no Tab stop |
+| `focusable_disabled`, `busy` | can do nothing for now; is at work. Both keep their Tab stop |
+| `listed`, `switches(on)`, `pointer_only` | a list, a switch to a screen reader; hears the pointer and is no Tab stop |
 
 ## Right to left
 
@@ -130,14 +132,14 @@ window points needs the style `prim.placed()`. A dock's panes are not mirrored.
 
 | For | Use |
 |---|---|
-| lists | `Listing`, `Finder` with `Command` and `Combo`, `window` (equal rows), `Column` (any height), `Table`, `Pointing` with `row_under` |
-| menus | `Menu`, `Context`, `Typed` |
+| lists | `Listing`, `Finder` with `Command` and `Combo`, `visible_rows` (equal rows), `Column` (any height), `Table`, `Pointing` with `row_under` |
+| menus | `Menu`, `Context`, `Typeahead` |
 | values | `Steps`, `Number`, `Slider`, `Calendar`, `DatePicker`, `DateWords` |
 | text | `Selection`, `FieldPress`, `Lines`, `found_in` with `found_shown` (which letters a search found, to mark them) |
 | the window | `Tiles` and `Dock`, `Sidebar`, `Divider`, `place_at`, `Focus`, `Scrolls` |
 | motion | `Sprung`: a value on a spring, a closed form of the time, so a test reads it at any moment |
 
-`Root` is these, called in the one order that is right. `Root.reveal`, `give`, `toast` and `say` scroll to a row, move the keyboard, raise a
+`Root` is these, called in the one order that is right. `Root.reveal`, `give`, `toast` and `announce` scroll to a row, move the keyboard, raise a
 toast and tell a screen reader.
 
 ## Lists
