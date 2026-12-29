@@ -404,8 +404,8 @@ priv fn target_folder(c: Ctx, verb: str, next: str) -> str needs { std.sys.Env }
 priv fn breaks_string(name: str) -> bool { name.contains("\"") || name.contains("\\") || name.contains("$$") }
 priv const NOT_IN_SOURCE: str = "the name stands in the app's source: leave quotes, backslashes and dollar signs out of it"
 
-/// Where an app fetches MarrowKit from: its repository, the commit, and in it the umbrella package and marrow alone.
-priv struct Source { url: str, rev: str, umbrella: str, marrow: str }
+/// Where an app fetches MarrowKit from: its repository, the commit, and the folder in it that holds the packages ("" or with a slash at its end).
+priv struct Source { url: str, rev: str, path: str }
 
 /// The clone this runs in, or --kit and --rev.
 priv fn source(c: Ctx) -> Source needs { std.sys.Fs, std.sys.Process } fails { Stop } {
@@ -429,8 +429,7 @@ priv fn source(c: Ctx) -> Source needs { std.sys.Fs, std.sys.Process } fails { S
     if rev.is_empty() { rev = capture(["git", "rev-parse", "HEAD"], c.dir).trim() }
     let path = capture(["git", "rev-parse", "--show-prefix"], all).trim()
     if path.ends_with("/") { path = path[0..path.len() - 1].clone() }
-    // Beside the umbrella stands marrow, which is all of the kit an app of another make fetches.
-    Source { url, rev, marrow: "${path[0..path.len() - 3]}marrow", umbrella: path }
+    Source { url, rev, path: path[0..path.len() - 3].clone() }
 }
 
 /// The app in dir locked: what it fetches is fetched once.
@@ -507,7 +506,7 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
         copy_example(app, c, dest, NewApp { pkg: pkg.clone(), title: title.clone(), id: id.clone() })?
     }
     let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
-    write_file("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", if bare { from.marrow } else { from.umbrella }))?
+    write_file("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", if bare { "${from.path}marrow" } else { from.path }))?
     let local = from.url.starts_with("file://")
     write_launcher(dest, pkg, local)?
     write_file("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
@@ -527,20 +526,19 @@ priv const MANIFEST: str = "Package {
     entry: \"{pkg}.main\"
     toolchain: \"{pin}\"
     deps: [
-        Dep { name: \"marrowkit\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+        Dep { name: \"rx\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}rx\" } }
+        Dep { name: \"route\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}route\" } }
+        Dep { name: \"flow\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}flow\" }, caps: [.Fs, .Process] }
+        Dep { name: \"prim\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}prim\" } }
+        Dep { name: \"native\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}native\" }, caps: [.Process, .Env] }
+        Dep { name: \"update\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}update\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+        Dep { name: \"marrow\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}marrow\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }
         Dep { name: \"ui.app\", source: .Blood, allow_ffi: true }
         Dep { name: \"motion\", source: .Blood }
-        Dep { name: \"html\", source: .Blood }
         Dep { name: \"md\", source: .Blood }
     ]
-    grants: [
-        Grant { via: [\"marrowkit\", \"flow\"], caps: [.Fs, .Process] }
-        Grant { via: [\"marrowkit\", \"snap\"], caps: [.Fs] }
-        Grant { via: [\"marrowkit\", \"marrow\"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Grant { via: [\"marrowkit\", \"update\"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Grant { via: [\"marrowkit\", \"native\"], caps: [.Process, .Env] }
-    ]
+    test_deps: [Dep { name: \"probe\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}probe\" } }]
 }
 "
 

@@ -11,8 +11,9 @@ import { done, forget, holds, join, read, root, run, same, tmp, writeFileSync } 
 
 const [url, rev] = process.argv.slice(2)
 if (!url || !rev) throw new Error("proof/install.ts needs a repository's address and a commit")
-const env = { BLOOD_PKG_ALLOW_LOCAL: "1" }
 const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
+// A new program pins no Blood, so it is told this tree's, whatever this machine's own is.
+const env = { BLOOD_PKG_ALLOW_LOCAL: "1", BLOOD_TOOLCHAIN: pin }
 const here = (text: string) => text.replace(/url: "https:[^"]+", branch: "main"/g, () => `url: "${url}", rev: "${rev}"`)
 /** A command of the page, for this tree and not for what the address has today. */
 const taken = (line: string) => line
@@ -30,7 +31,7 @@ function follow(name: string) {
       commands++
       if (line.startsWith("cd ../")) at = join(tmp, line.slice(6))
       else if (line.startsWith("cd ")) at = join(at, line.slice(3))
-      else if (line.startsWith("blood new ")) run(["sh", "-c", line], (at = tmp))
+      else if (line.startsWith("blood new ")) run(["sh", "-c", line], (at = tmp), env)
       else if (line.startsWith("examples/tasks/marrow new ../")) run(["sh", "-c", `${line.replace("../", tmp + "/")} --kit ${url} --rev ${rev}`], root)
       else if (line === "blood run" && existsSync(join(at, "marrow"))) holds("the app starts", run(["blood", "run", "--", "--where"], at, env).includes("fonts=true"))
       else if (line === "blood run" && read(join(at, "main.blood")).includes("ui.WindowHost")) { run(["blood", "check"], at, env); run(["blood", "build", "-o", join(tmp, "window")], at, env) }
@@ -62,7 +63,7 @@ holds("the bigger app claims no address of the example's", !/marrowkit-tasks|"Ta
 
 for (const name of PACKAGES) {
   const alone = join(tmp, "alone_" + name)
-  run(["blood", "new", "alone_" + name], tmp)
+  run(["blood", "new", "alone_" + name], tmp, env)
   for (const line of add(name).split("\n")) run(["sh", "-c", taken(line)], alone, env)
   run(["blood", "check"], alone, env)
   const wrote = read(join(alone, "package.blood"))

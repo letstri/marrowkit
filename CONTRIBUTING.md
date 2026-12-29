@@ -14,7 +14,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 
 | Folder | Is |
 |---|---|
-| `rx` to `marrow` | a package each, its tests beside its files; `all` is the umbrella |
+| `rx` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
 | `kit/`, `fonts/` | what an app copies; in namespace `app` here |
 | `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
 | `proof/` | what takes more than one program to prove: a release, an update, an app with none of the kit, the install page as it is written |
@@ -33,7 +33,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 ## Rules a change keeps
 
 1. **A package names nothing above it.** The order is `rx`, `route`, `flow`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
-   (`ui.doc`), `prim` (`ui`, `edit`), `probe` (`ui`, `prim`), `snap` (`ui`, `html`, `route`), then
+   (`ui.doc`), `prim` (`ui`, `ui.authority`, `ui.doc`, `edit`), `probe` (`ui`, `prim`), `snap` (`ui`, `ui.tokens`, `html`, `route`), then
    the kit (`ui`, `motion`, `md`, `flow`, `prim`, `edit`). `prim` has no ink, font or radius of its
    own: a look is the kit's.
 2. **A sibling is named, never pathed.** `Dep { name: "edit" }`, with no `source`: Blood refuses
@@ -51,7 +51,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
    answered on purpose is listed in `blood-lint.json`, with the reason in the type's comment.
 7. **One version.** `VERSION` in `all/marrowkit.blood` and in `marrow/launcher.blood`, `version` in every `package.blood` and
    a section of `CHANGELOG.md` move together.
-8. **The name is written two ways only**: `marrowkit` where it is an identifier (the umbrella's
+8. **The name is written two ways only**: `marrowkit` where it is an identifier (a package's
    name, an address, a command) and `MarrowKit` in prose.
 9. **Nothing of an application.** No app's name, paths, messages or types in a package or in
    the kit, and no logo or trademark of anyone in the repository.
@@ -89,7 +89,7 @@ The sources are meant to be read by someone who knows React and TypeScript and l
 
 Make its folder with a `package.blood` (name, the repository's version, its dependencies by
 name), its sources and tests, and a README with one block. Add it to `all/package.blood` (with
-the `caps` it needs, which a consumer then grants), to the umbrella's test, to the table in
+the `caps` it needs, which a consumer then allows), to its test, to the table in
 `README.md`, to rule 1 above and to `workspace.blood`.
 
 ## How a component is called

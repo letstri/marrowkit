@@ -3,7 +3,7 @@
 A component kit for native desktop apps in [Blood](https://github.com/anomalyco/blood), and the behaviour under it: focus,
 layers, selection, scrolling, tabs that dock, updates. You copy the kit into your app and own it; the rest are packages.
 
-It is for macOS on Apple silicon, with Blood 0.0.25, the one system all of it is tested on; apps are built and packaged for
+It is for macOS on Apple silicon, with Blood 0.0.26, the one system all of it is tested on; apps are built and packaged for
 Linux too. This is 0.1.0, not yet tagged.
 Documentation: https://marrowkit.com. An app made with it, whole and open: [Final](https://github.com/wannabespace/final).
 
@@ -29,32 +29,32 @@ It is a copy of [examples/tasks](examples/tasks), written to be read. [examples/
 Package {
     name: "myapp"
     entry: "myapp.main"
-    toolchain: "0.0.25"
+    toolchain: "0.0.26"
     deps: [
-        Dep { name: "marrowkit", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "all" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+        Dep { name: "rx", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "rx" } }
+        Dep { name: "route", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "route" } }
+        Dep { name: "flow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "flow" }, caps: [.Fs, .Process] }
+        Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
+        Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Process, .Env] }
+        Dep { name: "update", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "update" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+        Dep { name: "marrow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "marrow" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
-    grants: [
-        Grant { via: ["marrowkit", "flow"], caps: [.Fs, .Process] }
-        Grant { via: ["marrowkit", "snap"], caps: [.Fs] }
-        Grant { via: ["marrowkit", "native"], caps: [.Process, .Env] }
-        Grant { via: ["marrowkit", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Grant { via: ["marrowkit", "marrow"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-    ]
+    test_deps: [Dep { name: "probe", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "probe" } }]
 }
 ```
 
-Then `blood pkg lock`. The umbrella `marrowkit` brings all ten packages under their own names (`rx.Signal`). A grant is
-Blood asking the app to approve what a package may touch; when one is missing, `blood pkg lock` prints the line to add.
+Then `blood pkg lock`. Blood lets a program name only what its `deps` list, so each package your code names has its line, and the rest can
+go. `caps` is what the app lets a package touch.
 
 | To | Do |
 |---|---|
 | use the components | copy `kit/` and `fonts/` and give them your namespace: [kit/README.md](kit/README.md) |
-| take one package alone | put its folder in `path` and its name in `name`; `flow` needs `caps: [.Fs, .Process]`, `snap` `[.Fs]`; keep `ui` for `prim`, `probe` and `snap` |
+| take another package, or one alone | put its folder in `path` and its name in `name`; `snap` needs `caps: [.Fs]`; keep `ui` for `prim`, `probe` and `snap` |
 | build and sign the app | [marrow](marrow/README.md#adding-it-to-an-app), one command |
 | build it on GitHub | [docs/GITHUB.md](docs/GITHUB.md) |
-| have no window | drop `ui` and `ui.app`, add `Grant { via: ["marrowkit", "ui"], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }` |
+| have no window | leave out `prim`, `ui` and `ui.app` |
 | fetch from a clone | `url: "file:///path/to/marrowkit", rev: "<commit>"`, and `BLOOD_PKG_ALLOW_LOCAL=1` before each `blood` |
 
 ## The packages

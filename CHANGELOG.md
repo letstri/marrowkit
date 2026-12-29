@@ -2,9 +2,9 @@
 
 ## 0.1.0 (unreleased)
 
-The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.25.
+The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.26.
 
-- **Packages**: `rx`, `route`, `flow`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, and the umbrella that brings them.
+- **Packages**: `rx`, `route`, `flow`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **The kit**: the components at https://marrowkit.com/components, in a dark and a light theme.
 - **Shipping**: `./marrow release` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow ci` writes a GitHub workflow that does the same.
@@ -49,6 +49,7 @@ different. These public names changed, each because the old one misled or was no
 | `kit` | `textarea(v, key, Textarea { name, … }, a, w, r, t, send)`, `Textarea` | `textarea(v, key, name, a, w, r, t, send, …)` with `placeholder:`, `least:`, `most:`, `refused:`, `enter:`, `how:`; `TextareaOpts` | the same shape as every component |
 | `kit` | `card(v, key, title, text, w, paper, t, body)` | `card(v, key, title, w, paper, t, …) { body }` with `text:` | |
 | `kit` | files `shown.blood`, `sheet.blood`, `inline.blood`, `matched.blood` | `attachment.blood`, `preview.blood`, `rich_text.blood`, `highlight.blood` | named as others call them; their functions keep their names, and the old pages redirect |
+| `prim` | `event_of(v)`, `v.on_input(…)`, `pass_on(v, was)` | `hears(v, …)` | one call adds a handler after the node's first (Blood 0.0.26) |
 | `marrow` | `./marrow release` | `./marrow build` | the same word here and in MarrowKit Cloud; `release` now stops with exit 2 and says so |
 | `marrow` | `./marrow build` | `./marrow build --app` | `build` is the whole now |
 | `marrow` | `./marrow publish` | `gh release create v<version> --draft dist/<files>` | it only wrapped that; `publish` stops with exit 2 and says so |
@@ -86,6 +87,11 @@ In the kit no name changed; `kit/` only follows `prim`'s names, so take the new 
 
 ### If you fetched it before 30 December 2026
 
+- Blood is 0.0.26: raise your app's `toolchain`, then `blood pkg update`. A package your code names has to be among
+  its `deps`, so the one line of `marrowkit` with its `grants` gives way to a line for each package you use: [the README](README.md#in-an-app-that-exists)
+  has them. `.Dark` and `.Light` name no package.
+- A node's events go to its first `View.on_input` alone, whatever it replies. What listens to a node after another does it with
+  `prim.hears`, in place of `prim.event_of` and `prim.pass_on`, which are gone. A copy of the kit needs the new one.
 - `./marrow ci` writes nothing for MarrowKit Cloud any more: delete `.github/give-files.sh`. The inputs `build` and `upload` are gone.
 
 ### If you fetched it before 29 December 2026

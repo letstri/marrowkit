@@ -49,7 +49,7 @@ A program that calls `./marrow` may count on [its form](FORM.md).
 ```sh
 xcode-select --install                                    # Apple's command line tools: git and clang
 git clone https://github.com/wannabespace/marrowkit.git && cd marrowkit
-sh install.sh --version 0.0.25                            # Blood, into ~/.blood; put ~/.blood/bin on your PATH
+sh install.sh --version 0.0.26                            # Blood, into ~/.blood; put ~/.blood/bin on your PATH
 blood pkg fetch                                          # once: what the clone stands on
 examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
 ```
@@ -71,7 +71,7 @@ else the package's; `--rev` a commit, else the clone's own, which has to be push
 - `ship.blood`, the description below with a name and an identifier; `./marrow`; `dist/` in `.gitignore`; the lock;
 - the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](../docs/GITHUB.md).
 
-The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives for the umbrella package, with
+The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives, with
 `marrow` as its `path`), after which `blood run <package>.ship.main -- launcher` writes `./marrow`, and `./marrow ci` the workflow:
 
 ```blood fragment
@@ -79,8 +79,7 @@ Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .St
 Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
 ```
 
-What is there already is left as it is, so the command may be run again. An app that has MarrowKit's umbrella package has
-`marrow` with it, and its manifest is not touched. Without `--kit` the app fetches from the address the clone was made from; from a clone with commits that are not pushed, from its folder, which no other machine has.
+What is there already is left as it is, so the command may be run again. Without `--kit` the app fetches from the address the clone was made from; from a clone with commits that are not pushed, from its folder, which no other machine has.
 
 ## The description
 

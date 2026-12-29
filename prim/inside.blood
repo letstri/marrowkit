@@ -36,16 +36,23 @@ fn put_mark<Msg>(mut v: ui.View<Msg>, bits: u32, stamp: u32) -> Option<u64> {
     .None
 }
 
-/// The event a node drawn now is asked about, kept before its `View.on_input` takes it, for `pass_on`.
-pub fn event_of<Msg>(v: ui.View<Msg>) -> Option<ui.engine.InputRequest> {
-    if v.input_request is .Some(r) { .Some(ui.engine.InputRequest { key: r.key, event: r.event.clone() }) } else { .None }
-}
-
-/// Gives the event kept by `event_of` to the next that listens to the node just closed, when the `View.on_input`
-/// between the two passed it. `ui` gives a node's events to its first handler alone; with this a row that
-/// takes its own Enter can have a context menu too.
-pub fn pass_on<Msg>(mut v: ui.View<Msg>, move was: Option<ui.engine.InputRequest>) {
-    if v.input_request is .None && v.input_reply == ui.engine.INPUT_REPLY_PASS { v.input_request = move was }
+/// Adds an input handler to the node just declared, after any handler it already has.
+///
+/// `ui` gives a node's events to its first handler only. With this, an event that one handler
+/// passes on (`.Pass`) goes to the next, so a row that takes its own Enter can have a context
+/// menu too. Every handler of a node except its first must be added with this function.
+@inline
+pub fn hears<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.Reply<Msg>) {
+    let was: Option<ui.engine.InputRequest> = if v.input_request is .Some(r) {
+        .Some(ui.engine.InputRequest { key: r.key, event: r.event.clone() })
+    } else {
+        .None
+    }
+    let _ = ui.engine.mark_input_last(mut v, ui.InputMask.all())
+    if ui.engine.take_input_event(mut v, ui.InputMask.all()) is .Some(e) {
+        ui.engine.record_input_reply(mut v, send(move e))
+        if v.input_reply == ui.engine.INPUT_REPLY_PASS { v.input_request = move was }
+    }
 }
 
 /// The target node, any control, is a switch, `on` or off: a screen reader hears which, as it does of
