@@ -16,7 +16,7 @@ blood pkg fetch
 examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
 cd ~/code/notes
 blood run           # the window, from source
-./marrow release    # dist/Notes.app, a zip and a disk image
+./marrow build      # dist/Notes.app, a zip and a disk image
 ```
 
 It is a copy of [examples/tasks](examples/tasks), written to be read. [examples/panes](examples/panes) is tabs and splits.

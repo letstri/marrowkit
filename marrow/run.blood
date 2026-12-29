@@ -2,13 +2,14 @@ namespace marrow
 
 // The command line: `run` is what an app's ship.blood calls, `run_command` reads the command and
 // calls the function that does it. The commands whose work is short are here too: `config`,
-// `publish` and `new`. The rest are in build.blood, mac_sign.blood and mac_package.blood (macOS), doctor.blood, linux.blood, key.blood, feed.blood,
+// `build` as a whole and `new`. The rest are in build.blood, mac_sign.blood and mac_package.blood (macOS), doctor.blood, linux.blood, key.blood, feed.blood,
 // pack.blood, add.blood and ci.blood.
 //
 // A command that cannot go on fails with a `Stop`: a sentence, an exit code, and where it
 // helps, the command to run next. `run` prints it.
 
-priv const FLAGS: str = "  --in <folder>           the app's folder, when not this one
+priv const FLAGS: str = "  --app                   build: the application alone, with no zip, disk image or feed
+  --in <folder>           the app's folder, when not this one
   --dist <folder>         where what is made goes, when not the app's dist
   --identity <name>       who signs; else MARROW_IDENTITY; with --profile the one Developer ID
                           of this Mac; else ad hoc
@@ -33,7 +34,12 @@ Of the keychain it asks for the names of your certificates, in doctor when --pro
 
 priv fn usage() -> str {
     let out = "marrow: from a program written in Blood to an application people install, on macOS and on Linux\n\n"
+    let steps_said = false
     for c in commands() {
+        if c.step && !steps_said {
+            out.push("\nOne step of build, for when it is run apart:\n")
+            steps_said = true
+        }
         let left = "  marrow ${c.name}${if c.args.is_empty() { "" } else { " " }}${c.args}"
         // A long one has its words on the next line.
         let long = left.len() > 27
@@ -66,7 +72,7 @@ pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
 const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--for", "--password-file", "--parts", "--kit", "--rev"]
 
 /// The commands that make or sign something for one system, so the app has to be for that system.
-const FOR_ONE_SYSTEM: Vec<str> = ["build", "pack", "sign", "notarize", "package", "release", "publish", "rollback"]
+const FOR_ONE_SYSTEM: Vec<str> = ["build", "pack", "sign", "notarize", "package", "rollback"]
 
 /// Stops when a flag that takes a value has none. What follows such a flag is its value, never
 /// another flag. Nothing after "--" is looked at.
@@ -97,11 +103,12 @@ priv fn run_command(
     if verb == "help" || verb == "--help" || verb == "-h" { return say(usage()) }
     if verb == "doctor" { return doctor_command(app, args)? }
     if verb == "tools" { return tools(target_system(args)? == .Mac)? }
+    refuse_old_verb(verb)?
 
     let c = context(args)?
     if verb == "key" { return make_key(app, c)? }
     if FOR_ONE_SYSTEM.contains(verb) { require_system(app, c)? }
-    if verb == "build" || verb == "pack" || verb == "release" { require_buildable(c)? }
+    if verb == "build" || verb == "pack" { require_buildable(c)? }
     let profile = flag_value(args, "--profile")
     let who = signer(app, c, verb, profile)?
     if !profile.is_empty() && args.contains("--no-timestamp") {
@@ -114,8 +121,12 @@ priv fn run_command(
     let linux = c.makes == .Linux
     match verb {
         "build" => {
-            build(app, c)?
-            say("made ${bundle(app, c)}${if linux { "" } else { ", signed ad hoc" }}")
+            if args.contains("--app") {
+                build(app, c)?
+                say("made ${bundle(app, c)}${if linux { "" } else { ", signed ad hoc" }}")
+            } else {
+                build_all(app, c, who, profile)?
+            }
         },
         "pack" => pack(app, c)?,
         "sign" => if linux { sign_linux(app, c, who)? } else { sign_mac(app, c, who)? },
@@ -129,7 +140,6 @@ priv fn run_command(
             if linux { package_linux(app, c)? } else { package_mac(app, c, who, profile)? }
             summary(app, c, if linux { "-" } else { who }, profile)?
         },
-        "release" => release_command(app, c, who, profile)?,
         "rollback" => rollback(app, c, who)?,
         "config" => config(app, c, who)?,
         "new" => new_app(app, c)?,
@@ -144,7 +154,6 @@ priv fn run_command(
             write_launcher(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
             say("wrote ${c.dir}/marrow")
         },
-        "publish" => publish(app, c)?,
         _ => fail Stop { why: "there is no command ${verb}: marrow help lists them", code: 2 },
     }
 }
@@ -169,7 +178,7 @@ priv fn doctor_command(app: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Pro
 
 /// Stops unless the project in the context can be built here: it has a window, and a macOS app
 /// made on Linux needs nothing that only a Mac can compile.
-priv fn require_buildable(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn require_buildable(c: Ctx) needs { std.sys.Fs } fails { Stop } {
     let _ = require_window(c.dir)?
     if c.makes == .Mac && on_linux() {
         let why = needs_mac(read("${c.dir}/package.blood")?)
@@ -206,9 +215,24 @@ priv fn signer(
     only_developer_id(c)?
 }
 
-/// release: build, sign, notarize and package, each step only when there is something to do it
-/// with, then a summary of what was made.
-priv fn release_command(
+/// The verbs marrow had before, each stopped with the one line that says what to type now.
+/// They are refused before anything is read or made, so an old script puts nothing out.
+priv fn refuse_old_verb(verb: str) fails { Stop } {
+    match verb {
+        "release" => fail Stop { why: "release is marrow build now: it builds, signs, notarizes and packages", code: 2 },
+        "publish" => fail Stop {
+            why: "there is no publish: gh release create v<version> --draft dist/<files> makes the draft on GitHub",
+            code: 2,
+        },
+        "dev" => fail Stop { why: "there is no dev: blood run runs the program from its source", code: 2 },
+        _ => {},
+    }
+}
+
+/// build: build, sign, notarize and package, each step only when there is something to do it
+/// with, then a summary that names the files in dist and says what they are. `build --app`
+/// stops after the bundle (`build` in build.blood).
+priv fn build_all(
     app: App,
     c: Ctx,
     who: str,
@@ -347,57 +371,6 @@ priv fn config(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, 
 
 priv fn quote(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")}\"" }
 
-/// A gh command, shown first. Its failure says which kind: not signed in (3), GitHub not
-/// reached (4), else what it said (1).
-priv fn gh(words: Vec<str>, dir: str) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let all: Vec<str> = ["gh"]
-    for w in words { all.push(w.clone()) }
-    say("  > ${shown(all)}")
-    let cmd = command(all, dir)
-    try { std.sys.Process.run(cmd)?.stdout.trim() } catch {
-        std.sys.IoError { .. } => fail Stop {
-            why: "gh, GitHub's command line, is not installed",
-            code: 3,
-            next: "install it from https://cli.github.com, then: gh auth login",
-        },
-        std.sys.Nonzero { output } => {
-            let said = output.stderr.trim()
-            if said.contains("gh auth login") || said.contains("HTTP 401") || said.contains("authentication") {
-                fail Stop { why: "gh is not signed in to GitHub", code: 3, next: "gh auth login (in CI: set GH_TOKEN)" }
-            }
-            if said.contains("resolve host") || said.contains("timeout") || said.contains("HTTP 5") || said.contains("connection") {
-                fail Stop { why: "GitHub could not be reached: ${said}", code: 4, next: "the same command again" }
-            }
-            fail Stop { why: "gh ${words[0]} failed: ${said}", code: 1 }
-        },
-    }
-}
-
-/// publish: a draft release on GitHub, its page to be published by a person.
-priv fn publish(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let f = facts(app, c)
-    let tag = "v${f.version}"
-    // Another system's files may have made the draft: these join it. A release that people see is not touched.
-    let stands = capture(["gh", "release", "view", tag.clone(), "--json", "isDraft", "--jq", ".isDraft"], c.dir).trim()
-    if stands == "false" {
-        fail Stop { why: "$tag is published already", code: 2, next: "give the app a new version in package.blood" }
-    }
-    let words: Vec<str> = if stands == "true" {
-        ["release", "upload", tag, "--clobber"]
-    } else {
-        ["release", "create", tag, "--draft", "--title", "${app.name} ${f.version}", "--generate-notes"]
-    }
-    for name in release_files(app, f) {
-        if !exists("${c.dist}/${name}") { fail Stop { why: "there is no dist/${name}: marrow release first", code: 2 } }
-        words.push("${c.dist}/${name}")
-    }
-    // Apps believe the feed by its signature alone. An ad hoc release has none, and updates nobody.
-    let sig = "${c.dist}/${feed_name(app, f)}.sig"
-    if exists(sig) { words.push(sig) }
-    say(gh(words, c.dir)?)
-    say("A draft: nobody sees it until you publish it on its page.")
-}
-
 priv fn drop_lines(text: str, holding: str) -> str {
     let out = ""
     for line in text.lines() {
@@ -468,6 +441,9 @@ priv fn lock_packages(dir: str, local: bool) needs { std.sys.Process, std.sys.St
     run_live(words, dir)?
 }
 
+/// What `marrow new` names the new app: its package, its title and its identifier.
+priv struct NewApp { pkg: str, title: str, id: str }
+
 /// Copies this app (MarrowKit's example) to `dest` as a new app: every .blood file of the
 /// folder and of its kit/, without the gallery and the site's pages, with the namespace, the
 /// name, the id and the URL scheme changed to the new app's; then the fonts and the icon.
@@ -475,9 +451,7 @@ priv fn copy_example(
     app: App,
     c: Ctx,
     dest: str,
-    pkg: str,
-    title: str,
-    id: str,
+    new: NewApp,
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let home = "${c.dir}/../.."
     let _ = sh(["mkdir", "-p", "${dest}/kit"], "")?
@@ -489,14 +463,14 @@ priv fn copy_example(
                 continue
             }
             let text = read("${c.dir}/${folder}${n}")?
-            if text.starts_with("namespace ${c.exe}") { text = "namespace ${pkg}${text[10 + c.exe.len()..text.len()]}" }
-            if n == "main.blood" { text = drop_lines(text, "site").replace("\"${app.name}\"", "\"${title}\"") }
+            if text.starts_with("namespace ${c.exe}") { text = "namespace ${new.pkg}${text[10 + c.exe.len()..text.len()]}" }
+            if n == "main.blood" { text = drop_lines(text, "site").replace("\"${app.name}\"", "\"${new.title}\"") }
             // Its own name and address, and its fonts where the new app keeps them: beside it.
             if n == "ship.blood" {
-                text = text.replace("name: \"${app.name}\"", "name: \"${title}\"").replace("makes ${app.name} an", "makes ${title} an").replace("from: \"../../fonts\"", "from: \"fonts\"")
+                text = text.replace("name: \"${app.name}\"", "name: \"${new.title}\"").replace("makes ${app.name} an", "makes ${new.title} an").replace("from: \"../../fonts\"", "from: \"fonts\"")
             }
-            text = text.replace(app.id, id)
-            if n == "ship.blood" { for s in app.schemes { text = text.replace("\"$s\"", "\"${pkg.replace("_", "-")}\"") } }
+            text = text.replace(app.id, new.id)
+            if n == "ship.blood" { for s in app.schemes { text = text.replace("\"$s\"", "\"${new.pkg.replace("_", "-")}\"") } }
             write_file("${dest}/${folder}${n}", text)?
         }
     }
@@ -530,7 +504,7 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
         write_file("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", title))?
         write_file("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", title).replace("{id}", id))?
     } else {
-        copy_example(app, c, dest, pkg, title, id)?
+        copy_example(app, c, dest, NewApp { pkg: pkg.clone(), title: title.clone(), id: id.clone() })?
     }
     let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
     write_file("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", if bare { from.marrow } else { from.umbrella }))?
@@ -544,7 +518,7 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     say("")
     say("${title} is in ${dest}. There:")
     say("  blood run           run it")
-    say("  ./marrow release    dist/${title}.app, its zip and its disk image")
+    say("  ./marrow build      dist/${title}.app, its zip and its disk image")
 }
 
 priv const MANIFEST: str = "Package {
@@ -586,7 +560,7 @@ and takes no password, key or token. `ship.blood` is the one description of the 
 | run it from source | `blood run` | a window |
 | check this Mac | `./marrow doctor` | what is missing, each with how to get it |
 | see what will be built | `./marrow config` | the description, the file names, Info.plist |
-| build and package here | `./marrow release` | `dist/{title}.app`, a zip, a dmg, `SHA256SUMS.txt`, the feed |
+| build and package here | `./marrow build` | `dist/{title}.app`, a zip, a dmg, `SHA256SUMS.txt`, the feed |
 | build for another to sign | `./marrow pack` | `dist/packed/<target>`, unsigned, with `plan.json` |
 | build on GitHub | `gh workflow run build.yml`, then `gh run watch` | a run with its files; `gh run download` brings them |
 
@@ -597,7 +571,7 @@ Rules for an agent:
 - With `--json` a failure is one more line on stdout, `{"ok": false, "code", "error", "next"}`. `next` is what to
   run next.
 - A build on GitHub is made from a pushed commit. Commit and push first.
-- You may build, package and make a draft (`./marrow publish`). Do not sign with `--identity` or `--profile`,
+- You may build and package (`./marrow build`). Do not sign with `--identity` or `--profile`,
   start a signed run, or publish a draft unless the person asked for exactly that: those reach other people.
 - Never read, print or store a certificate, a key or a token, and never put one in a file here.
 - After changing `ship.blood`, run `./marrow config`: a wrong field is reported with its line.

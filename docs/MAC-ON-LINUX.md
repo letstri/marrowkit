@@ -1,6 +1,6 @@
 # A macOS app made on Linux
 
-`./marrow release --for macos` on Linux makes the same files as on a Mac: the `.app` in a zip and in a disk image, signed,
+`./marrow build --for macos` on Linux makes the same files as on a Mac: the `.app` in a zip and in a disk image, signed,
 notarized and stapled, with the feed of updates. This page says how, what that rests on, and, in the first part, whose each
 piece is, written so that a lawyer can read it. It is an engineer's reading of the agreement and no legal advice.
 
@@ -56,8 +56,8 @@ What we do not do, and would refuse: fetch an SDK, take a `.tbd` from one, use o
 ```text
 sudo apt-get install clang lld llvm imagemagick openssl zip curl perl git    # or: ./marrow tools --for macos
 ./marrow doctor  --for macos --parts <archive>     # what is missing; the archive is kept, so it is named once
-./marrow release --for macos                       # signed ad hoc
-./marrow release --for macos --identity maker.p12 --password-file maker.password --profile notary.json
+./marrow build --for macos                       # signed ad hoc
+./marrow build --for macos --identity maker.p12 --password-file maker.password --profile notary.json
 ```
 
 - **`--parts`** is the archive of the parts for the app's version of Blood. marrow knows it by its SHA-256 and takes no other; for a version it has none of it says so and stops.

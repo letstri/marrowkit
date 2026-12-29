@@ -14,8 +14,10 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
-- **No `./marrow dev`**: it was `blood run`, and marrow does not do again what `blood` does. An app's `./marrow`
-  written before says how to run it; `./marrow launcher` writes the file again.
+- **marrow's commands**: `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the feed, signed and
+  notarized when told who signs); `./marrow build --app` the application alone. `sign`, `notarize`, `package`, `pack` and `rollback`
+  are its single steps. marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow
+  `./marrow ci` writes runs itself. There is no `./marrow dev`: it is `blood run`.
 - **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
 
 ### If you fetched it before 31 December 2026: names
@@ -25,6 +27,11 @@ different. These public names changed, each because the old one misled or was no
 
 | Package | Old | New | Why |
 |---|---|---|---|
+| `marrow` | `./marrow release` | `./marrow build` | the same word here and in MarrowKit Cloud; `release` now stops with exit 2 and says so |
+| `marrow` | `./marrow build` | `./marrow build --app` | `build` is the whole now |
+| `marrow` | `./marrow publish` | `gh release create v<version> --draft dist/<files>` | it only wrapped that; `publish` stops with exit 2 and says so |
+| `marrow` | `./marrow dev` | `blood run` | what `blood` does, marrow does not do again; `dev` stops with exit 2 and says so |
+| `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
 | `edit` | `Editor.wrap(mark)` | `Editor.toggle_wrap(mark)` | it also removes the marks when they are there |
 | `edit` | `Editor.landed(delta)` | `Editor.sync_after(delta)`; `Editor.undo()` and `Editor.redo()` are new | says what it does; undo and redo no longer need the document's own call |
 | `flow` | `Resource.now`, `.asked`, `.came` | `Resource.state`, `.asked_at`, `.settled_at` | `now` was a state beside parameters named `now` that are times |

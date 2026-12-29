@@ -45,7 +45,7 @@ The first line writes `./marrow`, the command you use from now on. The second ke
 ```sh typed=step
 blood run notes.ship.main -- launcher
 echo dist/ >> .gitignore
-./marrow release
+./marrow build
 ```
 
 ```text typed=tree

@@ -286,7 +286,7 @@ ship() {
     say "ship: the tasks example as an application, signed ad hoc"
     run blood pkg fetch
     dist=$tmp/dist
-    run examples/tasks/marrow release --dist "$dist"
+    run examples/tasks/marrow build --dist "$dist"
     made=$dist/Tasks.app
     run codesign --verify --strict --deep "$made"
     codesign --display --verbose=4 "$made" 2>&1 | grep -q 'flags=.*runtime' || die "the bundle is not under the hardened runtime"

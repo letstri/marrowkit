@@ -77,7 +77,7 @@ function release(build: string, version: string, ...words: string[]) {
   writeFileSync(join(tree, "package.blood"), read(join(tree, "package.blood")).replace(/(version: ")0\.1\.\d+/, "$1" + version))
   mkdirSync(join(tree, "art"), { recursive: true })
   const dist = join(tmp, "dist" + build)
-  marrow("release", "--build-number", build, "--dist", dist, ...words)
+  marrow("build", "--build-number", build, "--dist", dist, ...words)
   return dist
 }
 const one = release("41", "0.1.0")

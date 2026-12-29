@@ -34,7 +34,7 @@ nothing else of the file:
 - With `--json` a command that stops ends with one line: `{"ok": false, "code": 6, "error": "…", "next": "…"}`. Code 6 has two
   members more, `"cause": "noWindow"` and `"kind": "none"`. `doctor --json` that finds nothing missing ends with `{"ok": true, "kind": "window"}`.
 - `kind` is `window` when `package.blood` names `ui.app` among its `deps`; `unknown` when it does not and has an `ffi` of its own,
-  which may open one; else `none`. `doctor`, `build` and `release` stop at `none` before anything runs. The built program has
+  which may open one; else `none`. `doctor` and `build` stop at `none` before anything runs. The built program has
   the last word: one that links none of AppKit, Cocoa and SwiftUI, on Linux neither X11 nor Wayland, is `none`, and no bundle is laid out. A helper or a tool
   inside an app's bundle is not asked. A window that comes from another package needs `ui.app` named in the app's own `deps` too.
 

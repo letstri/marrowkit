@@ -53,7 +53,7 @@ async function released(app: string, name: string, program: string, wide: number
   same("nothing of the kit is fetched but marrow and update", ["marrowkit", "prim", "flow", "rx", "route", "snap", "probe", "edit", "native"].filter((p) => new RegExp('name: "' + p + '"').test(lock)), [])
   holds("the lock names marrow", /name: "marrow"/.test(lock), lock)
   holds("doctor sees its window", run(["./marrow", "doctor", "--json"], app, env).trim().endsWith('{"ok": true, "kind": "window"}'))
-  run(["./marrow", "release"], app, env)
+  run(["./marrow", "build"], app, env)
   const bundle = join(app, "dist", name + ".app")
   run(["codesign", "--verify", "--strict", "--deep", bundle])
   holds("ad hoc, under the hardened runtime", /flags=.*adhoc.*runtime/.test(run(["codesign", "--display", "--verbose=4", bundle])))

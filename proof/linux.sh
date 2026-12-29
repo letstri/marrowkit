@@ -52,7 +52,7 @@ docker run --rm -i -v "$work/tree.tar:/tree.tar:ro" ${platform:+--platform "$pla
   ./marrow tools --for macos > /log 2>&1 || { tail -30 /log; exit 1; }
   [ "$(./marrow tools --for macos | tail -1)" = "everything is there" ]' "$blood"
 echo "linux: the tasks example, an AppImage and a .deb"
-inside 'cd examples/tasks; blood pkg fetch > /dev/null; ./marrow key > /dev/null; ./marrow release > /work/out/log 2>&1 || { tail -40 /work/out/log; exit 1; }; cp dist/*.AppImage dist/*.deb dist/*.json dist/*.sig /work/out/'
+inside 'cd examples/tasks; blood pkg fetch > /dev/null; ./marrow key > /dev/null; ./marrow build > /work/out/log 2>&1 || { tail -40 /work/out/log; exit 1; }; cp dist/*.AppImage dist/*.deb dist/*.json dist/*.sig /work/out/'
 for system in debian:12 ubuntu:22.04 ubuntu:24.04; do
   for kind in deb appimage; do
     file=$(cd "$work/out" && ls | grep -i "\.$kind$")

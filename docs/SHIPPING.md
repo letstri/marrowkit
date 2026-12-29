@@ -6,7 +6,7 @@ made on Linux, from its program to the notarized disk image, when it has no C or
 
 ## Signed or not
 
-| | `./marrow release` | `./marrow release --profile <name>` |
+| | `./marrow build` | `./marrow build --profile <name>` |
 |---|---|---|
 | Signed | ad hoc | by your Developer ID, notarized by Apple, stapled |
 | On the Mac that built it | opens | opens |
@@ -19,7 +19,7 @@ Helpers are signed first, then the bundle, then the disk image. A check that fai
 ## How an update reaches people
 
 ```text
-marrow release ──> app.zip, feed.json, feed.json.sig ──> your host (base_url)
+marrow build ──> app.zip, feed.json, feed.json.sig ──> your host (base_url)
                                                              │
                           the installed app asks: 20 s after it starts, then every 6 h
                                                              │
@@ -72,7 +72,7 @@ Known gaps:
 
 ## Built here, signed elsewhere
 
-`./marrow pack` builds as `./marrow build` does and leaves in `dist/packed/<target>` what somebody else signs: `plan.json`, and for a Mac
+`./marrow pack` builds as `./marrow build --app` does and leaves in `dist/packed/<target>` what somebody else signs: `plan.json`, and for a Mac
 `app.tar`, the bundle unsigned, with `background.png` when the disk image has a picture; for Linux the AppImage and the .deb. Hooks at `after-sign` and
 `after-package` are not run, and the pack says so. The symbols of a crash report stay with you, in `dist`.
 
@@ -83,14 +83,14 @@ program of the bundle, no Blood. The files it makes are named `{name}-{version}-
 ## Linux
 
 `systems: [.Mac, .Linux]` in `ship.blood` makes an app Linux's too; `[.Linux]` its alone. Left out, an app is a Mac's, as before.
-Each system's release is made on itself, but that Linux can make the Mac's too (`--for macos`, [MAC-ON-LINUX.md](MAC-ON-LINUX.md)): `./marrow release` on Linux, for the processor it runs on. Nothing of GitHub's or of a cloud's
+Each system's release is made on itself, but that Linux can make the Mac's too (`--for macos`, [MAC-ON-LINUX.md](MAC-ON-LINUX.md)): `./marrow build` on Linux, for the processor it runs on. Nothing of GitHub's or of a cloud's
 is needed.
 
 ```sh
 ./marrow ci                              # on any machine: writes .github/install-linux.sh, with the workflow
 sudo sh .github/install-linux.sh         # what a window is built with, on Debian and Ubuntu, 22.04 or newer
 ./marrow key                             # once in an app's life
-./marrow release                         # dist/Notes-0.1.0-x64.AppImage, .deb, SHA256SUMS-linux-x64.txt, the feed and its .sig
+./marrow build                         # dist/Notes-0.1.0-x64.AppImage, .deb, SHA256SUMS-linux-x64.txt, the feed and its .sig
 ```
 
 **Two files.** An **AppImage**: one file that runs where it is put, on any distribution, with no right to install anything, and the one kind
@@ -125,7 +125,7 @@ Without the key a release is made and says **NOT SIGNED**, has no `.sig`, and no
 What is weaker than on a Mac, and cannot be otherwise: nobody can revoke a key, as Apple can a certificate, and nobody has looked at the app. A key that leaks gives
 whoever has it and the host every install; one that is lost ends updates for every copy there is. So it is kept twice, and not where the app is built:
 
-**Building and signing are two steps.** `./marrow release --key -` builds and signs nothing. `./marrow sign` takes `dist`, on that machine or another, holds
+**Building and signing are two steps.** `./marrow build --key -` builds and signs nothing. `./marrow sign` takes `dist`, on that machine or another, holds
 each file to the feed made for it, and signs. It compiles `ship.blood` and nothing of the app. The workflow does it so: the job that builds has no key, and the job that has the key builds nothing.
 
 **The workflow.** `linux` builds for x86_64 and arm64 beside each other, on GitHub's machines of each; `linux-signed` signs what each made. One that fails takes nothing
