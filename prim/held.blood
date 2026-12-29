@@ -1,0 +1,188 @@
+namespace prim
+
+// Popups the root holds for the app.
+//
+// A popup an app holds itself is a `Popup` in its state, a message, a row in its list of layers
+// and an arm in `update`. A popup the root holds needs none of that. It is known by a name:
+//
+//     popover_button(mut v, "page", "Page", r, t)                // where the button stands
+//     popover(mut v, "page", "Size of the page", r, t) { ... }   // outside any scroll view
+//
+// The button sends the root a message (`RootMsg.Popup`), which travels in the app's own message
+// type (`Rooted`). The root keeps the popup while it is open (`Root.held`) and forgets it when it
+// closes. The panel leaves a mark with its name (`held_panel`), so the root finds its node and
+// builds its layer (`Root.held_layers`): Escape, a press outside and focus then work as for a
+// popup the app holds.
+//
+// Read `Rooted`, then `Root.hold`, then `Root.held_layers`.
+
+/// An app's message type that can carry the root's own messages.
+///
+/// A component that opens something sends the root a message, and `ui` lets a control send only
+/// the app's message type. So the app gives its enum one variant for them:
+///
+///     enum Msg { Add, Kit { e: prim.RootMsg } }
+///
+///     impl prim.Rooted for Msg {
+///         fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+///         fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+///     }
+///
+/// The entry that runs the app (`run`) takes these messages before `update` sees them. An app
+/// with its own loop passes them to `Root.on`.
+pub trait Rooted {
+    /// The app's message that carries `e`.
+    fn root(e: RootMsg) -> Self
+    /// The root's message that `m` carries, or `.None` for a message of the app's own.
+    fn as_root(m: Self) -> Option<RootMsg>
+}
+
+/// Mark bit: the panel of a popup the root holds. The mark's words are the popup's name.
+const HELD: u32 = 2147483648u32
+
+/// A popup the root holds while it is open.
+@derive(Eq, Show)
+pub struct HeldPopup {
+    /// The name its button and its panel share.
+    name: str,
+    p: Popup,
+    kind: PopupKind,
+    /// The control that opened it. Its panel is placed against this control's box.
+    trigger: ui.Id,
+    /// The panel's node, once a frame has drawn it.
+    panel: ui.Id = ui.Id.none(),
+    /// How many frames in a row drew no panel with this name.
+    missed: u64 = 0,
+}
+
+/// How many frames a popup may be open with no panel drawn before the root gives up on it.
+const HELD_MISSES: u64 = 2
+
+/// The message a control sends to open or close the popup `name`.
+///
+/// `trigger` is the control itself. `kind` says how the popup behaves while it is open.
+pub fn held_msg<Msg: Rooted>(name: str, e: PopupMsg, kind: PopupKind, trigger: ui.Id) -> Msg {
+    Rooted.root<Msg>(RootMsg.Popup { name: name.clone(), m: e, kind, trigger })
+}
+
+/// Marks the node as the panel of the held popup `name`. The root finds it by this mark.
+pub fn held_panel<Msg>(mut v: ui.View<Msg>, name: str) {
+    let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
+    word_mark(mut v, k, name)
+}
+
+/// The held popup `name`, while it is open.
+pub fn Root.held_named(r: Root, name: str) -> Option<HeldPopup> {
+    for h in r.held { if h.name == name { return .Some(h.clone()) } }
+    .None
+}
+
+/// Whether the held popup `name` is open. Its button shows as pressed while it is.
+pub fn Root.is_open(r: Root, name: str) -> bool { r.held.any(|h| h.name == name) }
+
+/// The box of the control that opened the held popup `name`, to place its panel against.
+pub fn Root.held_anchor(r: Root, name: str) -> Option<ui.Rect> { r.rect(r.held_named(name)?.trigger) }
+
+/// Applies a message to the held popup `name`. `Root.on` calls it.
+///
+/// A popup that opens is kept, after those already open, so the list is in the order of nesting.
+/// One that closes is forgotten. Opening again from another control moves it there.
+pub fn Root.hold(mut r: Root, name: str, e: PopupMsg, kind: PopupKind, trigger: ui.Id) -> PopupDid {
+    let .Some(i) = r.held.find_index(|h| h.name == name) else {
+        let p = Popup {}
+        let did = p.on(e)
+        if p.open { r.held.push(HeldPopup { name: name.clone(), p, kind, trigger }) }
+        return did
+    }
+    // A press on another control with the same name opens it there.
+    let moves = e is PopupMsg.Toggle && r.held[i].trigger != trigger && !trigger.is_none()
+    if moves {
+        r.held[i].trigger = trigger
+        return PopupDid.Nothing
+    }
+    let did = r.held[i].p.on(e)
+    if !r.held[i].p.open { r.held = [h.clone() for h in r.held if h.name != name] }
+    did
+}
+
+/// Reads where the held popups' panels are in the frame just drawn, and returns their layers,
+/// outermost first, for `Root.frame` and `FrameOut.sends`. Call it after each frame.
+///
+/// A panel that a scroll view or a clipping parent would cut is a mistake of the app: it is
+/// written to `Root.faults`, by name. So is an open popup that has no panel.
+pub fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) -> Vec<Layer<Msg>> {
+    let d = scene.slab.v.decl
+    let bytes: [u8] = d.bytes.view_of()
+    let seen: Vec<str> = []
+    for mk in d.marks {
+        if mk.extra != MARK_PRIM || mk.aux0 & HELD == 0u32 { continue }
+        let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
+        if hi > bytes.len() { continue }
+        let name = std.text.from_utf8_lossy(bytes[lo..hi])
+        let id = d.id[mk.node.to_u64()]
+        let .Some(i) = r.held.find_index(|h| h.name == name) else { continue }
+        r.held[i].panel = id
+        seen.push(name.clone())
+        if cut_by(scene, id) is .Some(by) { r.fault("the popup \"${name}\" is declared inside ${by}, which cuts it: declare its panel outside") }
+    }
+    for i in 0..r.held.len() { r.held[i].missed = if seen.contains(r.held[i].name) { 0 } else { r.held[i].missed + 1 } }
+    for h in r.held {
+        if h.missed >= HELD_MISSES { r.fault("the popup \"${h.name}\" was opened, and no panel with that name is drawn") }
+    }
+    r.held = [h.clone() for h in r.held if h.missed < HELD_MISSES]
+    // One that opened from outside the popup before it takes its place: only one that opened
+    // from inside another is nested in it. A dialog stays under whatever opens.
+    let i = 1
+    while i < r.held.len() {
+        let before = r.held[i - 1].clone()
+        let apart = !before.panel.is_none() && before.kind != PopupKind.Dialog && !nested(scene, r.held[i].trigger, before.panel)
+        if apart {
+            r.held = [h.clone() for h in r.held if h.name != before.name]
+            i = 1
+        } else {
+            i += 1
+        }
+    }
+    r.layers_held()
+}
+
+/// The layers of the held popups whose panels a frame has drawn, outermost first. `draw` passes
+/// them to `root`.
+pub fn Root.layers_held<Msg: Rooted + std.Clone>(r: Root) -> Vec<Layer<Msg>> {
+    let out: Vec<Layer<Msg>> = []
+    for h in r.held {
+        if h.panel.is_none() { continue }
+        let layer = Layer {
+            scope: Scope { root: h.panel, modal: h.kind == PopupKind.Dialog, apart: h.kind == PopupKind.Beside, calm: h.p.by == Why.TriggerHover },
+            on_escape: held_msg<Msg>(h.name, PopupMsg.Close { why: .EscapeKey }, h.kind, h.trigger),
+            on_outside_press: held_msg<Msg>(h.name, PopupMsg.Close { why: .OutsidePress }, h.kind, h.trigger),
+            on_focus_out: if h.kind == PopupKind.Dialog { .None } else { .Some(held_msg<Msg>(h.name, PopupMsg.Close { why: .FocusOut }, h.kind, h.trigger)) },
+            on_window_blur: if h.kind == PopupKind.Menu { .Some(held_msg<Msg>(h.name, PopupMsg.Close { why: .WindowBlur }, h.kind, h.trigger)) } else { .None },
+            trigger: h.trigger,
+            click_through: h.kind == PopupKind.Popover || h.kind == PopupKind.Peek,
+        }
+        out.push(move layer)
+    }
+    out
+}
+
+/// What would cut the node `id` in the frame: a scroll view, a list or a clipping parent it is
+/// declared in. `.None` when nothing does.
+priv fn cut_by<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<str> {
+    let d = scene.slab.v.decl
+    let at = d.find(id)?
+    while d.parent[at.to_u64()] != ui.NO_NODE {
+        at = d.parent[at.to_u64()]
+        let u = at.to_u64()
+        if d.kind[u] is ui.engine.Kind.Scroll { return .Some("a scroll view") }
+        if d.kind[u] is ui.engine.Kind.List { return .Some("a list") }
+        if d.styles[d.style[u].to_u64()].clip_children { return .Some("a parent that clips") }
+    }
+    .None
+}
+
+/// Records a mistake of the app that would otherwise only show as something missing on screen.
+///
+/// Each sentence is kept once. The entry that runs the app prints them; a test reads
+/// `Root.faults` and fails on any.
+pub fn Root.fault(mut r: Root, words: str) { if !r.faults.contains(words) { r.faults.push(words.clone()) } }

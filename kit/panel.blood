@@ -445,7 +445,10 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
     v.decorative()
 }
 
-/// A popover: a panel `w` wide and `h` tall, opened from the trigger whose rectangle is `anchor`.
+/// A popover placed by hand: a panel `w` wide and `h` tall, opened from the trigger whose
+/// rectangle is `anchor`. For an app that holds the `prim.Popup` itself; `popover` is the one
+/// most apps call.
+///
 /// `body` lays out its content in a column. It appears under the trigger, or above it when there
 /// is more room there (`vp` is the window's rectangle). Content taller than the window scrolls.
 ///
@@ -457,7 +460,7 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
 /// trigger into the popover; Tab past its last control leaves and closes it. Focus goes to the
 /// control marked `prim.autofocus`, else to the first control. A screen reader hears a dialog
 /// named `name`. Ids of its content start at `popover_in(scope, key)`.
-pub fn popover<Msg: std.Clone>(
+pub fn popover_at<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -475,6 +478,8 @@ pub fn popover<Msg: std.Clone>(
     panel(mut v, key, at, at.y < anchor.y, r, t.body, t) { mut v =>
         v.describe_dialog()
         v.describe_pane_title(name)
+        // A popup the root holds is found by this mark. For one the app holds it says nothing.
+        prim.held_panel(mut v, key)
         faded_scroll(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - edges }, r.scrolls, inner, t) { mut v =>
             v.col("body", ui.Box {
                 w: .Fixed { pt: inner },
@@ -487,3 +492,73 @@ pub fn popover<Msg: std.Clone>(
 
 /// The scope that the content of popover `key` (declared in scope `under`) is laid out in.
 pub fn popover_in(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("scroll").child("list").child("body") }
+
+/// The size of a `popover`: `w` wide, and `h` tall before it scrolls.
+pub struct PopoverOpts {
+    w: f32 = 220.0
+    h: f32 = 120.0
+}
+
+/// A button that opens the popover `key`, and closes it again. It shows as pressed while the
+/// popover is open.
+///
+///     popover_button(mut v, "page", "Page", r, t)
+///
+/// The popover itself is `popover(mut v, "page", ...)`, declared outside any scroll view. In a
+/// list, give each row its own name: `"menu $i"`.
+pub fn popover_button<Msg: prim.Rooted + std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    r: prim.Root,
+    t: Theme,
+    o: ButtonOpts = ButtonOpts { kind: ButtonKind.Outline },
+) {
+    let toggle = opens_msg<Msg>(v, key, key, .Popover)
+    button_as(mut v, key, o.symbol, "", 0, label, o.name, o.kind, o.size, State { open: r.is_open(key), ..o.state }, .Some(toggle), t)
+    prim.anchor(mut v)
+}
+
+/// The message that makes the control `key`, in the scope being drawn, open or close the popup
+/// `name`. For a control of the app's own that opens one:
+///
+///     button(mut v, "more", "More", .Some(opens_msg(v, "more", "details", .Popover)), t)
+///     prim.anchor(mut v)
+pub fn opens_msg<Msg: prim.Rooted>(v: ui.View<Msg>, key: str, name: str, kind: prim.PopupKind) -> Msg {
+    prim.held_msg<Msg>(name, prim.PopupMsg.Toggle, kind, v.scope_id().child(key))
+}
+
+/// A popover: a panel that opens from the button of the same name (`popover_button`). `body`
+/// lays out its content in a column.
+///
+///     popover(mut v, "page", "Size of the page", r, t) { mut v =>
+///         switch(mut v, "wide", "Wide", a.wide, .Some(Msg.Wide), t)
+///     }
+///
+/// The root keeps whether it is open: the app holds no state for it and gets no message. While
+/// it is shut this declares nothing. Open, it stands under its button, or above it where there
+/// is more room. A press outside closes it and still does what it would do where it landed.
+/// Escape closes it and gives the keyboard back to the button. Tab goes from the button into it,
+/// and past its last control out of it, which closes it. Focus goes to the control marked
+/// `prim.autofocus`, else to the first control. A screen reader hears a dialog named `name`.
+///
+/// Declare it outside every scroll view and every parent that clips, such as beside the page
+/// in the window's root: `ui` cuts a panel declared inside one. The root says so by name when
+/// it finds one there (`prim.Root.faults`).
+///
+/// An app that needs to hold the popup itself (to refuse to close an unsaved form, or to open it
+/// from `update`) uses `popover_at` with its own `prim.Popup`.
+@inline
+pub fn popover<Msg: prim.Rooted + std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    name: str,
+    r: prim.Root,
+    t: Theme,
+    o: PopoverOpts = PopoverOpts {},
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let .Some(anchor) = r.held_anchor(key) else { return }
+    let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
+    popover_at(mut v, key, name, anchor, vp, r, o.w, o.h, t) { mut v => body(mut v) }
+}
