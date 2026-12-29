@@ -20,6 +20,12 @@ const PACKAGES = ["motion", "md", ...LAYERED.filter((n) => n !== "prim" && n !==
 /** What an app lets a package reach, as all/package.blood has it. */
 const caps = (name: string) => new RegExp(`name: "${name}"[^\\n]*caps: \\[([^\\]]*)\\]`).exec(read("all/package.blood"))?.[1].replace(/[. ]/g, "") || "-"
 
+/** The C it may call, and the names it may be called back by: each a word of the index. */
+const allows = (name: string) => {
+  const dep = new RegExp(`Dep \\{ name: "${name}".*`).exec(read("all/package.blood"))?.[0] ?? ""
+  return [dep.includes("allow_ffi: true") && "ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(dep)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => "callback:" + m[1])]
+}
+
 /** The starter's files that show or prove the whole kit, which an app does not. */
 const LEFT_OUT = ["package.blood", "gallery.blood", "site.blood", "site_tests.blood", "specimens_tests.blood"]
 
@@ -47,8 +53,8 @@ function manifest(sources: string[], kit: string[]): string {
     .filter(({ name }) => name === "ui.app" || name === "update" || new RegExp(`(?<![\\w.])${name}\\.`).test(all))
     .map(({ name, dep }) => {
       if (dep.includes(".Blood")) return { name, dep }
-      const may = caps(name) === "-" ? "" : `, caps: [${caps(name).split(",").map((c) => "." + c).join(", ")}]`
-      return { name, dep: `Dep { name: "${name}", source: .Git { url: "@@url@@", rev: "@@rev@@", path: "@@path@@${name}" }${may} }` }
+      const said = new RegExp(`Dep \\{ name: "${name}".*?\\}`).exec(read("all/package.blood"))![0]
+      return { name, dep: said.replace(`"${name}"`, `"${name}", source: .Git { url: "@@url@@", rev: "@@rev@@", path: "@@path@@${name}" }`) }
     })
   const lines = (test: boolean) => deps.filter((d) => (d.name === "probe") === test).map((d) => `\n        ${d.dep}`).join("")
   return `Package {
@@ -93,7 +99,7 @@ function contents(): Map<string, Buffer> {
   for (const f of kit) lines.push(`file ${f} ${needs.get(f)!.join(",") || "-"} ${PACKAGES.filter((p) => new RegExp(`(?<![\\w.])${p}\\.`).test(bare(read("kit/" + f)))).join(",") || "-"}`)
   for (const name of PACKAGES) {
     const line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line
-    lines.push(`package ${name} ${line ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", line && draws(name) && "window"].filter(Boolean).join(",") || "-"} ${line ?? "Blood's own"}`)
+    lines.push(`package ${name} ${line ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", line && draws(name) && "window", ...(line ? allows(name) : [])].filter(Boolean).join(",") || "-"} ${line ?? "Blood's own"}`)
   }
   const sources = files.map((f) => read("examples/tasks/" + f)), parts = whole(from(sources.join("\n")))
   lines.push("starter " + parts.join(","))
