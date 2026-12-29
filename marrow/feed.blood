@@ -106,21 +106,31 @@ priv fn issue(app: App, c: Ctx, who: str, f: update.Feed, path: str) needs { std
     let _ = sh(words, "")?
 }
 
+/// What is new, as the file --notes names says it; "" with none.
+priv fn said_notes(c: Ctx) -> str needs { std.sys.Fs } fails { Stop } {
+    let notes = opt(c.args, "--notes")
+    if notes.is_empty() { return "" }
+    read(if notes.starts_with("/") { notes.clone() } else { "${c.dir}/${notes}" })?.trim().clone()
+}
+
 /// The release's feed, and with --rollout steps the same for each smaller share, all of one date, so that a
 /// host may go from one to the next. --rollout <n> gives it to n in a hundred, --notes <file> says what is new.
-priv fn feeds(app: App, c: Ctx, who: str, files: Vec<Listed>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let f = facts(app, c)
+priv fn feeds(app: App, c: Ctx, f: Facts, who: str, files: Vec<Listed>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let out = feed_of(app, f, now(), files)
-    let notes = opt(c.args, "--notes")
-    if !notes.is_empty() { out.notes = read(if notes.starts_with("/") { notes.clone() } else { "${c.dir}/${notes}" })?.trim().clone() }
+    out.notes = said_notes(c)?
     let share = opt(c.args, "--rollout")
     let _ = ask(["sh", "-c", "rm -f \"$$0\"/*.rollout-*.json \"$$0\"/*.rollout-*.json.sig", c.dist.clone()], "")
-    if share == "steps" {
-        for n in STEPS { issue(app, c, who, update.Feed { rollout: n, ..out.clone() }, "${c.dist}/${step_name(app, f, n)}")? }
-    } else if !share.is_empty() {
+    if share == "steps" { return issue_steps(app, c, f, who, out)? }
+    if !share.is_empty() {
         if !numbered(share) || share.contains(".") || number(share) > 100 { fail Stop { why: "--rollout is a share in a hundred, or steps", code: 2 } }
         out.rollout = number(share)
     }
+    issue(app, c, who, out, "${c.dist}/${feed_name(app, f)}")?
+}
+
+/// Out signed for each smaller share, and then for everyone.
+priv fn issue_steps(app: App, c: Ctx, f: Facts, who: str, out: update.Feed) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    for n in STEPS { issue(app, c, who, update.Feed { rollout: n, ..out.clone() }, "${c.dist}/${step_name(app, f, n)}")? }
     issue(app, c, who, out, "${c.dist}/${feed_name(app, f)}")?
 }
 

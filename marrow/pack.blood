@@ -1,0 +1,91 @@
+namespace marrow
+
+// pack: the application built and laid out as build does it, and handed over unsigned, with all its signer has to know
+// beside it, for a signer that runs nothing of the project (seal.blood).
+
+/// Where a packed build is left, a folder a target.
+priv fn packed(c: Ctx, target: str) -> str { "${c.dist}/packed/${target}" }
+
+/// What the checkout is: its commit, .None where there is none, and whether it holds nothing more.
+priv struct Checkout { commit: Option<str>, clean: bool, date: u64 }
+
+priv fn checkout(c: Ctx) -> Checkout needs { std.sys.Process } {
+    let commit = ask(["git", "rev-parse", "--verify", "HEAD"], c.dir).trim().clone()
+    if !is_commit(commit) { return Checkout { commit: .None, clean: false, date: number(ask(["date", "+%s"], "")) } }
+    // What git cannot tell is not called clean.
+    let clean = ask(["sh", "-c", "said=$$(git status --porcelain) && [ -z \"$$said\" ] && echo clean"], c.dir).trim() == "clean"
+    Checkout { commit: .Some(commit), clean, date: number(ask(["git", "log", "-1", "--format=%ct"], c.dir)) }
+}
+
+/// This machine's system as a person says it.
+priv fn system_here() -> str needs { std.sys.Fs, std.sys.Process } {
+    if !on_linux() { return "macOS ${ask(["sw_vers", "-productVersion"], "").trim()}" }
+    let said = after(text_of("/etc/os-release"), "PRETTY_NAME=").replace("\"", "")
+    if said.is_empty() { "Linux" } else { said }
+}
+
+/// pack: builds the application and leaves it in dist/packed/<target> with its plan.
+priv fn pack(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    // Before anything is made: a hook may leave files of its own.
+    let from = checkout(c)
+    let notes = said_notes(c)?
+    let blood = blood_of(c)
+    let left = app.hooks.filter(|h| h.at == Step.AfterSign || h.at == Step.AfterPackage)
+    if !left.is_empty() { say("Not run: ${left.len()} ${if left.len() == 1 { "hook" } else { "hooks" }} at ${std.text.join(left.map(|h| h.at.name().clone()), ", ")}. Whoever signs this runs nothing of the project.") }
+    laid_out(app, c)?
+    let f = facts(app, c)
+    let mac = f.system == .Mac
+    let target = "${f.system.name()}-${f.arch}"
+    let to = packed(c, target)
+    let _ = sh(["rm", "-rf", to.clone()], "")?
+    let _ = sh(["mkdir", "-p", to.clone()], "")?
+    let p = Plan {
+        plan: PLAN, target: target.clone(), id: app.id.clone(), name: app.name.clone(), app: .None, version: f.version.clone(), build: f.build.clone(), channel: app.channel.clone(),
+        base_url: app.base_url.clone(), min_os: f.min_os.clone(), notes, dmg: .None, sign: [], files: [], commit: from.commit.clone(), is_clean: from.clean,
+        made: PlanMade { system: system_here(), arch: processor(), blood },
+    }
+    if mac {
+        let d = app.dmg
+        p.app = .Some("${app.name}.app")
+        p.dmg = .Some(PlanDmg { background: !d.background.is_empty(), width: d.width, height: d.height, icon_size: d.icon_size, app_x: d.app_x, app_y: d.app_y, apps_x: d.apps_x, apps_y: d.apps_y })
+        p.sign = signs(app).map(|s| PlanSign { path: s.path.clone(), identifier: s.id.clone(), entitlements: entitled(s.holds) })
+        // A hook may have written it anew, and what the feed will say has to be what the application says.
+        let why = other_bundle(p, bundle(app, c))
+        if !why.is_empty() { fail Stop { why } }
+        tar_of(bundle(app, c), "${to}/app.tar", from.date)?
+        if !d.background.is_empty() { ground(app, c, "${to}/background.png")? }
+        let named = App { name: "", id: "" }
+        if app.artifact != named.artifact { say("Not carried over: ship.blood's artifact. Whoever signs this names the files {name}-{version}-{arch}.{ext}.") }
+    } else {
+        p.files = packages_of(app, c, f)?
+        for name in p.files { let _ = sh(["mv", "${c.dist}/${name}", "${to}/${name}"], "")? }
+    }
+    let why = plan_unsound(p)
+    if !why.is_empty() { fail Stop { why: "the plan would not be taken: ${why}" } }
+    put("${to}/plan.json", plan_text(p))?
+    let symbols = if !mac { "${app.name}.debug" } else if on_linux() { "${app.name}.symbols" } else { "${app.name}.app.dSYM" }
+    if exists("${c.dist}/${symbols}") { say("What reads a crash report of this build stays here: ${c.dist}/${symbols}. Keep it.") }
+    say("packed, unsigned: ${to}")
+    if c.args.contains("--json") { say("{\"ok\":true,\"target\":${quote(target)},\"folder\":${std.json.encode(to)},\"version\":${quote(f.version)},\"build\":${quote(f.build)},\"channel\":${quote(app.channel)}}") }
+}
+
+/// The string under key in an Info.plist, "" when it holds none that can be read here.
+priv fn info_of(text: str, key: str) -> str {
+    let at = text.find("<key>${key}</key>") ?? return ""
+    let rest = text[at + key.len() + 11..text.len()].trim().clone()
+    if !rest.starts_with("<string>") { return "" }
+    rest[8..rest.find("</string>") ?? return ""].clone()
+}
+
+/// Why the bundle at b is not the one p speaks of, "" when it is: an installed app refuses an update that says otherwise than its feed.
+priv fn other_bundle(p: Plan, b: str) -> str needs { std.sys.Fs } {
+    let text = text_of("${b}/Contents/Info.plist")
+    if text.is_empty() { return "${b}/Contents/Info.plist cannot be read as text" }
+    for (key, want) in [("CFBundleIdentifier", p.id.clone()), ("CFBundleShortVersionString", p.version.clone()), ("CFBundleVersion", p.build.clone())] {
+        let is = info_of(text, key)
+        if is != xml(want) { return "Info.plist's ${key} is \"${is}\", and this build's is ${want}" }
+    }
+    let exe = info_of(text, "CFBundleExecutable")
+    if exe.is_empty() || exe.contains("/") || controls(exe) || !exists("${b}/Contents/MacOS/${exe}") { return "Info.plist names no program of the bundle" }
+    ""
+}
