@@ -159,9 +159,14 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
             if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
             if turn.copy is .Some(text) { let _ = lw.sh.clipboard_write(text) }
             if turn.paste { pasted = lw.sh.clipboard_read() }
+            // What `update` asked of the clipboard through the root.
+            if host.root.clip_out is .Some(text) { let _ = lw.sh.clipboard_write(text) }
+            if host.root.clip_ask && lw.sh.clipboard_read() is .Some(text) { host.pending.push(prim.Rooted.root<Msg>(prim.RootMsg.Pasted { text })) }
             for s in out.announcements { let _ = lw.sh.a11y_announce(s.text, !s.assertive) }
             r.restore_slot(ix, move lw)
         }
+        host.root.clip_out = .None
+        host.root.clip_ask = false
         host.theme = host.base.rooted(host.root)
         let found = out.sends(layers, { move e => prim.Rooted.root<Msg>(e) })
         for m in found { host.pending.push(m.clone()) }
@@ -191,6 +196,36 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
 pub fn Turn.wake_at<Msg>(mut turn: Turn<Msg>, at: i64) {
     if at <= 0 { return }
     turn.wait_ms = std.num.min(turn.wait_ms, (std.num.max(at - turn.now, 0) / 1000000).to_u64() + 1)
+}
+
+// For an app's tests, which draw it with no window (`probe`).
+
+/// The app's state as `run` holds it, for a test's page:
+///
+///     impl ui.App<Msg> for Hosted<App, Msg> {
+///         fn draw(h: Hosted<App, Msg>, mut v: ui.View<Msg>) { hosted_draw(h, mut v, draw) }
+///         fn on(mut h: Hosted<App, Msg>, msg: Msg, mut c: ui.Cmds<Msg>) { host_on(mut h, msg.clone(), mut c, update) }
+///     }
+///     let p = probe.open(hosted(App {}), 480.0, 520.0)
+pub fn hosted<S, Msg>(move app: S) -> Hosted<S, Msg> { Hosted { app, theme: Theme.dark(), base: Theme.dark() } }
+
+/// One frame of a hosted app, as `run` draws it: the root's parts around the app's `draw`.
+@inline
+pub fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, Msg>, mut v: ui.View<Msg>, draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> ()) {
+    let root = host_under(mut v, h.root, h.theme)
+    draw(h.app, mut v, h.theme, h.root)
+    host_over(mut v, h.root, h.theme)
+    v.end(move root)
+}
+
+/// What `run` does after a frame: the root reads it (where the keyboard is, what Escape and a
+/// press outside close, what is said). Returns the messages it found, for the test to send.
+/// A test calls it where that matters: before Escape, before a press outside, after Tab.
+pub fn hosted_frame<S, Msg: prim.Rooted + std.Clone>(mut h: Hosted<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> Vec<Msg> {
+    let layers: Vec<prim.Layer<Msg>> = h.root.held_layers(scene)
+    let out = h.root.frame(mut scene, prim.FrameIn { now }, layers, ui.Id.none())
+    h.theme = h.base.rooted(h.root)
+    out.sends(layers, { move e => prim.Rooted.root<Msg>(e) })
 }
 
 /// One message: the root takes its own first, then the app's `on` gets every message, the
