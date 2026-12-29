@@ -23,7 +23,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
             for i in 0..sizes.len() {
                 v.button(sizes[i], sizes[i], Msg.Pick { i })
                 if i == a.size { prim.current(mut v) }
-                prim.picks(mut v, i, sizes.len(), .Both, { to => Msg.Pick { i: to } })
+                prim.select_on_arrows(mut v, i, sizes.len(), .Both, { to => Msg.Pick { i: to } })
             }
         }
     }
@@ -94,9 +94,9 @@ by not passing the message on.
 |---|---|
 | `prim.group(mut v)` | what holds the items |
 | `prim.current(mut v)` | the one chosen, where Tab comes |
-| `prim.picks(mut v, i, n, arrows, pick)` | each item, when an arrow picks (radios, tabs) |
+| `prim.select_on_arrows(mut v, i, n, arrows, pick)` | each item, when an arrow picks (radios, tabs) |
 | `prim.group(mut v, .Some(.Across))` | a row whose arrows only move; it needs no `picks` |
-| `prim.steps_out(mut v, a.root, wrap)` | a field in a group: Left and Right leave it only at its text's ends |
+| `prim.arrows_leave_field(mut v, a.root, wrap)` | a field in a group: Left and Right leave it only at its text's ends |
 
 A control inside an item (a tab's close button) is no Tab stop: give it a key.
 

@@ -93,7 +93,7 @@ yet (§8).
 | UI SDK | Ours | Behaviour by behaviour |
 | --- | --- | --- |
 | Modality, focus ring | `prim.Focus`, `Root.ring_at` | [=] ring only where the keyboard brought focus, never round text, none in a window behind · [=] focus moved by code is ringed only if a key caused it · [ours 2] a press leaves no focus on a button · [≠] a key pressed after a pointer's focus should ring it (browsers do; ours never) |
-| Roving focus | `prim.group`, `picks`, `rove` | [=] **one Tab stop a composite** · [=] entering lands on the remembered or the chosen item · [=] arrows by axis, Home, End, round · [=] `loop` off stays at the end (`rove` always goes round) [≠] · [=] Left and Right swap right to left · [∅] a disabled item that still takes the keyboard · [=] a field in a group keeps its caret keys until its end (`prim.steps_out`) · [=] arrows with Option, Ctrl, Cmd left alone |
+| Roving focus | `prim.group`, `picks`, `rove` | [=] **one Tab stop a composite** · [=] entering lands on the remembered or the chosen item · [=] arrows by axis, Home, End, round · [=] `loop` off stays at the end (`rove` always goes round) [≠] · [=] Left and Right swap right to left · [∅] a disabled item that still takes the keyboard · [=] a field in a group keeps its caret keys until its end (`prim.arrows_leave_field`) · [=] arrows with Option, Ctrl, Cmd left alone |
 | Typeahead | `prim.Menu` | [=] buffer of 500 ms · [=] one letter looks after the lit row, more from it · [=] the same letter again steps on · [=] Space joins a running buffer · [=] at a label's start, disabled skipped · [=] accents folded (`prim.fold`) |
 | Layers: Escape | `prim.Layer`, `dismiss`, `root`, `over` | [=] innermost only, a press a level · [=] a modal one keeps it from what is under · [∅] something inside may take Escape first (a field with text) by rule, not by luck of binding order · [∅] not while composing text |
 | Layers: outside press | `prim.Popup`, `Layer.out` | [=] menus, popovers: on press **down** · [=] non-modal popover: the press also reaches what it hit · [=] a menu swallows it · [≠] a dialog counts the whole click, so a selection dragged out does not close it · [=] one press closes every non-modal level |
@@ -207,7 +207,7 @@ InputChange, ClearPress, Shortcut, Back, Drag, StepKey, TrackPress, Swipe, Handl
 | Value | Remembers | Users (two at least) | Replaces |
 | --- | --- | --- | --- |
 | `prim.Root` + `RootMsg { Turn, Off, Press, Thumb, Untoast }` | as now | every app | `Msg.Focused` + `took`, `Msg.Press` + `press`, the thumb's and the toast's own messages: one `Msg.Root { e }`, one `a.root.on(e, mut c)` |
-| `prim.Typed` | the letters typed and when | menu, select; listbox, tree | `ui.kit.MenuState.typeahead` |
+| `prim.Typeahead` | the letters typed and when | menu, select; listbox, tree | `ui.kit.MenuState.typeahead` |
 | `prim.Popup` | open, what opened it and how (key, pointer, hover), its anchor | menu, select, popover, combobox, date picker, dialog, drawer | the app's open flag, its `Layer` literal (`popup.layer(manner, root, from, wrap)`), the anchor lookup |
 | `prim.Menu` | its `Popup`, the row lit in each panel open, `Typed`, the pointer's way | menu, context menu, select | `ui.kit.MenuState`, `menu_opened`, `menu_opened_at`, `menu_lit`, four messages |
 | `prim.Listing` | the row the keyboard is on, those chosen, where a range began, `Typed` | listbox, tree | |
@@ -242,10 +242,10 @@ the same over a dialog, whose scrim gates the window's keys. An app that binds T
 reader finds every item as before. When `ui` gains the switch, the binding goes and `group_stops` with it.
 
 The arrows are of two kinds. Where they pick (radios, segments, tabs, tiles) each item binds them to the app's
-own message (`prim.picks`) and the root moves the keyboard to the item that is `current` in the next frame, so a pick refused
+own message (`prim.select_on_arrows`) and the root moves the keyboard to the item that is `current` in the next frame, so a pick refused
 keeps it. Where they only move (toggles, a toolbar) the group says so (`prim.group(mut v, .Some(.Across))`) and the root binds
 them. Neither needs a value, and there is no `prim.Rove`: what a menu remembers beyond its popup is one highlight a panel and
-the letters typed, and the second is a value of its own (`prim.Typed`) that a listbox and a tree take as it is.
+the letters typed, and the second is a value of its own (`prim.Typeahead`) that a listbox and a tree take as it is.
 
 Right to left `ui` mirrors what every box holds, a box's padding with it. So what stands at a place in window points (a panel, a
 tooltip, the ring, a dock's panes) is in a box that reads left to right (`prim.placed`), and what is in it reads as the page does. An arrow is
@@ -435,7 +435,7 @@ Sizes: S about a day, M two or three, L four or five.
 | # | Step | A person feels | Size | Breaks |
 | --- | --- | --- | --- | --- |
 | 0 | The parity table and the specimens, every scenario above in, most `todo` | nothing yet | S | nothing |
-| 1 | **One Tab stop, arrows everywhere**: `prim.group`, `prim.current`, `prim.picks`, the root's own Tab; radio group, segments (as a radio group, with keys), tab strip, toggle group, tile group on it | Tab crosses a form in a few presses; arrows work in every group | M | the app drops `root.give`; `segments(seek)` becomes `segments(pick)`; `prim.over` takes the root; `roving` goes |
+| 1 | **One Tab stop, arrows everywhere**: `prim.group`, `prim.current`, `prim.select_on_arrows`, the root's own Tab; radio group, segments (as a radio group, with keys), tab strip, toggle group, tile group on it | Tab crosses a form in a few presses; arrows work in every group | M | the app drops `root.give`; `segments(seek)` becomes `segments(pick)`; `prim.over` takes the root; `roving` goes |
 | 2 | **Enter and Space**: Enter never toggles a checkbox, switch or radio and goes to the window; a button takes its own Enter first, once however long it is held; a dialog's default button; Cmd+.; pending buttons | Enter in a dialog does the dialog's thing, not the checkbox's | S | `dialog` takes its default's message; a control's message is `std.Clone` |
 | 3 | **Popup, with reasons**: `prim.Why`, `prim.Popup`, `Layer { on_escape: esc, on_outside_press: out }`, outside press on the way down, press through for non-modal, Tab leaving closes, the window behind closes, parent closes children; `RootMsg` and `Root.on`; `popover` in the kit, which these scenarios need to stand on (its opening on hover waits for step 6) | a popover closes the moment the press lands, and the thing pressed is pressed; Tab goes through it; a menu lets Tab go on | M | `Layer.close`; `Msg.Focused` + `took`; `dialog`, `confirm` and `toasts` take a popup, the root |
 | 4 | **Menu**: `prim.Menu`; typeahead with its buffer; Page keys; pointer opens with nothing lit; the pointer lights rows; press, drag, release; Tab closes; checkbox and radio rows; submenus and the safe triangle; the select's closed keys. Done, the context menu with them | menus feel like menus | L | `menu`, `select` signatures; `menu_opened`, `menu_lit`, `menu_home` go |
