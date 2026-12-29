@@ -43,7 +43,7 @@ pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
     let args = std.os.args()
     let verb = if args.is_empty() { "help" } else { args[0].clone() }
     let json = args.contains("--json")
-    try { step(app, verb, args)?; 0u8 } catch { Stop { why, code, next, cause, kind } => {
+    try { run_command(app, verb, args)?; 0u8 } catch { Stop { why, code, next, cause, kind } => {
         if json {
             say("{\"ok\": false, \"code\": ${code}, \"error\": ${quote(why)}, \"next\": ${quote(next)}${if cause.is_empty() { "" } else { ", \"cause\": ${quote(cause)}, \"kind\": ${quote(kind)}" }}}")
         } else {
@@ -57,7 +57,7 @@ pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
 /// The flags that take a value.
 const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--for", "--password-file", "--parts", "--kit", "--rev"]
 
-priv fn step(
+priv fn run_command(
     described: App,
     verb: str,
     args: Vec<str>,
@@ -70,35 +70,35 @@ priv fn step(
             fail Stop { why: "${args[i]} needs a value", code: 2 }
         }
     }
-    if !opt(args, "--channel").is_empty() { app.channel = opt(args, "--channel") }
+    if !flag_value(args, "--channel").is_empty() { app.channel = flag_value(args, "--channel") }
     if verb == "help" || verb == "--help" || verb == "-h" {
         say(usage())
         return
     }
     if verb == "doctor" {
-        let within = opt(args, "--in")
-        let kind = windowed(if within.is_empty() { "." } else { within })?
+        let within = flag_value(args, "--in")
+        let kind = require_window(if within.is_empty() { "." } else { within })?
         say(if kind == .Window { "ok       window: ui.app" } else { "unseen   window: this project has C or Objective-C of its own, so the built program will tell" })
-        let for_mac = made_for(args)? == .Mac
+        let for_mac = target_system(args)? == .Mac
         let fine = if for_mac && on_linux() {
             doctor_here(context(args)?)?
         } else if on_linux() {
             doctor_linux(key_path(app, context(args)?))
         } else {
-            doctor(opt(args, "--profile"), opt(args, "--identity"), opt(args, "--keychain"))
+            doctor(flag_value(args, "--profile"), flag_value(args, "--identity"), flag_value(args, "--keychain"))
         }
         if !fine { fail Stop { why: "this machine cannot build yet (above)", code: 2 } }
         if args.contains("--json") { say("{\"ok\": true, \"kind\": ${quote(kind.name())}}") }
         return
     }
-    if verb == "tools" { return tools(made_for(args)? == .Mac)? }
+    if verb == "tools" { return tools(target_system(args)? == .Mac)? }
     let c = context(args)?
     if verb == "key" { return make_key(app, c)? }
     if ["build", "pack", "sign", "notarize", "package", "release", "publish", "rollback"].any(|x| x == verb) {
-        made_here(app, c)?
+        require_system(app, c)?
     }
     if verb == "build" || verb == "pack" || verb == "release" {
-        let _ = windowed(c.dir)?
+        let _ = require_window(c.dir)?
         if c.makes == .Mac && on_linux() {
             let why = needs_mac(read("${c.dir}/package.blood")?)
             if !why.is_empty() {
@@ -109,22 +109,22 @@ priv fn step(
     let away = c.makes == .Mac && on_linux()
     let who = if c.makes == .Linux { key_path(app, c) } else { identity(c) }
     if away && who != "-" && !who.starts_with("/") { who = "${c.dir}/${who}" }
-    let profile = opt(args, "--profile")
+    let profile = flag_value(args, "--profile")
     // What only a Developer ID can do takes the one there is. Nothing else looks for one: without a profile a
     // release is ad hoc, on every Mac alike.
     if away && who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") {
         fail Stop { why: "that needs --identity, the .p12 file of a Developer ID", code: 2 }
     }
     if !on_linux() && who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") {
-        if opt(args, "--identity") == "-" {
+        if flag_value(args, "--identity") == "-" {
             fail Stop { why: "the notary refuses, and apps do not believe, what no Developer ID signed", code: 2 }
         }
-        who = the_one(c)?
+        who = only_developer_id(c)?
     }
     if !profile.is_empty() && args.contains("--no-timestamp") {
         fail Stop { why: "the notary refuses a signature with no timestamp", code: 2 }
     }
-    if !launched(c) {
+    if !launcher_is_current(c) {
         std.sys.Stdio.eprintln("marrow: ./marrow is not the one this version writes: ./marrow launcher makes it again")
     }
     if verb == "dev" {
@@ -178,13 +178,13 @@ priv fn step(
         new_app(app, c)?
     } else if verb == "ci" {
         // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
-        let top = ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
+        let top = capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
         let file = ci(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/ci", args.contains("--force"))?
         ci_next(c.dir, file)
     } else if verb == "add" {
         add(app, c)?
     } else if verb == "launcher" {
-        relaunch(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
+        write_launcher(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
         say("wrote ${c.dir}/marrow")
     } else if verb == "publish" {
         publish(app, c)?
@@ -217,7 +217,7 @@ priv fn package_mac(
 }
 
 /// Stops unless the app is for the system it is to be made for.
-priv fn made_here(app: App, c: Ctx) fails { Stop } {
+priv fn require_system(app: App, c: Ctx) fails { Stop } {
     let here = c.makes
     if app.systems.contains(here) { return }
     let (name, field) = if here == .Mac { ("macOS", ".Mac") } else { ("Linux", ".Linux") }
@@ -229,7 +229,7 @@ priv fn made_here(app: App, c: Ctx) fails { Stop } {
 }
 
 /// What a release is made of, the feed's signature apart.
-priv fn made(app: App, f: Facts) -> Vec<str> {
+priv fn release_files(app: App, f: Facts) -> Vec<str> {
     let (one, two) = if f.system == .Linux { ("AppImage", "deb") } else { ("zip", "dmg") }
     [artifact(app, f, one), artifact(app, f, two), sums_name(f), feed_name(app, f)]
 }
@@ -238,7 +238,7 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
     let f = facts(app, c)
     say("== made, in ${c.dist}")
     if f.system == .Linux {
-        let names = made(app, f)
+        let names = release_files(app, f)
         say(sh(["du", "-h", names[0].clone(), names[1].clone()], c.dist)?.trim())
         say(read("${c.dist}/${names[2]}")?.trim())
         say("They open on Linux with glibc ${f.min_os} or newer, on ${if f.arch == "x64" { "x86-64" } else { "arm64" }}.")
@@ -275,13 +275,13 @@ priv fn config(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, 
     say("version    ${f.version} (${f.build})")
     say("program    ${c.exe}, from ${c.entry}")
     say("bundle     ${bundle(app, c)}")
-    let files = made(app, f)
+    let files = release_files(app, f)
     say("files      ${files[0]}, ${files[1]}")
     say("feed       ${feed_name(app, f)}")
     say("systems    ${std.text.join(app.systems.map(|s| s.name().clone()), ", ")}")
     say("signs ${if f.system == .Mac { "as  " } else { "with" }} $who")
     for r in app.resources {
-        let there = if is_pattern(r.from) { !named(c.dir, r.from).is_empty() } else { exists("${c.dir}/${r.from}") }
+        let there = if is_pattern(r.from) { !files_matching(c.dir, r.from).is_empty() } else { exists("${c.dir}/${r.from}") }
         say("resource   ${r.from}${if there { "" } else { " (not there yet: it is looked for after the before-build hook)" }}")
     }
     for h in app.helpers { say("helper     ${h.name}") }
@@ -329,7 +329,7 @@ priv fn publish(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     let f = facts(app, c)
     let tag = "v${f.version}"
     // Another system's files may have made the draft: these join it. A release that people see is not touched.
-    let stands = ask(["gh", "release", "view", tag.clone(), "--json", "isDraft", "--jq", ".isDraft"], c.dir).trim()
+    let stands = capture(["gh", "release", "view", tag.clone(), "--json", "isDraft", "--jq", ".isDraft"], c.dir).trim()
     if stands == "false" {
         fail Stop { why: "$tag is published already", code: 2, next: "give the app a new version in package.blood" }
     }
@@ -338,7 +338,7 @@ priv fn publish(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     } else {
         ["release", "create", tag, "--draft", "--title", "${app.name} ${f.version}", "--generate-notes"]
     }
-    for name in made(app, f) {
+    for name in release_files(app, f) {
         if !exists("${c.dist}/${name}") { fail Stop { why: "there is no dist/${name}: marrow release first", code: 2 } }
         words.push("${c.dist}/${name}")
     }
@@ -370,7 +370,7 @@ priv fn program_name(folder: str) -> str {
 }
 
 /// The folder a command makes something in, its first word after verb; next is how the command is written.
-priv fn destination(c: Ctx, verb: str, next: str) -> str needs { std.sys.Env } fails { Stop } {
+priv fn target_folder(c: Ctx, verb: str, next: str) -> str needs { std.sys.Env } fails { Stop } {
     if c.args.len() < 2 || c.args[1].starts_with("--") {
         fail Stop { why: "marrow $verb needs a folder", code: 2, next: next.clone() }
     }
@@ -379,7 +379,7 @@ priv fn destination(c: Ctx, verb: str, next: str) -> str needs { std.sys.Env } f
 }
 
 /// Whether a name would end the string it is to stand in, in an app's source.
-priv fn in_source(name: str) -> bool { name.contains("\"") || name.contains("\\") || name.contains("$$") }
+priv fn breaks_string(name: str) -> bool { name.contains("\"") || name.contains("\\") || name.contains("$$") }
 priv const NOT_IN_SOURCE: str = "the name stands in the app's source: leave quotes, backslashes and dollar signs out of it"
 
 /// Where an app fetches MarrowKit from: its repository, the commit, and in it the umbrella package and marrow alone.
@@ -391,56 +391,56 @@ priv fn source(c: Ctx) -> Source needs { std.sys.Fs, std.sys.Process } fails { S
     if !exists("$all/package.blood") {
         fail Stop { why: "marrow ${c.args[0]} runs in a clone of MarrowKit, from its example", code: 2 }
     }
-    let url = opt(c.args, "--kit")
-    let rev = opt(c.args, "--rev")
+    let url = flag_value(c.args, "--kit")
+    let rev = flag_value(c.args, "--rev")
     if url.is_empty() {
         // Where the clone is from, when every machine can fetch this commit there; else the clone
         // itself. An address with a name or a token in it is not written down.
-        let origin = ask(["git", "remote", "get-url", "origin"], c.dir).trim().clone()
-        let pushed = rev.is_empty() && !ask(["git", "branch", "-r", "--contains", "HEAD"], c.dir).trim().is_empty()
+        let origin = capture(["git", "remote", "get-url", "origin"], c.dir).trim().clone()
+        let pushed = rev.is_empty() && !capture(["git", "branch", "-r", "--contains", "HEAD"], c.dir).trim().is_empty()
         url = if pushed && origin.starts_with("https://") && !origin.contains("@") {
             origin
         } else {
-            "file://${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}"
+            "file://${capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}"
         }
     }
-    if rev.is_empty() { rev = ask(["git", "rev-parse", "HEAD"], c.dir).trim() }
-    let path = ask(["git", "rev-parse", "--show-prefix"], all).trim()
+    if rev.is_empty() { rev = capture(["git", "rev-parse", "HEAD"], c.dir).trim() }
+    let path = capture(["git", "rev-parse", "--show-prefix"], all).trim()
     if path.ends_with("/") { path = path[0..path.len() - 1].clone() }
     // Beside the umbrella stands marrow, which is all of the kit an app of another make fetches.
     Source { url, rev, marrow: "${path[0..path.len() - 3]}marrow", umbrella: path }
 }
 
 /// The app in dir locked: what it fetches is fetched once.
-priv fn locked(dir: str, local: bool) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn lock_packages(dir: str, local: bool) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     let words: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE"]
     if local { words.push("BLOOD_PKG_ALLOW_LOCAL=1") }
     for w in ["blood", "pkg", "lock"] { words.push(w.clone()) }
-    live(words, dir)?
+    run_live(words, dir)?
 }
 
 /// new: this app under another name in another folder, without its gallery and pages; from
 /// MarrowKit's own example, an app's start. With --bare a window on Blood's ui alone, with no component of the kit.
 priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let dest = destination(c, "new", "marrow new <folder> --name <Name> --id <com.example.name>")?
+    let dest = target_folder(c, "new", "marrow new <folder> --name <Name> --id <com.example.name>")?
     if exists(dest) { fail Stop { why: "${dest} is there already", code: 2 } }
     let pkg = program_name(last_name(dest))
     if pkg.is_empty() || !lower(pkg.byte(0)) {
         fail Stop { why: "the folder's name starts with a letter: it names the program", code: 2 }
     }
-    let title = opt(c.args, "--name")
+    let title = flag_value(c.args, "--name")
     if title.is_empty() { title = last_name(dest) }
-    if in_source(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
-    let id = opt(c.args, "--id")
+    if breaks_string(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
+    let id = flag_value(c.args, "--id")
     if id.is_empty() { id = "com.example.${pkg.replace("_", "-")}" }
     let home = "${c.dir}/../.."
     let from = source(c)?
-    let pin = quoted(read("${ask(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}/workspace.blood")?, "toolchain")
+    let pin = quoted(read("${capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}/workspace.blood")?, "toolchain")
     let _ = sh(["mkdir", "-p", dest.clone()], "")?
     let bare = c.args.contains("--bare")
     if bare {
-        put("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", title))?
-        put("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", title).replace("{id}", id))?
+        write_file("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", title))?
+        write_file("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", title).replace("{id}", id))?
     } else {
         let _ = sh(["mkdir", "-p", "${dest}/kit"], "")?
         for folder in ["", "kit/"] {
@@ -459,7 +459,7 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
                 }
                 text = text.replace(app.id, id)
                 if n == "ship.blood" { for s in app.schemes { text = text.replace("\"$s\"", "\"${pkg.replace("_", "-")}\"") } }
-                put("${dest}/${folder}${n}", text)?
+                write_file("${dest}/${folder}${n}", text)?
             }
         }
         let fonts = if exists("${c.dir}/fonts") { "${c.dir}/fonts" } else { "${home}/fonts" }
@@ -467,14 +467,14 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
         if !app.icon.is_empty() { let _ = sh(["cp", "${c.dir}/${app.icon}", "${dest}/${app.icon}"], "")? }
     }
     let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
-    put("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", if bare { from.marrow } else { from.umbrella }))?
+    write_file("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", if bare { from.marrow } else { from.umbrella }))?
     let local = from.url.starts_with("file://")
-    relaunch(dest, pkg, local)?
-    put("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
+    write_launcher(dest, pkg, local)?
+    write_file("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
     let _ = ci([System.Mac], dest, dest, "${dest}/dist/.marrow/ci", false)?
-    put("${dest}/AGENTS.md", AGENTS.replace("{title}", title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows." } else { "on MarrowKit. `blood guide` is the language; `kit/README.md` the components." }))?
+    write_file("${dest}/AGENTS.md", AGENTS.replace("{title}", title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows." } else { "on MarrowKit. `blood guide` is the language; `kit/README.md` the components." }))?
     // The lock: the kit at that commit and Blood's own packages, fetched once.
-    locked(dest, local)?
+    lock_packages(dest, local)?
     say("")
     say("${title} is in ${dest}. There:")
     say("  ./marrow dev        run it")

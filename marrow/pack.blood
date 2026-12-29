@@ -10,17 +10,17 @@ priv fn packed(c: Ctx, target: str) -> str { "${c.dist}/packed/${target}" }
 priv struct Checkout { commit: Option<str>, clean: bool, date: u64 }
 
 priv fn checkout(c: Ctx) -> Checkout needs { std.sys.Process } {
-    let commit = ask(["git", "rev-parse", "--verify", "HEAD"], c.dir).trim().clone()
-    if !is_commit(commit) { return Checkout { commit: .None, clean: false, date: number(ask(["date", "+%s"], "")) } }
+    let commit = capture(["git", "rev-parse", "--verify", "HEAD"], c.dir).trim().clone()
+    if !is_commit(commit) { return Checkout { commit: .None, clean: false, date: number(capture(["date", "+%s"], "")) } }
     // What git cannot tell is not called clean.
-    let clean = ask(["sh", "-c", "said=$$(git status --porcelain) && [ -z \"$$said\" ] && echo clean"], c.dir).trim() == "clean"
-    Checkout { commit: .Some(commit), clean, date: number(ask(["git", "log", "-1", "--format=%ct"], c.dir)) }
+    let clean = capture(["sh", "-c", "said=$$(git status --porcelain) && [ -z \"$$said\" ] && echo clean"], c.dir).trim() == "clean"
+    Checkout { commit: .Some(commit), clean, date: number(capture(["git", "log", "-1", "--format=%ct"], c.dir)) }
 }
 
 /// This machine's system as a person says it.
 priv fn system_here() -> str needs { std.sys.Fs, std.sys.Process } {
-    if !on_linux() { return "macOS ${ask(["sw_vers", "-productVersion"], "").trim()}" }
-    let said = after(text_of("/etc/os-release"), "PRETTY_NAME=").replace("\"", "")
+    if !on_linux() { return "macOS ${capture(["sw_vers", "-productVersion"], "").trim()}" }
+    let said = value_after(read_or_empty("/etc/os-release"), "PRETTY_NAME=").replace("\"", "")
     if said.is_empty() { "Linux" } else { said }
 }
 
@@ -34,7 +34,7 @@ priv fn pack(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     if !left.is_empty() {
         say("Not run: ${left.len()} ${if left.len() == 1 { "hook" } else { "hooks" }} at ${std.text.join(left.map(|h| h.at.name().clone()), ", ")}. Whoever signs this runs nothing of the project.")
     }
-    laid_out(app, c)?
+    lay_out_bundle(app, c)?
     let f = facts(app, c)
     let mac = f.system == .Mac
     let target = "${f.system.name()}-${f.arch}"
@@ -64,7 +64,7 @@ priv fn pack(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
         let why = other_bundle(p, bundle(app, c))
         if !why.is_empty() { fail Stop { why } }
         tar_of(bundle(app, c), "${to}/app.tar", from.date)?
-        if !d.background.is_empty() { ground(app, c, "${to}/background.png")? }
+        if !d.background.is_empty() { write_background(app, c, "${to}/background.png")? }
         let named = App { name: "", id: "" }
         if app.artifact != named.artifact {
             say("Not carried over: ship.blood's artifact. Whoever signs this names the files {name}-{version}-{arch}.{ext}.")
@@ -75,7 +75,7 @@ priv fn pack(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     }
     let why = plan_unsound(p)
     if !why.is_empty() { fail Stop { why: "the plan would not be taken: ${why}" } }
-    put("${to}/plan.json", plan_text(p))?
+    write_file("${to}/plan.json", plan_text(p))?
     let symbols = if !mac { "${app.name}.debug" } else if on_linux() { "${app.name}.symbols" } else { "${app.name}.app.dSYM" }
     if exists("${c.dist}/${symbols}") {
         say("What reads a crash report of this build stays here: ${c.dist}/${symbols}. Keep it.")
@@ -97,14 +97,14 @@ priv fn info_of(text: str, key: str) -> str {
 /// Why the bundle at b is not the one p speaks of, "" when it is: an installed app refuses an
 /// update that says otherwise than its feed.
 priv fn other_bundle(p: Plan, b: str) -> str needs { std.sys.Fs } {
-    let text = text_of("${b}/Contents/Info.plist")
+    let text = read_or_empty("${b}/Contents/Info.plist")
     if text.is_empty() { return "${b}/Contents/Info.plist cannot be read as text" }
     for (key, want) in [("CFBundleIdentifier", p.id.clone()), ("CFBundleShortVersionString", p.version.clone()), ("CFBundleVersion", p.build.clone())] {
         let is = info_of(text, key)
         if is != xml(want) { return "Info.plist's ${key} is \"${is}\", and this build's is ${want}" }
     }
     let exe = info_of(text, "CFBundleExecutable")
-    if exe.is_empty() || exe.contains("/") || controls(exe) || !exists("${b}/Contents/MacOS/${exe}") {
+    if exe.is_empty() || exe.contains("/") || has_control(exe) || !exists("${b}/Contents/MacOS/${exe}") {
         return "Info.plist names no program of the bundle"
     }
     ""

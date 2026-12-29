@@ -15,7 +15,7 @@ priv const WINDOWLESS: u8 = 6
 priv const NO_WINDOW: str = "noWindow"
 
 /// Of text, the bytes that say something: no comment, no space outside a string.
-priv fn tight(text: str) -> str {
+priv fn strip_comments_and_spaces(text: str) -> str {
     let out = ""
     for line in text.split("\n") {
         let quoted = false
@@ -40,7 +40,7 @@ priv fn tight(text: str) -> str {
 
 /// What package.blood says of a window. A package used by tests alone is no part of the program.
 pub fn kind_of(manifest: str) -> Kind {
-    let halves = tight(manifest).split("test_deps:[")
+    let halves = strip_comments_and_spaces(manifest).split("test_deps:[")
     let all = halves[0].clone()
     if halves.len() > 1 {
         // On from the end of that list, past the lists within it.
@@ -67,7 +67,7 @@ priv fn windowless(because: str) -> Stop {
 }
 
 /// The kind of the project in dir, before anything is made; stops where it has no window.
-priv fn windowed(dir: str) -> Kind needs { std.sys.Fs } fails { Stop } {
+priv fn require_window(dir: str) -> Kind needs { std.sys.Fs } fails { Stop } {
     let kind = kind_of(read("$dir/package.blood")?)
     if kind == .None { fail windowless("it does not use ui.app") }
     kind
@@ -76,12 +76,12 @@ priv fn windowed(dir: str) -> Kind needs { std.sys.Fs } fails { Stop } {
 /// Stops unless the built program links what every window is made with: AppKit on a Mac, on Linux X11's or Wayland's library.
 priv fn links_window(c: Ctx, program: str) needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     if c.makes == .Linux {
-        let needed = ask(["readelf", "-d", program.clone()], "")
+        let needed = capture(["readelf", "-d", program.clone()], "")
         if needed.contains("[libxcb.so") || needed.contains("[libwayland-client.so") { return }
         fail windowless("its program links neither X11 nor Wayland")
     }
     let linked = if !on_linux() {
-        ask(["otool", "-L", program.clone()], "")
+        capture(["otool", "-L", program.clone()], "")
     } else if built_at(program) is .Some(b) {
         std.text.join(b.libraries, "\n")
     } else {

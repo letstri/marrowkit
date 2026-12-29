@@ -28,13 +28,13 @@ pub fn with_item(text: str, field_name: str, item: str) -> str {
 }
 
 /// Whether a manifest names package among its dependencies.
-pub fn depends_on(manifest: str, package: str) -> bool { tight(manifest).contains("Dep{name:\"${package}\"") }
+pub fn depends_on(manifest: str, package: str) -> bool { strip_comments_and_spaces(manifest).contains("Dep{name:\"${package}\"") }
 
 /// add: marrow in an app of Blood's that has none: its dependency and its grant, ship.blood, ./marrow, the lock and the
 /// workflow. What the app has already of these is left as it is.
 priv fn add(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let named = destination(c, "add", "marrow add <folder> --id <com.example.name>")?
-    let dir = ask(["pwd", "-P"], named).trim().clone()
+    let named = target_folder(c, "add", "marrow add <folder> --id <com.example.name>")?
+    let dir = capture(["pwd", "-P"], named).trim().clone()
     if dir.is_empty() || !exists("$dir/package.blood") {
         fail Stop {
             why: "$named has no package.blood: marrow add is for an app that exists",
@@ -42,14 +42,14 @@ priv fn add(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio
             next: "marrow new <folder> makes a new one",
         }
     }
-    let _ = windowed(dir)?
+    let _ = require_window(dir)?
     // What marrow reads of every app, said as it says it elsewhere.
     let theirs = context(["--in", dir.clone()])?
     let ship = "$dir/ship.blood"
     let shipped = exists(ship)
-    let title = opt(c.args, "--name")
+    let title = flag_value(c.args, "--name")
     if title.is_empty() { title = theirs.exe.clone() }
-    let id = opt(c.args, "--id")
+    let id = flag_value(c.args, "--id")
     if !shipped {
         if id.is_empty() {
             fail Stop {
@@ -58,10 +58,10 @@ priv fn add(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio
                 next: "the same command with --id <com.example.name>",
             }
         }
-        if in_source(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
+        if breaks_string(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
         for p in problems(App { name: title.clone(), id: id.clone() }) { fail Stop { why: "${p.field}: ${p.why}", code: 2 } }
     }
-    let top = ask(["git", "rev-parse", "--show-toplevel"], dir).trim().clone()
+    let top = capture(["git", "rev-parse", "--show-toplevel"], dir).trim().clone()
     if top.is_empty() { top = dir.clone() }
     let _ = placed(dir, top)?
 
@@ -83,19 +83,19 @@ priv fn add(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio
         if changed.is_empty() || (!granted && whole.is_empty()) {
             fail Stop { why: "package.blood does not read as a manifest: marrow/README.md says the two lines it needs", code: 2 }
         }
-        put("$dir/package.blood", if holder.is_empty() && !granted { whole.clone() } else { changed })?
-        if !holder.is_empty() && !granted { put(holder, whole)? }
+        write_file("$dir/package.blood", if holder.is_empty() && !granted { whole.clone() } else { changed })?
+        if !holder.is_empty() && !granted { write_file(holder, whole)? }
         say("  + $dep")
         if !granted { say("  + $grant") }
     }
-    if !shipped { put(ship, BARE_SHIP.replace("{pkg}", theirs.exe).replace("{title}", title).replace("{id}", id))? }
-    let local = tight(read("$dir/package.blood")?).contains("url:\"file://")
-    relaunch(dir, theirs.exe, local)?
-    let had = text_of("$dir/.gitignore")
-    if !had.split("\n").contains("dist/") && ask(["git", "check-ignore", "dist"], dir).trim().is_empty() {
-        put("$dir/.gitignore", "${had}${if had.is_empty() || had.ends_with("\n") { "" } else { "\n" }}dist/\n")?
+    if !shipped { write_file(ship, BARE_SHIP.replace("{pkg}", theirs.exe).replace("{title}", title).replace("{id}", id))? }
+    let local = strip_comments_and_spaces(read("$dir/package.blood")?).contains("url:\"file://")
+    write_launcher(dir, theirs.exe, local)?
+    let had = read_or_empty("$dir/.gitignore")
+    if !had.split("\n").contains("dist/") && capture(["git", "check-ignore", "dist"], dir).trim().is_empty() {
+        write_file("$dir/.gitignore", "${had}${if had.is_empty() || had.ends_with("\n") { "" } else { "\n" }}dist/\n")?
     }
-    locked(dir, local)?
+    lock_packages(dir, local)?
     let file = ci([System.Mac], dir, top, "$dir/dist/.marrow/ci", false)?
     say("")
     say("$title has marrow. There, in $dir:")

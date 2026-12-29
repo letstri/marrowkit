@@ -199,7 +199,7 @@ pub fn unhex(s: str) -> Vec<u8> {
 /// A file that holds a secret, "" when it can be used, else why not.
 priv fn guarded(path: str) -> str needs { std.sys.Fs, std.sys.Process } {
     if !exists(path) { return "there is no ${path}" }
-    let mode = ask(["stat", "-c", "%a", path.clone()], "").trim()
+    let mode = capture(["stat", "-c", "%a", path.clone()], "").trim()
     if !mode.ends_with("00") { return "${path} can be read by others (mode ${mode}): chmod 600 ${path}" }
     ""
 }
@@ -207,7 +207,7 @@ priv fn guarded(path: str) -> str needs { std.sys.Fs, std.sys.Process } {
 /// The maker whose certificate is in the file named by --identity or MARROW_IDENTITY, its password in the file named by
 /// --password-file or MARROW_PASSWORD_FILE.
 priv fn maker(c: Ctx, file: str) -> Maker needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
-    let password = opt(c.args, "--password-file")
+    let password = flag_value(c.args, "--password-file")
     if password.is_empty() { password = std.sys.Env.var("MARROW_PASSWORD_FILE") ?? "" }
     if password.is_empty() {
         fail Stop { why: "${file} needs its password, in a file of its own named by --password-file", code: 2 }
@@ -218,11 +218,11 @@ priv fn maker(c: Ctx, file: str) -> Maker needs { std.sys.Fs, std.sys.Process, s
         if !why.is_empty() { fail Stop { why, code: 2 } }
     }
     // Keychain Access writes such a file in an old way, which openssl reads only when told.
-    let facts = ask(["sh", "-c", "openssl pkcs12 -legacy -in \"$$0\" -passin \"file:$$1\" -nokeys -clcerts | openssl x509 -noout -subject -issuer -fingerprint -sha1 -nameopt sep_multiline,utf8", file.clone(), password.clone()], "")
-    let name = after(facts, "CN=")
+    let facts = capture(["sh", "-c", "openssl pkcs12 -legacy -in \"$$0\" -passin \"file:$$1\" -nokeys -clcerts | openssl x509 -noout -subject -issuer -fingerprint -sha1 -nameopt sep_multiline,utf8", file.clone(), password.clone()], "")
+    let name = value_after(facts, "CN=")
     if name.is_empty() { fail Stop { why: "${file} did not open with that password, or holds no certificate", code: 2 } }
     // rcodesign knows the old way alone, and would blame the password.
-    if ask(["sh", "-c", "openssl pkcs12 -legacy -info -noout -in \"$$0\" -passin \"file:$$1\" 2>&1", file.clone(), password.clone()], "").contains("PBES2") {
+    if capture(["sh", "-c", "openssl pkcs12 -legacy -info -noout -in \"$$0\" -passin \"file:$$1\" 2>&1", file.clone(), password.clone()], "").contains("PBES2") {
         fail Stop {
             why: "${file} is encrypted in a newer way than rcodesign reads",
             code: 2,
@@ -231,5 +231,5 @@ priv fn maker(c: Ctx, file: str) -> Maker needs { std.sys.Fs, std.sys.Process, s
     }
     // Whether Apple gave it is for its issuer to say; that the issuer is Apple's own, rcodesign and the notary judge.
     let apple = name.starts_with("Developer ID Application: ") && facts.contains("CN=Developer ID Certification Authority")
-    Maker { file: file.clone(), password, name, sha1: after(facts, "sha1 Fingerprint="), apple }
+    Maker { file: file.clone(), password, name, sha1: value_after(facts, "sha1 Fingerprint="), apple }
 }

@@ -6,7 +6,7 @@ namespace marrow
 /// Where the maker's key for app is: --key, else MARROW_KEY, both a file's path, else the one ./marrow key made here; "-"
 /// when there is none, or when that is what was named: then nothing is signed.
 priv fn key_path(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Env } {
-    let named = opt(c.args, "--key")
+    let named = flag_value(c.args, "--key")
     if named.is_empty() { named = std.sys.Env.var("MARROW_KEY") ?? "" }
     if !named.is_empty() { return if named.starts_with("/") || named == "-" { named } else { "${c.dir}/${named}" } }
     let own = own_key(app)
@@ -89,7 +89,7 @@ priv fn kept_private(path: str, text: str) -> bool needs { std.sys.Fs } {
 /// key: makes the key once, keeps the private half in a file of this person's alone and writes the public half into
 /// ship.blood. Run again it writes the public half of the key there is.
 priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let path = opt(c.args, "--key")
+    let path = flag_value(c.args, "--key")
     if path.is_empty() { path = own_key(app) } else if !path.starts_with("/") { path = "${c.dir}/${path}" }
     let there = exists(path)
     if !there {
@@ -104,7 +104,7 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
         let _ = sh(["mkdir", "-p", "-m", "700", folder], "")?
         say("  > write ${path}")
         // From the system's own randomness.
-        let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(ask(["sh", "-c", "head -c 32 /dev/urandom | base64"], "").trim()), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => [] }
+        let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(capture(["sh", "-c", "head -c 32 /dev/urandom | base64"], "").trim()), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => [] }
         if raw.len() != 32 { fail Stop { why: "this system gave no random bytes to make a key of" } }
         let seed: [u8; 32] = [0; 32]
         for i in 0..32u64 { seed[i] = raw[i] }
@@ -125,7 +125,7 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
         if text.is_empty() {
             say("Write this in ship.blood yourself: linux: marrow.Linux { key: \"${public}\" }")
         } else {
-            put(ship, text)?
+            write_file(ship, text)?
         }
     }
     say("The private half: ${path}")
@@ -143,7 +143,7 @@ priv fn signature(
     let work = "${c.dist}/.marrow/sign"
     let _ = sh(["rm", "-rf", work.clone()], "")?
     let _ = sh(["mkdir", "-p", "-m", "700", work.clone()], "")?
-    put("${work}/words", words)?
+    write_file("${work}/words", words)?
     let _ = sh(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", path.clone(), "-in", "${work}/words", "-out", "${work}/signature"], "")?
     let raw = try { std.sys.Fs.read("${work}/signature")? } catch { std.sys.IoError { .. } => fail Stop { why: "openssl gave no signature" } }
     let s = std.enc.base64_str(raw, std.enc.Base64.Standard)
@@ -168,7 +168,7 @@ priv fn usable(app: App, path: str) needs { std.sys.Fs, std.sys.Process } fails 
             next: "./marrow key writes it there",
         }
     }
-    let mode = ask(["stat", "-c", "%a", path.clone()], "").trim()
+    let mode = capture(["stat", "-c", "%a", path.clone()], "").trim()
     if !mode.ends_with("00") {
         fail Stop { why: "${path} can be read by others (mode ${mode})", code: 2, next: "chmod 600 ${path}" }
     }
@@ -201,7 +201,7 @@ priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Proce
         let names: Vec<str> = [artifact(app, of, "AppImage"), artifact(app, of, "deb")]
         for i in 0..names.len() {
             // What is signed is what was built: the feed told of these bytes.
-            let sum = ask(["sha256sum", "${c.dist}/${names[i]}"], "")
+            let sum = capture(["sha256sum", "${c.dist}/${names[i]}"], "")
             if i >= f.files.len() || !sum.starts_with(f.files[i].sha256) {
                 fail Stop {
                     why: "dist/${names[i]} is not the file its feed was made for",
@@ -226,7 +226,7 @@ priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Proce
         signed += 1
     }
     if signed == 0 { fail Stop { why: "there is nothing to sign in ${c.dist}: package first", code: 2 } }
-    hooks(app, c, Step.AfterSign)?
+    run_hooks(app, c, Step.AfterSign)?
 }
 
 /// Ends the AppImage at path with its seal, in place of one it may have.
@@ -237,8 +237,8 @@ priv fn sealed(
     f: Facts,
     path: str,
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let size = number(ask(["stat", "-c", "%s", path.clone()], ""))
-    if size > update.SEAL && update.read_seal(ask(["tail", "-c", "${update.SEAL}", path.clone()], "")) is .Some(_) {
+    let size = number(capture(["stat", "-c", "%s", path.clone()], ""))
+    if size > update.SEAL && update.read_seal(capture(["tail", "-c", "${update.SEAL}", path.clone()], "")) is .Some(_) {
         size -= update.SEAL
         let _ = sh(["truncate", "-s", "${size}", path.clone()], "")?
     }
@@ -248,7 +248,7 @@ priv fn sealed(
     let text = update.seal_text(seal)
     if text.is_empty() { fail Stop { why: "the id and the version are too long to be signed", code: 2 } }
     let work = "${c.dist}/.marrow/sign"
-    put("${work}/seal", text)?
+    write_file("${work}/seal", text)?
     let _ = sh(["sh", "-c", "cat \"$$0\" >> \"$$1\"", "${work}/seal", path.clone()], "")?
     if update.sealed_by(app.linux.key, path, work) is .None { fail Stop { why: "${path} does not prove as it was signed" } }
 }

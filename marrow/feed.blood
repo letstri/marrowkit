@@ -62,7 +62,7 @@ pub fn taken_back(earlier: update.Feed, served: update.Feed, builds: Vec<str>, d
     let f = update.Feed { rollout: 100, date: date.clone(), ..earlier.clone() }
     if builds.is_empty() { return .Err("name the build to take back: marrow rollback <build> --to <the earlier release's feed>") }
     for b in builds {
-        if !numbered(b) || b.contains(".") { return .Err("\"$b\" is not a build number") }
+        if !is_version(b) || b.contains(".") { return .Err("\"$b\" is not a build number") }
         if !(number(b) > number(f.build)) { return .Err("build $b is not above ${f.build}, the build to go back to") }
         if !f.withdrawn.contains(b) { f.withdrawn.push(b.clone()) }
     }
@@ -76,7 +76,7 @@ pub fn taken_back(earlier: update.Feed, served: update.Feed, builds: Vec<str>, d
 }
 
 /// Now, as a feed says it.
-priv fn now() -> str needs { std.sys.Process } { ask(["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], "").trim().clone() }
+priv fn now() -> str needs { std.sys.Process } { capture(["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], "").trim().clone() }
 
 /// --timestamp, or without one when asked: for a Mac with no network, and never for people, since the
 /// notary refuses such a signature.
@@ -98,7 +98,7 @@ priv fn issue(
         .Ok(back) => { if back != f { fail Stop { why: "the feed does not read back as it was written" } } },
         .Err(why) => fail Stop { why: "no app would take this feed: ${why}" },
     }
-    put(path, text)?
+    write_file(path, text)?
     let _ = sh(["rm", "-f", "${path}.sig"], "")?
     if who == "-" { return }
     if c.makes == .Mac && on_linux() {
@@ -107,11 +107,11 @@ priv fn issue(
     }
     if on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?
-        return put("${path}.sig", "${update.feed_id(f.id, sum[0..64].clone())}\n${signature(app, c, who, update.feed_words(f.id, sum[0..64].clone()))?}\n")?
+        return write_file("${path}.sig", "${update.feed_id(f.id, sum[0..64].clone())}\n${signature(app, c, who, update.feed_words(f.id, sum[0..64].clone()))?}\n")?
     }
     let sum = sh(["shasum", "-a", "256", path.clone()], "")?
     let words: Vec<str> = ["codesign", "--force", stamp(c), "--identifier", update.feed_id(f.id, sum[0..64].clone())]
-    let keychain = opt(c.args, "--keychain")
+    let keychain = flag_value(c.args, "--keychain")
     if !keychain.is_empty() {
         words.push("--keychain")
         words.push(keychain)
@@ -122,7 +122,7 @@ priv fn issue(
 
 /// What is new, as the file --notes names says it; "" with none.
 priv fn said_notes(c: Ctx) -> str needs { std.sys.Fs } fails { Stop } {
-    let notes = opt(c.args, "--notes")
+    let notes = flag_value(c.args, "--notes")
     if notes.is_empty() { return "" }
     read(if notes.starts_with("/") { notes.clone() } else { "${c.dir}/${notes}" })?.trim().clone()
 }
@@ -138,11 +138,11 @@ priv fn feeds(
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let out = feed_of(app, f, now(), files)
     out.notes = said_notes(c)?
-    let share = opt(c.args, "--rollout")
-    let _ = ask(["sh", "-c", "rm -f \"$$0\"/*.rollout-*.json \"$$0\"/*.rollout-*.json.sig", c.dist.clone()], "")
+    let share = flag_value(c.args, "--rollout")
+    let _ = capture(["sh", "-c", "rm -f \"$$0\"/*.rollout-*.json \"$$0\"/*.rollout-*.json.sig", c.dist.clone()], "")
     if share == "steps" { return issue_steps(app, c, f, who, out)? }
     if !share.is_empty() {
-        if !numbered(share) || share.contains(".") || number(share) > 100 {
+        if !is_version(share) || share.contains(".") || number(share) > 100 {
             fail Stop { why: "--rollout is a share in a hundred, or steps", code: 2 }
         }
         out.rollout = number(share)
@@ -167,9 +167,9 @@ priv fn issue_steps(
 priv fn own_rule(app: App, c: Ctx, who: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let probe = "${c.dist}/.marrow/rule"
     let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-    put(probe, "whose signature this is\n")?
+    write_file(probe, "whose signature this is\n")?
     let words: Vec<str> = ["codesign", "--force", "--timestamp=none", "--identifier", app.id.clone()]
-    let keychain = opt(c.args, "--keychain")
+    let keychain = flag_value(c.args, "--keychain")
     if !keychain.is_empty() {
         words.push("--keychain")
         words.push(keychain)
@@ -208,7 +208,7 @@ priv fn own_feed(
     if on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-        if !update.signed_by(rule, update.Signed { words: update.feed_words(app.id, sum[0..64].clone()), signature: update.last_line(text_of("${path}.sig")) }, "${c.dist}/.marrow") {
+        if !update.signed_by(rule, update.Signed { words: update.feed_words(app.id, sum[0..64].clone()), signature: update.last_line(read_or_empty("${path}.sig")) }, "${c.dist}/.marrow") {
             fail Stop { why: "${path} is not signed with the key ship.blood names, so no app would believe it and nothing is made of it", code: 2 }
         }
         return f
@@ -228,13 +228,13 @@ priv fn rollback(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process
         if a.starts_with("--") { break }
         builds.push(a.clone())
     }
-    let to = opt(c.args, "--to")
+    let to = flag_value(c.args, "--to")
     if to.is_empty() {
         fail Stop { why: "rollback needs --to <file>, the feed of the release to go back to, its .sig beside it", code: 2 }
     }
     if !to.starts_with("/") { to = "${c.dir}/${to}" }
     let name = feed_name(app, facts(app, c))
-    let from = opt(c.args, "--from")
+    let from = flag_value(c.args, "--from")
     if from.is_empty() { from = "${c.dist}/$name" } else if !from.starts_with("/") { from = "${c.dir}/${from}" }
     if !exists(from) {
         fail Stop { why: "rollback needs --from <file>, the feed served now, its .sig beside it: apps ignore a feed that is not newer than that", code: 2 }

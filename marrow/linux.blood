@@ -21,7 +21,7 @@ priv const THEME_SIZES: [u64; 7] = [16, 32, 48, 64, 128, 256, 512]
 
 /// The processor of this machine as files and feeds name it, "" for one nothing is made for.
 priv fn processor() -> str needs { std.sys.Process } {
-    match ask(["uname", "-m"], "").trim() { "x86_64" => "x64", "aarch64" | "arm64" => "arm64", _ => "" }
+    match capture(["uname", "-m"], "").trim() { "x86_64" => "x64", "aarch64" | "arm64" => "arm64", _ => "" }
 }
 
 /// Where the program is in the folder an application is laid out in.
@@ -90,14 +90,14 @@ pub fn newest_glibc(said: str) -> str {
         let end = 0u64
         while end < part.len() && (digit(part.byte(end)) || part.byte(end) == 46) { end += 1 }
         let v = part[0..end].clone()
-        if numbered(v) && older(most, v) { most = v }
+        if is_version(v) && older(most, v) { most = v }
     }
     most
 }
 
 /// The oldest glibc everything in the package runs on, "" when nothing is laid out yet.
 priv fn glibc(app: App, c: Ctx) -> str needs { std.sys.Process } {
-    newest_glibc(ask(["sh", "-c", "for f in \"$$0\"/*; do [ -f \"$$f\" ] && objdump -T \"$$f\" 2> /dev/null; done; true", inside(app, c)], ""))
+    newest_glibc(capture(["sh", "-c", "for f in \"$$0\"/*; do [ -f \"$$f\" ] && objdump -T \"$$f\" 2> /dev/null; done; true", inside(app, c)], ""))
 }
 
 /// The sides of the PNG at path, read from its head.
@@ -132,13 +132,13 @@ priv fn build_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.s
             let _ = sh(["install", "-m", "755", "${c.dir}/${h.file}", "${at}/${h.name}"], "")?
         }
     }
-    for line in ask(["ldd", "${stage}/${c.exe}"], "").lines() {
+    for line in capture(["ldd", "${stage}/${c.exe}"], "").lines() {
         let words = line.trim().split(" ")
         if words.len() < 3 || !CARRIED.any(|x| x == words[0]) { continue }
         if words[2] == "not" { fail Stop { why: "${words[0]}, which the program links, is not found", next: "./marrow doctor" } }
         let _ = sh(["install", "-m", "644", words[2].clone(), "${at}/${words[0]}"], "")?
     }
-    put("${stage}/start.c", START_C)?
+    write_file("${stage}/start.c", START_C)?
     let _ = sh(["clang", "-std=c17", "-O2", "-s", "-DNAME=\"${app.name}\"", "${stage}/start.c", "-ldl", "-o", "${at}/start"], "")?
     if app.icon.ends_with(".iconset") {
         for s in THEME_SIZES {
@@ -153,10 +153,10 @@ priv fn build_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.s
         }
     }
     copy_resources(app, c, "${at}/resources")?
-    put("${b}/usr/share/applications/${app.id}.desktop", desktop_entry(app, c.exe))?
+    write_file("${b}/usr/share/applications/${app.id}.desktop", desktop_entry(app, c.exe))?
     if !app.documents.is_empty() {
         let _ = sh(["mkdir", "-p", "${b}/usr/share/mime/packages"], "")?
-        put("${b}/usr/share/mime/packages/${app.id}.xml", mime_types(app))?
+        write_file("${b}/usr/share/mime/packages/${app.id}.xml", mime_types(app))?
     }
     // What an AppImage has at its top: how it starts, and what a file manager reads of it.
     let _ = sh(["ln", "-s", "usr/lib/${c.exe}/start", "${b}/AppRun"], "")?
@@ -165,7 +165,7 @@ priv fn build_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.s
         let _ = sh(["cp", themed(app, b, 256), "${b}/${app.id}.png"], "")?
         let _ = sh(["ln", "-s", "${app.id}.png", "${b}/.DirIcon"], "")?
     }
-    hooks(app, c, Step.AfterBundle)?
+    run_hooks(app, c, Step.AfterBundle)?
 }
 
 /// Where the icon of a size stands for the menu.
@@ -173,7 +173,7 @@ priv fn themed(app: App, b: str, size: u64) -> str { "${b}/usr/share/icons/hicol
 
 /// ImageMagick's command, by the name its version has.
 priv fn drawing() -> str needs { std.sys.Process } {
-    if ask(["sh", "-c", "command -v magick"], "").is_empty() { "convert" } else { "magick" }
+    if capture(["sh", "-c", "command -v magick"], "").is_empty() { "convert" } else { "magick" }
 }
 
 /// A program without its symbols, which finds the libraries carried with it beside it.
@@ -201,7 +201,7 @@ priv fn about_linux(app: App, f: Facts, packed: str) -> str {
 priv fn package_linux(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = facts(app, c)
     feeds(app, c, f, "-", summed_files(c, f, packages_of(app, c, f)?)?)?
-    hooks(app, c, Step.AfterPackage)?
+    run_hooks(app, c, Step.AfterPackage)?
 }
 
 /// The AppImage and the .deb, made in dist; gives their names.
@@ -219,7 +219,7 @@ priv fn packages_of(
     let _ = sh(["mkdir", "-p", stage.clone()], "")?
 
     let _ = sh(["cp", "-a", b.clone(), "${stage}/image"], "")?
-    put("${stage}/image/usr/lib/${c.exe}/about.json", about_linux(app, f, "appimage"))?
+    write_file("${stage}/image/usr/lib/${c.exe}/about.json", about_linux(app, f, "appimage"))?
     // Whatever this account's umask is, the files are for everyone to read.
     let _ = sh(["chmod", "-R", "u=rwX,go=rX", "${stage}/image"], "")?
     let _ = sh(["mksquashfs", "${stage}/image", "${stage}/squashfs", "-root-owned", "-noappend", "-no-xattrs", "-comp", "zstd", "-quiet", "-no-progress"], "")?
@@ -232,9 +232,9 @@ priv fn packages_of(
     let _ = sh(["rm", "-f", "${root}/usr/lib/${c.exe}/libxkbcommon.so.0", "${root}/usr/lib/${c.exe}/libxcb-randr.so.0"], "")?
     let _ = sh(["ln", "-s", "../lib/${c.exe}/start", "${root}/usr/bin/${deb_name(c.exe)}"], "")?
     if deb_name(c.exe) != c.exe { let _ = sh(["ln", "-s", "../lib/${c.exe}/start", "${root}/usr/bin/${c.exe}"], "")? }
-    put("${root}/usr/lib/${c.exe}/about.json", about_linux(app, f, "deb"))?
-    let size = number(ask(["du", "-sk", "${root}/usr"], "").split("\t")[0].clone())
-    put("${root}/DEBIAN/control", deb_control(app, f, size))?
+    write_file("${root}/usr/lib/${c.exe}/about.json", about_linux(app, f, "deb"))?
+    let size = number(capture(["du", "-sk", "${root}/usr"], "").split("\t")[0].clone())
+    write_file("${root}/DEBIAN/control", deb_control(app, f, size))?
     let _ = sh(["chmod", "-R", "u=rwX,go=rX", root.clone()], "")?
     let _ = sh(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", root, "${c.dist}/${deb}"], "")?
     [image, deb]
@@ -249,7 +249,7 @@ priv fn summed_files(
     let words: Vec<str> = if on_linux() { ["sha256sum"] } else { ["shasum", "-a", "256"] }
     for n in names { words.push(n.clone()) }
     let sums = sh(words, c.dist)?
-    put("${c.dist}/${sums_name(f)}", sums)?
+    write_file("${c.dist}/${sums_name(f)}", sums)?
     let files: Vec<Listed> = []
     for line in sums.lines() {
         let at = line.find("  ") ?? continue
@@ -280,8 +280,8 @@ priv fn runtime(arch: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.S
         }
         let _ = sh(["mv", "${to}.part", to.clone()], "")?
     }
-    if !ask(["sha256sum", to.clone()], "").starts_with(sum) {
-        let _ = ask(["rm", "-f", to.clone()], "")
+    if !capture(["sha256sum", to.clone()], "").starts_with(sum) {
+        let _ = capture(["rm", "-f", to.clone()], "")
         fail Stop { why: "the AppImage runtime that was fetched is not the one marrow knows, so it was thrown away" }
     }
     to

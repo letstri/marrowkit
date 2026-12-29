@@ -43,7 +43,7 @@ priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Process, std.sys.St
 }
 
 /// Runs words with the terminal as their output, for what takes long and says how it goes.
-priv fn live(words: Vec<str>, dir: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn run_live(words: Vec<str>, dir: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     say("  > ${shown(words)}")
     let cmd = command(words, dir)
     cmd.stdout = std.sys.Stream.Inherit
@@ -55,7 +55,7 @@ priv fn live(words: Vec<str>, dir: str) needs { std.sys.Process, std.sys.Stdio }
 }
 
 /// What words print, unprinted; "" when they fail. For questions, not for steps.
-priv fn ask(words: Vec<str>, dir: str) -> str needs { std.sys.Process } {
+priv fn capture(words: Vec<str>, dir: str) -> str needs { std.sys.Process } {
     let cmd = command(words, dir)
     cmd.stderr = std.sys.Stream.Null
     try { std.sys.Process.run(cmd)?.stdout } catch { std.sys.IoError { .. } => return "", std.sys.Nonzero { .. } => return "" }
@@ -73,15 +73,15 @@ priv fn read(path: str) -> str needs { std.sys.Fs } fails { Stop } {
 }
 
 /// A file's text, "" when it cannot be read: for a question, not for a step.
-priv fn text_of(path: str) -> str needs { std.sys.Fs } {
+priv fn read_or_empty(path: str) -> str needs { std.sys.Fs } {
     try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" }
 }
 
-priv fn put(path: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn write_file(path: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     say("  > write ${path}")
     try { std.sys.write_text(path, text)? } catch { std.sys.IoError { .. } => fail Stop { why: "${path} cannot be written" } }
     // A file written here is for everyone to read, as one copied is.
-    let _ = ask(["chmod", "644", path.clone()], "")
+    let _ = capture(["chmod", "644", path.clone()], "")
 }
 
 /// The first value of key: "value" in a manifest's text.
@@ -110,7 +110,7 @@ pub struct Ctx {
     makes: System = System.Mac
 }
 
-priv fn opt(args: Vec<str>, name: str) -> str {
+priv fn flag_value(args: Vec<str>, name: str) -> str {
     for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() } }
     ""
 }
@@ -126,9 +126,9 @@ priv fn on_linux() -> bool { std.os.target() == .Linux }
 priv fn bundle(app: App, c: Ctx) -> str { "${c.dist}/${app.name}.${if c.makes == .Linux { "AppDir" } else { "app" }}" }
 
 /// The system --for names, else this one. A Mac's app can be made on Linux; nothing else is made elsewhere.
-priv fn made_for(args: Vec<str>) -> System fails { Stop } {
+priv fn target_system(args: Vec<str>) -> System fails { Stop } {
     let here = this_system() ?? fail Stop { why: "marrow makes applications on macOS and on Linux", code: 2 }
-    match opt(args, "--for") {
+    match flag_value(args, "--for") {
         "" => here,
         "macos" => System.Mac,
         "linux" => if here == .Linux { here } else { fail Stop { why: "a Linux package is made on Linux", code: 2 } },
@@ -137,8 +137,8 @@ priv fn made_for(args: Vec<str>) -> System fails { Stop } {
 }
 
 priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process } fails { Stop } {
-    let within = opt(args, "--in")
-    let dir = ask(["pwd"], within).trim()
+    let within = flag_value(args, "--in")
+    let dir = capture(["pwd"], within).trim()
     if dir.is_empty() { fail Stop { why: "there is no folder ${within}", code: 2 } }
     if !exists("${dir}/package.blood") {
         fail Stop { why: "${dir} has no package.blood: run it in the app's folder, or name it with --in", code: 2 }
@@ -149,19 +149,19 @@ priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process } fai
     let version = quoted(manifest, "version")
     if exe.is_empty() || entry.is_empty() { fail Stop { why: "package.blood needs a name and an entry", code: 2 } }
     if version.is_empty() { fail Stop { why: "package.blood has no version: add version: \"0.1.0\"", code: 2 } }
-    let dist = opt(args, "--dist")
+    let dist = flag_value(args, "--dist")
     if dist.is_empty() {
         dist = "${dir}/dist"
     } else if !dist.starts_with("/") {
         fail Stop { why: "--dist needs a whole path, from /", code: 2 }
     }
-    Ctx { dir: dir.clone(), dist, exe, entry, version, args: args.clone(), makes: made_for(args)? }
+    Ctx { dir: dir.clone(), dist, exe, entry, version, args: args.clone(), makes: target_system(args)? }
 }
 
 /// Says each problem with its line in ship.blood and stops, unless there is none.
-priv fn told(c: Ctx, found: Vec<Problem>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+priv fn report_problems(c: Ctx, found: Vec<Problem>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     if found.is_empty() { return }
-    let text = text_of("${c.dir}/ship.blood")
+    let text = read_or_empty("${c.dir}/ship.blood")
     for p in found {
         let n = line_of(text, p.field)
         if n > 0 { say("ship.blood:${n}: ${p.field}: ${p.why}") } else { say("ship.blood: ${p.field}: ${p.why}") }
@@ -170,7 +170,7 @@ priv fn told(c: Ctx, found: Vec<Problem>) needs { std.sys.Fs, std.sys.Stdio } fa
 }
 
 /// What follows key on the line of said that begins with it, "" when none does.
-priv fn after(said: str, key: str) -> str {
+priv fn value_after(said: str, key: str) -> str {
     for line in said.lines() {
         let t = line.trim()
         if t.starts_with(key) { return t[key.len()..t.len()].clone() }
@@ -181,14 +181,14 @@ priv fn after(said: str, key: str) -> str {
 priv fn number(s: str) -> u64 { std.num.parse_u64(s.trim()) ?? 0 }
 
 /// The two sides of a picture in pixels, (0, 0) when it is none.
-priv fn pixels(path: str) -> (u64, u64) needs { std.sys.Fs, std.sys.Process } {
+priv fn image_size(path: str) -> (u64, u64) needs { std.sys.Fs, std.sys.Process } {
     if on_linux() { return png_sides(path) }
-    let said = ask(["sips", "-g", "pixelWidth", "-g", "pixelHeight", path.clone()], "")
-    (number(after(said, "pixelWidth: ")), number(after(said, "pixelHeight: ")))
+    let said = capture(["sips", "-g", "pixelWidth", "-g", "pixelHeight", path.clone()], "")
+    (number(value_after(said, "pixelWidth: ")), number(value_after(said, "pixelHeight: ")))
 }
 
 /// Whether a command of the app's own runs before the build. It may make what the description names.
-priv fn makes_files(app: App) -> bool { app.hooks.any(|h| h.at == Step.BeforeBuild) }
+priv fn has_before_build_hook(app: App) -> bool { app.hooks.any(|h| h.at == Step.BeforeBuild) }
 
 /// What is wrong with the files the description names.
 priv fn check_files(app: App, c: Ctx) -> Vec<Problem> needs { std.sys.Fs, std.sys.Process } {
@@ -197,34 +197,34 @@ priv fn check_files(app: App, c: Ctx) -> Vec<Problem> needs { std.sys.Fs, std.sy
         let from = app.resources[i].from.clone()
         if from.is_empty() { continue }
         if is_pattern(from) {
-            if named(c.dir, from).is_empty() { wrong(mut found, "resources[$i].from", "no file is named by ${from}") }
-        } else if !exists("${c.dir}/${from}") { wrong(mut found, "resources[$i].from", "there is no ${from}") }
+            if files_matching(c.dir, from).is_empty() { report(mut found, "resources[$i].from", "no file is named by ${from}") }
+        } else if !exists("${c.dir}/${from}") { report(mut found, "resources[$i].from", "there is no ${from}") }
     }
     for i in 0..app.helpers.len() {
         let h = app.helpers[i]
         if h.file.is_empty() { continue }
         if !exists("${c.dir}/${h.file}") {
-            wrong(mut found, "helpers[$i].file", "there is no ${h.file}")
+            report(mut found, "helpers[$i].file", "there is no ${h.file}")
         } else if c.makes == .Mac && on_linux() {
             if built_at("${c.dir}/${h.file}") is .None {
-                wrong(mut found, "helpers[$i].file", "${h.file} is not a program for Apple silicon")
+                report(mut found, "helpers[$i].file", "${h.file} is not a program for Apple silicon")
             }
         } else if on_linux() {
-            if !ask(["readelf", "-h", "${c.dir}/${h.file}"], "").contains(if processor() == "x64" { "X86-64" } else { "AArch64" }) {
-                wrong(mut found, "helpers[$i].file", "${h.file} is not a Linux program for this processor")
+            if !capture(["readelf", "-h", "${c.dir}/${h.file}"], "").contains(if processor() == "x64" { "X86-64" } else { "AArch64" }) {
+                report(mut found, "helpers[$i].file", "${h.file} is not a Linux program for this processor")
             }
-        } else if !ask(["lipo", "-archs", "${c.dir}/${h.file}"], "").contains("arm64") { wrong(mut found, "helpers[$i].file", "${h.file} is not a program for Apple silicon") }
+        } else if !capture(["lipo", "-archs", "${c.dir}/${h.file}"], "").contains("arm64") { report(mut found, "helpers[$i].file", "${h.file} is not a program for Apple silicon") }
     }
     check_icon(app.icon, "${c.dir}/${app.icon}", mut found)
     let ground = app.dmg.background.clone()
     if ground.ends_with(".png") {
         if !exists("${c.dir}/${ground}") {
-            wrong(mut found, "dmg.background", "there is no ${ground}")
+            report(mut found, "dmg.background", "there is no ${ground}")
         } else {
-            let (w, h) = pixels("${c.dir}/${ground}")
+            let (w, h) = image_size("${c.dir}/${ground}")
             let (x, y) = (app.dmg.width, app.dmg.height)
             if !(w == x && h == y) && !(w == 2 * x && h == 2 * y) {
-                wrong(mut found, "dmg.background", "${ground} is $w by $h: the window is $x by $y, and a sharp one is twice that")
+                report(mut found, "dmg.background", "${ground} is $w by $h: the window is $x by $y, and a sharp one is twice that")
             }
         }
     }
@@ -235,28 +235,28 @@ priv fn check_files(app: App, c: Ctx) -> Vec<Problem> needs { std.sys.Fs, std.sy
 priv fn check_icon(name: str, path: str, mut found: Vec<Problem>) needs { std.sys.Fs, std.sys.Process } {
     if name.is_empty() { return }
     if !exists(path) {
-        wrong(mut found, "icon", "there is no ${name}")
+        report(mut found, "icon", "there is no ${name}")
         return
     }
     if name.ends_with(".png") {
-        let (w, h) = pixels(path)
-        if w != 1024 || h != 1024 { wrong(mut found, "icon", "${name} is $w by $h, not 1024 by 1024") }
+        let (w, h) = image_size(path)
+        if w != 1024 || h != 1024 { report(mut found, "icon", "${name} is $w by $h, not 1024 by 1024") }
     } else if name.ends_with(".icns") {
         // By how it begins: sips goes by its name.
         let head = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
         if head.len() < 8 || head[0] != 105 || head[1] != 99 || head[2] != 110 || head[3] != 115 {
-            wrong(mut found, "icon", "${name} is not an icon file")
+            report(mut found, "icon", "${name} is not an icon file")
         }
     } else {
         // iconutil leaves out what it does not know and says nothing, so each size is looked at here.
         for s in ICON_SIZES {
             let one = "icon_${s.1}.png"
             if !exists("$path/$one") {
-                wrong(mut found, "icon", "${name} has no $one")
+                report(mut found, "icon", "${name} has no $one")
                 continue
             }
-            let (w, h) = pixels("$path/$one")
-            if w != s.0 || h != s.0 { wrong(mut found, "icon", "${name}/$one is $w by $h, not ${s.0} by ${s.0}") }
+            let (w, h) = image_size("$path/$one")
+            if w != s.0 || h != s.0 { report(mut found, "icon", "${name}/$one is $w by $h, not ${s.0} by ${s.0}") }
         }
     }
 }
@@ -266,19 +266,19 @@ priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Std
     let found = problems(app)
     for i in 0..app.helpers.len() {
         if app.helpers[i].name.lower() == c.exe.lower() {
-            wrong(mut found, "helpers[$i].name", "${app.helpers[i].name} is the app's own program")
+            report(mut found, "helpers[$i].name", "${app.helpers[i].name} is the app's own program")
         }
     }
-    if !makes_files(app) { for p in check_files(app, c) { found.push(p.clone()) } }
-    told(c, found)?
-    if !made_of(c.version, ".-+") || !digit(c.version.byte(0)) {
+    if !has_before_build_hook(app) { for p in check_files(app, c) { found.push(p.clone()) } }
+    report_problems(c, found)?
+    if !only_has(c.version, ".-+") || !digit(c.version.byte(0)) {
         fail Stop { why: "package.blood: version: \"${c.version}\" is not a version, as 1.2.0", code: 2 }
     }
-    let given = opt(c.args, "--build-number")
-    if !given.is_empty() && !(numbered(given) && !given.contains(".")) {
+    let given = flag_value(c.args, "--build-number")
+    if !given.is_empty() && !(is_version(given) && !given.contains(".")) {
         fail Stop { why: "--build-number is a whole number of at most nine digits: updates are ordered by it", code: 2 }
     }
-    if given.is_empty() && ask(["git", "rev-parse", "--is-shallow-repository"], c.dir).trim() == "true" {
+    if given.is_empty() && capture(["git", "rev-parse", "--is-shallow-repository"], c.dir).trim() == "true" {
         fail Stop {
             why: "this clone holds only some of the commits, so counting them would give a build number too low",
             code: 2,
@@ -288,24 +288,24 @@ priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Std
 }
 
 /// The oldest macOS the linker recorded in the program at path, "" when it says none.
-priv fn least(path: str) -> str needs { std.sys.Fs, std.sys.Process } {
+priv fn min_macos_of(path: str) -> str needs { std.sys.Fs, std.sys.Process } {
     if on_linux() { return if built_at(path) is .Some(b) { b.least.clone() } else { "" } }
-    after(ask(["vtool", "-show-build", path.clone()], ""), "minos ")
+    value_after(capture(["vtool", "-show-build", path.clone()], ""), "minos ")
 }
 
 /// The oldest macOS every program of the bundle opens on, "" when there is no bundle yet.
-priv fn floor(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Process } {
-    let most = least("${bundle(app, c)}/Contents/MacOS/${c.exe}")
+priv fn bundle_min_macos(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Process } {
+    let most = min_macos_of("${bundle(app, c)}/Contents/MacOS/${c.exe}")
     for h in app.helpers {
-        let of = least("${bundle(app, c)}/Contents/MacOS/${h.name}")
+        let of = min_macos_of("${bundle(app, c)}/Contents/MacOS/${h.name}")
         if older(most, of) { most = of }
     }
     most
 }
 
 priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Fs, std.sys.Process } {
-    let build = opt(c.args, "--build-number")
-    if build.is_empty() { build = ask(["git", "rev-list", "--count", "HEAD"], c.dir).trim() }
+    let build = flag_value(c.args, "--build-number")
+    if build.is_empty() { build = capture(["git", "rev-list", "--count", "HEAD"], c.dir).trim() }
     if build.is_empty() { build = "1" }
     if c.makes == .Linux {
         let min = glibc(app, c)
@@ -319,7 +319,7 @@ priv fn facts(app: App, c: Ctx) -> Facts needs { std.sys.Fs, std.sys.Process } {
         }
     }
     let min = app.min_macos.clone()
-    if min.is_empty() { min = floor(app, c) }
+    if min.is_empty() { min = bundle_min_macos(app, c) }
     if min.is_empty() { min = LEAST.clone() }
     Facts { exe: c.exe.clone(), version: c.version.clone(), build, min_os: min }
 }
@@ -330,7 +330,7 @@ priv const LEAST_GLIBC: str = "2.35"
 /// The least macOS of a program on Blood's ui, said before there is a build to read it from.
 priv const LEAST: str = "15.0"
 
-priv fn hooks(app: App, c: Ctx, at: Step) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn run_hooks(app: App, c: Ctx, at: Step) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
     for h in app.hooks {
         if h.at != at { continue }
@@ -346,15 +346,15 @@ priv const ICON_SIZES: [(u64, str); 10] = [(16, "16x16"), (32, "16x16@2x"), (32,
 /// build: the program compiled for release and laid out as <name>.app in dist, with its icon,
 /// resources, helpers and Info.plist, signed ad hoc with the hardened runtime.
 pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    laid_out(app, c)?
+    lay_out_bundle(app, c)?
     if c.makes == .Mac { sign_mac(app, c, "-")? }
 }
 
 /// All of build but the signature.
-priv fn laid_out(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn lay_out_bundle(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     check(app, c)?
-    hooks(app, c, Step.BeforeBuild)?
-    if makes_files(app) { told(c, check_files(app, c))? }
+    run_hooks(app, c, Step.BeforeBuild)?
+    if has_before_build_hook(app) { report_problems(c, check_files(app, c))? }
     if c.makes == .Linux { return build_linux(app, c)? }
     let b = bundle(app, c)
     let stage = "${c.dist}/.marrow"
@@ -381,14 +381,14 @@ priv fn laid_out(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
             let _ = sh(["cp", "${c.dir}/${h.file}", "${macos}/${h.name}"], "")?
         }
     }
-    let needs_macos = floor(app, c)
+    let needs_macos = bundle_min_macos(app, c)
     if !app.min_macos.is_empty() && older(app.min_macos, needs_macos) {
-        told(c, [Problem { field: "min_macos", why: "${app.min_macos} is older than the ${needs_macos} its programs were built for" }])?
+        report_problems(c, [Problem { field: "min_macos", why: "${app.min_macos} is older than the ${needs_macos} its programs were built for" }])?
     }
     if app.icon.ends_with(".icns") {
         let _ = sh(["cp", "${c.dir}/${app.icon}", "${res}/AppIcon.icns"], "")?
     } else if app.icon.ends_with(".iconset") {
-        icon_of("${c.dir}/${app.icon}", "${res}/AppIcon.icns")?
+        make_icns("${c.dir}/${app.icon}", "${res}/AppIcon.icns")?
     } else if !app.icon.is_empty() {
         let set = "${stage}/AppIcon.iconset"
         let _ = sh(["mkdir", "-p", set.clone()], "")?
@@ -396,14 +396,14 @@ priv fn laid_out(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
             let one = "${set}/icon_${s.1}.png"
             let _ = sh(if on_linux() { [drawing(), "${c.dir}/${app.icon}", "-resize", "${s.0}x${s.0}", "-strip", one] } else { ["sips", "-z", "${s.0}", "${s.0}", "${c.dir}/${app.icon}", "--out", one] }, "")?
         }
-        icon_of(set, "${res}/AppIcon.icns")?
+        make_icns(set, "${res}/AppIcon.icns")?
     }
     copy_resources(app, c, res)?
-    put("${b}/Contents/Info.plist", info_plist(app, facts(app, c)))?
-    put("${b}/Contents/PkgInfo", "APPL????")?
+    write_file("${b}/Contents/Info.plist", info_plist(app, facts(app, c)))?
+    write_file("${b}/Contents/PkgInfo", "APPL????")?
     if !on_linux() { let _ = sh(["plutil", "-lint", "${b}/Contents/Info.plist"], "")? }
-    hooks(app, c, Step.AfterBundle)?
-    let links = ask(["find", b.clone(), "-type", "l"], "").trim()
+    run_hooks(app, c, Step.AfterBundle)?
+    let links = capture(["find", b.clone(), "-type", "l"], "").trim()
     if !links.is_empty() {
         say(links)
         fail Stop { why: "the bundle holds links (above): an update refuses them, so copy the files themselves" }
@@ -411,7 +411,7 @@ priv fn laid_out(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
 }
 
 /// The icon file at to, of the folder of pictures at set.
-priv fn icon_of(set: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn make_icns(set: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     if on_linux() { return icon_here(set, to)? }
     let _ = sh(["iconutil", "-c", "icns", set.clone(), "-o", to.clone()], "")?
 }
@@ -422,7 +422,7 @@ priv fn copy_resources(app: App, c: Ctx, res: str) needs { std.sys.Fs, std.sys.P
         if is_pattern(r.from) {
             let from = split_pattern(r.from).0
             let to = if r.to.is_empty() { "" } else { "${r.to}/" }
-            for f in named(c.dir, r.from) { copy("${c.dir}/${from}${f}", "${res}/${to}${f}")? }
+            for f in files_matching(c.dir, r.from) { copy("${c.dir}/${from}${f}", "${res}/${to}${f}")? }
         } else {
             let to = if r.to.is_empty() { last_name(r.from) } else { r.to.clone() }
             copy("${c.dir}/${r.from}", "${res}/${to}")?
@@ -450,7 +450,7 @@ priv fn compile_helper(
     let entry = app.helpers[i].entry.clone()
     try { compile(app, c, entry, ["-o", to.clone()])? } catch {
         Stop { .. } => {
-            let line = line_of(text_of("${c.dir}/ship.blood"), "helpers[$i].entry")
+            let line = line_of(read_or_empty("${c.dir}/ship.blood"), "helpers[$i].entry")
             fail Stop { why: "ship.blood:${line}: helpers[$i].entry: ${entry} does not build (above)" }
         },
     }
@@ -475,12 +475,12 @@ priv fn compile(
     if away { for w in ["--target", "aarch64-apple-darwin"] { words.push(w.clone()) } }
     if !app.lto.is_empty() { for w in ["--lto", app.lto.clone()] { words.push(w.clone()) } }
     for w in more { words.push(w.clone()) }
-    try { live(words, c.dir)? } catch {
+    try { run_live(words, c.dir)? } catch {
         s => {
             if !away { fail s }
             // Blood keeps to itself what its C compiler said.
             if exists(why) {
-                fail Stop { why: text_of(why).trim().clone(), code: 2, next: "build it on a Mac, or on a runner that is one" }
+                fail Stop { why: read_or_empty(why).trim().clone(), code: 2, next: "build it on a Mac, or on a runner that is one" }
             }
             fail Stop {
                 why: s.why,
@@ -499,7 +499,7 @@ priv fn last_name(path: str) -> str {
 
 /// The identity asked for: --identity, else MARROW_IDENTITY, else "-", ad hoc. A name, never a secret.
 priv fn identity(c: Ctx) -> str needs { std.sys.Env } {
-    let named = opt(c.args, "--identity")
+    let named = flag_value(c.args, "--identity")
     if !named.is_empty() { return named }
     let env = std.sys.Env.var("MARROW_IDENTITY") ?? ""
     if env.is_empty() { "-" } else { env }
@@ -511,7 +511,7 @@ priv fn developer_ids(keychain: str) -> Vec<(str, str)> needs { std.sys.Process 
     let words: Vec<str> = ["security", "find-identity", "-v", "-p", "codesigning"]
     if !keychain.is_empty() { words.push(keychain.clone()) }
     let out: Vec<(str, str)> = []
-    for line in ask(words, "").split("\n") {
+    for line in capture(words, "").split("\n") {
         let said = line.split("\"")
         if said.len() < 3 || !said[1].starts_with("Developer ID Application: ") { continue }
         let before = said[0].trim().split(" ")
@@ -521,8 +521,8 @@ priv fn developer_ids(keychain: str) -> Vec<(str, str)> needs { std.sys.Process 
 }
 
 /// The one Developer ID there is, for a command that cannot do without and was given none.
-priv fn the_one(c: Ctx) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let all = developer_ids(opt(c.args, "--keychain"))
+priv fn only_developer_id(c: Ctx) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let all = developer_ids(flag_value(c.args, "--keychain"))
     if all.is_empty() {
         fail Stop {
             why: "there is no Developer ID Application on this Mac to sign with",
@@ -543,7 +543,7 @@ priv fn the_one(c: Ctx) -> str needs { std.sys.Process, std.sys.Stdio } fails { 
 }
 
 /// One program or bundle signed as who, base the words of the command common to all.
-priv fn seal(
+priv fn codesign(
     base: Vec<str>,
     c: Ctx,
     who: str,
@@ -554,7 +554,7 @@ priv fn seal(
     if !entitlements.is_empty() {
         let file = "${c.dist}/.marrow/${last_name(path)}.entitlements"
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-        put(file, entitlements_plist(entitlements))?
+        write_file(file, entitlements_plist(entitlements))?
         for w in ["--entitlements", file] { words.push(w.clone()) }
     }
     for w in ["--sign", who.clone(), path.clone()] { words.push(w.clone()) }
@@ -568,15 +568,15 @@ pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std
     if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
     let base: Vec<str> = ["codesign", "--force", "--options", "runtime"]
     base.push(if who == "-" { "--timestamp=none" } else { stamp(c) })
-    let keychain = opt(c.args, "--keychain")
+    let keychain = flag_value(c.args, "--keychain")
     if !keychain.is_empty() {
         base.push("--keychain")
         base.push(keychain)
     }
-    for h in app.helpers { seal(base, c, who, h.entitlements, "${b}/Contents/MacOS/${h.name}")? }
-    seal(base, c, who, app.entitlements, b)?
+    for h in app.helpers { codesign(base, c, who, h.entitlements, "${b}/Contents/MacOS/${h.name}")? }
+    codesign(base, c, who, app.entitlements, b)?
     let _ = sh(["codesign", "--verify", "--strict", "--deep", "--verbose=2", b.clone()], "")?
-    hooks(app, c, Step.AfterSign)?
+    run_hooks(app, c, Step.AfterSign)?
 }
 
 /// Sends file to Apple's notary with the keychain profile, waits, and stops unless it is accepted.
@@ -604,7 +604,7 @@ pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Proc
     let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
     let zip = "${c.dist}/.marrow/notarize.zip"
     let _ = sh(["ditto", "-c", "-k", "--keepParent", b.clone(), zip.clone()], "")?
-    notary(zip, profile, opt(c.args, "--keychain"))?
+    notary(zip, profile, flag_value(c.args, "--keychain"))?
     let _ = sh(["xcrun", "stapler", "staple", b.clone()], "")?
     let _ = sh(["xcrun", "stapler", "validate", b.clone()], "")?
     let _ = sh(["spctl", "--assess", "--type", "execute", "--verbose=2", b.clone()], "")?
@@ -630,10 +630,10 @@ pub fn package(
     let _ = sh(["mkdir", "-p", stage.clone()], "")?
     let _ = sh(["ditto", b.clone(), "${stage}/${app.name}.app"], "")?
     let _ = sh(["ln", "-s", "/Applications", "${stage}/Applications"], "")?
-    image(app, c, stage, "${c.dist}/${dmg}")?
+    make_disk_image(app, c, stage, "${c.dist}/${dmg}")?
     if who != "-" {
         let words: Vec<str> = ["codesign", "--force", stamp(c)]
-        let keychain = opt(c.args, "--keychain")
+        let keychain = flag_value(c.args, "--keychain")
         if !keychain.is_empty() {
             words.push("--keychain")
             words.push(keychain)
@@ -643,21 +643,21 @@ pub fn package(
         words.push("${c.dist}/${dmg}")
         let _ = sh(words, "")?
         if !profile.is_empty() {
-            notary("${c.dist}/${dmg}", profile, opt(c.args, "--keychain"))?
+            notary("${c.dist}/${dmg}", profile, flag_value(c.args, "--keychain"))?
             let _ = sh(["xcrun", "stapler", "staple", "${c.dist}/${dmg}"], "")?
             let _ = sh(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", "${c.dist}/${dmg}"], "")?
         }
     }
     let _ = sh(["hdiutil", "verify", "-quiet", "${c.dist}/${dmg}"], "")?
     feeds(app, c, f, who, summed_files(c, f, [zip, dmg])?)?
-    hooks(app, c, Step.AfterPackage)?
+    run_hooks(app, c, Step.AfterPackage)?
 }
 
 /// The picture behind the image's window, written to as Finder wants it: one twice the window's size is as large as the
 /// window at twice the dots.
-priv fn ground(app: App, c: Ctx, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn write_background(app: App, c: Ctx, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let from = "${c.dir}/${app.dmg.background}"
-    let dots = if pixels(from).0 == app.dmg.width { "72" } else { "144" }
+    let dots = if image_size(from).0 == app.dmg.width { "72" } else { "144" }
     if on_linux() {
         let _ = sh([drawing(), from, "-units", "PixelsPerInch", "-density", dots, to.clone()], "")?
         return
@@ -669,19 +669,19 @@ priv fn ground(app: App, c: Ctx, to: str) needs { std.sys.Fs, std.sys.Process, s
 /// The disk image of what stage holds, its window laid out by a .DS_Store written here. A window with
 /// a background names its picture by the numbers the image's own file system gave it, so that image is
 /// first made writable and attached out of sight.
-priv fn image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn make_disk_image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let make: Vec<str> = ["hdiutil", "create", "-quiet", "-volname", app.name.clone(), "-srcfolder", stage.clone(), "-fs", "HFS+", "-ov"]
     if app.dmg.background.is_empty() {
-        layout(app, c, "", stage)?
+        write_ds_store(app, c, "", stage)?
         for w in ["-format", "UDZO", to.clone()] { make.push(w.clone()) }
         let _ = sh(make, "")?
         return
     }
     let _ = sh(["mkdir", "-p", "${stage}/.background"], "")?
     let picture = "${stage}/.background/background.png"
-    ground(app, c, picture)?
+    write_background(app, c, picture)?
     // Its place is kept by one as long, so that the image has room for it.
-    layout(app, c, "", stage)?
+    write_ds_store(app, c, "", stage)?
     let draft = "${c.dist}/.marrow/draft.dmg"
     let at = "${c.dist}/.marrow/volume"
     for w in ["-format", "UDRW", draft.clone()] { make.push(w.clone()) }
@@ -691,12 +691,12 @@ priv fn image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.Fs, std.sys
     let laid = try {
         let place = Picture {
             volume: app.name.clone(),
-            made: number(ask(["stat", "-f", "%B", at.clone()], "")),
-            folder: number(ask(["stat", "-f", "%i", "${at}/.background"], "")),
-            file: number(ask(["stat", "-f", "%i", "${at}/.background/background.png"], "")),
-            file_made: number(ask(["stat", "-f", "%B", "${at}/.background/background.png"], "")),
+            made: number(capture(["stat", "-f", "%B", at.clone()], "")),
+            folder: number(capture(["stat", "-f", "%i", "${at}/.background"], "")),
+            file: number(capture(["stat", "-f", "%i", "${at}/.background/background.png"], "")),
+            file_made: number(capture(["stat", "-f", "%B", "${at}/.background/background.png"], "")),
         }
-        layout(app, c, std.enc.base64_str(alias(place), std.enc.Base64.Standard), at)?
+        write_ds_store(app, c, std.enc.base64_str(alias(place), std.enc.Base64.Standard), at)?
         ""
     } catch { Stop { why, .. } => why }
     let _ = sh(["hdiutil", "detach", "-quiet", at], "")?
@@ -706,18 +706,18 @@ priv fn image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.Fs, std.sys
 }
 
 /// Writes the window's .DS_Store into folder; picture is its background's alias in base64, "" with none.
-priv fn layout(app: App, c: Ctx, picture: str, folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let window = binary("${c.dist}/.marrow/window.plist", window_plist(app.dmg))?
-    let icons = binary("${c.dist}/.marrow/icons.plist", icons_plist(app.dmg, picture))?
+priv fn write_ds_store(app: App, c: Ctx, picture: str, folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let window = to_binary_plist("${c.dist}/.marrow/window.plist", window_plist(app.dmg))?
+    let icons = to_binary_plist("${c.dist}/.marrow/icons.plist", icons_plist(app.dmg, picture))?
     let bytes = ds_store(app.dmg, "${app.name}.app", window, icons) ?? fail Stop { why: "the image's layout does not fit: the app's name is too long" }
     say("  > write ${folder}/.DS_Store")
     try { std.sys.Fs.write("${folder}/.DS_Store", bytes)? } catch { std.sys.IoError { .. } => fail Stop { why: "the image's layout cannot be written" } }
-    let _ = ask(["chmod", "644", "${folder}/.DS_Store"], "")
+    let _ = capture(["chmod", "644", "${folder}/.DS_Store"], "")
 }
 
 /// text as a binary property list, by way of file.
-priv fn binary(file: str, text: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    put(file, text)?
+priv fn to_binary_plist(file: str, text: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    write_file(file, text)?
     let _ = sh(["plutil", "-convert", "binary1", file.clone()], "")?
     try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => fail Stop { why: "${file} cannot be read" } }
 }
@@ -729,7 +729,7 @@ priv struct Need { tool: str, why: str, get: str, must: bool }
 /// only whether profile works.
 pub fn doctor(profile: str, who: str, keychain: str) -> bool needs { std.sys.Process, std.sys.Stdio } {
     let ok = true
-    let arch = ask(["uname", "-m"], "").trim()
+    let arch = capture(["uname", "-m"], "").trim()
     if arch == "arm64" { say("ok       Apple silicon") } else {
         say("MISSING  Apple silicon: this Mac is ${arch}, and Blood's ui builds for arm64 only")
         ok = false
@@ -756,14 +756,14 @@ pub fn doctor(profile: str, who: str, keychain: str) -> bool needs { std.sys.Pro
         Need { tool: "gh", why: "draft releases on GitHub", get: "https://cli.github.com, then gh auth login", must: false },
     ]
     for n in needs {
-        let at = ask(["/bin/sh", "-c", "command -v ${n.tool}"], "").trim()
+        let at = capture(["/bin/sh", "-c", "command -v ${n.tool}"], "").trim()
         if !at.is_empty() { say("ok       ${n.tool}: ${n.why}") } else if n.must {
             say("MISSING  ${n.tool}: ${n.why}. Get it: ${n.get}")
             ok = false
         } else { say("absent   ${n.tool}: ${n.why}. Get it: ${n.get}") }
     }
     for t in ["notarytool", "stapler"] {
-        if ask(["xcrun", "--find", t.clone()], "").trim().is_empty() {
+        if capture(["xcrun", "--find", t.clone()], "").trim().is_empty() {
             say("absent   ${t}: notarization needs Xcode's command line tools 13 or later (xcode-select --install)")
         } else {
             say("ok       ${t}: notarization")
@@ -789,7 +789,7 @@ pub fn doctor(profile: str, who: str, keychain: str) -> bool needs { std.sys.Pro
         say("              made by Keychain Access, Certificate Assistant; then open the file that comes")
         say("           Made on another Mac, it is to be exported there with its key, as a .p12, and opened here.")
     }
-    let known = !profile.is_empty() && notarizes(profile, keychain)
+    let known = !profile.is_empty() && profile_works(profile, keychain)
     if known { say("ok       notary: the profile ${profile} signs in") } else {
         if profile.is_empty() {
             say("unseen   notary: macOS does not list its profiles: ./marrow doctor --profile <name> tries one. Make it:")
@@ -849,7 +849,7 @@ priv fn doctor_linux(key: str) -> bool needs { std.sys.Fs, std.sys.Process, std.
         Need { tool: "gh", why: "draft releases on GitHub", get: "https://cli.github.com, then gh auth login", must: false },
     ]
     for n in needs {
-        let there = !ask(["/bin/sh", "-c", "command -v ${n.tool}"], "").trim().is_empty()
+        let there = !capture(["/bin/sh", "-c", "command -v ${n.tool}"], "").trim().is_empty()
         if there { say("ok       ${n.tool}: ${n.why}") } else {
             say("${if n.must { "MISSING" } else { "absent " }}  ${n.tool}: ${n.why}. Get it: ${n.get}")
             if n.must { ok = false }
@@ -877,7 +877,7 @@ priv fn doctor_linux(key: str) -> bool needs { std.sys.Fs, std.sys.Process, std.
 }
 
 /// What building and packaging runs on Linux; for the macOS app when mac.
-priv fn needed(mac: bool) -> Vec<str> needs { std.sys.Process } {
+priv fn linux_tools(mac: bool) -> Vec<str> needs { std.sys.Process } {
     if mac {
         ["clang", "ld.lld", "llvm-strip", drawing(), "zip", "perl", "openssl", "curl", "sha256sum", "git"]
     } else {
@@ -886,13 +886,13 @@ priv fn needed(mac: bool) -> Vec<str> needs { std.sys.Process } {
 }
 
 /// Which of those this machine lacks.
-priv fn lacking(mac: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
-    let out = needed(mac).filter(|t| ask(["/bin/sh", "-c", "command -v ${t}"], "").trim().is_empty())
+priv fn missing_tools(mac: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let out = linux_tools(mac).filter(|t| capture(["/bin/sh", "-c", "command -v ${t}"], "").trim().is_empty())
     if mac { return out }
     if !exists("/usr/local/include/webgpu/wgpu.h") && !exists("/usr/include/webgpu/wgpu.h") { out.push("wgpu-native") }
     // The windows' libraries, by the name each has for whoever links it.
     for lib in ["dbus-1", "fontconfig", "freetype", "harfbuzz", "wayland-client", "xcb", "xcb-randr", "xkbcommon"] {
-        if ask(["sh", "-c", "for f in /usr/lib/*/lib$$0.so /usr/lib/lib$$0.so /usr/lib64/lib$$0.so; do [ ! -e \"$$f\" ] || echo $$f; done", lib.clone()], "").is_empty() {
+        if capture(["sh", "-c", "for f in /usr/lib/*/lib$$0.so /usr/lib/lib$$0.so /usr/lib64/lib$$0.so; do [ ! -e \"$$f\" ] || echo $$f; done", lib.clone()], "").is_empty() {
             out.push("lib$lib")
         }
     }
@@ -903,18 +903,18 @@ priv fn lacking(mac: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
 /// docs/MAC-ON-LINUX.md names; nothing where all is there. On a Mac nothing is installed.
 priv fn tools(mac: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     if !on_linux() { return say("On a Mac nothing is installed: ./marrow doctor says what is missing, with how to get it") }
-    let lacks = lacking(mac)
+    let lacks = missing_tools(mac)
     if lacks.is_empty() { return say("everything is there") }
     say("lacking: ${std.text.join(lacks, ", ")}")
-    let work = ask(["mktemp", "-d"], "").trim().clone()
+    let work = capture(["mktemp", "-d"], "").trim().clone()
     if work.is_empty() { fail Stop { why: "no folder can be made for the script" } }
-    defer { let _ = ask(["rm", "-r", work.clone()], "") }
-    put("${work}/tools.sh", if mac { MAC_TOOLS } else { LINUX_TOOLS })?
+    defer { let _ = capture(["rm", "-r", work.clone()], "") }
+    write_file("${work}/tools.sh", if mac { MAC_TOOLS } else { LINUX_TOOLS })?
     let run: Vec<str> = ["sh", "${work}/tools.sh"]
     // A password is asked by nobody here: sudo that needs one fails.
-    if ask(["id", "-u"], "").trim() != "0" { run = ["sudo", "-n", "sh", "${work}/tools.sh"] }
-    live(run, "")?
-    let still = lacking(mac)
+    if capture(["id", "-u"], "").trim() != "0" { run = ["sudo", "-n", "sh", "${work}/tools.sh"] }
+    run_live(run, "")?
+    let still = missing_tools(mac)
     if !still.is_empty() {
         fail Stop {
             why: "still lacking: ${std.text.join(still, ", ")}",
@@ -925,7 +925,7 @@ priv fn tools(mac: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fa
 }
 
 /// Whether Apple's notary knows the profile: it is asked for what it was sent before, and sent nothing.
-priv fn notarizes(profile: str, keychain: str) -> bool needs { std.sys.Process } {
+priv fn profile_works(profile: str, keychain: str) -> bool needs { std.sys.Process } {
     let words: Vec<str> = ["xcrun", "notarytool", "history", "--keychain-profile", profile.clone()]
     if !keychain.is_empty() {
         words.push("--keychain")

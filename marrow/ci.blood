@@ -47,14 +47,14 @@ priv fn difference(there: str, ours: str) -> str needs { std.sys.Process } {
 
 /// The version of Blood the app in dir pins, "" for none, found as the workflow finds it, no higher than top.
 priv fn pinned(dir: str, top: str) -> str needs { std.sys.Process } {
-    ask(["/usr/bin/env", "GITHUB_WORKSPACE=$top", "sh", "-c", "${PIN}printf %s \"$$version\""], dir).trim().clone()
+    capture(["/usr/bin/env", "GITHUB_WORKSPACE=$top", "sh", "-c", "${PIN}printf %s \"$$version\""], dir).trim().clone()
 }
 
 /// Stops unless what GitHub's machines need of the app in dir is there; gives its path within the repository whose top is top.
 priv fn placed(dir: str, top: str) -> str needs { std.sys.Process } fails { Stop } {
     // git's own word for it: a folder may be reached by a link.
-    let path = if dir == top { "" } else { ask(["git", "rev-parse", "--show-prefix"], dir).trim().clone() }
-    if !path.is_empty() && (!made_of(path, "/-_.") || path.starts_with("-")) {
+    let path = if dir == top { "" } else { capture(["git", "rev-parse", "--show-prefix"], dir).trim().clone() }
+    if !path.is_empty() && (!only_has(path, "/-_.") || path.starts_with("-")) {
         fail Stop { why: "the app stands at ${path} in its repository: a workflow needs a path of letters, digits and - _ . alone", code: 2 }
     }
     if pinned(dir, top).is_empty() {
@@ -78,19 +78,19 @@ priv fn ci(
     force: bool,
 ) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let path = placed(dir, top)?
-    let file = workflow_file(text_of("$top/.github/workflows/build.yml"))
+    let file = workflow_file(read_or_empty("$top/.github/workflows/build.yml"))
     let files: Vec<Wanted> = [
         Wanted { name: ".github/workflows/$file", text: workflow(path, systems).replace("build.yml", file) },
         Wanted { name: ".github/install-blood.sh", text: INSTALLER.clone() },
     ]
     if systems.contains(.Linux) { files.push(Wanted { name: ".github/install-linux.sh", text: LINUX_TOOLS.clone() }) }
-    for i in 0..files.len() { files[i].standing = standing(text_of("$top/${files[i].name}"), files[i].text) }
+    for i in 0..files.len() { files[i].standing = standing(read_or_empty("$top/${files[i].name}"), files[i].text) }
     let changed = files.filter(|f| f.standing == .Changed)
     if !changed.is_empty() && !force {
         let _ = sh(["mkdir", "-p", scratch.clone()], "")?
         for f in changed {
             let ours = "$scratch/${last_name(f.name)}"
-            put(ours, summed(f.text))?
+            write_file(ours, summed(f.text))?
             say("$top/${f.name} is not as marrow wrote it. Yours is kept. What marrow's would take from it (-) and bring (+):")
             say(difference("$top/${f.name}", ours))
         }
@@ -107,7 +107,7 @@ priv fn ci(
         } else if f.standing == .Kept && !force {
             say("kept      ${f.name}: you changed it, and marrow's is what it was")
         } else {
-            put("$top/${f.name}", summed(f.text))?
+            write_file("$top/${f.name}", summed(f.text))?
         }
     }
     if exists("$top/.github/give-files.sh") {
@@ -123,7 +123,7 @@ pub fn workflow_file(there: str) -> str {
 
 /// What a person does once the workflow is there; file is its name.
 priv fn ci_next(dir: str, file: str) needs { std.sys.Fs, std.sys.Stdio } {
-    if tight(text_of("$dir/package.blood")).contains("url:\"file://") {
+    if strip_comments_and_spaces(read_or_empty("$dir/package.blood")).contains("url:\"file://") {
         say("Before a run on GitHub: package.blood fetches a package from file://, a folder of this Mac, which no other machine has. Give it the https address, then: blood pkg lock")
     }
     say("Commit and push it, then start it on the Actions page or with: gh workflow run $file")
