@@ -75,7 +75,7 @@ pub fn main() -> u8 {
             if move r.take_slot(ix) is .Some(lw) {
                 out = a.root.frame(mut lw.session.scene, prim.FrameIn { now: std.perf.now_ns().to_i64() }, layers(a), ui.Id.none())
                 if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
-                for s in out.said { let _ = lw.sh.a11y_announce(s.text, !s.loud) }
+                for s in out.announcements { let _ = lw.sh.a11y_announce(s.text, !s.assertive) }
                 r.restore_slot(ix, move lw)
             }
             for m in out.sends(layers(a), { move e => Msg.Root { e } }) { let _ = r.send(mut a, 0u64, m.clone(), update) }
@@ -88,7 +88,7 @@ pub fn main() -> u8 {
 }
 ```
 
-Leave out no part of the loop: without `out.said` a toast is silent to a screen reader, without `out.sends` nothing the root
+Leave out no part of the loop: without `out.announcements` a toast is silent to a screen reader, without `out.sends` nothing the root
 says reaches `update`, and without `set_idle_wait_ms` a caret does not blink and a toast does not go.
 
 ## What holds for every component

@@ -1,33 +1,42 @@
 namespace prim
 
-/// Pointer selection in `ui`'s one-line fields as a browser's have it. `ui` puts the caret where a
-/// press lands and stops there; this goes on from it, once a frame: a Shift-press extends from
-/// where the caret was, a double click takes the word, a triple the whole field, and a drag goes
-/// on from each, a word at a time after a double click.
+/// Mouse selection in `ui`'s single-line text fields, the way a browser does it.
+///
+/// `ui` only puts the caret where a press lands. This continues from there, once a frame: a
+/// Shift-click extends the selection from where the caret was, a double click selects the word, a
+/// triple click selects the whole field, and a drag extends each of those (by whole words after a
+/// double click).
 pub struct FieldPress {
-    /// The field pressed, while the button is down, and what the press took in it.
+    /// The field being pressed, while the button is down.
     field: ui.Id = ui.Id.none(),
+    /// The byte range that press selected.
     from: u64 = 0,
     to: u64 = 0,
+    /// The click count of that press.
     clicks: u64 = 0,
-    /// Where the focused field's selection began as the frame before had it, for a Shift-press.
-    was: ui.Id = ui.Id.none(),
+    /// The focused field at the frame before, for a Shift-click.
+    last_field: ui.Id = ui.Id.none(),
+    /// Where that field's selection started at the frame before.
     anchor: u64 = 0,
-    /// A press just come, taken a frame later, once `ui` has surely put the caret there.
+    /// A press that just arrived: `(clicks, shift)`. It is handled one frame later, when `ui` has
+    /// certainly put the caret there.
     due: Option<(u64, bool)> = .None,
-    /// The field the last press was in, none when it was in none.
+    /// The field the last press was in, or none when it was in no field.
     took: ui.Id = ui.Id.none(),
 }
 
-/// What a selection from `from..to` reaches with the pointer at byte `at` of `text`: by words
-/// after a double click. Its anchor and its head.
-pub fn reach(text: str, from: u64, to: u64, clicks: u64, at: u64) -> (u64, u64) {
-    let (lo, hi) = if clicks == 2 { word_span(text, at) } else { (at, at) }
-    if lo < from { (to, lo) } else { (from, std.num.max(to, hi)) }
+/// The selection `(anchor, head)` after dragging to byte `at`, starting from the selection `from..to`.
+///
+/// After a double click (`clicks == 2`) it extends by whole words.
+pub fn extend_selection(text: str, from: u64, to: u64, clicks: u64, at: u64) -> (u64, u64) {
+    let (start, end) = if clicks == 2 { word_span(text, at) } else { (at, at) }
+    if start < from { (to, start) } else { (from, std.num.max(to, end)) }
 }
 
-/// Goes on from what `ui` did this frame: `press` the click count and whether Shift was held when
-/// a press came since the frame before, `held` while the button is down. True when it selected.
+/// Continues from what `ui` did this frame. Returns true when it changed the selection.
+///
+/// `press` is `(click count, whether Shift was held)` when a press arrived since the last frame.
+/// `held` is whether the button is down.
 pub fn FieldPress.sync<Msg>(mut p: FieldPress, mut scene: ui.Scene<Msg>, press: Option<(u64, bool)>, held: bool) -> bool {
     if press is .Some(_) {
         p.due = press
@@ -45,20 +54,35 @@ pub fn FieldPress.sync<Msg>(mut p: FieldPress, mut scene: ui.Scene<Msg>, press: 
             let text = field_words(scene, id)
             p.field = id
             p.clicks = if shift { 1 } else { clicks }
-            let (from, to): (u64, u64) = if shift && p.was == id { (p.anchor, p.anchor) } else if clicks == 2 { word_span(text, at) } else if clicks >= 3 { (0, text.len()) } else { (at, at) }
+            let (from, to): (u64, u64) = if shift && p.last_field == id {
+                (p.anchor, p.anchor)
+            } else if clicks == 2 {
+                word_span(text, at)
+            } else if clicks >= 3 {
+                (0, text.len())
+            } else {
+                (at, at)
+            }
             p.from = from
             p.to = to
-            let (a, h) = if p.clicks >= 2 { (p.from, p.to) } else { reach(text, p.from, p.to, 1, at) }
-            if a != h { changed = field_select(mut scene, id, a, h) }
+            let (anchor, head) = if p.clicks >= 2 { (p.from, p.to) } else { extend_selection(text, p.from, p.to, 1, at) }
+            if anchor != head { changed = field_select(mut scene, id, anchor, head) }
         }
     } else if held && !p.field.is_none() && p.field == id && p.clicks < 3 {
+        // A drag: a triple click already selected everything.
         if field_at(scene, id, x) is .Some(at) {
-            let (a, h) = reach(field_words(scene, id), p.from, p.to, p.clicks, at)
-            changed = field_select(mut scene, id, a, h)
+            let (anchor, head) = extend_selection(field_words(scene, id), p.from, p.to, p.clicks, at)
+            changed = field_select(mut scene, id, anchor, head)
         }
     }
     if !held { p.field = ui.Id.none() }
-    p.was = id
-    p.anchor = if field_range(scene) is .Some((f, a, _)) && f == id { a } else if caret_at(scene) is .Some((f, at)) && f == id { at } else { 0 }
+    p.last_field = id
+    p.anchor = if field_range(scene) is .Some((field, anchor, _)) && field == id {
+        anchor
+    } else if caret_at(scene) is .Some((field, at)) && field == id {
+        at
+    } else {
+        0
+    }
     changed
 }

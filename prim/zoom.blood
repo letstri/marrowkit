@@ -1,57 +1,75 @@
 namespace prim
 
-// A picture fitted, zoomed and panned in a viewer, as numbers: each side is `d` points long as
-// drawn, in a room `room` points long, with its point `at` (a share of the side, 0 to 1) at the
-// room's middle. What the viewer looks like is the caller's.
+// The geometry of an image viewer: fit, zoom and pan. No drawing.
+//
+// The functions work on one axis at a time. A side of the picture is `d` points long as drawn, in
+// a viewport `room` points long. `at` is the point of the side (a fraction from 0 to 1) that sits
+// at the middle of the viewport.
 
-/// The scale that fits a `w` by `h` picture in `room_w` by `room_h`, as large as that allows
-/// (a small one grows to it) and never under 0.01; 1 for a picture with no size.
+/// The scale that fits a `w` by `h` picture into `room_w` by `room_h`.
+///
+/// It is as large as fits, so a small picture is enlarged. It is never below 0.01, and 1 for a
+/// picture with no size.
 pub fn fit_scale(w: f32, h: f32, room_w: f32, room_h: f32) -> f32 {
     if w <= 0.0 || h <= 0.0 { return 1.0 }
     std.f32.max(0.01, std.f32.min(room_w / w, room_h / h))
 }
 
-/// Where a side starts: centred in `room` while `d` fits it, else with `at` of it at the
-/// middle, kept over the whole room (no gap at either end).
+/// Where a side of the picture starts in the viewport.
+///
+/// A side that fits is centred. A longer side is placed with its point `at` at the middle, then
+/// clamped so it covers the whole viewport with no gap at either end.
 pub fn zoom_edge(d: f32, room: f32, at: f32) -> f32 {
     if d <= room { return (room - d) / 2.0 }
     std.f32.min(0.0, std.f32.max(room - d, room / 2.0 - at * d))
 }
 
-/// The point of a side that can sit at the middle of `room`, nearest `at`: 0.5 while the side
-/// fits, else kept far enough in that its ends stay over the room.
+/// The point of a side nearest to `at` that can sit at the middle of the viewport.
+///
+/// It is 0.5 while the side fits. For a longer side it is clamped so the ends of the picture stay
+/// at or beyond the ends of the viewport.
 pub fn zoom_mid(d: f32, room: f32, at: f32) -> f32 {
     if d <= room { return 0.5 }
     let half = room / 2.0 / d
     std.f32.min(1.0 - half, std.f32.max(half, at))
 }
 
-/// The point of a side to put at the middle of `room` once it is drawn `d` long, so that what
-/// lay under `p` while it was drawn from `start`, `was` long, stays under `p` (a zoom about the
-/// pointer); its middle for a side that had no length.
+/// The point of a side to put at the middle of the viewport so a zoom keeps the pointer's spot still.
+///
+/// Before the zoom the side started at `start` and was `was` long. After it the side is `d` long.
+/// `p` is the pointer position. Whatever was under `p` stays under `p`. A side that had no length
+/// returns the point for its middle.
 pub fn zoom_keep(p: f32, start: f32, was: f32, d: f32, room: f32) -> f32 {
-    let f = if was > 0.0 { (p - start) / was } else { 0.5 }
-    (room / 2.0 - (p - f * d)) / d
+    let fraction = if was > 0.0 { (p - start) / was } else { 0.5 }
+    (room / 2.0 - (p - fraction * d)) / d
 }
 
-/// Where a box drawn at `d` is laid out: `d` itself while it lies in the viewer, else the largest
-/// box of its shape in the part of it the viewer shows, from that part's corner, drawn larger to
-/// `d` (`ui` lays a box out at whole positive offsets and scales it about a point inside it).
+/// The box to lay out for a picture that is drawn at the box `d` in a `vw` by `vh` viewport.
+///
+/// While `d` lies inside the viewport it is `d` itself. Otherwise it is the largest box of the
+/// same shape inside the visible part of `d`, starting at that part's corner, to be scaled up to
+/// `d` when drawn (`drawn_as`). The reason: `ui` lays a box out at whole, positive offsets and
+/// scales it about a point inside it.
 pub fn laid_for(d: ui.Rect, vw: f32, vh: f32) -> ui.Rect {
     if d.x >= 0.0 && d.y >= 0.0 && d.x + d.w <= vw && d.y + d.h <= vh { return d }
-    let x0 = std.f32.max(0.0, d.x)
-    let y0 = std.f32.max(0.0, d.y)
-    let w = std.f32.min(vw, d.x + d.w) - x0
-    let h = std.f32.min(vh, d.y + d.h) - y0
+    let left = std.f32.max(0.0, d.x)
+    let top = std.f32.max(0.0, d.y)
+    let w = std.f32.min(vw, d.x + d.w) - left
+    let h = std.f32.min(vh, d.y + d.h) - top
     if w <= 0.0 || h <= 0.0 || d.w <= 0.0 || d.h <= 0.0 { return ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
-    let k = std.f32.min(w / d.w, h / d.h)
-    ui.Rect.new(x0, y0, d.w * k, d.h * k)
+    let scale = std.f32.min(w / d.w, h / d.h)
+    ui.Rect.new(left, top, d.w * scale, d.h * scale)
 }
 
-/// The scale and anchor that draw the box laid at `b` at `d` (the same shape).
+/// The scale and the anchor `(scale, anchor_x, anchor_y)` that draw the box laid out at `b` as `d`.
+///
+/// `b` and `d` have the same shape. The anchor is the point of `b` the scale is about, as
+/// fractions from 0 to 1.
 pub fn drawn_as(b: ui.Rect, d: ui.Rect) -> (f32, f32, f32) {
     if b.w <= 0.0 || b.h <= 0.0 { return (1.0, 0.5, 0.5) }
-    let z = d.w / b.w
-    if std.f32.abs(z - 1.0) < 0.0001 { return (1.0, 0.5, 0.5) }
-    (z, std.f32.min(1.0, std.f32.max(0.0, (d.x - b.x) / (b.w * (1.0 - z)))), std.f32.min(1.0, std.f32.max(0.0, (d.y - b.y) / (b.h * (1.0 - z)))))
+    let scale = d.w / b.w
+    if std.f32.abs(scale - 1.0) < 0.0001 { return (1.0, 0.5, 0.5) }
+    let anchor_x = (d.x - b.x) / (b.w * (1.0 - scale))
+    let anchor_y = (d.y - b.y) / (b.h * (1.0 - scale))
+    (scale, std.f32.min(1.0, std.f32.max(0.0, anchor_x)), std.f32.min(1.0, std.f32.max(0.0, anchor_y)))
 }

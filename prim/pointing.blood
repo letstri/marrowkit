@@ -1,37 +1,47 @@
 namespace prim
 
-// A list's one highlight as the pointer moves it, as in a macOS menu: beside `roving` (focus.blood),
-// which is the same highlight moved by keys.
+// The pointer's part in a list's highlight. A list has one highlighted row, as a macOS menu does:
+// the arrow keys move it (`roving` in focus.blood) and so does the pointer, but only when the
+// pointer itself moves. This file detects that, and finds the row under the pointer.
 
-/// Where the pointer was as the last frame was read. Asked once a frame (`moved`), open list or
-/// none, so a list that opens, narrows or scrolls under a still pointer is no move of it.
+/// The pointer position at the last frame, to tell a real pointer move from a list changing under it.
+///
+/// Call `moved` once a frame whether a list is open or not. Then a list that opens, filters or
+/// scrolls under a pointer that stands still does not count as a move.
 @derive(Copy, Eq, Show)
 pub struct Pointing { x: f32 = -1.0, y: f32 = -1.0 }
 
-/// Whether the pointer itself moved since the last call, with no press held: the one thing that
-/// takes a list's highlight from the keyboard.
+/// Whether the pointer moved since the last call, with no button held.
+///
+/// This is the only thing that takes a list's highlight away from the keyboard.
 pub fn Pointing.moved<Msg>(mut p: Pointing, scene: ui.Scene<Msg>) -> bool {
     let (x, y) = pointer_at(scene)
     if x == p.x && y == p.y { return false }
-    // Come from outside the window (or the window come to the front under it), it moved to nothing yet.
-    let inside = p.x >= 0.0 && p.y >= 0.0
+    // The pointer just entered the window (or the window came to the front under it): that is
+    // not a move onto anything yet.
+    let was_inside = p.x >= 0.0 && p.y >= 0.0
     p.x = x
     p.y = y
-    inside && !pointer_held(scene)
+    was_inside && !pointer_held(scene)
 }
 
-/// How long a press may outlast its button before its release is taken for lost: more than any
-/// release waits in the queue.
+/// How long `ui` may hold a press with no button down before the release counts as lost (250 ms).
+///
+/// It is longer than any release waits in the event queue.
 pub const LOST_AFTER: i64 = 250_000_000
 
-/// Watches for a press whose release never came (a native menu, a panel or another view took it):
-/// `ui` would go on holding it, and nothing would take its hover until the next press.
+/// Detects a press whose release never arrived.
+///
+/// A native menu, a panel or another view can swallow the release. `ui` would then keep the press
+/// held, and nothing would get hover until the next press.
 @derive(Copy, Eq, Show)
 pub struct LostPress { since: i64 = 0 }
 
-/// Asked once a frame, with whether a button is really down: true, once, when `ui` has held a press
-/// for `LOST_AFTER` with none down. What to do then is a cancel (`ui.engine.EV_BLUR`), not a
-/// release, which would click what was pressed or drop what was dragged.
+/// Returns true, once, when `ui` has held a press for `LOST_AFTER` while no button is down.
+///
+/// Call it once a frame with `down`, whether a mouse button really is down. When it returns true,
+/// cancel the press (`ui.engine.EV_BLUR`). Do not send a release: that would click what was
+/// pressed or drop what was dragged.
 pub fn LostPress.lost<Msg>(mut l: LostPress, scene: ui.Scene<Msg>, down: bool, now: i64) -> bool {
     if down || !pointer_held(scene) {
         l.since = 0
@@ -43,13 +53,17 @@ pub fn LostPress.lost<Msg>(mut l: LostPress, scene: ui.Scene<Msg>, down: bool, n
     true
 }
 
-/// Which of a list's `rows` the pointer is on, a row's own button counting as its row; none beside
-/// them, on a label, or on the part of a row that its scroll view `view` hides. A row outside that
-/// view (a foot's) is under the pointer when it is what is hovered.
+/// The index of the row in `rows` that the pointer is on, or `.None`.
+///
+/// A button inside a row counts as its row. The pointer is on no row when it is beside the rows,
+/// on a label, or on a part of a row that the scroll view `view` clips. A row outside that scroll
+/// view (a footer row) counts when it is the hovered node.
 pub fn row_under<Msg>(scene: ui.Scene<Msg>, view: ui.Id, rows: [ui.Id]) -> Option<u64> {
     let (x, y) = pointer_at(scene)
-    let on = scene.hovered()
-    let shown = holds(scene, view, x, y)
-    for i in 0..rows.len() { if rows[i] == on || (shown && holds(scene, rows[i], x, y)) { return .Some(i) } }
+    let hovered = scene.hovered()
+    let in_view = holds(scene, view, x, y)
+    for i in 0..rows.len() {
+        if rows[i] == hovered || (in_view && holds(scene, rows[i], x, y)) { return .Some(i) }
+    }
     .None
 }

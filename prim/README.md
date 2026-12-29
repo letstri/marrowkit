@@ -52,7 +52,7 @@ Msg.Root { e } => { let _ = a.root.on(move e, mut c) }
 // 4. After each frame, with the window's scene; the last three outside its borrow.
 let out = a.root.frame(mut scene, prim.FrameIn { now }, layers(a), home)
 if out.cursor is .Some(shape) { let _ = window.set_cursor(shape) }
-for s in out.said { let _ = window.a11y_announce(s.text, !s.loud) }
+for s in out.announcements { let _ = window.a11y_announce(s.text, !s.assertive) }
 for m in out.sends(layers(a), { move e => Msg.Root { e } }) { send(m.clone()) }
 if out.again { invalidate() }
 runner.set_idle_wait_ms(out.wait_ms(60000))
@@ -117,7 +117,7 @@ Leave a filter or a tab out of the key, or each is a new screen.
 | `types(editor)` | an editor the app draws |
 | `anchor` | a panel opens from here: `root.rect(id)` |
 | `tips(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
-| `pressed_once`, `turned_once` | a button of your own (Enter and Space), a switch of your own (Space alone) |
+| `button_keys`, `toggle_keys` | a button of your own (Enter and Space), a switch of your own (Space alone) |
 | `dimmed`, `pending` | can do nothing for now; is at work. Both keep their Tab stop |
 | `listed`, `switches(on)`, `paper` | a list, a switch to a screen reader; hears the pointer and is no Tab stop |
 

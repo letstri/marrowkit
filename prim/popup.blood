@@ -1,19 +1,32 @@
 namespace prim
 
-// What opens over the window from a control and closes again: a menu, a popover, a dialog. One value in
-// the app's state, one message, one `on`, and a result that says what happened and why.
+// The open/closed state of anything that opens over the window from a control: a menu, a
+// popover, a dialog.
+//
+// The app keeps one `Popup` in its state. The trigger, the popup's buttons and the root all send
+// one message type (`PopupMsg`); the app passes each to `Popup.on`, which returns what happened
+// and why (`PopupDid`). `Popup.layer` turns it into a `Layer` for the root.
 
-/// Whether it is open, and what opened it. While it is `busy` with what one of its buttons began nothing a
-/// person does closes it: the app sets that as the work starts, and calls `Popup.done` once it is done, or
-/// takes it back when the work failed, which leaves it open.
+/// Whether a popup is open, and what opened it.
 @derive(Copy, Eq, Show)
-pub struct Popup { open: bool = false, by: Why = Why.Imperative, busy: bool = false }
+pub struct Popup {
+    open: bool = false,
+    /// Why it opened.
+    by: Why = Why.Imperative,
+    /// While set, nothing the person does closes it.
+    ///
+    /// Set it when one of its buttons starts work (a save). Call `Popup.done` when the work
+    /// succeeded, or clear `busy` when it failed, which leaves the popup open.
+    busy: bool = false,
+}
 
-/// What its control, its buttons and the root send. The app hands each to `Popup.on`; one it keeps to
-/// itself changes nothing, so a form not saved stays open: look at `why` first.
+/// What the trigger, the popup's buttons and the root send.
+///
+/// The app passes each to `Popup.on`. A message the app does not pass on changes nothing, so an
+/// unsaved form can refuse to close: look at `why` first.
 @derive(Copy, Eq, Show)
 pub enum PopupMsg {
-    /// Its control was pressed: opens it, or closes it.
+    /// The trigger was pressed: open it, or close it.
     Toggle
     Open { why: Why }
     /// `value` is the app's own: which of its buttons closed it.
@@ -24,17 +37,31 @@ pub enum PopupMsg {
 @derive(Copy, Eq, Show)
 pub enum PopupDid { Nothing, Opened { why: Why }, Closed { why: Why, value: u64 } }
 
-/// Why this message was sent.
-pub fn PopupMsg.why(e: PopupMsg) -> Why { match e { .Toggle => Why.TriggerPress, .Open { why } => why, .Close { why, .. } => why } }
+/// The reason this message was sent.
+pub fn PopupMsg.why(e: PopupMsg) -> Why {
+    match e {
+        .Toggle => Why.TriggerPress,
+        .Open { why } => why,
+        .Close { why, .. } => why,
+    }
+}
 
+/// Applies a message and returns what happened.
 pub fn Popup.on(mut p: Popup, e: PopupMsg) -> PopupDid {
-    // A press on the control of one the pointer opened keeps it open once the pointer goes.
-    if p.open && p.by == Why.TriggerHover && (e is PopupMsg.Toggle | PopupMsg.Open { .. }) && e.why() != Why.TriggerHover {
+    // A popup opened by hover that is then clicked stays open after the pointer leaves: the click
+    // only changes why it is open.
+    let opened_by_hover = p.open && p.by == Why.TriggerHover
+    let asks_to_open = e is PopupMsg.Toggle | PopupMsg.Open { .. }
+    if opened_by_hover && asks_to_open && e.why() != Why.TriggerHover {
         p.by = e.why()
         return PopupDid.Nothing
     }
     if p.busy { return PopupDid.Nothing }
-    let (open, value): (bool, u64) = match e { .Toggle => (!p.open, 0), .Open { .. } => (true, 0), .Close { value, .. } => (false, value) }
+    let (open, value): (bool, u64) = match e {
+        .Toggle => (!p.open, 0),
+        .Open { .. } => (true, 0),
+        .Close { value, .. } => (false, value),
+    }
     if open == p.open { return PopupDid.Nothing }
     p.open = open
     let why = e.why()
@@ -43,43 +70,58 @@ pub fn Popup.on(mut p: Popup, e: PopupMsg) -> PopupDid {
     PopupDid.Opened { why }
 }
 
-/// The work it waited on is done: it closes.
+/// Closes it after the work it was `busy` with has finished.
 pub fn Popup.done(mut p: Popup) { p = Popup { by: p.by } }
 
-/// How one behaves while it is open.
+/// How a popup behaves while it is open.
 @derive(Copy, Eq, Show)
-pub enum Manner {
-    /// Beside the page: a press outside closes it and is taken by what it lands on, Tab goes into it from its
-    /// control and out of it, which closes it, and another window in front leaves it open.
+pub enum PopupKind {
+    /// Non-modal, next to the page. A press outside closes it and still reaches what it lands on.
+    /// Tab goes from the trigger into it and out past its last control, which closes it. It stays
+    /// open while another window is in front.
     Popover
-    /// A popover that also opens once the pointer has rested on its control, and then closes as the pointer
-    /// leaves both, unless the keyboard is in it. Opened so it leaves the keyboard where it is, and a press on
-    /// the control keeps it.
+    /// A hover card: a popover that also opens when the pointer rests on the trigger, and closes
+    /// when the pointer leaves both, unless focus is inside it. Opened by hover it does not take
+    /// focus, and a click on the trigger keeps it open.
     Peek
-    /// In the way of the page: a press outside only closes it, and so do Tab and another window in front.
+    /// A menu. A press outside only closes it and reaches nothing else. Tab closes it, and so
+    /// does another window coming to the front.
     Menu
-    /// In place of the page: it keeps the keyboard and closes by Escape, Cmd+. and its own buttons.
+    /// A modal dialog. It keeps focus inside and closes on Escape, Cmd+. and its own buttons.
     Dialog
-    /// Beside the page as another window: the page goes on working, a press there and Tab leave it open, and
-    /// Escape closes it only while the keyboard is in it.
+    /// A non-modal panel that works like a second window. The page keeps working; a press on the
+    /// page and Tab leave it open, and Escape closes it only while focus is inside it.
     Beside
 }
 
-/// Its layer while it is open, for `layers`: `root` its panel, `from` the control it hangs from (`Id.none` for a
-/// dialog). The keyboard goes as it opens to what in it is marked `first`, else to its first control.
-pub fn Popup.layer<Msg>(p: Popup, how: Manner, root: ui.Id, from: ui.Id, wrap: |PopupMsg| -> Msg) -> Option<Layer<Msg>> {
-    let peeks = how == Manner.Peek
-    if !p.open && !peeks { return .None }
-    let hovered = p.open && p.by == Why.TriggerHover
+/// The popup's layer, to list in `layers`.
+///
+/// `panel` is the node that contains everything the popup draws. `trigger` is the control it
+/// opens from (`Id.none` for a dialog). When it opens, focus goes to the node marked `first`
+/// inside it, else to its first control.
+pub fn Popup.layer<Msg>(p: Popup, kind: PopupKind, panel: ui.Id, trigger: ui.Id, wrap: |PopupMsg| -> Msg) -> Option<Layer<Msg>> {
+    let is_peek = kind == PopupKind.Peek
+    // A closed hover card still needs a layer, so the root can open it when the pointer rests.
+    if !p.open && !is_peek { return .None }
+    let opened_by_hover = p.open && p.by == Why.TriggerHover
+    let on_trigger_hover: Option<Msg> = if !is_peek {
+        .None
+    } else if !p.open {
+        .Some(wrap(PopupMsg.Open { why: .TriggerHover }))
+    } else if opened_by_hover {
+        .Some(wrap(PopupMsg.Close { why: .TriggerHover }))
+    } else {
+        .None
+    }
     .Some(Layer {
-        scope: Scope { root, modal: how == Manner.Dialog, apart: how == Manner.Beside, calm: hovered },
-        waits: !p.open,
-        near: if !peeks { .None } else if !p.open { .Some(wrap(PopupMsg.Open { why: .TriggerHover })) } else if hovered { .Some(wrap(PopupMsg.Close { why: .TriggerHover })) } else { .None },
-        esc: wrap(PopupMsg.Close { why: .EscapeKey }),
-        out: wrap(PopupMsg.Close { why: .OutsidePress }),
-        left: if how == Manner.Dialog { .None } else { .Some(wrap(PopupMsg.Close { why: .FocusOut })) },
-        away: if how == Manner.Menu { .Some(wrap(PopupMsg.Close { why: .WindowBlur })) } else { .None },
-        from,
-        pass: how == Manner.Popover || peeks,
+        scope: Scope { root: panel, modal: kind == PopupKind.Dialog, apart: kind == PopupKind.Beside, calm: opened_by_hover },
+        closed: !p.open,
+        on_trigger_hover,
+        on_escape: wrap(PopupMsg.Close { why: .EscapeKey }),
+        on_outside_press: wrap(PopupMsg.Close { why: .OutsidePress }),
+        on_focus_out: if kind == PopupKind.Dialog { .None } else { .Some(wrap(PopupMsg.Close { why: .FocusOut })) },
+        on_window_blur: if kind == PopupKind.Menu { .Some(wrap(PopupMsg.Close { why: .WindowBlur })) } else { .None },
+        trigger,
+        click_through: kind == PopupKind.Popover || is_peek,
     })
 }

@@ -148,7 +148,7 @@ pub struct Root {
     /// Whether toasts were up as the frame before ended: only time since then ages them.
     toasting: bool = false,
     /// What there is to tell a screen reader, what is pending and since when (-1: said), and the words for that.
-    saying: Vec<Said> = [],
+    saying: Vec<Announcement> = [],
     pends: Vec<(u64, i64)> = [],
     pending_words: str = "Loading",
     /// What waits for typing to rest, and since when (-1: not seen by a frame yet).
@@ -181,7 +181,7 @@ pub struct Root {
     off: bool = false,
     /// The layer a press has just opened again somewhere else (`Context.on`): the same press does not close it.
     anew: ui.Id = ui.Id.none(),
-    /// Whether what has the keyboard leaves Enter to the window (`turned_once`).
+    /// Whether what has the keyboard leaves Enter to the window (`toggle_keys`).
     turns: bool = false,
     /// The rows of the menu open, by their marks, with what shows of each; the one a key lit last; and what a
     /// layer waits for (`Rest`), by its number, and since when (-1 once told).
@@ -255,7 +255,7 @@ pub struct FrameOut {
     /// The layer the pointer came to the control of for long enough, or left (`Layer.near`), by its root.
     near: ui.Id = ui.Id.none(),
     /// What to tell a screen reader now: the loop gives each to `Window.a11y_announce(text, !loud)`.
-    said: Vec<Said> = [],
+    announcements: Vec<Announcement> = [],
     /// Nanoseconds until the root next changes by the clock alone (a caret's blink, a tooltip's
     /// delay, a toast's end, a scroller's): a loop that sleeps wakes by then and calls
     /// `Root.frame` again. 0 for never.
@@ -278,10 +278,10 @@ pub fn FrameOut.sends<Msg: std.Clone>(o: FrameOut, layers: Vec<Layer<Msg>>, wrap
         let m = wrap(RootMsg.Field { field: o.field })
         out.push(m.clone())
     }
-    for (root, why) in o.shut { for l in layers { if l.scope.root == root { if l.says(why) is .Some(m) { out.push(m.clone()) } } } }
-    let n = open_ones(layers)
-    if o.rested && n > 0 && layers[n - 1].rest is .Some(w) { out.push(w.msg.clone()) }
-    if !o.near.is_none() { for l in layers { if l.scope.root == o.near { if l.near is .Some(m) { out.push(m.clone()) } } } }
+    for (root, why) in o.shut { for l in layers { if l.scope.root == root { if l.close_msg(why) is .Some(m) { out.push(m.clone()) } } } }
+    let n = open_count(layers)
+    if o.rested && n > 0 && layers[n - 1].on_pointer_rest is .Some(w) { out.push(w.msg.clone()) }
+    if !o.near.is_none() { for l in layers { if l.scope.root == o.near { if l.on_trigger_hover is .Some(m) { out.push(m.clone()) } } } }
     out
 }
 
@@ -346,7 +346,7 @@ pub fn Root.reveal_at(mut r: Root, list: ui.Id, y: f32, h: f32) { r.show = .Some
 /// where the keyboard goes when nothing holds it.
 pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: Vec<Layer<Msg>>, home: ui.Id) -> FrameOut {
     let out = FrameOut {}
-    let layers = all[0..open_ones(all)]
+    let layers = all[0..open_count(all)]
     reduce_motion(mut scene, f.still)
     // 1. Scroll views, a key's page first.
     if r.page is .Some(to) { r.turn_page(scene, to) }
@@ -468,14 +468,14 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: V
         out.again = true
     }
     r.bound_for = ui.Id.none()
-    out.shut = shutting(scene, layers, [o.scope.root for o in open if o.scope.root != r.anew], Heard { pressed, moved: went, behind: out.left }, { id => boxes.any(|b| b.0 == id.bits) && scene.rect_of(id) is .None })
+    out.shut = layers_to_close(scene, layers, [o.scope.root for o in open if o.scope.root != r.anew], FrameEvents { pressed, moved: went, behind: out.left }, { id => boxes.any(|b| b.0 == id.bits) && scene.rect_of(id) is .None })
     r.anew = ui.Id.none()
     r.down = down
     let (near, near_due) = r.nearing(scene, all, f.now, f.key && !pressed && !down)
     out.near = near
     if near_due > 0 { out.wake(near_due) }
     let waits: Option<(u64, i64)> = .None
-    if !layers.is_empty() && layers[layers.len() - 1].rest is .Some(w) {
+    if !layers.is_empty() && layers[layers.len() - 1].on_pointer_rest is .Some(w) {
         let since = if r.resting is .Some((n, at)) && n == w.n { at } else { f.now }
         if since >= 0 && f.now - since >= w.ns {
             since = -1
@@ -575,12 +575,12 @@ pub fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: V
     if r.toasting && r.toasts.tick(dt) { out.again = true }
     r.toasting = !r.toasts.items.is_empty() && !r.toasts_wait(scene)
     if r.toasting { out.wake(TOAST_TICK) }
-    r.say_toasts()
-    let pends = r.say_pending(scene, f.now)
+    r.announce_toasts()
+    let pends = r.announce_busy(scene, f.now)
     if pends > 0 { out.wake(pends) }
-    let rests = r.say_rested(f.now)
+    let rests = r.announce_due(f.now)
     if rests > 0 { out.wake(rests) }
-    out.said = r.said()
+    out.announcements = r.take_announcements()
     // 9. What is dragged about a layout, and its seams; another app in front ends a drag.
     if out.left && r.dock.dragging() is .Some(_) {
         r.dock.cancel()
@@ -665,13 +665,13 @@ priv fn Root.first_in<Msg>(r: Root, scene: ui.Scene<Msg>, root: ui.Id) -> ui.Id 
 /// tell, and when to look again. `free`: the window has the pointer and no button is down.
 priv fn Root.nearing<Msg>(mut r: Root, scene: ui.Scene<Msg>, all: [Layer<Msg>], now: i64, free: bool) -> (ui.Id, i64) {
     let over = scene.hovered()
-    let (none, n) = (ui.Id.none(), open_ones(all))
+    let (none, n) = (ui.Id.none(), open_count(all))
     let (x, y) = pointer_at(scene)
     // Under what is open lies what hears a press outside it, so there the pointer is told by its place.
     let on: Option<u64> = if n > 0 {
-        if all[n - 1].near is .Some(_) && (if scene.rect_of(all[n - 1].from) is .Some(b) { b.contains(x, y) } else { false }) { .Some(n - 1) } else { .None }
-    } else { all.find_index(|l| l.near is .Some(_) && !over.is_none() && nested(scene, over, l.from)) }
-    let from = if on is .Some(i) { all[i].from } else { none }
+        if all[n - 1].on_trigger_hover is .Some(_) && (if scene.rect_of(all[n - 1].trigger) is .Some(b) { b.contains(x, y) } else { false }) { .Some(n - 1) } else { .None }
+    } else { all.find_index(|l| l.on_trigger_hover is .Some(_) && !over.is_none() && nested(scene, over, l.trigger)) }
+    let from = if on is .Some(i) { all[i].trigger } else { none }
     // What closes under the pointer leaves the hover on what is gone for a frame: it left only if its place is.
     let still = if scene.rect_of(r.near) is .Some(b) { b.contains(x, y) } else { false }
     if free && from != r.near && !still {
@@ -679,10 +679,10 @@ priv fn Root.nearing<Msg>(mut r: Root, scene: ui.Scene<Msg>, all: [Layer<Msg>], 
         r.near_since = now
     }
     // Pressed, or open already: it does not open by this stay of the pointer again.
-    if !free || (on is .Some(i) && !all[i].waits) { r.near_since = -1 }
-    if n > 0 && all[n - 1].near is .Some(_) {
+    if !free || (on is .Some(i) && !all[i].closed) { r.near_since = -1 }
+    if n > 0 && all[n - 1].on_trigger_hover is .Some(_) {
         let l = all[n - 1]
-        let stays = r.inside.contains(l.scope.root) || (if scene.rect_of(l.from) is .Some(a) && scene.rect_of(l.scope.root) is .Some(b) { between(a, b, x, y) } else { true })
+        let stays = r.inside.contains(l.scope.root) || (if scene.rect_of(l.trigger) is .Some(a) && scene.rect_of(l.scope.root) is .Some(b) { between(a, b, x, y) } else { true })
         if stays { r.near_told = none } else if r.near_told != l.scope.root {
             r.near_told = l.scope.root
             return (l.scope.root, 0)
@@ -877,7 +877,7 @@ pub fn Root.caret_on(r: Root) -> bool { !r.caret.off }
 /// makes the app's one message of the root's (`Root.on`).
 pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, wrap: |move RootMsg| -> Msg) {
     // Under a modal layer the window's keys are gated: `over` binds these again over it.
-    if !layers.any(|l| l.scope.modal) { root_keys(mut v, r, layers.all(|l| l.waits || l.scope.apart), wrap) }
+    if !layers.any(|l| l.scope.modal) { root_keys(mut v, r, layers.all(|l| l.closed || l.scope.apart), wrap) }
     let .Some(at) = front_of(layers, r.inside) else {
         if r.escapes() is .Some(m) { v.key(ui.KeyIn.Escape, ui.Mods {}, wrap(m)) }
         return
@@ -887,9 +887,9 @@ pub fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>
     if top.scope.modal { return }
     if top.scope.apart {
         let period: u32 = '.'
-        v.key(ui.KeyIn.Char { ch: period }, ui.Mods { cmd: true }, top.esc.clone())
-    } else if top.pass { catcher(mut v, "under", false, wrap(RootMsg.Off)) } else { catcher(mut v, "catch", true, wrap(RootMsg.Off)) }
-    v.key(ui.KeyIn.Escape, ui.Mods {}, if r.escapes() is .Some(m) { wrap(m) } else { top.esc.clone() })
+        v.key(ui.KeyIn.Char { ch: period }, ui.Mods { cmd: true }, top.on_escape.clone())
+    } else if top.click_through { backdrop(mut v, "under", false, wrap(RootMsg.Off)) } else { backdrop(mut v, "catch", true, wrap(RootMsg.Off)) }
+    v.key(ui.KeyIn.Escape, ui.Mods {}, if r.escapes() is .Some(m) { wrap(m) } else { top.on_escape.clone() })
 }
 
 /// The keys the root binds, in a node of no size: those of a page (`paging`), and those of its groups.
@@ -928,7 +928,7 @@ pub fn over<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>
     }
     if top.scope.modal { return }
     v.stack("over", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill }) { mut v =>
-        if !top.pass { catcher(mut v, "catch", true, wrap(RootMsg.Off)) }
-        v.key(ui.KeyIn.Escape, ui.Mods {}, if r.escapes() is .Some(m) { wrap(m) } else { top.esc.clone() })
+        if !top.click_through { backdrop(mut v, "catch", true, wrap(RootMsg.Off)) }
+        v.key(ui.KeyIn.Escape, ui.Mods {}, if r.escapes() is .Some(m) { wrap(m) } else { top.on_escape.clone() })
     }
 }
