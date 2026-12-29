@@ -286,6 +286,7 @@ test("a component is found first by its own name, however little of it is typed,
   await page.goto("/", { waitUntil: "networkidle" })
   await page.keyboard.press("ControlOrMeta+k")
   const field = page.getByRole("combobox", { name: "Search" }), first = page.getByRole("option").first()
+  await expect(field).toBeFocused()
   for (const [words, name] of [
     ["markdo", /^Markdown/], ["markdown", /^Markdown/], ["md", /^Markdown/], ["gfm", /^Markdown/], ["rich text", /^Markdown/], ["code block", /^Markdown/],
     ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^Toggle buttons/], ["popover", /^Popover/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toasts/], ["resizable", /^(Tabs and panes|Dragged divider)/],

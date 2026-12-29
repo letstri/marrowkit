@@ -1,6 +1,6 @@
 import { read, there } from "./files.ts"
 
-// What MarrowKit is made of, a layer over another. What each stands on is README.md's table, and how a
+// What MarrowKit is made of, a layer over another. What each needs is README.md's table, and how a
 // package is taken alone is all/package.blood: a package in no layer, or in two, stops the build.
 
 export type Layer = { id: string; name: string; line: string; only?: string; on: string[]; parts: { name: string; code?: string; to: string; line: string }[] }
