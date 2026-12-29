@@ -6,7 +6,7 @@ section: Every package
 order: 47
 ---
 
-You need it when your app brings a file along or keeps one: [step 9 of the path](/start/app).
+You need it when your app brings a file along or keeps one: [Make it an application](/start/app).
 
 {{add native}}
 

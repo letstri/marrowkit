@@ -6,7 +6,7 @@ section: Every package
 order: 48
 ---
 
-[Step 11 of the path](/start/updates) puts it in an app. It works once the app is signed and its files are on a server.
+[Update it](/start/updates) puts it in an app. It works once the app is signed and its files are on a server.
 
 {{add update}}
 

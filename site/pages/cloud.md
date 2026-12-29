@@ -1,7 +1,7 @@
 ---
 title: MarrowKit Cloud
 line: You build the app. Cloud signs it, makes the download, and brings the next version to people who have it.
-section: Release
+section: More on releasing
 order: 90
 ---
 

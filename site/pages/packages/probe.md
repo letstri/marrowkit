@@ -6,7 +6,7 @@ section: Every package
 order: 45
 ---
 
-[Step 8 of the path](/start/tests) adds it and writes the first tests.
+[Test it](/start/tests) adds it and writes the first tests.
 
 {{add probe}}
 

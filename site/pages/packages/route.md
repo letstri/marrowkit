@@ -6,7 +6,7 @@ section: Every package
 order: 43
 ---
 
-An app of one screen does not need it. [Step 7 of the path](/start/screens) adds a second screen with it.
+An app of one screen does not need it. [A second screen](/start/screens) adds a second screen with it.
 
 {{add route}}
 
