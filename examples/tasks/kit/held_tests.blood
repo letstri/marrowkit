@@ -429,7 +429,7 @@ impl prim.Rooted for Wm {
     fn as_root(m: Wm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
 }
 
-priv struct Ws { root: prim.Root = prim.Root {}, price: flow.Resource<u64> = w_none(), retried: u64 = 0 }
+priv struct Ws { root: prim.Root = prim.Root {}, price: flow.Resource<u64> = w_none(), retried: u64 = 0, since: i64 = 0 }
 
 priv fn w_none() -> flow.Resource<u64> { flow.Resource {} }
 
@@ -437,7 +437,7 @@ impl ui.App<Wm> for Ws {
     fn draw(s: Ws, mut v: ui.View<Wm>) {
         let t = Theme.dark().rooted(s.root)
         let node = host_under(mut v, s.root, t)
-        suspense(mut v, "price", s.price, Wm.Retry, s.root, t) { mut v =>
+        suspense(mut v, "price", s.price, Wm.Retry, s.root, t, SuspenseOpts { since: s.since }) { mut v =>
             if s.price.value() is .Some(price) { v.text("p", "Price $price", ink(mut v, TEXT_MD, SANS, t.fg)) }
         }
         host_over(mut v, s.root, t)
@@ -504,4 +504,18 @@ test "suspense: a failure says why with Retry, and a value asked for again stays
     p.app.state.price.ask(t0 + 2000 * MS)
     w_at(mut p, t0 + 2500 * MS)
     assert probe.shows(p.scene, "Price 9") && !w_bars(p)
+}
+
+test "suspense: on a screen shown before its data, bars at once and for their least time from then" {
+    let t0 = 5000 * MS
+    // The route waited a second, then showed the screen.
+    let p = probe.open(Ws { since: t0 + 1000 * MS }, 400.0, 300.0)
+    p.app.state.price.ask(t0)
+    w_at(mut p, t0 + 1000 * MS)
+    assert w_bars(p)
+    p.app.state.price.resolve(3, t0 + 1050 * MS)
+    w_at(mut p, t0 + 1100 * MS)
+    assert w_bars(p) && !probe.shows(p.scene, "Price 3")
+    w_at(mut p, t0 + 1000 * MS + flow.SUSPENSE_HOLD)
+    assert !w_bars(p) && probe.shows(p.scene, "Price 3")
 }

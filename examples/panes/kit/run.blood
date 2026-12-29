@@ -67,6 +67,8 @@ pub struct Turn<Msg> {
     pasted: Option<str> = .None,
     /// End the loop after this turn.
     quit: bool = false,
+    /// Draw the window again: `each` changed the state, which only `update` does otherwise.
+    redraw: bool = false,
     /// The window as the system knows it: its handle (for `native`), and its size in points.
     handle: u64 = 0,
     w: f32 = 0.0,
@@ -169,7 +171,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
             host.batch += 1
             r.wake_now()
         }
-        if out.again || pasted is .Some(_) { r.invalidate(RUN_WINDOW) }
+        if out.again || turn.redraw || pasted is .Some(_) { r.invalidate(RUN_WINDOW) }
         // Something drawn asked for a frame at a time of its own (`prim.wake_at`).
         let wait = out.wait_ms(turn.wait_ms)
         if host.root.wake > 0 {
@@ -179,6 +181,16 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         r.set_idle_wait_ms(wait)
     }
     0
+}
+
+/// Has the loop sleep no longer than until the time `at` (the turn's clock, ns); 0 asks nothing.
+///
+///     // in `each`: a route that waits for its data (`route.History.wait`)
+///     if a.nav.settle(a.task.is_pending(), turn.now) { turn.redraw = true }
+///     turn.wake_at(a.nav.wait_due())
+pub fn Turn.wake_at<Msg>(mut turn: Turn<Msg>, at: i64) {
+    if at <= 0 { return }
+    turn.wait_ms = std.num.min(turn.wait_ms, (std.num.max(at - turn.now, 0) / 1000000).to_u64() + 1)
 }
 
 /// One message: the root takes its own first, then the app's `on` gets every message, the
