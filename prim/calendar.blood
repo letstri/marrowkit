@@ -1,29 +1,34 @@
 namespace prim
 
-// A month of days to pick from, and a field that a day is typed in with one of them beside it. What each
-// looks like is a kit's.
+// The behaviour of a calendar (one month of days to pick from) and of a date picker (a field to
+// type a date in, with a calendar beside it). How they look is up to a kit.
 
-/// Where the keyboard goes among days: a day or a week either way, the ends of the week, a month, a year.
+/// A move of the keyboard among the days: one day or one week either way, to the start or end of
+/// the week, by a month, or by a year.
 @derive(Copy, Eq, Show)
 pub enum DayStep { Back, On, Up, Down, WeekStart, WeekEnd, MonthBack, MonthOn, YearBack, YearOn }
 
-/// What a person does in a calendar: a key moves the day it is on (`Step`; the buttons that turn the month say
-/// the same), `Take` picks that day, the pointer is over a day or none (`Point`), goes down on one and up again
-/// (`Press`, `Drop`), and `Escape` lets go of a range half picked.
+/// What a person does in a calendar. `Step`: a key moves the focused day (the buttons that change
+/// the month send the same message). `Take`: picks the focused day. `Point`: the pointer is over a
+/// day, or over none. `Press` and `Drop`: the pointer goes down on a day and comes up again.
+/// `Escape`: abandons a range that is half picked.
 @derive(Copy, Eq)
 pub enum CalendarMsg { Step { by: DayStep }, Take, Point { day: Option<std.time.Date> }, Press { day: std.time.Date }, Drop { day: Option<std.time.Date> }, Escape }
 
-/// What it comes to: a day or a range picked (`from`, `to`), or the first end of a range (`half`).
+/// What `Calendar.on` did: a day or a range was picked (`from`, `to`), or the first end of a range
+/// was picked (`Half`).
 @derive(Copy, Eq, Show)
 pub enum CalendarDid { Nothing, Picked, Half }
 
 priv const FIRST_DAY: std.time.Date = std.time.Date { year: 1, month: std.time.Month(1), day: std.time.Day(1) }
 priv const LAST_DAY: std.time.Date = std.time.Date { year: 9999, month: std.time.Month(12), day: std.time.Day(31) }
 
-/// A calendar: the day the keyboard is on, whose month shows (`day`), the app's word for `today`, what is picked
-/// (`from`, and with `range` `to` as well), the first day and the last there are to pick, which of those
-/// cannot be (`off_days`, and `off_week` for a day of every week), and which day a week starts with, Monday 0. An app
-/// whose days off are many gives those of the months near `day`.
+/// A calendar. `day` is the day the keyboard is on; its month is the one shown. `today` is today's
+/// date, which the app supplies. `from` is the picked day, and with `range` there is also `to`.
+/// `least` and `most` are the first and last days that can be picked. `off_days` are days that
+/// cannot be picked, and `off_week` are weekdays that never can. `week_start` is the weekday a week
+/// starts with, where Monday is 0. An app with many days off only needs to supply those in the
+/// months near `day`.
 @derive(Eq)
 pub struct Calendar {
     day: std.time.Date,
@@ -41,26 +46,28 @@ pub struct Calendar {
     starts: u64 = 0,
 }
 
-/// A calendar on `today`, with nothing picked.
+/// A calendar showing `today`, with nothing picked.
 pub fn Calendar.on_day(today: std.time.Date) -> Calendar { Calendar { day: today, today } }
 
-/// Whether `d` is between the first day and the last.
+/// Whether `d` is within the first and last days that can be picked.
 pub fn Calendar.has(c: Calendar, d: std.time.Date) -> bool { d >= c.least && d <= c.most }
 
 /// Whether `d` is a day off.
 pub fn Calendar.off(c: Calendar, d: std.time.Date) -> bool { c.off_week.contains(week_day(d)) || c.off_days.contains(d) }
 
-/// The day in cell `i` of the six weeks shown, the first of the week the month begins in first.
+/// The date in cell `i` of the six weeks shown. Cell 0 is the first day of the week in which the
+/// month begins.
 pub fn Calendar.cell(c: Calendar, i: u64) -> std.time.Date {
     let first = std.time.Date { day: std.time.Day(1), ..c.day }
     std.time.add_days(first, i.to_i64() - ((week_day(first) + 7 - c.starts % 7) % 7).to_i64())
 }
 
-/// How many days `cell` gives: six weeks, whatever the month, so that nothing under it moves.
+/// The number of cells: always six weeks, whatever the month, so that nothing below the calendar
+/// moves.
 pub const CALENDAR_CELLS: u64 = 42
 
-/// The days from the first to the last of what is picked or, with a range half picked, of what a press where the
-/// pointer or the keyboard is would pick.
+/// The first and last day to highlight: of what is picked, or, while a range is half picked, of the
+/// range that a press at the pointer or at the focused day would pick.
 pub fn Calendar.span(c: Calendar) -> Option<(std.time.Date, std.time.Date)> {
     if c.half is .Some(a) {
         let b = c.over ?? c.day
@@ -70,7 +77,7 @@ pub fn Calendar.span(c: Calendar) -> Option<(std.time.Date, std.time.Date)> {
     .Some((a, if c.range { c.to ?? a } else { a }))
 }
 
-/// Where `by` takes the keyboard, never past the first day or the last.
+/// The day that the step `by` moves the keyboard to. It never goes past the first or the last day.
 pub fn Calendar.step(c: Calendar, by: DayStep) -> std.time.Date {
     let d = c.day
     let col = (week_day(d) + 7 - c.starts % 7) % 7
@@ -93,14 +100,17 @@ priv fn Calendar.near(c: Calendar, d: std.time.Date) -> std.time.Date {
     if d > c.most { c.most } else if d < c.least { c.least } else { d }
 }
 
-/// Whether there is a month before the one shown (`on` false) or after it with a day to pick.
+/// Whether the month can be changed: with `on` false, whether there is a month before the one
+/// shown; otherwise whether there is a month after it. The month must have a day that can be
+/// picked.
 pub fn Calendar.turns(c: Calendar, on: bool) -> bool {
     let first = std.time.Date { day: std.time.Day(1), ..c.day }
     if on { std.time.add_months(first, 1) <= c.most } else { first > c.least }
 }
 
-/// Does what `m` says. The keyboard goes to a day off as to any other, so that one hears that it is there, and
-/// nothing picks it. A month it turns to is said to a screen reader in `words`.
+/// Handles the message `m`. The keyboard can move to a day off like any other day, so that a screen
+/// reader user learns that it is there, but nothing picks it. When the month changes, its name is
+/// announced to a screen reader, using `words`.
 pub fn Calendar.on(mut c: Calendar, m: CalendarMsg, words: DateWords, mut r: Root) -> CalendarDid {
     let was = c.day
     let did = c.does(m)
@@ -157,8 +167,8 @@ priv fn Calendar.take(mut c: Calendar, d: std.time.Date) -> CalendarDid {
     .Picked
 }
 
-/// What an input event on the days asks, their cells `w` by `h`, seven to a row; none to leave it to the
-/// window. `rtl`, the week runs from right to left.
+/// The message for an input event on the grid of days, whose cells are `w` by `h`, seven per row.
+/// `.None` leaves the event to the window. With `rtl` the week runs from right to left.
 pub fn Calendar.input(c: Calendar, ev: ui.InputEvent, w: f32, h: f32, rtl: bool) -> Option<CalendarMsg> {
     let inside = ev.x >= 0.0 && ev.y >= 0.0 && ev.x < w * 7.0 && ev.y < h * 6.0
     let day: Option<std.time.Date> = if inside {
@@ -193,17 +203,20 @@ pub fn Calendar.input(c: Calendar, ev: ui.InputEvent, w: f32, h: f32, rtl: bool)
     }
 }
 
-/// What a person does in a date picker: types in its field, leaves it or presses Enter (`Commit`), opens and
-/// closes its calendar (`Flip`, `Close`), and what they do in that.
+/// What a person does in a date picker: types in the field (`Typed`), leaves the field or presses
+/// Enter (`Commit`), opens or closes the calendar (`Flip`, `Close`), or does something in the
+/// calendar (`Day`).
 @derive(Eq)
 pub enum DateMsg { Typed { text: str }, Commit, Flip, Close { why: Why }, Day { m: CalendarMsg } }
 
-/// What it comes to: another day, or none, in `value`; or the calendar closed with nothing picked.
+/// What `DatePicker.on` did: `value` changed to another day or to none, or the calendar was closed
+/// without a pick.
 @derive(Copy, Eq, Show)
 pub enum DateDid { Nothing, Changed, Closed { why: Why } }
 
-/// A field for a day and a calendar it opens: the `value`, what the field reads (`text`), whether that names no day
-/// there is to pick (`refused`), and whether the calendar is open. Its `cal` has the days there are to pick.
+/// A date field with a calendar that it opens. `value` is the date. `text` is what the field shows.
+/// `refused` is whether that text does not name a day that can be picked. `open` is whether the
+/// calendar is open. `cal` holds the days that can be picked.
 pub struct DatePicker {
     value: Option<std.time.Date> = .None,
     text: str = "",
@@ -219,7 +232,7 @@ pub fn DatePicker.new(cal: Calendar, value: Option<std.time.Date>, words: DateWo
     p
 }
 
-/// Shows `value`, whatever was typed.
+/// Sets the value and shows it, replacing whatever was typed.
 pub fn DatePicker.set(mut p: DatePicker, value: Option<std.time.Date>) {
     p.value = value
     p.text = if value is .Some(d) { p.words.write(d) } else { "" }
@@ -227,7 +240,7 @@ pub fn DatePicker.set(mut p: DatePicker, value: Option<std.time.Date>) {
     p.cal.from = value
 }
 
-/// Does what `m` says.
+/// Handles the message `m`.
 pub fn DatePicker.on(mut p: DatePicker, move m: DateMsg, mut r: Root) -> DateDid {
     match move m {
         .Typed { text } => {
@@ -259,7 +272,7 @@ pub fn DatePicker.on(mut p: DatePicker, move m: DateMsg, mut r: Root) -> DateDid
     }
 }
 
-/// Reads what is typed.
+/// Parses the typed text and applies it.
 priv fn DatePicker.commit(mut p: DatePicker) -> DateDid {
     let was = p.value
     if p.text.trim().is_empty() {
@@ -274,7 +287,8 @@ priv fn DatePicker.commit(mut p: DatePicker) -> DateDid {
     .Nothing
 }
 
-/// What `Root.on` did, heard in `update`: the `field` left is read, as Enter reads it.
+/// Call this in `update` with what `Root.on` returned. When the keyboard leaves `field`, the typed
+/// text is applied, as Enter would.
 pub fn DatePicker.heard(mut p: DatePicker, did: RootDid, field: ui.Id) -> DateDid {
     if did is .FocusMoved { moved } && moved.from == field && moved.to != field { return p.commit() }
     .Nothing
