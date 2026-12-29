@@ -50,7 +50,7 @@ A draft is seen by nobody else until you publish it on its page. It is named by 
 tag, so change that first. Each run keeps its crash symbols too, as `mac-arm64-symbols` and the like, for 90 days: put those of a
 release away with it.
 
-With [MarrowKit Cloud](https://marrowkit.com/cloud) you need none of this: the app's page there adds a shorter workflow by a pull request, or `marrow cloud ci`.
+With [MarrowKit Cloud](https://marrowkit.com/cloud) you need none of this: the app's page there gives a shorter workflow, and so does `marrow cloud ci`.
 
 ## Linux as well
 
