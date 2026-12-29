@@ -25,6 +25,8 @@ marrow-seal public --key <file>                                                 
 The program is marrow's own steps, called with no description:
 
 ```blood
+namespace seal
+
 pub fn main() -> u8 { provide { std.sys.Host } { marrow.seal_main() } }
 ```
 
