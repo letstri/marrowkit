@@ -122,3 +122,45 @@ test "a seal is one block, read back only as it was written" {
     assert app_words(Seal { id: "a.b", version: "1", build: "2" }, SHA) != feed_words("a.b", SHA) && !feed_words("a.b", SHA).starts_with("marrow app")
     assert last_line("a.b.feed.${SHA}\nc2ln\n") == "c2ln" && last_line("c2ln\n") == "c2ln" && last_line("").is_empty()
 }
+priv const MIN: i64 = 60000000000
+priv const HOUR: i64 = 3600000000000
+
+test "a look that got no answer is tried again after 5, 15 and 30 minutes, then every six hours" {
+    let s = Settings {}
+    let p = Plan { next: 0, now: 0, wall: 0 }
+    let at = 0i64
+    for wait in [5 * MIN, 15 * MIN, 30 * MIN, 6 * HOUR, 6 * HOUR] {
+        p.ended(s, false, at)
+        assert p.next == at + wait
+        assert !p.due(s, at + wait - 1, at + wait - 1)
+        assert p.due(s, at + wait, at + wait)
+        at += wait
+    }
+    p.ended(s, true, at)
+    assert p.next == at + 6 * HOUR
+    p.ended(s, false, at)
+    assert p.next == at + 5 * MIN
+}
+
+test "the time between looks counts the hours a computer slept, and gives the network twenty seconds" {
+    let s = Settings {}
+    let p = Plan { next: 6 * HOUR, now: 0, wall: 0 }
+    assert !p.due(s, HOUR, HOUR)
+    // It slept seven hours: the loop's clock stood still, the wall clock went on.
+    assert !p.due(s, HOUR + 1, 8 * HOUR)
+    assert p.next == 8 * HOUR + s.first
+    assert !p.due(s, HOUR + s.first, 8 * HOUR + s.first - 1)
+    assert p.due(s, HOUR + s.first + 1, 8 * HOUR + s.first)
+    // A short sleep with a look far off changes nothing.
+    let q = Plan { next: 6 * HOUR, now: 0, wall: 0 }
+    assert !q.due(s, 1, HOUR)
+    assert q.next == 6 * HOUR
+}
+
+test "a wall clock set back does not put a look further off than one wait" {
+    let s = Settings {}
+    let p = Plan { next: 100 * HOUR, now: 0, wall: 99 * HOUR }
+    assert !p.due(s, MIN, 10 * HOUR)
+    assert p.next == 16 * HOUR
+    assert p.due(s, 6 * HOUR + MIN, 16 * HOUR)
+}

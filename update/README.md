@@ -33,7 +33,8 @@ pub fn main() -> u8 {
   that is left) or `Back` (the last one did not start well). Everything else answers a person who asked.
 - `check(now)` is a person asking, from a menu. Then it says all: looking, how much is here, that this is the newest, or why not.
 - `restart()` is true when the app is to quit now, as it does when a person quits it. `dismiss()` puts away what was read.
-- `wait_ms(now, most)` is how long the loop may sleep. `close()` as the app quits: a download is gone on with next time.
+- `wait_ms(now, most)` is how long the loop may sleep, a minute at most, so a loop whose timer stood still through a sleep
+  looks again soon after waking. `close()` as the app quits: a download is gone on with next time.
 - **`Updates.open` comes before anything that may fail**, right after `asked()`: a new build is only watched to the end from there
   on when the power went during its first start.
 - When a build falls and the one before it was changed meanwhile, or the app itself was, nothing is started, and since no app is left
@@ -46,7 +47,11 @@ pub fn main() -> u8 {
 into the bundle under its signature. `marrow build --identity …` writes the feed and its signature beside the files; all of
 them are served from that folder. Nothing is assumed of the folder's path, nor of the host, which may redirect.
 
-- **It looks** twenty seconds after the start and every six hours (`Settings.first`, `every`).
+- **It looks** twenty seconds after the start and every six hours (`Settings.first`, `every`). A look nobody asked for that
+  gets no answer (no network yet, the host down) says nothing and is tried again after 5, 15 and 30 minutes, then every six
+  hours; an answer puts it back to six hours. The six hours are by the wall clock, so they count the time a computer slept
+  (`std.sys.Clock.now()` stands still while a Mac sleeps); a look due as it wakes waits twenty seconds for the network, and a
+  clock set back never puts a look further off than one wait.
 - **A share.** A feed's `rollout` is how many installs in a hundred take it by themselves. Each keeps a number of its own, never
   sent. A person who asks does not wait for it, except at 0, which holds a release back from everyone.
 - **Another channel**: `Settings.channel`.
