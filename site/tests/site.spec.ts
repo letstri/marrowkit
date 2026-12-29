@@ -373,6 +373,28 @@ test("right to left and in forced colours a page still reads", async ({ page, br
   expect(await page.getByRole("main").getByRole("link", { name: "Install", exact: true }).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid")
 })
 
+test("page views are counted on the real site alone, with nothing kept", async ({ page, context, baseURL }) => {
+  const sent: { event: string; distinct_id: string; properties: Record<string, unknown> }[] = []
+  await context.route(/^https:\/\/eu\.i\./, (r) => { sent.push(r.request().postDataJSON() ?? JSON.parse(r.request().postData()!)); return r.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, body: "{}" }) })
+  await page.goto("/")
+  await page.waitForLoadState("networkidle")
+  expect(sent).toEqual([])
+  await context.route("https://marrowkit.com/**", async (r) => {
+    const u = new URL(r.request().url()), a = await fetch(baseURL + u.pathname + u.search)
+    const { "content-type": type, "content-security-policy": policy } = Object.fromEntries(a.headers)
+    return r.fulfill({ status: a.status, headers: { "content-type": type, "content-security-policy": policy }, body: Buffer.from(await a.arrayBuffer()) }).catch(() => {})
+  })
+  await page.goto("https://marrowkit.com/?utm_source=a&secret=b")
+  await expect.poll(() => sent.length).toBe(1)
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link").first().click()
+  await expect.poll(() => sent.length).toBe(2)
+  expect(sent.map((s) => [s.event, s.properties.$referring_domain])).toEqual([["$pageview", "$direct"], ["$pageview", "marrowkit.com"]])
+  expect(sent[0].properties.utm_source).toBe("a")
+  expect(JSON.stringify(sent)).not.toContain("secret")
+  expect(sent[0].distinct_id).toBe(sent[1].distinct_id)
+  expect(await context.cookies()).toEqual([])
+})
+
 test("the server: headers, types, caching, compression, health", async ({ request }) => {
   const get = (path: string, headers = {}) => request.get(path, { maxRedirects: 0, headers })
   const page = await get("/")

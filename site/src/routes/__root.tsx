@@ -1,6 +1,8 @@
 import { HeadContent, Outlet, Scripts, createRootRoute, useRouterState } from "@tanstack/react-router"
 import { Preferences } from "@ui-sdk/react/preferences"
+import { useEffect } from "react"
 import { Bar, Foot } from "../chrome"
+import { count } from "../count"
 import { early } from "../early"
 import { Missing } from "../missing"
 import { at } from "../pages"
@@ -18,6 +20,7 @@ export const Route = createRootRoute({
 
 function Root() {
   const path = useRouterState({ select: (s) => s.location.pathname })
+  useEffect(() => count(path), [path])
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: early }} /><HeadContent /></head>

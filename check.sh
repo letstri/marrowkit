@@ -66,7 +66,9 @@ private() {
     # The README alone names the app that shows what all this is for.
     grep -vx 'README\.md' "$tmp/files" > "$tmp/unnamed"
     found "$tmp/unnamed" "another application's name" -IE -e "$apps"
-    found "$tmp/files" "a maker's name" -IiE -e "$makers"
+    # The site counts its page views with one of them, and its headers let the browser ask it.
+    grep -vxE 'site/(src/count\.ts|host\.ts|vercel\.json)' "$tmp/files" > "$tmp/unmade"
+    found "$tmp/unmade" "a maker's name" -IiE -e "$makers"
     found "$tmp/ours" "a person's folder or address" -IE -e "$person"
     # Fonts and pictures too: a build can leave its folder in them.
     found "$tmp/ours" "a person's folder in a binary file" -aE -e '/Users/[A-Za-z]'

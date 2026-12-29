@@ -81,6 +81,7 @@ export function Foot({ path }: { path: string }) {
   return (
     <footer className="foot">
       <span>MarrowKit {site.version}, on Blood {site.blood}.</span>
+      <span>Page views are counted without cookies.</span>
       <span className="grow" />
       <a href="https://cloud.marrowkit.com">MarrowKit Cloud</a>
       <a href={at("/llms.txt")}>llms.txt</a>
