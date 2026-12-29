@@ -417,6 +417,6 @@ const bash = (text: string, at: string, env: Record<string, string>) => ran(["ba
 // own address is where a page is, said and never asked. On Linux an AppImage's runtime comes from GitHub, held to its SHA-256; freedesktop.org's
 // is the name of a form of file, never asked; github.com.helper is Git's own setting, in the workflow. scripts.blood is what a machine of GitHub's runs, not this tool.
 const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && f !== "scripts.blood").flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
-same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://cli.github.com", "https://developer.apple.com", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
+same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://developer.apple.com", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
 
 done("the application, field by field")
