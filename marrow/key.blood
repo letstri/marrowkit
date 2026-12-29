@@ -3,8 +3,9 @@ namespace marrow
 // The key a maker signs Linux releases with. Linux has nobody who vouches for makers, so an app knows its own by one
 // Ed25519 key: the private half stays with the maker, the public half is in ship.blood and so in every copy of the app.
 
-/// Where the maker's key for app is: --key, else MARROW_KEY, both a file's path, else the one ./marrow key made here; "-"
-/// when there is none, or when that is what was named: then nothing is signed.
+/// The file of the maker's key for this app: `--key`, else the MARROW_KEY variable, else the
+/// one `./marrow key` made on this machine. "-" when there is none, or when "-" was named: then
+/// nothing is signed.
 priv fn key_path(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Env } {
     let named = flag_value(c.args, "--key")
     if named.is_empty() { named = std.sys.Env.var("MARROW_KEY") ?? "" }
@@ -13,17 +14,18 @@ priv fn key_path(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Env } {
     if exists(own) { own } else { "-" }
 }
 
-/// Where ./marrow key keeps app's key.
+/// Where `./marrow key` keeps this app's key.
 priv fn own_key(app: App) -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
     if !home.starts_with("/") { home = "${std.sys.Env.var("HOME") ?? ""}/.config" }
     "${home}/marrow/${app.id}.pem"
 }
 
-/// What stands before the 32 bytes of a private key in the file OpenSSL reads (RFC 8410).
+/// The bytes that stand before the 32 bytes of an Ed25519 private key in the file OpenSSL
+/// reads (RFC 8410).
 priv const PRIVATE_HEAD: [u8; 16] = [48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32]
 
-/// A seed as a private key's file.
+/// A private key's file (PEM) made from its 32-byte seed.
 pub fn private_file(seed: [u8; 32]) -> str {
     let all: Vec<u8> = []
     for b in PRIVATE_HEAD { all.push(b) }
@@ -31,7 +33,7 @@ pub fn private_file(seed: [u8; 32]) -> str {
     "-----BEGIN PRIVATE KEY-----\n${std.enc.base64_str(all, std.enc.Base64.Standard)}\n-----END PRIVATE KEY-----\n"
 }
 
-/// The seed a private key's file holds, as private_file writes it and as OpenSSL does.
+/// The seed in a private key's file, whether `private_file` or OpenSSL wrote it.
 pub fn seed_of(text: str) -> Option<[u8; 32]> {
     let body = text.trim().replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").trim()
     let all = try { std.enc.base64_decode_vec(std.bytes.of_str(body), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => return .None }
@@ -42,13 +44,14 @@ pub fn seed_of(text: str) -> Option<[u8; 32]> {
     .Some(seed)
 }
 
-/// The public half of the key in a private key's file, as a description gives it.
+/// The public half of the key in a private key's file, in the form ship.blood holds it.
 priv fn public_of(text: str) -> Option<str> {
     let seed = seed_of(text) ?? return .None
     .Some(std.enc.base64_str(std.crypto.ed25519_public(seed), std.enc.Base64.Standard))
 }
 
-/// ship.blood's text with the public half of a key in it; "" when its description cannot be read for that.
+/// The text of ship.blood with the public key `key` put in its description; "" when the
+/// description cannot be found in the text.
 pub fn with_key(text: str, key: str) -> str {
     let toks = tokens(text)
     let app = for i in 0..toks.len() {
@@ -75,7 +78,8 @@ pub fn with_key(text: str, key: str) -> str {
     "${text[0..at]},${gap}linux: marrow.Linux { key: \"${key}\" }${text[at..text.len()]}"
 }
 
-/// Writes text at path in a file of this person's alone, before a byte of it is there; whether it did.
+/// Writes `text` to `path` in a file only this person can read. The file is made with that
+/// permission before any byte is written. Returns whether it worked.
 priv fn kept_private(path: str, text: str) -> bool needs { std.sys.Fs } {
     let file = try { std.sys.AtomicFile.create(path, 384)? } catch { std.sys.IoError { .. } => return false }
     let whole = try { file.write_all(std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
@@ -86,8 +90,9 @@ priv fn kept_private(path: str, text: str) -> bool needs { std.sys.Fs } {
     try { (move file).commit_durable(std.os.SyncMode.Stable)?; true } catch { std.sys.IoError { .. } => false }
 }
 
-/// key: makes the key once, keeps the private half in a file of this person's alone and writes the public half into
-/// ship.blood. Run again it writes the public half of the key there is.
+/// key: makes the app's key once, keeps the private half in a file only this person can read,
+/// and writes the public half into ship.blood. Run again, it writes the public half of the key
+/// that exists.
 priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let path = flag_value(c.args, "--key")
     if path.is_empty() { path = own_key(app) } else if !path.starts_with("/") { path = "${c.dir}/${path}" }
@@ -133,7 +138,8 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
     say("For GitHub, in the environment \"release\": gh secret set MARROW_LINUX_KEY --env release < ${path}")
 }
 
-/// words signed with the key at path, in base64, and proved as an installed app proves it.
+/// Signs `words` with the key at `path` and returns the signature in base64, after checking it
+/// the way an installed app checks it.
 priv fn signature(
     app: App,
     c: Ctx,
@@ -157,7 +163,8 @@ priv fn signature(
     s
 }
 
-/// Stops unless the key at path is there, this person's alone, and named by the description.
+/// Stops unless the key at `path` exists, is readable by this person only, and is the key the
+/// description names.
 priv fn usable(app: App, path: str) needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     if path == "-" { fail Stop { why: "there is no key to sign with", code: 2, next: "./marrow key makes one, or --key <file>" } }
     if !exists(path) { fail Stop { why: "there is no key at ${path}", code: 2, next: "./marrow key makes one" } }
@@ -174,8 +181,9 @@ priv fn usable(app: App, path: str) needs { std.sys.Fs, std.sys.Process } fails 
     }
 }
 
-/// sign on Linux: the AppImage of each processor there is in dist sealed with the key, then the checksums and the feeds,
-/// signed too. It needs nothing but dist, the description and the key, so what one machine built another may sign.
+/// sign, on Linux: seals the AppImage of each processor found in dist with the key, then writes
+/// and signs the checksums and the feeds. It needs only dist, the description and the key, so
+/// one machine can build and another sign.
 priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     usable(app, key)?
     let signed = 0u64
@@ -229,7 +237,7 @@ priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Proce
     run_hooks(app, c, Step.AfterSign)?
 }
 
-/// Ends the AppImage at path with its seal, in place of one it may have.
+/// Ends the AppImage at `path` with its seal (the signature), replacing one it may have.
 priv fn sealed(
     app: App,
     c: Ctx,
