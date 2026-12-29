@@ -53,6 +53,11 @@ pub struct HeldPopup {
     panel: ui.Id = ui.Id.none(),
     /// How many frames in a row drew no panel with this name.
     missed: u64 = 0,
+    /// For a menu: its state, the panels of its open submenus, and the node of its rows, which
+    /// has the keyboard while it is open.
+    menu: Menu = Menu {},
+    subs: Vec<ui.Id> = [],
+    home: ui.Id = ui.Id.none(),
 }
 
 /// How many frames a popup may be open with no panel drawn before the root gives up on it.
@@ -68,12 +73,24 @@ pub fn held_msg<Msg: Rooted>(name: str, e: PopupMsg, kind: PopupKind, trigger: u
 /// The kinds in the order of the digit that `held_panel` writes before the name.
 const HELD_KINDS: [PopupKind; 5] = [PopupKind.Popover, PopupKind.Peek, PopupKind.Menu, PopupKind.Dialog, PopupKind.Beside]
 
+/// The digit `held_home` writes where `held_panel` writes a kind.
+const HELD_HOME: u64 = 9
+
 /// Marks the node as the panel of the held popup `name`, and says what `kind` of popup it is.
-/// The root finds the panel by this mark.
-pub fn held_panel<Msg>(mut v: ui.View<Msg>, name: str, kind: PopupKind) {
+/// The root finds the panel by this mark. `level` is 0, or for the panel of a menu's submenu
+/// how deep it is.
+///
+/// The mark's words are the kind's digit, the level's digit, then the name.
+pub fn held_panel<Msg>(mut v: ui.View<Msg>, name: str, kind: PopupKind, level: u64 = 0) {
     let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
     let digit = HELD_KINDS.find_index(|x| x == kind) ?? 0
-    word_mark(mut v, k, "$digit$name")
+    word_mark(mut v, k, "$digit${std.num.min(level, 9)}$name")
+}
+
+/// Marks the node as the one that has the keyboard while the held menu `name` is open.
+pub fn held_home<Msg>(mut v: ui.View<Msg>, name: str) {
+    let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
+    word_mark(mut v, k, "${HELD_HOME}0$name")
 }
 
 /// The held popup `name`, while it is open.
@@ -146,7 +163,7 @@ pub fn Root.set_busy(mut r: Root, name: str, busy: bool) {
 }
 
 /// The state of the held popup `name`: open with what the root holds, else a closed one.
-pub fn Root.popup(r: Root, name: str) -> Popup { if r.held_named(name) is .Some(h) { h.p.clone() } else { Popup {} } }
+pub fn Root.popup(r: Root, name: str) -> Popup { if r.held_named(name) is .Some(h) { h.p } else { Popup {} } }
 
 /// Reads where the held popups' panels are in the frame just drawn, and returns their layers,
 /// outermost first, for `Root.frame` and `FrameOut.sends`. Call it after each frame.
@@ -157,22 +174,38 @@ pub fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Ms
     let d = scene.slab.v.decl
     let bytes: [u8] = d.bytes.view_of()
     let seen: Vec<str> = []
+    // The panels of open submenus: which popup, how deep, the node.
+    let subs: Vec<(u64, u64, ui.Id)> = []
     for mk in d.marks {
         if mk.extra != MARK_PRIM || mk.aux0 & HELD == 0u32 { continue }
         let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
         if hi > bytes.len() { continue }
-        if hi <= lo { continue }
-        // The first byte is the kind's digit (`held_panel`), the rest the name.
-        let name = std.text.from_utf8_lossy(bytes[lo + 1..hi])
-        let digit = (bytes[lo] - 48u8).to_u64()
+        if hi < lo + 2 { continue }
+        // The kind's digit, the level's digit, then the name (`held_panel`).
+        let name = std.text.from_utf8_lossy(bytes[lo + 2..hi])
+        let (digit, level) = ((bytes[lo] - 48u8).to_u64(), (bytes[lo + 1] - 48u8).to_u64())
         let id = d.id[mk.node.to_u64()]
         let .Some(i) = r.held.find_index(|h| h.name == name) else { continue }
+        if digit == HELD_HOME {
+            r.held[i].home = id
+            continue
+        }
+        if level > 0 {
+            subs.push((i, level, id))
+            continue
+        }
         r.held[i].panel = id
         if digit < HELD_KINDS.len() { r.held[i].kind = HELD_KINDS[digit] }
         seen.push(name.clone())
         if cut_by(scene, id) is .Some(by) { r.fault("the popup \"${name}\" is declared inside ${by}, which cuts it: declare its panel outside") }
     }
-    for i in 0..r.held.len() { r.held[i].missed = if seen.contains(r.held[i].name) { 0 } else { r.held[i].missed + 1 } }
+    for i in 0..r.held.len() {
+        r.held[i].missed = if seen.contains(r.held[i].name) { 0 } else { r.held[i].missed + 1 }
+        // Submenus in the order of their depth.
+        let own = [s for s in subs if s.0 == i]
+        own.sort_by_key(|s| s.1)
+        r.held[i].subs = [s.2 for s in own]
+    }
     for h in r.held {
         if h.missed >= HELD_MISSES { r.fault("the popup \"${h.name}\" was opened, and no panel with that name is drawn") }
     }
@@ -199,6 +232,20 @@ pub fn Root.layers_held<Msg: Rooted + std.Clone>(r: Root) -> Vec<Layer<Msg>> {
     let out: Vec<Layer<Msg>> = []
     for h in r.held {
         if h.panel.is_none() { continue }
+        if h.kind == PopupKind.Menu && h.menu.open() {
+            // What `Menu.layer` builds, with the root's own message for each event.
+            out.push(Layer {
+                scope: Scope { root: h.panel, home: h.home },
+                on_escape: menu_msg<Msg>(h.name, MenuMsg.Close { why: .EscapeKey }),
+                on_outside_press: menu_msg<Msg>(h.name, MenuMsg.Close { why: .OutsidePress }),
+                on_focus_out: .Some(menu_msg<Msg>(h.name, MenuMsg.Close { why: .FocusOut })),
+                on_window_blur: .Some(menu_msg<Msg>(h.name, MenuMsg.Close { why: .WindowBlur })),
+                trigger: h.menu.from,
+                siblings: h.subs.clone(),
+                on_pointer_rest: if h.menu.rest is .Some((n, _)) { .Some(Rest { n, ns: SUB_REST, msg: menu_msg<Msg>(h.name, MenuMsg.Rest) }) } else { .None },
+            })
+            continue
+        }
         let layer = Layer {
             scope: Scope { root: h.panel, modal: h.kind == PopupKind.Dialog, apart: h.kind == PopupKind.Beside, calm: h.p.by == Why.TriggerHover },
             on_escape: held_msg<Msg>(h.name, PopupMsg.Close { why: .EscapeKey }, h.kind, h.trigger),
@@ -235,3 +282,60 @@ priv fn cut_by<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<str> {
 /// Each sentence is kept once. The entry that runs the app prints them; a test reads
 /// `Root.faults` and fails on any.
 pub fn Root.fault(mut r: Root, words: str) { if !r.faults.contains(words) { r.faults.push(words.clone()) } }
+
+/// The message that carries `m` to the held menu `name`.
+pub fn menu_msg<Msg: Rooted>(name: str, move m: MenuMsg) -> Msg { Rooted.root<Msg>(RootMsg.Menu { name: name.clone(), m }) }
+
+/// The state of the held menu `name`: what the root holds while it is open, else a closed one.
+pub fn Root.menu(r: Root, name: str) -> Menu {
+    if r.held_named(name) is .Some(h) { return h.menu.clone() }
+    for m in r.shut_menus { if m.0 == name { return m.1.clone() } }
+    Menu {}
+}
+
+/// How many closed menus keep what was typed on them (a select chooses by letters while shut).
+const SHUT_MENUS: u64 = 4
+
+/// Applies the message `e` to the held menu `name` and returns the row that was chosen, if one
+/// was: its index in `items`, the entries the menu is drawn with.
+///
+/// Ask in `update`, in the arm of the root's messages, once for each menu and select:
+///
+///     Msg.Kit { e } => if r.took(e, "sort", orders(a)) is .Some(at) { a.order = at }
+///
+/// A row that is a check or a radio is reported too: the app turns those on or off. A menu
+/// whose messages no `took` asks for cannot open; the root says so in `Root.faults`.
+pub fn Root.took(mut r: Root, e: RootMsg, name: str, items: [Entry]) -> Option<u64> {
+    let RootMsg.Menu { name: said, m } = e else { return .None }
+    if said != name || r.asked != .Some(name.clone()) { return .None }
+    r.asked = .None
+    let menu = r.menu(name)
+    let did = menu.on(m.clone(), items, mut r)
+    r.held = [h.clone() for h in r.held if h.name != name || menu.open()]
+    r.shut_menus = [x.clone() for x in r.shut_menus if x.0 != name]
+    if menu.open() {
+        if r.held.find_index(|h| h.name == name) is .Some(i) {
+            r.held[i].menu = menu.clone()
+            r.held[i].trigger = menu.from
+        } else {
+            r.held.push(HeldPopup { name: name.clone(), p: Popup { open: true, by: menu.popup.by }, kind: PopupKind.Menu, trigger: menu.from, menu: menu.clone() })
+        }
+    } else if menu != (Menu {}) {
+        r.shut_menus.push((name.clone(), menu.clone()))
+        if r.shut_menus.len() > SHUT_MENUS { r.shut_menus = r.shut_menus[1..].to_vec() }
+    }
+    if did is MenuDid.Took { at, .. } { .Some(at) } else { .None }
+}
+
+/// Opens the held menu `name` from `update`, at the control `from`.
+pub fn Root.open_menu(mut r: Root, name: str, from: ui.Id, items: [Entry]) {
+    r.asked = .Some(name.clone())
+    let _ = r.took(RootMsg.Menu { name: name.clone(), m: MenuMsg.Open { why: .Imperative, from, lit: .First } }, name, items)
+}
+
+/// Called after `update` has had a message: a menu's message that no `took` asked for is a
+/// mistake of the app, and is said. The entry calls it; an app with its own loop may.
+pub fn Root.unasked(mut r: Root) {
+    if r.asked is .Some(name) { r.fault("the menu \"${name}\" was used, and update never asked what it took: call r.took(e, \"${name}\", its entries) where update gets the root's messages") }
+    r.asked = .None
+}
