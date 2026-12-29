@@ -54,8 +54,8 @@ pub struct Model {
     /// Where typing lives, which a press on a control gives the keyboard back to (the draft, a
     /// search field). None: the first field among the stops; with no field, `GivesBack` is not held.
     home: ui.Id = ui.Id.none(),
-    /// Stops that keep the keyboard for their own keys and are never ringed (`prim.Kind.Quiet`:
-    /// selectable text), but those marked so (`prim.quiet`, as a divider is), which need no naming.
+    /// Stops that keep the keyboard for their own keys and are never ringed (`prim.FocusKind.Quiet`:
+    /// selectable text), but those marked so (`prim.no_ring`, as a divider is), which need no naming.
     quiet: Vec<ui.Id> = [],
     /// Surfaces a press-and-drag belongs to (a pan, a scrubber): a stop whose corner lies in the
     /// box of one may send from a press let go away.
@@ -107,9 +107,9 @@ impl<Msg> ui.App<Msg> for Blank {
 
 /// The root's reading of the frame just drawn, as a window's loop has it after each input: the one
 /// place the walk meets `prim`. What the control with the keyboard is stands in `f.kind` after it.
-priv fn turn<S, Msg>(mut f: prim.Root, mut p: Page<S, Msg>, m: Model, key: bool, home: ui.Id) -> prim.Turn {
+priv fn turn<S, Msg>(mut f: prim.Root, mut p: Page<S, Msg>, m: Model, key: bool, home: ui.Id) -> prim.FocusUpdate {
     let layers: Vec<prim.Layer<Msg>> = []
-    f.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), key, still: true, quiet: m.quiet.clone() }, layers, home).turn
+    f.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), key, still: true, quiet: m.quiet.clone() }, layers, home).focus
 }
 
 /// The root as a window has it when it opens.
@@ -230,8 +230,8 @@ priv fn hold_tab<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut out: Walked,
 }
 
 /// What Tab bringing the keyboard to `id` should have told: a move, and the ring on a control alone.
-priv fn judge_tab<S, Msg>(mut out: Walked, p: Page<S, Msg>, id: ui.Id, kind: prim.Kind, t: prim.Turn) {
-    let ring = if kind == prim.Kind.Control { id } else { ui.Id.none() }
+priv fn judge_tab<S, Msg>(mut out: Walked, p: Page<S, Msg>, id: ui.Id, kind: prim.FocusKind, t: prim.FocusUpdate) {
+    let ring = if kind == prim.FocusKind.Control { id } else { ui.Id.none() }
     if t.moved is .None { fault(mut out, p, .TabRing, id, "its focus told as a move", "no move") }
     if t.ring != ring { fault(mut out, p, .TabRing, id, if ring.is_none() { "no ring (it is text or quiet)" } else { "the ring on it" }, ring_text(p, t.ring)) }
 }
@@ -268,7 +268,7 @@ priv fn hold_press_ring<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + st
 }
 
 /// What a turn with the window behind another app should have told, after a press on `id`: no ring.
-priv fn judge_behind<S, Msg>(mut out: Walked, p: Page<S, Msg>, id: ui.Id, t: prim.Turn) {
+priv fn judge_behind<S, Msg>(mut out: Walked, p: Page<S, Msg>, id: ui.Id, t: prim.FocusUpdate) {
     out.behind += 1
     if !t.ring.is_none() { fault(mut out, p, .PressRing, id, "no ring while the window is behind another app", ring_text(p, t.ring)) }
 }
@@ -289,8 +289,8 @@ priv fn hold_gives_back<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + st
     let nothing = fresh()
     for s in all {
         let kind = prim.kind_of(p.scene, nothing, s.0, m.quiet)
-        keeps.push(kind != prim.Kind.Control)
-        if home.is_none() && kind == prim.Kind.Text { home = s.0 }
+        keeps.push(kind != prim.FocusKind.Control)
+        if home.is_none() && kind == prim.FocusKind.Text { home = s.0 }
     }
     if home.is_none() { return }
     for i in 0..all.len() {
@@ -310,7 +310,7 @@ priv fn hold_gives_back<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + st
         if p.scene.focused() == home || p.scene.rect_of(home) is .None { continue }
         // A press that puts the keyboard in other text (Rename, Reply) or in the layer it opened
         // left it where it should be.
-        if (!p.scene.focused().is_none() && f.kind == prim.Kind.Text) || on_opened(p, before) { continue }
+        if (!p.scene.focused().is_none() && f.kind == prim.FocusKind.Text) || on_opened(p, before) { continue }
         if t.ask != home {
             fault(mut out, p, .GivesBack, id, "the keyboard asked back to ${describe(p.scene, home)} after a press on it", "the keyboard left on ${describe(p.scene, p.scene.focused())}")
             continue
@@ -376,8 +376,8 @@ priv fn hold_blur<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Stor
 
 /// What a control gone with the keyboard should have told: its blur in the first frame without it
 /// (`gone`), and nothing in the one after (`after`).
-priv fn judge_blur(mut out: Walked, name: str, id: ui.Id, gone: prim.Turn, after: prim.Turn) {
-    if gone.moved != .Some(prim.Moved { from: id, to: ui.Id.none(), gone: true, came: prim.Came.Keys }) {
+priv fn judge_blur(mut out: Walked, name: str, id: ui.Id, gone: prim.FocusUpdate, after: prim.FocusUpdate) {
+    if gone.moved != .Some(prim.FocusMove { from: id, to: ui.Id.none(), gone: true, source: prim.FocusSource.Keys }) {
         out.faults.push(Fault { rule: .Blur, control: name.clone(), expected: "its blur told as it left the window with the keyboard", got: if gone.moved is .None { "no move told" } else { "another move told" } })
     }
     if after.moved is .Some(_) { out.faults.push(Fault { rule: .Blur, control: name.clone(), expected: "its blur told once", got: "told again" }) }

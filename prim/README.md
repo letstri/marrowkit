@@ -72,7 +72,7 @@ fn layers(a: App) -> Vec<prim.Layer<Msg>> {
 }
 ```
 
-`panel` is the id of the node that holds all the panel draws, `control` what it hangs from, marked `prim.anchor`. The keyboard goes to what is marked `prim.first(mut v)`, else
+`panel` is the id of the node that holds all the panel draws, `control` what it hangs from, marked `prim.anchor`. The keyboard goes to what is marked `prim.autofocus(mut v)`, else
 to the first control, and back when it closes. `a.size.on(e)` says why it opened or closed (`prim.Why`); an app refuses a close
 by not passing the message on.
 

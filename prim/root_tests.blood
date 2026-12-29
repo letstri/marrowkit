@@ -22,13 +22,13 @@ priv fn rf_draw(s: Rf, mut v: ui.View<Rm>) {
             if s.show { v.field("name", "Name", s.v, ui.FieldSpec {}, { move t => Rm.Text { s: t } }) }
             if !s.bare { v.button("ok", "OK", Rm.Tap) }
             v.button("go", "Go", Rm.Tap)
-            if s.quiet { quiet(mut v, .Some(true)) }
+            if s.quiet { no_ring(mut v, .Some(true)) }
             v.row("words", ui.Box { w: .Fixed { pt: 120.0 }, h: .Fixed { pt: 20.0 } }) { mut v => v.text("t", "Some words", ui.StyleId.none()) }
             v.on_click(Rm.Tap)
-            reads(mut v)
+            text_cursor(mut v)
             v.row("link", ui.Box { w: .Fixed { pt: 120.0 }, h: .Fixed { pt: 20.0 } }) { mut v => v.text("t", "A link", ui.StyleId.none()) }
             v.on_click(Rm.Tap)
-            link(mut v)
+            link_cursor(mut v)
             v.scroll("rows", ui.Box { w: .Fixed { pt: 120.0 }, h: .Fixed { pt: 60.0 } }) { mut v =>
                 for i in 0..20u64 { v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 20.0 } }) { mut v => v.text("t", "Row", ui.StyleId.none()) } }
             }
@@ -89,7 +89,7 @@ priv fn rf_frame(mut w: ui.Scene<Rm>, mut s: Rf, now: i64, home: ui.Id) -> Frame
 
 /// Gives the keyboard where the turn asks, as `Root.took` has `ui` do, and draws the frame after.
 priv fn rf_give(mut w: ui.Scene<Rm>, mut sh: ui.Window, mut s: Rf, o: FrameOut) {
-    if !o.turn.ask.is_none() { w.input_with(mut s, .Focus { id: o.turn.ask }, rf_draw, rf_heard) }
+    if !o.focus.ask.is_none() { w.input_with(mut s, .Focus { id: o.focus.ask }, rf_draw, rf_heard) }
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, rf_draw)
 }
 
@@ -131,7 +131,7 @@ priv fn rf_pressed(mut w: ui.Scene<Rm>, mut s: Rf, id: ui.Id) -> FrameOut {
 priv fn rf_tipped(_s: Rf, mut v: ui.View<Rm>) {
     v.col("page", ui.Box {}) { mut v =>
         v.button("a", "A", Rm.Tap)
-        tips(mut v, "Does A")
+        tooltip(mut v, "Does A")
         v.button("b", "B", Rm.Tap)
     }
 }
@@ -143,58 +143,58 @@ test "root: blur is told whatever takes focus away, and a control that leaves th
     let (w, sh, s) = rf_open()
     let p = rf_page()
     rf_click(mut w, mut s, p.child("name"))
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.moved == .Some(Moved { from: ui.Id.none(), to: p.child("name"), gone: false, came: Came.Pointer })
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.moved is .None
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.moved == .Some(FocusMove { from: ui.Id.none(), to: p.child("name"), gone: false, source: FocusSource.Pointer })
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.moved is .None
     rf_click(mut w, mut s, p.child("ok"))
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.moved == .Some(Moved { from: p.child("name"), to: p.child("ok"), gone: false, came: Came.Pointer })
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.moved == .Some(FocusMove { from: p.child("name"), to: p.child("ok"), gone: false, source: FocusSource.Pointer })
     w.input_with(mut s, .Key { key: .Tab }, rf_draw, rf_heard)
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.moved == .Some(Moved { from: p.child("ok"), to: p.child("go"), gone: false, came: Came.Keys })
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.moved == .Some(FocusMove { from: p.child("ok"), to: p.child("go"), gone: false, source: FocusSource.Keys })
     w.input_with(mut s, .Focus { id: p.child("name") }, rf_draw, rf_heard)
     let _ = rf_frame(mut w, mut s, 0, rf_none())
     s.show = false
     rf_redraw(mut w, mut sh, s)
     let gone = rf_frame(mut w, mut s, 0, rf_none())
-    assert gone.turn.moved == .Some(Moved { from: p.child("name"), to: ui.Id.none(), gone: true, came: Came.Keys }) && gone.again && gone.told() is .Some(_)
+    assert gone.focus.moved == .Some(FocusMove { from: p.child("name"), to: ui.Id.none(), gone: true, source: FocusSource.Keys }) && gone.again && gone.focus_changed() is .Some(_)
 }
 
 test "root: the ring goes round a control the keyboard brought focus to, never after a press, never round text, never behind" {
     let (w, _sh, s) = rf_open()
     let p = rf_page()
     rf_click(mut w, mut s, p.child("ok"))
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.ring.is_none()
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.ring.is_none()
     w.input_with(mut s, .Key { key: .Char { ch: 'a' } }, rf_draw, rf_heard)
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.ring.is_none()
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.ring.is_none()
     w.input_with(mut s, .Key { key: .Tab }, rf_draw, rf_heard)
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.ring == p.child("go") && s.root.ring == p.child("go")
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.ring == p.child("go") && s.root.ring == p.child("go")
     // The window behind: no ring, focus where it was, and the frame says the window left.
     let layers = rf_layers(s)
     let behind = s.root.frame(mut w, FrameIn { now: 0, key: false }, layers, rf_none())
-    assert behind.turn.ring.is_none() && behind.turn.moved is .None && behind.left && behind.again
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.ring == p.child("go")
+    assert behind.focus.ring.is_none() && behind.focus.moved is .None && behind.left && behind.again
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.ring == p.child("go")
     // A field reached by the keyboard shows its caret, not a ring: the root finds it is text.
     w.input_with(mut s, .Focus { id: p.child("name") }, rf_draw, rf_heard)
     let t2 = rf_frame(mut w, mut s, 0, rf_none())
-    assert t2.turn.moved is .Some(_) && t2.turn.ring.is_none() && s.root.kind == Kind.Text
+    assert t2.focus.moved is .Some(_) && t2.focus.ring.is_none() && s.root.kind == FocusKind.Text
 }
 
 test "root: a focus asked for is asked again until it lands, and one that never comes is let go as a blur" {
     let (w, _sh, s) = rf_open()
     let p = rf_page()
     s.root.give(p.child("go"))
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.ask == p.child("go")
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.ask == p.child("go")
     w.input_with(mut s, .Focus { id: p.child("go") }, rf_draw, rf_heard)
     let t = rf_frame(mut w, mut s, 0, rf_none())
-    assert t.turn.moved == .Some(Moved { from: ui.Id.none(), to: p.child("go"), gone: false, came: Came.Asked }) && t.turn.ask.is_none() && t.turn.ring == p.child("go")
+    assert t.focus.moved == .Some(FocusMove { from: ui.Id.none(), to: p.child("go"), gone: false, source: FocusSource.Asked }) && t.focus.ask.is_none() && t.focus.ring == p.child("go")
     let gone = p.child("never")
     s.root.give(gone)
     let asks: u64 = 0
     let last = rf_frame(mut w, mut s, 0, rf_none())
-    while last.turn.ask == gone {
+    while last.focus.ask == gone {
         asks += 1
         last = rf_frame(mut w, mut s, 0, rf_none())
     }
-    assert asks == FOCUS_TRIES && last.turn.moved == .Some(Moved { from: gone, to: p.child("go"), gone: true, came: Came.Asked })
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn == Turn { ring: p.child("go") }
+    assert asks == FOCUS_TRIES && last.focus.moved == .Some(FocusMove { from: gone, to: p.child("go"), gone: true, source: FocusSource.Asked })
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus == FocusUpdate { ring: p.child("go") }
 }
 
 test "root: a press on a control acts and gives the keyboard back home; text and quiet surfaces keep it" {
@@ -206,18 +206,18 @@ test "root: a press on a control acts and gives the keyboard back home; text and
     let _ = rf_frame(mut w, mut s, 0, home)
     rf_click(mut w, mut s, p.child("ok"))
     let t = rf_frame(mut w, mut s, 0, home)
-    assert s.taps == 1 && t.turn.ask == home && t.turn.ring.is_none()
+    assert s.taps == 1 && t.focus.ask == home && t.focus.ring.is_none()
     rf_give(mut w, mut sh, mut s, t)
     let back = rf_frame(mut w, mut s, 0, home)
-    assert w.focused() == home && back.turn.moved is .Some(m) && m.came == Came.Pointer && back.turn.ring.is_none() && back.turn.ask.is_none()
+    assert w.focused() == home && back.focus.moved is .Some(m) && m.source == FocusSource.Pointer && back.focus.ring.is_none() && back.focus.ask.is_none()
     // A press on text keeps the keyboard there.
     rf_click(mut w, mut s, home)
-    assert rf_frame(mut w, mut s, 0, home).turn.ask.is_none()
+    assert rf_frame(mut w, mut s, 0, home).focus.ask.is_none()
     // A surface a primitive marked quiet keeps it too, with nothing passed in.
     s.quiet = true
     rf_redraw(mut w, mut sh, s)
     rf_click(mut w, mut s, p.child("go"))
-    assert rf_frame(mut w, mut s, 0, home).turn.ask.is_none() && w.focused() == p.child("go") && s.root.kind == Kind.Quiet
+    assert rf_frame(mut w, mut s, 0, home).focus.ask.is_none() && w.focused() == p.child("go") && s.root.kind == FocusKind.Quiet
     // So does the text a press selected in (`Root.press`), until focus leaves it.
     s.quiet = false
     rf_redraw(mut w, mut sh, s)
@@ -225,14 +225,14 @@ test "root: a press on a control acts and gives the keyboard back home; text and
     let _ = rf_frame(mut w, mut s, 0, home)
     s.root.press(Press { push: .Down, x: 0.0, y: 0.0, group: p, owner: p.child("words") })
     rf_click(mut w, mut s, p.child("words"))
-    assert rf_frame(mut w, mut s, 0, home).turn.ask.is_none() && s.root.kind == Kind.Quiet
+    assert rf_frame(mut w, mut s, 0, home).focus.ask.is_none() && s.root.kind == FocusKind.Quiet
     w.input_with(mut s, .Focus { id: home }, rf_draw, rf_heard)
     let _ = rf_frame(mut w, mut s, 0, home)
     assert s.root.pressed.is_none()
     // The keyboard reaching a control keeps it there, ringed.
     w.input_with(mut s, .Key { key: .Tab }, rf_draw, rf_heard)
     let keyed = rf_frame(mut w, mut s, 0, home)
-    assert keyed.turn.ask.is_none() && keyed.turn.ring == p.child("ok")
+    assert keyed.focus.ask.is_none() && keyed.focus.ring == p.child("ok")
 }
 
 test "root: a focus asked for wins over the home, whichever comes first" {
@@ -241,19 +241,19 @@ test "root: a focus asked for wins over the home, whichever comes first" {
     let home = p.child("name")
     s.root.give(p.child("go"))
     rf_click(mut w, mut s, p.child("ok"))
-    assert rf_frame(mut w, mut s, 0, home).turn.ask == p.child("go")
+    assert rf_frame(mut w, mut s, 0, home).focus.ask == p.child("go")
     let (w2, sh2, s2) = rf_open()
     w2.input_with(mut s2, .Focus { id: home }, rf_draw, rf_heard)
     let _ = w2.step_with(s2, mut sh2, ui.OutlineText {}, rf_draw)
     let _ = rf_frame(mut w2, mut s2, 0, home)
     rf_click(mut w2, mut s2, p.child("ok"))
-    assert rf_frame(mut w2, mut s2, 0, home).turn.ask == home
+    assert rf_frame(mut w2, mut s2, 0, home).focus.ask == home
     s2.root.give(p.child("go"))
     let t = rf_frame(mut w2, mut s2, 0, home)
-    assert t.turn.ask == p.child("go")
+    assert t.focus.ask == p.child("go")
     rf_give(mut w2, mut sh2, mut s2, t)
     let landed = rf_frame(mut w2, mut s2, 0, home)
-    assert w2.focused() == p.child("go") && landed.turn.ask.is_none() && landed.turn.ring == p.child("go")
+    assert w2.focused() == p.child("go") && landed.focus.ask.is_none() && landed.focus.ring == p.child("go")
     let _ = sh
 }
 
@@ -269,15 +269,15 @@ test "root: a layer takes the keyboard as it opens and gives it back to what ope
     s.open = true
     rf_redraw(mut w, mut sh, s)
     let t = rf_frame(mut w, mut s, 0, home)
-    assert t.turn.ask == find
+    assert t.focus.ask == find
     rf_give(mut w, mut sh, mut s, t)
     let _ = rf_frame(mut w, mut s, 0, home)
     s.open = false
     rf_redraw(mut w, mut sh, s)
     let shut = rf_frame(mut w, mut s, 0, home)
-    assert shut.turn.ask == p.child("ok")
+    assert shut.focus.ask == p.child("ok")
     rf_give(mut w, mut sh, mut s, shut)
-    assert rf_frame(mut w, mut s, 0, home).turn.ring == p.child("ok")
+    assert rf_frame(mut w, mut s, 0, home).focus.ring == p.child("ok")
     // Opened by a press: closed, the keyboard goes home.
     rf_click(mut w, mut s, p.child("ok"))
     let o = rf_frame(mut w, mut s, 0, home)
@@ -285,16 +285,16 @@ test "root: a layer takes the keyboard as it opens and gives it back to what ope
     s.open = true
     rf_redraw(mut w, mut sh, s)
     let pressed = rf_frame(mut w, mut s, 0, home)
-    assert pressed.turn.ask == find
+    assert pressed.focus.ask == find
     rf_give(mut w, mut sh, mut s, pressed)
     let _ = rf_frame(mut w, mut s, 0, home)
     rf_click(mut w, mut s, ui.key("root").child("list").child("pick"))
-    assert rf_frame(mut w, mut s, 0, home).turn.ask == find
+    assert rf_frame(mut w, mut s, 0, home).focus.ask == find
     w.input_with(mut s, .Focus { id: find }, rf_draw, rf_heard)
     let _ = rf_frame(mut w, mut s, 0, home)
     s.open = false
     rf_redraw(mut w, mut sh, s)
-    assert rf_frame(mut w, mut s, 0, home).turn.ask == home
+    assert rf_frame(mut w, mut s, 0, home).focus.ask == home
 }
 
 /// The list opened by the pointer from the name field, the window's home, and what Escape gives back:
@@ -317,7 +317,7 @@ priv fn rf_by_hand(apart: bool) needs { std.test.Asserts } {
     if !apart {
         // Read once before the layer is drawn: the press gives the keyboard home, and that lands as the layer opens.
         let o = rf_frame(mut w, mut s, 0, home)
-        assert o.turn.ask == home
+        assert o.focus.ask == home
         rf_give(mut w, mut sh, mut s, o)
     }
     s.open = true
@@ -375,7 +375,7 @@ test "root: a modal layer keeps the keyboard inside it" {
     assert w.focused() == find
     let _ = rf_frame(mut w, mut s, 0, home)
     w.input_with(mut s, .Focus { id: p.child("ok") }, rf_draw, rf_heard)
-    assert rf_frame(mut w, mut s, 0, home).turn.ask == find
+    assert rf_frame(mut w, mut s, 0, home).focus.ask == find
 }
 
 test "root: Escape closes the top layer, and a press off its panel closes it and reaches nothing under it" {
@@ -550,14 +550,14 @@ test "root: a panel goes on the side asked, flips where it does not fit and the 
 }
 
 test "root: a window of equal rows is those in view and a few past each edge" {
-    assert window(0, 30.0, 0.0, 90.0, 8) == Window { first: 0, end: 0, before: 0.0, after: 0.0 }
-    assert window(10000, 30.0, 0.0, 90.0, 8) == Window { first: 0, end: 11, before: 0.0, after: 299670.0 }
-    assert window(10000, 30.0, 3000.0, 90.0, 8) == Window { first: 92, end: 111, before: 2760.0, after: 296670.0 }
-    assert window(10000, 30.0, 299910.0, 90.0, 8) == Window { first: 9989, end: 10000, before: 299670.0, after: 0.0 }
+    assert visible_rows(0, 30.0, 0.0, 90.0, 8) == VisibleRows { first: 0, end: 0, before: 0.0, after: 0.0 }
+    assert visible_rows(10000, 30.0, 0.0, 90.0, 8) == VisibleRows { first: 0, end: 11, before: 0.0, after: 299670.0 }
+    assert visible_rows(10000, 30.0, 3000.0, 90.0, 8) == VisibleRows { first: 92, end: 111, before: 2760.0, after: 296670.0 }
+    assert visible_rows(10000, 30.0, 299910.0, 90.0, 8) == VisibleRows { first: 9989, end: 10000, before: 299670.0, after: 0.0 }
     // A view not laid out yet (no height) still builds a row; fewer rows than the view holds all.
-    assert window(100, 30.0, 0.0, 0.0, 0) == Window { first: 0, end: 1, before: 0.0, after: 2970.0 }
-    assert window(3, 30.0, 0.0, 900.0, 8) == Window { first: 0, end: 3, before: 0.0, after: 0.0 }
-    assert window(5, 0.0, 0.0, 90.0, 8).end == 0
+    assert visible_rows(100, 30.0, 0.0, 0.0, 0) == VisibleRows { first: 0, end: 1, before: 0.0, after: 2970.0 }
+    assert visible_rows(3, 30.0, 0.0, 900.0, 8) == VisibleRows { first: 0, end: 3, before: 0.0, after: 0.0 }
+    assert visible_rows(5, 0.0, 0.0, 90.0, 8).end == 0
 }
 
 test "root: a tooltip's words are kept on its control and no screen reader hears them" {
@@ -579,10 +579,10 @@ test "root: with no layers and no home, a surface named quiet is never ringed an
     // Reached by the keyboard: a control is ringed, the same node named quiet is not.
     w.input_with(mut s, .Focus { id: p.child("go") }, rf_draw, rf_heard)
     let plain = s.root.frame(mut w, FrameIn { now: 0, still: true }, none, ui.Id.none())
-    assert plain.turn.moved is .Some(_) && plain.turn.ring == p.child("go") && s.root.kind == Kind.Control
+    assert plain.focus.moved is .Some(_) && plain.focus.ring == p.child("go") && s.root.kind == FocusKind.Control
     let fresh = Root {}
     let named = fresh.frame(mut w, FrameIn { now: 0, still: true, quiet: [p.child("go")] }, none, ui.Id.none())
-    assert named.turn.moved is .Some(_) && named.turn.ring.is_none() && fresh.kind == Kind.Quiet && named.turn.ask.is_none()
+    assert named.focus.moved is .Some(_) && named.focus.ring.is_none() && fresh.kind == FocusKind.Quiet && named.focus.ask.is_none()
     // Pressed, with a home: a control gives the keyboard back, the quiet one keeps it.
     let home = p.child("name")
     let held = Root {}
@@ -590,9 +590,9 @@ test "root: with no layers and no home, a surface named quiet is never ringed an
     let _ = held.frame(mut w, FrameIn { now: 0, still: true, quiet: [p.child("go")] }, none, home)
     rf_click(mut w, mut s, p.child("go"))
     let kept = held.frame(mut w, FrameIn { now: 0, still: true, quiet: [p.child("go")] }, none, home)
-    assert kept.turn.ask.is_none() && kept.turn.ring.is_none() && w.focused() == p.child("go")
+    assert kept.focus.ask.is_none() && kept.focus.ring.is_none() && w.focused() == p.child("go")
     rf_click(mut w, mut s, p.child("ok"))
-    assert held.frame(mut w, FrameIn { now: 0, still: true, quiet: [p.child("go")] }, none, home).turn.ask == home
+    assert held.frame(mut w, FrameIn { now: 0, still: true, quiet: [p.child("go")] }, none, home).focus.ask == home
 }
 
 priv struct Tf { e: edit.Editor = edit.Editor {}, sel: Selection = Selection {}, root: Root = Root {}, many: u64 = 1, tip: str = "Does A", taps: u64 = 0 }
@@ -611,9 +611,9 @@ priv fn tf_draw(s: Tf, mut v: ui.View<Tm>) {
             select_input(mut v, s.sel, g, g, i, { p => Tm.Sel { p } })
         }
         v.button("a", "A", Tm.Tap)
-        tips(mut v, s.tip)
+        tooltip(mut v, s.tip)
         v.button("b", "B", Tm.Tap)
-        tips(mut v, "Does B")
+        tooltip(mut v, "Does B")
     }
 }
 
@@ -650,7 +650,7 @@ test "root: an editor the app draws is text: no ring, the I-beam, its caret lit 
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, tf_draw)
     let o = tf_turn(mut w, mut sh, mut s, .Focus { id: draft }, 1000)
-    assert w.focused() == draft && s.root.kind == Kind.Text && o.turn.ring.is_none() && s.root.caret.since == 1000
+    assert w.focused() == draft && s.root.kind == FocusKind.Text && o.focus.ring.is_none() && s.root.caret.since == 1000
     let r = w.rect_of(draft) ?? ui.Rect.zero()
     assert tf_turn(mut w, mut sh, mut s, .Move { x: r.x + 2.0, y: r.y + 2.0 }, 2000).cursor == .Some(ui.PointerCursor.Text)
     // Each change of the caret, then of the text, lights it from that frame.
@@ -677,7 +677,7 @@ test "root: selectable text is read under the I-beam, and keeps the keyboard a p
     let none: Vec<Layer<Tm>> = []
     w.input_with(mut s, .Down { x: r.x + 4.0, y: r.y + 4.0 }, tf_draw, tf_heard)
     let o = s.root.frame(mut w, FrameIn { now: 0 }, none, draft)
-    assert w.focused() == g && s.root.kind == Kind.Quiet && o.turn.ask.is_none() && o.turn.ring.is_none() && s.root.sel.group == g
+    assert w.focused() == g && s.root.kind == FocusKind.Quiet && o.focus.ask.is_none() && o.focus.ring.is_none() && s.root.sel.group == g
 }
 
 test "root: a tooltip waits its delay however long the loop slept, and the next one comes at once" {
@@ -719,7 +719,7 @@ test "root: a tooltip comes at once to the control the keyboard rings, goes with
     let a = ui.key("page").child("a")
     let o = tf_turn(mut w, mut sh, mut s, .Focus { id: a }, 1 * ms)
     let none: Vec<Layer<Tm>> = []
-    assert o.turn.ring == a && s.root.tip_shown() is .Some(t) && t.0 == "Does A" && s.root.tip_warm
+    assert o.focus.ring == a && s.root.tip_shown() is .Some(t) && t.0 == "Does A" && s.root.tip_warm
     let _ = s.root.frame(mut w, FrameIn { now: 510 * ms, key: false }, none, ui.Id.none())
     assert s.root.tip_shown() is .None
     for t in 1..4i64 { let _ = s.root.frame(mut w, FrameIn { now: (510 + t * 900) * ms }, none, ui.Id.none()) }
@@ -731,14 +731,14 @@ test "root: Escape puts a tooltip away before it does anything else, and it stay
     let ms: i64 = 1000000
     let a = w.rect_of(ui.key("page").child("a")) ?? ui.Rect.zero()
     let none: Vec<Layer<Tm>> = []
-    assert s.root.escapes() is .None
+    assert s.root.escape_msg() is .None
     let _ = tf_turn(mut w, mut sh, mut s, .Move { x: a.x + 2.0, y: a.y + 2.0 }, 1 * ms)
     let _ = s.root.frame(mut w, FrameIn { now: 700 * ms }, none, ui.Id.none())
-    assert s.root.escapes() == .Some(RootMsg.Untip)
+    assert s.root.escape_msg() == .Some(RootMsg.Untip)
     let cmds = ui.Cmds.new<Tm>()
     let _ = s.root.on(RootMsg.Untip, mut cmds)
     for t in 1..4i64 { let _ = s.root.frame(mut w, FrameIn { now: (700 + t * 900) * ms }, none, ui.Id.none()) }
-    assert s.root.tip_shown() is .None && s.root.escapes() is .None
+    assert s.root.tip_shown() is .None && s.root.escape_msg() is .None
 }
 
 test "root: what a press left the keyboard on shows neither ring nor pressed fill, until a key goes to it" {
@@ -901,8 +901,8 @@ priv fn memo_page(s: Tf, mut v: ui.View<Tm>) {
         for i in 0..s.many {
             if v.begin_memo("m$i", i) is .Some(g) {
                 v.row_ix(i, ui.Box { w: .Fixed { pt: 120.0 }, h: .Fixed { pt: 20.0 } }) { mut v => v.text("t", "Some words", ui.StyleId.none()) }
-                reads(mut v)
-                tips(mut v, "Row $i, ${s.tip}")
+                text_cursor(mut v)
+                tooltip(mut v, "Row $i, ${s.tip}")
                 v.end_memo(move g)
             }
         }
@@ -931,7 +931,7 @@ test "root: a loop sleeps until the root is due, and no longer than it would any
 }
 
 test "root: a list that got shorter under its scroll shows its end" {
-    assert window(5, 30.0, 3000.0, 90.0, 0) == Window { first: 2, end: 5, before: 60.0, after: 0.0 }
+    assert visible_rows(5, 30.0, 3000.0, 90.0, 0) == VisibleRows { first: 2, end: 5, before: 60.0, after: 0.0 }
 }
 
 test "root: a press on the very control the keyboard is on takes its ring away" {
@@ -940,11 +940,11 @@ test "root: a press on the very control the keyboard is on takes its ring away" 
     w.input_with(mut s, .Focus { id: rf_page().child("name") }, rf_draw, rf_heard)
     let _ = rf_frame(mut w, mut s, 0, rf_none())
     w.input_with(mut s, .Key { key: .Tab }, rf_draw, rf_heard)
-    assert rf_frame(mut w, mut s, 0, rf_none()).turn.ring == ok
+    assert rf_frame(mut w, mut s, 0, rf_none()).focus.ring == ok
     // The focus does not move, so nothing but the press itself says it.
     rf_click(mut w, mut s, ok)
     let o = rf_frame(mut w, mut s, 0, rf_none())
-    assert w.focused() == ok && o.turn.moved is .None && o.turn.ring.is_none() && s.root.ring.is_none()
+    assert w.focused() == ok && o.focus.moved is .None && o.focus.ring.is_none() && s.root.ring.is_none()
 }
 
 test "root: the keyboard goes home when what had it leaves the window, a control or a field" {
@@ -953,14 +953,14 @@ test "root: the keyboard goes home when what had it leaves the window, a control
         let home = rf_page().child("go")
         let on = rf_page().child(key)
         w.input_with(mut s, .Focus { id: on }, rf_draw, rf_heard)
-        assert rf_frame(mut w, mut s, 0, home).turn.ask.is_none()
+        assert rf_frame(mut w, mut s, 0, home).focus.ask.is_none()
         if key == "ok" { s.bare = true } else { s.show = false }
         rf_redraw(mut w, mut sh, s)
         let o = rf_frame(mut w, mut s, 0, home)
-        assert o.turn.moved is .Some(m) && m.gone && m.from == on && o.turn.ask == home
+        assert o.focus.moved is .Some(m) && m.gone && m.from == on && o.focus.ask == home
         rf_give(mut w, mut sh, mut s, o)
         // Given back, not reached: unringed.
-        assert w.focused() == home && rf_frame(mut w, mut s, 0, home).turn.ring.is_none()
+        assert w.focused() == home && rf_frame(mut w, mut s, 0, home).focus.ring.is_none()
     }
 }
 
