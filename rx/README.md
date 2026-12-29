@@ -50,7 +50,7 @@ pub fn main() -> u8 {
         let _ = c.said.run(mut c.r) { mut r => lines.push(label.get(mut r)) }
     }
     // 600, 900, 810 with the coupon: step 2 wrote an equal value, so nothing ran.
-    if lines == ["600", "900", "810 with the coupon"] && c.d.total.runs() == 2 { 0 } else { 1 }
+    if lines == ["600", "900", "810 with the coupon"] && c.d.total.runs() == 2 { 0 } else { 1 } // the exit code: 0 is no error
 }
 ```
 
@@ -100,7 +100,7 @@ closure cannot capture anything:
   hears of a change only once that one is derived.
 - **A memo that reads the whole of the struct holding it** is taken out for the call:
 
-  ```text
+  ```blood fragment
   let r = std.mem.take(mut a.r)
   let slots = std.mem.take(mut a.slots)
   let _ = slots.get(mut r) { mut r => a.slots_now(mut r) }

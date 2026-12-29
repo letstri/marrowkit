@@ -39,7 +39,7 @@ pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
 
 ## Connecting it: one value and three calls
 
-```text
+```blood fragment
 // 1. In the app's state.
 root: prim.Root = prim.Root {}
 
@@ -66,7 +66,7 @@ first control. [A complete program](../kit/README.md).
 
 One list, outermost first. A `prim.Popup` in the state makes its own layer while it is open:
 
-```text
+```blood fragment
 fn layers(a: App) -> Vec<prim.Layer<Msg>> {
     prim.layers([a.size.layer(.Popover, panel, control, { e => Msg.Size { e } })])
 }
@@ -152,7 +152,7 @@ toast and tell a screen reader.
 A drag selects within one group: a message, an article's part. For groups that read on from one to the next, name them in order,
 and again when rows come or go:
 
-```text
+```blood fragment
 a.root.sel.along(ids)                                        // every row's group, built or not
 if !a.root.sel.empty() { prim.copy_key(mut v, Msg.Copy) }    // in draw, on the window: Copy is yours
 ```

@@ -33,7 +33,7 @@ pub fn main() -> u8 {
         now += s
     }
     // Asked at the start, 10 s after the failure, 10 s into the silence, and 60 s after the answer.
-    if asks == [1000, 1012, 1022, 1083] && prices.phase(now) == flow.Phase.Shown { 0 } else { 1 }
+    if asks == [1000, 1012, 1022, 1083] && prices.phase(now) == flow.Phase.Shown { 0 } else { 1 } // the exit code: 0 is no error
 }
 ```
 

@@ -7,13 +7,13 @@ components or on Blood's `ui` alone.
 
 In a clone of MarrowKit, for an app that has no `./marrow` yet:
 
-```text
+```sh
 examples/tasks/marrow add ~/code/notes --id com.example.notes
 ```
 
 In an app that has it:
 
-```text
+```sh
 ./marrow ci
 ```
 
@@ -29,7 +29,7 @@ A `build.yml` of your own is kept, and marrow's is `marrow.yml`. No Blood pinned
 
 ## The first build
 
-```text
+```sh
 gh workflow run build.yml
 gh run watch
 gh run download
@@ -59,7 +59,7 @@ With [MarrowKit Cloud](https://marrowkit.com/cloud) you need none of this: the a
 
 Before the first signed run, on your own machine, a Mac or not:
 
-```text
+```sh
 ./marrow key
 gh secret set MARROW_LINUX_KEY --env release < ~/.config/marrow/<the app's id>.pem
 ```
@@ -88,7 +88,7 @@ Whoever may push a branch has a copy of the workflow to change. So the environme
 `v*` alone, before it holds anything. On the page: Settings, Environments, New environment, `release`; under Deployment branches and tags,
 Selected branches and tags, add the branch `main` and the tag `v*`. Or:
 
-```text
+```sh
 echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' | gh api -X PUT 'repos/{owner}/{repo}/environments/release' --input -
 gh api 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' -f name=main -f type=branch
 gh api 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' -f name='v*' -f type=tag
@@ -105,7 +105,7 @@ Program](https://developer.apple.com/programs/enroll) membership makes: Xcode, S
    password manager make a long one.
 2. Give both to GitHub. The second command asks for the password:
 
-```text
+```sh
 base64 -i ~/Desktop/certificate.p12 | gh secret set MACOS_CERTIFICATE_P12 --env release
 gh secret set MACOS_CERTIFICATE_PASSWORD --env release
 ```
@@ -118,7 +118,7 @@ A key by which Apple's notary knows you: [App Store Connect](https://appstorecon
 Access, Integrations, App Store Connect API, Team Keys, +, with the Developer role. The page shows the issuer's id over the list and
 the key's id in its row. The key is a file that can be downloaded once.
 
-```text
+```sh
 base64 -i ~/Downloads/AuthKey_<its id>.p8 | gh secret set NOTARY_KEY_P8 --env release
 gh secret set NOTARY_KEY_ID --env release
 gh secret set NOTARY_ISSUER --env release
@@ -143,7 +143,7 @@ commands without `--env release`), and then **everyone who may push any branch c
 
 Leave the five out. (An app for Linux alone needs none of them: its key is its own.) The button works as it is. For tags, say once that they are not to be signed, as a variable of the repository, which is no secret:
 
-```text
+```sh
 gh variable set MARROW_UNSIGNED --body true
 ```
 

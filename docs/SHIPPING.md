@@ -86,7 +86,7 @@ program of the bundle, no Blood. The files it makes are named `{name}-{version}-
 Each system's release is made on itself, but that Linux can make the Mac's too (`--for macos`, [MAC-ON-LINUX.md](MAC-ON-LINUX.md)): `./marrow release` on Linux, for the processor it runs on. Nothing of GitHub's or of a cloud's
 is needed.
 
-```text
+```sh
 ./marrow ci                              # on any machine: writes .github/install-linux.sh, with the workflow
 sudo sh .github/install-linux.sh         # what a window is built with, on Debian and Ubuntu, 22.04 or newer
 ./marrow key                             # once in an app's life

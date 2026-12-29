@@ -24,7 +24,7 @@ pub fn main() -> u8 {
             std.time.sleep(std.time.millis(updates.wait_ms(now, 10)))
         }
         updates.close()
-        if shown.is_empty() { 0 } else { 1 }
+        if shown.is_empty() { 0 } else { 1 } // the exit code: 0 is no error
     }
 }
 ```
