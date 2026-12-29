@@ -39,6 +39,9 @@ pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
 
 ## Connecting it: one value and three calls
 
+An app on the kit writes none of this: the kit's `run` holds the root and makes these calls ([the kit](../kit/README.md)). This is for
+an app with a loop of its own, or with no kit.
+
 ```blood fragment
 // 1. In the app's state.
 root: prim.Root = prim.Root {}

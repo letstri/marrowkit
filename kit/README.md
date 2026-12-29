@@ -16,88 +16,63 @@ One command does all of this: [a new app](../README.md#a-new-app). By hand:
 ```blood
 namespace myapp
 
-// A window on the kit with the root connected: a button with a tooltip, a checkbox, and a menu
-// that opens under a select, closes on Escape or a press outside, and gives the keyboard back.
+// A window on the kit: a checkbox, a select whose list opens under it and closes on Escape or
+// a press outside, and a button with a tooltip that says "Saved" in a toast.
 
 @derive(Eq)
-pub enum Msg { Check, Size { e: prim.MenuMsg }, Saved, Root { e: prim.RootMsg } }
+pub enum Msg { Check, Saved, Kit { e: prim.RootMsg } }
 
-pub struct App { root: prim.Root = prim.Root {}, check: ui.kit.CheckState = ui.kit.CheckState.Unchecked, size: prim.Menu = prim.Menu {}, chosen: Option<u64> = .None }
+// The kit's components send their own messages in this one variant. Written once.
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+pub struct App { check: ui.kit.CheckState = ui.kit.CheckState.Unchecked, chosen: Option<u64> = .None }
 
 fn sizes() -> Vec<prim.Entry> { [prim.Entry { label: "Small" }, prim.Entry { label: "Medium" }, prim.Entry { label: "Large" }] }
 
-/// What is open over the window, outermost first: the one list the root needs.
-fn layers(a: App) -> Vec<prim.Layer<Msg>> { prim.layers([menu_layer(a.size, ui.key("root"), "size", { move e => Msg.Size { e } })]) }
-
-fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
-    let t = Theme.dark().rooted(a.root)
-    let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
-    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) }) { mut v =>
-        prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
-        v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
-            checkbox(mut v, "check", "Remember me", a.check, .Some(Msg.Check), t)
-            select(mut v, "size", "Size", a.size, sizes(), a.chosen, 180.0, t, { move e => Msg.Size { e } }, placeholder: "Choose a size")
-            button(mut v, "save", "Save", .Some(Msg.Saved), t)
-            tooltip(mut v, "Saves what you chose")
-        }
-        select_menu(mut v, "size", a.size, sizes(), a.chosen, vp, a.root, t, { move e => Msg.Size { e } })
-        toasts(mut v, "toasts", a.root, t, { move e => Msg.Root { e } })
-        tip_layer(mut v, a.root, vp, t)
-        if a.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
+// `t` is the theme of this frame, `r` the kit's root: what is open over the page, and its toasts.
+fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+        checkbox(mut v, "check", "Remember me", a.check, .Some(Msg.Check), t)
+        select(mut v, "size", "Size", sizes(), a.chosen, 180.0, r, t, placeholder: "Choose a size")
+        button(mut v, "save", "Save", .Some(Msg.Saved), t)
+        tooltip(mut v, "Saves what you chose")
     }
+    // What opens over the page is declared after it.
+    select_menu(mut v, "size", sizes(), a.chosen, r, t)
 }
 
-fn update(mut a: App, move m: Msg, mut c: ui.Cmds<Msg>) {
+fn update(mut a: App, move m: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
     match move m {
         Msg.Check => a.check = if a.check is .Checked { ui.kit.CheckState.Unchecked } else { ui.kit.CheckState.Checked },
-        Msg.Size { e } => if a.size.on(move e, sizes(), mut a.root) is prim.MenuDid.Took { at, .. } { a.chosen = .Some(at) },
         Msg.Saved => {
-            let _ = a.root.toast(.Success, "Saved", "")
+            let _ = r.toast(.Success, "Saved", "")
         }
-        // All the root has to say. What `on` returns is what the keyboard left, for an app that
-        // ends something on a blur.
-        Msg.Root { e } => {
-            let _ = a.root.on(move e, mut c)
-        }
+        // What the kit's parts said: here, whether a row of the select was chosen.
+        Msg.Kit { e } => if r.took(e, "size", sizes()) is .Some(at) { a.chosen = .Some(at) },
     }
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost } {
-        let r = ui.app.Runner.open<u64, Msg>()
-        defer r.close()
-        for f in FACES { r.font(f.0, "fonts/${f.1}") }
-        let a = App {}
-        while r.next(mut a, { _a, mut sh => sh.window(0u64, "Kit", 480.0, 360.0) }, draw, update) {
-            // After each frame: the root reads the scene once.
-            let .Some(ix) = r.find_slot(0u64) else { continue }
-            let out = prim.FrameOut {}
-            if move r.take_slot(ix) is .Some(lw) {
-                out = a.root.frame(mut lw.session.scene, prim.FrameIn { now: std.perf.now_ns().to_i64() }, layers(a), ui.Id.none())
-                if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
-                for s in out.announcements { let _ = lw.sh.a11y_announce(s.text, !s.assertive) }
-                r.restore_slot(ix, move lw)
-            }
-            for m in out.sends(layers(a), { move e => Msg.Root { e } }) { let _ = r.send(mut a, 0u64, m.clone(), update) }
-            if out.again { r.invalidate(0u64) }
-            // A caret's blink, a tooltip's delay and a toast's end come by the clock alone.
-            r.set_idle_wait_ms(out.wait_ms(60000))
-        }
-        0 // the exit code: no error
-    }
+    // `run` opens the window, loads the fonts from `fonts/` and runs the loop.
+    provide { ui.WindowHost } { run("Kit", 480.0, 360.0, App {}, draw, update) }
 }
 ```
 
-Leave out no part of the loop: without `out.announcements` a toast is silent to a screen reader, without `out.sends` nothing the root
-says reaches `update`, and without `set_idle_wait_ms` a caret does not blink and a toast does not go.
+`run_each` is `run` with work of your own once a turn: reading, writing, a timer. An app that has to run the window's loop itself
+connects the root by hand, as [prim's README](../prim/README.md) shows, and calls the same components by their `_with` names, which
+take the value, the rectangles and the wrap that `run` otherwise holds.
 
 ## What holds for every component
 
+- **It is unstyled behaviour with a look you own.** What it does (keys, focus, what a screen reader hears) is `prim`'s; how it looks
+  is this folder's, which is yours: every colour, size, face and radius comes from `theme.blood` or the component's own file.
 - **It is a function**, generic over your message, which is `std.Clone`. The theme comes last among its values.
-- **It needs `prim.root` in `draw`**, and the theme from `Theme.rooted(a.root)`: from these come the ring, one Tab stop a group,
-  Escape, and the keyboard given back.
-- **What opens has a value in your state, a call last in the root stack, and a layer** in the one list `layers(a)`.
-- **After a dialog** call `prim.over(mut v, root, layers, wrap)`, for a menu that opens over it.
+- **What opens is two calls by one name**: the control where it stands, and its panel after the page, outside any scroll view.
+  `update` asks the root what was done: `r.took(e, name, rows)`, `r.answer(e, name)`. Escape, a press outside and the keyboard given
+  back are the root's.
 - **A view writes no hover or press style.** A look that is missing is a new variant here, with all its states.
 - **One that takes a body is `@inline`**, and yours has to be too.
 
