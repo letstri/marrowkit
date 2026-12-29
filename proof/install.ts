@@ -14,7 +14,7 @@ if (!url || !rev) throw new Error("proof/install.ts needs a repository's address
 const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
 // A new program pins no Blood, so it is told this tree's, whatever this machine's own is.
 const kit = installed(url, rev)
-const env = { ...kit.env, BLOOD_TOOLCHAIN: pin }
+const env = Object.assign(kit.env, { BLOOD_TOOLCHAIN: pin })
 const here = (text: string) => text.replace(/url: "https:[^"]+", rev: "<commit>"/g, () => `url: "${url}", rev: "${rev}"`)
 /** The installed marrow: in an app its own ./marrow, elsewhere the part that needs none. */
 function marrow(words: string[]) {
