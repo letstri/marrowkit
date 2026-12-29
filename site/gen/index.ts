@@ -4,14 +4,14 @@ import { region } from "./blood.ts"
 import { parts as cloud } from "./cloud.ts"
 import { components } from "./components.ts"
 import { drawn as desk, keys, tokens as colours, type Node } from "./desk.ts"
-import { coloured, drawn } from "./draw.ts"
+import { coloured, page } from "./draw.ts"
 import { figure } from "./figures.ts"
 import { format, tokens } from "./format.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
 import { layers } from "./layers.ts"
 import { written } from "./markdown.ts"
 import { lists, parts as takes } from "./packages.ts"
-import { markdown, twin, type Block, type Page } from "./page.ts"
+import { anchors, markdown, twin, type Block, type Page } from "./page.ts"
 import type { Entry } from "../src/finder.tsx"
 
 // Everything the site is made of, written to .gen from the sources of the repository: the pages, what
@@ -20,49 +20,57 @@ import type { Entry } from "../src/finder.tsx"
 
 /** The site's parts, each an item of the bar with a list of its own at the side; a page's head names the group it is in. */
 export const SECTIONS = [
-  { name: "Start", groups: ["Start"] },
-  { name: "Components", groups: ["Components", "By name"] },
-  { name: "Packages", groups: ["Behaviour", "State and data", "Tests"] },
-  { name: "Build and release", groups: ["Build and release", "Command line"] },
-  { name: "Cloud", groups: ["Cloud"] },
+  { name: "Start", groups: ["Begin", "Build", "Release", "Advanced"] },
+  { name: "Components", groups: ["Overview", "Foundations", "Components"] },
+  { name: "Packages", groups: ["About packages", "Behaviour", "State and data", "Tests", "Build and release"] },
 ]
+/** A page of a section that the bar names beside the sections. */
+const DOORS = [{ name: "Cloud", to: "/cloud" }]
 const GROUPS = SECTIONS.flatMap((s) => s.groups)
 const sectionOf = (group: string) => SECTIONS.find((s) => s.groups.includes(group))?.name ?? group
 
 export function make() {
   const all = desk()
   const parts = components(all.frames.filter((f) => !f.name.startsWith("on-")), keys)
-  const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, code, line }) => ({ path, title, code, line })) }]
+  const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, line }) => ({ path, title, line })) }]
+  // The path from the beginning, which its first page lists: its pages are known once they are read.
+  const path: { path: string; title: string; line: string }[] = []
   const own = written({
     ...takes, ...cloud,
-    components: () => index(parts),
+    path: () => [{ index: path }],
+    components: () => index(parts.filter((p) => p.section === "Components")),
+    foundations: () => index(parts.filter((p) => p.section === "Foundations")),
     layers: () => [{ layers, small: false }],
     "layers small": () => [{ layers, small: true }],
     window: () => { const page = (dark: 0 | 1) => all.pages[all.states.find((s) => s.key === `${dark} / / 1`)!.page]; return [{ frame: "window", light: page(0), dark: page(1) }] },
+    ...Object.fromEntries(all.path.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.html, dark: f.html, label: true }]])),
     ...Object.fromEntries(all.frames.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.light, dark: f.dark }]])),
   })
-  const pages: Page[] = [...own, ...parts, ...lists(own)].sort((a, b) => GROUPS.indexOf(a.section) - GROUPS.indexOf(b.section))
+  for (const [i, p] of own.filter((p) => p.step).entries()) path.push({ path: p.path, title: `${(p.step = i + 1)}. ${p.title}`, line: p.line.replace(/^At the end (.)/, (_, c: string) => c.toUpperCase()) })
+  // What a person wrote of a file of the kit stands over what is generated from it, and names the file itself.
+  const both = parts.map((p) => { const w = own.find((o) => o.path === p.path); return w ? { ...p, title: w.title, line: w.line, blocks: [...w.blocks, ...p.blocks.slice(1)] } : p })
+  const pages: Page[] = [...own.filter((o) => !both.some((p) => p.path === o.path)), ...both, ...lists(own)].sort((a, b) => GROUPS.indexOf(a.section) - GROUPS.indexOf(b.section))
   for (const p of pages) {
     p.blocks = p.blocks.map(shaped)
     if (p.path !== "/" && !GROUPS.includes(p.section)) throw new Error(`${p.from}: no section has a group ${p.section}`)
     // An anchor is one place of its page.
     const seen = new Map<string, number>()
-    for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) for (const at of "h" in b ? [b] : "items" in b ? b.items : []) { const n = seen.get(at.id) ?? 0; seen.set(at.id, n + 1); if (n) at.id += "-" + (n + 1) }
+    for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) for (const at of anchors(b)) { const n = seen.get(at.id) ?? 0; seen.set(at.id, n + 1); if (n) at.id += "-" + (n + 1) }
   }
 
   const kept = new Set<string>()
   const write = (path: string, text: string) => { put(path, text); kept.add(path) }
   for (const p of pages) {
-    write(`pages${p.path === "/" ? "/index" : p.path}.json`, JSON.stringify({ ...p, blocks: p.blocks.map(drawn) }))
+    write(`pages${p.path === "/" ? "/index" : p.path}.json`, JSON.stringify(page(p)))
     write("public" + twin(p.path), markdown(p))
   }
 
   const home = pages.find((p) => p.path === "/")!
   const side = SECTIONS.map((s) => {
-    const groups = s.groups.map((name) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, code, line, under }) => ({ path, title, code, line, under })) }))
+    const groups = s.groups.map((name) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, line, under, step }) => ({ path, title, line, under, step })) }))
     return { name: s.name, to: groups[0].pages[0].path, groups }
   })
-  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side }))
+  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side, doors: DOORS }))
   write("tokens.css", colours(all.inks) + all.style)
   const found = pages.flatMap(sought)
   for (const [at, names] of Object.entries(also)) {
@@ -71,7 +79,7 @@ export function make() {
     e.a = [...(e.a ?? []), ...names]
   }
   write("public/search.json", JSON.stringify(found))
-  const say = side.flatMap((s) => s.groups.map((g) => ({ name: g.name === s.name ? s.name : `${s.name}: ${g.name}`, pages: g.pages }))).map((s) => `## ${s.name}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)})${p.code ? ` (\`${p.code}\`)` : ""}: ${p.line}`).join("\n")}`)
+  const say = side.flatMap((s) => s.groups.map((g, i) => ({ name: !i ? s.name : `${s.name}: ${g.name}`, pages: g.pages }))).map((s) => `## ${s.name}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)}): ${p.line}`).join("\n")}`)
   write("public/llms.txt", `# MarrowKit\n\n> ${home.line}\n\n- [Home](${site}/index.md): ${home.title}\n\n${say.join("\n\n")}\n`)
   write("public/llms-full.txt", pages.map((p) => `<!-- ${site}${p.path} -->\n\n${markdown(p)}`).join("\n"))
   write("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${site}${p.path}</loc></url>`).join("\n")}\n</urlset>\n`)
@@ -94,8 +102,16 @@ export function make() {
 
 /** Blood as it is shown and copied: laid out, on a page and in its Markdown alike. */
 function shaped(b: Block): Block {
-  if ("code" in b) return b.lang === "blood" ? { ...b, code: format(b.code) } : b
-  if ("items" in b) return { items: b.items.map((i) => ({ ...i, code: format(i.code) })) }
+  if ("code" in b) {
+    if (b.lang !== "blood") return b
+    const code = format(b.code, b.wide ? 100 : undefined)
+    if (!b.fresh) return { ...b, code }
+    // The same tokens stand in both, so a line laid out is as new as the line its first token was on.
+    const from = tokens(b.code), first = new Map(tokens(code).map((t, i) => [t.line, from[i].line] as const).reverse())
+    let at = 1
+    return { ...b, code, fresh: code.split("\n").flatMap((l, i) => { at = first.get(i + 1) ?? at; return l.trim() && b.fresh!.includes(at - 1) ? [i] : [] }) }
+  }
+  if ("items" in b) return { ...b, items: b.items.map((i) => ({ ...i, code: format(i.code) })) }
   if ("columns" in b) return { columns: b.columns.map((c) => c.map(shaped)) }
   return b
 }
@@ -138,11 +154,14 @@ const also = JSON.parse(read("site/also.json")) as Record<string, string[]>
 
 /** What the search knows of a page: the page, and each heading with every word under it. */
 function sought(p: Page): Entry[] {
-  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: p.code ?? sectionOf(p.section), p: p.path, x: p.line, ...(p.code && { a: [p.code.replaceAll("_", " ")] }) }]
+  const all: Entry[] = [{ t: p.path === "/" ? "MarrowKit" : p.title, s: sectionOf(p.section), p: p.path, x: p.line, ...(p.code && { a: [p.code.replaceAll("_", " ")] }) }]
   let under = all[0]
   for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) {
     if ("h" in b) all.push((under = { t: b.text, s: all[0].t, p: `${p.path}#${b.id}`, x: "" }))
-    else if ("items" in b) for (const { id, name, ...rest } of b.items) all.push({ t: name, s: p.code ?? p.title, p: `${p.path}#${id}`, x: words(rest).join(" ") })
+    else if ("items" in b) {
+      for (const { names, ...rest } of b.items) for (const { id, name } of names) all.push({ t: name, s: p.title, p: `${p.path}#${id}`, x: words(rest).join(" "), ...(p.under && { a: [`${p.code}.${name}`.toLowerCase()] }) })
+      for (const { id, name } of b.also) all.push({ t: name, s: p.title, p: `${p.path}#${id}`, x: "" })
+    }
     else if (!("frame" in b)) under.x += " " + words(b).join(" ")
   }
   for (const e of all) e.x = [...new Set(e.x.toLowerCase().split(/[^\p{L}\p{N}_@./-]+/u).map((w) => w.replace(/^[./]+|[./-]+$/g, "")))].filter((w) => w.length > 1).join(" ")

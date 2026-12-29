@@ -1,9 +1,37 @@
 ---
-title: Your first app
-line: The app Install makes keeps tasks. What it decides is apart from how it looks, so most of its tests need no window.
-section: Start
-order: 3
+title: A bigger app to start from
+line: A task list with a sidebar, a command menu and dates. Copy it whole, or read how it is arranged.
+section: Advanced
+order: 24
 ---
+
+## Get it
+
+This is the one place that needs MarrowKit's own repository:
+
+```sh typed=once
+git clone https://github.com/wannabespace/marrowkit.git
+cd marrowkit
+blood pkg fetch
+```
+
+```sh typed=step
+examples/tasks/marrow new ../todo --name Todo --id com.example.todo
+cd ../todo
+./marrow dev
+```
+
+A task list opens. The new app has the components, every package, `ship.blood` and a workflow for GitHub already.
+
+```text typed=tree
+main.blood       opens the window
+app.blood        what is in it
+core.blood       what the app keeps and does
+screens.blood    how it is drawn
+panels.blood     its sidebar and menus
+```
+
+What it decides is apart from how it looks, so most of its tests need no window.
 
 ## The core: what the app keeps and does
 
@@ -39,4 +67,4 @@ The sidebar, the command menu and a task's own menu are in `panels.blood`. An ap
 ```blood file=examples/tasks/core_tests.blood region="what is typed is added as a task, kept and said"
 ```
 
-[Testing an app](/packages/probe) presses and types in the window too.
+[Test it](/start/tests) presses and types in the window too.

@@ -11,19 +11,20 @@ import { slug, type Block, type Page } from "./page.ts"
 //   ```blood file=<path> line="<start>"     the line of it that starts so; to="<start>" goes on to another, until="<start>" to before it
 //   ```blood file=<path> fence="<start>"    the fence of a document that starts so
 //   ```sh typed=step                       a command proof/install.ts runs; name="<file>" is over it, fold="<name>" shuts a long one
+//   ```blood file=examples/path/<step>/..   the path's app at that step: the lines that are new since the step before are marked
+//   {{files <step>}}                        every file of that step, whole; proof/install.ts puts them in the app there
 //   {{figure name}}                         a number of gen/figures.ts
 //   {{include <path>#<heading>}}            what a document says under a heading
 //   {{<name>}}                              what gen/index.ts makes: every component, a frame of one
 //   {{columns}} .. {{end}}                  side by side, a column a ### heading
 
-/** A fence may hold typed text only when it is one of these. proof/install.ts runs every "step" of the install page and
-    holds what they make to every "made"; a "once" is shown and not run, since it needs a person's account. */
-const TYPED = ["tree", "step", "made", "once"]
+/** A fence may hold typed text only when it is one of these. proof/install.ts runs every "step"; a "once" is shown and not run, since it needs a person's account. */
+const TYPED = ["tree", "step", "once"]
 /** Which page a document of the repository is, for the links between them. */
 const pageOf = (path: string) => {
   const pkg = /^(\w+)(\/README\.md)?$/.exec(path)?.[1]
   if (pkg && pkg !== "kit" && pkg !== "examples" && pkg !== "seal" && there(`${pkg}/README.md`)) return "/packages/" + pkg
-  return ({ "kit/README.md": "/guides/your-components", kit: "/components", "README.md": "/install", "docs/GITHUB.md": "/guides/github", "docs/SHIPPING.md": "/guides/signing" } as Record<string, string>)[path]
+  return ({ "kit/README.md": "/start/components", kit: "/components", "README.md": "/start", "docs/GITHUB.md": "/guides/github", "docs/SHIPPING.md": "/guides/signing" } as Record<string, string>)[path]
 }
 
 /** A document's links, made to work from a page of the site, one to the site itself too. One to a file that is no page is its words alone. */
@@ -74,6 +75,32 @@ function fenced(file: string, start: string) {
   return { text: all.slice(open + 1, all.indexOf("```", open + 1)).join("\n"), line: open + 2 }
 }
 
+/** Which lines of a file of examples/path were not in it a step before, from 0; none of a file the step brings. */
+function fresh(file: string): Set<number> {
+  const [, step, name] = /^examples\/path\/(\d)-[\w-]+\/([\w.]+)$/.exec(file)!
+  const before = files("examples/path").findLast((f) => f.endsWith("/" + name) && f < file && !f.startsWith(`examples/path/${step}-`))
+  if (!before) return new Set()
+  const [a, b] = [read(before).split("\n"), read(file).split("\n")]
+  // The longest run of lines both have: what is left of the new one is new.
+  const long = a.map(() => new Uint16Array(b.length + 1)).concat(new Uint16Array(b.length + 1))
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) long[i][j] = a[i] === b[j] ? long[i + 1][j + 1] + 1 : Math.max(long[i + 1][j], long[i][j + 1])
+  const out = new Set<number>()
+  for (let i = 0, j = 0; j < b.length; ) { if (i < a.length && a[i] === b[j]) { i++; j++ } else if (i < a.length && long[i + 1][j] >= long[i][j + 1]) i++; else out.add(j++) }
+  return out
+}
+
+/** The new lines of a part of such a file; where all of it is new, none is marked. */
+function marks(file: string, text: string, line = 1) {
+  const all = fresh(file), rows = text.split("\n"), mine = rows.flatMap((l, i) => (l.trim() && all.has(line - 1 + i) ? [i] : []))
+  return mine.length && mine.length < rows.filter((l) => l.trim()).length ? { fresh: mine } : {}
+}
+
+/** The files of a step of the path, whole, to put in the app's folder: a long one shut. */
+const whole = (step: string): Block[] => files("examples/path/" + step).map((f) => {
+  const code = read(f).trimEnd(), file = f.split("/").at(-1)!
+  return { code, lang: "blood", wide: true, file, ...marks(f, code), ...(code.split("\n").length > 30 && { fold: `The whole of ${file}` }) }
+})
+
 /** Text cut where its fences and headings are. What is between them is not read: gen/draw.ts draws it. */
 export function blocks(text: string, from: string, given = false): Block[] {
   const out: Block[] = []
@@ -94,7 +121,9 @@ export function blocks(text: string, from: string, given = false): Block[] {
         if (typed) throw new Error(`${from}: a fence that names ${at.file} holds typed code`)
         if (!there(at.file)) throw new Error(`${from}: there is no ${at.file}`)
         const part = at.region ? region(at.file, at.region) : at.line ? line(at.file, at.line, at.to ?? at.until, Boolean(at.until)) : at.fence ? fenced(at.file, at.fence) : { text: read(at.file).trimEnd(), line: 1 }
-        out.push({ code: part.text, lang, file: at.file })
+        if (at.file.startsWith("examples/path/")) {
+          out.push({ code: part.text, lang, wide: true, file: at.file.split("/").at(-1)!, ...marks(at.file, part.text, part.line) })
+        } else out.push({ code: part.text, lang, file: at.file })
       } else {
         if (!given && !TYPED.includes(at.typed)) throw new Error(`${from}: a fence holds typed code: name a file (file=, region=), or typed=${TYPED.join(" or typed=")}`)
         out.push({ code: typed, lang, ...(at.name && { file: at.name }), ...(at.fold && { fold: at.fold }) })
@@ -129,6 +158,8 @@ export function written(parts: Record<string, () => Block[]>): Page[] {
         out.push({ columns: inside.reduce<Block[][]>((c, b) => { if ("h" in b) c.push([b]); else c.at(-1)!.push(b); return c }, []) })
         continue
       }
+      const step = /^files ([\w-]+)$/.exec(part ?? "")?.[1]
+      if (step) { flush(); out.push(...whole(step)); continue }
       if (part) {
         if (!parts[part]) throw new Error(`${from}: there is no {{${part}}}`)
         flush()
@@ -141,6 +172,6 @@ export function written(parts: Record<string, () => Block[]>): Page[] {
       out.push(...blocks(relink(section(take[1], take[2]), take[1]), take[1], true))
     }
     flush()
-    return { order: Number(said.order), path, title: said.title, code: said.code, line: said.line, section: said.section, blocks: out, from }
+    return { ...(said.step && { step: 1 }), order: Number(said.order), path, title: said.title, code: said.code, line: said.line, section: said.section, blocks: out, from }
   }).sort((a, b) => a.order - b.order).map(({ order: _, ...p }) => p)
 }

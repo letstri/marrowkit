@@ -1,13 +1,13 @@
 ---
-title: Change or write a component
-line: The components are files of your app. How they get there, how to change one, how to write one.
-section: Components
-order: 32
+title: Your own component
+line: Change one that came with MarrowKit, or write a new one that behaves as they do.
+section: Advanced
+order: 20
 ---
 
 ## Changing one
 
-Edit its file in `kit/`. The tests that come with it say what no longer holds: `blood test`.
+Edit its file in `kit/`. A colour or a size that all of them share is in `kit/theme.blood`: [Theme](/components/theme).
 
 ## Writing one
 
@@ -20,7 +20,3 @@ writes no style. One that takes a body is `@inline`.
 ## What holds for every component
 
 {{include kit/README.md#What holds for every component}}
-
-## Starting an app on it
-
-{{include kit/README.md#Starting an app on it}}

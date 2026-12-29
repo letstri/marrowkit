@@ -1,7 +1,7 @@
 ---
 title: Release from GitHub
 line: One command puts them into an app's own repository: the workflow, each secret and how to make it.
-section: Build and release
+section: Release
 order: 72
 ---
 

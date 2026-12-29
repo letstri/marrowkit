@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
-import { files, out, read, root, there } from "./files.ts"
+import { files, out, read, root, sources, there } from "./files.ts"
 
 // What the kit draws for the site: site/desk in place of the example's main, run once. It needs a Mac
 // with Blood, so what it drew is a file of the repository, site/drawn.json.gz, and the build only reads
@@ -18,16 +18,20 @@ export type Node = { role: string; name: string; on?: true; off?: true; x: numbe
 export type Frame = { name: string; light: string; dark: string; nodes: Node[]; lacks: string[] }
 type Ink = { name: string; light: string; dark: string; light_alpha: number; dark_alpha: number }
 type States = { pages: string[]; states: { key: string; page: number; nodes: Node[] }[] }
-type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[] } & States
+/** The path's app at one of its steps; it is dark in either theme. */
+type Shot = { name: string; html: string }
+type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: Shot[] } & States
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
 const PACKAGES = ["rx", "route", "flow", "edit", "prim", "probe", "snap"]
+/** The steps of the path whose app its pages show. */
+const STEPS = ["3-components", "6-screens"]
 export const keys = JSON.parse(read("site/keys.json")) as Record<string, Key[]>
 
 function sum(): string {
   const s = createHash("sha256")
-  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", ...files("site/desk", "examples/tasks", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("/ship.blood"))]) s.update(f).update("\0").update(read(f))
+  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", ...files("site/desk", "site/desk-path", "examples/tasks", "examples/path", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("/ship.blood"))]) s.update(f).update("\0").update(read(f))
   return s.digest("hex")
 }
 
@@ -70,9 +74,28 @@ export function draw(): Drawn {
   const all = {
     sum: sum(), inks: a.inks,
     frames: a.frames.map(({ stops: _, light, dark, nodes, ...f }) => ({ ...f, light: bare(light), dark: bare(dark), nodes: placed(nodes) })),
+    path: STEPS.flatMap((s) => walked(tree, s)).map((p) => ({ ...p, html: bare(p.html) })),
     pages: a.pages.map(bare), states: a.states.map((s) => ({ ...s, nodes: placed(s.nodes) })),
   }
   return { style, ...all }
+}
+
+/** What site/desk-path draws of a step of the path. */
+function walked(tree: string, step: string): Shot[] {
+  const app = join(tree, "examples/path"), to = join(out, "shots.json"), member = "examples/path"
+  rmSync(app, { recursive: true, force: true })
+  mkdirSync(join(app, "kit"), { recursive: true })
+  const put = (from: string, name: string) => writeFileSync(join(app, name), read(from).replace(/^namespace \w+/, "namespace notes"))
+  // A step holds only what it changes: under it are the steps before.
+  for (const f of files("examples/path").filter((f) => f.split("/")[2] <= step)) if (!/\/(main|ship)\.blood$/.test(f)) put(f, f.split("/").at(-1)!)
+  for (const f of sources("examples/tasks/kit")) put(f, "kit/" + f.split("/").at(-1))
+  put("site/desk/geist_text.blood", "geist_text.blood")
+  put("site/desk-path/shot.blood", "main.blood")
+  put(`site/desk-path/${step}.blood`, "shots.blood")
+  writeFileSync(join(app, "package.blood"), read(join("site/.gen/desk/examples/tasks/package.blood")).replace(/name: "tasks"/, 'name: "notes"').replace('"tasks.main"', '"notes.main"'))
+  writeFileSync(join(tree, "workspace.blood"), read("site/.gen/desk/workspace.blood").replace(/"examples\/tasks"(,"examples\/path")?/, `"examples/tasks","${member}"`))
+  execFileSync("blood", ["run", member, "--", to], { cwd: tree, stdio: ["ignore", "ignore", "inherit"] })
+  return JSON.parse(readFileSync(to, "utf8")) as Shot[]
 }
 
 /** The kit's inks as custom properties, for both themes. A browser blends in sRGB where `ui` does in

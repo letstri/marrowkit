@@ -6,10 +6,10 @@ section: State and data
 order: 52
 ---
 
-An app of one screen does not need it. In the app that [Install](/install) makes, `Screen` in `core.blood` is the list of its places.
+An app of one screen does not need it. [Step 7 of the path](/start/screens) adds a second screen with it.
+
+{{add route}}
 
 {{include route/README.md}}
-
-{{alone route}}
 
 {{every route}}

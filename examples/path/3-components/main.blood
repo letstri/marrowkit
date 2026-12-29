@@ -1,0 +1,28 @@
+namespace notes
+
+// The window and its loop. What is in it is in app.blood.
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open<u64, Msg>()
+        defer r.close()
+        for f in FACES { r.font(f.0, "fonts/${f.1}") }
+        let a = App {}
+        // Each turn draws, and hands what the person did to update.
+        while r.next(mut a, { _a, mut sh => sh.window(0u64, "Notes", 480.0, 520.0) }, draw, update) {
+            // Then the root reads the frame: where the keyboard is, what closes, what a screen reader is told.
+            let .Some(ix) = r.find_slot(0u64) else { continue }
+            let out = prim.FrameOut {}
+            if move r.take_slot(ix) is .Some(lw) {
+                out = a.root.frame(mut lw.session.scene, prim.FrameIn { now: std.perf.now_ns().to_i64() }, layers(a), ui.Id.none())
+                if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
+                for s in out.announcements { let _ = lw.sh.a11y_announce(s.text, !s.assertive) }
+                r.restore_slot(ix, move lw)
+            }
+            for m in out.sends(layers(a), { move e => Msg.Root { e } }) { let _ = r.send(mut a, 0u64, m.clone(), update) }
+            if out.again { r.invalidate(0u64) }
+            r.set_idle_wait_ms(out.wait_ms(60000))
+        }
+        0
+    }
+}

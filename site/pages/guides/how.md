@@ -1,22 +1,22 @@
 ---
-title: What it is made of
-line: MarrowKit is parts for making and releasing desktop apps in Blood. Take the layers you need.
-section: Start
-order: 1
+title: How it fits together
+line: What each part does and which others it needs. You can use all of it without knowing this.
+section: Advanced
+order: 25
 ---
 
 {{layers}}
 
 ## One menu, three layers
 
-A secondary press opens it. The call under it is from the app that [Install](/install) makes.
+A right click opens it. The call under it is from [the bigger app](/guides/app).
 
 {{frame context-menu}}
 
 | Layer | Its part of the menu |
 |---|---|
 | Behaviour | `prim.Context`: opens at the pointer, takes arrows and letters, closes on Escape, gives the keyboard back |
-| Components | `context_menu`: paper, rows, motion |
+| Components | `context_menu`: how it looks and moves |
 | Your app | the rows, what each does, and this call |
 
 ```blood file=examples/tasks/panels.blood line="if a.panels.row.open()"

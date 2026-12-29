@@ -12,7 +12,7 @@ if (!url || !rev) throw new Error("proof/bare.ts needs a repository's address an
 const env = { BLOOD_PKG_ALLOW_LOCAL: "1" }
 const readme = read(join(root, "marrow/README.md"))
 const section = readme.split("## Adding it to an app\n")[1]?.split("\n## ")[0] ?? ""
-const steps = [...section.matchAll(/^```text\n([^]*?)^```$/gm)].map((m) => m[1].trim().split("\n"))
+const steps = [...section.matchAll(/^```(?:sh|blood fragment)\n([^]*?)^```$/gm)].map((m) => m[1].trim().split("\n"))
 same("the README's way is one command, and by hand two lines", steps.map((s) => s.length), [1, 2])
 const pin = /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0]
 

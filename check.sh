@@ -10,11 +10,11 @@
 #              and one with a main and no window is run; an app in another folder, made as the READMEs
 #              say, fetches the umbrella from a Git repository made of that tree, runs, names every
 #              package and builds
-#   example    each example: its copy of the kit is the kit, every component that acts stands on its bench (the table of
+#   example    each example with a package.blood (examples/path is the site's path, which ship follows): its copy of the kit is the kit, every component that acts stands on its bench (the table of
 #              behaviours in probe), it checks, tests, lints and builds, writes
 #              its pages as static HTML, and an app started from it as its README says checks and tests
 #   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
-#              back with the system's own tools; site/pages/install.md is followed step by step, the app it makes built from its own folder; a
+#              back with the system's own tools; the path of site/pages is followed step by step, from an empty folder to an application; a
 #              Blood app with nothing of the kit is built, packaged, signed ad hoc and opened; then
 #              proof/: a stand-in with every field of the description, each read back, and each mistake told;
 #              and one that updates itself, against a host, an archive, a disk and a maker that do it harm
@@ -237,7 +237,8 @@ example() {
     # A machine that has not built this yet has none of the packages package.lock names; one that has fetches nothing.
     run blood pkg fetch
     if grep -nE '(^|[^A-Za-z_."])(ui|prim|flow|snap)\.[A-Za-z]' examples/tasks/core.blood | grep -vE '^[0-9]+: *//' >&2; then die "examples/tasks/core.blood names what only a window has (above)"; fi
-    for e in examples/*; do
+    for m in examples/*/package.blood; do
+        e=$(dirname "$m")
         name=$(name_of "$e")
         say "example: $e"
         kit_into "$tmp/kit-$name" "$name"
@@ -308,7 +309,7 @@ ship() {
     sum=$(sed -n "s/  Tasks-$version-arm64.zip$//p" "$dist/SHA256SUMS.txt")
     [ "$(plutil -extract files.0.sha256 raw "$dist/latest-mac-arm64.json")" = "$sum" ] || die "the feed does not hold the zip's checksum"
 
-    say "ship: the install page, every step of it that needs no account"
+    say "ship: the path of the site, every step of it that needs no account"
     consumer
     export BLOOD_PKG_CACHE="$tmp/cache"
     run blood pkg fetch

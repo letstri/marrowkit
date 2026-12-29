@@ -1,7 +1,7 @@
 ---
 title: Animation
-line: Bitmaps change in steps, boxes move on a spring, and Reduce Motion keeps what helps.
-section: Components
+line: What moves in the components, how fast, and what Reduce Motion stops.
+section: Foundations
 order: 33
 ---
 
@@ -11,7 +11,7 @@ often (typing, a hover, a list, the keyboard's moves) does not move at all.
 
 {{frame on-motion}}
 
-Its steps, times and springs, none of which bounces, are constants on [a page of their own](/components/motion).
+Its steps, times and springs, none of which bounces, are in `kit/motion.blood` and under [Reference](/components/motion#reference).
 
 A component that moves does so by itself: a menu the pointer opened rises from its control, a switch's
 knob slides, toasts make room for one another, and a tab or a pane glides to where the pointer put it. For

@@ -83,7 +83,7 @@ pub fn main() -> u8 {
             // A caret's blink, a tooltip's delay and a toast's end come by the clock alone.
             r.set_idle_wait_ms(out.wait_ms(60000))
         }
-        0
+        0 // the exit code: no error
     }
 }
 ```

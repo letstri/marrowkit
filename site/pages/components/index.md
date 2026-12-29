@@ -1,11 +1,13 @@
 ---
 title: All components
-line: Every component of the kit, with a picture it drew itself.
-section: Components
+line: Look up a component here. To put the first ones in an app, follow the path.
+section: Overview
 order: 30
 ---
 
-An app that [Install](/install) makes has them all in its `kit/`. Each page has the code to put in your app.
+[Step 4 of the path](/start/components) puts them all in your app, as files in its `kit/` folder. After that, using one is a call: each page has it.
+
+## Which to use
 
 | To say | Use |
 |---|---|
@@ -16,4 +18,12 @@ An app that [Install](/install) makes has them all in its `kit/`. Each page has 
 | one of a few | [segments](/components/tile#segments) or a [radio group](/components/radio-group), or a [select](/components/menu#select) where there is no room |
 | what waits over the page | a [dialog](/components/dialog); there is no drawer |
 
+## Every one
+
 {{components}}
+
+## Foundations
+
+Not components: what they are all made with.
+
+{{foundations}}

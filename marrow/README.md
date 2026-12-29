@@ -6,7 +6,7 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 
 ## The command
 
-```text
+```sh
 ./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app; --bare: with none of the kit
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
@@ -45,7 +45,7 @@ A program that calls `./marrow` may count on [its form](FORM.md).
 
 ## From a Mac with nothing on it
 
-```text
+```sh
 xcode-select --install                                    # Apple's command line tools: git and clang
 git clone https://github.com/wannabespace/marrowkit.git && cd marrowkit
 sh install.sh --version 0.0.25                            # Blood, into ~/.blood; put ~/.blood/bin on your PATH
@@ -57,9 +57,9 @@ examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
 
 ## Adding it to an app
 
-Run it in a clone of MarrowKit, which is private today:
+Run it in a clone of MarrowKit:
 
-```text
+```sh
 examples/tasks/marrow add ~/code/notes --id com.example.notes --kit <address>
 ```
 
@@ -73,7 +73,7 @@ else the package's; `--rev` a commit, else the clone's own, which has to be push
 The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives for the umbrella package, with
 `marrow` as its `path`), after which `blood run <package>.ship.main -- launcher` writes `./marrow`, and `./marrow ci` the workflow:
 
-```text
+```blood fragment
 Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
 Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
 ```

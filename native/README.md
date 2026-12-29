@@ -15,7 +15,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let font = "${native.resources()}fonts/Geist-Regular.ttf"
         let notes = if native.bundled() { native.support("com.example.notes") } else { ".notes" }
-        if !native.bundled() && font == "fonts/Geist-Regular.ttf" && notes == ".notes" { 0 } else { 1 }
+        if !native.bundled() && font == "fonts/Geist-Regular.ttf" && notes == ".notes" { 0 } else { 1 } // the exit code: 0 is no error
     }
 }
 ```

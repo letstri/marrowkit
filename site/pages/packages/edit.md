@@ -8,8 +8,8 @@ order: 42
 
 For a text field you do not need it: the kit has [one line](/components/text-field) and [several](/components/textarea).
 
-{{include edit/README.md}}
+{{add edit}}
 
-{{alone edit}}
+{{include edit/README.md}}
 
 {{every edit}}

@@ -45,7 +45,8 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
    `namespace x` makes it a file of an app of its own, depending on every package (a `main`
    that opens no window is run and must exit 0); `Package {` is the consumer's manifest, of
    which the root README has one; anything else is a test file of that README's own package,
-   written as it would stand in `readme_tests.blood`. Fence what is only a fragment as `text`.
+   written as it would stand in `readme_tests.blood`. Fence what is only a fragment as `blood fragment`, and a
+   command as `sh`: the site colours both.
 6. **Lint is silent.** `blood lint` prints nothing for the packages and the examples (their copies of the kit aside). An advice
    answered on purpose is listed in `blood-lint.json`, with the reason in the type's comment.
 7. **One version.** `VERSION` in `all/marrowkit.blood` and in `marrow/launcher.blood`, `version` in every `package.blood` and
