@@ -1,0 +1,134 @@
+namespace marrow
+
+// The description checked against the files it names, before anything is built: `check` runs
+// `problems` (app.blood) and `check_files`, and `report_problems` prints each with its line in
+// ship.blood.
+
+/// Says each problem with its line in ship.blood and stops, unless there is none.
+priv fn report_problems(c: Ctx, found: Vec<Problem>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    if found.is_empty() { return }
+    let text = read_or_empty("${c.dir}/ship.blood")
+    for p in found {
+        let n = line_of(text, p.field)
+        if n > 0 { say("ship.blood:${n}: ${p.field}: ${p.why}") } else { say("ship.blood: ${p.field}: ${p.why}") }
+    }
+    fail Stop { why: "the description has ${found.len()} to mend (above)", code: 2 }
+}
+
+/// What follows key on the line of said that begins with it, "" when none does.
+priv fn value_after(said: str, key: str) -> str {
+    for line in said.lines() {
+        let t = line.trim()
+        if t.starts_with(key) { return t[key.len()..t.len()].clone() }
+    }
+    ""
+}
+
+priv fn number(s: str) -> u64 { std.num.parse_u64(s.trim()) ?? 0 }
+
+/// The two sides of a picture in pixels, (0, 0) when it is none.
+priv fn image_size(path: str) -> (u64, u64) needs { std.sys.Fs, std.sys.Process } {
+    if on_linux() { return png_sides(path) }
+    let said = capture(["sips", "-g", "pixelWidth", "-g", "pixelHeight", path.clone()], "")
+    (number(value_after(said, "pixelWidth: ")), number(value_after(said, "pixelHeight: ")))
+}
+
+/// Whether a command of the app's own runs before the build. It may make what the description names.
+priv fn has_before_build_hook(app: App) -> bool { app.hooks.any(|h| h.at == Step.BeforeBuild) }
+
+/// What is wrong with the files the description names.
+priv fn check_files(app: App, c: Ctx) -> Vec<Problem> needs { std.sys.Fs, std.sys.Process } {
+    let found: Vec<Problem> = []
+    for i in 0..app.resources.len() {
+        let from = app.resources[i].from.clone()
+        if from.is_empty() { continue }
+        if is_pattern(from) {
+            if files_matching(c.dir, from).is_empty() { report(mut found, "resources[$i].from", "no file is named by ${from}") }
+        } else if !exists("${c.dir}/${from}") { report(mut found, "resources[$i].from", "there is no ${from}") }
+    }
+    for i in 0..app.helpers.len() {
+        let h = app.helpers[i]
+        if h.file.is_empty() { continue }
+        if !exists("${c.dir}/${h.file}") {
+            report(mut found, "helpers[$i].file", "there is no ${h.file}")
+        } else if c.makes == .Mac && on_linux() {
+            if built_at("${c.dir}/${h.file}") is .None {
+                report(mut found, "helpers[$i].file", "${h.file} is not a program for Apple silicon")
+            }
+        } else if on_linux() {
+            if !capture(["readelf", "-h", "${c.dir}/${h.file}"], "").contains(if processor() == "x64" { "X86-64" } else { "AArch64" }) {
+                report(mut found, "helpers[$i].file", "${h.file} is not a Linux program for this processor")
+            }
+        } else if !capture(["lipo", "-archs", "${c.dir}/${h.file}"], "").contains("arm64") { report(mut found, "helpers[$i].file", "${h.file} is not a program for Apple silicon") }
+    }
+    check_icon(app.icon, "${c.dir}/${app.icon}", mut found)
+    let ground = app.dmg.background.clone()
+    if ground.ends_with(".png") {
+        if !exists("${c.dir}/${ground}") {
+            report(mut found, "dmg.background", "there is no ${ground}")
+        } else {
+            let (w, h) = image_size("${c.dir}/${ground}")
+            let (x, y) = (app.dmg.width, app.dmg.height)
+            if !(w == x && h == y) && !(w == 2 * x && h == 2 * y) {
+                report(mut found, "dmg.background", "${ground} is $w by $h: the window is $x by $y, and a sharp one is twice that")
+            }
+        }
+    }
+    found
+}
+
+/// What is wrong with the icon at path, which the description calls name.
+priv fn check_icon(name: str, path: str, mut found: Vec<Problem>) needs { std.sys.Fs, std.sys.Process } {
+    if name.is_empty() { return }
+    if !exists(path) {
+        report(mut found, "icon", "there is no ${name}")
+        return
+    }
+    if name.ends_with(".png") {
+        let (w, h) = image_size(path)
+        if w != 1024 || h != 1024 { report(mut found, "icon", "${name} is $w by $h, not 1024 by 1024") }
+    } else if name.ends_with(".icns") {
+        // By how it begins: sips goes by its name.
+        let head = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+        if head.len() < 8 || head[0] != 105 || head[1] != 99 || head[2] != 110 || head[3] != 115 {
+            report(mut found, "icon", "${name} is not an icon file")
+        }
+    } else {
+        // iconutil leaves out what it does not know and says nothing, so each size is looked at here.
+        for s in ICON_SIZES {
+            let one = "icon_${s.1}.png"
+            if !exists("$path/$one") {
+                report(mut found, "icon", "${name} has no $one")
+                continue
+            }
+            let (w, h) = image_size("$path/$one")
+            if w != s.0 || h != s.0 { report(mut found, "icon", "${name}/$one is $w by $h, not ${s.0} by ${s.0}") }
+        }
+    }
+}
+
+/// The description checked before anything runs: its values, and the files it names unless a hook is to make them first.
+priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let found = problems(app)
+    for i in 0..app.helpers.len() {
+        if app.helpers[i].name.lower() == c.exe.lower() {
+            report(mut found, "helpers[$i].name", "${app.helpers[i].name} is the app's own program")
+        }
+    }
+    if !has_before_build_hook(app) { for p in check_files(app, c) { found.push(p.clone()) } }
+    report_problems(c, found)?
+    if !only_has(c.version, ".-+") || !digit(c.version.byte(0)) {
+        fail Stop { why: "package.blood: version: \"${c.version}\" is not a version, as 1.2.0", code: 2 }
+    }
+    let given = flag_value(c.args, "--build-number")
+    if !given.is_empty() && !(is_version(given) && !given.contains(".")) {
+        fail Stop { why: "--build-number is a whole number of at most nine digits: updates are ordered by it", code: 2 }
+    }
+    if given.is_empty() && capture(["git", "rev-parse", "--is-shallow-repository"], c.dir).trim() == "true" {
+        fail Stop {
+            why: "this clone holds only some of the commits, so counting them would give a build number too low",
+            code: 2,
+            next: "git fetch --unshallow, or --build-number <n>",
+        }
+    }
+}

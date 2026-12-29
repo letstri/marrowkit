@@ -1,0 +1,77 @@
+namespace marrow
+
+// What a command works on: `Ctx`, read once from the command line and the app's package.blood.
+
+/// The first value of key: "value" in a manifest's text.
+pub fn quoted(text: str, key: str) -> str {
+    for line in text.lines() {
+        let t = line.trim()
+        if !t.starts_with("${key}: \"") { continue }
+        let rest = t[key.len() + 3..t.len()].clone()
+        let end = rest.find("\"") ?? return ""
+        return rest[0..end].clone()
+    }
+    ""
+}
+
+/// What a run works on.
+pub struct Ctx {
+    /// The app's folder, absolute.
+    dir: str
+    /// Where what is made goes.
+    dist: str
+    exe: str
+    entry: str
+    version: str
+    args: Vec<str>
+    /// The system the app is made for: this one, or macOS made on Linux.
+    makes: System = System.Mac
+}
+
+priv fn flag_value(args: Vec<str>, name: str) -> str {
+    for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() } }
+    ""
+}
+
+/// The system marrow runs on, .None for one it makes nothing on.
+priv fn this_system() -> Option<System> {
+    match std.os.target() { .MacOs => .Some(System.Mac), .Linux => .Some(System.Linux), _ => .None }
+}
+
+priv fn on_linux() -> bool { std.os.target() == .Linux }
+
+/// The folder the application is laid out in: a Mac's bundle, or what a Linux package is made of.
+priv fn bundle(app: App, c: Ctx) -> str { "${c.dist}/${app.name}.${if c.makes == .Linux { "AppDir" } else { "app" }}" }
+
+/// The system --for names, else this one. A Mac's app can be made on Linux; nothing else is made elsewhere.
+priv fn target_system(args: Vec<str>) -> System fails { Stop } {
+    let here = this_system() ?? fail Stop { why: "marrow makes applications on macOS and on Linux", code: 2 }
+    match flag_value(args, "--for") {
+        "" => here,
+        "macos" => System.Mac,
+        "linux" => if here == .Linux { here } else { fail Stop { why: "a Linux package is made on Linux", code: 2 } },
+        x => fail Stop { why: "--for is macos or linux, not ${x}", code: 2 },
+    }
+}
+
+priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    let within = flag_value(args, "--in")
+    let dir = capture(["pwd"], within).trim()
+    if dir.is_empty() { fail Stop { why: "there is no folder ${within}", code: 2 } }
+    if !exists("${dir}/package.blood") {
+        fail Stop { why: "${dir} has no package.blood: run it in the app's folder, or name it with --in", code: 2 }
+    }
+    let manifest = read("${dir}/package.blood")?
+    let exe = quoted(manifest, "name")
+    let entry = quoted(manifest, "entry")
+    let version = quoted(manifest, "version")
+    if exe.is_empty() || entry.is_empty() { fail Stop { why: "package.blood needs a name and an entry", code: 2 } }
+    if version.is_empty() { fail Stop { why: "package.blood has no version: add version: \"0.1.0\"", code: 2 } }
+    let dist = flag_value(args, "--dist")
+    if dist.is_empty() {
+        dist = "${dir}/dist"
+    } else if !dist.starts_with("/") {
+        fail Stop { why: "--dist needs a whole path, from /", code: 2 }
+    }
+    Ctx { dir: dir.clone(), dist, exe, entry, version, args: args.clone(), makes: target_system(args)? }
+}

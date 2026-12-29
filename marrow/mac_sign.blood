@@ -1,0 +1,117 @@
+namespace marrow
+
+// sign and notarize, on a Mac, with Apple's own tools: codesign, notarytool and stapler. Who
+// signs is a name in the keychain (`identity`), never a secret that marrow reads.
+
+/// The identity asked for: --identity, else MARROW_IDENTITY, else "-", ad hoc. A name, never a secret.
+priv fn identity(c: Ctx) -> str needs { std.sys.Env } {
+    let named = flag_value(c.args, "--identity")
+    if !named.is_empty() { return named }
+    let env = std.sys.Env.var("MARROW_IDENTITY") ?? ""
+    if env.is_empty() { "-" } else { env }
+}
+
+/// The Developer IDs a person can sign with, each its hash and its name, as macOS lists them: names of valid
+/// certificates whose key is here too. No secret is read, and nothing is asked of the person.
+priv fn developer_ids(keychain: str) -> Vec<(str, str)> needs { std.sys.Process } {
+    let words: Vec<str> = ["security", "find-identity", "-v", "-p", "codesigning"]
+    if !keychain.is_empty() { words.push(keychain.clone()) }
+    let out: Vec<(str, str)> = []
+    for line in capture(words, "").split("\n") {
+        let said = line.split("\"")
+        if said.len() < 3 || !said[1].starts_with("Developer ID Application: ") { continue }
+        let before = said[0].trim().split(" ")
+        out.push((before[before.len() - 1].clone(), said[1].clone()))
+    }
+    out
+}
+
+/// The one Developer ID there is, for a command that cannot do without and was given none.
+priv fn only_developer_id(c: Ctx) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let all = developer_ids(flag_value(c.args, "--keychain"))
+    if all.is_empty() {
+        fail Stop {
+            why: "there is no Developer ID Application on this Mac to sign with",
+            code: 2,
+            next: "./marrow doctor says how to get one",
+        }
+    }
+    if all.len() > 1 {
+        let names = std.text.join(all.map(|x| "\n  ${x.0}  ${x.1}"), "")
+        fail Stop {
+            why: "there are several Developer IDs on this Mac:$names",
+            code: 2,
+            next: "the same command with --identity and a name, or the letters before it where two names are alike",
+        }
+    }
+    say("signs as ${all[0].1}, the one Developer ID of this Mac")
+    all[0].1.clone()
+}
+
+/// One program or bundle signed as who, base the words of the command common to all.
+priv fn codesign(
+    base: Vec<str>,
+    c: Ctx,
+    who: str,
+    entitlements: Vec<Entitlement>,
+    path: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let words = base.clone()
+    if !entitlements.is_empty() {
+        let file = "${c.dist}/.marrow/${last_name(path)}.entitlements"
+        let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
+        write_file(file, entitlements_plist(entitlements))?
+        for w in ["--entitlements", file] { words.push(w.clone()) }
+    }
+    for w in ["--sign", who.clone(), path.clone()] { words.push(w.clone()) }
+    let _ = sh(words, "")?
+}
+
+/// sign: every helper with its own entitlements, then the bundle with the app's, always with the
+/// hardened runtime; then codesign's own verification. Never --deep to sign: inside out.
+pub fn sign(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let b = bundle(app, c)
+    if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
+    let base: Vec<str> = ["codesign", "--force", "--options", "runtime"]
+    base.push(if who == "-" { "--timestamp=none" } else { stamp(c) })
+    let keychain = flag_value(c.args, "--keychain")
+    if !keychain.is_empty() {
+        base.push("--keychain")
+        base.push(keychain)
+    }
+    for h in app.helpers { codesign(base, c, who, h.entitlements, "${b}/Contents/MacOS/${h.name}")? }
+    codesign(base, c, who, app.entitlements, b)?
+    let _ = sh(["codesign", "--verify", "--strict", "--deep", "--verbose=2", b.clone()], "")?
+    run_hooks(app, c, Step.AfterSign)?
+}
+
+/// Sends file to Apple's notary with the keychain profile, waits, and stops unless it is accepted.
+priv fn notary(file: str, profile: str, keychain: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let words: Vec<str> = ["xcrun", "notarytool", "submit", file.clone(), "--keychain-profile", profile.clone(), "--wait"]
+    if !keychain.is_empty() {
+        words.push("--keychain")
+        words.push(keychain.clone())
+    }
+    let said = sh(words, "")?
+    if !said.contains("status: Accepted") {
+        say(said)
+        fail Stop { why: "the notary did not accept ${file}: xcrun notarytool log <id> --keychain-profile ${profile} says why" }
+    }
+}
+
+/// notarize: the bundle zipped and sent, the ticket stapled to it, then stapler's and
+/// Gatekeeper's own checks.
+pub fn notarize(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let b = bundle(app, c)
+    if profile.is_empty() {
+        fail Stop { why: "notarize needs --profile <name>, a keychain profile made once with: xcrun notarytool store-credentials <name>", code: 2 }
+    }
+    if !exists(b) { fail Stop { why: "there is no ${b}: build and sign first", code: 2 } }
+    let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
+    let zip = "${c.dist}/.marrow/notarize.zip"
+    let _ = sh(["ditto", "-c", "-k", "--keepParent", b.clone(), zip.clone()], "")?
+    notary(zip, profile, flag_value(c.args, "--keychain"))?
+    let _ = sh(["xcrun", "stapler", "staple", b.clone()], "")?
+    let _ = sh(["xcrun", "stapler", "validate", b.clone()], "")?
+    let _ = sh(["spctl", "--assess", "--type", "execute", "--verbose=2", b.clone()], "")?
+}
