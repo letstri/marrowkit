@@ -35,8 +35,8 @@ function One({ b }: { b: Drawn }) {
   if ("way" in b) return <Way {...b} />
   if ("share" in b) return <Share {...b} />
   if ("cards" in b) return <Cards {...b} />
-  if ("layers" in b) return <Layers layers={b.layers} small={b.small} />
-  if ("frame" in b) return <div className="stage scroll" data-frame={b.frame} role="group" aria-label={`${b.frame.replace("on-", "")}, as the kit draws it`} tabIndex={b.label ? 0 : undefined}><div className="only-light" {...raw(b.light)} /><div className="only-dark" {...raw(b.dark)} /></div>
+  if ("layers" in b) return <Layers layers={b.layers} />
+  if ("frame" in b) return <div className="stage scroll" data-frame={b.frame} role="group" aria-label={`${b.frame.replace("on-", "")}, as a window draws it`} tabIndex={b.label ? 0 : undefined}><div className="only-light" {...raw(b.light)} /><div className="only-dark" {...raw(b.dark)} /></div>
   return (
     <div className="scroll" role="region" aria-label={b.label} tabIndex={0}>
       <table>
@@ -51,7 +51,7 @@ function One({ b }: { b: Drawn }) {
 const Items = ({ items, also }: Extract<Drawn, { items: unknown }>) => (
   <>
     {items.length > 0 && <div className="items">{items.map(({ names: [one, ...more], ...i }) => (
-      <details key={one.id} id={one.id}>
+      <details key={one.id} id={one.id} open={i.open} data-part={i.part}>
         <summary><span><code>{one.name}</code>{more.length > 0 && <small> and {more.length} more</small>} <span>{i.line}</span></span></summary>
         {more.map((n) => <span key={n.id} id={n.id} />)}
         <Code code={i.code} lang="blood" file={i.file} />{i.doc && <div className="prose" {...raw(i.doc)} />}
@@ -79,17 +79,17 @@ function Share({ share, back }: Extract<Drawn, { share: unknown }>) {
 
 const Cards = ({ cards }: Extract<Drawn, { cards: unknown }>) => <ol className="cards">{cards.map((c) => <li key={c.name}><strong>{c.name}</strong><p>{c.line}</p>{c.code && (/^[a-z]/.test(c.code) ? <code>{c.code}</code> : <span className="press">{c.code}</span>)}</li>)}</ol>
 
-/** What MarrowKit is made of, as it stands: what is over another stands on it. Read out, it is a list from the top down. */
-function Layers({ layers, small }: { layers: Layer[]; small: boolean }) {
+/** What MarrowKit is made of, as it stands: what is over another needs it. Read out, it is a list from the top down. */
+function Layers({ layers }: { layers: Layer[] }) {
   return (
-    <ol className="layers" data-small={small || undefined} aria-label="The layers, from the top down">
+    <ol className="layers" aria-label="The parts, from the top down">
       {layers.map((l) => (
         <li key={l.id} id={l.id} data-layer={l.id}>
           <p className="layer-name">{l.name}</p>
           <p>{l.line}</p>
-          <ul>{l.parts.map((p) => <li key={p.name}>{p.to.startsWith("/") ? <Link to={p.to}>{p.name}</Link> : <a href={p.to}>{p.name}</a>}{!small && <span> {p.line}</span>}</li>)}</ul>
-          {!small && l.on.length > 0 && <p className="layer-on">Stands on {l.on.join(", ")}</p>}
-          {!small && l.only && <p className="layer-only">Take only this if {l.only}.</p>}
+          <ul>{l.parts.map((p) => <li key={p.name}>{p.to.startsWith("/") ? <Link to={p.to}>{p.name}</Link> : <a href={p.to}>{p.name}</a>}<span> {p.line}</span></li>)}</ul>
+          {l.on.length > 0 && <p className="layer-on">Needs {l.on.join(", ")}</p>}
+          {l.only && <p className="layer-only">Take only this if {l.only}.</p>}
         </li>
       ))}
     </ol>

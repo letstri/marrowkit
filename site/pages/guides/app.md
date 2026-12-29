@@ -50,7 +50,7 @@ What it cannot do itself it returns:
 
 ## A screen: what is shown
 
-A screen takes what to show and calls the kit. A control's message is an option: `.Some(message)` acts, `.None` is disabled.
+A screen takes what to show and calls the components. A control's message is an option: `.Some(message)` acts, `.None` is disabled.
 
 ```blood file=examples/tasks/screens.blood region=one_screen
 ```

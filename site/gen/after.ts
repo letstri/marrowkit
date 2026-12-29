@@ -25,11 +25,12 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
-for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name === "all" || name === "seal" || paths.has("/packages/" + name), `${name} has no page`)
+for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name === "all" || name === "seal" || paths.has(name === "marrow" ? "/marrow" : "/packages/" + name), `${name} has no page`)
 
-// What the menu says is for a person who knows no name of ours: words with a capital, and what code calls it only beside them.
+// A package goes by the name code calls it. Every other page is for a person who knows no name of ours: words with a capital.
 const names = new Set([...[...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]), ...[...read("marrow/README.md").matchAll(/\.\/marrow (\w+)/g)].map((m) => m[1])])
-for (const { path, title } of pages) must(/^\p{Lu}/u.test(title) && !/[`_.]/.test(title.replace(/\.$/, "")) && !names.has(title.toLowerCase()), `${path}: "${title}" is a name of code, or begins with no capital`)
+for (const { path, title } of pages) if (path.startsWith("/packages/")) must(title === path.split("/")[2] + (path.endsWith("/all") ? " reference" : ""), `${path}: "${title}" is not its package's name`)
+else must(/^\p{Lu}/u.test(title) && !/[`_.]/.test(title.replace(/\.$/, "")) && !names.has(title.toLowerCase()), `${path}: "${title}" is a name of code, or begins with no capital`)
 
 // A page is in one section and one group, the bar marks that section on it and the list beside it is that section's alone.
 const place = new Map<string, string>()
@@ -79,7 +80,7 @@ for (const [path, t] of twin) for (const m of t.replace(/^(`{3,})[\s\S]*?^\1$/gm
 const told = JSON.parse(read("site/vercel.json")) as { redirects: { source: string; destination: string }[]; headers: { headers: { key: string; value: string }[] }[] }
 must(JSON.stringify(told.redirects.map((r) => [r.source, r.destination])) === JSON.stringify(Object.entries(MOVED)), "vercel.json: its redirects are not host.ts's")
 must(JSON.stringify(told.headers[0].headers.map((h) => [h.key, h.value])) === JSON.stringify(Object.entries(HEADERS)), "vercel.json: its headers are not host.ts's")
-for (const [from, to] of Object.entries(MOVED)) { must(paths.has(to), `host.ts: ${to} is no page`); must(!paths.has(from), `host.ts: ${from} is a page`) }
+for (const [from, to] of Object.entries(MOVED)) { must(from.endsWith(".md") ? built.has(to) : paths.has(to.split("#")[0]) && (!to.includes("#") || ids.get(to.split("#")[0])!.has(to.split("#")[1])), `host.ts: ${to} is no page`); must(!paths.has(from), `host.ts: ${from} is a page`) }
 
 // No page gives a command that would fetch nothing.
 if (!installers.length) for (const [path, t] of [...html, ...twin]) must(!/\/install\.(sh|ps1)\b/.test(t), `${path} names an installer that is not there`)

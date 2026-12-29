@@ -35,7 +35,7 @@ gh run watch
 gh run download
 ```
 
-Or the button: the repository's Actions page, build, Run workflow. This needs no certificate. The app is signed ad hoc: it
+Or the button: the repository's Actions page, build, Run workflow. This needs no certificate. The app is not signed by you, so it
 opens on another Mac only after its owner allows it in System Settings, Privacy & Security.
 
 | Start | Signed | Leaves |
@@ -114,7 +114,7 @@ gh secret set MACOS_CERTIFICATE_PASSWORD --env release
 
 ### NOTARY_KEY_P8, NOTARY_KEY_ID and NOTARY_ISSUER
 
-A key by which Apple's notary knows you: [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api), Users and
+A key by which Apple's check of apps (its notary) knows you: [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api), Users and
 Access, Integrations, App Store Connect API, Team Keys, +, with the Developer role. The page shows the issuer's id over the list and
 the key's id in its row. The key is a file that can be downloaded once.
 

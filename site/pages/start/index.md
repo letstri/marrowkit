@@ -24,7 +24,7 @@ You take what you need. Nothing here has to be used as a whole.
 | Partly | For Linux, apps are built and packed, but only macOS is tested whole. |
 | Not now | You need Windows, Intel Macs, a phone, a web page, or an API that stays as it is: everything here is 0.x. |
 
-[Known limits](/limits)
+[Known limits](/packages#known-limits)
 
 ## What you will build
 
@@ -38,4 +38,4 @@ Read in order. Each page ends with something that runs, and shows the parts that
 
 {{path}}
 
-After that, [Advanced](/guides/your-components) is for the day you need it. [Components](/components) and [Packages](/packages) are for looking things up.
+After that, [Advanced](/guides/your-components) is for the day you need it: your own component, [tabs and panes](/components/dock), [how the parts fit together](/packages#how-it-fits-together). [Components](/components) and [Packages](/packages) are for looking things up.

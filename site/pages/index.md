@@ -1,45 +1,38 @@
 ---
 title: Make native desktop apps in Blood, and release them.
-line: Components, the behaviour under them, and a builder that signs and packs the app. For macOS on Apple silicon.
+line: Ready-made controls, the packages behind them, and a command that builds and signs the app.
 section: Home
 order: 0
 ---
 
 [Blood](https://blood-lang.org) is a programming language that compiles to native programs.
 
-## What it is made of
+## Begin
 
-{{layers small}}
+With [Blood installed](/install):
 
-## What it draws
+```sh typed=once
+blood new notes
+cd notes
+blood run
+```
+
+That prints a word. [Install](/install) goes on from there to a window.
+
+## Where to go
 
 {{columns}}
-### Components
+### Build your first app
 
-{{frame button}}
+One path, read in order, from an empty folder to an app that updates itself. [The path](/start)
 
-[All components](/components)
+### Look at the components
 
-### Tabs and panes
+Buttons, menus, dialogs, tables: each drawn, with its code and its keys. [All components](/components)
 
-{{frame dock}}
+### Release an app you have
 
-[Tabs and panes people drag](/guides/docking)
-
-### Keys and focus
-
-{{frame on-focus}}
-
-[Focus, keys and menus](/packages/prim)
-
-### Menus
-
-{{frame menu}}
-
-[Menu](/components/menu)
+On your Mac, on GitHub or with MarrowKit Cloud. [Three ways to release](/guides/release)
 {{end}}
 
-## Not yet
-
-- Intel Macs and Windows. For Linux an app can be built and packed, but only macOS is tested whole.
-- A run with a screen reader. Names and roles are tested.
+It is young: everything is 0.x and may change, only macOS on Apple silicon is tested whole, and no one has yet tried it with a screen reader. [Known limits](/packages#known-limits)
