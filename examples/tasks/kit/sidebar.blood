@@ -25,7 +25,7 @@ pub const SIDE_PAD: f32 = SPACE_2
 /// is asked for. While hidden, none of it is drawn. `send` makes the app's message from the
 /// sidebar's events.
 @inline
-pub fn sidebar<Msg: std.Clone + std.Storable>(
+pub fn sidebar_with<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -137,7 +137,7 @@ priv fn side_edge<Msg: std.Clone>(
 
 /// Draws the button that hides and shows a sidebar, for a title bar. Pass `Sidebar.shown` as
 /// `shown`. The app binds the shortcut (⌘\\ or ⌃⌘S on a Mac) to the same message.
-pub fn sidebar_button<Msg: std.Clone>(
+pub fn sidebar_button_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -180,7 +180,7 @@ pub fn sidebar_layer<Msg>(
 /// The list is a single Tab stop, at that row. Up and Down move from row to row, Home and End to
 /// the first and last, Left and Right collapse and expand a section, and Backspace or Delete
 /// presses a row's button.
-pub fn sidebar_list<Msg: std.Clone>(
+pub fn sidebar_list_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     s: prim.Sidebar,
@@ -329,4 +329,62 @@ pub fn sidebar_row(under: ui.Id, key: str, row: str) -> ui.Id { sidebar_node(sid
 /// `update`.
 pub fn sidebar_on(mut s: prim.Sidebar, m: prim.SidebarMsg, mut r: prim.Root, under: ui.Id, key: str) -> prim.SidebarDid {
     s.on(m, mut r, sidebar_scroll(under, key), ROW_H)
+}
+
+/// The message that carries `m` to the sidebar `name`.
+priv fn side_msg<Msg: prim.Rooted>(name: str, move m: prim.SidebarMsg) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Side { name: name.clone(), m }) }
+
+/// A page of `w` by `h` with a sidebar at its side. The app keeps the sidebar's state, `s`; the
+/// root lists its layer when it opens over a narrow page.
+///
+///     sidebar(mut v, "side", "Notes", a.side, w, h, r, t, { mut v, w => sidebar_list(mut v, "list", "side", …) }, { mut v, w => page(…) })
+///     Msg.Kit { e } => match r.side(e, "side", mut a.side) { .Took { key } => a.at = key, _ => () }   // in update
+///
+/// `side` draws the sidebar's content at the width it is given, `main` the page in the rest.
+/// The edge can be dragged; the arrow keys move it, Home and End go to its limits, Enter or a
+/// double click hides the sidebar and shows it again.
+@inline
+pub fn sidebar<Msg: prim.Rooted + std.Clone + std.Storable>(
+    mut v: ui.View<Msg>,
+    key: str,
+    name: str,
+    s: prim.Sidebar,
+    w: f32,
+    h: f32,
+    r: prim.Root,
+    t: Theme,
+    side: |mut ui.View<Msg>, f32| -> (),
+    main: |mut ui.View<Msg>, f32| -> (),
+) {
+    let under = v.scope_id()
+    sidebar_with(mut v, key, name, s, w, h, r, t, { move m => side_msg<Msg>(key, move m) }, { mut v, room => side(mut v, room) }, { mut v, room => main(mut v, room) })
+    // Open over a narrow page it is a layer: Escape and a press outside hide it.
+    let over = s.narrow(w) && s.over
+    prim.held_ids(mut v, key, if over { .Side } else { .Parts }, [("p", under.child(key).child("hold"))])
+}
+
+/// The rows of the sidebar `of`, in collapsible `sections`, in a space of `w` by `h`. `row`
+/// returns row `i` of section `k`; it is called only for the rows in view. The row whose key is
+/// `at` is the one whose page is shown. The keys are those of `sidebar_list_with`.
+pub fn sidebar_list<Msg: prim.Rooted + std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    of: str,
+    s: prim.Sidebar,
+    sections: Vec<SideSection>,
+    at: str,
+    w: f32,
+    h: f32,
+    r: prim.Root,
+    t: Theme,
+    row: |u64, u64| -> SideRow,
+) {
+    let under = v.scope_id()
+    sidebar_list_with(mut v, key, s, sections, at, w, h, r, t, { move m => side_msg<Msg>(of, move m) }, { k, i => row(k, i) })
+    prim.held_ids(mut v, of, .Parts, [("r", sidebar_scroll(under, key))])
+}
+
+/// The button that hides and shows the sidebar `of`, for a title bar. `w` is the page's width.
+pub fn sidebar_button<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, of: str, name: str, s: prim.Sidebar, w: f32, t: Theme) {
+    sidebar_button_with(mut v, key, name, s, w, t, { move m => side_msg<Msg>(of, move m) })
 }

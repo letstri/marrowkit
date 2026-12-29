@@ -276,7 +276,7 @@ pub fn Root.layers_held<Msg: Rooted + std.Clone>(r: Root) -> Vec<Layer<Msg>> {
     }
     // Then what is open of the components that keep their own state, a command menu last: it
     // covers the window.
-    for family in [HeldFamily.Combo, HeldFamily.Date, HeldFamily.Command] {
+    for family in [HeldFamily.Side, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Command] {
         for p in r.parts {
             if p.family != family || p.id("p").is_none() { continue }
             out.push(part_layer<Msg>(p))
@@ -294,10 +294,12 @@ pub enum HeldFamily {
     Combo,
     Date,
     Command,
+    /// A sidebar open over a page too narrow for both.
+    Side,
 }
 
 /// The families in the order of the digit `held_ids` writes.
-const HELD_FAMILIES: [HeldFamily; 4] = [HeldFamily.Parts, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Command]
+const HELD_FAMILIES: [HeldFamily; 5] = [HeldFamily.Parts, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Command, HeldFamily.Side]
 
 /// The first byte of the mark `held_ids` leaves: the letter i.
 const HELD_IDS: u8 = 105u8
@@ -368,6 +370,13 @@ priv fn part_layer<Msg: Rooted + std.Clone>(p: HeldParts) -> Layer<Msg> {
             scope: Scope { root: panel, modal: true },
             on_escape: Rooted.root<Msg>(RootMsg.Command { name: p.name.clone(), m: CommandMsg.Escape }),
             on_outside_press: Rooted.root<Msg>(RootMsg.Command { name: p.name.clone(), m: CommandMsg.Close { why: .OutsidePress } }),
+            trigger: ui.Id.none(),
+        },
+        // A sidebar over the page is a dialog that anything hides.
+        HeldFamily.Side => Layer {
+            scope: Scope { root: panel, modal: true },
+            on_escape: Rooted.root<Msg>(RootMsg.Side { name: p.name.clone(), m: SidebarMsg.Toggle { narrow: true } }),
+            on_outside_press: Rooted.root<Msg>(RootMsg.Side { name: p.name.clone(), m: SidebarMsg.Toggle { narrow: true } }),
             trigger: ui.Id.none(),
         },
         // A date picker's calendar is a popover.
@@ -554,4 +563,15 @@ pub fn Root.context_took(mut r: Root, e: RootMsg, items: [Entry]) -> Option<u64>
     }
     r.context = move c
     if did is ContextDid.Took { at, .. } { .Some(at) } else { .None }
+}
+
+/// Passes the root's message `e` to the sidebar `name`, whose state the app keeps in `s`.
+/// `row_h` is the height of a row of its list (the kit's `ROW_H`). Call it in `update`:
+///
+///     Msg.Kit { e } => if r.side(e, "side", mut a.side, ROW_H) is prim.SidebarDid.Took { key } { a.at = key }
+pub fn Root.side(mut r: Root, e: RootMsg, name: str, mut s: Sidebar, row_h: f32) -> SidebarDid {
+    let RootMsg.Side { name: said, m } = e else { return SidebarDid.Nothing }
+    if said != name { return SidebarDid.Nothing }
+    r.asked = .None
+    s.on(m.clone(), mut r, r.part(name, "r"), row_h)
 }
