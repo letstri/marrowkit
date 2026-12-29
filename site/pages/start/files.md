@@ -29,7 +29,7 @@ Then, after each turn of the loop, `save` writes them if they changed:
 
 A long command would freeze the window if you waited for it. `flow.Jobs` starts it, and each turn of the loop asks whether it has ended:
 
-```blood file=examples/path/5-files/main.blood line="if a.backup == Backup.Asked" to="if jobs.done"
+```blood file=examples/path/5-files/main.blood line="if a.backup == Backup.Asked" to="if jobs.poll"
 ```
 
 The button shows that it is at work. `busy` also stops a second press:
