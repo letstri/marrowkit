@@ -102,7 +102,7 @@ button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)
 
 1. **What every call has is positional, always in this order:** the view, the key, what it
    shows (a label, a value), its state and messages, the theme, then its closures.
-2. **What a call may leave out is one struct, the last parameter,** named `<Component>Opts`,
+2. **What a call may leave out is one struct, the last thing in the parentheses,** named `<Component>Opts`,
    each field with a default: `o: ButtonOpts = ButtonOpts {}`. A call fills it with labels
    (`kind: .Outline`), and a call that wants the defaults writes nothing. Blood makes the struct
    from the labels; it holds enums, numbers and string literals, so nothing is allocated.
@@ -110,7 +110,10 @@ button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)
    message stays positional as `Option<Msg>`: `.None` there means "this does nothing".
 4. **One function, not a family.** A variant that only adds an argument (`button_named`,
    `button_in`) is an option of the one function.
-5. **A size every call gives stays positional** in a component that takes a body, so that
+5. **A block comes after the options.** A component that takes a body (or a field its keys)
+   declares that closure last, after the options, so the call ends in a block as `v.row` does:
+   `text_field(mut v, "name", a.name, .None, t, send, placeholder: "Name") { mut v => }`.
+6. **A size every call gives stays positional** in a component that takes a body, so that
    nothing is left dangling after a long closure.
 
 Inside the kit, a function that passes on a string it was lent calls the component's worker
