@@ -41,6 +41,5 @@ order: 0
 
 ## Not yet
 
-- Access for everybody: the repository is private.
 - Intel Macs, Windows and Linux.
 - A run with a screen reader. Names and roles are tested.

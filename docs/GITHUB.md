@@ -3,8 +3,6 @@
 One command puts a Blood app's builds and releases into its own repository on GitHub. The app may be made with MarrowKit's
 components or on Blood's `ui` alone.
 
-MarrowKit's repository is private: only an account that may read it can follow this page.
-
 ## The command
 
 In a clone of MarrowKit, for an app that has no `./marrow` yet:
@@ -29,17 +27,6 @@ Both write the same files at the top of the repository, wherever in it the app s
 | `.github/give-files.sh` | gives the files to [MarrowKit Cloud](https://marrowkit.com/cloud) in a run that it started, and is not run in any other |
 
 A `build.yml` of your own is kept, and marrow's is `marrow.yml`. No Blood pinned: `blood toolchain use <version>` first.
-
-## First, let GitHub read MarrowKit
-
-Its repository is private, so every run needs a token, signed or not. On GitHub: Settings, Developer settings, Personal access
-tokens, Fine-grained tokens, Generate new token; the resource owner is MarrowKit's, only that repository, Contents read-only. Then:
-
-```text
-gh secret set KIT_TOKEN
-```
-
-Whoever may push a branch can read it. That is why it reads one repository and nothing else.
 
 ## The first build
 
@@ -88,7 +75,7 @@ Every command here reads it from a file or asks for it without showing it, and G
 
 | Secret | Where | Needed |
 |---|---|---|
-| `KIT_TOKEN` (above) | the repository | while MarrowKit is private |
+| `KIT_TOKEN`, a token that reads one repository | the repository | only when marrow comes from a private copy of MarrowKit |
 | `MACOS_CERTIFICATE_P12` | the environment `release` | to sign |
 | `MACOS_CERTIFICATE_PASSWORD` | the same | to sign |
 | `NOTARY_KEY_P8` | the same | to sign |

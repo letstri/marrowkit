@@ -16,7 +16,7 @@ export const MOVED: Record<string, string> = {
   "/guides/html-feel": "/packages/prim", "/guides/behaviour": "/packages/prim", "/guides/routing": "/packages/route", "/guides/testing": "/packages/probe", "/guides/reactivity": "/packages/rx", "/guides/data": "/packages/flow", "/guides/static-pages": "/packages/snap", "/guides/editing": "/packages/edit",
 }
 
-const HEADERS = {
+export const HEADERS: Record<string, string> = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
   "permissions-policy": "camera=(), geolocation=(), microphone=()",

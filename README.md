@@ -5,8 +5,7 @@ layers, selection, scrolling, tabs that dock, updates. You copy the kit into you
 
 It is for macOS on Apple silicon, with Blood 0.0.25, the one system all of it is tested on; apps are built and packaged for
 Linux too. This is 0.1.0, not yet tagged.
-**The repository is private**: every command here needs an account that may read it. Documentation:
-https://marrowkit.com.
+Documentation: https://marrowkit.com. An app made with it, whole and open: [Final](https://github.com/wannabespace/final).
 
 ## A new app
 

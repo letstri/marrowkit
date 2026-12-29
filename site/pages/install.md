@@ -5,16 +5,12 @@ section: Start
 order: 2
 ---
 
-MarrowKit's repository is private: this works today for GitHub accounts that were given access. You need a Mac with Apple silicon.
+You need a Mac with Apple silicon.
 
-## 1. Get Apple's tools and sign in to GitHub
-
-`gh` is [GitHub's command line](https://cli.github.com).
+## 1. Get Apple's tools
 
 ```sh typed=once
 xcode-select --install
-gh auth login
-gh auth setup-git
 ```
 
 ## 2. Get MarrowKit and Blood
@@ -136,11 +132,10 @@ git init -b main
 git add -A
 git commit -m "Notes"
 gh repo create notes --private --source . --push
-gh secret set KIT_TOKEN
 gh workflow run build.yml
 ```
 
-The app came with `build.yml`, so GitHub builds the same files. [The token](/guides/github#first-let-github-read-marrowkit)
+The app came with `build.yml`, so GitHub builds the same files. `gh` is [GitHub's command line](https://cli.github.com); `gh auth login` signs it in. [More](/guides/github)
 
 From your own Mac: [Build and release, step by step](/guides/release).
 

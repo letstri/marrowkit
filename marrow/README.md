@@ -45,8 +45,7 @@ A program that calls `./marrow` may count on [its form](FORM.md).
 
 ```text
 xcode-select --install                                    # Apple's command line tools: git and clang
-gh auth login && gh auth setup-git                        # an account that may read MarrowKit, which is private
-git clone <MarrowKit's https address> && cd marrowkit
+git clone https://github.com/wannabespace/marrowkit.git && cd marrowkit
 sh install.sh --version 0.0.25                            # Blood, into ~/.blood; put ~/.blood/bin on your PATH
 blood pkg fetch                                          # once: what the clone stands on
 examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes

@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { gzipSync } from "node:zlib"
-import { MOVED } from "../host.ts"
+import { HEADERS, MOVED } from "../host.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
 import { picture } from "./picture.ts"
@@ -74,6 +74,10 @@ const lead = (from: string, to: string) => {
 }
 for (const [path, t] of html) for (const m of t.replace(/<script[\s\S]*?<\/script>/g, "").matchAll(/ (?:href|src|content)="((?:\/|#|https?:)[^"]*)"/g)) lead(path, m[1])
 for (const [path, t] of twin) for (const m of t.replace(/^(`{3,})[\s\S]*?^\1$/gm, "").replace(/`[^`\n]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)) lead(path, m[1])
+// The host in production is told the same by site/vercel.json.
+const told = JSON.parse(read("site/vercel.json")) as { redirects: { source: string; destination: string }[]; headers: { headers: { key: string; value: string }[] }[] }
+must(JSON.stringify(told.redirects.map((r) => [r.source, r.destination])) === JSON.stringify(Object.entries(MOVED)), "vercel.json: its redirects are not host.ts's")
+must(JSON.stringify(told.headers[0].headers.map((h) => [h.key, h.value])) === JSON.stringify(Object.entries(HEADERS)), "vercel.json: its headers are not host.ts's")
 for (const [from, to] of Object.entries(MOVED)) { must(paths.has(to), `host.ts: ${to} is no page`); must(!paths.has(from), `host.ts: ${from} is a page`) }
 
 // The kit is private: a page names its repository only as the address one fetches from, and says no licence.
