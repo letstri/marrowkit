@@ -94,7 +94,11 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
     let there = exists(path)
     if !there {
         if !app.linux.key.is_empty() {
-            fail Stop { why: "ship.blood has a key already, and its private half is not at ${path}: installed apps take updates from that key alone", code: 2, next: "bring that file here, or name it with --key; to begin anew, take linux.key out of ship.blood first" }
+            fail Stop {
+                why: "ship.blood has a key already, and its private half is not at ${path}: installed apps take updates from that key alone",
+                code: 2,
+                next: "bring that file here, or name it with --key; to begin anew, take linux.key out of ship.blood first",
+            }
         }
         let folder = path[0..path.rfind("/") ?? 0].clone()
         let _ = sh(["mkdir", "-p", "-m", "700", folder], "")?
@@ -109,10 +113,20 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
     }
     let public = public_of(read(path)?) ?? fail Stop { why: "${path} is not an Ed25519 private key", code: 2 }
     if app.linux.key != public {
-        if !app.linux.key.is_empty() { fail Stop { why: "ship.blood has another key than ${path}: installed apps take updates from that one alone", code: 2, next: "take linux.key out of ship.blood first, if that is what you want" } }
+        if !app.linux.key.is_empty() {
+            fail Stop {
+                why: "ship.blood has another key than ${path}: installed apps take updates from that one alone",
+                code: 2,
+                next: "take linux.key out of ship.blood first, if that is what you want",
+            }
+        }
         let ship = "${c.dir}/ship.blood"
         let text = with_key(read(ship)?, public)
-        if text.is_empty() { say("Write this in ship.blood yourself: linux: marrow.Linux { key: \"${public}\" }") } else { put(ship, text)? }
+        if text.is_empty() {
+            say("Write this in ship.blood yourself: linux: marrow.Linux { key: \"${public}\" }")
+        } else {
+            put(ship, text)?
+        }
     }
     say("The private half: ${path}")
     say("Keep a copy of it somewhere safe. Whoever has it can give your users an update; with it lost, installed apps can never be updated again.")
@@ -120,7 +134,12 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
 }
 
 /// words signed with the key at path, in base64, and proved as an installed app proves it.
-priv fn signature(app: App, c: Ctx, path: str, words: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn signature(
+    app: App,
+    c: Ctx,
+    path: str,
+    words: str,
+) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let work = "${c.dist}/.marrow/sign"
     let _ = sh(["rm", "-rf", work.clone()], "")?
     let _ = sh(["mkdir", "-p", "-m", "700", work.clone()], "")?
@@ -128,7 +147,13 @@ priv fn signature(app: App, c: Ctx, path: str, words: str) -> str needs { std.sy
     let _ = sh(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", path.clone(), "-in", "${work}/words", "-out", "${work}/signature"], "")?
     let raw = try { std.sys.Fs.read("${work}/signature")? } catch { std.sys.IoError { .. } => fail Stop { why: "openssl gave no signature" } }
     let s = std.enc.base64_str(raw, std.enc.Base64.Standard)
-    if !update.signed_by(app.linux.key, update.Signed { words: words.clone(), signature: s.clone() }, work) { fail Stop { why: "${path} is not the key ship.blood names, so no installed app would believe what it signs", code: 2, next: "./marrow key" } }
+    if !update.signed_by(app.linux.key, update.Signed { words: words.clone(), signature: s.clone() }, work) {
+        fail Stop {
+            why: "${path} is not the key ship.blood names, so no installed app would believe what it signs",
+            code: 2,
+            next: "./marrow key",
+        }
+    }
     s
 }
 
@@ -136,9 +161,17 @@ priv fn signature(app: App, c: Ctx, path: str, words: str) -> str needs { std.sy
 priv fn usable(app: App, path: str) needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     if path == "-" { fail Stop { why: "there is no key to sign with", code: 2, next: "./marrow key makes one, or --key <file>" } }
     if !exists(path) { fail Stop { why: "there is no key at ${path}", code: 2, next: "./marrow key makes one" } }
-    if app.linux.key.is_empty() { fail Stop { why: "ship.blood names no key, so no app would know who signed", code: 2, next: "./marrow key writes it there" } }
+    if app.linux.key.is_empty() {
+        fail Stop {
+            why: "ship.blood names no key, so no app would know who signed",
+            code: 2,
+            next: "./marrow key writes it there",
+        }
+    }
     let mode = ask(["stat", "-c", "%a", path.clone()], "").trim()
-    if !mode.ends_with("00") { fail Stop { why: "${path} can be read by others (mode ${mode})", code: 2, next: "chmod 600 ${path}" } }
+    if !mode.ends_with("00") {
+        fail Stop { why: "${path} can be read by others (mode ${mode})", code: 2, next: "chmod 600 ${path}" }
+    }
 }
 
 /// sign on Linux: the AppImage of each processor there is in dist sealed with the key, then the checksums and the feeds,
@@ -147,17 +180,35 @@ priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Proce
     usable(app, key)?
     let signed = 0u64
     for arch in ["x64", "arm64"] {
-        let named = Facts { exe: c.exe.clone(), version: c.version.clone(), build: "", min_os: "", arch: arch.clone(), system: System.Linux }
+        let named = Facts {
+            exe: c.exe.clone(),
+            version: c.version.clone(),
+            build: "",
+            min_os: "",
+            arch: arch.clone(),
+            system: System.Linux,
+        }
         let path = "${c.dist}/${feed_name(app, named)}"
         if !exists(path) { continue }
-        let f = match update.read_feed(read(path)?) { .Ok(f) => f, .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 } }
-        if f.id != app.id || f.channel != app.channel { fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${app.channel}", code: 2 } }
+        let f = match update.read_feed(read(path)?) {
+            .Ok(f) => f,
+            .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 },
+        }
+        if f.id != app.id || f.channel != app.channel {
+            fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${app.channel}", code: 2 }
+        }
         let of = Facts { version: f.version.clone(), build: f.build.clone(), min_os: f.min_os.clone(), ..named }
         let names: Vec<str> = [artifact(app, of, "AppImage"), artifact(app, of, "deb")]
         for i in 0..names.len() {
             // What is signed is what was built: the feed told of these bytes.
             let sum = ask(["sha256sum", "${c.dist}/${names[i]}"], "")
-            if i >= f.files.len() || !sum.starts_with(f.files[i].sha256) { fail Stop { why: "dist/${names[i]} is not the file its feed was made for", code: 2, next: "./marrow package makes both again" } }
+            if i >= f.files.len() || !sum.starts_with(f.files[i].sha256) {
+                fail Stop {
+                    why: "dist/${names[i]} is not the file its feed was made for",
+                    code: 2,
+                    next: "./marrow package makes both again",
+                }
+            }
         }
         sealed(app, c, key, of, "${c.dist}/${names[0]}")?
         let files = summed_files(c, of, names)?
@@ -166,7 +217,12 @@ priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Proce
             let step = "${c.dist}/${step_name(app, of, n)}"
             if exists(step) { issue(app, c, key, update.Feed { rollout: n, notes: f.notes.clone(), ..whole.clone() }, step)? }
         }
-        issue(app, c, key, update.Feed { rollout: f.rollout, notes: f.notes.clone(), withdrawn: f.withdrawn.clone(), ..whole }, path)?
+        issue(app, c, key, update.Feed {
+            rollout: f.rollout,
+            notes: f.notes.clone(),
+            withdrawn: f.withdrawn.clone(),
+            ..whole
+        }, path)?
         signed += 1
     }
     if signed == 0 { fail Stop { why: "there is nothing to sign in ${c.dist}: package first", code: 2 } }
@@ -174,7 +230,13 @@ priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Proce
 }
 
 /// Ends the AppImage at path with its seal, in place of one it may have.
-priv fn sealed(app: App, c: Ctx, key: str, f: Facts, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn sealed(
+    app: App,
+    c: Ctx,
+    key: str,
+    f: Facts,
+    path: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let size = number(ask(["stat", "-c", "%s", path.clone()], ""))
     if size > update.SEAL && update.read_seal(ask(["tail", "-c", "${update.SEAL}", path.clone()], "")) is .Some(_) {
         size -= update.SEAL

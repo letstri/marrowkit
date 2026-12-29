@@ -22,7 +22,11 @@ priv fn url_name(name: str) -> str {
     let out = ""
     for i in 0..name.len() {
         let b = name.byte(i)
-        if lower(b) || upper(b) || digit(b) || b == 45 || b == 46 || b == 95 || b == 126 { out.push(name[i..i + 1]) } else { out.push("%${HEX[(b >> 4).to_u64()]}${HEX[(b & 15).to_u64()]}") }
+        if lower(b) || upper(b) || digit(b) || b == 45 || b == 46 || b == 95 || b == 126 {
+            out.push(name[i..i + 1])
+        } else {
+            out.push("%${HEX[(b >> 4).to_u64()]}${HEX[(b & 15).to_u64()]}")
+        }
     }
     out
 }
@@ -63,7 +67,11 @@ pub fn taken_back(earlier: update.Feed, served: update.Feed, builds: Vec<str>, d
         if !f.withdrawn.contains(b) { f.withdrawn.push(b.clone()) }
     }
     for b in served.withdrawn { if number(b) > number(f.build) && !f.withdrawn.contains(b) { f.withdrawn.push(b.clone()) } }
-    for x in [earlier.date.clone(), served.date.clone()] { if !update.earlier(x, date) { return .Err("this machine's clock says ${date}, which is not after ${x}, the date of a feed apps have read: they would ignore this one") } }
+    for x in [earlier.date.clone(), served.date.clone()] {
+        if !update.earlier(x, date) {
+            return .Err("this machine's clock says ${date}, which is not after ${x}, the date of a feed apps have read: they would ignore this one")
+        }
+    }
     .Ok(f)
 }
 
@@ -78,7 +86,13 @@ priv fn stamp(c: Ctx) -> str { if c.args.contains("--no-timestamp") { "--timesta
 /// identity that signs the app and under a name that holds these bytes' checksum: so the signature is good
 /// for no other bytes, wherever they are read from. On Linux who is the key, which signs that checksum. Unsigned when
 /// who is "-".
-priv fn issue(app: App, c: Ctx, who: str, f: update.Feed, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn issue(
+    app: App,
+    c: Ctx,
+    who: str,
+    f: update.Feed,
+    path: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let text = feed(f)
     match update.read_feed(text) {
         .Ok(back) => { if back != f { fail Stop { why: "the feed does not read back as it was written" } } },
@@ -115,21 +129,35 @@ priv fn said_notes(c: Ctx) -> str needs { std.sys.Fs } fails { Stop } {
 
 /// The release's feed, and with --rollout steps the same for each smaller share, all of one date, so that a
 /// host may go from one to the next. --rollout <n> gives it to n in a hundred, --notes <file> says what is new.
-priv fn feeds(app: App, c: Ctx, f: Facts, who: str, files: Vec<Listed>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn feeds(
+    app: App,
+    c: Ctx,
+    f: Facts,
+    who: str,
+    files: Vec<Listed>,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let out = feed_of(app, f, now(), files)
     out.notes = said_notes(c)?
     let share = opt(c.args, "--rollout")
     let _ = ask(["sh", "-c", "rm -f \"$$0\"/*.rollout-*.json \"$$0\"/*.rollout-*.json.sig", c.dist.clone()], "")
     if share == "steps" { return issue_steps(app, c, f, who, out)? }
     if !share.is_empty() {
-        if !numbered(share) || share.contains(".") || number(share) > 100 { fail Stop { why: "--rollout is a share in a hundred, or steps", code: 2 } }
+        if !numbered(share) || share.contains(".") || number(share) > 100 {
+            fail Stop { why: "--rollout is a share in a hundred, or steps", code: 2 }
+        }
         out.rollout = number(share)
     }
     issue(app, c, who, out, "${c.dist}/${feed_name(app, f)}")?
 }
 
 /// Out signed for each smaller share, and then for everyone.
-priv fn issue_steps(app: App, c: Ctx, f: Facts, who: str, out: update.Feed) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn issue_steps(
+    app: App,
+    c: Ctx,
+    f: Facts,
+    who: str,
+    out: update.Feed,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     for n in STEPS { issue(app, c, who, update.Feed { rollout: n, ..out.clone() }, "${c.dist}/${step_name(app, f, n)}")? }
     issue(app, c, who, out, "${c.dist}/${feed_name(app, f)}")?
 }
@@ -152,19 +180,37 @@ priv fn own_rule(app: App, c: Ctx, who: str) -> str needs { std.sys.Fs, std.sys.
 }
 
 /// The feed at path, believed as an installed app believes one: this app's, signed by the very signer rule names.
-priv fn own_feed(app: App, c: Ctx, rule: str, path: str) -> update.Feed needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let f = match update.read_feed(read(path)?) { .Ok(f) => f, .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 } }
-    if f.id != app.id || f.channel != app.channel { fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${app.channel}", code: 2 } }
+priv fn own_feed(
+    app: App,
+    c: Ctx,
+    rule: str,
+    path: str,
+) -> update.Feed needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let f = match update.read_feed(read(path)?) {
+        .Ok(f) => f,
+        .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 },
+    }
+    if f.id != app.id || f.channel != app.channel {
+        fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${app.channel}", code: 2 }
+    }
     if c.makes == .Mac && on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?[0..64].clone()
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-        if !feed_is_ours(c, maker(c, rule)?, update.feed_id(app.id, sum), sum, path) { fail Stop { why: "${path} is not signed by the certificate that signs now, so nothing is made of it here", code: 2, next: "with another certificate of the same maker, roll back on a Mac" } }
+        if !feed_is_ours(c, maker(c, rule)?, update.feed_id(app.id, sum), sum, path) {
+            fail Stop {
+                why: "${path} is not signed by the certificate that signs now, so nothing is made of it here",
+                code: 2,
+                next: "with another certificate of the same maker, roll back on a Mac",
+            }
+        }
         return f
     }
     if on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-        if !update.signed_by(rule, update.Signed { words: update.feed_words(app.id, sum[0..64].clone()), signature: update.last_line(text_of("${path}.sig")) }, "${c.dist}/.marrow") { fail Stop { why: "${path} is not signed with the key ship.blood names, so no app would believe it and nothing is made of it", code: 2 } }
+        if !update.signed_by(rule, update.Signed { words: update.feed_words(app.id, sum[0..64].clone()), signature: update.last_line(text_of("${path}.sig")) }, "${c.dist}/.marrow") {
+            fail Stop { why: "${path} is not signed with the key ship.blood names, so no app would believe it and nothing is made of it", code: 2 }
+        }
         return f
     }
     let sum = sh(["shasum", "-a", "256", path.clone()], "")?
@@ -183,16 +229,27 @@ priv fn rollback(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process
         builds.push(a.clone())
     }
     let to = opt(c.args, "--to")
-    if to.is_empty() { fail Stop { why: "rollback needs --to <file>, the feed of the release to go back to, its .sig beside it", code: 2 } }
+    if to.is_empty() {
+        fail Stop { why: "rollback needs --to <file>, the feed of the release to go back to, its .sig beside it", code: 2 }
+    }
     if !to.starts_with("/") { to = "${c.dir}/${to}" }
     let name = feed_name(app, facts(app, c))
     let from = opt(c.args, "--from")
     if from.is_empty() { from = "${c.dist}/$name" } else if !from.starts_with("/") { from = "${c.dir}/${from}" }
-    if !exists(from) { fail Stop { why: "rollback needs --from <file>, the feed served now, its .sig beside it: apps ignore a feed that is not newer than that", code: 2 } }
-    if c.makes == .Linux { usable(app, who)? } else if who == "-" { fail Stop { why: "rollback needs --identity: apps believe only a feed their maker signed", code: 2 } }
+    if !exists(from) {
+        fail Stop { why: "rollback needs --from <file>, the feed served now, its .sig beside it: apps ignore a feed that is not newer than that", code: 2 }
+    }
+    if c.makes == .Linux {
+        usable(app, who)?
+    } else if who == "-" {
+        fail Stop { why: "rollback needs --identity: apps believe only a feed their maker signed", code: 2 }
+    }
     // For macOS on Linux the rule is the certificate itself.
     let rule = if c.makes == .Linux { app.linux.key.clone() } else if on_linux() { who.clone() } else { own_rule(app, c, who)? }
-    let f = match taken_back(own_feed(app, c, rule, to)?, own_feed(app, c, rule, from)?, builds, now()) { .Ok(f) => f, .Err(why) => fail Stop { why, code: 2 } }
+    let f = match taken_back(own_feed(app, c, rule, to)?, own_feed(app, c, rule, from)?, builds, now()) {
+        .Ok(f) => f,
+        .Err(why) => fail Stop { why, code: 2 },
+    }
     issue(app, c, who, f, "${c.dist}/${name}")?
     say("Serve $name and $name.sig in place of the ones there, and keep serving:")
     for x in f.files { say("  ${x.url}") }
