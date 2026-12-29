@@ -40,18 +40,10 @@ const url = /source: \.Git \{ url: "(https:[^"]+)"/.exec(read("README.md"))![1]
 /** The repository's page. */
 export const repo = url.replace(/\.git$/, "")
 const lines = read("all/package.blood").split("\n").map((l) => l.trim()), line = (n: string) => lines.find((l) => l.startsWith(`Dep { name: "${n}"`))!
-const draws = (name: string) => /name: "ui"/.test(read(`${name}/package.blood`))
-/** What a `Dep` allows, as `blood pkg add` is told it. */
-const allowed = (dep: string) => [
-  ...(dep.includes("allow_ffi: true") ? ["--allow-ffi"] : []), ...[.../allow_callbacks: \[(.*?)\]/.exec(dep)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => "--allow-callback=" + m[1]),
-  ...[/ caps: \[(.*?)\]/.exec(dep)?.[1].replace(/[. ]/g, "")].filter(Boolean).map((c) => "--caps=" + c),
-]
-/** The commands that bring one package alone, run in the app's folder; one that draws needs Blood's ui before it. */
-export const add = (name: string) => [
-  ...(draws(name) ? [["blood pkg add ui", ...allowed(line("ui"))].join(" ")] : []),
-  [`blood pkg add ${url}`, `--path=${name}`, "--branch=main", ...allowed(line(name))].join(" "),
-].join("\n")
-/** What they write in `deps`. */
+export const draws = (name: string) => /name: "ui"/.test(read(`${name}/package.blood`))
+/** The command that brings one package, run in the app's folder. */
+export const add = (name: string) => `marrow add ${name}`
+/** What it writes in `deps`. */
 export function dep(name: string): string {
-  return [line(name).replace(`"${name}"`, `"${name}", source: .Git { url: "${url}", branch: "main", path: "${name}" }`), ...(draws(name) ? [line("ui")] : [])].join("\n")
+  return line(name).replace(`"${name}"`, `"${name}", source: .Git { url: "${repo}", rev: "<commit>", path: "${name}" }`)
 }

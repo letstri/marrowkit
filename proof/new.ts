@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { existsSync, readdirSync } from "node:fs"
-import { after, archive, done, holds, installed, join, mkdirSync, ran, read, rmSync, run, same, tmp, writeFileSync } from "./lib.ts"
+import { after, archive, done, holds, installed, join, mkdirSync, ran, read, rmSync, root, run, same, tmp, writeFileSync } from "./lib.ts"
 
 // An app that begins with marrow new, and components copied into it with marrow add: what is written, what is kept, what is asked.
 //   node proof/new.ts <address of a Git repository of this tree> <its commit>
@@ -56,7 +56,7 @@ same("whoever started it is told what was added", read(join(tmp, "told")).trim()
 holds("a package of MarrowKit is added at the same commit, with what it may reach", native.code === 0 && new RegExp(`name: "snap".*${rev}.*caps: \\[\\.Fs\\]`).test(at("package.blood")), native.out)
 same("a second time changes nothing", [add("dialog", "table").code, kit()], [0, before])
 const none = add("dialogue")
-holds("a name that is no component's", none.code === 2 && none.out.includes("next: marrow add"), none.out)
+holds("a name that is no component's gets the nearest", none.code === 2 && none.out.includes("next: marrow add dialog,"), none.out)
 
 // A file a person changed.
 const mine = at("kit/dialog.blood") + "\n// Mine.\n"
@@ -106,6 +106,76 @@ holds("a commit whose kit is not served is told so", gone.code === 2 && gone.out
 host.kill()
 const down = ran(["./marrow", "add"], small, { ...env, MARROW_KIT: `http://127.0.0.1:${port}` })
 holds("a host that is down is a reason to try again", down.code === 4 && down.out.includes("next: the same command again"), down.out)
+
+// Apps that marrow never saw: no init, no ./marrow, no ship.blood. The installed marrow finds the app's folder and asks this.
+const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
+const ui = "blood pkg add ui --allow-ffi --allow-callback=blood_ui_live_relayout_cb && blood pkg add ui.app --allow-ffi"
+/** A program of blood new at `where`, on MarrowKit's Blood, with no window. */
+const plain = (where: string, name: string) => { run(["blood", "new", name], where, env); run(["blood", "toolchain", "use", pin], join(where, name), env); return join(where, name) }
+/** The same with a window, opened by `main`. */
+const windowed = (where: string, name: string, main: string) => {
+  const dir = plain(where, name)
+  run(["sh", "-c", ui], dir, env)
+  writeFileSync(join(dir, "main.blood"), `namespace ${name}\n\n${main}`)
+  return dir
+}
+const hello = `pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        ui.app.run("Hello", 480.0, 320.0, 0u64, { _state, mut v: ui.View<u64> => v.label("Hello") }, { mut _state, move _msg, mut _c => })
+    }
+}
+`
+const looped = `pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let win = ui.app.Runner.open<u64, u64>()
+        defer win.close()
+        let times = 0u64
+        while win.next(mut times, { _a, mut sh => sh.window(0u64, "Hello", 480.0, 320.0) }, draw, { mut t, move _m, mut _c => t += 1 }) {}
+        0
+    }
+}
+
+fn draw(_w: u64, times: u64, mut v: ui.View<u64>) { v.label("$times") }
+`
+const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => !/^\.(git|blood)\//.test(f)).sort().map((f) => [f, /\.(blood|lock)$/.test(f) ? read(join(dir, f)) : ""])
+
+const hand = windowed(tmp, "by_hand", hello)
+run(["blood", "toolchain", "use", "0.0.25"], hand, env)
+const stale = marrow(hand, "add", "button")
+holds("an app on another Blood is told so, and nothing is changed", stale.code === 2 && stale.out.includes(`made with Blood ${pin}, and this app runs 0.0.25`) && stale.out.includes(`next: blood toolchain use ${pin}`) && !existsSync(join(hand, "kit")), stale.out)
+run(["blood", "toolchain", "use", pin], hand, env)
+const first = marrow(hand, "add", "button", "dialog")
+holds("an app of blood new gets components", first.code === 0 && read(join(hand, "kit/button.blood")).startsWith("namespace by_hand\n") && existsSync(join(hand, "fonts")) && !existsSync(join(hand, "ship.blood")), first.out)
+holds("they are of the commit marrow is of", read(join(hand, "package.lock")).includes(rev))
+holds("what only a person can put in is said", first.out.includes("Once, by hand: the fonts and the keyboard need a few lines where the window opens: https://marrowkit.com/start/components#"), first.out)
+run(["blood", "check"], hand, env)
+const had = files(hand)
+same("a second time changes nothing there", [marrow(hand, "add", "button", "dialog").code, files(hand)], [0, had])
+
+const space = join(tmp, "space")
+run(["blood", "new", "space", "--workspace"], tmp, env)
+mkdirSync(join(space, "apps"))
+const member = windowed(join(space, "apps"), "desk", looped)
+writeFileSync(join(space, "workspace.blood"), 'Workspace { members: ["apps/desk"] }\n')
+run(["blood", "toolchain", "use", pin], space, env)
+const second = marrow(member, "add", "button")
+holds("an app of a workspace gets them, and the fonts are put where its window opens", second.code === 0 && read(join(member, "main.blood")).includes('Runner.open<u64, u64>()\n        for f in FACES { win.font(f.0, "fonts/${f.1}") }\n        defer'), second.out)
+run(["blood", "check"], member, env)
+const drawn = files(space)
+same("nor a second time in a workspace", [marrow(member, "add", "button").code, files(space)], [0, drawn])
+const top = marrow(space, "add", "button")
+holds("the workspace itself is no app: which are in it", top.code === 2 && top.out.includes("It holds apps/desk") && top.out.includes("next: cd apps/desk"), top.out)
+
+const bare = plain(tmp, "no_window"), was0 = files(bare)
+const refused = marrow(bare, "add", "button")
+holds("a program with no window is told so, and the way to one", refused.code === 6 && refused.out.includes("no_window has no window") && refused.out.includes(ui), refused.out)
+same("and is left as it was", files(bare), was0)
+const rx = marrow(bare, "add", "rx")
+holds("a package that needs no window is added all the same", rx.code === 0 && read(join(bare, "package.blood")).includes('name: "rx"'), rx.out)
+mkdirSync(join(tmp, "nothing"))
+const empty = marrow(join(tmp, "nothing"), "add", "button")
+holds("a folder with no app is told so", empty.code === 2 && empty.out.includes("there is no Blood app in") && empty.out.includes("next: marrow new"), empty.out)
+holds("the list is there without an app", marrow(join(tmp, "nothing"), "add").out.includes("  dialog "))
 
 const out = marrow(tmp, "build")
 holds("what needs a project says so", out.code === 2 && out.out.includes("next: marrow new <folder>"), out.out)

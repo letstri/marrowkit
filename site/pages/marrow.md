@@ -6,7 +6,7 @@ section: Release
 order: 74
 ---
 
-`marrow` is [installed once](/install#3-get-marrow). In an app's folder it runs that app's own `./marrow`, at the version the app keeps; without it installed, `./marrow` does all of this but `new` and `init`. The installed one [counts which commands are used](/statistics).
+`marrow` is [installed once](/install#1-install). In an app's folder it runs that app's own `./marrow`, at the version the app keeps; without it installed, `./marrow` does all of this but `new` and `init`. The installed one [counts which commands are used](/statistics).
 
 ## Commands
 

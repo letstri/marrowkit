@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { layers, PACKAGES as LAYERED } from "../site/gen/layers.ts"
+import { draws, layers, PACKAGES as LAYERED } from "../site/gen/layers.ts"
 
 // What `marrow new` and `marrow add` copy into an app, in one archive: the kit, its fonts, the starter and an index of
 // them. marrow carries the archive's SHA-256 (marrow/kit_sum.blood) and takes no other bytes, so the two go together: after
@@ -39,6 +39,31 @@ function starter(name: string): string {
   return text.replaceAll("com.example.marrowkit-tasks", "@@id@@")
 }
 
+/** The starter's package.blood: of the example's packages those its sources and `kit`, the sources of its components, name. */
+function manifest(sources: string[], kit: string[]): string {
+  const said = read("examples/tasks/package.blood"), all = bare([...sources, ...kit].join("\n"))
+  const deps = [...said.matchAll(/^ *(?:test_deps: \[)?(Dep \{ name: "([\w.]+)".*?\})(?: *\],?)?$/gm)].map(([, dep, name]) => ({ name, dep }))
+    // ui.app and update come with ui and marrow, which say so when they are not there.
+    .filter(({ name }) => name === "ui.app" || name === "update" || new RegExp(`(?<![\\w.])${name}\\.`).test(all))
+    .map(({ name, dep }) => {
+      if (dep.includes(".Blood")) return { name, dep }
+      const may = caps(name) === "-" ? "" : `, caps: [${caps(name).split(",").map((c) => "." + c).join(", ")}]`
+      return { name, dep: `Dep { name: "${name}", source: .Git { url: "@@url@@", rev: "@@rev@@", path: "@@path@@${name}" }${may} }` }
+    })
+  const lines = (test: boolean) => deps.filter((d) => (d.name === "probe") === test).map((d) => `\n        ${d.dep}`).join("")
+  return `Package {
+    name: "@@pkg@@"
+    version: "0.1.0"
+    entry: "@@pkg@@.main"
+    toolchain: "${/toolchain: "([^"]+)"/.exec(read("workspace.blood"))![1]}"
+    deps: [${lines(false)}
+    ]
+    test_deps: [${lines(true)}
+    ]
+}
+`
+}
+
 /** Every file of the archive by its path in it. */
 function contents(): Map<string, Buffer> {
   const kit = bloods("kit").filter((f) => !f.endsWith("_tests.blood"))
@@ -68,9 +93,15 @@ function contents(): Map<string, Buffer> {
   for (const f of kit) lines.push(`file ${f} ${needs.get(f)!.join(",") || "-"} ${PACKAGES.filter((p) => new RegExp(`(?<![\\w.])${p}\\.`).test(bare(read("kit/" + f)))).join(",") || "-"}`)
   for (const name of PACKAGES) {
     const line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line
-    lines.push(`package ${name} ${line ? "kit" : "blood"} ${caps(name)} ${name === "probe" ? "test" : "-"} ${line ?? "Blood's own"}`)
+    lines.push(`package ${name} ${line ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", line && draws(name) && "window"].filter(Boolean).join(",") || "-"} ${line ?? "Blood's own"}`)
   }
-  lines.push("starter " + whole(from(files.map((f) => read("examples/tasks/" + f)).join("\n"))).join(","))
+  const sources = files.map((f) => read("examples/tasks/" + f)), parts = whole(from(sources.join("\n")))
+  lines.push("starter " + parts.join(","))
+  put("starter/package.blood", manifest(sources, parts.map((f) => read("kit/" + f))))
+  // What an app's window needs once, as the path's own has it.
+  const main = read("examples/path/3-components/main.blood"), fonts = /^ *(for .*\bFACES\b.*)$/m.exec(main)?.[1]
+  if (fonts) lines.push("fonts " + fonts)
+  if (main.includes(".root.frame(")) lines.push("loop .root.frame(")
   put("index", lines.join("\n") + "\n")
   return out
 }

@@ -96,10 +96,10 @@ priv fn fetch_kit(folder: str, file: str) needs { std.sys.Process, std.sys.Stdio
     let host = std.sys.Env.var("MARROW_KIT") ?? KIT_HOST
     if !host.ends_with("/") { host.push("/") }
     let url = "$host$KIT_SUM.tar"
-    let _ = sh(["mkdir", "-p", folder.clone()], "")?
+    let _ = capture(["mkdir", "-p", folder.clone()], "")
     let part = capture(["mktemp", "$folder/kit.XXXXXX"], "").trim().clone()
     if part.is_empty() { fail Stop { why: "$folder cannot be written" } }
-    say("  > curl -fsSL -o $file $url")
+    say("Fetching the components, this once")
     let cmd = command(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "--max-filesize", "50000000", "-o", part.clone(), url.clone()], "")
     cmd.stderr = std.sys.Stream.MergeStdout
     // With --retry some versions of curl end with 0 after an error they printed.
@@ -108,7 +108,7 @@ priv fn fetch_kit(folder: str, file: str) needs { std.sys.Process, std.sys.Stdio
         std.sys.Nonzero { output } => output.stdout.trim().clone(),
     }
     if why.is_empty() && sha256(part) == KIT_SUM {
-        let _ = sh(["mv", "-f", part, file.clone()], "")?
+        let _ = capture(["mv", "-f", part, file.clone()], "")
         return
     }
     let _ = capture(["rm", "-f", part], "")
@@ -137,7 +137,7 @@ priv fn read_kit(bytes: Vec<u8>) -> Result<Kit, str> {
     for line in text.lines() {
         let words = line.split(" ")
         // As many words as its kind has; a component's last is a sentence.
-        let least = match words[0] { "blood" | "starter" => 2, "file" | "component" => 4, "package" => 6, _ => return .Err("its index says $line") }
+        let least = match words[0] { "blood" | "starter" | "fonts" | "loop" => 2, "file" | "component" => 4, "package" => 6, _ => return .Err("its index says $line") }
         if words.len() < least { return .Err("its index says $line") }
         kit.index.push(words)
     }
@@ -165,4 +165,12 @@ priv fn source(dir: str) -> Source needs { std.sys.Fs } fails { Stop } {
         if !from.url.is_empty() && !from.rev.is_empty() && path.ends_with("marrow") { return from }
     }
     fail Stop { why: "$dir/package.lock does not say which commit marrow is from", code: 2, next: "blood pkg lock, in $dir" }
+}
+
+/// Where an app in `dir` with no marrow takes MarrowKit from: the commit of what it has of the repository of `ours`, else `ours`.
+priv fn source_beside(dir: str, ours: Source) -> Source needs { std.sys.Fs } {
+    for part in read_or_empty("$dir/package.lock").split("LockedDep {") {
+        if quoted(part, "url") == ours.url && !quoted(part, "commit").is_empty() { return Source { url: ours.url.clone(), rev: quoted(part, "commit"), path: ours.path.clone() } }
+    }
+    ours.clone()
 }

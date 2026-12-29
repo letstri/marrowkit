@@ -23,7 +23,14 @@ It is a copy of [examples/tasks](examples/tasks), written to be read; `--bare` g
 
 ## In an app that exists
 
-`package.blood`:
+In its folder, with nothing to set up first:
+
+```text
+marrow add button dialog    # any Blood app with a window
+marrow init                 # to build and release it too
+```
+
+What that comes to in `package.blood`, for who writes it by hand:
 
 ```blood
 Package {
@@ -50,7 +57,7 @@ go. `caps` is what the app lets a package touch.
 
 | To | Do |
 |---|---|
-| use the components | `marrow add <name>…`; by hand, [kit/README.md](kit/README.md) |
+| use the components | `marrow add <name>…`; how they are called: [kit/README.md](kit/README.md) |
 | take another package, or one alone | put its folder in `path` and its name in `name`; `snap` needs `caps: [.Fs]`; keep `ui` for `prim`, `probe` and `snap` |
 | build and sign the app | `marrow init`, once: [marrow](marrow/README.md#adding-it-to-an-app) |
 | build it on GitHub | [docs/GITHUB.md](docs/GITHUB.md) |

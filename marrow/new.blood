@@ -45,11 +45,10 @@ priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
     if bare {
         write_file("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", new.title))?
         write_file("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", new.title).replace("{id}", new.id))?
+        write_file("${dest}/package.blood", BARE_MANIFEST.replace("{pkg}", pkg).replace("{pin}", said_of(kit, "blood")[0][0]).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", from.path))?
     } else {
-        write_starter(kit, dest, new)?
+        write_starter(kit, dest, new, from)?
     }
-    let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
-    write_file("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", said_of(kit, "blood")[0][0]).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", from.path))?
     write_launcher(dest, pkg, local)?
     write_file("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n*.p12\n*.p8\n")?
     write_file("${dest}/AGENTS.md", AGENTS.replace("{title}", new.title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows; `./marrow add` lists the components of MarrowKit." } else { "on MarrowKit. `blood guide` is the language; the components are in `kit/`, `./marrow add` lists the others, and https://marrowkit.com/components shows each." }))?
@@ -71,8 +70,8 @@ priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
     say("  marrow build        dist/${new.title}.app, its zip and its disk image")
 }
 
-/// The starter as the app `new`: its sources and icon, the components they use, the fonts.
-priv fn write_starter(kit: Kit, dest: str, new: NewApp) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+/// The starter as the app `new`, with MarrowKit as `from` has it: its manifest, sources and icon, the components they use, the fonts.
+priv fn write_starter(kit: Kit, dest: str, new: NewApp, from: Source) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let files = kit_files(kit, with_needs(kit, list_of(said_of(kit, "starter")[0][0])), new.pkg)
     let sums = files.map(|f| (f.path.clone(), sum_of_bytes(f.bytes)))
     for f in kit.files {
@@ -80,6 +79,7 @@ priv fn write_starter(kit: Kit, dest: str, new: NewApp) needs { std.sys.Fs, std.
         let bytes = f.bytes.clone()
         if f.path.ends_with(".blood") {
             let text = std.bytes.Bytes.into_str_lossy(std.bytes.Bytes.from_vec(bytes))
+            text = text.replace("@@url@@", from.url).replace("@@rev@@", from.rev).replace("@@path@@", from.path)
             bytes = std.bytes.of_str(text.replace("@@pkg@@", new.pkg).replace("@@title@@", new.title).replace("@@id@@", new.id).replace("@@scheme@@", new.pkg.replace("_", "-")))
         }
         files.push(Put { path: f.path[8..f.path.len()].clone(), bytes })
@@ -100,28 +100,6 @@ priv fn program_name(folder: str) -> str {
 
 /// Whether a name would end the string it is to stand in, in an app's source.
 priv fn breaks_string(name: str) -> bool { name.contains("\"") || name.contains("\\") || name.contains("$$") }
-
-priv const MANIFEST: str = "Package {
-    name: \"{pkg}\"
-    version: \"0.1.0\"
-    entry: \"{pkg}.main\"
-    toolchain: \"{pin}\"
-    deps: [
-        Dep { name: \"rx\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}rx\" } }
-        Dep { name: \"route\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}route\" } }
-        Dep { name: \"flow\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}flow\" }, caps: [.Fs, .Process] }
-        Dep { name: \"prim\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}prim\" } }
-        Dep { name: \"native\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}native\" }, caps: [.Process, .Env] }
-        Dep { name: \"update\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}update\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Dep { name: \"marrow\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}marrow\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }
-        Dep { name: \"ui.app\", source: .Blood, allow_ffi: true }
-        Dep { name: \"motion\", source: .Blood }
-        Dep { name: \"md\", source: .Blood }
-    ]
-    test_deps: [Dep { name: \"probe\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}probe\" } }]
-}
-"
 
 /// What a new app's AGENTS.md says of shipping: written for an agent, which cannot ask.
 priv const AGENTS: str = r#"# {title}

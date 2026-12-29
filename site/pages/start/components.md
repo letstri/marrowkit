@@ -12,13 +12,13 @@ Components are files you copy into your app. They are yours from then on: to cha
 
 ## Get them
 
-In the app's folder:
+In the app's folder, or in any folder inside it:
 
 ```sh typed=step
 marrow add button text-field menu dialog page toaster
 ```
 
-It copies their files into `kit/` and the letters they are drawn with into `fonts/`, with the other files these need, and adds the packages they stand on. `marrow add` alone lists all there are.
+Their files are in `kit/` now, their letters in `fonts/`, and what they need came along. `marrow add` alone lists all there are.
 
 Run it again whenever you want one more. A file you have changed is never written over without asking.
 
