@@ -82,7 +82,7 @@ program of the bundle, no Blood. The files it makes are named `{name}-{version}-
 
 ## Linux
 
-`systems: [.Mac, .Linux]` in `ship.blood` makes an app Linux's too; `[.Linux]` its alone. Left out, an app is a Mac's, as before.
+`systems: [.Mac, .Linux]` in `ship.blood` makes an app Linux's too; `[.Linux]` its alone. Left out, an app is a Mac's.
 Each system's release is made on itself, but that Linux can make the Mac's too (`--for macos`, [MAC-ON-LINUX.md](MAC-ON-LINUX.md)): `./marrow build` on Linux, for the processor it runs on. Nothing of GitHub's or of a cloud's
 is needed.
 
