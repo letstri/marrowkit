@@ -1,8 +1,17 @@
 namespace marrow
 
-/// What turns a program into an application people install: the one description marrow reads. The
-/// program's name, version and entry stay in package.blood; everything here has a default but
-/// its name and id.
+// The description of an application (`App` and the small structs it holds), and `problems`,
+// which checks one before anything is built.
+//
+// Read `App` first: its fields are everything a ship.blood can say. `problems` is a list of
+// plain checks, one function per group of fields; the messages are what a person reads when a
+// field is wrong.
+
+/// The description of an application: everything marrow needs to turn a program into something
+/// people install. An app writes one in its ship.blood and passes it to `run`.
+///
+/// The program's name, version and entry stay in package.blood. Every field here has a default
+/// except `name` and `id`.
 pub struct App {
     /// The name people see: the bundle's, the menu bar's, the disk image's.
     name: str
@@ -131,6 +140,7 @@ pub fn Step.name(s: Step) -> str {
 @derive(Eq, Show)
 pub struct Problem { field: str, why: str }
 
+/// Whether a byte is an ASCII small letter, capital or digit.
 priv fn lower(b: u8) -> bool { b >= 97 && b <= 122 }
 priv fn upper(b: u8) -> bool { b >= 65 && b <= 90 }
 priv fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
@@ -182,8 +192,11 @@ priv fn has_control(s: str) -> bool {
 /// Whether path leads out of the folder it is read from.
 priv fn escapes_folder(path: str) -> bool { path.starts_with("/") || path.split("/").contains("..") }
 
+/// Adds one problem to the list.
 priv fn report(mut out: Vec<Problem>, field: str, why: str) { out.push(Problem { field: field.clone(), why: why.clone() }) }
 
+/// A list of entitlements: each key well formed, none twice, none empty, and never get-task-allow.
+/// `at` is the path of the list ("entitlements", "helpers[0].entitlements").
 priv fn check_entitlements(mut out: Vec<Problem>, at: str, list: Vec<Entitlement>) {
     for i in 0..list.len() {
         let key = list[i].key.clone()
@@ -200,10 +213,8 @@ priv fn check_entitlements(mut out: Vec<Problem>, at: str, list: Vec<Entitlement
     }
 }
 
-/// Everything wrong with app that needs no file read: an empty list is a description that can
-/// be built.
-pub fn problems(app: App) -> Vec<Problem> {
-    let out: Vec<Problem> = []
+/// The app itself: its name, id, icon, link-time optimization, category, oldest macOS and copyright.
+priv fn check_identity(app: App, mut out: Vec<Problem>) {
     if app.name.trim() != app.name || app.name.is_empty() || app.name.starts_with(".") || app.name.contains("/") || app.name.contains(":") || has_control(app.name) {
         report(mut out, "name", "a name is needed with no slash, colon or line end, no dot first and no space at its ends")
     } else if !starts_alnum(app.name) { report(mut out, "name", "a name begins with a letter or a digit") }
@@ -224,6 +235,10 @@ pub fn problems(app: App) -> Vec<Problem> {
         report(mut out, "min_macos", "\"${app.min_macos}\" is not a version such as 15.0")
     }
     if has_control(app.copyright) { report(mut out, "copyright", "it is one line") }
+}
+
+/// The URL schemes: each a scheme of the app's own.
+priv fn check_schemes(app: App, mut out: Vec<Problem>) {
     for i in 0..app.schemes.len() {
         let s = app.schemes[i].clone()
         if !only_has(s, "+-.") || !(lower(s.byte(0)) || upper(s.byte(0))) {
@@ -233,6 +248,10 @@ pub fn problems(app: App) -> Vec<Problem> {
             report(mut out, "schemes[$i]", "${s} is everyone's: a scheme of the app's own is needed")
         }
     }
+}
+
+/// The kinds of documents: each with a name, extensions without the dot and a type identifier.
+priv fn check_documents(app: App, mut out: Vec<Problem>) {
     for i in 0..app.documents.len() {
         let d = app.documents[i]
         if d.name.trim().is_empty() || has_control(d.name) {
@@ -248,6 +267,10 @@ pub fn problems(app: App) -> Vec<Problem> {
             report(mut out, "documents[$i].uti", "\"${d.uti}\" is not a type identifier, as com.example.app.list")
         }
     }
+}
+
+/// The usage strings: each a key of Apple's and a sentence.
+priv fn check_usage(app: App, mut out: Vec<Problem>) {
     for i in 0..app.usage.len() {
         let u = app.usage[i]
         if !(u.key.starts_with("NS") && u.key.ends_with("UsageDescription") && only_has(u.key, "")) {
@@ -257,6 +280,10 @@ pub fn problems(app: App) -> Vec<Problem> {
             report(mut out, "usage[$i].why", "${u.key} needs a sentence: macOS refuses the request without one")
         }
     }
+}
+
+/// The app's entitlements, then each helper: its name, where it comes from and its entitlements.
+priv fn check_helpers(app: App, mut out: Vec<Problem>) {
     check_entitlements(mut out, "entitlements", app.entitlements)
     for i in 0..app.helpers.len() {
         let h = app.helpers[i]
@@ -276,6 +303,10 @@ pub fn problems(app: App) -> Vec<Problem> {
         }
         check_entitlements(mut out, "helpers[$i].entitlements", h.entitlements)
     }
+}
+
+/// The resources: each from inside the app's folder to inside Resources.
+priv fn check_resources(app: App, mut out: Vec<Problem>) {
     for i in 0..app.resources.len() {
         let r = app.resources[i]
         if r.from.is_empty() || r.from.starts_with("/") {
@@ -284,6 +315,10 @@ pub fn problems(app: App) -> Vec<Problem> {
         if escapes_folder(r.to) { report(mut out, "resources[$i].to", "\"${r.to}\" is not inside Resources") }
         if is_pattern(r.to) { report(mut out, "resources[$i].to", "\"${r.to}\" is where files go: only from is a pattern") }
     }
+}
+
+/// How a release is named and served: the files' names, the channel, the address, the hooks and the systems.
+priv fn check_release(app: App, mut out: Vec<Problem>) {
     let plain = app.artifact.replace("{name}", "").replace("{version}", "").replace("{build}", "").replace("{arch}", "").replace("{channel}", "").replace("{ext}", "")
     if !app.artifact.contains("{version}") || !app.artifact.ends_with(".{ext}") {
         report(mut out, "artifact", "the files' name needs {version}, or two releases would share one, and ends in .{ext}")
@@ -300,6 +335,10 @@ pub fn problems(app: App) -> Vec<Problem> {
         if app.hooks[i].run.is_empty() { report(mut out, "hooks[$i].run", "a hook at ${app.hooks[i].at.name()} has no command") }
     }
     if app.systems.is_empty() { report(mut out, "systems", "an app is made for one system at least: .Mac, .Linux") }
+}
+
+/// What only a Linux package says, and what Linux asks of the fields above. Nothing when the app is not for Linux.
+priv fn check_linux(app: App, mut out: Vec<Problem>) {
     if app.systems.contains(.Linux) {
         let l = app.linux
         if !l.key.is_empty() && !update.is_key(l.key) {
@@ -326,6 +365,10 @@ pub fn problems(app: App) -> Vec<Problem> {
             report(mut out, "name", "quotes and backslashes have a meaning of their own in Linux's menu")
         }
     }
+}
+
+/// The disk image's window: its size, and the icons inside it.
+priv fn check_dmg(app: App, mut out: Vec<Problem>) {
     let d = app.dmg
     if d.width < 300 || d.width > 2000 { report(mut out, "dmg.width", "the window is 300 to 2000 wide") }
     if d.height < 200 || d.height > 1500 { report(mut out, "dmg.height", "the window is 200 to 1500 high") }
@@ -337,5 +380,23 @@ pub fn problems(app: App) -> Vec<Problem> {
     if !d.background.is_empty() && !d.background.ends_with(".png") {
         report(mut out, "dmg.background", "the background is one PNG")
     }
+}
+
+/// Everything wrong with a description that can be told without reading a file. An empty list
+/// means the description can be built.
+///
+/// The checks run in the order of the fields, and each problem names its field as a path
+/// ("helpers[0].entry"), which `line_of` turns into a line of ship.blood.
+pub fn problems(app: App) -> Vec<Problem> {
+    let out: Vec<Problem> = []
+    check_identity(app, mut out)
+    check_schemes(app, mut out)
+    check_documents(app, mut out)
+    check_usage(app, mut out)
+    check_helpers(app, mut out)
+    check_resources(app, mut out)
+    check_release(app, mut out)
+    check_linux(app, mut out)
+    check_dmg(app, mut out)
     out
 }

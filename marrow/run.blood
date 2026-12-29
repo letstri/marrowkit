@@ -1,5 +1,13 @@
 namespace marrow
 
+// The command line: `run` is what an app's ship.blood calls, `run_command` reads the command and
+// calls the function that does it. The commands whose work is short are here too: `config`,
+// `publish` and `new`. The rest are in tool.blood (macOS), linux.blood, key.blood, feed.blood,
+// pack.blood, add.blood and ci.blood.
+//
+// A command that cannot go on fails with a `Stop`: a sentence, an exit code, and where it
+// helps, the command to run next. `run` prints it.
+
 priv const FLAGS: str = "  --in <folder>           the app's folder, when not this one
   --dist <folder>         where what is made goes, when not the app's dist
   --identity <name>       who signs; else MARROW_IDENTITY; with --profile the one Developer ID
@@ -57,140 +65,182 @@ pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
 /// The flags that take a value.
 const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--for", "--password-file", "--parts", "--kit", "--rev"]
 
-priv fn run_command(
-    described: App,
-    verb: str,
-    args: Vec<str>,
-) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let app = described.clone()
-    // What stands after a flag that takes a value is that value, never another flag.
+/// The commands that make or sign something for one system, so the app has to be for that system.
+const FOR_ONE_SYSTEM: Vec<str> = ["build", "pack", "sign", "notarize", "package", "release", "publish", "rollback"]
+
+/// Stops when a flag that takes a value has none. What follows such a flag is its value, never
+/// another flag. Nothing after "--" is looked at.
+priv fn check_flag_values(args: Vec<str>) fails { Stop } {
     for i in 0..args.len() {
         if args[i] == "--" { break }
         if VALUED.contains(args[i]) && (i + 1 == args.len() || args[i + 1].starts_with("--")) {
             fail Stop { why: "${args[i]} needs a value", code: 2 }
         }
     }
+}
+
+/// Runs one command. This is the whole command line, in three stages:
+///
+/// 1. the commands that need no app folder (`help`, `doctor`, `tools`);
+/// 2. what every other command needs: the context, who signs, and a few refusals that are
+///    cheaper to make before anything is built;
+/// 3. the command itself.
+priv fn run_command(
+    described: App,
+    verb: str,
+    args: Vec<str>,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let app = described.clone()
+    check_flag_values(args)?
     if !flag_value(args, "--channel").is_empty() { app.channel = flag_value(args, "--channel") }
-    if verb == "help" || verb == "--help" || verb == "-h" {
-        say(usage())
-        return
-    }
-    if verb == "doctor" {
-        let within = flag_value(args, "--in")
-        let kind = require_window(if within.is_empty() { "." } else { within })?
-        say(if kind == .Window { "ok       window: ui.app" } else { "unseen   window: this project has C or Objective-C of its own, so the built program will tell" })
-        let for_mac = target_system(args)? == .Mac
-        let fine = if for_mac && on_linux() {
-            doctor_here(context(args)?)?
-        } else if on_linux() {
-            doctor_linux(key_path(app, context(args)?))
-        } else {
-            doctor(flag_value(args, "--profile"), flag_value(args, "--identity"), flag_value(args, "--keychain"))
-        }
-        if !fine { fail Stop { why: "this machine cannot build yet (above)", code: 2 } }
-        if args.contains("--json") { say("{\"ok\": true, \"kind\": ${quote(kind.name())}}") }
-        return
-    }
+
+    if verb == "help" || verb == "--help" || verb == "-h" { return say(usage()) }
+    if verb == "doctor" { return doctor_command(app, args)? }
     if verb == "tools" { return tools(target_system(args)? == .Mac)? }
+
     let c = context(args)?
     if verb == "key" { return make_key(app, c)? }
-    if ["build", "pack", "sign", "notarize", "package", "release", "publish", "rollback"].any(|x| x == verb) {
-        require_system(app, c)?
-    }
-    if verb == "build" || verb == "pack" || verb == "release" {
-        let _ = require_window(c.dir)?
-        if c.makes == .Mac && on_linux() {
-            let why = needs_mac(read("${c.dir}/package.blood")?)
-            if !why.is_empty() {
-                fail Stop { why, code: 2, next: "build it on a Mac, or on a runner that is one: ./marrow ci writes the workflow" }
-            }
-        }
-    }
-    let away = c.makes == .Mac && on_linux()
-    let who = if c.makes == .Linux { key_path(app, c) } else { identity(c) }
-    if away && who != "-" && !who.starts_with("/") { who = "${c.dir}/${who}" }
+    if FOR_ONE_SYSTEM.contains(verb) { require_system(app, c)? }
+    if verb == "build" || verb == "pack" || verb == "release" { require_buildable(c)? }
     let profile = flag_value(args, "--profile")
-    // What only a Developer ID can do takes the one there is. Nothing else looks for one: without a profile a
-    // release is ad hoc, on every Mac alike.
-    if away && who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") {
-        fail Stop { why: "that needs --identity, the .p12 file of a Developer ID", code: 2 }
-    }
-    if !on_linux() && who == "-" && ((!profile.is_empty() && verb != "notarize") || verb == "rollback") {
-        if flag_value(args, "--identity") == "-" {
-            fail Stop { why: "the notary refuses, and apps do not believe, what no Developer ID signed", code: 2 }
-        }
-        who = only_developer_id(c)?
-    }
+    let who = signer(app, c, verb, profile)?
     if !profile.is_empty() && args.contains("--no-timestamp") {
         fail Stop { why: "the notary refuses a signature with no timestamp", code: 2 }
     }
     if !launcher_is_current(c) {
         std.sys.Stdio.eprintln("marrow: ./marrow is not the one this version writes: ./marrow launcher makes it again")
     }
-    if verb == "dev" {
-        fail Stop { why: "dev is done by ./marrow itself", code: 2, next: "./marrow launcher, then ./marrow dev" }
-    } else if verb == "build" {
-        build(app, c)?
-        say("made ${bundle(app, c)}${if c.makes == .Linux { "" } else { ", signed ad hoc" }}")
-    } else if verb == "pack" {
-        pack(app, c)?
-    } else if verb == "sign" {
-        if c.makes == .Linux { sign_linux(app, c, who)? } else { sign_mac(app, c, who)? }
-    } else if verb == "notarize" {
-        if c.makes == .Linux {
-            fail Stop { why: "Linux has no notary: ./marrow sign with the app's key is all there is", code: 2 }
-        }
-        notarize_mac(app, c, profile)?
-    } else if verb == "package" {
-        if c.makes == .Linux { package_linux(app, c)? } else { package_mac(app, c, who, profile)? }
-        summary(app, c, if c.makes == .Linux { "-" } else { who }, profile)?
-    } else if verb == "release" {
-        // A key that cannot sign is told before the minutes a build takes.
-        if c.makes == .Linux && who != "-" { usable(app, who)? }
-        if away && who != "-" { let _ = maker(c, who)? }
-        say("== build")
-        build(app, c)?
-        if c.makes == .Linux {
-            say("== package")
-            package_linux(app, c)?
-            if who != "-" {
-                say("== sign")
-                sign_linux(app, c, who)?
+
+    let linux = c.makes == .Linux
+    match verb {
+        "dev" => fail Stop { why: "dev is done by ./marrow itself", code: 2, next: "./marrow launcher, then ./marrow dev" },
+        "build" => {
+            build(app, c)?
+            say("made ${bundle(app, c)}${if linux { "" } else { ", signed ad hoc" }}")
+        },
+        "pack" => pack(app, c)?,
+        "sign" => if linux { sign_linux(app, c, who)? } else { sign_mac(app, c, who)? },
+        "notarize" => {
+            if linux {
+                fail Stop { why: "Linux has no notary: ./marrow sign with the app's key is all there is", code: 2 }
             }
-            return summary(app, c, who, "")?
-        }
-        if who != "-" {
-            say("== sign as ${who}")
-            sign_mac(app, c, who)?
-            if !profile.is_empty() {
-                say("== notarize")
-                notarize_mac(app, c, profile)?
-            }
-        }
-        say("== package")
-        package_mac(app, c, who, profile)?
-        summary(app, c, who, profile)?
-    } else if verb == "rollback" {
-        rollback(app, c, who)?
-    } else if verb == "config" {
-        config(app, c, who)?
-    } else if verb == "new" {
-        new_app(app, c)?
-    } else if verb == "ci" {
-        // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
-        let top = capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
-        let file = ci(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/ci", args.contains("--force"))?
-        ci_next(c.dir, file)
-    } else if verb == "add" {
-        add(app, c)?
-    } else if verb == "launcher" {
-        write_launcher(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
-        say("wrote ${c.dir}/marrow")
-    } else if verb == "publish" {
-        publish(app, c)?
-    } else {
-        fail Stop { why: "there is no command ${verb}: marrow help lists them", code: 2 }
+            notarize_mac(app, c, profile)?
+        },
+        "package" => {
+            if linux { package_linux(app, c)? } else { package_mac(app, c, who, profile)? }
+            summary(app, c, if linux { "-" } else { who }, profile)?
+        },
+        "release" => release_command(app, c, who, profile)?,
+        "rollback" => rollback(app, c, who)?,
+        "config" => config(app, c, who)?,
+        "new" => new_app(app, c)?,
+        "ci" => {
+            // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
+            let top = capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
+            let file = ci(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/ci", args.contains("--force"))?
+            ci_next(c.dir, file)
+        },
+        "add" => add(app, c)?,
+        "launcher" => {
+            write_launcher(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
+            say("wrote ${c.dir}/marrow")
+        },
+        "publish" => publish(app, c)?,
+        _ => fail Stop { why: "there is no command ${verb}: marrow help lists them", code: 2 },
     }
+}
+
+/// doctor: says whether the project has a window, then what this machine lacks to build, sign
+/// and notarize. It needs no app folder, so it runs before the context is read.
+priv fn doctor_command(app: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let within = flag_value(args, "--in")
+    let kind = require_window(if within.is_empty() { "." } else { within })?
+    say(if kind == .Window { "ok       window: ui.app" } else { "unseen   window: this project has C or Objective-C of its own, so the built program will tell" })
+    let for_mac = target_system(args)? == .Mac
+    let fine = if for_mac && on_linux() {
+        doctor_here(context(args)?)?
+    } else if on_linux() {
+        doctor_linux(key_path(app, context(args)?))
+    } else {
+        doctor(flag_value(args, "--profile"), flag_value(args, "--identity"), flag_value(args, "--keychain"))
+    }
+    if !fine { fail Stop { why: "this machine cannot build yet (above)", code: 2 } }
+    if args.contains("--json") { say("{\"ok\": true, \"kind\": ${quote(kind.name())}}") }
+}
+
+/// Stops unless the project in the context can be built here: it has a window, and a macOS app
+/// made on Linux needs nothing that only a Mac can compile.
+priv fn require_buildable(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let _ = require_window(c.dir)?
+    if c.makes == .Mac && on_linux() {
+        let why = needs_mac(read("${c.dir}/package.blood")?)
+        if !why.is_empty() {
+            fail Stop { why, code: 2, next: "build it on a Mac, or on a runner that is one: ./marrow ci writes the workflow" }
+        }
+    }
+}
+
+/// Who signs: on Linux the path of the app's key, on a Mac the name of an identity (a .p12 file
+/// when the macOS app is made on Linux). "-" means nobody: an ad hoc signature, or none.
+///
+/// Notarizing a package (`--profile` with anything but `notarize`) and `rollback` only work
+/// with a Developer ID. Given none, a Mac picks the one in the keychain; anywhere else, and
+/// when "-" was asked for by name, the command stops. Nothing else looks for an identity:
+/// without a profile a release is ad hoc, on every Mac alike.
+priv fn signer(
+    app: App,
+    c: Ctx,
+    verb: str,
+    profile: str,
+) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    // A macOS app made on Linux.
+    let away = c.makes == .Mac && on_linux()
+    let who = if c.makes == .Linux { key_path(app, c) } else { identity(c) }
+    if away && who != "-" && !who.starts_with("/") { who = "${c.dir}/${who}" }
+    let needs_developer_id = (!profile.is_empty() && verb != "notarize") || verb == "rollback"
+    if who != "-" || !needs_developer_id { return who }
+    if away { fail Stop { why: "that needs --identity, the .p12 file of a Developer ID", code: 2 } }
+    if on_linux() { return who }
+    if flag_value(c.args, "--identity") == "-" {
+        fail Stop { why: "the notary refuses, and apps do not believe, what no Developer ID signed", code: 2 }
+    }
+    only_developer_id(c)?
+}
+
+/// release: build, sign, notarize and package, each step only when there is something to do it
+/// with, then a summary of what was made.
+priv fn release_command(
+    app: App,
+    c: Ctx,
+    who: str,
+    profile: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let linux = c.makes == .Linux
+    // A key that cannot sign is told before the minutes a build takes.
+    if linux && who != "-" { usable(app, who)? }
+    if c.makes == .Mac && on_linux() && who != "-" { let _ = maker(c, who)? }
+    say("== build")
+    build(app, c)?
+    if linux {
+        say("== package")
+        package_linux(app, c)?
+        if who != "-" {
+            say("== sign")
+            sign_linux(app, c, who)?
+        }
+        return summary(app, c, who, "")?
+    }
+    if who != "-" {
+        say("== sign as ${who}")
+        sign_mac(app, c, who)?
+        if !profile.is_empty() {
+            say("== notarize")
+            notarize_mac(app, c, profile)?
+        }
+    }
+    say("== package")
+    package_mac(app, c, who, profile)?
+    summary(app, c, who, profile)?
 }
 
 // The Mac's steps, by the tools of the system they run on.
@@ -419,8 +469,48 @@ priv fn lock_packages(dir: str, local: bool) needs { std.sys.Process, std.sys.St
     run_live(words, dir)?
 }
 
-/// new: this app under another name in another folder, without its gallery and pages; from
-/// MarrowKit's own example, an app's start. With --bare a window on Blood's ui alone, with no component of the kit.
+/// Copies this app (MarrowKit's example) to `dest` as a new app: every .blood file of the
+/// folder and of its kit/, without the gallery and the site's pages, with the namespace, the
+/// name, the id and the URL scheme changed to the new app's; then the fonts and the icon.
+priv fn copy_example(
+    app: App,
+    c: Ctx,
+    dest: str,
+    pkg: str,
+    title: str,
+    id: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let home = "${c.dir}/../.."
+    let _ = sh(["mkdir", "-p", "${dest}/kit"], "")?
+    for folder in ["", "kit/"] {
+        let entries = try { std.sys.Fs.list("${c.dir}/${folder}")? } catch { std.sys.IoError { .. } => fail Stop { why: "${c.dir}/${folder} cannot be listed" } }
+        for e in entries {
+            let n = e.name.clone()
+            if !n.ends_with(".blood") || n == "package.blood" || n == "gallery.blood" || n == "site.blood" || n == "site_tests.blood" {
+                continue
+            }
+            let text = read("${c.dir}/${folder}${n}")?
+            if text.starts_with("namespace ${c.exe}") { text = "namespace ${pkg}${text[10 + c.exe.len()..text.len()]}" }
+            if n == "main.blood" { text = drop_lines(text, "site").replace("\"${app.name}\"", "\"${title}\"") }
+            // Its own name and address, and its fonts where the new app keeps them: beside it.
+            if n == "ship.blood" {
+                text = text.replace("name: \"${app.name}\"", "name: \"${title}\"").replace("makes ${app.name} an", "makes ${title} an").replace("from: \"../../fonts\"", "from: \"fonts\"")
+            }
+            text = text.replace(app.id, id)
+            if n == "ship.blood" { for s in app.schemes { text = text.replace("\"$s\"", "\"${pkg.replace("_", "-")}\"") } }
+            write_file("${dest}/${folder}${n}", text)?
+        }
+    }
+    let fonts = if exists("${c.dir}/fonts") { "${c.dir}/fonts" } else { "${home}/fonts" }
+    let _ = sh(["cp", "-R", fonts, "${dest}/fonts"], "")?
+    if !app.icon.is_empty() { let _ = sh(["cp", "${c.dir}/${app.icon}", "${dest}/${app.icon}"], "")? }
+}
+
+/// new: a new app in another folder. It is a copy of this app (run from MarrowKit's example,
+/// that is an app with the whole kit), or with --bare a single window on Blood's ui alone.
+///
+/// Steps: the folder and the names, the sources, package.blood pinned to this clone's commit,
+/// ./marrow, .gitignore, the workflow, AGENTS.md, and last the lock, which fetches everything.
 priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let dest = target_folder(c, "new", "marrow new <folder> --name <Name> --id <com.example.name>")?
     if exists(dest) { fail Stop { why: "${dest} is there already", code: 2 } }
@@ -433,7 +523,6 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
     if breaks_string(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
     let id = flag_value(c.args, "--id")
     if id.is_empty() { id = "com.example.${pkg.replace("_", "-")}" }
-    let home = "${c.dir}/../.."
     let from = source(c)?
     let pin = quoted(read("${capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}/workspace.blood")?, "toolchain")
     let _ = sh(["mkdir", "-p", dest.clone()], "")?
@@ -442,29 +531,7 @@ priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.S
         write_file("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", title))?
         write_file("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", title).replace("{id}", id))?
     } else {
-        let _ = sh(["mkdir", "-p", "${dest}/kit"], "")?
-        for folder in ["", "kit/"] {
-            let entries = try { std.sys.Fs.list("${c.dir}/${folder}")? } catch { std.sys.IoError { .. } => fail Stop { why: "${c.dir}/${folder} cannot be listed" } }
-            for e in entries {
-                let n = e.name.clone()
-                if !n.ends_with(".blood") || n == "package.blood" || n == "gallery.blood" || n == "site.blood" || n == "site_tests.blood" {
-                    continue
-                }
-                let text = read("${c.dir}/${folder}${n}")?
-                if text.starts_with("namespace ${c.exe}") { text = "namespace ${pkg}${text[10 + c.exe.len()..text.len()]}" }
-                if n == "main.blood" { text = drop_lines(text, "site").replace("\"${app.name}\"", "\"${title}\"") }
-                // Its own name and address, and its fonts where the new app keeps them: beside it.
-                if n == "ship.blood" {
-                    text = text.replace("name: \"${app.name}\"", "name: \"${title}\"").replace("makes ${app.name} an", "makes ${title} an").replace("from: \"../../fonts\"", "from: \"fonts\"")
-                }
-                text = text.replace(app.id, id)
-                if n == "ship.blood" { for s in app.schemes { text = text.replace("\"$s\"", "\"${pkg.replace("_", "-")}\"") } }
-                write_file("${dest}/${folder}${n}", text)?
-            }
-        }
-        let fonts = if exists("${c.dir}/fonts") { "${c.dir}/fonts" } else { "${home}/fonts" }
-        let _ = sh(["cp", "-R", fonts, "${dest}/fonts"], "")?
-        if !app.icon.is_empty() { let _ = sh(["cp", "${c.dir}/${app.icon}", "${dest}/${app.icon}"], "")? }
+        copy_example(app, c, dest, pkg, title, id)?
     }
     let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
     write_file("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", if bare { from.marrow } else { from.umbrella }))?
