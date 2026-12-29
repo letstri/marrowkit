@@ -105,7 +105,7 @@ export function Specimen() {
             {marked.map((n) => <span key={`${n.role} ${n.name}`} className="mark-box" style={{ left: n.x, top: n.y, width: n.w, height: n.h }} />)}
           </div>
         </div>
-        <p className="pane-note" aria-live="polite">{failed ? "The other states did not come. Press once more." : said ? <>The press sent <code>{said}</code>.</> : "The kit drew these frames as this page was made, one for each state a press leads to. Typing is left out."}</p>
+        <p className="pane-note" aria-live="polite">{failed ? "The other states did not come. Press once more." : said ? <>The press sent <code>{said}</code>.</> : "The components drew these frames as this page was made, one for each state a press leads to. Typing is left out."}</p>
       </section>
       <section className="pane source" aria-label="The source">
         <div className="pane-bar"><span className="pane-title mono">{data.file}</span></div>

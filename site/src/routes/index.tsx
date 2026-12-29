@@ -21,11 +21,10 @@ function Home() {
           <Link className="button" to={"/start" as string}>Start</Link>
           <Link className="button outline" to={"/install" as string}>Install</Link>
         </div>
-        <p className="truth">{site.version} · macOS on Apple silicon</p>
+        <p className="truth">{site.version} · macOS on Apple silicon · Blood {site.blood}</p>
       </div>
-      <div className="text read made"><Blocks blocks={home.blocks.slice(1, 3)} /></div>
       <Specimen />
-      <div className="text read"><Blocks blocks={home.blocks.slice(3)} /></div>
+      <div className="text read"><Blocks blocks={home.blocks.slice(1)} /></div>
     </main>
   )
 }

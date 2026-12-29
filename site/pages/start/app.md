@@ -36,7 +36,7 @@ Here is `main.blood` with those lines, and a new file. `ship.blood` is the app's
 
 {{files 8-pack}}
 
-[More to say there](/packages/marrow#the-description): an icon, a category, links it opens.
+[More to say there](/marrow#ship-blood): an icon, a category, links it opens.
 
 ## Build it
 

@@ -7,4 +7,20 @@ order: 73
 
 {{cloud}}
 
-{{include docs/SHIPPING.md}}
+## Signed or not
+
+{{include docs/SHIPPING.md#Signed or not}}
+
+## How an update reaches people
+
+{{include docs/SHIPPING.md#How an update reaches people}}
+
+## Changing where updates come from
+
+{{include docs/SHIPPING.md#Changing where updates come from}}
+
+## What somebody could do to it
+
+{{include docs/SHIPPING.md#What somebody could do to it}}
+
+For Linux, and for an app built in one place and signed in another, read [the whole document on GitHub](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md).

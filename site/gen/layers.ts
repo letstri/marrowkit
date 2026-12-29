@@ -5,25 +5,27 @@ import { read, there } from "./files.ts"
 
 export type Layer = { id: string; name: string; line: string; only?: string; on: string[]; parts: { name: string; code?: string; to: string; line: string }[] }
 
-/** A package goes by what its page is called, its own name beside that. */
-const pkg = (code: string, line: string) => ({ name: /^title: (.+)$/m.exec(read(`site/pages/packages/${code}.md`))![1], code, to: "/packages/" + code, line })
+/** The packages are the members of the workspace that have a README of their own; seal is a program of a signer's, which no app takes. */
+const all = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`) && n !== "seal")
+/** Those an app calls. marrow is a command, with a page of its own. */
+export const PACKAGES = all.filter((n) => n !== "marrow")
+const pkg = (code: string, line: string) => ({ name: code, code, to: "/packages/" + code, line })
 const LAYERS: Omit<Layer, "on">[] = [
   { id: "release", name: "Release", line: "Turns the app into one people download.", only: "your app exists and has to be shipped", parts: [
-    pkg("marrow", "the builder, a command"), pkg("update", "a new version comes by itself"), pkg("native", "fonts and pictures inside it"),
+    { name: "marrow", code: "marrow", to: "/marrow", line: "the command that builds and signs" }, pkg("update", "a new version comes by itself"), pkg("native", "finds the fonts inside it"),
     { name: "MarrowKit Cloud", to: "/cloud", line: "the same from a page" },
   ] },
   { id: "app", name: "Your app", line: "Your state and your screens.", parts: [{ name: "Notes", to: "/start", line: "the app the path builds" }] },
   { id: "components", name: "Components", line: "Buttons, menus, tables, drawn. You copy the files and own them.", only: "you want controls that are finished", parts: [{ name: "All components", code: "kit", to: "/components", line: "a folder in your app" }] },
-  { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "lists, selection and dragging too"), pkg("edit", "caret, selection and undo")] },
+  { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging"), pkg("edit", "a text with a caret and undo")] },
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [
-    pkg("rx", "values that follow others"), pkg("flow", "small files too"), pkg("route", "an address for each place, and back"),
+    pkg("rx", "values that follow others"), pkg("flow", "what has to be waited for"), pkg("route", "screens, and the way back"),
   ] },
-  { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("probe", "press, type and read it"), pkg("snap", "draw it to a file")] },
+  { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("probe", "presses, types and reads"), pkg("snap", "draws a screen to a file")] },
   { id: "blood", name: "Blood", line: "The language, its windows and its drawing. Not ours.", parts: [{ name: "Windows and drawing", code: "ui", to: "https://github.com/anomalyco/blood", line: "a package of Blood" }] },
 ]
 
-const all = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`) && n !== "seal")
-/** What README.md's table says a package stands on. */
+/** What README.md's table says a package needs. */
 const needs = (name: string) => [...(new RegExp(`^\\| \\[${name}\\]\\(.* \\| ([^|]+) \\|$`, "m").exec(read("README.md"))?.[1] ?? "").matchAll(/`([\w.]+)`/g)].map((m) => m[1])
 
 export const layers: Layer[] = LAYERS.map((l) => {
@@ -35,6 +37,8 @@ for (const n of all) if (layers.flatMap((l) => l.parts).filter((p) => p.code ===
 
 /** The address packages are fetched from, as README.md's manifest has it. */
 const url = /source: \.Git \{ url: "(https:[^"]+)"/.exec(read("README.md"))![1]
+/** The repository's page. */
+export const repo = url.replace(/\.git$/, "")
 const lines = read("all/package.blood").split("\n").map((l) => l.trim()), line = (n: string) => lines.find((l) => l.startsWith(`Dep { name: "${n}"`))!
 const draws = (name: string) => /name: "ui"/.test(read(`${name}/package.blood`))
 /** What a `Dep` allows, as `blood pkg add` is told it. */

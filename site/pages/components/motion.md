@@ -5,13 +5,13 @@ section: Foundations
 order: 33
 ---
 
-The kit's look is drawn in whole cells, and its motion follows: a mark changes in a few steps, never by a
-fade between two bitmaps; a box that makes room moves on a spring with no bounce. What a person does
+Icons are drawn in whole squares, and they move so too: one icon becomes another in a few steps, never by a
+fade; a box that makes room moves on a spring with no bounce. What a person does
 often (typing, a hover, a list, the keyboard's moves) does not move at all.
 
 {{frame on-motion}}
 
-Its steps, times and springs, none of which bounces, are in `kit/motion.blood` and under [Reference](/components/motion#reference).
+Its steps, times and springs, none of which bounces, are in `kit/motion.blood`, and under [Reference](/components/motion#reference).
 
 A component that moves does so by itself: a menu the pointer opened rises from its control, a switch's
 knob slides, toasts make room for one another, and a tab or a pane glides to where the pointer put it. For
@@ -25,3 +25,5 @@ step moves, and not once it has played. [flow](/packages/flow) has it.
 
 What travels does not, what loops holds still, and a short fade stays, since it says where something came
 from. The app passes what the system says to `prim.FrameIn`.
+
+{{the motion}}

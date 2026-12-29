@@ -8,7 +8,7 @@ made on Linux, from its program to the notarized disk image, when it has no C or
 
 | | `./marrow release` | `./marrow release --profile <name>` |
 |---|---|---|
-| Signed | ad hoc | by your Developer ID, notarized by Apple, stapled |
+| Signed | for this Mac alone ("ad hoc") | by your Developer ID, and checked by Apple ("notarized") |
 | On the Mac that built it | opens | opens |
 | On another Mac | refused, until its owner allows it in System Settings, Privacy & Security, Open Anyway | opens |
 | Updates itself | no | yes |
@@ -26,7 +26,7 @@ marrow release ──> app.zip, feed.json, feed.json.sig ──> your host (base
      signature of the feed ─> size and hash of the zip ─> maker, id, version of the bundle ─> swap at the restart
 ```
 
-- **The host is trusted with nothing.** The feed is signed by the Developer ID that signs the app; there is no second key.
+- **The host is trusted with nothing.** The feed, the file that says which version is the newest, is signed by the Developer ID that signs the app; there is no second key.
 - **A few first.** `--rollout steps` signs the feed for 5, 25 and 50 in a hundred beside the whole. You go from one to the
   next by serving another file. A person who asks gets it at any share but 0.
 - **Taking a release back.** Serve the earlier feed again: nobody new gets the bad one, and nobody is moved down. To move

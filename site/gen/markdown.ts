@@ -2,6 +2,7 @@ import { dirname, join, normalize } from "node:path"
 import { dedent, region } from "./blood.ts"
 import { files, home, read, there } from "./files.ts"
 import { figure } from "./figures.ts"
+import { PACKAGES } from "./layers.ts"
 import { slug, type Block, type Page } from "./page.ts"
 
 // The pages a person writes: site/pages. A page's code is a part of a file the gate compiles or runs,
@@ -23,8 +24,8 @@ const TYPED = ["tree", "step", "once"]
 /** Which page a document of the repository is, for the links between them. */
 const pageOf = (path: string) => {
   const pkg = /^(\w+)(\/README\.md)?$/.exec(path)?.[1]
-  if (pkg && pkg !== "kit" && pkg !== "examples" && pkg !== "seal" && there(`${pkg}/README.md`)) return "/packages/" + pkg
-  return ({ "kit/README.md": "/start/components", kit: "/components", "README.md": "/start", "docs/GITHUB.md": "/guides/github", "docs/SHIPPING.md": "/guides/signing" } as Record<string, string>)[path]
+  if (PACKAGES.includes(pkg!)) return "/packages/" + pkg
+  return ({ "marrow/README.md": "/marrow", marrow: "/marrow", "kit/README.md": "/start/components", kit: "/components", "README.md": "/start", "docs/GITHUB.md": "/guides/github", "docs/SHIPPING.md": "/guides/signing" } as Record<string, string>)[path]
 }
 
 /** A document's links, made to work from a page of the site, one to the site itself too. One to a file that is no page is its words alone. */

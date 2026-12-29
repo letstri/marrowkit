@@ -1,15 +1,33 @@
 ---
-title: Updates
+title: update
 code: update
-line: An installed app fetches its next version and takes it at the restart.
-section: Build and release
-order: 73
+line: An installed app fetches its next version and takes it when it is restarted.
+section: Every package
+order: 48
 ---
 
 [Step 11 of the path](/start/updates) puts it in an app. It works once the app is signed and its files are on a server.
 
 {{add update}}
 
-{{include update/README.md}}
+## A small example
+
+{{include update/README.md#Two places}}
+
+## Main parts
+
+| Name | What it is for |
+|---|---|
+| [`asked`](/packages/update/all#asked), [`run`](/packages/update/all#run) | first in `main`: the work is done by the app started a second time |
+| [`Updates`](/packages/update/all#updates) | the updates of the running app |
+| [`Updates.tick`](/packages/update/all#updates-tick) | once in each turn of the loop |
+| [`Updates.check`](/packages/update/all#updates-check) | a person asked |
+| [`Updates.restart`](/packages/update/all#updates-restart) | takes the new version |
+| [`State`](/packages/update/all#state), [`State.words`](/packages/update/all#state-words) | what there is to tell, in a sentence |
+| [`Settings`](/packages/update/all#settings) | when it looks |
+
+## Limits
+
+{{include update/README.md#Limits}}
 
 {{every update}}
