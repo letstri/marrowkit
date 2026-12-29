@@ -54,7 +54,7 @@ export const done = (what: string) => console.log("proof: " + what + ": " + held
  *  makes the same app for macOS on Linux. Signed with a certificate and its key in the file p12, or ad hoc. */
 export const elsewhere = process.env.MARROW_PROOF_LINUX ?? ""
 export function released(words: string[], cwd: string, p12 = ""): Ran {
-  if (sealer && words[0] === "release") return sealedRelease(words.slice(1), cwd, p12)
+  if (sealer && words[0] === "build" && !words.includes("--app")) return sealedRelease(words.slice(1), cwd, p12)
   if (!elsewhere) return ran(["./marrow", ...words], cwd)
   return ran(["sh", elsewhere, tmp, cwd, "./marrow", ...words, "--for", "macos", ...(p12 ? ["--identity", p12, "--password-file", p12 + ".password"] : [])], cwd)
 }

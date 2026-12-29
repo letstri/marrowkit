@@ -35,7 +35,7 @@ xcrun notarytool store-credentials notes-notary
 ## 2. Release a version
 
 ```sh typed=once
-./marrow release --profile notes-notary
+./marrow build --profile notes-notary
 ```
 
 This builds the app, signs it, sends it to Apple, waits for the answer and packs it. `dist/Notes-0.1.0-arm64.dmg` now opens on any Mac with Apple silicon.
@@ -45,17 +45,17 @@ This builds the app, signs it, sends it to Apple, waits for the answer and packs
 The disk image is one file: any website will do. For a release on GitHub, in the app's repository:
 
 ```sh typed=once
-./marrow publish
+gh release create v0.1.0 --draft --generate-notes dist/Notes-0.1.0-arm64.dmg
 ```
 
-It makes a draft. Nobody sees it until you publish it on its page.
+That is GitHub's own command line. It makes a draft: nobody sees it until you publish it on its page.
 
 ## A step at a time
 
-`release` is these, for when you want to see each one:
+`build` is these, for when you want to see each one:
 
 ```sh typed=once
-./marrow build
+./marrow build --app
 ./marrow sign --identity "Developer ID Application: Your Name (TEAMID)"
 ./marrow notarize --profile notes-notary
 ./marrow package --profile notes-notary

@@ -58,12 +58,12 @@ const marrow = (...words: string[]) => ran(["./marrow", ...words], app)
 const must = (...words: string[]) => { const r = marrow(...words); if (r.code) throw new Error(words.join(" ") + "\n" + r.out); return r.out }
 
 {
-  const r = marrow("release")
+  const r = marrow("build")
   holds("an app that is for macOS alone is not built here, and the line to write is said", r.code === 2 && r.out.includes("systems: [.Mac, .Linux]"), r.out)
 }
 ship(".Mac, .Linux")
 {
-  const r = marrow("release")
+  const r = marrow("build")
   holds("an app that updates itself is not released with no key", r.code === 2 && r.out.includes("./marrow key"), r.out)
 }
 const key = join(tmp, "home/.config/marrow", ID + ".pem")
@@ -89,7 +89,7 @@ const maker = createPrivateKey(read(key)), other = generateKeyPairSync("ed25519"
 const release = (build: string, version: string, ...words: string[]) => {
   writeFileSync(join(app, "package.blood"), read(join(app, "package.blood")).replace(/(version: ")0\.1\.\d+/, "$1" + version))
   const dist = join(tmp, "dist" + build)
-  must("release", "--build-number", build, "--dist", dist, ...words)
+  must("build", "--build-number", build, "--dist", dist, ...words)
   return dist
 }
 const files = (dist: string): Record<string, Buffer> => Object.fromEntries(readdirSync(dist).filter((f) => /\.(json|sig|AppImage|deb)$/.test(f)).map((f) => [f, readFileSync(join(dist, f))]))

@@ -1,30 +1,38 @@
 namespace prim
 
-// Toasts: what was raised and has not gone, oldest first. `TOAST_SHOWN` show at once and the rest wait
-// for one to go, their time not begun. The time of all stands still while the pointer is over them, the
-// keyboard is in one, or the window is behind another: a person who looks at one, or is away, misses none.
+// Toasts: the queue, their timers and their keyboard focus.
+//
+// Toasts are kept oldest first. `TOAST_SHOWN` of them show at once. The rest wait, and their
+// timers do not run until they show. All timers pause while the pointer is over a toast, while
+// focus is inside one, or while the window is in the background, so nobody misses a toast they
+// were reading or were away for.
 
 /// How many toasts show at once.
 pub const TOAST_SHOWN: u64 = 3
 
-/// The bit `toasted` marks by, its stamp the toast's id.
+/// Mark bit of `toast_mark`. The mark's stamp is the toast's id.
 const TOASTED: u32 = 134217728u32
 
-/// Everything a window has to say that needs no answer.
+/// The toasts of a window.
 @derive(Eq, Show)
 pub struct Toasts {
     items: Vec<ui.kit.ToastItem> = [],
+    /// The id the next toast gets.
     next: u64 = 1,
-    /// The last one a screen reader was told.
+    /// The id of the last toast announced to a screen reader.
     told: u64 = 0,
-    /// The one that has the keyboard, and what had it before it went into them.
+    /// The toast that contains focus, if any.
     within: Option<u64> = .None,
+    /// What had focus before it moved into a toast.
     from: ui.Id = ui.Id.none(),
 }
 
-/// Those that show now, the oldest first.
-pub fn Toasts.shown(t: Toasts) -> Vec<ui.kit.ToastItem> { t.items[0..std.num.min(t.items.len(), TOAST_SHOWN)].to_vec() }
+/// The toasts that show now, oldest first.
+pub fn Toasts.shown(t: Toasts) -> Vec<ui.kit.ToastItem> {
+    t.items[0..std.num.min(t.items.len(), TOAST_SHOWN)].to_vec()
+}
 
+/// Adds a toast and returns its id. `ttl_ms` is how long it shows, 0 for until dismissed.
 fn Toasts.push(mut t: Toasts, tone: ui.kit.ToastTone, title: str, detail: str, ttl_ms: u32) -> u64 {
     let id = t.next
     t.next += 1
@@ -32,59 +40,74 @@ fn Toasts.push(mut t: Toasts, tone: ui.kit.ToastTone, title: str, detail: str, t
     id
 }
 
-/// `dt_ms` pass for those that show; whether one's time ended.
+/// Advances the timers of the visible toasts by `dt_ms` and removes the expired ones.
+///
+/// Returns whether any toast was removed.
 fn Toasts.tick(mut t: Toasts, dt_ms: u32) -> bool {
-    let n = t.items.len()
-    for i in 0..std.num.min(n, TOAST_SHOWN) { t.items[i].elapsed_ms += dt_ms }
-    t.items = [i.clone() for i in t.items if i.ttl_ms == 0u32 || i.elapsed_ms < i.ttl_ms]
-    t.items.len() != n
+    let count = t.items.len()
+    for i in 0..std.num.min(count, TOAST_SHOWN) { t.items[i].elapsed_ms += dt_ms }
+    t.items = [item.clone() for item in t.items if item.ttl_ms == 0u32 || item.elapsed_ms < item.ttl_ms]
+    t.items.len() != count
 }
 
-/// The target node is toast `id`, drawn: under the pointer or with the keyboard in it none of them goes, Escape
-/// in it takes it down, and as one that has the keyboard goes the keyboard goes to the next.
-pub fn toasted<Msg>(mut v: ui.View<Msg>, id: u64) { mark(mut v, TOASTED, id.to_u32()) }
+/// Marks the node just declared as the drawn toast `id`.
+///
+/// The root then pauses the timers while the pointer is over it or focus is inside it, lets
+/// Escape inside it dismiss it, and moves focus to the next toast when a focused one goes away.
+pub fn toast_mark<Msg>(mut v: ui.View<Msg>, id: u64) { mark(mut v, TOASTED, id.to_u32()) }
 
-/// The toasts the last frame drew: each one's id and node, and the first thing in it that takes the keyboard.
+/// The toasts the last frame drew: `(toast id, its node, the first Tab stop inside it)`.
 priv fn drawn_toasts<Msg>(scene: ui.Scene<Msg>) -> Vec<(u64, ui.Id, ui.Id)> {
     let out: Vec<(u64, ui.Id, ui.Id)> = []
     let stops = tab_stops(scene, ui.Id.none())
     for (bits, _) in marked_boxes(scene, TOASTED) {
         let node = ui.Id { bits }
-        let first = ui.Id.none()
-        for (id, _) in stops { if first.is_none() && nested(scene, id, node) { first = id } }
-        out.push((marked(scene, node).1.to_u64(), node, first))
+        let first_stop = ui.Id.none()
+        for (id, _) in stops {
+            if first_stop.is_none() && nested(scene, id, node) { first_stop = id }
+        }
+        out.push((marked(scene, node).1.to_u64(), node, first_stop))
     }
     out
 }
 
-/// Before the frame's focus is read: whether the keyboard is in a toast, and where it goes as that one goes.
+/// Tracks whether focus is inside a toast, and moves focus on when the focused toast goes away.
+///
+/// Runs before the frame's focus is read.
 fn Root.toast_focus<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id) {
-    let was = r.toasts.within
-    if r.toasts.items.is_empty() && was is .None { return }
-    let all = drawn_toasts(scene)
-    let now: Option<u64> = .None
-    // By what is in it: a control that only lies under one is the page's.
-    for (id, node, _) in all { if !focused.is_none() && nested(scene, focused, node) { now = .Some(id) } }
-    // Not as it comes from the toast that went.
-    if now is .Some(_) && was is .None && focused != r.focus.ask { r.toasts.from = r.focus.at }
-    r.toasts.within = now
-    let .Some(gone) = was else { return }
-    if !focused.is_none() || r.toasts.items.any(|i| i.id == gone) || !r.focus.ask.is_none() { return }
-    // The one after it, else the one before, else what had the keyboard before any did.
+    let previous = r.toasts.within
+    if r.toasts.items.is_empty() && previous is .None { return }
+    let toasts = drawn_toasts(scene)
+    let current: Option<u64> = .None
+    // Decided by nesting, not by position: a control that only lies under a toast belongs to the page.
+    for (id, node, _) in toasts {
+        if !focused.is_none() && nested(scene, focused, node) { current = .Some(id) }
+    }
+    // Remember where focus came from, unless it came from a toast that just went away.
+    if current is .Some(_) && previous is .None && focused != r.focus.ask { r.toasts.from = r.focus.at }
+    r.toasts.within = current
+    let .Some(gone) = previous else { return }
+    let still_there = r.toasts.items.any(|item| item.id == gone)
+    if !focused.is_none() || still_there || !r.focus.ask.is_none() { return }
+    // The focused toast went away. Focus goes to the toast after it, else the one before it, else
+    // to what had focus before any toast did.
     let to = ui.Id.none()
-    let later = false
-    for (id, _, first) in all {
-        if first.is_none() || later { continue }
-        to = first
-        later = id > gone
+    let found_later = false
+    for (id, _, first_stop) in toasts {
+        if first_stop.is_none() || found_later { continue }
+        to = first_stop
+        found_later = id > gone
     }
     if to.is_none() && scene.rect_of(r.toasts.from) is .Some(_) { to = r.toasts.from }
     if !to.is_none() { r.give(to) }
 }
 
-/// Whether the toasts' time stands still: the pointer is over one, the keyboard in one, or the window behind another.
+/// Whether the toast timers are paused.
+///
+/// They pause while the pointer is over a toast, while keyboard focus is inside one, or while the
+/// window is in the background.
 fn Root.toasts_wait<Msg>(r: Root, scene: ui.Scene<Msg>) -> bool {
-    if !r.key || (r.toasts.within is .Some(_) && r.focus.came != Came.Pointer) { return true }
+    if !r.key || (r.toasts.within is .Some(_) && r.focus.source != FocusSource.Pointer) { return true }
     let (x, y) = pointer_at(scene)
     marked_boxes(scene, TOASTED).any(|b| x >= b.1.x && y >= b.1.y && x < b.1.x + b.1.w && y < b.1.y + b.1.h)
 }

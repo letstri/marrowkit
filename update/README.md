@@ -43,7 +43,7 @@ pub fn main() -> u8 {
 ## What it needs of the app
 
 `ship.blood` of [marrow](../marrow) names the address: `base_url`, a folder over https that ends in `/`, and `channel`. Both go
-into the bundle under its signature. `marrow release --identity …` writes the feed and its signature beside the files; all of
+into the bundle under its signature. `marrow build --identity …` writes the feed and its signature beside the files; all of
 them are served from that folder. Nothing is assumed of the folder's path, nor of the host, which may redirect.
 
 - **It looks** twenty seconds after the start and every six hours (`Settings.first`, `every`).

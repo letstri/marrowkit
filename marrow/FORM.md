@@ -11,11 +11,11 @@ nothing else of the file:
   not be there. Members are only ever added.
 
   ```text
-  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"dev","args":"[-- args]","does":"run the program from its source"}, …]}
+  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"doctor","args":"","does":"…"}, …]}
   ```
 
 - It may be started from any folder; it goes to its own. Pass the arguments whole and in order.
-- It takes no process between: the terminal, standard input and output are the caller's, and `dev` ends with the program's own
+- It takes no process between: the terminal, standard input and output are the caller's, and it ends with the command's own
   exit code. SIGTERM sent to it ends it and what it runs. SIGINT and SIGHUP are to reach its process group, as a
   terminal's do; a step already handed to a tool of macOS may finish by itself.
 - Exit codes:
@@ -34,7 +34,7 @@ nothing else of the file:
 - With `--json` a command that stops ends with one line: `{"ok": false, "code": 6, "error": "…", "next": "…"}`. Code 6 has two
   members more, `"cause": "noWindow"` and `"kind": "none"`. `doctor --json` that finds nothing missing ends with `{"ok": true, "kind": "window"}`.
 - `kind` is `window` when `package.blood` names `ui.app` among its `deps`; `unknown` when it does not and has an `ffi` of its own,
-  which may open one; else `none`. `doctor`, `build` and `release` stop at `none` before anything runs. The built program has
+  which may open one; else `none`. `doctor` and `build` stop at `none` before anything runs. The built program has
   the last word: one that links none of AppKit, Cocoa and SwiftUI, on Linux neither X11 nor Wayland, is `none`, and no bundle is laid out. A helper or a tool
   inside an app's bundle is not asked. A window that comes from another package needs `ui.app` named in the app's own `deps` too.
 

@@ -14,9 +14,9 @@ test "a key and its modifiers are written as the system writes them" {
 
 test "a page goes a viewport less a line, and stops at the ends" {
     let s = Scrolled { y: 100.0, view: 500.0, most: 1000.0 }
-    assert paged(s, Page.Down).to == .Some(560.0)
-    assert paged(s, Page.Up).to == .Some(0.0)
-    assert paged(s, Page.End).to == .Some(1000.0)
+    assert paged(s, PageScroll.Down).to == .Some(560.0)
+    assert paged(s, PageScroll.Up).to == .Some(0.0)
+    assert paged(s, PageScroll.End).to == .Some(1000.0)
     let r = revealed(s, ui.Rect.new(0.0, 0.0, 100.0, 500.0), ui.Rect.new(0.0, 520.0, 100.0, 30.0), 24.0)
     assert r.to == .Some(174.0)
     // Near an edge counts as off it: what the keyboard is on never sits under a fade.
@@ -25,7 +25,7 @@ test "a page goes a viewport less a line, and stops at the ends" {
 }
 
 test "a step goes round past either end" {
-    assert round_step(0, 3, true) == 2 && round_step(2, 3, false) == 0 && round_step(7, 3, false) == 0 && round_step(7, 3, true) == 2
+    assert wrap_step(0, 3, true) == 2 && wrap_step(2, 3, false) == 0 && wrap_step(7, 3, false) == 0 && wrap_step(7, 3, true) == 2
 }
 
 
@@ -62,7 +62,7 @@ priv fn click(mut w: ui.Scene<Probe>, mut s: Form, id: ui.Id) {
     w.input_with(mut s, .Up { x: r.x + 4.0, y: r.y + 4.0 }, form, heard)
 }
 
-priv fn kind_in(w: ui.Scene<Probe>) -> Kind { if w.field_route(w.focused()) is .Some(_) { Kind.Text } else { Kind.Control } }
+priv fn kind_in(w: ui.Scene<Probe>) -> FocusKind { if w.field_route(w.focused()) is .Some(_) { FocusKind.Text } else { FocusKind.Control } }
 
 priv fn opened() -> (ui.Scene<Probe>, ui.Window, Form) {
     let sh = ui.Window.headless(.Dark)
@@ -79,13 +79,13 @@ test "blur is told whatever takes focus away, and a control that leaves the wind
     let root = ui.key("root")
     click(mut w, mut s, root.child("name"))
     let t = f.sync(w, true, kind_in(w), [])
-    assert t.moved == .Some(Moved { from: ui.Id.none(), to: root.child("name"), gone: false, came: Came.Pointer })
+    assert t.moved == .Some(FocusMove { from: ui.Id.none(), to: root.child("name"), gone: false, source: FocusSource.Pointer })
     // Nothing moved: nothing is told.
     assert f.sync(w, true, kind_in(w), []).moved is .None
     click(mut w, mut s, root.child("ok"))
-    assert f.sync(w, true, kind_in(w), []).moved == .Some(Moved { from: root.child("name"), to: root.child("ok"), gone: false, came: Came.Pointer })
+    assert f.sync(w, true, kind_in(w), []).moved == .Some(FocusMove { from: root.child("name"), to: root.child("ok"), gone: false, source: FocusSource.Pointer })
     w.input_with(mut s, .Key { key: .Tab }, form, heard)
-    assert f.sync(w, true, kind_in(w), []).moved == .Some(Moved { from: root.child("ok"), to: root.child("go"), gone: false, came: Came.Keys })
+    assert f.sync(w, true, kind_in(w), []).moved == .Some(FocusMove { from: root.child("ok"), to: root.child("go"), gone: false, source: FocusSource.Keys })
     // The field focused, then drawn no more: `ui` sends it no Blur, the difference does.
     w.input_with(mut s, .Focus { id: root.child("name") }, form, heard)
     let _ = f.sync(w, true, kind_in(w), [])
@@ -93,7 +93,7 @@ test "blur is told whatever takes focus away, and a control that leaves the wind
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, form)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, form)
-    assert f.sync(w, true, kind_in(w), []).moved == .Some(Moved { from: root.child("name"), to: ui.Id.none(), gone: true, came: Came.Keys })
+    assert f.sync(w, true, kind_in(w), []).moved == .Some(FocusMove { from: root.child("name"), to: ui.Id.none(), gone: true, source: FocusSource.Keys })
 }
 
 test "the ring goes round a control the keyboard brought focus to, never after a press, never round text, never behind" {
@@ -124,7 +124,7 @@ test "a focus asked for is asked again until it lands, and one that never comes 
     assert f.sync(w, true, kind_in(w), []).ask == root.child("go")
     w.input_with(mut s, .Focus { id: root.child("go") }, form, heard)
     let t = f.sync(w, true, kind_in(w), [])
-    assert t.moved == .Some(Moved { from: ui.Id.none(), to: root.child("go"), gone: false, came: Came.Asked }) && t.ask.is_none() && t.ring == root.child("go")
+    assert t.moved == .Some(FocusMove { from: ui.Id.none(), to: root.child("go"), gone: false, source: FocusSource.Asked }) && t.ask.is_none() && t.ring == root.child("go")
     // Never drawn: asked `FOCUS_TRIES` frames, then one blur, then nothing.
     let gone = root.child("never")
     f.to(gone)
@@ -134,8 +134,8 @@ test "a focus asked for is asked again until it lands, and one that never comes 
         asks += 1
         last = f.sync(w, true, kind_in(w), [])
     }
-    assert asks == FOCUS_TRIES && last.moved == .Some(Moved { from: gone, to: root.child("go"), gone: true, came: Came.Asked })
-    assert f.sync(w, true, kind_in(w), []) == Turn { ring: root.child("go") }
+    assert asks == FOCUS_TRIES && last.moved == .Some(FocusMove { from: gone, to: root.child("go"), gone: true, source: FocusSource.Asked })
+    assert f.sync(w, true, kind_in(w), []) == FocusUpdate { ring: root.child("go") }
     // With the keyboard nowhere, it goes home rather than stay there.
     let (w2, _, _) = opened()
     let g = Focus {}
@@ -153,7 +153,7 @@ priv fn redrawn(mut w: ui.Scene<Probe>, mut sh: ui.Window, s: Form) {
 }
 
 /// Gives the keyboard where `t` asks, as the window does with the turn.
-priv fn given(mut w: ui.Scene<Probe>, mut sh: ui.Window, mut s: Form, t: Turn) {
+priv fn given(mut w: ui.Scene<Probe>, mut sh: ui.Window, mut s: Form, t: FocusUpdate) {
     if !t.ask.is_none() { w.input_with(mut s, .Focus { id: t.ask }, form, heard) }
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, form)
 }
@@ -174,12 +174,12 @@ test "a press on a control acts and gives the keyboard back to where typing was;
     given(mut w, mut sh, mut s, t)
     let back = f.sync(w, true, kind_in(w), [window_scope()])
     // Back as the press's: no ring, though the window asked for it.
-    assert w.focused() == root.child("name") && back.moved is .Some(m) && m.came == Came.Pointer && back.ring.is_none() && back.ask.is_none()
+    assert w.focused() == root.child("name") && back.moved is .Some(m) && m.source == FocusSource.Pointer && back.ring.is_none() && back.ask.is_none()
     // A press on text keeps the keyboard there; so does one on a quiet surface.
     click(mut w, mut s, root.child("name"))
     assert f.sync(w, true, kind_in(w), [window_scope()]).ask.is_none()
     click(mut w, mut s, root.child("go"))
-    assert f.sync(w, true, Kind.Quiet, [window_scope()]).ask.is_none() && w.focused() == root.child("go")
+    assert f.sync(w, true, FocusKind.Quiet, [window_scope()]).ask.is_none() && w.focused() == root.child("go")
     // The keyboard reaching a control keeps it there, ringed.
     w.input_with(mut s, .Focus { id: root.child("name") }, form, heard)
     let _ = f.sync(w, true, kind_in(w), [window_scope()])
@@ -324,8 +324,8 @@ test "a modal layer keeps the keyboard inside it" {
 }
 
 test "roving keys step a composite's highlight, wrap, and go to its ends; across uses Left and Right" {
-    assert rove(ui.KeyIn.Down, 0, 4, false) == .Some(1u64) && rove(ui.KeyIn.Down, 3, 4, false) == .Some(0u64)
-    assert rove(ui.KeyIn.Up, 0, 4, false) == .Some(3u64) && rove(ui.KeyIn.Home, 2, 4, false) == .Some(0u64) && rove(ui.KeyIn.End, 0, 4, false) == .Some(3u64)
-    assert rove(ui.KeyIn.Left, 1, 4, false) is .None && rove(ui.KeyIn.Right, 1, 4, true) == .Some(2u64) && rove(ui.KeyIn.Up, 1, 4, true) is .None
-    assert rove(ui.KeyIn.Down, 0, 0, false) is .None && rove(ui.KeyIn.Enter, 0, 4, false) is .None
+    assert roving_index(ui.KeyIn.Down, 0, 4, false) == .Some(1u64) && roving_index(ui.KeyIn.Down, 3, 4, false) == .Some(0u64)
+    assert roving_index(ui.KeyIn.Up, 0, 4, false) == .Some(3u64) && roving_index(ui.KeyIn.Home, 2, 4, false) == .Some(0u64) && roving_index(ui.KeyIn.End, 0, 4, false) == .Some(3u64)
+    assert roving_index(ui.KeyIn.Left, 1, 4, false) is .None && roving_index(ui.KeyIn.Right, 1, 4, true) == .Some(2u64) && roving_index(ui.KeyIn.Up, 1, 4, true) is .None
+    assert roving_index(ui.KeyIn.Down, 0, 0, false) is .None && roving_index(ui.KeyIn.Enter, 0, 4, false) is .None
 }

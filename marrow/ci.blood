@@ -4,7 +4,7 @@ namespace marrow
 // sum of what stands before it. So a file nobody touched is written again as this version has it, and one a person changed
 // is told from it and left alone.
 
-/// How a file there stands to the one marrow would write.
+/// How a file that is already there compares with the one marrow would write.
 @derive(Copy, Eq, Show)
 pub enum Standing {
     /// There is none.
@@ -21,12 +21,14 @@ pub enum Standing {
 
 priv const MARK: str = "\n# marrow ci: "
 
-/// text as marrow ci writes it: with a last line by which it knows its own.
+/// The text as `marrow ci` writes it: with a last line that holds a checksum of the rest, by
+/// which marrow later knows whether a person changed the file.
 pub fn summed(text: str) -> str { "${text.trim_end()}$MARK${sum_of(text)}\n" }
 
 priv fn sum_of(text: str) -> str { "${std.hash.xxh64(std.bytes.of_str(text.trim_end()), 0)}" }
 
-/// How there, a file's text and "" for none, stands to text, which marrow would write.
+/// Compares `there`, the text of the file on disk ("" when there is none), with `text`, what
+/// marrow would write now.
 pub fn standing(there: str, text: str) -> Standing {
     if there.is_empty() { return .Absent }
     if there == summed(text) { return .Same }
@@ -39,42 +41,62 @@ pub fn standing(there: str, text: str) -> Standing {
 
 priv struct Wanted { name: str, text: str, standing: Standing = Standing.Absent }
 
-/// The lines two files differ in, as diff says them; "" when it cannot.
+/// The lines in which two files differ, in diff's form; "" when diff cannot run.
 priv fn difference(there: str, ours: str) -> str needs { std.sys.Process } {
     let cmd = command(["diff", "-u", "-L", "yours", "-L", "marrow's", there.clone(), ours.clone()], "")
     try { std.sys.Process.run(cmd)?.stdout } catch { std.sys.IoError { .. } => return "", std.sys.Nonzero { output } => return output.stdout }
 }
 
-/// The version of Blood the app in dir pins, "" for none, found as the workflow finds it, no higher than top.
-priv fn pinned(dir: str, top: str) -> str needs { std.sys.Process } { ask(["/usr/bin/env", "GITHUB_WORKSPACE=$top", "sh", "-c", "${PIN}printf %s \"$$version\""], dir).trim().clone() }
+/// The version of Blood the app in `dir` pins, "" for none. It is looked for the way the
+/// workflow looks for it, no higher than `top`.
+priv fn pinned(dir: str, top: str) -> str needs { std.sys.Process } {
+    capture(["/usr/bin/env", "GITHUB_WORKSPACE=$top", "sh", "-c", "${PIN}printf %s \"$$version\""], dir).trim().clone()
+}
 
-/// Stops unless what GitHub's machines need of the app in dir is there; gives its path within the repository whose top is top.
+/// Stops unless the app in `dir` has what GitHub's machines need. Returns the app's path
+/// within the repository whose top folder is `top`.
 priv fn placed(dir: str, top: str) -> str needs { std.sys.Process } fails { Stop } {
     // git's own word for it: a folder may be reached by a link.
-    let path = if dir == top { "" } else { ask(["git", "rev-parse", "--show-prefix"], dir).trim().clone() }
-    if !path.is_empty() && (!made_of(path, "/-_.") || path.starts_with("-")) { fail Stop { why: "the app stands at ${path} in its repository: a workflow needs a path of letters, digits and - _ . alone", code: 2 } }
-    if pinned(dir, top).is_empty() { fail Stop { why: "no version of Blood is pinned, so a machine of GitHub's would not know which to install", code: 2, next: "blood toolchain use <version>: blood --version says yours" } }
+    let path = if dir == top { "" } else { capture(["git", "rev-parse", "--show-prefix"], dir).trim().clone() }
+    if !path.is_empty() && (!only_has(path, "/-_.") || path.starts_with("-")) {
+        fail Stop { why: "the app stands at ${path} in its repository: a workflow needs a path of letters, digits and - _ . alone", code: 2 }
+    }
+    if pinned(dir, top).is_empty() {
+        fail Stop {
+            why: "no version of Blood is pinned, so a machine of GitHub's would not know which to install",
+            code: 2,
+            next: "blood toolchain use <version>: blood --version says yours",
+        }
+    }
     path
 }
 
-/// ci: writes the files under top for the app in dir, or none of them when one was changed by a person and marrow's is
-/// another now: then it shows the lines, and force writes them.
-/// Gives the workflow's file name.
-priv fn ci(systems: Vec<System>, dir: str, top: str, scratch: str, force: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+/// ci: writes the workflow and its scripts under `top` for the app in `dir`. Returns the
+/// workflow's file name.
+///
+/// A file that a person changed is not written over: when marrow's version has changed too, it
+/// writes none of the files, shows the lines that differ, and `--force` writes them anyway.
+priv fn ci(
+    systems: Vec<System>,
+    dir: str,
+    top: str,
+    scratch: str,
+    force: bool,
+) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let path = placed(dir, top)?
-    let file = workflow_file(text_of("$top/.github/workflows/build.yml"))
+    let file = workflow_file(read_or_empty("$top/.github/workflows/build.yml"))
     let files: Vec<Wanted> = [
         Wanted { name: ".github/workflows/$file", text: workflow(path, systems).replace("build.yml", file) },
         Wanted { name: ".github/install-blood.sh", text: INSTALLER.clone() },
     ]
     if systems.contains(.Linux) { files.push(Wanted { name: ".github/install-linux.sh", text: LINUX_TOOLS.clone() }) }
-    for i in 0..files.len() { files[i].standing = standing(text_of("$top/${files[i].name}"), files[i].text) }
+    for i in 0..files.len() { files[i].standing = standing(read_or_empty("$top/${files[i].name}"), files[i].text) }
     let changed = files.filter(|f| f.standing == .Changed)
     if !changed.is_empty() && !force {
         let _ = sh(["mkdir", "-p", scratch.clone()], "")?
         for f in changed {
             let ours = "$scratch/${last_name(f.name)}"
-            put(ours, summed(f.text))?
+            write_file(ours, summed(f.text))?
             say("$top/${f.name} is not as marrow wrote it. Yours is kept. What marrow's would take from it (-) and bring (+):")
             say(difference("$top/${f.name}", ours))
         }
@@ -86,18 +108,29 @@ priv fn ci(systems: Vec<System>, dir: str, top: str, scratch: str, force: bool) 
     }
     let _ = sh(["mkdir", "-p", "$top/.github/workflows"], "")?
     for f in files {
-        if f.standing == .Same { say("as it is  ${f.name}") } else if f.standing == .Kept && !force { say("kept      ${f.name}: you changed it, and marrow's is what it was") } else { put("$top/${f.name}", summed(f.text))? }
+        if f.standing == .Same {
+            say("as it is  ${f.name}")
+        } else if f.standing == .Kept && !force {
+            say("kept      ${f.name}: you changed it, and marrow's is what it was")
+        } else {
+            write_file("$top/${f.name}", summed(f.text))?
+        }
     }
-    if exists("$top/.github/give-files.sh") { say("not needed  .github/give-files.sh: an earlier marrow wrote it for MarrowKit Cloud, and nothing runs it now. Delete it.") }
+    if exists("$top/.github/give-files.sh") {
+        say("not needed  .github/give-files.sh: an earlier marrow wrote it for MarrowKit Cloud, and nothing runs it now. Delete it.")
+    }
     file
 }
 
-/// The workflow's file: build.yml, or marrow.yml in a repository that has a build.yml of its own, which runs no ./marrow.
-pub fn workflow_file(there: str) -> str { if there.is_empty() || there.contains("./marrow ") { "build.yml" } else { "marrow.yml" } }
+/// The workflow's file name: build.yml, or marrow.yml in a repository that has a build.yml of
+/// its own which does not run ./marrow.
+pub fn workflow_file(there: str) -> str {
+    if there.is_empty() || there.contains("./marrow ") { "build.yml" } else { "marrow.yml" }
+}
 
-/// What a person does once the workflow is there; file is its name.
+/// Prints what a person does once the workflow is written; `file` is its name.
 priv fn ci_next(dir: str, file: str) needs { std.sys.Fs, std.sys.Stdio } {
-    if tight(text_of("$dir/package.blood")).contains("url:\"file://") {
+    if strip_comments_and_spaces(read_or_empty("$dir/package.blood")).contains("url:\"file://") {
         say("Before a run on GitHub: package.blood fetches a package from file://, a folder of this Mac, which no other machine has. Give it the https address, then: blood pkg lock")
     }
     say("Commit and push it, then start it on the Actions page or with: gh workflow run $file")

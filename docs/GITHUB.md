@@ -21,7 +21,7 @@ Both write the same files at the top of the repository, wherever in it the app s
 
 | File | What it is |
 |---|---|
-| `.github/workflows/build.yml` | the workflow: it runs `./marrow release` on a Mac of GitHub's, and on its Linux machines when `ship.blood` says the app is for Linux |
+| `.github/workflows/build.yml` | the workflow: it runs `./marrow build` on a Mac of GitHub's, and on its Linux machines when `ship.blood` says the app is for Linux |
 | `.github/install-linux.sh` | only for an app that is for Linux: what a window is built with there. A person may run it on a machine of theirs |
 | `.github/install-blood.sh` | Blood's own installer, for the version the app pins in `workspace.blood` or `package.blood` |
 

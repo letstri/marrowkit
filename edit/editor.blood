@@ -1,32 +1,42 @@
 namespace edit
 
-/// A multi-line editor's model, with no view: the text and its undo history in a
-/// `ui.doc.Document`, the selection, the IME's composition and whether the mouse holds it. It
-/// needs nothing of `ui` but its document, so a server can keep one (a draft) as it keeps any
-/// record; laying it out, drawing it and turning input into edits is `prim`'s editor view.
+/// The state of a multi-line text editor, with no view.
+///
+/// It holds the text, the undo history, the selection and the IME composition. It depends only on
+/// `ui.doc`, so a server can keep one (a draft, say) like any other record. Layout, drawing and
+/// turning input into edits live in `prim` (`prim.layout_editor`, `prim.draw_editor`,
+/// `prim.edit_apply`).
+///
+/// Every position is a byte offset into `text`, on a character boundary.
 pub struct Editor {
+    /// The document: the text and its undo history.
     doc: ui.doc.Document = ui.doc.Document.new("", ui.doc.HistoryLimit {}),
-    /// The committed text, as `doc` holds it.
+    /// The committed text, a copy of what `doc` holds.
     text: str = "",
+    /// The selection: `anchor` is where it started, `caret` is where it ends. Equal means no selection.
     sel: ui.doc.Selection = ui.doc.Selection {},
-    /// The IME's text being composed at the caret, not yet committed.
+    /// Text the IME is composing at the caret, not committed yet.
     composing: str = "",
-    /// Whether the mouse button went down in the editor and is still held.
+    /// True while the mouse button that went down inside the editor is still down.
     held: bool = false,
 }
 
-/// The selection's ends in order.
+/// The selection as `(start, end)`, with `start <= end` whichever way it was dragged.
 pub fn Editor.span(e: Editor) -> (u64, u64) {
-    if e.sel.anchor <= e.sel.caret { (e.sel.anchor, e.sel.caret) } else { (e.sel.caret, e.sel.anchor) }
+    if e.sel.anchor <= e.sel.caret {
+        (e.sel.anchor, e.sel.caret)
+    } else {
+        (e.sel.caret, e.sel.anchor)
+    }
 }
 
-/// The text selected, "" with none.
+/// The selected text, or "" when nothing is selected.
 pub fn Editor.selected(e: Editor) -> str {
-    let (a, b) = e.span()
-    e.text[a..b].clone()
+    let (start, end) = e.span()
+    e.text[start..end].clone()
 }
 
-/// Starts over with `text`, the caret at its end and no history.
+/// Replaces everything with `text`: the caret goes to the end and the undo history is cleared.
 pub fn Editor.set(mut e: Editor, text: str) {
     e.doc = ui.doc.Document.new(text.clone(), ui.doc.HistoryLimit {})
     e.text = text.clone()
@@ -34,36 +44,54 @@ pub fn Editor.set(mut e: Editor, text: str) {
     e.composing = ""
 }
 
-/// Replaces `from` to `to` with `text`; the caret goes after it.
+/// Replaces the bytes `from..to` with `text` and puts the caret after it. One undo step.
 pub fn Editor.replace(mut e: Editor, from: u64, to: u64, text: str) {
     let edit = ui.doc.Edit.Replace { selection: ui.doc.Selection { anchor: from, caret: to }, text: text.clone() }
-    if e.doc.apply(e.doc.rev(), edit) is .Some(d) { e.landed(d) }
+    let _ = e.apply(edit)
 }
 
-/// Replaces the selection with `text`.
+/// Replaces the selection with `text` (inserts at the caret when nothing is selected).
 pub fn Editor.insert(mut e: Editor, text: str) {
-    let (a, b) = e.span()
-    e.replace(a, b, text)
+    let (start, end) = e.span()
+    e.replace(start, end, text)
 }
 
-/// Takes the text back from `doc` after an undo or a redo `d`, the caret after what it put back.
-pub fn Editor.landed(mut e: Editor, d: ui.doc.EditDelta) {
+/// Undoes the last edit. Returns false when there is nothing to undo.
+pub fn Editor.undo(mut e: Editor) -> bool { e.apply(.Undo) }
+
+/// Redoes the edit last undone. Returns false when there is nothing to redo.
+pub fn Editor.redo(mut e: Editor) -> bool { e.apply(.Redo) }
+
+/// Applies an edit to the document and copies the result back. Returns false when it changed nothing.
+priv fn Editor.apply(mut e: Editor, edit: ui.doc.Edit) -> bool {
+    let .Some(delta) = e.doc.apply(e.doc.rev(), edit) else { return false }
+    e.sync_after(delta)
+    true
+}
+
+/// Copies the document's text back into `text` after an edit applied to `doc` directly, and puts
+/// the caret after what the edit inserted.
+pub fn Editor.sync_after(mut e: Editor, delta: ui.doc.EditDelta) {
     e.text = e.doc.to_str()
-    let at = d.at + d.inserted_len
-    e.sel = ui.doc.Selection { anchor: at, caret: at }
+    let caret = delta.at + delta.inserted_len
+    e.sel = ui.doc.Selection { anchor: caret, caret }
 }
 
-/// `mark` on both sides of the selection, which stays on the same text; off again when the
-/// selection already has it on both sides.
-pub fn Editor.wrap(mut e: Editor, mark: str) {
-    let (a, b) = e.span()
-    let m = mark.len()
-    let inner = e.text[a..b].clone()
-    if a >= m && b + m <= e.text.len() && e.text[a - m..a] == mark && e.text[b..b + m] == mark {
-        e.replace(a - m, b + m, inner)
-        e.sel = ui.doc.Selection { anchor: a - m, caret: b - m }
+/// Wraps the selection in `mark` on both sides ("**" for bold), or removes the marks when the
+/// selection already has them on both sides. The same text stays selected.
+pub fn Editor.toggle_wrap(mut e: Editor, mark: str) {
+    let (start, end) = e.span()
+    let n = mark.len()
+    let inner = e.text[start..end].clone()
+    let wrapped = start >= n
+        && end + n <= e.text.len()
+        && e.text[start - n..start] == mark
+        && e.text[end..end + n] == mark
+    if wrapped {
+        e.replace(start - n, end + n, inner)
+        e.sel = ui.doc.Selection { anchor: start - n, caret: end - n }
     } else {
-        e.replace(a, b, "$mark$inner$mark")
-        e.sel = ui.doc.Selection { anchor: a + m, caret: b + m }
+        e.replace(start, end, "$mark$inner$mark")
+        e.sel = ui.doc.Selection { anchor: start + n, caret: end + n }
     }
 }

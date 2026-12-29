@@ -1,18 +1,24 @@
 namespace prim
 
-/// The first line of `text`, cut at a character boundary to fit `w` points in `font` and
-/// ending in "…" when cut. Measures a handful of prefixes, never every one.
+// Truncating text with an ellipsis: at the end, or in the middle.
+
+/// The first line of `text`, truncated with "…" to fit `w` points in `font`.
+///
+/// It cuts on a character boundary. It measures only a handful of prefixes, not every one.
 pub fn ellipsize<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
     let line = first_line(text)
-    // A little slack, so rounding in layout never wraps a line that measured to fit.
+    // A little slack, so rounding in layout never wraps a line that measured as fitting.
     let room = w - 2.0
     if room <= 0.0 { return "" }
     let full = v.measure_text(line, font)
     if full <= room { return line }
     let n = line.len()
-    // Start from the share of bytes the width allows, then step to the longest that fits.
+    // Start from the share of the bytes that the width allows, then step back until it fits.
     let at = line.floor_char_boundary((n.to_f64() * (room / full).to_f64()).to_u64())
-    while at > 0 && v.measure_text("${line[0..at].trim_end()}…", font) > room { at = line.floor_char_boundary(at - 1) }
+    while at > 0 && v.measure_text("${line[0..at].trim_end()}…", font) > room {
+        at = line.floor_char_boundary(at - 1)
+    }
+    // Then step forward to the longest prefix that still fits.
     loop {
         let next = boundary_after(line, at)
         if next >= n || v.measure_text("${line[0..next].trim_end()}…", font) > room { break }
@@ -22,9 +28,10 @@ pub fn ellipsize<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> 
     "${clip_end(line[0..at])}…"
 }
 
-/// The first line of `text` cut in its middle to fit `w` points in `font`, its start and its end
-/// kept about the "…" between them: a name whose end tells it apart ("qa_final_re…port" and
-/// "qa_final_re…lease"). Measures a handful of cuts, never every one.
+/// The first line of `text`, truncated in the middle with "…" to fit `w` points in `font`.
+///
+/// The start and the end are kept. Use it for names whose end tells them apart:
+/// "qa_final_re…port" and "qa_final_re…lease". It measures only a handful of cuts.
 pub fn ellipsize_middle<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
     let line = first_line(text)
     let room = w - 2.0
@@ -32,7 +39,7 @@ pub fn ellipsize_middle<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f
     let full = v.measure_text(line, font)
     if full <= room { return line }
     let n = line.len()
-    // From the share of bytes the width allows, one byte less at a time.
+    // Start from the share of the bytes that the width allows, then keep one byte less at a time.
     let keep = (n.to_f64() * (room / full).to_f64()).to_u64()
     while keep > 1 {
         let head = line.floor_char_boundary((keep + 1) / 2)
@@ -44,25 +51,30 @@ pub fn ellipsize_middle<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f
     "…"
 }
 
-/// `text` without the spaces and the `.,;:` an ellipsis would follow.
+/// `text` without trailing spaces and the `.,;:` that would look wrong before an ellipsis.
 priv fn clip_end(text: str) -> str {
     let s = text.trim_end()
     let n = s.len()
-    while n > 1 && (s.byte(n - 1) == '.' || s.byte(n - 1) == ',' || s.byte(n - 1) == ';' || s.byte(n - 1) == ':' || s.byte(n - 1) == ' ') { n -= 1 }
+    while n > 1 && is_trailing_punctuation(s.byte(n - 1)) { n -= 1 }
     s[0..n].clone()
 }
 
-/// `text` up to its first line break.
-pub fn first_line(text: str) -> str { text[0..text.skip_bytes(0, { c => c != '\n' && c != '\r' })].clone() }
+priv fn is_trailing_punctuation(b: u8) -> bool { b == '.' || b == ',' || b == ';' || b == ':' || b == ' ' }
 
-/// The first character boundary at or after `i`.
+/// `text` up to its first line break.
+pub fn first_line(text: str) -> str {
+    let end = text.skip_bytes(0, { c => c != '\n' && c != '\r' })
+    text[0..end].clone()
+}
+
+/// The first character boundary at or after byte `i`.
 priv fn boundary_up(s: str, i: u64) -> u64 {
     let at = if i > s.len() { s.len() } else { i }
     while at < s.len() && !s.is_char_boundary(at) { at += 1 }
     at
 }
 
-/// The first character boundary after `i`.
+/// The first character boundary after byte `i`.
 priv fn boundary_after(s: str, i: u64) -> u64 {
     let at = i + 1
     while at < s.len() && !s.is_char_boundary(at) { at += 1 }

@@ -1,6 +1,6 @@
 # marrow
 
-`./marrow release` makes an app people can install from any Blood app with a window: a signed bundle, a zip, a disk image,
+`./marrow build` makes an app people can install from any Blood app with a window: a signed bundle, a zip, a disk image,
 checksums and the feed its updates come from; on Linux an AppImage and a .deb. Linux can make the macOS app too:
 [how](../docs/MAC-ON-LINUX.md). It needs no account and no server but Apple's notary.
 
@@ -10,12 +10,12 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 ./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app; --bare: with none of the kit
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
-./marrow dev         # the program, from its source
 ./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
 ./marrow pack        # the app unsigned, in dist/packed/<target>, for a signer that runs nothing of yours: docs/SHIPPING.md
 ./marrow tools       # Debian and Ubuntu: install what the machine lacks
-./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
-./marrow release --profile notes-notary    # for other people's Macs, signed by your Developer ID
+./marrow build       # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
+./marrow build --app # dist/Notes.app alone
+./marrow build --profile notes-notary    # for other people's Macs, signed by your Developer ID
 ./marrow key         # Linux: the key its releases are signed with, made once
 ./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back; --from: the feed served now
 ```
@@ -26,7 +26,8 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 - It never takes a password, a key or a token as a word: `--identity` and `--profile` are names, which macOS looks up in your keychain. On Linux, and
   for `--key`, they are files that only you may read.
 - With `--profile` and no `--identity` it takes the one Developer ID of this Mac, and guesses none of several.
-- `publish` makes a draft release, which nobody sees until a person publishes it.
+- It puts nothing anywhere: `build` ends by naming the files in `dist`. For a draft release on GitHub:
+  `gh release create v0.1.0 --draft dist/Notes-0.1.0-arm64.dmg dist/Notes-0.1.0-arm64.zip`.
 
 What to know before others install the app: [signing and updates](../docs/SHIPPING.md).
 
@@ -139,4 +140,3 @@ test "the README's refusals" {
 - The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
 - `tools` is part of the app's own `ship.blood`, so Blood builds it first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has
   one; Ubuntu 22.04 has not, and there `.github/install-linux.sh` is what begins.
-- `publish` needs GitHub's command line, `gh`, signed in.

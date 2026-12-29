@@ -17,21 +17,45 @@ pub const CALENDAR_H: f32 = H_CONTROL + SPACE_4 + H_SM + DAY_H * 6.0
 /// ends, Page Up and Page Down a month, with Shift a year; Enter and Space pick, and each press of a range's two
 /// ends shows what it would be. A screen reader hears the day in full, whether it is today, picked or cannot be,
 /// and the month as it turns. `words` are the app's language.
-pub fn calendar<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Calendar, words: prim.DateWords, t: Theme, send: |prim.CalendarMsg| -> Msg) { calendar_in(mut v, key, c, words, false, t, { m => send(m) }) }
+pub fn calendar<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    c: prim.Calendar,
+    words: prim.DateWords,
+    t: Theme,
+    send: |prim.CalendarMsg| -> Msg,
+) {
+    calendar_in(mut v, key, c, words, false, t, { m => send(m) })
+}
 
 /// `first`, its days take the keyboard as the panel it is in opens.
-fn calendar_in<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Calendar, words: prim.DateWords, first: bool, t: Theme, send: |prim.CalendarMsg| -> Msg) {
+fn calendar_in<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    c: prim.Calendar,
+    words: prim.DateWords,
+    first: bool,
+    t: Theme,
+    send: |prim.CalendarMsg| -> Msg,
+) {
     let rtl = v.rtl()
     v.col(key, ui.Box { w: .Fixed { pt: CALENDAR_W } }) { mut v =>
         v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: H_CONTROL }, align: .Center }) { mut v =>
-            button(mut v, "back", if rtl { "chevron.right" } else { "chevron.left" }, "Month before", .Ghost, .Icon, if c.turns(false) { .Some(send(.Step { by: .MonthBack })) } else { Option<Msg>.None }, t)
+            button(mut v, "back", "Month before", if c.turns(false) { .Some(send(.Step { by: .MonthBack })) } else { Option<Msg>.None }, t, symbol: if rtl { "chevron.right" } else { "chevron.left" }, kind: .Ghost, size: .Icon)
             v.row("name", ui.Box { w: .Fill, justify: .Center }) { mut v =>
                 v.text("month", prim.ellipsize(mut v, words.month(c.day), ui.Font.sized(TEXT_MD, SANS_MEDIUM), CALENDAR_W - H_CONTROL * 2.0), ink(mut v, TEXT_MD, SANS_MEDIUM, t.fg))
             }
-            button(mut v, "on", if rtl { "chevron.left" } else { "chevron.right" }, "Month after", .Ghost, .Icon, if c.turns(true) { .Some(send(.Step { by: .MonthOn })) } else { Option<Msg>.None }, t)
+            button(mut v, "on", "Month after", if c.turns(true) { .Some(send(.Step { by: .MonthOn })) } else { Option<Msg>.None }, t, symbol: if rtl { "chevron.left" } else { "chevron.right" }, kind: .Ghost, size: .Icon)
         }
-        v.row("week", ui.Box { w: .Fill, h: .Fixed { pt: SPACE_4 + H_SM }, align: .Center, pad: ui.Insets { top: SPACE_4 } }) { mut v =>
-            for i in 0..7u64 { v.row_ix(i, ui.Box { w: .Fixed { pt: DAY_W }, justify: .Center }) { mut v => v.text("day", words.short((c.starts + i) % 7), ink(mut v, TEXT_XS, SANS, t.muted)) } }
+        v.row("week", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: SPACE_4 + H_SM },
+            align: .Center,
+            pad: ui.Insets { top: SPACE_4 },
+        }) { mut v =>
+            for i in 0..7u64 {
+                v.row_ix(i, ui.Box { w: .Fixed { pt: DAY_W }, justify: .Center }) { mut v => v.text("day", words.short((c.starts + i) % 7), ink(mut v, TEXT_XS, SANS, t.muted)) }
+            }
         }
         v.decorative()
         let bad = c.off(c.day)
@@ -43,7 +67,7 @@ fn calendar_in<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, c: prim.Calendar, 
             v.decorative()
         } }
         prim.hears(mut v, { move e => if c.input(e, DAY_W, DAY_H, rtl) is .Some(m) { ui.Reply.Send(send(m)) } else { ui.Reply.Pass } })
-        if first { prim.first(mut v) }
+        if first { prim.autofocus(mut v) }
         let picked = c.span() is .Some((a, b)) && c.day >= a && c.day <= b
         v.describe(0u8, "${words.full(c.day)}${if c.day == c.today { ", today" } else { "" }}${if picked { ", chosen" } else { "" }}${if bad { ", not available" } else { "" }}")
     }
@@ -56,13 +80,40 @@ priv fn day_cell<Msg>(mut v: ui.View<Msg>, i: u64, c: prim.Calendar, d: std.time
     let sure = end && (c.half is .None || c.half == .Some(d))
     let out = d.month != c.day.month
     let over = c.over == .Some(d) && !off
-    let bg: Option<ui.Color> = if sure { .Some(t.fg) } else if within || end { .Some(t.selected) } else if over { .Some(t.accent) } else { .None }
+    let bg: Option<ui.Color> = if sure {
+        .Some(t.fg)
+    } else if within || end {
+        .Some(t.selected)
+    } else if over {
+        .Some(t.accent)
+    } else {
+        .None
+    }
     let fg = if sure { t.body } else if out { t.muted } else { t.fg }
-    v.stack_ix(i, ui.Box { style: v.style(ui.Style { bg, radius: if within { 0.0 } else { NOTCH_RADIUS }, opacity: if off { t.dim } else { 1.0 } }), w: .Fixed { pt: DAY_W }, h: .Fixed { pt: DAY_H } }) { mut v =>
-        if d == c.day { prim.rings(mut v) }
-        v.row("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("n", "${d.day.to_u64()}", ink(mut v, TEXT_SM, if sure { SANS_MEDIUM } else { SANS_TABULAR }, if off { t.muted } else { fg })) }
+    v.stack_ix(i, ui.Box {
+        style: v.style(ui.Style { bg, radius: if within { 0.0 } else { NOTCH_RADIUS }, opacity: if off { t.dim } else { 1.0 } }),
+        w: .Fixed { pt: DAY_W },
+        h: .Fixed { pt: DAY_H },
+    }) { mut v =>
+        if d == c.day { prim.ring_target(mut v) }
+        v.row("mid", ui.Box {
+            w: .Fill,
+            h: .Fill,
+            align: .Center,
+            justify: .Center,
+        }) { mut v => v.text("n", "${d.day.to_u64()}", ink(mut v, TEXT_SM, if sure { SANS_MEDIUM } else { SANS_TABULAR }, if off { t.muted } else { fg })) }
         if d == c.today {
-            v.col("today", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: SPACE_2 } }) { mut v => v.rect("line", ui.Box { style: v.style(ui.Style { bg: .Some(fg) }), w: .Fixed { pt: SPACE_4 }, h: .Fixed { pt: HAIRLINE } }) }
+            v.col("today", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                align: .Center,
+                justify: .End,
+                pad: ui.Insets { bottom: SPACE_2 },
+            }) { mut v => v.rect("line", ui.Box {
+                style: v.style(ui.Style { bg: .Some(fg) }),
+                w: .Fixed { pt: SPACE_4 },
+                h: .Fixed { pt: HAIRLINE },
+            }) }
         }
     }
 }

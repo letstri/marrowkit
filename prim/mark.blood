@@ -1,0 +1,119 @@
+namespace prim
+
+// Marks: what a view tells the root about a node.
+//
+// A mark is an annotation on the node just declared. It draws nothing and takes no input. After
+// the frame, the root reads the marks back to decide the pointer's cursor, the focus ring, where
+// a tooltip or a popover goes, and where focus moves. Each function here sets one kind of mark:
+//
+//     v.text("title", ...)
+//     prim.text_cursor(mut v)      // the I-beam shows over this text
+
+/// Mark bit: selectable text. The pointer is the I-beam over it.
+pub const READS: u32 = 1u32
+/// Mark bit: a link. The pointer is the hand over it.
+pub const LINK: u32 = 2u32
+/// Mark bit: an editor the app draws itself, which `ui` does not know as a field.
+pub const TYPES: u32 = 4u32
+/// Mark bit: a surface that keeps focus and never gets a focus ring.
+pub const QUIET: u32 = 8u32
+/// Mark bit: the pointer is the horizontal resize cursor over it.
+pub const RESIZE_EW: u32 = 16u32
+/// Mark bit: the pointer is the vertical resize cursor over it.
+pub const RESIZE_NS: u32 = 32u32
+/// Mark bit: an editor that has a selection, so its caret is hidden.
+pub const RANGED: u32 = 64u32
+/// Mark bit: a node a panel is placed against. The root keeps its box each frame (`Root.rect`).
+pub const ANCHOR: u32 = 128u32
+/// Mark bit: a control that has a tooltip.
+pub const TIP: u32 = 256u32
+/// Mark bit: a screen of the app (`screen`).
+pub const SCREEN: u32 = 512u32
+/// Mark bit: a screen's heading (`heading`).
+pub const HEADING: u32 = 1024u32
+/// Mark bit: the node where `root` binds its keys.
+const KEYS: u32 = 2048u32
+/// Mark bit: the control that gets focus when the panel it is in opens (`autofocus`).
+const FIRST: u32 = 536870912u32
+/// Mark bit: a thing with a context menu (`context`). The mark's text is the thing's key.
+pub const CONTEXT: u32 = 4096u32
+/// Mark bit: the part of a control the focus ring is drawn around (`ring_target`).
+pub const RINGS: u32 = 8192u32
+
+/// Sets a mark on the target node.
+///
+/// The target is the container that is open, the one just closed, or the leaf just declared (the
+/// same node `View.describe` picks). `bits` say what the node is. `stamp` is a number that
+/// changes when the node's content does, such as an editor's text and caret.
+pub fn mark<Msg>(mut v: ui.View<Msg>, bits: u32, stamp: u32) { let _ = put_mark(mut v, bits, stamp) }
+
+/// Marks the node as selectable text: the pointer is the I-beam over it.
+pub fn text_cursor<Msg>(mut v: ui.View<Msg>) { mark(mut v, READS, 0u32) }
+
+/// Marks the node as the part of its control that the focus ring goes around, such as a slider's thumb.
+pub fn ring_target<Msg>(mut v: ui.View<Msg>) { mark(mut v, RINGS, 0u32) }
+
+/// Marks the node as a link: the pointer is the hand over it.
+pub fn link_cursor<Msg>(mut v: ui.View<Msg>) { mark(mut v, LINK, 0u32) }
+
+/// Marks the node as a surface that keeps focus for its own keys and never gets a focus ring.
+///
+/// A resize handle moved by the arrow keys is one. `resize` sets the pointer's cursor over it:
+/// `.Some(true)` for resizing left and right, `.Some(false)` for up and down.
+pub fn no_ring<Msg>(mut v: ui.View<Msg>, resize: Option<bool>) {
+    let cursor_bits = if resize is .Some(horizontal) {
+        if horizontal { RESIZE_EW } else { RESIZE_NS }
+    } else {
+        0u32
+    }
+    mark(mut v, QUIET | cursor_bits, 0u32)
+}
+
+/// Marks the node as an editor the app draws itself (`draw_editor`).
+///
+/// It is text being typed in: it never gets a focus ring, the pointer is the I-beam over it, and
+/// its caret restarts its blink whenever `e` changes.
+pub fn editor_mark<Msg>(mut v: ui.View<Msg>, e: edit.Editor) {
+    let (start, end) = e.span()
+    // A cheap hash of the text length, caret, anchor and composition: it changes when they do.
+    let mixed = ((e.text.len() ^ (e.sel.caret << 20)) ^ (e.sel.anchor << 40)) ^ (e.composing.len() << 10)
+    let h = mixed.wrapping_mul(std.hash.FNV_PRIME)
+    let selection_bit = if start < end { RANGED } else { 0u32 }
+    mark(mut v, TYPES | READS | selection_bit, ((h >> 32) ^ h).to_u32())
+}
+
+/// Marks the node as something a panel opens from. The root keeps its box each frame (`Root.rect`).
+pub fn anchor<Msg>(mut v: ui.View<Msg>) { mark(mut v, ANCHOR, 0u32) }
+
+/// Gives the node a tooltip that says `text`.
+///
+/// The root shows it (`Root.tip_shown`) after the pointer has rested on the node, or when the
+/// keyboard's focus ring arrives on it. A screen reader is not told: give the control a name.
+pub fn tooltip<Msg>(mut v: ui.View<Msg>, text: str) {
+    if text.is_empty() { return }
+    let .Some(k) = put_mark(mut v, TIP | ANCHOR, 0u32) else { return }
+    word_mark(mut v, k, text)
+}
+
+/// Marks the node as a screen: what the app shows at one address.
+///
+/// Key the node by the address (a route's path), so another screen is another node. When the
+/// screen changes, the root moves focus to the new screen's heading (`heading`), or else to its
+/// first control, as a router on the web does.
+pub fn screen<Msg>(mut v: ui.View<Msg>) { mark(mut v, SCREEN, 0u32) }
+
+/// Marks the text just declared as a heading.
+///
+/// A screen reader hears it as a heading, and focus goes to it when its screen appears. It is not
+/// a Tab stop and never gets a focus ring. Pass `takes` as true only while the root has focus on
+/// it or is moving focus to it (`Root.wanted`): that is the one time it can hold focus.
+pub fn heading<Msg>(mut v: ui.View<Msg>, takes: bool) {
+    v.describe_heading()
+    mark(mut v, HEADING | QUIET, 0u32)
+    if takes { hears(mut v, { move _e => ui.Reply.Pass }) }
+}
+
+/// Marks the control that gets focus when the panel or dialog it is in opens (HTML's `autofocus`).
+///
+/// With none marked, the panel's first control gets it.
+pub fn autofocus<Msg>(mut v: ui.View<Msg>) { mark(mut v, FIRST, 0u32) }

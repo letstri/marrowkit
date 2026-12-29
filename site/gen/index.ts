@@ -135,7 +135,7 @@ function listing(screen: string): Line[] {
 }
 
 /** What the example's screens call for each role a screen reader is told: a date picker is a field and a button, "Choose Due". */
-const CALLS: Record<string, RegExp> = { button: /^(button(_named)?|date_picker)\(/, switch: /^(checkbox|switch)\(/, "radio button": /^button_in\(/, "text field": /^(text_field|date_picker)\(/ }
+const CALLS: Record<string, RegExp> = { button: /^(button\((?!.*chosen:)|date_picker\()/, switch: /^(checkbox|switch)\(/, "radio button": /^button\(.*chosen:/, "text field": /^(text_field|date_picker)\(/ }
 /** The number of the line that draws a control: the one call for its role whose words are its name. */
 function drawnBy(n: Node, lines: Line[]): number | undefined {
   // The window's own button is above the screen.

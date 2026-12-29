@@ -1,59 +1,80 @@
 namespace prim
 
-// A press from the keyboard. `ui` presses a focused control as a key goes down, again for every
-// repeat while it is held, with Enter as with Space, and only if the window binds neither. A page
-// does otherwise: a button takes its own Enter before the window's, once however long the key is held;
-// a checkbox, a switch and a radio leave Enter to whoever wants it; a button at work keeps the keyboard.
+// Keyboard activation for controls an app draws itself.
 //
-// Each of these says it of the node just closed. `focused` is whether the root has the keyboard there
-// (`Root.wanted`): a node with an input handler is drawn once more for each move of the pointer over it,
-// so only the one with the keyboard has it.
+// By default `ui` presses the focused control on key down, again for every key repeat, for Enter
+// and for Space alike, and only if the window binds neither key. A web page behaves differently,
+// and these marks give that behaviour:
+//
+// - a button takes its own Enter before the window's shortcuts, once per key press, however long
+//   the key is held (`button_keys`);
+// - a checkbox, a switch and a radio react to Space only and leave Enter to the window
+//   (`toggle_keys`);
+// - a busy or disabled-but-focusable button keeps focus and ignores presses (`busy`,
+//   `focusable_disabled`).
+//
+// Each function marks the node that was just declared. `focused` says whether that node has
+// keyboard focus (`Root.wanted`). It matters because a node with an input handler is redrawn on
+// every pointer move over it, so only the focused node gets one.
 
-/// The node takes the press of `on_click` alone, never Enter's.
+/// Mark bit: the node reacts to `on_click` and Space, never to Enter.
 const TURNS: u32 = 262144u32
 
-/// What catches a press off the panel open (`catcher`): no Tab stop, though it takes one.
+/// Mark bit: the node takes pointer input but is not a Tab stop.
 const CATCHES: u32 = 524288u32
 
-/// The node just closed is paper that hears the pointer (`on_input`: an image dragged about) round controls of its own,
-/// and no control: Tab passes it wherever a `group` shows, as in the bar over it.
-pub fn paper<Msg>(mut v: ui.View<Msg>) { mark(mut v, CATCHES, 0u32) }
+/// Marks the node just declared as a surface that takes pointer input but is not a control.
+///
+/// Use it for a surface with an `on_input` handler that surrounds controls of its own (an image
+/// that can be dragged, under a toolbar). Tab skips it wherever a `group` is shown.
+pub fn pointer_only<Msg>(mut v: ui.View<Msg>) { mark(mut v, CATCHES, 0u32) }
 
-/// The control just closed is a button, `focused` or not, pressed with `msg`: Enter and Space press it
-/// before the window's own keys see them, once for each time a key goes down.
-pub fn pressed_once<Msg: std.Clone>(mut v: ui.View<Msg>, focused: bool, msg: Msg) {
+/// Makes Enter and Space press the button just declared, sending `msg`.
+///
+/// The button gets the key before the window's shortcuts do, and it fires once per key press, not
+/// on key repeat. Does nothing unless the button is `focused`.
+pub fn button_keys<Msg: std.Clone>(mut v: ui.View<Msg>, focused: bool, msg: Msg) {
     if !focused { return }
     hears(mut v, { move e => key_press(e, true, msg) })
 }
 
-/// The control just closed is turned on or off, or chosen, with `msg` (a checkbox, a switch, a radio):
-/// Space does it, once for each time it goes down. Enter does not: it is the window's, for a dialog's
-/// default button, and with nothing bound to it nothing.
-pub fn turned_once<Msg: std.Clone>(mut v: ui.View<Msg>, focused: bool, msg: Msg) {
+/// Makes Space toggle the checkbox, switch or radio just declared, sending `msg`.
+///
+/// It fires once per key press. Enter is left alone: it belongs to the window, for a dialog's
+/// default button.
+pub fn toggle_keys<Msg: std.Clone>(mut v: ui.View<Msg>, focused: bool, msg: Msg) {
     mark(mut v, TURNS, 0u32)
     if !focused { return }
     hears(mut v, { move e => key_press(e, false, msg) })
 }
 
-/// The control just closed is a button at work: it stays a Tab stop and keeps the keyboard it was
-/// pressed with, and a press, Enter and Space do nothing, to it or to the window.
-pub fn pending<Msg>(mut v: ui.View<Msg>) {
+/// Marks the button just declared as busy: it started something that is still running.
+///
+/// It stays a Tab stop and keeps the focus it was pressed with. A click, Enter and Space do
+/// nothing, to it or to the window. A screen reader is told it is loading.
+pub fn busy<Msg>(mut v: ui.View<Msg>) {
     mark(mut v, PENDS, 0u32)
-    dimmed(mut v)
+    focusable_disabled(mut v)
 }
 
-/// The control just closed can do nothing for now, and keeps its place: it is a Tab stop still and holds the
-/// keyboard if it has it, as a button beside one at work does. A press, Enter and Space do nothing.
-pub fn dimmed<Msg>(mut v: ui.View<Msg>) {
+/// Marks the control just declared as disabled but still focusable.
+///
+/// It stays a Tab stop and keeps focus if it has it, as a button next to a busy one does. A click,
+/// Enter and Space do nothing.
+pub fn focusable_disabled<Msg>(mut v: ui.View<Msg>) {
     v.on_drag({ _e => .None })
     hears(mut v, { move e => if presses(e, true) { ui.Reply.Take } else { ui.Reply.Pass } })
 }
 
+/// Turns a key event into a press: sends `msg` on key down, swallows key repeats, passes other keys on.
 fn key_press<Msg: std.Clone>(e: ui.InputEvent, enter: bool, msg: Msg) -> ui.Reply<Msg> {
     if !presses(e, enter) { return ui.Reply.Pass }
     if e.kind is ui.InputKind.Key { repeat, .. } && repeat { return ui.Reply.Take }
     ui.Reply.Send(msg.clone())
 }
 
-/// Whether `e` is a key that presses: Space, or Enter where it does, with nothing held.
-priv fn presses(e: ui.InputEvent, enter: bool) -> bool { e.kind is ui.InputKind.Key { key, .. } && e.mods == ui.Mods {} && (key is ui.KeyIn.Space || (enter && key is ui.KeyIn.Enter)) }
+/// Whether `e` is a key that presses a control: Space, or Enter when `enter` is set, with no modifier.
+priv fn presses(e: ui.InputEvent, enter: bool) -> bool {
+    let ui.InputKind.Key { key, .. } = e.kind else { return false }
+    e.mods == ui.Mods {} && (key is ui.KeyIn.Space || (enter && key is ui.KeyIn.Enter))
+}

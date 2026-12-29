@@ -56,12 +56,72 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 9. **Nothing of an application.** No app's name, paths, messages or types in a package or in
    the kit, and no logo or trademark of anyone in the repository.
 
+## How the code is written
+
+The sources are meant to be read by someone who knows React and TypeScript and little Blood.
+
+- **A file has one subject and a header.** The `//` comment under `namespace` says what the
+  file holds in one sentence and, in a file of more than a few items, the order to read them
+  in. The site shows a kit file's first header paragraph on its component's page.
+- **A doc comment starts with one short sentence** that says what the item is; the reference
+  shows that sentence alone. Parameters that need a word get a list, one line each.
+- **A comment says why**, or what cannot be seen from the code. It is written in plain
+  present-tense sentences, in the words of the web platform: trigger, popover, hover card,
+  backdrop, focus ring, Tab stop, roving focus, typeahead, anchor, autofocus, disabled,
+  selected, expand and collapse, announcement (to a screen reader).
+- **A line is at most 130 columns.** A body, an `if`/`else` chain or a `match` that does not
+  fit is written over several lines; a signature that does not fit has one parameter a line; a
+  struct literal that does not fit has one field a line.
+- **A name says what the thing is.** A function that asks a question reads as one
+  (`is_pending`, `can_highlight`); a message field says when it is sent (`on_escape`); a time
+  ends in `_at`. One-letter names are for a few lines, not for a long function.
+- **The shape of a piece of behaviour in `prim`** is always the same: a struct `X` the app
+  keeps in its state, an enum `XMsg` of what happened to it, `X.on(msg)` in `update`, which
+  returns an `XDid` saying what the app should do now. It is a reducer with an effect.
+- **A mark** is a call placed right after a node that tells the root something about that node
+  (`prim.tooltip(mut v, "Save")`, `prim.autofocus(mut v)`): what `aria-*` and `data-*`
+  attributes are on the web. The general ones are in `prim/mark.blood`; a mark that belongs to one behaviour is in that
+  behaviour's file.
+- **No reformatting for its own sake**, and no change of a public name without its row in
+  `CHANGELOG.md`.
+
 ## A new package
 
 Make its folder with a `package.blood` (name, the repository's version, its dependencies by
 name), its sources and tests, and a README with one block. Add it to `all/package.blood` (with
 the `caps` it needs, which a consumer then allows), to its test, to the table in
 `README.md`, to rule 1 above and to `workspace.blood`.
+
+## How a component is called
+
+Every component of the kit is called the same way, so a call reads without its signature:
+
+```blood
+button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)
+```
+
+1. **What every call has is positional, always in this order:** the view, the key, what it
+   shows (a label, a value), its state and messages, the theme, then its closures.
+2. **What a call may leave out is one struct, the last thing in the parentheses,** named `<Component>Opts`,
+   each field with a default: `o: ButtonOpts = ButtonOpts {}`. A call fills it with labels
+   (`kind: .Outline`), and a call that wants the defaults writes nothing. Blood makes the struct
+   from the labels; it holds enums, numbers and string literals, so nothing is allocated.
+   A string option owns its text. A literal costs nothing; a string the caller only holds is
+   passed as `hint: m.hint.clone()`, a copy every frame. So a string most calls take from
+   their state stays positional, and only one that is usually a literal, or left out, is an
+   option.
+3. **A message is never an option.** The options struct cannot be generic, so an optional
+   message stays positional as `Option<Msg>`: `.None` there means "this does nothing".
+4. **One function, not a family.** A variant that only adds an argument (a button with
+   an accessible name, a button with a state) is an option of the one function.
+5. **A block comes after the options.** A component that takes a body (or a field its keys)
+   declares that closure last, after the options, so the call ends in a block as `v.row` does:
+   `text_field(mut v, "name", a.name, .None, t, send, placeholder: "Name") { mut v => }`.
+6. **A size every call gives stays positional** in a component that takes a body, so that
+   nothing is left dangling after a long closure.
+
+Inside the kit, a function that passes on a string it was lent calls the component's worker
+(`button_as`) instead: an option takes ownership, and a `.clone()` every frame is an allocation.
 
 ## A new kit component
 

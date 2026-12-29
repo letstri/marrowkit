@@ -1,63 +1,84 @@
 namespace prim
 
-/// What is open over the window: a level focus lives in (`scope`), and what the root says when a person
-/// means it to close, a message a reason. The app builds the list from its state each frame (`layers`),
-/// outermost first, so one table says what nests in what. A layer whose message the app does not act
-/// on stays open. A `Popup` makes its own (`Popup.layer`); one by hand is for a panel of the app's.
+// Layers: everything that is open over the window (popovers, menus, dialogs), and when each closes.
+//
+// Read `Layer` first. `layers` builds the list an app passes to the root each frame.
+// `layers_to_close` is the rule for what a press, a focus move or a window blur closes.
+
+/// One thing that is open over the window, and the messages the root sends when it should close.
+///
+/// The app builds the list from its state each frame (`layers`), outermost first, so one place
+/// says what is nested in what. A layer closes only if the app acts on the message; ignoring it
+/// keeps the layer open. A `Popup` makes its own layer (`Popup.layer`). Build one by hand for a
+/// panel the app manages itself.
 pub struct Layer<Msg> {
+    /// The focus scope: the panel's node, and whether it is modal.
     scope: Scope,
-    /// Escape, with nothing open over it.
-    esc: Msg,
-    /// The pointer went down outside it, and outside what it hangs from.
-    out: Msg,
-    /// The keyboard went from it to something outside by a key, or what it hangs from left the window.
-    /// None: it stays.
-    left: Option<Msg> = .None,
-    /// The window went behind another. None: it stays.
-    away: Option<Msg> = .None,
-    /// The control it hangs from, marked `anchor`, or the box round it (a field with its button): Tab goes
-    /// from there to what comes after it.
-    from: ui.Id = ui.Id.none(),
-    /// A press outside goes on to what lies under it, and Tab goes into the panel from `from` and out of it
-    /// past its last control. Else that press reaches nothing, as a menu's, and Tab goes on from `from`.
-    pass: bool = false,
-    /// Panels opened beside its own, as a menu inside a menu: a press in one is inside it.
-    beside: Vec<ui.Id> = [],
-    /// Said once the pointer has rested, while this is the innermost layer.
-    rest: Option<Rest<Msg>> = .None,
-    /// Said once the pointer has rested on `from` for `HOVER_REST` while it `waits`, and once it has left both
-    /// that and the panel while it is open.
-    near: Option<Msg> = .None,
-    /// It is not open: only what `near` says of it counts. `layers` puts those last.
-    waits: bool = false,
+    /// Sent on Escape, when nothing is open above this layer.
+    on_escape: Msg,
+    /// Sent when the pointer is pressed outside the panel and outside its trigger.
+    on_outside_press: Msg,
+    /// Sent when a key moves focus from the panel to something outside it, or when the trigger
+    /// leaves the window. `.None`: the layer stays open.
+    on_focus_out: Option<Msg> = .None,
+    /// Sent when the window goes behind another app. `.None`: the layer stays open.
+    on_window_blur: Option<Msg> = .None,
+    /// The control the panel opens from, marked `anchor`, or a box around it (a field with its
+    /// button). Tab continues from here to whatever comes after it.
+    trigger: ui.Id = ui.Id.none(),
+    /// True: a press outside also reaches what is under it, and Tab goes from the trigger into
+    /// the panel and out past its last control. False: a press outside reaches nothing (like a
+    /// menu), and Tab continues from the trigger.
+    click_through: bool = false,
+    /// Other panels that count as part of this one, such as a submenu: a press in one of them is
+    /// not a press outside.
+    siblings: Vec<ui.Id> = [],
+    /// Sent after the pointer has rested for a while, when this is the innermost layer.
+    on_pointer_rest: Option<Rest<Msg>> = .None,
+    /// For a hover card. While `closed`: sent after the pointer has rested on the trigger for
+    /// `HOVER_REST`. While open: sent after the pointer has left both the trigger and the panel.
+    on_trigger_hover: Option<Msg> = .None,
+    /// The layer is not open, and only `on_trigger_hover` applies. `layers` puts these last.
+    closed: bool = false,
 }
 
-/// How long the pointer rests on a control before what opens by it does.
+/// How long the pointer rests on a trigger before its hover card opens (300 ms).
 pub const HOVER_REST: i64 = 300000000
 
-/// How far round a control and its panel the way from one to the other is still inside.
-const WAY_ROUND: f32 = 4.0
+/// How far outside a trigger and its panel the pointer still counts as travelling between them, in points.
+const HOVER_BRIDGE_MARGIN: f32 = 4.0
 
-/// A message for when `ns` nanoseconds have passed since the layer first asked with the number `n`.
+/// A message to send once the pointer has rested.
+///
+/// `ns` is how long it has to rest. `n` identifies the request: a layer that asks again with the
+/// same `n` does not restart the wait.
 @derive(Copy)
 pub struct Rest<Msg> { n: u64, ns: i64, msg: Msg }
 
-/// The layers open, of those an app may have, in its order, then those that wait for the pointer.
+/// Builds the layer list for the root from the layers an app may have.
+///
+/// The open ones keep the order given (outermost first). The closed ones that wait for a hover
+/// go last.
 pub fn layers<Msg>(move all: Vec<Option<Layer<Msg>>>) -> Vec<Layer<Msg>> {
-    let out: Vec<Layer<Msg>> = []
-    let later: Vec<Layer<Msg>> = []
-    for l in move all { if move l is .Some(one) { if one.waits { later.push(move one) } else { out.push(move one) } } }
-    for l in move later { out.push(move l) }
-    out
+    let open: Vec<Layer<Msg>> = []
+    let waiting: Vec<Layer<Msg>> = []
+    for layer in move all {
+        let .Some(one) = move layer else { continue }
+        if one.closed { waiting.push(move one) } else { open.push(move one) }
+    }
+    for layer in move waiting { open.push(move layer) }
+    open
 }
 
-/// How many of `layers` are open: the first ones.
-fn open_ones<Msg>(layers: [Layer<Msg>]) -> u64 { layers.find_index(|l| l.waits) ?? layers.len() }
+/// How many layers of the list are open. They come first.
+fn open_count<Msg>(layers: [Layer<Msg>]) -> u64 { layers.find_index(|l| l.closed) ?? layers.len() }
 
-/// The one a press or Escape is for: the innermost, but one that stands apart only while the keyboard is in
-/// it (`inside`, the roots that hold it).
+/// The index of the layer that a press or Escape goes to.
+///
+/// It is the innermost open layer, except that a layer that stands apart (`Scope.apart`) only
+/// counts while focus is inside it. `inside` lists the panels that contain focus.
 fn front_of<Msg>(layers: [Layer<Msg>], inside: Vec<ui.Id>) -> Option<u64> {
-    let i = open_ones(layers)
+    let i = open_count(layers)
     while i > 0 {
         i -= 1
         if !layers[i].scope.apart || inside.contains(layers[i].scope.root) { return .Some(i) }
@@ -65,98 +86,127 @@ fn front_of<Msg>(layers: [Layer<Msg>], inside: Vec<ui.Id>) -> Option<u64> {
     .None
 }
 
-/// Whether (`x`, `y`) is on the way between boxes `a` and `b`, or in one: inside the outline round both.
+/// Whether the point is inside box `a`, inside box `b`, or on the way between them.
+///
+/// "On the way" is the convex hull of both boxes grown by `HOVER_BRIDGE_MARGIN`: the pointer
+/// can travel from a trigger to its hover card without closing it.
 fn between(a: ui.Rect, b: ui.Rect, x: f32, y: f32) -> bool {
     let corners: Vec<(f32, f32)> = []
     for r in [a, b] {
-        let (l, t, e, f) = (r.x - WAY_ROUND, r.y - WAY_ROUND, r.x + r.w + WAY_ROUND, r.y + r.h + WAY_ROUND)
-        for c in [(l, t), (e, t), (e, f), (l, f)] { corners.push(c) }
+        let left = r.x - HOVER_BRIDGE_MARGIN
+        let top = r.y - HOVER_BRIDGE_MARGIN
+        let right = r.x + r.w + HOVER_BRIDGE_MARGIN
+        let bottom = r.y + r.h + HOVER_BRIDGE_MARGIN
+        for corner in [(left, top), (right, top), (right, bottom), (left, bottom)] { corners.push(corner) }
     }
-    // Outside it when some line through two corners has them all on one side and the point on the other.
+    // The point is outside the hull when some line through two corners has every corner on one
+    // side and the point on the other.
     for p in corners {
         for q in corners {
             if p == q { continue }
-            if turn_of(p, q, (x, y)) < 0.0 && !corners.any(|c| turn_of(p, q, c) < 0.0) { return false }
+            let point_is_left = side_of(p, q, (x, y)) < 0.0
+            let no_corner_is_left = !corners.any(|c| side_of(p, q, c) < 0.0)
+            if point_is_left && no_corner_is_left { return false }
         }
     }
     true
 }
 
-/// Which side of the line from `p` to `q` `c` is on: below nothing on one, over it on the other.
-priv fn turn_of(p: (f32, f32), q: (f32, f32), c: (f32, f32)) -> f32 { (q.0 - p.0) * (c.1 - p.1) - (q.1 - p.1) * (c.0 - p.0) }
+/// Which side of the line from `p` to `q` the point `c` is on: negative on one side, positive on the other.
+priv fn side_of(p: (f32, f32), q: (f32, f32), c: (f32, f32)) -> f32 {
+    (q.0 - p.0) * (c.1 - p.1) - (q.1 - p.1) * (c.0 - p.0)
+}
 
-/// What layer `l` says of closing for `why`.
-fn Layer.says<Msg: std.Clone>(l: Layer<Msg>, why: Why) -> Option<Msg> {
+/// The message a layer sends to close for the reason `why`, if it closes for that reason.
+fn Layer.close_msg<Msg: std.Clone>(l: Layer<Msg>, why: Why) -> Option<Msg> {
     match why {
-        Why.EscapeKey => .Some(l.esc.clone()),
-        Why.OutsidePress => .Some(l.out.clone()),
-        Why.WindowBlur => l.away.clone(),
-        _ => l.left.clone(),
+        Why.EscapeKey => .Some(l.on_escape.clone()),
+        Why.OutsidePress => .Some(l.on_outside_press.clone()),
+        Why.WindowBlur => l.on_window_blur.clone(),
+        _ => l.on_focus_out.clone(),
     }
 }
 
-/// The scopes focus lives in this frame: the window's own (`base`), then each layer's.
+/// The focus scopes of this frame: the window's own (`base`), then one per layer.
 pub fn scopes_of<Msg>(base: Scope, layers: [Layer<Msg>]) -> Vec<Scope> {
     let out = [base]
-    for l in layers { out.push(l.scope) }
+    for layer in layers { out.push(layer.scope) }
     out
 }
 
-/// Under the top layer's panel, the whole window: it takes a press anywhere off the panel, which then
-/// reaches nothing under it, as a Mac menu's does. Under the page (`root`, for a layer that lets presses
-/// through) it takes only one on nothing. Either way it sends `off` as the press goes down.
-fn catcher<Msg>(mut v: ui.View<Msg>, key: str, over: bool, move off: Msg) {
+/// An invisible full-window node that catches a press outside the open panel and sends `off`.
+///
+/// With `over` it is drawn above the page, under the panel: it takes a press anywhere off the
+/// panel, so the press reaches nothing below, as with a Mac menu. Without `over` it lies under
+/// the page (for a click-through layer) and only gets presses that land on nothing. Either way
+/// it sends `off` when the button goes down.
+fn backdrop<Msg>(mut v: ui.View<Msg>, key: str, over: bool, move off: Msg) {
     v.rect(key, ui.Box { style: v.style(ui.Style { overlay: over, blocks_input: false }), w: .Fill, h: .Fill })
     v.on_drag({ e => if e.kind == ui.DragKind.Start { .Some(off) } else { .None } })
     mark(mut v, CATCHES, 0u32)
     v.decorative()
 }
 
-/// What a frame heard that may close a layer: the pointer gone down, the keyboard moved, the window gone behind.
+/// What happened in a frame that can close a layer.
 @derive(Copy)
-struct Heard { pressed: bool, moved: Option<Moved>, behind: bool }
+struct FrameEvents {
+    /// The pointer was pressed.
+    pressed: bool,
+    /// Focus moved.
+    moved: Option<FocusMove>,
+    /// The window went to the background.
+    behind: bool,
+}
 
-/// Which layers a frame closes: each one's root, and why.
-fn shutting<Msg>(scene: ui.Scene<Msg>, layers: [Layer<Msg>], seen: Vec<ui.Id>, h: Heard, gone: |ui.Id| -> bool) -> Vec<(ui.Id, Why)> {
+/// The layers this frame closes: each one's panel, and why.
+///
+/// `seen` lists the panels that were already open at the last frame. `gone(id)` says whether a
+/// node has left the window.
+fn layers_to_close<Msg>(
+    scene: ui.Scene<Msg>,
+    layers: [Layer<Msg>],
+    seen: Vec<ui.Id>,
+    events: FrameEvents,
+    gone: |ui.Id| -> bool,
+) -> Vec<(ui.Id, Why)> {
     let out: Vec<(ui.Id, Why)> = []
     let (px, py) = pointer_at(scene)
-    // Innermost first. A press or a move inside one is inside all it hangs from.
+    // Walk from the innermost layer out. A press or a focus move inside a layer is also inside
+    // every layer it is nested in.
     let (inside_press, inside_key) = (false, false)
     let i = layers.len()
     while i > 0 {
         i -= 1
-        let l = layers[i]
-        let root = l.scope.root
-        // One that stands apart is left by its own keys and buttons alone, and is outside the rest.
-        if l.scope.apart { continue }
-        // One that opened with this very press or key is not closed by it, nor was the press in it.
-        let known = seen.contains(root)
-        if l.scope.modal {
+        let layer = layers[i]
+        let panel = layer.scope.root
+        // A layer that stands apart closes only by its own keys and buttons, and is outside the rest.
+        if layer.scope.apart { continue }
+        // A layer that opened with this very press or key is not closed by it, and the press was not in it.
+        let known = seen.contains(panel)
+        if layer.scope.modal {
             if known { inside_press = true }
             inside_key = true
         }
-        if (known && (holds(scene, root, px, py) || l.beside.any(|b| holds(scene, b, px, py)))) || (l.pass && holds(scene, l.from, px, py)) { inside_press = true }
+        let press_in_panel = known && (node_contains(scene, panel, px, py) || layer.siblings.any(|b| node_contains(scene, b, px, py)))
+        let press_on_trigger = layer.click_through && node_contains(scene, layer.trigger, px, py)
+        if press_in_panel || press_on_trigger { inside_press = true }
         let why: Option<Why> = .None
-        if known && h.pressed && !inside_press { why = .Some(Why.OutsidePress) }
-        if h.moved is .Some(m) && !m.to.is_none() && m.came != Came.Pointer {
-            if nested(scene, m.to, root) || (l.pass && (m.to == l.from || (nested(scene, m.to, l.from) && nested(scene, m.from, root)))) { inside_key = true }
-            else if known && !inside_key && l.left is .Some(_) && (nested(scene, m.from, root) || nested(scene, m.from, l.from)) { why = .Some(Why.FocusOut) }
+        if known && events.pressed && !inside_press { why = .Some(Why.OutsidePress) }
+        if events.moved is .Some(m) && !m.to.is_none() && m.source != FocusSource.Pointer {
+            let to_panel = nested(scene, m.to, panel)
+            // Shift+Tab from the panel back to its trigger is still inside.
+            let to_trigger = layer.click_through
+                && (m.to == layer.trigger || (nested(scene, m.to, layer.trigger) && nested(scene, m.from, panel)))
+            let from_here = nested(scene, m.from, panel) || nested(scene, m.from, layer.trigger)
+            if to_panel || to_trigger {
+                inside_key = true
+            } else if known && !inside_key && layer.on_focus_out is .Some(_) && from_here {
+                why = .Some(Why.FocusOut)
+            }
         }
-        if h.behind && l.away is .Some(_) { why = .Some(Why.WindowBlur) }
-        if !l.from.is_none() && l.left is .Some(_) && gone(l.from) { why = .Some(Why.FocusOut) }
-        if why is .Some(w) { out.push((root, w)) }
+        if events.behind && layer.on_window_blur is .Some(_) { why = .Some(Why.WindowBlur) }
+        if !layer.trigger.is_none() && layer.on_focus_out is .Some(_) && gone(layer.trigger) { why = .Some(Why.FocusOut) }
+        if why is .Some(w) { out.push((panel, w)) }
     }
     out
-}
-
-/// The top of a panel `h` tall by its opener's box `anchor` inside `vp` (all in one space of
-/// points): under it, `gap` away, flipped over it when it does not fit there and that side has
-/// more room, then kept inside however tall, over its opener if need be, so a list never hangs
-/// off the window.
-pub fn place(anchor: ui.Rect, h: f32, vp: ui.Rect, gap: f32) -> f32 {
-    let foot = vp.y + vp.h
-    let under = anchor.y + anchor.h + gap
-    let over = anchor.y - gap - h
-    let y = if under + h <= foot || over + h - vp.y <= foot - under { under } else { over }
-    std.f32.max(vp.y, std.f32.min(y, foot - h))
 }

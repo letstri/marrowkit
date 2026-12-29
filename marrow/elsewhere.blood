@@ -12,14 +12,28 @@ priv const PACK: str = "e810ac4b39dbb7cb3912d1f885a2f299da6339a21b2147600456189b
 /// cache; what is in it is looked at each time.
 priv fn parts(c: Ctx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let version = blood_of(c)
-    if version != PACK_BLOOD { fail Stop { why: "this app is built by Blood ${version}, and the parts of a macOS program that only a Mac may make are there for ${PACK_BLOOD} alone", code: 2, next: "build it on a Mac, or on a runner that is one" } }
+    if version != PACK_BLOOD {
+        fail Stop {
+            why: "this app is built by Blood ${version}, and the parts of a macOS program that only a Mac may make are there for ${PACK_BLOOD} alone",
+            code: 2,
+            next: "build it on a Mac, or on a runner that is one",
+        }
+    }
     let to = "${cache()}/macos-${PACK[0..16]}"
     if !exists("${to}/manifest") {
-        let from = opt(c.args, "--parts")
+        let from = flag_value(c.args, "--parts")
         if from.is_empty() { from = std.sys.Env.var("MARROW_PARTS") ?? "" }
-        if from.is_empty() { fail Stop { why: "the parts of a macOS program that only a Mac may make, for Blood ${version}, are not on this machine", code: 2, next: "name their archive with --parts, or build on a Mac" } }
+        if from.is_empty() {
+            fail Stop {
+                why: "the parts of a macOS program that only a Mac may make, for Blood ${version}, are not on this machine",
+                code: 2,
+                next: "name their archive with --parts, or build on a Mac",
+            }
+        }
         if !from.starts_with("/") { from = "${c.dir}/${from}" }
-        if !ask(["sha256sum", from.clone()], "").starts_with(PACK) { fail Stop { why: "${from} is not the archive of parts marrow knows for Blood ${version}", code: 2 } }
+        if !capture(["sha256sum", from.clone()], "").starts_with(PACK) {
+            fail Stop { why: "${from} is not the archive of parts marrow knows for Blood ${version}", code: 2 }
+        }
         let _ = sh(["rm", "-rf", to.clone(), "${to}.new"], "")?
         let _ = sh(["mkdir", "-p", "${to}.new"], "")?
         let _ = sh(["tar", "-xzf", from, "-C", "${to}.new"], "")?
@@ -27,7 +41,7 @@ priv fn parts(c: Ctx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio,
     }
     let whole = try { let _ = std.sys.Process.run(command(["sha256sum", "--quiet", "--check", "sums"], to))?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
     if !whole {
-        let _ = ask(["rm", "-rf", to.clone()], "")
+        let _ = capture(["rm", "-rf", to.clone()], "")
         fail Stop { why: "the parts of a macOS program kept in ${to} were changed, so they were thrown away", next: "the same command again, with --parts" }
     }
     to
@@ -35,24 +49,28 @@ priv fn parts(c: Ctx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio,
 
 /// The version of Blood that builds the app in c.dir.
 priv fn blood_of(c: Ctx) -> str needs { std.sys.Process } {
-    let said = ask(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "--version"], c.dir).trim().split(" ")
+    let said = capture(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "--version"], c.dir).trim().split(" ")
     if said.len() < 2 { "" } else { said[1].clone() }
 }
 
 /// Where marrow keeps what it fetched once.
-priv fn cache() -> str needs { std.sys.Env } { "${std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.cache"}/marrow" }
+priv fn cache() -> str needs { std.sys.Env } {
+    "${std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.cache"}/marrow"
+}
 
 /// Why an app cannot be made for macOS here, "" when nothing in its manifest says so: C or Objective-C of its own, which
 /// reads Apple's headers, and those are for a Mac alone.
 pub fn needs_mac(manifest: str) -> str {
-    let text = tight(manifest)
+    let text = strip_comments_and_spaces(manifest)
     let at = text.find("ffi:Ffi{") ?? return ""
     let ffi = braced(text, at + 7)
     for system in ["common:Link{", "macos:Link{"] {
         let from = ffi.find(system) ?? continue
         let link = braced(ffi, from + system.len() - 1)
         let c = link.find("c_sources:[") ?? continue
-        if c + 11 < link.len() && link.byte(c + 11) != 93 { return "package.blood has C or Objective-C of its own for macOS (c_sources), which only a Mac may compile" }
+        if c + 11 < link.len() && link.byte(c + 11) != 93 {
+            return "package.blood has C or Objective-C of its own for macOS (c_sources), which only a Mac may compile"
+        }
     }
     ""
 }
@@ -93,10 +111,14 @@ priv fn rcodesign() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, s
     if exists(to) { return to }
     let _ = sh(["mkdir", "-p", "${to}.new"], "")?
     try { let _ = sh(["curl", "-fsSL", "--proto", "=https", "--retry", "3", "-o", "${to}.new/archive", "${RCODESIGN}${name}.tar.gz"], "")? } catch {
-        Stop { .. } => fail Stop { why: "rcodesign, which signs for macOS, could not be fetched from github.com", code: 4, next: "the same command again" },
+        Stop { .. } => fail Stop {
+            why: "rcodesign, which signs for macOS, could not be fetched from github.com",
+            code: 4,
+            next: "the same command again",
+        },
     }
-    if !ask(["sha256sum", "${to}.new/archive"], "").starts_with(sum) {
-        let _ = ask(["rm", "-rf", "${to}.new"], "")
+    if !capture(["sha256sum", "${to}.new/archive"], "").starts_with(sum) {
+        let _ = capture(["rm", "-rf", "${to}.new"], "")
         fail Stop { why: "the rcodesign that was fetched is not the one marrow knows, so it was thrown away" }
     }
     let _ = sh(["tar", "-xzf", "archive", "--strip-components=1"], "${to}.new")?
@@ -116,11 +138,18 @@ priv fn signing(tool: str, who: Option<Maker>, clock: bool) -> Vec<str> {
 }
 
 /// The maker of an identity: a file's path, "-" none.
-priv fn maker_of(c: Ctx, who: str) -> Option<Maker> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } { if who == "-" { .None } else { .Some(maker(c, who)?) } }
+priv fn maker_of(c: Ctx, who: str) -> Option<Maker> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    if who == "-" { .None } else { .Some(maker(c, who)?) }
+}
 
 /// Words with the rule of a certificate that is not Apple's, which rcodesign would name by its place among others, and
 /// apps know by itself.
-priv fn ruled(c: Ctx, who: Option<Maker>, id: str, mut words: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn ruled(
+    c: Ctx,
+    who: Option<Maker>,
+    id: str,
+    mut words: Vec<str>,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let .Some(m) = who else { return }
     if m.apple { return }
     let file = "${c.dist}/.marrow/rule"
@@ -136,7 +165,7 @@ priv fn sign_here(app: App, c: Ctx, name: str) needs { std.sys.Fs, std.sys.Proce
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
     signed_here(c, name, b, signs(app))?
-    hooks(app, c, Step.AfterSign)?
+    run_hooks(app, c, Step.AfterSign)?
 }
 
 /// One thing of a bundle to sign: where it is in it, "." the bundle itself, the name it is signed under, and what it holds.
@@ -150,7 +179,12 @@ priv fn signs(app: App) -> Vec<Signs> {
 }
 
 /// Signs the bundle b, whose program is c.exe, as name.
-priv fn signed_here(c: Ctx, name: str, b: str, list: Vec<Signs>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn signed_here(
+    c: Ctx,
+    name: str,
+    b: str,
+    list: Vec<Signs>,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let who = maker_of(c, name)?
     let tool = rcodesign()?
     for s in list {
@@ -162,7 +196,7 @@ priv fn signed_here(c: Ctx, name: str, b: str, list: Vec<Signs>) needs { std.sys
         // With none too: rcodesign would keep those a prebuilt helper came signed with, which codesign drops.
         let file = "${c.dist}/.marrow/${s.id}.entitlements"
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-        put(file, entitlements_plist(s.holds))?
+        write_file(file, entitlements_plist(s.holds))?
         for w in ["--entitlements-xml-file", file] { words.push(w.clone()) }
         // What is inside is signed already, each with its own.
         if path == b { for w in ["--exclude", "**"] { words.push(w.clone()) } }
@@ -172,27 +206,46 @@ priv fn signed_here(c: Ctx, name: str, b: str, list: Vec<Signs>) needs { std.sys
     // It finds bytes that are not those signed, but cannot read an ad hoc signature, which has no maker in it. Whether macOS
     // takes the app is for macOS to say, and for the notary.
     if who is .Some(_) {
-        for s in list { let _ = sh([tool.clone(), "verify", "${b}/${if s.path == "." { "Contents/MacOS/${c.exe}" } else { s.path.clone() }}"], "")? }
+        for s in list {
+            let _ = sh([tool.clone(), "verify", "${b}/${if s.path == "." { "Contents/MacOS/${c.exe}" } else { s.path.clone() }}"], "")?
+        }
     }
 }
 
 /// Sends file to Apple's notary with the key in the file at profile, waits, and stops unless it is accepted; then the
 /// ticket is stapled to of.
-priv fn notary_here(c: Ctx, file: str, profile: str, of: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn notary_here(
+    c: Ctx,
+    file: str,
+    profile: str,
+    of: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let key = if profile.starts_with("/") { profile.clone() } else { "${c.dir}/${profile}" }
     let why = guarded(key)
-    if !why.is_empty() { fail Stop { why, code: 2, next: "rcodesign encode-app-store-connect-api-key -o <file> <issuer id> <key id> <the .p8 file> makes one of an App Store Connect key" } }
+    if !why.is_empty() {
+        fail Stop {
+            why,
+            code: 2,
+            next: "rcodesign encode-app-store-connect-api-key -o <file> <issuer id> <key id> <the .p8 file> makes one of an App Store Connect key",
+        }
+    }
     let tool = rcodesign()?
-    try { live([tool.clone(), "notary-submit", "--api-key-file", key.clone(), "--wait", "--max-wait-seconds", "3600", file.clone()], "")? } catch {
+    try { run_live([tool.clone(), "notary-submit", "--api-key-file", key.clone(), "--wait", "--max-wait-seconds", "3600", file.clone()], "")? } catch {
         Stop { .. } => fail Stop { why: "the notary did not accept ${file} (above)", next: "${tool} notary-log --api-key-file ${key} <the submission's id> says why" },
     }
     let _ = sh([tool, "staple", of.clone()], "")?
 }
 
 /// notarize for macOS on Linux.
-priv fn notarize_here(app: App, c: Ctx, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn notarize_here(
+    app: App,
+    c: Ctx,
+    profile: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let b = bundle(app, c)
-    if profile.is_empty() { fail Stop { why: "notarize needs --profile <file>, an App Store Connect key as rcodesign encode-app-store-connect-api-key writes it", code: 2 } }
+    if profile.is_empty() {
+        fail Stop { why: "notarize needs --profile <file>, an App Store Connect key as rcodesign encode-app-store-connect-api-key writes it", code: 2 }
+    }
     if !exists(b) { fail Stop { why: "there is no ${b}: build and sign first", code: 2 } }
     let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
     let zip = "${c.dist}/.marrow/notarize.zip"
@@ -208,7 +261,12 @@ priv fn zip_here(app: App, c: Ctx, to: str) needs { std.sys.Process, std.sys.Std
 }
 
 /// package for macOS on Linux: the zip, the disk image, their checksums and the feed, as package makes them.
-priv fn package_here(app: App, c: Ctx, name: str, profile: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn package_here(
+    app: App,
+    c: Ctx,
+    name: str,
+    profile: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
     let f = facts(app, c)
@@ -217,7 +275,7 @@ priv fn package_here(app: App, c: Ctx, name: str, profile: str) needs { std.sys.
     let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
     zip_here(app, c, "${c.dist}/${zip}")?
     let ready = if app.dmg.background.is_empty() { "" } else { "${c.dist}/.marrow/background.png" }
-    if !ready.is_empty() { ground(app, c, ready)? }
+    if !ready.is_empty() { write_background(app, c, ready)? }
     image_here(app, c, b, ready, "${c.dist}/${dmg}")?
     if name != "-" {
         sign_image(c, name, "${c.dist}/${dmg}")?
@@ -226,11 +284,15 @@ priv fn package_here(app: App, c: Ctx, name: str, profile: str) needs { std.sys.
     // Anyone may fetch them, whoever wrote them last.
     let _ = sh(["chmod", "644", "${c.dist}/${zip}", "${c.dist}/${dmg}"], "")?
     feeds(app, c, f, name, summed_files(c, f, [zip, dmg])?)?
-    hooks(app, c, Step.AfterPackage)?
+    run_hooks(app, c, Step.AfterPackage)?
 }
 
 /// Signs the disk image at path as name.
-priv fn sign_image(c: Ctx, name: str, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn sign_image(
+    c: Ctx,
+    name: str,
+    path: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let who = maker_of(c, name)?
     let words = signing(rcodesign()?, who, !c.args.contains("--no-timestamp"))
     // As codesign names an image: by its file, without the ending.
@@ -242,7 +304,13 @@ priv fn sign_image(c: Ctx, name: str, path: str) needs { std.sys.Fs, std.sys.Pro
 }
 
 /// Signs the feed at path under id, apart from it, as codesign --detached does: the signature a file beside it.
-priv fn sign_feed_here(c: Ctx, m: Maker, id: str, sum: str, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn sign_feed_here(
+    c: Ctx,
+    m: Maker,
+    id: str,
+    sum: str,
+    path: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let work = "${c.dist}/.marrow/feed"
     let _ = sh(["rm", "-rf", work.clone()], "")?
     let _ = sh(["mkdir", "-p", "-m", "700", work.clone()], "")?
@@ -254,7 +322,12 @@ priv fn sign_feed_here(c: Ctx, m: Maker, id: str, sum: str, path: str) needs { s
 }
 
 /// The signature of what, as codesign keeps one apart; work is a folder for it alone.
-priv fn feed_signature(c: Ctx, m: Maker, what: Vec<u8>, work: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+priv fn feed_signature(
+    c: Ctx,
+    m: Maker,
+    what: Vec<u8>,
+    work: str,
+) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     keep("${work}/directory", what)?
     let open: Vec<str> = ["openssl", "pkcs12", "-legacy", "-in", m.file.clone(), "-passin", "file:${m.password}"]
     let key = open.clone()
@@ -276,7 +349,9 @@ priv fn feed_signature(c: Ctx, m: Maker, what: Vec<u8>, work: str) -> Vec<u8> ne
     let _ = sh(sign, "")?
     keep("${work}/chain.der", message_in(bytes_of(probe)?) ?? fail Stop { why: "rcodesign's signature is not of the form marrow knows" })?
     let _ = sh(["openssl", "pkcs7", "-inform", "DER", "-in", "${work}/chain.der", "-print_certs", "-out", "${work}/chain"], "")?
-    if m.apple && !text_of("${work}/chain").contains("Developer ID Certification Authority") { fail Stop { why: "the feed's signature would lack Apple's certificate between the maker's and its root, and no installed app would take it" } }
+    if m.apple && !read_or_empty("${work}/chain").contains("Developer ID Certification Authority") {
+        fail Stop { why: "the feed's signature would lack Apple's certificate between the maker's and its root, and no installed app would take it" }
+    }
     // The chain has the maker's own certificate too, so it is not put in again.
     let words: Vec<str> = ["openssl", "cms", "-sign", "-binary", "-signer", "${work}/certificate", "-inkey", "${work}/key", "-certfile", "${work}/chain", "-in", "${work}/directory", "-outform", "DER", "-md", "sha256", "-nosmimecap", "-nocerts", "-out", "${work}/message"]
     let _ = sh(words, "")?
@@ -303,9 +378,9 @@ priv fn feed_is_ours(c: Ctx, m: Maker, id: str, sum: str, path: str) -> bool nee
     let said = try {
         std.sys.Fs.write("${at}.what", what)?
         std.sys.Fs.write("${at}.message", message)?
-        ask(["sh", "-c", "openssl cms -verify -binary -noverify -inform DER -in \"$$0.message\" -content \"$$0.what\" -signer \"$$0.signer\" -out /dev/null && openssl x509 -in \"$$0.signer\" -noout -fingerprint -sha1", at], "")
+        capture(["sh", "-c", "openssl cms -verify -binary -noverify -inform DER -in \"$$0.message\" -content \"$$0.what\" -signer \"$$0.signer\" -out /dev/null && openssl x509 -in \"$$0.signer\" -noout -fingerprint -sha1", at], "")
     } catch { std.sys.IoError { .. } => return false }
-    after(said, "sha1 Fingerprint=") == m.sha1
+    value_after(said, "sha1 Fingerprint=") == m.sha1
 }
 
 priv fn keep(path: str, bytes: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
@@ -337,14 +412,20 @@ priv fn items_of(path: str, within: u64, mut out: Vec<Item>) needs { std.sys.Fs,
 /// name with its letters taken apart, an accent after its letter, as the volume keeps them: perl's own work.
 priv fn decomposed(name: str) -> str needs { std.sys.Process } fails { Stop } {
     if std.bytes.of_str(name).all(|b| b < 128) { return name.clone() }
-    let said = ask(["perl", "-CSDA", "-MUnicode::Normalize", "-e", "$$_ = $$ARGV[0]; s/([^\\x{2000}-\\x{2FFF}\\x{F900}-\\x{FAFF}]+)/NFD($$1)/ge; print", name.clone()], "")
+    let said = capture(["perl", "-CSDA", "-MUnicode::Normalize", "-e", "$$_ = $$ARGV[0]; s/([^\\x{2000}-\\x{2FFF}\\x{F900}-\\x{FAFF}]+)/NFD($$1)/ge; print", name.clone()], "")
     if said.is_empty() { fail Stop { why: "perl, which takes ${name} apart into its letters and accents, did not" } }
     said
 }
 
 /// The disk image of bundle, its window laid out, with the picture ready behind it unless that is "", written to.
-priv fn image_here(app: App, c: Ctx, bundle: str, ready: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let date = number(ask(["date", "+%s"], ""))
+priv fn image_here(
+    app: App,
+    c: Ctx,
+    bundle: str,
+    ready: str,
+    to: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let date = number(capture(["date", "+%s"], ""))
     let title = decomposed(app.name)?
     let items: Vec<Item> = []
     let picture = ""
@@ -353,7 +434,13 @@ priv fn image_here(app: App, c: Ctx, bundle: str, ready: str, to: str) needs { s
         items.push(Item { name: ".background", kind: .Folder })
         items.push(Item { name: "background.png", within: 0, kind: .File { from: ready.clone(), len }, mode: 420 })
         // Finder finds the picture by the numbers it has here.
-        let place = Picture { volume: app.name.clone(), made: date, folder: number_of(0).to_u64(), file: number_of(1).to_u64(), file_made: date }
+        let place = Picture {
+            volume: app.name.clone(),
+            made: date,
+            folder: number_of(0).to_u64(),
+            file: number_of(1).to_u64(),
+            file_made: date,
+        }
         picture = std.enc.base64_str(alias(place), std.enc.Base64.Standard)
     }
     let window = binary_plist(window_plist(app.dmg)) ?? fail Stop { why: "the image's window cannot be written" }
@@ -400,7 +487,7 @@ priv fn doctor_here(c: Ctx) -> bool needs { std.sys.Fs, std.sys.Process, std.sys
         ("openssl", "signs the feed: the package openssl"), ("curl", "fetches rcodesign once, and asks Apple's clock: the package curl"), ("sha256sum", "checksums: a part of the system"),
     ]
     for t in tools {
-        let there = !ask(["/bin/sh", "-c", "command -v ${t.0}"], "").trim().is_empty()
+        let there = !capture(["/bin/sh", "-c", "command -v ${t.0}"], "").trim().is_empty()
         say("${if there { "ok      " } else { "MISSING " }} ${t.0}: ${t.1}")
         if !there { ok = false }
     }
@@ -417,6 +504,6 @@ priv fn doctor_here(c: Ctx) -> bool needs { std.sys.Fs, std.sys.Process, std.sys
         if !at.is_empty() { say("ok       parts: ${at}") }
     }
     say("")
-    say(if ok { "next: ./marrow release --for macos" } else { "next: get what is missing, then ./marrow doctor --for macos again" })
+    say(if ok { "next: ./marrow build --for macos" } else { "next: get what is missing, then ./marrow doctor --for macos again" })
     ok
 }

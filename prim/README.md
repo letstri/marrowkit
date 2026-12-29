@@ -23,7 +23,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
             for i in 0..sizes.len() {
                 v.button(sizes[i], sizes[i], Msg.Pick { i })
                 if i == a.size { prim.current(mut v) }
-                prim.picks(mut v, i, sizes.len(), .Both, { to => Msg.Pick { i: to } })
+                prim.select_on_arrows(mut v, i, sizes.len(), .Both, { to => Msg.Pick { i: to } })
             }
         }
     }
@@ -52,7 +52,7 @@ Msg.Root { e } => { let _ = a.root.on(move e, mut c) }
 // 4. After each frame, with the window's scene; the last three outside its borrow.
 let out = a.root.frame(mut scene, prim.FrameIn { now }, layers(a), home)
 if out.cursor is .Some(shape) { let _ = window.set_cursor(shape) }
-for s in out.said { let _ = window.a11y_announce(s.text, !s.loud) }
+for s in out.announcements { let _ = window.a11y_announce(s.text, !s.assertive) }
 for m in out.sends(layers(a), { move e => Msg.Root { e } }) { send(m.clone()) }
 if out.again { invalidate() }
 runner.set_idle_wait_ms(out.wait_ms(60000))
@@ -72,7 +72,7 @@ fn layers(a: App) -> Vec<prim.Layer<Msg>> {
 }
 ```
 
-`panel` is the id of the node that holds all the panel draws, `control` what it hangs from, marked `prim.anchor`. The keyboard goes to what is marked `prim.first(mut v)`, else
+`panel` is the id of the node that holds all the panel draws, `control` what it hangs from, marked `prim.anchor`. The keyboard goes to what is marked `prim.autofocus(mut v)`, else
 to the first control, and back when it closes. `a.size.on(e)` says why it opened or closed (`prim.Why`); an app refuses a close
 by not passing the message on.
 
@@ -94,9 +94,9 @@ by not passing the message on.
 |---|---|
 | `prim.group(mut v)` | what holds the items |
 | `prim.current(mut v)` | the one chosen, where Tab comes |
-| `prim.picks(mut v, i, n, arrows, pick)` | each item, when an arrow picks (radios, tabs) |
-| `prim.group(mut v, .Some(.Across))` | a row whose arrows only move; it needs no `picks` |
-| `prim.steps_out(mut v, a.root, wrap)` | a field in a group: Left and Right leave it only at its text's ends |
+| `prim.select_on_arrows(mut v, i, n, arrows, pick)` | each item, when an arrow picks (radios, tabs) |
+| `prim.group(mut v, .Some(.Across))` | a row whose arrows only move; it needs no `select_on_arrows` |
+| `prim.arrows_leave_field(mut v, a.root, wrap)` | a field in a group: Left and Right leave it only at its text's ends |
 
 A control inside an item (a tab's close button) is no Tab stop: give it a key.
 
@@ -112,14 +112,16 @@ Leave a filter or a tab out of the key, or each is a new screen.
 
 | Call | Says |
 |---|---|
-| `reads`, `link` | text to read (the I-beam), a link (the hand) |
-| `quiet(resize)` | keeps the keyboard and is never ringed |
-| `types(editor)` | an editor the app draws |
+| `text_cursor`, `link_cursor` | selectable text (the I-beam), a link (the hand) |
+| `no_ring(resize)` | keeps focus and never gets a focus ring |
+| `ring_target` | the part of a control the ring goes around |
+| `autofocus` | gets focus when its panel opens |
+| `editor_mark(editor)` | an editor the app draws |
 | `anchor` | a panel opens from here: `root.rect(id)` |
-| `tips(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
-| `pressed_once`, `turned_once` | a button of your own (Enter and Space), a switch of your own (Space alone) |
-| `dimmed`, `pending` | can do nothing for now; is at work. Both keep their Tab stop |
-| `listed`, `switches(on)`, `paper` | a list, a switch to a screen reader; hears the pointer and is no Tab stop |
+| `tooltip(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
+| `button_keys`, `toggle_keys` | a button of your own (Enter and Space), a switch of your own (Space alone) |
+| `focusable_disabled`, `busy` | can do nothing for now; is at work. Both keep their Tab stop |
+| `listed`, `switches(on)`, `pointer_only` | a list, a switch to a screen reader; hears the pointer and is no Tab stop |
 
 ## Right to left
 
@@ -130,14 +132,14 @@ window points needs the style `prim.placed()`. A dock's panes are not mirrored.
 
 | For | Use |
 |---|---|
-| lists | `Listing`, `Finder` with `Command` and `Combo`, `window` (equal rows), `Column` (any height), `Table`, `Pointing` with `row_under` |
-| menus | `Menu`, `Context`, `Typed` |
+| lists | `Listing`, `Finder` with `Command` and `Combo`, `visible_rows` (equal rows), `Column` (any height), `Table`, `Pointing` with `row_under` |
+| menus | `Menu`, `Context`, `Typeahead` |
 | values | `Steps`, `Number`, `Slider`, `Calendar`, `DatePicker`, `DateWords` |
 | text | `Selection`, `FieldPress`, `Lines`, `found_in` with `found_shown` (which letters a search found, to mark them) |
 | the window | `Tiles` and `Dock`, `Sidebar`, `Divider`, `place_at`, `Focus`, `Scrolls` |
 | motion | `Sprung`: a value on a spring, a closed form of the time, so a test reads it at any moment |
 
-`Root` is these, called in the one order that is right. `Root.reveal`, `give`, `toast` and `say` scroll to a row, move the keyboard, raise a
+`Root` is these, called in the one order that is right. `Root.reveal`, `give`, `toast` and `announce` scroll to a row, move the keyboard, raise a
 toast and tell a screen reader.
 
 ## Lists

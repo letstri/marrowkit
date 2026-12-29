@@ -15,6 +15,7 @@ const GONE: Record<string, string> = {
   "/guides": "/start", "/guides/how": "/packages", "/core": "/guides/app", "/screens": "/guides/app", "/shells": "/guides/app", "/one-source": "/guides/app",
   "/guides/html-feel": "/packages/prim", "/guides/behaviour": "/packages/prim", "/guides/routing": "/packages/route", "/guides/testing": "/packages/probe", "/guides/reactivity": "/packages/rx", "/guides/data": "/packages/flow", "/guides/static-pages": "/packages/snap", "/guides/editing": "/packages/edit",
   "/guides/theming": "/components/theme", "/guides/motion": "/components/motion", "/guides/docking": "/components/dock", "/packages/marrow": "/marrow", "/packages/marrow/all": "/marrow",
+  "/components/shown": "/components/attachment", "/components/sheet": "/components/preview", "/components/inline": "/components/rich-text", "/components/matched": "/components/highlight",
 }
 /** The same addresses, and each page as Markdown. */
 export const MOVED: Record<string, string> = { ...GONE, ...Object.fromEntries(Object.entries(GONE).map(([from, to]) => [from + ".md", to.split("#")[0] + ".md"])) }

@@ -1,7 +1,7 @@
 namespace prim
 
 priv fn m_items() -> Vec<Entry> {
-    [Entry { label: "File", kind: .Label }, Entry { label: "New Tab" }, Entry { label: "New File" }, Entry { label: "Print", off: true }, Entry { kind: .Rule }, Entry { label: "Share", kind: .Submenu }, Entry { label: "Copy", depth: 1 }, Entry { label: "Send", kind: .Submenu, depth: 1 }, Entry { label: "Mail", depth: 2 }, Entry { label: "Save" }, Entry { label: "Wrap", kind: .Check { on: false } }]
+    [Entry { label: "File", kind: .Label }, Entry { label: "New Tab" }, Entry { label: "New File" }, Entry { label: "Print", disabled: true }, Entry { kind: .Rule }, Entry { label: "Share", kind: .Submenu }, Entry { label: "Copy", depth: 1 }, Entry { label: "Send", kind: .Submenu, depth: 1 }, Entry { label: "Mail", depth: 2 }, Entry { label: "Save" }, Entry { label: "Wrap", kind: .Check { on: false } }]
 }
 
 priv fn m_open(lit: Start) -> Menu {
@@ -45,21 +45,21 @@ test "menu: a row far in is taken by its own place, and closes it all; Space on 
 
 test "menu: typing goes on from what was typed for half a second, a letter typed again steps on, and a space alone types nothing" {
     let (items, rows) = (m_items(), m_open(.First).rows(m_items(), 0))
-    let t = Typed {}
-    assert t.goes("s", 0, items, rows, .None) == .Some(5) && t.goes("a", TYPE_REST - 1, items, rows, .Some(5)) == .Some(9)
-    let again = Typed {}
-    assert again.goes("s", 0, items, rows, .None) == .Some(5) && again.goes("S", 1, items, rows, .Some(5)) == .Some(9) && again.goes("s", 2, items, rows, .Some(9)) == .Some(5)
-    let late = Typed {}
-    assert late.goes("s", 0, items, rows, .None) == .Some(5) && late.goes("n", TYPE_REST, items, rows, .Some(5)) == .Some(1)
-    let words = Typed {}
-    assert words.goes(" ", 0, items, rows, .None) is .None && !words.going(0)
-    assert words.goes("n", 1, items, rows, .Some(2)) == .Some(1)
-    for c in ["e", "w", " "] { assert words.goes(c, 1, items, rows, .Some(1)) == .Some(1) }
-    assert words.goes("f", 2, items, rows, .Some(1)) == .Some(2)
-    assert words.goes("p", TYPE_REST * 2, items, rows, .Some(1)) is .None
-    let accents = Typed {}
+    let t = Typeahead {}
+    assert t.find("s", 0, items, rows, .None) == .Some(5) && t.find("a", TYPEAHEAD_RESET - 1, items, rows, .Some(5)) == .Some(9)
+    let again = Typeahead {}
+    assert again.find("s", 0, items, rows, .None) == .Some(5) && again.find("S", 1, items, rows, .Some(5)) == .Some(9) && again.find("s", 2, items, rows, .Some(9)) == .Some(5)
+    let late = Typeahead {}
+    assert late.find("s", 0, items, rows, .None) == .Some(5) && late.find("n", TYPEAHEAD_RESET, items, rows, .Some(5)) == .Some(1)
+    let words = Typeahead {}
+    assert words.find(" ", 0, items, rows, .None) is .None && !words.active(0)
+    assert words.find("n", 1, items, rows, .Some(2)) == .Some(1)
+    for c in ["e", "w", " "] { assert words.find(c, 1, items, rows, .Some(1)) == .Some(1) }
+    assert words.find("f", 2, items, rows, .Some(1)) == .Some(2)
+    assert words.find("p", TYPEAHEAD_RESET * 2, items, rows, .Some(1)) is .None
+    let accents = Typeahead {}
     let places: Vec<Entry> = [Entry { label: "Oslo" }, Entry { label: "\u{c9}vora" }]
-    assert accents.goes("e", 0, places, [0, 1], .None) == .Some(1) && accents.goes("v", 1, places, [0, 1], .Some(1)) == .Some(1)
+    assert accents.find("e", 0, places, [0, 1], .None) == .Some(1) && accents.find("v", 1, places, [0, 1], .Some(1)) == .Some(1)
 }
 
 test "menu: the way to a panel beside it is the triangle to its near side, going on" {
@@ -132,13 +132,13 @@ test "menu: a panel opens beside its row once the pointer rested there, a press 
     let (m, r) = (m_open(.None), m_drawn())
     let _ = m.on(MenuMsg.Over { x: 10.0, y: 110.0 }, m_items(), mut r)
     let layer = m.layer([ui.key("one")], ui.key("home"), { move e => e })
-    assert m.lit == [.Some(5)] && layer is .Some(l) && l.rest is .Some(rest) && rest.ns == SUB_REST
+    assert m.lit == [.Some(5)] && layer is .Some(l) && l.on_pointer_rest is .Some(rest) && rest.ns == SUB_REST
     let _ = m.on(MenuMsg.Rest, m_items(), mut r)
     assert m.lit == [.Some(5), .None]
     let _ = m.on(MenuMsg.Off { level: 0 }, m_items(), mut r)
     assert m.lit == [.Some(5), .None]
     let two = m.layer([ui.key("one"), ui.key("two")], ui.key("home"), { move e => e })
-    assert two is .Some(l) && l.beside == [ui.key("two")] && l.rest is .None
+    assert two is .Some(l) && l.siblings == [ui.key("two")] && l.on_pointer_rest is .None
 }
 
 priv fn m_key(key: ui.KeyIn, repeat: bool) -> ui.InputEvent {
@@ -147,12 +147,12 @@ priv fn m_key(key: ui.KeyIn, repeat: bool) -> ui.InputEvent {
 
 test "menu: a key held down opens and takes nothing over again" {
     for k in [ui.KeyIn.Enter, ui.KeyIn.Space] {
-        assert rows_hear(m_key(k, true), 0, Typed {}, false) is ui.Reply.Take && rows_hear(m_key(k, false), 0, Typed {}, false) is ui.Reply.Send(_)
-        assert control_hears(m_key(k, true), false, Typed {}, ui.key("b"), .None, false) is ui.Reply.Take && control_hears(m_key(k, false), false, Typed {}, ui.key("b"), .None, false) is ui.Reply.Send(_)
+        assert rows_hear(m_key(k, true), 0, Typeahead {}, false) is ui.Reply.Take && rows_hear(m_key(k, false), 0, Typeahead {}, false) is ui.Reply.Send(_)
+        assert control_hears(m_key(k, true), false, Typeahead {}, ui.key("b"), .None, false) is ui.Reply.Take && control_hears(m_key(k, false), false, Typeahead {}, ui.key("b"), .None, false) is ui.Reply.Send(_)
         // Open, its control takes them for the rows.
-        assert control_hears(m_key(k, false), true, Typed {}, ui.key("b"), .None, false) is ui.Reply.Take
+        assert control_hears(m_key(k, false), true, Typeahead {}, ui.key("b"), .None, false) is ui.Reply.Take
     }
-    assert control_hears(m_key(.Tab, false), true, Typed {}, ui.key("b"), .None, false) is ui.Reply.Pass
+    assert control_hears(m_key(.Tab, false), true, Typeahead {}, ui.key("b"), .None, false) is ui.Reply.Pass
 }
 
 test "menu: a row that is off or no row takes nothing" {

@@ -1,0 +1,120 @@
+namespace marrow
+
+// package, on a Mac: the bundle as a zip and as a disk image whose window is laid out by a
+// .DS_Store written here, then the checksums and the feed.
+
+/// package: makes the bundle into a zip and a disk image with its window laid out, writes their
+/// checksums, and writes the channel's feed beside them. With an identity the image is signed;
+/// with a profile as well, it is notarized and stapled.
+pub fn package(
+    app: App,
+    c: Ctx,
+    who: str,
+    profile: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let b = bundle(app, c)
+    if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
+    let f = facts(app, c)
+    let zip = artifact(app, f, "zip")
+    let dmg = artifact(app, f, "dmg")
+    let stage = "${c.dist}/.marrow/dmg"
+    let _ = sh(["rm", "-rf", stage.clone(), "${c.dist}/${zip}", "${c.dist}/${dmg}"], "")?
+    let _ = sh(["ditto", "-c", "-k", "--keepParent", b.clone(), "${c.dist}/${zip}"], "")?
+    let _ = sh(["mkdir", "-p", stage.clone()], "")?
+    let _ = sh(["ditto", b.clone(), "${stage}/${app.name}.app"], "")?
+    let _ = sh(["ln", "-s", "/Applications", "${stage}/Applications"], "")?
+    make_disk_image(app, c, stage, "${c.dist}/${dmg}")?
+    if who != "-" {
+        let words: Vec<str> = ["codesign", "--force", stamp(c)]
+        let keychain = flag_value(c.args, "--keychain")
+        if !keychain.is_empty() {
+            words.push("--keychain")
+            words.push(keychain)
+        }
+        words.push("--sign")
+        words.push(who.clone())
+        words.push("${c.dist}/${dmg}")
+        let _ = sh(words, "")?
+        if !profile.is_empty() {
+            notary("${c.dist}/${dmg}", profile, flag_value(c.args, "--keychain"))?
+            let _ = sh(["xcrun", "stapler", "staple", "${c.dist}/${dmg}"], "")?
+            let _ = sh(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", "${c.dist}/${dmg}"], "")?
+        }
+    }
+    let _ = sh(["hdiutil", "verify", "-quiet", "${c.dist}/${dmg}"], "")?
+    feeds(app, c, f, who, summed_files(c, f, [zip, dmg])?)?
+    run_hooks(app, c, Step.AfterPackage)?
+}
+
+/// Writes the picture behind the disk image's window to `to`, in the form Finder wants. A picture
+/// twice the window's size is marked as 144 dpi, so it shows at the window's size on a sharp screen.
+priv fn write_background(app: App, c: Ctx, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let from = "${c.dir}/${app.dmg.background}"
+    let dots = if image_size(from).0 == app.dmg.width { "72" } else { "144" }
+    if on_linux() {
+        let _ = sh([drawing(), from, "-units", "PixelsPerInch", "-density", dots, to.clone()], "")?
+        return
+    }
+    let _ = sh(["cp", from, to.clone()], "")?
+    let _ = sh(["sips", "-s", "dpiWidth", dots.clone(), "-s", "dpiHeight", dots, to.clone()], "")?
+}
+
+/// Makes the disk image `to` from the folder `stage`, with its window laid out by a .DS_Store
+/// written here.
+///
+/// A window with a background refers to the picture by numbers that the image's own file system
+/// assigns. So in that case the image is first made writable and attached out of sight, the
+/// .DS_Store is written into it, and it is then compressed.
+priv fn make_disk_image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let make: Vec<str> = ["hdiutil", "create", "-quiet", "-volname", app.name.clone(), "-srcfolder", stage.clone(), "-fs", "HFS+", "-ov"]
+    if app.dmg.background.is_empty() {
+        write_ds_store(app, c, "", stage)?
+        for w in ["-format", "UDZO", to.clone()] { make.push(w.clone()) }
+        let _ = sh(make, "")?
+        return
+    }
+    let _ = sh(["mkdir", "-p", "${stage}/.background"], "")?
+    let picture = "${stage}/.background/background.png"
+    write_background(app, c, picture)?
+    // Its place is kept by one as long, so that the image has room for it.
+    write_ds_store(app, c, "", stage)?
+    let draft = "${c.dist}/.marrow/draft.dmg"
+    let at = "${c.dist}/.marrow/volume"
+    for w in ["-format", "UDRW", draft.clone()] { make.push(w.clone()) }
+    let _ = sh(make, "")?
+    let _ = sh(["mkdir", "-p", at.clone()], "")?
+    let _ = sh(["hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", at.clone(), draft.clone()], "")?
+    let laid = try {
+        let place = Picture {
+            volume: app.name.clone(),
+            made: number(capture(["stat", "-f", "%B", at.clone()], "")),
+            folder: number(capture(["stat", "-f", "%i", "${at}/.background"], "")),
+            file: number(capture(["stat", "-f", "%i", "${at}/.background/background.png"], "")),
+            file_made: number(capture(["stat", "-f", "%B", "${at}/.background/background.png"], "")),
+        }
+        write_ds_store(app, c, std.enc.base64_str(alias(place), std.enc.Base64.Standard), at)?
+        ""
+    } catch { Stop { why, .. } => why }
+    let _ = sh(["hdiutil", "detach", "-quiet", at], "")?
+    if !laid.is_empty() { fail Stop { why: laid } }
+    let _ = sh(["hdiutil", "convert", "-quiet", draft.clone(), "-format", "UDZO", "-ov", "-o", to.clone()], "")?
+    let _ = sh(["rm", "-f", draft], "")?
+}
+
+/// Writes the window's .DS_Store into `folder`. `picture` is the alias of the background picture
+/// in base64, or "" when there is none.
+priv fn write_ds_store(app: App, c: Ctx, picture: str, folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let window = to_binary_plist("${c.dist}/.marrow/window.plist", window_plist(app.dmg))?
+    let icons = to_binary_plist("${c.dist}/.marrow/icons.plist", icons_plist(app.dmg, picture))?
+    let bytes = ds_store(app.dmg, "${app.name}.app", window, icons) ?? fail Stop { why: "the image's layout does not fit: the app's name is too long" }
+    say("  > write ${folder}/.DS_Store")
+    try { std.sys.Fs.write("${folder}/.DS_Store", bytes)? } catch { std.sys.IoError { .. } => fail Stop { why: "the image's layout cannot be written" } }
+    let _ = capture(["chmod", "644", "${folder}/.DS_Store"], "")
+}
+
+/// Converts the property list `text` to its binary form, using `file` as a temporary file.
+priv fn to_binary_plist(file: str, text: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    write_file(file, text)?
+    let _ = sh(["plutil", "-convert", "binary1", file.clone()], "")?
+    try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => fail Stop { why: "${file} cannot be read" } }
+}

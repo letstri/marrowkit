@@ -1,0 +1,234 @@
+namespace marrow
+
+// doctor and tools: what this machine lacks to build, sign and notarize, and how to get each.
+
+/// One thing doctor looks for: the tool, why it is needed, how to get it, and whether nothing
+/// can be built without it (`must`).
+priv struct Need { tool: str, why: str, get: str, must: bool }
+
+/// doctor, on a Mac: prints what this Mac lacks to build, sign and notarize, how to get each, and
+/// the command to run next. Returns whether it can build.
+///
+/// It looks in the keychain only when a profile, an identity or a keychain was named, and then
+/// only for the names of signing certificates. Apple is contacted only to ask whether the
+/// profile works.
+pub fn doctor(profile: str, who: str, keychain: str) -> bool needs { std.sys.Process, std.sys.Stdio } {
+    let ok = mac_has_tools()
+    say("")
+    if !ok {
+        say("next: get what is missing, then ./marrow doctor again")
+        return false
+    }
+    say_signing(profile, who, keychain)
+    true
+}
+
+/// Prints, for each program a build on a Mac runs, whether it is there and how to get it.
+/// Returns whether everything a build cannot do without is there.
+priv fn mac_has_tools() -> bool needs { std.sys.Process, std.sys.Stdio } {
+    let ok = true
+    let arch = capture(["uname", "-m"], "").trim()
+    if arch == "arm64" { say("ok       Apple silicon") } else {
+        say("MISSING  Apple silicon: this Mac is ${arch}, and Blood's ui builds for arm64 only")
+        ok = false
+    }
+    let needs: Vec<Need> = [
+        Need {
+            tool: "blood",
+            why: "the compiler",
+            get: "Blood's install.sh, then blood toolchain install <the pinned version>",
+            must: true,
+        },
+        Need { tool: "clang", why: "links the program", get: "xcode-select --install", must: true },
+        Need { tool: "codesign", why: "signs", get: "xcode-select --install", must: true },
+        Need { tool: "strip", why: "drops symbols", get: "xcode-select --install", must: true },
+        Need { tool: "otool", why: "sees that the program has a window", get: "xcode-select --install", must: true },
+        Need { tool: "vtool", why: "reads the least macOS", get: "xcode-select --install", must: true },
+        Need { tool: "sips", why: "sizes the icon", get: "part of macOS", must: true },
+        Need { tool: "iconutil", why: "makes the icon", get: "part of macOS", must: true },
+        Need { tool: "plutil", why: "checks Info.plist", get: "part of macOS", must: true },
+        Need { tool: "ditto", why: "copies bundles and zips them", get: "part of macOS", must: true },
+        Need { tool: "hdiutil", why: "makes the disk image", get: "part of macOS", must: true },
+        Need { tool: "shasum", why: "checksums", get: "part of macOS", must: true },
+        Need { tool: "git", why: "counts commits for the build number", get: "xcode-select --install", must: false },
+    ]
+    for n in needs {
+        let at = capture(["/bin/sh", "-c", "command -v ${n.tool}"], "").trim()
+        if !at.is_empty() { say("ok       ${n.tool}: ${n.why}") } else if n.must {
+            say("MISSING  ${n.tool}: ${n.why}. Get it: ${n.get}")
+            ok = false
+        } else { say("absent   ${n.tool}: ${n.why}. Get it: ${n.get}") }
+    }
+    for t in ["notarytool", "stapler"] {
+        if capture(["xcrun", "--find", t.clone()], "").trim().is_empty() {
+            say("absent   ${t}: notarization needs Xcode's command line tools 13 or later (xcode-select --install)")
+        } else {
+            say("ok       ${t}: notarization")
+        }
+    }
+    ok
+}
+
+/// Prints what signing for other people's Macs needs, a Developer ID certificate and a notary
+/// profile: whether each is there, how to make it, and the build command to run next.
+priv fn say_signing(profile: str, who: str, keychain: str) needs { std.sys.Process, std.sys.Stdio } {
+    say("For other people's Macs, two things of yours, each made once:")
+    let asked = !profile.is_empty() || !who.is_empty() || !keychain.is_empty()
+    let all: Vec<(str, str)> = if asked { developer_ids(keychain) } else { [] }
+    // By its name, a part of it or the letters macOS lists before it, as codesign takes one.
+    let ids = all.filter(|x| who.is_empty() || x.1.contains(who) || x.0 == who)
+    for x in ids { say("ok       certificate: ${x.1}") }
+    if ids.is_empty() {
+        say(if !asked { "unseen   certificate: your keychain is not asked: ./marrow doctor --profile <name> has it name those it holds." } else if all.is_empty() { "absent   certificate: there is none that can sign for others." } else { "absent   certificate: none is named ${who}." })
+        say("         It is a Developer ID Application, which says who made the app. Get it:")
+        say("           1. join the Apple Developer Program: https://developer.apple.com/programs/enroll")
+        say("           2. as its Account Holder: Xcode, Settings, Accounts, Manage Certificates, +, Developer ID Application;")
+        say("              without Xcode: https://developer.apple.com/account/resources/certificates/add, with a request")
+        say("              made by Keychain Access, Certificate Assistant; then open the file that comes")
+        say("           Made on another Mac, it is to be exported there with its key, as a .p12, and opened here.")
+    }
+    let known = !profile.is_empty() && profile_works(profile, keychain)
+    if known { say("ok       notary: the profile ${profile} signs in") } else {
+        if profile.is_empty() {
+            say("unseen   notary: macOS does not list its profiles: ./marrow doctor --profile <name> tries one. Make it:")
+        } else {
+            say("absent   notary: the profile ${profile} does not sign in, or Apple is not reached. Make it:")
+        }
+        let name = if profile.is_empty() { "<name>" } else { profile.clone() }
+        say("           xcrun notarytool store-credentials $name")
+        say("           It asks for your Apple ID, your team's id and an app-specific password, made at https://account.apple.com")
+        say("           (or for an App Store Connect key), and keeps them in your keychain. marrow never sees them.")
+    }
+    say("")
+    let named = if known { profile.clone() } else { "<name>" }
+    let by = if who.is_empty() { "" } else { " --identity \"${who}\"" }
+    if ids.is_empty() {
+        say("next: ./marrow build makes it for this Mac today; for others, once the two are there: ./marrow build --profile $named")
+    } else if ids.len() == 1 {
+        say("next: ./marrow build --profile $named$by")
+    } else {
+        say("next: ./marrow build --profile $named --identity \"<one of the names above>\"")
+    }
+}
+
+/// doctor, on Linux: prints what this machine lacks to build and package, and whether there is a
+/// key to sign with. `key` is the key's file, or "" when it runs outside an app's folder.
+priv fn doctor_linux(key: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let ok = true
+    let cpu = processor()
+    if cpu.is_empty() {
+        say("MISSING  a processor Blood's window is built for: x86_64 or arm64")
+        ok = false
+    } else { say("ok       $cpu") }
+    let tools = "sh .github/install-linux.sh, as root (./marrow ci writes it)"
+    let needs: Vec<Need> = [
+        Need {
+            tool: "blood",
+            why: "the compiler",
+            get: "Blood's install.sh, then blood toolchain install <the pinned version>",
+            must: true,
+        },
+        Need { tool: "clang", why: "compiles C and links the program", get: tools.clone(), must: true },
+        Need { tool: "strip", why: "drops symbols", get: tools.clone(), must: true },
+        Need { tool: "patchelf", why: "has the program find its libraries", get: tools.clone(), must: true },
+        Need { tool: drawing(), why: "sizes the icon", get: tools.clone(), must: true },
+        Need { tool: "mksquashfs", why: "makes the AppImage", get: tools.clone(), must: true },
+        Need {
+            tool: "dpkg-deb",
+            why: "makes the .deb",
+            get: "part of Debian and Ubuntu; elsewhere the package dpkg",
+            must: true,
+        },
+        Need { tool: "curl", why: "fetches the AppImage's runtime, once", get: tools.clone(), must: true },
+        Need { tool: "openssl", why: "signs", get: tools.clone(), must: true },
+        Need { tool: "sha256sum", why: "checksums", get: "part of the system", must: true },
+        Need { tool: "git", why: "counts commits for the build number", get: tools.clone(), must: false },
+    ]
+    for n in needs {
+        let there = !capture(["/bin/sh", "-c", "command -v ${n.tool}"], "").trim().is_empty()
+        if there { say("ok       ${n.tool}: ${n.why}") } else {
+            say("${if n.must { "MISSING" } else { "absent " }}  ${n.tool}: ${n.why}. Get it: ${n.get}")
+            if n.must { ok = false }
+        }
+    }
+    if exists("/usr/local/include/webgpu/wgpu.h") || exists("/usr/include/webgpu/wgpu.h") { say("ok       wgpu-native: draws the window") } else {
+        say("MISSING  wgpu-native: draws the window. Get it: $tools")
+        ok = false
+    }
+    say("")
+    if !ok {
+        say("next: get what is missing, then ./marrow doctor again")
+        return false
+    }
+    if key == "-" {
+        say("absent   the app's key, by which installed apps know who made an update. Make it, once: ./marrow key")
+    } else if !exists(key) {
+        say("absent   the app's key: there is none at $key")
+    } else {
+        say("ok       the app's key: $key")
+    }
+    say("")
+    say("next: ./marrow build")
+    true
+}
+
+/// The programs that building and packaging run on Linux. With `mac`, those for making the
+/// macOS app there.
+priv fn linux_tools(mac: bool) -> Vec<str> needs { std.sys.Process } {
+    if mac {
+        ["clang", "ld.lld", "llvm-strip", drawing(), "zip", "perl", "openssl", "curl", "sha256sum", "git"]
+    } else {
+        ["clang", "strip", "patchelf", drawing(), "mksquashfs", "dpkg-deb", "curl", "openssl", "sha256sum", "git"]
+    }
+}
+
+/// Which of `linux_tools` this machine does not have.
+priv fn missing_tools(mac: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let out = linux_tools(mac).filter(|t| capture(["/bin/sh", "-c", "command -v ${t}"], "").trim().is_empty())
+    if mac { return out }
+    if !exists("/usr/local/include/webgpu/wgpu.h") && !exists("/usr/include/webgpu/wgpu.h") { out.push("wgpu-native") }
+    // The windows' libraries, by the name each has for whoever links it.
+    for lib in ["dbus-1", "fontconfig", "freetype", "harfbuzz", "wayland-client", "xcb", "xcb-randr", "xkbcommon"] {
+        if capture(["sh", "-c", "for f in /usr/lib/*/lib$$0.so /usr/lib/lib$$0.so /usr/lib64/lib$$0.so; do [ ! -e \"$$f\" ] || echo $$f; done", lib.clone()], "").is_empty() {
+            out.push("lib$lib")
+        }
+    }
+    out
+}
+
+/// tools: installs what this Linux machine lacks, with the script that `marrow ci` writes; for
+/// the macOS app, the packages that docs/MAC-ON-LINUX.md names. It does nothing when everything
+/// is there, and on a Mac it installs nothing.
+priv fn tools(mac: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    if !on_linux() { return say("On a Mac nothing is installed: ./marrow doctor says what is missing, with how to get it") }
+    let lacks = missing_tools(mac)
+    if lacks.is_empty() { return say("everything is there") }
+    say("lacking: ${std.text.join(lacks, ", ")}")
+    let work = capture(["mktemp", "-d"], "").trim().clone()
+    if work.is_empty() { fail Stop { why: "no folder can be made for the script" } }
+    defer { let _ = capture(["rm", "-r", work.clone()], "") }
+    write_file("${work}/tools.sh", if mac { MAC_TOOLS } else { LINUX_TOOLS })?
+    let run: Vec<str> = ["sh", "${work}/tools.sh"]
+    // A password is asked by nobody here: sudo that needs one fails.
+    if capture(["id", "-u"], "").trim() != "0" { run = ["sudo", "-n", "sh", "${work}/tools.sh"] }
+    run_live(run, "")?
+    let still = missing_tools(mac)
+    if !still.is_empty() {
+        fail Stop {
+            why: "still lacking: ${std.text.join(still, ", ")}",
+            code: 2,
+            next: "./marrow doctor${if mac { " --for macos" } else { "" }}",
+        }
+    }
+}
+
+/// Whether Apple's notary accepts the profile. It asks for the history of what was sent before,
+/// and sends nothing.
+priv fn profile_works(profile: str, keychain: str) -> bool needs { std.sys.Process } {
+    let words: Vec<str> = ["xcrun", "notarytool", "history", "--keychain-profile", profile.clone()]
+    if !keychain.is_empty() {
+        words.push("--keychain")
+        words.push(keychain.clone())
+    }
+    try { let _ = std.sys.Process.run(command(words, ""))?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+}

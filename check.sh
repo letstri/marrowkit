@@ -244,7 +244,8 @@ example() {
         run blood test "$e"
         lint "$e"
         if [ -f "$e/specimens_tests.blood" ]; then
-            for c in $(sed -nE 's/^pub fn ([a-z_]+)<.*(: Msg[,)]|Option<Msg>|Ask<Msg>|-> Msg[,)]).*/\1/p' kit/*.blood); do
+            # A signature may run over several lines: each is read as one.
+            for c in $(awk '/^pub fn /{s=$0; while (s ~ /[(,]$/ && (getline l) > 0) s = s " " l; print s}' kit/*.blood | sed -nE 's/^pub fn ([a-z_]+)<.*(: Msg[,)]|Option<Msg>|Ask<Msg>|-> Msg[,)]).*/\1/p'); do
                 grep -qE "(^|[^a-z_])$c([^a-z_]|$)" "$e/specimens_tests.blood" || die "kit/: $c takes a message and does not stand on the bench of $e/specimens_tests.blood"
             done
         fi
@@ -282,7 +283,7 @@ ship() {
     say "ship: the tasks example as an application, signed ad hoc"
     run blood pkg fetch
     dist=$tmp/dist
-    run examples/tasks/marrow release --dist "$dist"
+    run examples/tasks/marrow build --dist "$dist"
     made=$dist/Tasks.app
     run codesign --verify --strict --deep "$made"
     codesign --display --verbose=4 "$made" 2>&1 | grep -q 'flags=.*runtime' || die "the bundle is not under the hardened runtime"

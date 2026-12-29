@@ -29,7 +29,7 @@ pub fn main() -> u8 {
         // The answers, as the fetch would bring them: the first fails after two seconds, the
         // second never comes, the third comes after one.
         if asks.len() == 1 && now == 1002 * s { prices.fail("offline", now) }
-        if asks.len() == 3 && now == 1023 * s { prices.got(move 42, now) }
+        if asks.len() == 3 && now == 1023 * s { prices.resolve(move 42, now) }
         now += s
     }
     // Asked at the start, 10 s after the failure, 10 s into the silence, and 60 s after the answer.
@@ -47,7 +47,7 @@ pub fn main() -> u8 {
 
 | | Is | Use |
 |---|---|---|
-| `Resource<T>` | a fetched value: pending, ready, refreshing or failed | `ask(now)`, `got(value, now)`, `fail(why, now)`, `due(now, every, retry)` |
-| `Jobs` | child processes run off the frame loop | `start(name, words, dir, tag, now)` or `sh(…)`; then each frame `done(name)`: the output and the tag once it has ended, never waiting. `close()` as the loop ends |
+| `Resource<T>` | a fetched value: pending, ready, refreshing or failed | `ask(now)`, `resolve(value, now)`, `fail(why, now)`, `due(now, every, retry)` |
+| `Jobs` | child processes run off the frame loop | `start(name, words, dir, tag, now)` or `start_sh(…)`; then each frame `poll(name)`: the output and the tag once it has ended, never waiting. `close()` as the loop ends |
 | `Kept` | small text files, written only when they change | `read(name)`, `save(name, text)`. A write that fails says nothing |
-| `Beats` | stepped motion | `strike(key, from, steps, life, now)`; draw again when `phase(now)` changes |
+| `Beats` | stepped motion | `start(key, from, steps, duration, now)`; draw again when `revision(now)` changes |

@@ -14,7 +14,76 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
+- **marrow's commands**: `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the feed, signed and
+  notarized when told who signs); `./marrow build --app` the application alone. `sign`, `notarize`, `package`, `pack` and `rollback`
+  are its single steps. marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow
+  `./marrow ci` writes runs itself. There is no `./marrow dev`: it is `blood run`.
 - **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
+
+### If you fetched it before 31 December 2026: names
+
+The sources were rewritten to be read: plain comments, short lines, the usual words. Nothing behaves or looks
+different. These public names changed, each because the old one misled or was not the word people use.
+
+| Package | Old | New | Why |
+|---|---|---|---|
+| `kit` | `button(v, key, symbol, label, kind, size, msg, t)`, `button_named`, `button_in` | `button(v, key, label, msg, t, …)` with `symbol:`, `kind:`, `size:`, `name:`, `state:` | a call says what each thing is; one function, not three. `kind` is `.Primary` and `size` `.Default` when left out |
+| `kit` | `text_field(v, key, name, symbol, placeholder, value, kind, refused, clear, t, send, keys)`, `field_with` | `text_field(v, key, value, clear, t, send, …) { keys }` with `name:`, `symbol:`, `placeholder:`, `kind:`, `refused:`, `end:` | the same shape as `button`; `field_with` is its `end:` option. `kind` is `.Outline` when left out |
+| `kit` | `dialog(v, key, title, w, p, enter, t, wrap, body)` | `dialog(v, key, title, p, enter, t, wrap, …) { body }` with `w:` | the width is `DIALOG_W` unless the call says another |
+| `kit` | `confirm(v, key, Confirm { title, … }, ask, t, wrap)`, `Confirm` | `confirm(v, key, title, ask, t, wrap, …)` with `text:`, `yes:`, `no:`, `destructive:`; `ConfirmOpts` | the same shape as every component: the title every confirm has is positional, the rest named |
+| `kit` | `virtual_list(v, key, b, r, n, row_h, w, keep, t, row)` | `virtual_list(v, key, b, r, n, w, t, …) { row }` with `row_h:`, `keep:` | a row is `ROW_H` tall and nothing is kept unless the call says so |
+| `kit` | `menu_button(v, key, symbol, label, kind, size, m, live, t, wrap)` | `menu_button(v, key, label, m, t, wrap, …)` with `symbol:`, `kind:`, `size:`, `live:` | `kind` is `.Outline`, `live` true when left out |
+| `kit` | `select(…, placeholder, w, t, wrap)`, `combobox(…, placeholder, c, w, refused, t, send)`, `date_picker(…, placeholder, p, w, t, send)`, `search_field(v, key, placeholder, value, …)` | the same without them, with `placeholder:` (and `refused:` for the combobox) | a placeholder is an option everywhere, as in `text_field` |
+| `kit` | `number_field(v, key, name, n, steps, w, refused, t, wrap)` | `number_field(v, key, name, n, steps, t, wrap, …)` with `w:`, `refused:` | `w` is `NUMBER_W` when left out |
+| `kit` | `slider(…, scale, marks, w, how, t, says, send)` | `slider(…, scale, w, t, says, send, …)` with `marks:`, `how:` | no marks and `.Write` when left out |
+| `kit` | `radio_group(…, at, live, t, pick)`, `toggles(…, on, w, live, t, toggle)` | the same without `live`, with `live:` | live unless the call says not |
+| `kit` | `labelled(v, key, label, hint, error, t, body)` | `labelled(v, key, label, t, …) { body }` with `hint:`, `error:` | most fields have neither |
+| `kit` | `empty_state(v, key, bits, title, text, t, body)` | `empty_state(v, key, title, t, …) { body }` with `bits:`, `text:` | |
+| `kit` | `meter(v, key, name, value, least, most, words, w, t)` | `meter(v, key, name, value, w, t, …)` with `least:`, `most:`, `words:` | 0 to 100 when left out, as Base UI's |
+| `kit` | `tile(v, i, name, under, said, checked, lit, live, msg, w, t)` | `tile(v, i, name, checked, msg, w, t, …)` with `under:`, `said:`, `lit:`, `live:` | three booleans in a row said nothing |
+| `kit` | `tabbed(…, at, by_press, w, t, pick, body)` | `tabbed(…, at, w, t, pick, …) { body }` with `by_press:` | |
+| `kit` | `section_label(v, key, symbol, text, rule, pad, t, glide)` | `section_label(v, key, text, t, …)` with `symbol:`, `rule:`, `pad:`, `glide:` | |
+| `kit` | `avatar(v, key, name, said, picture, side, paper, t)` | `avatar(v, key, name, side, paper, t, …)` with `said:`, `picture:` | |
+| `kit` | `divider(v, key, name, d, room, axis, far, length, t, wrap)` | `divider(v, key, name, d, axis, length, t, wrap, …)` with `room:`, `far:` | |
+| `kit` | `chip(v, key, symbol, label, list, msg, roll_at, t)`, `chip_named` | `chip(v, key, label, msg, t, …)` with `symbol:`, `list:`, `name:`, `roll_at:` | one function; `chip_named` is its `name:` option |
+| `kit` | `textarea(v, key, Textarea { name, … }, a, w, r, t, send)`, `Textarea` | `textarea(v, key, name, a, w, r, t, send, …)` with `placeholder:`, `least:`, `most:`, `refused:`, `enter:`, `how:`; `TextareaOpts` | the same shape as every component |
+| `kit` | `card(v, key, title, text, w, paper, t, body)` | `card(v, key, title, w, paper, t, …) { body }` with `text:` | |
+| `kit` | files `shown.blood`, `sheet.blood`, `inline.blood`, `matched.blood` | `attachment.blood`, `preview.blood`, `rich_text.blood`, `highlight.blood` | named as others call them; their functions keep their names, and the old pages redirect |
+| `prim` | `event_of(v)`, `v.on_input(…)`, `pass_on(v, was)` | `hears(v, …)` | one call adds a handler after the node's first (Blood 0.0.26) |
+| `marrow` | `./marrow release` | `./marrow build` | the same word here and in MarrowKit Cloud; `release` now stops with exit 2 and says so |
+| `marrow` | `./marrow build` | `./marrow build --app` | `build` is the whole now |
+| `marrow` | `./marrow publish` | `gh release create v<version> --draft dist/<files>` | it only wrapped that; `publish` stops with exit 2 and says so |
+| `marrow` | `./marrow dev` | `blood run` | what `blood` does, marrow does not do again; `dev` stops with exit 2 and says so |
+| `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
+| `edit` | `Editor.wrap(mark)` | `Editor.toggle_wrap(mark)` | it also removes the marks when they are there |
+| `edit` | `Editor.landed(delta)` | `Editor.sync_after(delta)`; `Editor.undo()` and `Editor.redo()` are new | says what it does; undo and redo no longer need the document's own call |
+| `flow` | `Resource.now`, `.asked`, `.came` | `Resource.state`, `.asked_at`, `.settled_at` | `now` was a state beside parameters named `now` that are times |
+| `flow` | `Resource.got(value, at)` | `Resource.resolve(value, at)` | the usual word |
+| `flow` | `Resource.pending()`, `Resource.why()` | `Resource.is_pending()`, `Resource.error()` | a question reads as one; `why` did not say it is the failure |
+| `flow` | `Jobs.done(name)` | `Jobs.poll(name)` | it reads output and may answer "not yet"; it does not say the job is done |
+| `flow` | `Jobs.sh(…)`, `Jobs.since(name)` | `Jobs.start_sh(…)`, `Jobs.started_at(name)` | beside `start`; a time, not a duration |
+| `flow` | `Kept.hold(name, text)`, field `was` | `Kept.remember(name, text)`, field `known` | it records what the file holds |
+| `flow` | `Beats.strike`, `.at`, `.phase`, `.sweep`; `Beat.at`, `.life` | `Beats.start`, `.step_at`, `.revision`, `.prune`; `Beat.started_at`, `.duration` | `phase` was not a `flow.Phase`; the rest are the usual words |
+| `prim` | `pressed_once`, `turned_once` | `button_keys`, `toggle_keys` | they bind a button's keys (Enter and Space) and a toggle's (Space) |
+| `prim` | `pending`, `dimmed`, `paper` | `busy`, `focusable_disabled`, `pointer_only` | the usual words; `pending` is `flow`'s word for a fetch |
+| `prim` | `reads`, `link`, `rings`, `quiet`, `types`, `tips`, `first`, `toasted` | `text_cursor`, `link_cursor`, `ring_target`, `no_ring`, `editor_mark`, `tooltip`, `autofocus`, `toast_mark` | a mark's name says what it gives the node |
+| `prim` | `reach`, `reads_on(v)` | `extend_selection`, `content_direction(v)` | says what it does |
+| `prim` | `Shown`, `shown()`, `Shown.Gap` | `RowRender`, `row_render()`, `RowRender.Spacer` | `shown` named four different things |
+| `prim` | `Window`, `window()` | `VisibleRows`, `visible_rows()` | it is the range of rows in view, not the app's window |
+| `prim` | `Steps.near`, `Glide.mark`, `Glide.on`, `FieldPress.was` | `Steps.snap`, `Glide.start`, `Glide.active`, `FieldPress.last_field` | the usual words |
+| `prim` | `Said { loud }`, `Root.say`, `Root.say_later`, `FrameOut.said`, `PENDING_SAID`, `LATER_SAID` | `Announcement { assertive }`, `Root.announce`, `Root.announce_later`, `FrameOut.announcements`, `BUSY_ANNOUNCED_AFTER`, `ANNOUNCE_LATER_AFTER` | a screen reader announcement, as ARIA live regions name it |
+| `prim` | `Manner` | `PopupKind` | it is the kind of popup: popover, hover card, dialog |
+| `prim` | `Layer` fields `esc`, `out`, `left`, `away`, `from`, `pass`, `beside`, `rest`, `near`, `waits` | `on_escape`, `on_outside_press`, `on_focus_out`, `on_window_blur`, `trigger`, `click_through`, `siblings`, `on_pointer_rest`, `on_trigger_hover`, `closed` | a message field says when it is sent; `trigger` is the usual word |
+| `prim` | `Context.on`, `Context.about`, `context_asked`; `ContextMsg.Open { on, down }`, `.Again { down }`; `ContextDid.Took { on, at }` | `Context.target`, `Context.target_of`, `context_request`; `ContextMsg.Open { target, pressed_at }`, `.Reopen { pressed_at }`; `ContextDid.Took { target, at }` | `on` was a field beside the method `on(msg)` |
+| `prim` | `Came`, `Kind`, `Moved { came }`, `Opened`, `Page`, `Turn` | `FocusSource`, `FocusKind`, `FocusMove { source }`, `OpenScope`, `PageScroll`, `FocusUpdate` | the bare names said nothing outside focus.blood |
+| `prim` | `Focus.came`, `FrameOut.turn`, `RootMsg.Turn { turn }`, `RootDid.Moved` | `Focus.source`, `FrameOut.focus`, `RootMsg.Focus { update }`, `RootDid.FocusMoved` | follows the types above |
+| `prim` | `facing`, `inside`, `holds`, `round_step`, `rove` | `rtl_key`, `rect_inside`, `node_contains`, `wrap_step`, `roving_index` | says what it works on; roving focus is the usual name |
+| `prim` | `picks`, `steps_out`, `goes` | `select_on_arrows`, `arrows_leave_field`, `arrow_target` | says what the arrows do |
+| `prim` | `Typed { going }`, `Typed.goes`, `TYPE_REST` | `Typeahead { active }`, `Typeahead.find`, `TYPEAHEAD_RESET` | type-to-select has a name |
+| `prim` | `opens`, `Entry.takes()`, `Entry.keys`, `Entry.off`, `Item.off` | `menu_trigger`, `Entry.can_highlight()`, `Entry.shortcut`, `Entry.disabled`, `Item.disabled` | the usual words |
+| `prim` | files `focus.blood`, `root.blood` | also `shortcut.blood`, `geometry.blood`, `mark.blood`, `caret.blood`, `placement.blood` | one subject a file; nothing to change in an app |
+
+In the kit no name changed; `kit/` only follows `prim`'s names, so take the new `kit/` with the packages.
 
 ### If you fetched it before 30 December 2026
 

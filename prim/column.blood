@@ -1,56 +1,78 @@
 namespace prim
 
-/// A long column of rows, each as tall as what it holds, in a scroll view: only the rows near what
-/// shows are built, and the rest stand in as room as tall as they were when last drawn, or as the
-/// caller guesses for one never drawn. The app keeps one, draws each row as `Column.row` says, and
-/// calls `Column.frame` after each frame. Rows of one height need none of it (`window`).
+/// A virtualised list whose rows can each have a different height.
+///
+/// Only the rows near the viewport are built. Each other row is replaced by empty space as tall as
+/// the row was when it was last drawn, or as tall as the caller's estimate if it was never drawn.
+/// The app keeps one `Column`, draws each row the way `Column.row` says, and calls `Column.frame`
+/// after each frame. Rows that all have the same height do not need this: use `window`.
 pub struct Column {
+    /// The measured height of each row.
     sizes: Sizes = Sizes {},
-    /// How far the top of what shows is under the column's own, and how tall that is.
+    /// The scroll offset: how far the top of the viewport is below the top of the column.
     y: f32 = 0.0,
+    /// The height of the viewport. 0 until the first frame was read.
     view: f32 = 0.0,
 }
 
-/// How much of a column is built before its first frame says what shows.
+/// How many points of the column are built on the first frame, before the viewport is known.
 pub const COLUMN_FIRST: f32 = 2000.0
 
-/// How to draw row `j`, whose top is `top` under the column's, and its height: `stamp` changes
-/// whenever what it shows does, and `guess` is its height if it was never drawn.
-pub fn Column.row(c: Column, j: u64, top: f32, stamp: u64, guess: f32) -> (Shown, f32) {
-    let (h, known) = c.sizes.at(j, stamp) ?? (guess, false)
-    if c.view <= 0.0 { return (if top < COLUMN_FIRST { .Full } else { .Gap }, h) }
-    (shown(top, h, known, c.y, c.view, c.view), h)
+/// How to draw row `j`, and its height.
+///
+/// `top` is the row's distance from the top of the column. `stamp` is a number that changes
+/// whenever the row's content does, and `guess` is the height to assume if it was never drawn.
+pub fn Column.row(c: Column, j: u64, top: f32, stamp: u64, guess: f32) -> (RowRender, f32) {
+    let (height, known) = c.sizes.at(j, stamp) ?? (guess, false)
+    if c.view <= 0.0 {
+        return (if top < COLUMN_FIRST { .Full } else { .Spacer }, height)
+    }
+    (row_render(top, height, known, c.y, c.view, c.view), height)
 }
 
-/// Reads column `id` of `n` rows as the last frame laid it out, and whether to draw again. `row` gives
-/// a row's own content, that is what it holds at its full height, the height of the row besides, and
-/// the stamp and guess it was drawn by. A row above what shows found taller or shorter than it stood
-/// for moves the scroll by as much, so nothing in view moves.
-pub fn Column.frame<Msg>(mut c: Column, mut scene: ui.Scene<Msg>, id: ui.Id, n: u64, row: |u64| -> (ui.Id, f32, u64, f32)) -> bool {
-    let round = scrolls_round(scene, id)
-    if round.is_empty() { return false }
-    let (.Some(at), .Some(view)) = (scene.rect_of(id), scene.rect_of(round[0])) else { return false }
+/// Measures the rows the last frame laid out. Returns whether to draw again.
+///
+/// `id` is the column's node and `n` is the number of rows. `row(j)` returns four things about
+/// row `j`: the id of the node that holds its content at full height, any extra height the row
+/// has around that node, and the stamp and the guess it was drawn with.
+///
+/// When a row above the viewport turns out taller or shorter than the space that stood in for it,
+/// the scroll offset moves by the difference, so nothing visible jumps.
+pub fn Column.frame<Msg>(
+    mut c: Column,
+    mut scene: ui.Scene<Msg>,
+    id: ui.Id,
+    n: u64,
+    row: |u64| -> (ui.Id, f32, u64, f32),
+) -> bool {
+    let scroll_views = scrolls_round(scene, id)
+    if scroll_views.is_empty() { return false }
+    let scroll_view = scroll_views[0]
+    let (.Some(column_box), .Some(view_box)) = (scene.rect_of(id), scene.rect_of(scroll_view)) else { return false }
     let again = false
     let shift: f32 = 0.0
     let top: f32 = 0.0
     for j in 0..n {
         let (inner, extra, stamp, guess) = row(j)
-        let (how, h) = c.row(j, top, stamp, guess)
-        top += h
-        if how == .Gap { continue }
+        let (how, assumed) = c.row(j, top, stamp, guess)
+        top += assumed
+        if how == .Spacer { continue }
         let .Some(box) = scene.rect_of(inner) else { continue }
-        let real = box.h + extra
-        if c.sizes.at(j, stamp) == .Some((real, true)) { continue }
-        c.sizes.note(j, stamp, real)
-        if how == .Boxed { shift += real - h }
+        let measured = box.h + extra
+        if c.sizes.at(j, stamp) == .Some((measured, true)) { continue }
+        c.sizes.note(j, stamp, measured)
+        if how == .Boxed { shift += measured - assumed }
         again = true
     }
-    if shift != 0.0 { scroll_move(mut scene, round[0], shift, std.f32.max(0.0, (if scene.scroll_range_for(round[0].bits) is .Some(r) { r.most } else { 0.0 }) + shift)) }
-    let y = view.y - at.y + shift
-    // What is built reaches a view past each edge, so a little scroll changes nothing.
-    if view.h != c.view || std.f32.abs(y - c.y) > view.h / 4.0 {
+    if shift != 0.0 {
+        let range = if scene.scroll_range_for(scroll_view.bits) is .Some(r) { r.most } else { 0.0 }
+        scroll_move(mut scene, scroll_view, shift, std.f32.max(0.0, range + shift))
+    }
+    let y = view_box.y - column_box.y + shift
+    // Rows are built one viewport past each edge, so a small scroll needs no rebuild.
+    if view_box.h != c.view || std.f32.abs(y - c.y) > view_box.h / 4.0 {
         c.y = y
-        c.view = view.h
+        c.view = view_box.h
         again = true
     }
     again

@@ -11,7 +11,7 @@ priv fn c_panel() -> ui.Id { panel_id(c_root(), "context") }
 
 priv fn c_entries(on: str) -> Vec<prim.Entry> {
     if on == "page" { return [prim.Entry { label: "New file" }] }
-    [prim.Entry { label: "Share", off: true }, prim.Entry { label: "Open $on", keys: "↩" }, prim.Entry { label: "Copy" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
+    [prim.Entry { label: "Share", disabled: true }, prim.Entry { label: "Open $on", shortcut: "↩" }, prim.Entry { label: "Copy" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
 }
 
 priv fn c_lit(s: Cs) -> Option<u64> { if s.menu.menu.lit.is_empty() { .None } else { s.menu.menu.lit[0] } }
@@ -31,17 +31,17 @@ impl ui.App<Cm> for Cs {
                 }
             }
             prim.context(mut v, "page", s.menu, { move m => Cm.Menu { m } })
-            if s.menu.open() { context_menu(mut v, "context", s.menu, c_entries(s.menu.on), vp, s.root, t.body, t, { move m => Cm.Menu { m } }) }
+            if s.menu.open() { context_menu(mut v, "context", s.menu, c_entries(s.menu.target), vp, s.root, t.body, t, { move m => Cm.Menu { m } }) }
         }
     }
     fn on(mut s: Cs, m: Cm, mut c: ui.Cmds<Cm>) {
         match m {
             .Press { i } => s.did.push("press $i"),
             .Menu { m } => {
-                let rows = c_entries(s.menu.about(m, s.root))
+                let rows = c_entries(s.menu.target_of(m, s.root))
                 let did = context_on(mut s.menu, m.clone(), rows, mut s.root, c_root(), "context")
                 match did {
-                    .Took { on, at } => s.did.push("$on $at"),
+                    .Took { target: on, at } => s.did.push("$on $at"),
                     .Closed { .. } => s.did.push("closed"),
                     _ => (),
                 }
@@ -77,7 +77,7 @@ test "context: a secondary press opens the menu of what is under it at the point
     let p = c_open(400.0, 400.0)
     let row = p.scene.rect_of(c_row(1)) ?? ui.Rect.zero()
     c_right(mut p, row.x + 50.0, row.y + 10.0)
-    assert p.app.state.menu.open() && p.app.state.menu.on == "1" && p.app.state.did.is_empty() && c_lit(p.app.state) is .None
+    assert p.app.state.menu.open() && p.app.state.menu.target == "1" && p.app.state.did.is_empty() && c_lit(p.app.state) is .None
     let at = p.scene.rect_of(c_panel()) ?? ui.Rect.zero()
     assert at.x == std.f32.floor(row.x + 50.0) && at.y == std.f32.floor(row.y + 10.0) && p.scene.focused() == menu_home(c_root(), "context")
     // Down goes to the first that can be taken, and at its ends the highlight stays.
@@ -100,7 +100,7 @@ test "context: Control with the left button asks as the right one does, and Cont
     let row = p.scene.rect_of(c_row(0)) ?? ui.Rect.zero()
     p.press_with(row.x + 5.0, row.y + 5.0, .Left, ui.Mods { ctrl: true })
     c_looped(mut p)
-    assert p.app.state.menu.on == "0" && p.app.state.menu.open() && p.app.state.did.is_empty()
+    assert p.app.state.menu.target == "0" && p.app.state.menu.open() && p.app.state.did.is_empty()
 }
 
 test "context: the press may be held and let go on a row; let go where it went down it stays, off it all it closes" {
@@ -132,11 +132,11 @@ test "context: another secondary press goes to what is there; a press off it clo
     let p = c_open(400.0, 400.0)
     let (a, b) = (p.scene.rect_of(c_row(0)) ?? ui.Rect.zero(), p.scene.rect_of(c_row(1)) ?? ui.Rect.zero())
     c_right(mut p, a.x + 190.0, a.y + 25.0)
-    assert p.app.state.menu.on == "0"
+    assert p.app.state.menu.target == "0"
     c_right(mut p, b.x + 10.0, b.y + 10.0)
-    assert p.app.state.menu.open() && p.app.state.menu.on == "1" && p.app.state.menu.x == b.x + 10.0 && p.app.state.did.is_empty()
+    assert p.app.state.menu.open() && p.app.state.menu.target == "1" && p.app.state.menu.x == b.x + 10.0 && p.app.state.did.is_empty()
     c_right(mut p, 380.0, 380.0)
-    assert p.app.state.menu.on == "page" && p.app.state.menu.open() && p.app.state.did.is_empty()
+    assert p.app.state.menu.target == "page" && p.app.state.menu.open() && p.app.state.did.is_empty()
     p.click_at(a.x + 10.0, a.y + 10.0)
     c_looped(mut p)
     assert !p.app.state.menu.open() && p.app.state.did == ["closed"]
@@ -151,7 +151,7 @@ test "context: the keyboard opens it under what it is on with the first lit, and
         c_looped(mut p)
         let row = p.scene.rect_of(c_row(0)) ?? ui.Rect.zero()
         let at = p.scene.rect_of(c_panel()) ?? ui.Rect.zero()
-        assert p.app.state.menu.open() && p.app.state.menu.on == "0" && at.y == row.y + row.h && c_lit(p.app.state) == .Some(1)
+        assert p.app.state.menu.open() && p.app.state.menu.target == "0" && at.y == row.y + row.h && c_lit(p.app.state) == .Some(1)
         p.key(.Escape)
         c_looped(mut p)
         assert !p.app.state.menu.open() && p.scene.focused() == c_row(0)
@@ -175,7 +175,7 @@ test "context: the keyboard opens it under what it is on with the first lit, and
     c_looped(mut p)
     let at = p.scene.rect_of(c_row(0)) ?? ui.Rect.zero()
     c_right(mut p, at.x + 5.0, at.y + 5.0)
-    assert p.app.state.menu.open() && p.app.state.menu.on == "0"
+    assert p.app.state.menu.open() && p.app.state.menu.target == "0"
     p.key(.Escape)
     c_looped(mut p)
     // Enter alone is still the row's.

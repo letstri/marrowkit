@@ -17,7 +17,7 @@ Read the files in this order:
 | `app_tests.blood` | the window's tests, which type and press as a person does (`probe`) |
 | `specimens_tests.blood` | holds every component to the same behaviour (`probe`) |
 | `gallery.blood`, `site.blood`, `site_tests.blood` | the kit's components in one window, that window and the app's written to files (`snap`), and their tests; an app needs none of them |
-| `ship.blood`, `icon.png`, `marrow` | what it is as an application, its icon, and the command that builds it: `./marrow release` |
+| `ship.blood`, `icon.png`, `marrow` | what it is as an application, its icon, and the command that builds it: `./marrow build` |
 | `kit/` | its own copy of the kit, as any app has |
 
 From the repository's root:

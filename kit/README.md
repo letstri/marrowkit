@@ -36,8 +36,8 @@ fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
         prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
         v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
             checkbox(mut v, "check", "Remember me", a.check, .Some(Msg.Check), t)
-            select(mut v, "size", "Size", a.size, sizes(), a.chosen, "Choose a size", 180.0, t, { move e => Msg.Size { e } })
-            button(mut v, "save", "", "Save", .Primary, .Default, .Some(Msg.Saved), t)
+            select(mut v, "size", "Size", a.size, sizes(), a.chosen, 180.0, t, { move e => Msg.Size { e } }, placeholder: "Choose a size")
+            button(mut v, "save", "Save", .Some(Msg.Saved), t)
             tooltip(mut v, "Saves what you chose")
         }
         select_menu(mut v, "size", a.size, sizes(), a.chosen, vp, a.root, t, { move e => Msg.Size { e } })
@@ -75,7 +75,7 @@ pub fn main() -> u8 {
             if move r.take_slot(ix) is .Some(lw) {
                 out = a.root.frame(mut lw.session.scene, prim.FrameIn { now: std.perf.now_ns().to_i64() }, layers(a), ui.Id.none())
                 if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
-                for s in out.said { let _ = lw.sh.a11y_announce(s.text, !s.loud) }
+                for s in out.announcements { let _ = lw.sh.a11y_announce(s.text, !s.assertive) }
                 r.restore_slot(ix, move lw)
             }
             for m in out.sends(layers(a), { move e => Msg.Root { e } }) { let _ = r.send(mut a, 0u64, m.clone(), update) }
@@ -88,7 +88,7 @@ pub fn main() -> u8 {
 }
 ```
 
-Leave out no part of the loop: without `out.said` a toast is silent to a screen reader, without `out.sends` nothing the root
+Leave out no part of the loop: without `out.announcements` a toast is silent to a screen reader, without `out.sends` nothing the root
 says reaches `update`, and without `set_idle_wait_ms` a caret does not blink and a toast does not go.
 
 ## What holds for every component

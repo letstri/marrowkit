@@ -15,8 +15,8 @@ In a clone of this repository, with Blood on the PATH ([every step](https://marr
 blood pkg fetch
 examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
 cd ~/code/notes
-./marrow dev        # the window, from source
-./marrow release    # dist/Notes.app, a zip and a disk image
+blood run           # the window, from source
+./marrow build      # dist/Notes.app, a zip and a disk image
 ```
 
 It is a copy of [examples/tasks](examples/tasks), written to be read. [examples/panes](examples/panes) is tabs and splits.

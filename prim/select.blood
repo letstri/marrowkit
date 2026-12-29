@@ -1,7 +1,25 @@
 namespace prim
 
-/// Where in selectable text the pointer was: the leaf (its place in its group), the line in
-/// the leaf, and how far from the line's left edge.
+// Text selection with the pointer, across several blocks of text, as on a web page.
+//
+// The words used here:
+//
+// - A leaf is one block of text that wraps into lines (a paragraph). Each leaf draws its own lines.
+// - A group is a set of leaves selected together: one message, one card. A press starts a
+//   selection in the group under it.
+// - Groups can be chained (`Selection.along`), so a drag continues from one into the next and
+//   the selection reads as one text.
+//
+// The window keeps no text layout of its own. Each leaf says where it is as it is drawn (`leaf`),
+// and after the frame `Selection.find` looks up the pointer among the lines on screen. The
+// selection also remembers the byte offsets of its two ends, so it can be copied whole even when
+// the leaves are scrolled out and no longer built.
+//
+// Read `Spot`, `Press`, `Selection`, then `Selection.press` and `Selection.find`. A leaf asks
+// `Selection.cut` what to highlight; Copy asks `Selection.groups` and `Selection.span`.
+
+/// A position in selectable text: which leaf of its group, which line of the leaf, and how far
+/// from the line's left edge in points.
 @derive(Copy, Eq, Show)
 pub struct Spot {
     leaf: u64 = 0,
@@ -16,80 +34,99 @@ pub fn Spot.before(a: Spot, b: Spot) -> bool {
     a.x < b.x
 }
 
-/// What a press over selectable text did; `All` selects the whole group (⌘A).
+/// What a press on selectable text did. `All` selects the whole group (Cmd+A).
 @derive(Copy, Eq, Show)
 pub enum Push { Down, Move, Up, All }
 
-/// A press over a group of selectable text, as its handler sends it: where the pointer was in
-/// the window, how many clicks in a row, the group and which node took the press (`owner`). `tag`
-/// is the caller's own (which message it is).
+/// One pointer event on a group of selectable text, as `select_input` sends it.
 @derive(Copy, Eq)
 pub struct Press {
     push: Push,
+    /// The pointer's position in the window.
     x: f32,
     y: f32,
+    /// How many clicks in a row: 2 selects by word, 3 by leaf.
     clicks: u32 = 1,
     group: ui.Id,
+    /// The node that received the press.
     owner: ui.Id,
+    /// A number of the caller's own, to tell its messages apart.
     tag: u64 = 0,
-    /// Shift was held: a press down where the selection may reach extends it, as on the web.
+    /// Shift was held: the press extends the selection, as on the web.
     extend: bool = false,
 }
 
-/// Where a selection's end falls in its leaf's text, by the bytes the last frame that drew it found
-/// (`leaf`): kept while the leaf is not built, so what is selected copies whole. By words it is the
-/// word there, from `from` to `to`; else one byte twice.
+/// The byte offsets of one end of the selection in its leaf's text.
+///
+/// The last frame that drew the leaf found them (`leaf`). They are kept while the leaf is not
+/// built, so the selection still copies whole. When selecting by word, `from` to `to` is the word
+/// at that end; otherwise both are the same byte.
 @derive(Copy, Eq, Show)
 struct Held { group: ui.Id = ui.Id.none(), at: Spot = Spot {}, from: u64 = 0, to: u64 = 0 }
 
-/// Text selected by dragging over a group of text leaves: a run of lines (`flow`) each leaf
-/// draws, keyed by its line's place. Each leaf says its place in its group as it is drawn (`leaf`), and
-/// the press's point is found among the lines on screen after the frame (`find`), so the window never
-/// needs to hold a layout of its own. Groups the app says read on from one to the next (`along`)
-/// select as one text.
+/// The text selection of a window.
 pub struct Selection {
-    /// The group it began in, its anchor's, and that of its focus (none: the same).
+    /// The group the selection started in (where its anchor is).
     group: ui.Id = ui.Id.none(),
+    /// The group its moving end (the focus) is in. None means the same group.
     to: ui.Id = ui.Id.none(),
+    /// The node that received the press.
     owner: ui.Id = ui.Id.none(),
+    /// The caller's number from the press.
     tag: u64 = 0,
+    /// The fixed end: where the press went down.
     anchor: Spot = Spot {},
+    /// The moving end: where the pointer is.
     focus: Spot = Spot {},
-    /// The pointer, in window points, while it waits to be found.
+    /// The pointer's position in the window, until `find` has looked it up.
     x: f32 = 0.0,
     y: f32 = 0.0,
+    /// `find` still has to look the pointer up.
     finding: bool = false,
-    /// A press that has not lifted yet: the anchor is found too when this is the first find.
+    /// The press just went down: the first `find` sets the anchor as well as the focus.
     fresh: bool = false,
     dragging: bool = false,
-    /// The group whose node took the press that drags, and whether that node has left the window since:
-    /// then nothing hears the pointer but `Root.frame`.
+    /// The group whose node received the press that drags.
     grip: ui.Id = ui.Id.none(),
+    /// That node has left the window since (scrolled out). Nothing receives the pointer then,
+    /// so `Root.frame` follows it.
     loose: bool = false,
-    /// Whether the node that took the press has the keyboard, so ⌘C copies the selection.
+    /// Whether the node that received the press has focus, so Cmd+C copies the selection.
     focused: bool = false,
-    /// What the press selects by: 1 characters, 2 words (a double click), 3 whole leaves (a
-    /// triple click). A drag after it goes on by the same.
+    /// The unit of selection: 1 characters, 2 words (a double click), 3 whole leaves (a triple
+    /// click). A drag after the press keeps the unit.
     grain: u32 = 1,
-    /// The groups that read on from one to the next, in reading order, and the same by id with the
-    /// place of each.
+    /// The chained groups, in reading order (`along`).
     order: Vec<ui.Id> = [],
+    /// The same groups sorted by id, each with its index in `order`, for a binary search.
     places: Vec<(u64, u64)> = [],
+    /// The byte offsets of the anchor's end.
     held: Held = Held {},
+    /// The byte offsets of the focus's end.
     held_to: Held = Held {},
 }
 
-/// Whether nothing is selected: a point selects only by words or leaves.
-pub fn Selection.empty(s: Selection) -> bool { s.group.is_none() || (s.end() == s.group && s.anchor == s.focus && s.grain < 2) }
+/// Whether nothing is selected. A single point selects something only by word or by leaf.
+pub fn Selection.empty(s: Selection) -> bool {
+    s.group.is_none() || (s.end() == s.group && s.anchor == s.focus && s.grain < 2)
+}
 
-/// The group of the focus.
+/// Whether a Shift+click in `group` can extend the selection: it is in the same group, or both
+/// groups are chained.
+priv fn Selection.can_reach(s: Selection, group: ui.Id) -> bool {
+    s.group == group || (s.reads_on(s.group) && s.reads_on(group))
+}
+
+/// The group the focus is in.
 priv fn Selection.end(s: Selection) -> ui.Id { if s.to.is_none() { s.group } else { s.to } }
 
-/// Says which groups read on from one to the next, in reading order: a drag that begins in one of them
-/// goes on into the others, and what lies between is selected whole. All of them, drawn or not: a
-/// long list builds only the rows near the view, and a selection may reach over rows that are not.
-/// Said again whenever they change (rows come, rows go); a selection keeps its place among them, and is
-/// let go when a group one of its ends is in is no longer there. A group not among them selects alone.
+/// Sets which groups are chained, in reading order.
+///
+/// A drag that starts in one of them continues into the others, and everything between is
+/// selected. Pass all of them, built or not: a long list builds only the rows near the viewport,
+/// and a selection may reach over rows that are not built. Call it again whenever they change. The
+/// selection keeps its place among them, and is cleared when a group one of its ends is in is
+/// gone. A group that is not in the list selects alone.
 pub fn Selection.along(mut s: Selection, groups: Vec<ui.Id>) {
     if groups == s.order { return }
     s.order = groups.clone()
@@ -98,10 +135,10 @@ pub fn Selection.along(mut s: Selection, groups: Vec<ui.Id>) {
     if s.end() != s.group && (s.place(s.group) is .None || s.place(s.end()) is .None) { s.clear() }
 }
 
-/// Whether `group` is one of those that read on (`along`).
+/// Whether `group` is one of the chained groups.
 fn Selection.reads_on(s: Selection, group: ui.Id) -> bool { !(s.place(group) is .None) }
 
-/// The place of `group` among those that read on.
+/// The index of `group` among the chained groups.
 priv fn Selection.place(s: Selection, group: ui.Id) -> Option<u64> {
     let (lo, hi): (u64, u64) = (0, s.places.len())
     while lo < hi {
@@ -111,12 +148,13 @@ priv fn Selection.place(s: Selection, group: ui.Id) -> Option<u64> {
     if lo < s.places.len() && s.places[lo].0 == group.bits { .Some(s.places[lo].1) } else { .None }
 }
 
-/// Follows a press: a press down starts a selection in its group, a move from that press drags it,
-/// a release ends the drag; the point is found in the text (`finding`) as the text is next drawn.
+/// Applies a press: down starts a selection in its group, a move drags it, a release ends the drag.
+///
+/// The position in the text is looked up when the text is next drawn (`find`).
 pub fn Selection.press(mut s: Selection, p: Press) {
     match p.push {
-        // Shift-click keeps the anchor and moves the focus, by the grain the selection had.
-        Push.Down => if p.extend && !s.empty() && (s.group == p.group || (s.reads_on(s.group) && s.reads_on(p.group))) {
+        // Shift+click keeps the anchor and moves the focus, keeping the selection's unit.
+        Push.Down => if p.extend && !s.empty() && s.can_reach(p.group) {
             s.owner = p.owner
             s.fresh = false
         } else {
@@ -144,7 +182,7 @@ pub fn Selection.press(mut s: Selection, p: Press) {
     s.finding = true
 }
 
-/// Selects every leaf of the press's group, from the start of its first to the end of its last.
+/// Selects the whole of the press's group, from the start of its first leaf to the end of its last.
 pub fn Selection.all(mut s: Selection, p: Press) {
     s.group = p.group
     s.to = p.group
@@ -158,11 +196,12 @@ pub fn Selection.all(mut s: Selection, p: Press) {
     s.dragging = false
 }
 
-/// A leaf past every group's last, and a line past every leaf's.
+/// A leaf index past the last leaf of any group.
 pub const LEAF_LAST: u64 = 18446744073709551615
+/// A line index past the last line of any leaf.
 pub const LINE_LAST: u64 = 18446744073709551615
 
-/// Selects nothing.
+/// Clears the selection.
 pub fn Selection.clear(mut s: Selection) {
     s.group = ui.Id.none()
     s.to = ui.Id.none()
@@ -170,12 +209,13 @@ pub fn Selection.clear(mut s: Selection) {
     s.dragging = false
 }
 
-/// A number that changes whenever what the selection shows does.
+/// A number that changes whenever what the selection highlights changes.
 pub fn Selection.stamp(s: Selection) -> u64 {
     if s.empty() { return 0 }
     s.mixed(s.group, s.anchor, s.end(), s.focus)
 }
 
+/// A hash of two ends and the selection's unit.
 priv fn Selection.mixed(s: Selection, a: ui.Id, from: Spot, b: ui.Id, to: Spot) -> u64 {
     let h = a.bits ^ b.bits.wrapping_mul(std.hash.FNV_PRIME)
     for p in [from, to] {
@@ -186,10 +226,11 @@ priv fn Selection.mixed(s: Selection, a: ui.Id, from: Spot, b: ui.Id, to: Spot) 
     (h ^ s.grain.to_u64()).wrapping_mul(std.hash.FNV_PRIME)
 }
 
-/// Finds the waiting point among the lines as `scene` last showed them, keeps where in their text the
-/// ends fall, and says whether the owner holds the keyboard. True when the selection changed. While a
-/// drag goes on it is found again each frame, so text scrolled under a still pointer is taken as it
-/// comes. `Root.frame` calls it.
+/// Looks up the pointer among the lines of the last frame, and updates the selection's ends.
+///
+/// It also records the byte offsets of the ends, and whether the owner has focus. Returns true
+/// when the selection changed. During a drag it runs every frame, so text that scrolls under a
+/// still pointer is selected as it arrives. `Root.frame` calls it.
 pub fn Selection.find<Msg>(mut s: Selection, scene: ui.Scene<Msg>) -> bool {
     let focused = !s.group.is_none() && scene.focused() == s.owner
     let changed = focused != s.focused
@@ -198,13 +239,18 @@ pub fn Selection.find<Msg>(mut s: Selection, scene: ui.Scene<Msg>) -> bool {
     let texts = texts_of(scene)
     let ((a, lo), (b, hi)) = (s.lower(), s.upper())
     for t in texts {
-        if t.from is .Some((of, from, to)) { if t.group == a && t.leaf == lo.leaf && of == lo.mark() { s.hold(Held { group: a, at: lo, from, to }) } }
-        if t.to is .Some((of, from, to)) { if t.group == b && t.leaf == hi.leaf && of == hi.mark() { s.hold(Held { group: b, at: hi, from, to }) } }
+        if t.from is .Some((of, from, to)) && t.group == a && t.leaf == lo.leaf && of == lo.mark() {
+            s.hold(Held { group: a, at: lo, from, to })
+        }
+        if t.to is .Some((of, from, to)) && t.group == b && t.leaf == hi.leaf && of == hi.mark() {
+            s.hold(Held { group: b, at: hi, from, to })
+        }
     }
     if !s.finding && !s.dragging { return changed }
     s.finding = false
-    let on = s.reads_on(s.grip)
-    let .Some((group, spot)) = spot_in(scene, [t.clone() for t in texts if t.group == s.grip || (on && s.reads_on(t.group))], s.x, s.y) else { return changed }
+    let chained = s.reads_on(s.grip)
+    let reachable = [t.clone() for t in texts if t.group == s.grip || (chained && s.reads_on(t.group))]
+    let .Some((group, spot)) = spot_in(scene, reachable, s.x, s.y) else { return changed }
     let (anchor, focus, end) = (s.anchor, s.focus, s.end())
     if s.fresh {
         s.fresh = false
@@ -216,8 +262,10 @@ pub fn Selection.find<Msg>(mut s: Selection, scene: ui.Scene<Msg>) -> bool {
     changed || s.anchor != anchor || s.focus != focus || s.to != end
 }
 
-/// Goes on with a drag whose node has left the window, a row scrolled out of sight: `ui` lets the pointer go
-/// with it, so where the pointer is and whether the button is down (`held`, the loop's word) are asked each frame.
+/// Continues a drag whose node has left the window (a row scrolled out of view).
+///
+/// `ui` stops sending the pointer to a node that is gone. So the pointer's position, and whether
+/// the button is still down (`held`, from the loop), are read each frame instead.
 fn Selection.drag_on<Msg>(mut s: Selection, scene: ui.Scene<Msg>, held: bool) {
     if !s.dragging { return }
     if scene.rect_of(s.owner) is .None { s.loose = true }
@@ -229,30 +277,35 @@ fn Selection.drag_on<Msg>(mut s: Selection, scene: ui.Scene<Msg>, held: bool) {
     s.dragging = held
 }
 
-/// Far to the left or right of any line.
+/// An x far to the left or right of any line, in points.
 pub const SPOT_FAR: f32 = 100000.0
 
-/// The first end in reading order with its group, and the last.
+/// The earlier end in reading order, with its group.
 priv fn Selection.lower(s: Selection) -> (ui.Id, Spot) { if s.turned() { (s.end(), s.focus) } else { (s.group, s.anchor) } }
+/// The later end in reading order, with its group.
 priv fn Selection.upper(s: Selection) -> (ui.Id, Spot) { if s.turned() { (s.group, s.anchor) } else { (s.end(), s.focus) } }
 
-/// Whether the focus comes before the anchor.
+/// Whether the focus comes before the anchor: the selection was dragged backward.
 priv fn Selection.turned(s: Selection) -> bool {
     if s.end() == s.group { return s.focus.before(s.anchor) }
     (s.place(s.end()) ?? 0) < (s.place(s.group) ?? 0)
 }
 
-/// Keeps what end `h` is of the text, for as long as the selection has that end.
+/// Remembers the byte offsets `h` of an end, as long as the selection still has that end.
 priv fn Selection.hold(mut s: Selection, h: Held) {
     if h.group == s.group && h.at == s.anchor { s.held = h }
     if h.group == s.end() && h.at == s.focus { s.held_to = h }
 }
 
-/// The spot in one number, by which a leaf says which end it found the bytes of.
-priv fn Spot.mark(p: Spot) -> u64 { (p.line.wrapping_mul(std.hash.FNV_PRIME) ^ p.x.to_bits().to_u64()).wrapping_mul(std.hash.FNV_PRIME) }
+/// A hash of the spot. A leaf uses it to say which end it found the bytes of.
+priv fn Spot.mark(p: Spot) -> u64 {
+    (p.line.wrapping_mul(std.hash.FNV_PRIME) ^ p.x.to_bits().to_u64()).wrapping_mul(std.hash.FNV_PRIME)
+}
 
-/// The spot of window point `x`, `y` among `texts`, with its group: on the line the point is over, or, between
-/// leaves, at the start of the one after it; past the last, at its end.
+/// The spot under the window point `x`, `y` among `texts`, with its group.
+///
+/// On the line under the point. Between two leaves, the start of the one after. Past the last
+/// leaf, its end.
 priv fn spot_in<Msg>(scene: ui.Scene<Msg>, texts: Vec<Text>, x: f32, y: f32) -> Option<(ui.Id, Spot)> {
     let last: Option<(ui.Id, Spot)> = .None
     for t in texts {
@@ -271,25 +324,28 @@ priv fn spot_in<Msg>(scene: ui.Scene<Msg>, texts: Vec<Text>, x: f32, y: f32) -> 
     last
 }
 
-/// The part of a leaf the selection covers: from line `from_line` at `from_x` to
-/// line `to_line` at `to_x` (`on` false when none), widened to whole words at its ends when
-/// `words` (a double click's selection). What draws the leaf hands it back to `leaf`.
+/// The part of one leaf that the selection covers. The code that draws the leaf highlights it and
+/// passes it back to `leaf`.
 @derive(Copy, Eq, Show)
 pub struct Cut {
+    /// The selection covers part of this leaf.
     on: bool = false,
-    /// The leaf's place in its group; none for text that is no part of one.
+    /// The leaf's index in its group. None for text that is in no group.
     leaf: Option<u64> = .None,
-    /// Whether the selection starts in this leaf, and whether it stops there.
+    /// The selection starts in this leaf.
     starts: bool = false,
+    /// The selection ends in this leaf.
     stops: bool = false,
+    /// The covered part runs from `from_x` on line `from_line` to `to_x` on line `to_line`.
     from_line: u64 = 0,
     from_x: f32 = 0.0,
     to_line: u64 = 0,
     to_x: f32 = 0.0,
+    /// Widen both ends to whole words (a double click's selection).
     words: bool = false,
 }
 
-/// What of leaf `n` of `group` the selection covers, nothing when it is elsewhere or empty.
+/// The part of leaf `n` of `group` that the selection covers. Empty when the selection is elsewhere.
 pub fn Selection.cut(s: Selection, group: ui.Id, n: u64) -> Cut {
     let p = s.span(group)
     if !p.on || n < p.from || n > p.to { return Cut { leaf: .Some(n) } }
@@ -312,22 +368,26 @@ pub fn Selection.cut(s: Selection, group: ui.Id, n: u64) -> Cut {
     }
 }
 
-/// What the selection holds of one group: its leaves `from` to `to`, from byte `from_byte` of the first's
-/// text to `to_byte` of the last's (past its end: all of it). It holds for a group that is not built too.
-/// `known` is false while the frame that finds the bytes of an end just moved is still to come. `stamp`
-/// changes whenever what it shows of the group does, and only then.
+/// What the selection covers of one group, in bytes, for copying. It also works for a group that
+/// is not built.
 @derive(Copy, Eq, Show)
 pub struct Span {
+    /// The selection covers part of the group.
     on: bool = false,
+    /// The first covered leaf, and the byte in its text where the selection starts.
     from: u64 = 0,
     from_byte: u64 = 0,
+    /// The last covered leaf, and the byte in its text where the selection ends. Past the
+    /// text's end means all of it.
     to: u64 = 0,
     to_byte: u64 = 0,
+    /// False until the frame that finds the bytes of an end that just moved has run.
     known: bool = true,
+    /// Changes whenever what the selection shows of the group changes, and only then.
     stamp: u64 = 0,
 }
 
-/// What the span holds of leaf `n`, whose text is `whole`.
+/// The selected part of leaf `n`, whose full text is `whole`.
 pub fn Span.text(p: Span, n: u64, whole: str) -> str {
     if !p.on || n < p.from || n > p.to { return "" }
     let a = whole.floor_char_boundary(if n == p.from { std.num.min(p.from_byte, whole.len()) } else { 0 })
@@ -335,10 +395,10 @@ pub fn Span.text(p: Span, n: u64, whole: str) -> str {
     if z > a { whole[a..z].clone() } else { "" }
 }
 
-/// What of `group` the selection holds.
+/// What the selection covers of `group`.
 pub fn Selection.span(s: Selection, group: ui.Id) -> Span {
-    // A press that has not moved yet is a point: nothing shows of it, but where it is has to be known
-    // before its text leaves the window. One not found yet is nowhere.
+    // A press that has not moved yet is a point and highlights nothing. A press that `find` has
+    // not looked up yet is nowhere.
     if s.fresh || s.group.is_none() || (s.empty() && !s.dragging) { return Span {} }
     let (a, lo) = s.lower()
     let (b, hi) = s.upper()
@@ -350,8 +410,20 @@ pub fn Selection.span(s: Selection, group: ui.Id) -> Span {
     let first = if group == a { lo } else { Spot { x: -SPOT_FAR } }
     let last = if group == b { hi } else { Spot { leaf: LEAF_LAST, line: LINE_LAST, x: SPOT_FAR } }
     let whole = s.grain >= 3
-    let from: Option<u64> = if whole || (first.line == 0 && first.x <= -SPOT_FAR) { .Some(0) } else if s.kept(a, lo) is .Some(h) { .Some(h.from) } else { .None }
-    let to: Option<u64> = if whole || last.line == LINE_LAST { .Some(BYTE_LAST) } else if s.kept(b, hi) is .Some(h) { .Some(h.to) } else { .None }
+    let from: Option<u64> = if whole || (first.line == 0 && first.x <= -SPOT_FAR) {
+        .Some(0)
+    } else if s.kept(a, lo) is .Some(h) {
+        .Some(h.from)
+    } else {
+        .None
+    }
+    let to: Option<u64> = if whole || last.line == LINE_LAST {
+        .Some(BYTE_LAST)
+    } else if s.kept(b, hi) is .Some(h) {
+        .Some(h.to)
+    } else {
+        .None
+    }
     Span {
         on: true,
         from: first.leaf,
@@ -363,17 +435,18 @@ pub fn Selection.span(s: Selection, group: ui.Id) -> Span {
     }
 }
 
-/// A byte past every text's last.
+/// A byte offset past the end of any text.
 pub const BYTE_LAST: u64 = 18446744073709551615
 
-/// The bytes kept of the end at `at` in `group`.
+/// The remembered byte offsets of the end at `at` in `group`.
 priv fn Selection.kept(s: Selection, group: ui.Id, at: Spot) -> Option<Held> {
     for h in [s.held, s.held_to] { if h.group == group && h.at == at { return .Some(h) } }
     .None
 }
 
-/// The groups the selection reaches, in reading order, drawn or not: its Copy asks the app for the text of each
-/// (`span` says how much of it).
+/// The groups the selection reaches, in reading order, built or not.
+///
+/// Copy asks the app for the text of each, and `span` says how much of it is selected.
 pub fn Selection.groups(s: Selection) -> Vec<ui.Id> {
     if s.empty() { return [] }
     let (a, b) = (s.lower().0, s.upper().0)
@@ -382,9 +455,9 @@ pub fn Selection.groups(s: Selection) -> Vec<ui.Id> {
     s.order[i..j + 1].to_vec()
 }
 
-/// Whether window point `x`, `y` is on a line of what is selected, as `scene` last showed it:
-/// so a secondary click there acts on the selection, and one elsewhere in its group on what lies
-/// under it.
+/// Whether the window point `x`, `y` is on a selected line of the last frame.
+///
+/// A secondary click there acts on the selection. One elsewhere acts on what is under it.
 pub fn Selection.covers<Msg>(s: Selection, scene: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     if s.empty() { return false }
     let texts = [t.clone() for t in texts_of(scene) if s.span(t.group).on]
@@ -395,15 +468,18 @@ pub fn Selection.covers<Msg>(s: Selection, scene: ui.Scene<Msg>, x: f32, y: f32)
     let (a, lo) = s.lower()
     let (b, hi) = s.upper()
     if s.grain >= 3 { return (group != a || at.leaf >= lo.leaf) && (group != b || at.leaf <= hi.leaf) }
-    // A double click's word lies round its one point: the line it is on.
+    // A double click's word lies around a single point: the line that point is on counts.
     if s.grain == 2 && a == b && lo == hi { return at.leaf == lo.leaf && at.line == lo.line }
     (group != a || !at.before(lo)) && (group != b || !hi.before(at))
 }
 
-/// What draws a leaf of selectable text says of it, on the node just closed, whose children keyed by their
-/// place (`v.row_ix(li, …)`) are its lines: which leaf it is and where in its text the selection's ends
-/// fall. `from` and `to` are each a byte twice, or by words where the word there begins and ends; only
-/// those of an end that is in this leaf (`Cut.starts`, `Cut.stops`) are read. The kit's `flow` does it.
+/// Reports a leaf of selectable text to the selection. Call it for the node just declared.
+///
+/// The node's children, keyed by index (`v.row_ix(li, …)`), are the leaf's lines. `c` is what
+/// `Selection.cut` returned. `from` and `to` are where the selection's ends fall in the leaf's
+/// text: each a byte offset twice, or when selecting by word, where the word there starts and
+/// ends. Only the end that is in this leaf (`Cut.starts`, `Cut.stops`) is read. The kit's `flow`
+/// calls this.
 pub fn leaf<Msg>(mut v: ui.View<Msg>, c: Cut, from: (u64, u64), to: (u64, u64)) {
     let .Some(n) = c.leaf else { return }
     let start = if c.starts { "${Spot { line: c.from_line, x: c.from_x }.mark()} ${from.0} ${from.1}" } else { "- - -" }
@@ -411,18 +487,26 @@ pub fn leaf<Msg>(mut v: ui.View<Msg>, c: Cut, from: (u64, u64), to: (u64, u64)) 
     text_mark(mut v, false, if c.starts || c.stops { "$n $start $stop" } else { "$n" })
 }
 
-/// The word (a run of letters, digits and `_`, or of one other kind of character) at byte `b` of
-/// `text`, as byte offsets: the one starting there, else the one ending there, so a point on
-/// either side of a word's edge finds that word.
+/// The byte range of the word at byte `b` of `text`.
+///
+/// A word is a run of letters, digits and `_`, or a run of one other kind of character. It is the
+/// word that starts at `b`, else the one that ends there, so a point on either side of a word's
+/// edge finds that word.
 pub fn word_span(text: str, b: u64) -> (u64, u64) {
     let n = text.len()
     if n == 0 { return (0, 0) }
     let bytes: [u8] = text
     let at = std.num.min(b, n)
     while at > 0 && at < n && !text.is_char_boundary(at) { at -= 1 }
-    // The character it is in: the one after the point, or before it where that is a word's and
-    // the one after is not.
-    let i = if at >= n { prev_char(text, n) } else if !wordy(bytes[at]) && at > 0 && wordy(bytes[prev_char(text, at)]) { prev_char(text, at) } else { at }
+    // The character to start from: the one after the point, or the one before it when that is
+    // a word character and the one after is not.
+    let i = if at >= n {
+        prev_char(text, n)
+    } else if !wordy(bytes[at]) && at > 0 && wordy(bytes[prev_char(text, at)]) {
+        prev_char(text, at)
+    } else {
+        at
+    }
     let kind = class_of(bytes[i])
     let start = i
     while start > 0 && class_of(bytes[prev_char(text, start)]) == kind { start = prev_char(text, start) }
@@ -431,28 +515,33 @@ pub fn word_span(text: str, b: u64) -> (u64, u64) {
     (start, end)
 }
 
-/// Whether a character starting with byte `c` is a word's: a letter, a digit, `_`, or any
-/// character past ASCII.
-priv fn wordy(c: u8) -> bool { c >= 0x80u8 || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+/// Whether a character that starts with the byte `c` is a word character: a letter, a digit, `_`,
+/// or any character outside ASCII.
+priv fn wordy(c: u8) -> bool {
+    c >= 0x80u8 || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
 
-/// 0 a word's character, 1 a space, 2 anything else.
+/// The class of a character: 0 a word character, 1 a space, 2 anything else.
 priv fn class_of(c: u8) -> u8 { if wordy(c) { 0u8 } else if c == ' ' || c == '\t' { 1u8 } else { 2u8 } }
 
+/// The byte offset of the character before `at`.
 priv fn prev_char(text: str, at: u64) -> u64 {
     let i = at - 1
     while i > 0 && !text.is_char_boundary(i) { i -= 1 }
     i
 }
 
+/// The byte offset of the character after `at`.
 priv fn next_char(text: str, at: u64) -> u64 {
     let i = at + 1
     while i < text.len() && !text.is_char_boundary(i) { i += 1 }
     i
 }
 
-/// Makes the node just closed take presses that select text in `group`, whose leaves are drawn in it
-/// (`leaf`): `owner` is that node's id. A press takes the pointer until it lifts; other input
-/// passes on, so the node still tracks hover.
+/// Makes the node just declared take the presses that select text in `group`.
+///
+/// The group's leaves are drawn inside it (`leaf`), and `owner` is the node's id. A press keeps
+/// the pointer until it is released. Other input passes through, so the node still tracks hover.
 pub fn select_input<Msg>(mut v: ui.View<Msg>, s: Selection, group: ui.Id, owner: ui.Id, tag: u64, send: |Press| -> Msg) {
     let dragging = s.dragging && s.grip == group
     hears(mut v, { move e =>
@@ -463,26 +552,31 @@ pub fn select_input<Msg>(mut v: ui.View<Msg>, s: Selection, group: ui.Id, owner:
             _ => return ui.Reply.Pass,
         }
         let clicks = if e.kind is ui.InputKind.Down { clicks, .. } { clicks } else { 1u32 }
-        ui.Reply.Send(send(Press { push, x: e.rect.x + e.x, y: e.rect.y + e.y, clicks, group, owner, tag, extend: e.mods.shift }))
+        let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+        ui.Reply.Send(send(Press { push, x, y, clicks, group, owner, tag, extend: e.mods.shift }))
     })
     text_mark(mut v, true, "${group.bits}")
-    reads(mut v)
+    text_cursor(mut v)
 }
 
-/// Binds ⌘A to `msg` (selecting all of a group), on Cyrillic layouts too ("ф").
+/// Binds Cmd+A to `msg` (select all of a group), also on Cyrillic layouts ("ф").
 pub fn all_key<Msg: std.Clone>(mut v: ui.View<Msg>, move msg: Msg) {
     v.key(ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true }, msg.clone())
     v.key(ui.KeyIn.Char { ch: 0x0444u32 }, ui.Mods { cmd: true }, move msg)
 }
 
-/// Binds ⇧⌘C to `msg` (quoting a selection), on Cyrillic layouts too.
-pub fn quote_key<Msg: std.Clone>(mut v: ui.View<Msg>, move msg: Msg) { c_key(mut v, ui.Mods { cmd: true, shift: true }, move msg) }
+/// Binds Shift+Cmd+C to `msg` (quote the selection), also on Cyrillic layouts.
+pub fn quote_key<Msg: std.Clone>(mut v: ui.View<Msg>, move msg: Msg) {
+    c_key(mut v, ui.Mods { cmd: true, shift: true }, move msg)
+}
 
-/// Binds ⌘C to `msg`, on Cyrillic layouts too.
+/// Binds Cmd+C to `msg`, also on Cyrillic layouts.
 pub fn copy_key<Msg: std.Clone>(mut v: ui.View<Msg>, move msg: Msg) { c_key(mut v, ui.Mods { cmd: true }, move msg) }
 
-/// Binds C with `mods` to `msg`. A chord names the key by the layout's own letter, so Cyrillic
-/// layouts (Ukrainian, Russian) send "с" for the same key: both are bound.
+/// Binds C with `mods` to `msg`.
+///
+/// A shortcut names its key by the layout's own letter, so Cyrillic layouts (Ukrainian, Russian)
+/// send "с" for the same key. Both are bound.
 priv fn c_key<Msg: std.Clone>(mut v: ui.View<Msg>, mods: ui.Mods, move msg: Msg) {
     v.key(ui.KeyIn.Char { ch: 'c' }, mods, msg.clone())
     v.key(ui.KeyIn.Char { ch: 0x0441u32 }, mods, move msg)

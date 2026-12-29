@@ -1,0 +1,105 @@
+namespace marrow
+
+// The few functions every command is made of: printing, running a program, reading and writing a
+// file, and `Stop`, the error they all fail with.
+//
+// There are three ways to run a program. `sh` prints the command, runs it and returns its output;
+// a failure stops the command. `run_live` is the same for a long step whose own output should
+// show as it goes. `capture` is for a question ("which branch is this?"): it prints nothing and
+// returns "" when the program fails.
+
+/// Why a command stopped: the error every function here fails with.
+///
+/// - `why`: one sentence for the person.
+/// - `code`: the exit code. 1: a step or the build failed. 2: refused before anything ran (the
+///   sentence says what to change). 3: not signed in. 4: the other side could not be reached.
+///   5: a person has to confirm. 6: the project has no window.
+/// - `next`: the command to run next, when there is one.
+/// - `cause` and `kind`: for code 6 only, for `--json`.
+pub struct Stop { why: str, code: u8 = 1, next: str = "", cause: str = "", kind: str = "" }
+
+/// Prints one line to standard output. A closed output is not an error.
+priv fn say(text: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("${text}\n"))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// A command as a person would type it: its words joined by spaces, with quotes around a word
+/// that is empty or has a space.
+pub fn shown(words: Vec<str>) -> str {
+    let out = ""
+    for w in words {
+        if !out.is_empty() { out.push(" ") }
+        if w.contains(" ") || w.is_empty() { out.push("'${w}'") } else { out.push(w) }
+    }
+    out
+}
+
+/// The command made of `words`, to run in `dir` ("" for the current folder).
+priv fn command(words: Vec<str>, dir: str) -> std.sys.Command {
+    let cmd = std.sys.command(words[0])
+    for x in words.slice(1, words.len()) { std.sys.arg(mut cmd, x) }
+    if !dir.is_empty() { std.sys.in_dir(mut cmd, dir) }
+    cmd
+}
+
+/// Runs a program as a step: prints the command, runs it in `dir` and returns what it printed.
+/// When it fails, its output is printed and the command stops.
+priv fn sh(words: Vec<str>, dir: str) -> str needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    say("  > ${shown(words)}")
+    let cmd = command(words, dir)
+    cmd.stderr = std.sys.Stream.MergeStdout
+    try { std.sys.Process.run(cmd)?.stdout } catch {
+        std.sys.IoError { path, .. } => fail Stop { why: "${path} could not be started" },
+        std.sys.Nonzero { output } => {
+            say(output.stdout)
+            fail Stop { why: "${words[0]} failed (above)" }
+        },
+    }
+}
+
+/// Runs a program as a step whose output shows as it goes, for something that takes long and
+/// reports its own progress (a build).
+priv fn run_live(words: Vec<str>, dir: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    say("  > ${shown(words)}")
+    let cmd = command(words, dir)
+    cmd.stdout = std.sys.Stream.Inherit
+    cmd.stderr = std.sys.Stream.Inherit
+    try { let _ = std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { path, .. } => fail Stop { why: "${path} could not be started" },
+        std.sys.Nonzero { .. } => fail Stop { why: "${words[0]} failed (above)" },
+    }
+}
+
+/// Runs a program to ask a question: nothing is printed, and the answer is what the program
+/// printed, or "" when it failed. Not for a step, whose failure has to stop the command.
+priv fn capture(words: Vec<str>, dir: str) -> str needs { std.sys.Process } {
+    let cmd = command(words, dir)
+    cmd.stderr = std.sys.Stream.Null
+    try { std.sys.Process.run(cmd)?.stdout } catch { std.sys.IoError { .. } => return "", std.sys.Nonzero { .. } => return "" }
+}
+
+/// Whether there is a file or a folder at `path`.
+priv fn exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// A file's text. Stops the command when it cannot be read.
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => fail Stop { why: "${path} cannot be read" },
+        std.Malformed { .. } => fail Stop { why: "${path} is not text" },
+    }
+}
+
+/// A file's text, or "" when it cannot be read. For a question, not for a step.
+priv fn read_or_empty(path: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" }
+}
+
+/// Writes a text file, printed as a step, readable by everyone (mode 644).
+priv fn write_file(path: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    say("  > write ${path}")
+    try { std.sys.write_text(path, text)? } catch { std.sys.IoError { .. } => fail Stop { why: "${path} cannot be written" } }
+    // A file written here is for everyone to read, as one copied is.
+    let _ = capture(["chmod", "644", path.clone()], "")
+}

@@ -1,8 +1,17 @@
 namespace marrow
 
-/// What turns a program into an application people install: the one description marrow reads. The
-/// program's name, version and entry stay in package.blood; everything here has a default but
-/// its name and id.
+// The description of an application (`App` and the small structs it holds), and `problems`,
+// which checks one before anything is built.
+//
+// Read `App` first: its fields are everything a ship.blood can say. `problems` is a list of
+// plain checks, one function per group of fields; the messages are what a person reads when a
+// field is wrong.
+
+/// The description of an application: everything marrow needs to turn a program into something
+/// people install. An app writes one in its ship.blood and passes it to `run`.
+///
+/// The program's name, version and entry stay in package.blood. Every field here has a default
+/// except `name` and `id`.
 pub struct App {
     /// The name people see: the bundle's, the menu bar's, the disk image's.
     name: str
@@ -65,7 +74,8 @@ pub fn System.name(s: System) -> str { match s { .Mac => "mac", .Linux => "linux
 /// from category when empty.
 pub struct Linux { key: str = "", maker: str = "", summary: str = "", categories: Vec<str> = [] }
 
-/// A file or a folder copied to Contents/Resources/<to>, on Linux to lib/<program>/resources/<to>; left empty, to is its own last name.
+/// A file or a folder copied to Contents/Resources/<to>, on Linux to lib/<program>/resources/<to>;
+/// left empty, to is its own last name.
 ///
 /// from may be a pattern: * is any part of one name, ? one character, ** any number of folders.
 /// Then to is a folder, Resources itself when empty, and each file keeps its path from the first
@@ -130,15 +140,16 @@ pub fn Step.name(s: Step) -> str {
 @derive(Eq, Show)
 pub struct Problem { field: str, why: str }
 
+/// Whether a byte is an ASCII small letter, capital or digit.
 priv fn lower(b: u8) -> bool { b >= 97 && b <= 122 }
 priv fn upper(b: u8) -> bool { b >= 65 && b <= 90 }
 priv fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
 
 /// Whether s begins with a letter, of any script, or a digit: names go to the system's tools, which read a hyphen as a flag.
-priv fn begins(s: str) -> bool { !s.is_empty() && (s.byte(0) > 127 || lower(s.byte(0)) || upper(s.byte(0)) || digit(s.byte(0))) }
+priv fn starts_alnum(s: str) -> bool { !s.is_empty() && (s.byte(0) > 127 || lower(s.byte(0)) || upper(s.byte(0)) || digit(s.byte(0))) }
 
 /// Whether every byte of s is a letter, a digit or one of more, and it is not empty.
-priv fn made_of(s: str, more: str) -> bool {
+priv fn only_has(s: str, more: str) -> bool {
     if s.is_empty() { return false }
     for i in 0..s.len() {
         let b = s.byte(i)
@@ -151,7 +162,7 @@ priv fn made_of(s: str, more: str) -> bool {
 }
 
 /// Whether s is a version of digits and dots, as 15.0 or 1.2.3.
-priv fn numbered(s: str) -> bool {
+priv fn is_version(s: str) -> bool {
     let parts = s.split(".")
     for p in parts {
         if p.is_empty() || p.len() > 9 { return false }
@@ -173,106 +184,219 @@ pub fn older(a: str, b: str) -> bool {
 }
 
 /// Whether s holds a byte that is no part of a name or a sentence: a line's end, a tab, any other control.
-priv fn controls(s: str) -> bool {
+priv fn has_control(s: str) -> bool {
     for i in 0..s.len() { if s.byte(i) < 32 || s.byte(i) == 127 { return true } }
     false
 }
 
 /// Whether path leads out of the folder it is read from.
-priv fn leaves(path: str) -> bool { path.starts_with("/") || path.split("/").contains("..") }
+priv fn escapes_folder(path: str) -> bool { path.starts_with("/") || path.split("/").contains("..") }
 
-priv fn wrong(mut out: Vec<Problem>, field: str, why: str) { out.push(Problem { field: field.clone(), why: why.clone() }) }
+/// Adds one problem to the list.
+priv fn report(mut out: Vec<Problem>, field: str, why: str) { out.push(Problem { field: field.clone(), why: why.clone() }) }
 
+/// A list of entitlements: each key well formed, none twice, none empty, and never get-task-allow.
+/// `at` is the path of the list ("entitlements", "helpers[0].entitlements").
 priv fn check_entitlements(mut out: Vec<Problem>, at: str, list: Vec<Entitlement>) {
     for i in 0..list.len() {
         let key = list[i].key.clone()
-        if !made_of(key, ".-") || !key.contains(".") { wrong(mut out, "${at}[$i].key", "\"${key}\" is not an entitlement key, as com.apple.security.cs.allow-jit") }
-        if key == "com.apple.security.get-task-allow" { wrong(mut out, "${at}[$i].key", "${key} lets any program read this one's memory, and the notary refuses it") }
-        for j in 0..i { if list[j].key == key { wrong(mut out, "${at}[$i].key", "${key} is said twice") } }
-        if match list[i].value { .Yes | .No => false, .Text(s) => s.is_empty() || controls(s), .List(l) => l.is_empty() || l.any(|s| s.is_empty() || controls(s)) } {
-            wrong(mut out, "${at}[$i].value", "${key} has an empty value")
+        if !only_has(key, ".-") || !key.contains(".") {
+            report(mut out, "${at}[$i].key", "\"${key}\" is not an entitlement key, as com.apple.security.cs.allow-jit")
+        }
+        if key == "com.apple.security.get-task-allow" {
+            report(mut out, "${at}[$i].key", "${key} lets any program read this one's memory, and the notary refuses it")
+        }
+        for j in 0..i { if list[j].key == key { report(mut out, "${at}[$i].key", "${key} is said twice") } }
+        if match list[i].value { .Yes | .No => false, .Text(s) => s.is_empty() || has_control(s), .List(l) => l.is_empty() || l.any(|s| s.is_empty() || has_control(s)) } {
+            report(mut out, "${at}[$i].value", "${key} has an empty value")
         }
     }
 }
 
-/// Everything wrong with app that needs no file read: an empty list is a description that can
-/// be built.
-pub fn problems(app: App) -> Vec<Problem> {
-    let out: Vec<Problem> = []
-    if app.name.trim() != app.name || app.name.is_empty() || app.name.starts_with(".") || app.name.contains("/") || app.name.contains(":") || controls(app.name) {
-        wrong(mut out, "name", "a name is needed with no slash, colon or line end, no dot first and no space at its ends")
-    } else if !begins(app.name) { wrong(mut out, "name", "a name begins with a letter or a digit") }
+/// The app itself: its name, id, icon, link-time optimization, category, oldest macOS and copyright.
+priv fn check_identity(app: App, mut out: Vec<Problem>) {
+    if app.name.trim() != app.name || app.name.is_empty() || app.name.starts_with(".") || app.name.contains("/") || app.name.contains(":") || has_control(app.name) {
+        report(mut out, "name", "a name is needed with no slash, colon or line end, no dot first and no space at its ends")
+    } else if !starts_alnum(app.name) { report(mut out, "name", "a name begins with a letter or a digit") }
     let parts = app.id.split(".")
-    if parts.len() < 2 || parts.contains("") || !made_of(app.id, ".-") || app.id.len() > 155 { wrong(mut out, "id", "\"${app.id}\" is not a bundle identifier: letters, digits, hyphens and dots, as com.example.app") }
-    if !app.icon.is_empty() && !app.icon.ends_with(".png") && !app.icon.ends_with(".icns") && !app.icon.ends_with(".iconset") { wrong(mut out, "icon", "the icon is one PNG, 1024 a side, an .icns or an .iconset folder") }
-    if !app.lto.is_empty() && app.lto != "thin" && app.lto != "full" { wrong(mut out, "lto", "\"${app.lto}\" is not \"thin\" or \"full\"") }
-    if !app.category.is_empty() && !(app.category.starts_with("public.app-category.") && made_of(app.category, ".-")) {
-        wrong(mut out, "category", "\"${app.category}\" is not one of Apple's categories, which start public.app-category.")
+    if parts.len() < 2 || parts.contains("") || !only_has(app.id, ".-") || app.id.len() > 155 {
+        report(mut out, "id", "\"${app.id}\" is not a bundle identifier: letters, digits, hyphens and dots, as com.example.app")
     }
-    if !app.min_macos.is_empty() && !numbered(app.min_macos) { wrong(mut out, "min_macos", "\"${app.min_macos}\" is not a version such as 15.0") }
-    if controls(app.copyright) { wrong(mut out, "copyright", "it is one line") }
+    if !app.icon.is_empty() && !app.icon.ends_with(".png") && !app.icon.ends_with(".icns") && !app.icon.ends_with(".iconset") {
+        report(mut out, "icon", "the icon is one PNG, 1024 a side, an .icns or an .iconset folder")
+    }
+    if !app.lto.is_empty() && app.lto != "thin" && app.lto != "full" {
+        report(mut out, "lto", "\"${app.lto}\" is not \"thin\" or \"full\"")
+    }
+    if !app.category.is_empty() && !(app.category.starts_with("public.app-category.") && only_has(app.category, ".-")) {
+        report(mut out, "category", "\"${app.category}\" is not one of Apple's categories, which start public.app-category.")
+    }
+    if !app.min_macos.is_empty() && !is_version(app.min_macos) {
+        report(mut out, "min_macos", "\"${app.min_macos}\" is not a version such as 15.0")
+    }
+    if has_control(app.copyright) { report(mut out, "copyright", "it is one line") }
+}
+
+/// The URL schemes: each a scheme of the app's own.
+priv fn check_schemes(app: App, mut out: Vec<Problem>) {
     for i in 0..app.schemes.len() {
         let s = app.schemes[i].clone()
-        if !made_of(s, "+-.") || !(lower(s.byte(0)) || upper(s.byte(0))) { wrong(mut out, "schemes[$i]", "\"${s}\" is not a URL scheme: a letter, then letters, digits, + - .") }
-        if s.lower() is "http" | "https" | "file" | "mailto" { wrong(mut out, "schemes[$i]", "${s} is everyone's: a scheme of the app's own is needed") }
+        if !only_has(s, "+-.") || !(lower(s.byte(0)) || upper(s.byte(0))) {
+            report(mut out, "schemes[$i]", "\"${s}\" is not a URL scheme: a letter, then letters, digits, + - .")
+        }
+        if s.lower() is "http" | "https" | "file" | "mailto" {
+            report(mut out, "schemes[$i]", "${s} is everyone's: a scheme of the app's own is needed")
+        }
     }
+}
+
+/// The kinds of documents: each with a name, extensions without the dot and a type identifier.
+priv fn check_documents(app: App, mut out: Vec<Problem>) {
     for i in 0..app.documents.len() {
         let d = app.documents[i]
-        if d.name.trim().is_empty() || controls(d.name) { wrong(mut out, "documents[$i].name", "a kind of document has a name, which Finder shows") }
-        if d.extensions.is_empty() { wrong(mut out, "documents[$i].extensions", "a kind of document has at least one extension") }
-        for j in 0..d.extensions.len() { if !made_of(d.extensions[j], "-_") { wrong(mut out, "documents[$i].extensions[$j]", "\"${d.extensions[j]}\" is not an extension: write it without the dot") } }
-        if !made_of(d.uti, ".-") || !d.uti.contains(".") { wrong(mut out, "documents[$i].uti", "\"${d.uti}\" is not a type identifier, as com.example.app.list") }
+        if d.name.trim().is_empty() || has_control(d.name) {
+            report(mut out, "documents[$i].name", "a kind of document has a name, which Finder shows")
+        }
+        if d.extensions.is_empty() { report(mut out, "documents[$i].extensions", "a kind of document has at least one extension") }
+        for j in 0..d.extensions.len() {
+            if !only_has(d.extensions[j], "-_") {
+                report(mut out, "documents[$i].extensions[$j]", "\"${d.extensions[j]}\" is not an extension: write it without the dot")
+            }
+        }
+        if !only_has(d.uti, ".-") || !d.uti.contains(".") {
+            report(mut out, "documents[$i].uti", "\"${d.uti}\" is not a type identifier, as com.example.app.list")
+        }
     }
+}
+
+/// The usage strings: each a key of Apple's and a sentence.
+priv fn check_usage(app: App, mut out: Vec<Problem>) {
     for i in 0..app.usage.len() {
         let u = app.usage[i]
-        if !(u.key.starts_with("NS") && u.key.ends_with("UsageDescription") && made_of(u.key, "")) { wrong(mut out, "usage[$i].key", "\"${u.key}\" is not a usage key, as NSCameraUsageDescription") }
-        if u.why.trim().is_empty() || controls(u.why) { wrong(mut out, "usage[$i].why", "${u.key} needs a sentence: macOS refuses the request without one") }
+        if !(u.key.starts_with("NS") && u.key.ends_with("UsageDescription") && only_has(u.key, "")) {
+            report(mut out, "usage[$i].key", "\"${u.key}\" is not a usage key, as NSCameraUsageDescription")
+        }
+        if u.why.trim().is_empty() || has_control(u.why) {
+            report(mut out, "usage[$i].why", "${u.key} needs a sentence: macOS refuses the request without one")
+        }
     }
+}
+
+/// The app's entitlements, then each helper: its name, where it comes from and its entitlements.
+priv fn check_helpers(app: App, mut out: Vec<Problem>) {
     check_entitlements(mut out, "entitlements", app.entitlements)
     for i in 0..app.helpers.len() {
         let h = app.helpers[i]
-        if !made_of(h.name, "-_.") || h.name.starts_with(".") { wrong(mut out, "helpers[$i].name", "\"${h.name}\" is not a program's name") }
-        for j in 0..i { if app.helpers[j].name.lower() == h.name.lower() { wrong(mut out, "helpers[$i].name", "two helpers are named ${h.name}") } }
-        if h.entry.is_empty() == h.file.is_empty() { wrong(mut out, "helpers[$i]", "${h.name} is either built from an entry or copied from a file, one of the two") }
-        if !h.entry.is_empty() && (!made_of(h.entry, "._") || !h.entry.contains(".")) { wrong(mut out, "helpers[$i].entry", "\"${h.entry}\" is not a main of the package, as app.sync.main") }
+        if !only_has(h.name, "-_.") || h.name.starts_with(".") {
+            report(mut out, "helpers[$i].name", "\"${h.name}\" is not a program's name")
+        }
+        for j in 0..i {
+            if app.helpers[j].name.lower() == h.name.lower() {
+                report(mut out, "helpers[$i].name", "two helpers are named ${h.name}")
+            }
+        }
+        if h.entry.is_empty() == h.file.is_empty() {
+            report(mut out, "helpers[$i]", "${h.name} is either built from an entry or copied from a file, one of the two")
+        }
+        if !h.entry.is_empty() && (!only_has(h.entry, "._") || !h.entry.contains(".")) {
+            report(mut out, "helpers[$i].entry", "\"${h.entry}\" is not a main of the package, as app.sync.main")
+        }
         check_entitlements(mut out, "helpers[$i].entitlements", h.entitlements)
     }
+}
+
+/// The resources: each from inside the app's folder to inside Resources.
+priv fn check_resources(app: App, mut out: Vec<Problem>) {
     for i in 0..app.resources.len() {
         let r = app.resources[i]
-        if r.from.is_empty() || r.from.starts_with("/") { wrong(mut out, "resources[$i].from", "a resource names a file or a folder from the app's folder") }
-        if leaves(r.to) { wrong(mut out, "resources[$i].to", "\"${r.to}\" is not inside Resources") }
-        if is_pattern(r.to) { wrong(mut out, "resources[$i].to", "\"${r.to}\" is where files go: only from is a pattern") }
+        if r.from.is_empty() || r.from.starts_with("/") {
+            report(mut out, "resources[$i].from", "a resource names a file or a folder from the app's folder")
+        }
+        if escapes_folder(r.to) { report(mut out, "resources[$i].to", "\"${r.to}\" is not inside Resources") }
+        if is_pattern(r.to) { report(mut out, "resources[$i].to", "\"${r.to}\" is where files go: only from is a pattern") }
     }
+}
+
+/// How a release is named and served: the files' names, the channel, the address, the hooks and the systems.
+priv fn check_release(app: App, mut out: Vec<Problem>) {
     let plain = app.artifact.replace("{name}", "").replace("{version}", "").replace("{build}", "").replace("{arch}", "").replace("{channel}", "").replace("{ext}", "")
     if !app.artifact.contains("{version}") || !app.artifact.ends_with(".{ext}") {
-        wrong(mut out, "artifact", "the files' name needs {version}, or two releases would share one, and ends in .{ext}")
-    } else if !plain.is_empty() && !made_of(plain, "-_.+") {
-        wrong(mut out, "artifact", "only {name} {version} {build} {arch} {channel} {ext}, letters, digits and - _ . + make a file's name")
+        report(mut out, "artifact", "the files' name needs {version}, or two releases would share one, and ends in .{ext}")
+    } else if !plain.is_empty() && !only_has(plain, "-_.+") {
+        report(mut out, "artifact", "only {name} {version} {build} {arch} {channel} {ext}, letters, digits and - _ . + make a file's name")
     }
-    if !made_of(app.channel, "-") || !begins(app.channel) { wrong(mut out, "channel", "\"${app.channel}\" is not a channel's name: letters, digits and hyphens, no hyphen first") }
+    if !only_has(app.channel, "-") || !starts_alnum(app.channel) {
+        report(mut out, "channel", "\"${app.channel}\" is not a channel's name: letters, digits and hyphens, no hyphen first")
+    }
     if !app.base_url.is_empty() && !(update.is_address(app.base_url) && app.base_url.ends_with("/") && app.base_url.len() > 9) {
-        wrong(mut out, "base_url", "the files are served over https, from a folder's address ending in /, with no question mark in it (to try updates on this Mac: http://127.0.0.1:<port>/)")
+        report(mut out, "base_url", "the files are served over https, from a folder's address ending in /, with no question mark in it (to try updates on this Mac: http://127.0.0.1:<port>/)")
     }
-    for i in 0..app.hooks.len() { if app.hooks[i].run.is_empty() { wrong(mut out, "hooks[$i].run", "a hook at ${app.hooks[i].at.name()} has no command") } }
-    if app.systems.is_empty() { wrong(mut out, "systems", "an app is made for one system at least: .Mac, .Linux") }
+    for i in 0..app.hooks.len() {
+        if app.hooks[i].run.is_empty() { report(mut out, "hooks[$i].run", "a hook at ${app.hooks[i].at.name()} has no command") }
+    }
+    if app.systems.is_empty() { report(mut out, "systems", "an app is made for one system at least: .Mac, .Linux") }
+}
+
+/// What only a Linux package says, and what Linux asks of the fields above. Nothing when the app is not for Linux.
+priv fn check_linux(app: App, mut out: Vec<Problem>) {
     if app.systems.contains(.Linux) {
         let l = app.linux
-        if !l.key.is_empty() && !update.is_key(l.key) { wrong(mut out, "linux.key", "it is not the public half of a key: ./marrow key makes one and writes it here") }
-        if l.key.is_empty() && !app.base_url.is_empty() { wrong(mut out, "linux.key", "an app that updates itself needs its maker's key: ./marrow key makes one and writes it here") }
-        if controls(l.maker) || controls(l.summary) { wrong(mut out, "linux.${if controls(l.maker) { "maker" } else { "summary" }}", "it is one line") }
-        for i in 0..l.categories.len() { if !made_of(l.categories[i], "-") { wrong(mut out, "linux.categories[$i]", "\"${l.categories[i]}\" is not a category of the menu, as Office or Utility") } }
-        if !app.artifact.contains("{arch}") { wrong(mut out, "artifact", "Linux has a file for each processor: the files' name needs {arch}, or two would share one") }
-        if app.icon.ends_with(".icns") { wrong(mut out, "icon", "Linux reads no .icns: one PNG, 1024 a side, or an .iconset serves both systems") }
-        if app.name.contains("\"") || app.name.contains("\\") { wrong(mut out, "name", "quotes and backslashes have a meaning of their own in Linux's menu") }
+        if !l.key.is_empty() && !update.is_key(l.key) {
+            report(mut out, "linux.key", "it is not the public half of a key: ./marrow key makes one and writes it here")
+        }
+        if l.key.is_empty() && !app.base_url.is_empty() {
+            report(mut out, "linux.key", "an app that updates itself needs its maker's key: ./marrow key makes one and writes it here")
+        }
+        if has_control(l.maker) || has_control(l.summary) {
+            report(mut out, "linux.${if has_control(l.maker) { "maker" } else { "summary" }}", "it is one line")
+        }
+        for i in 0..l.categories.len() {
+            if !only_has(l.categories[i], "-") {
+                report(mut out, "linux.categories[$i]", "\"${l.categories[i]}\" is not a category of the menu, as Office or Utility")
+            }
+        }
+        if !app.artifact.contains("{arch}") {
+            report(mut out, "artifact", "Linux has a file for each processor: the files' name needs {arch}, or two would share one")
+        }
+        if app.icon.ends_with(".icns") {
+            report(mut out, "icon", "Linux reads no .icns: one PNG, 1024 a side, or an .iconset serves both systems")
+        }
+        if app.name.contains("\"") || app.name.contains("\\") {
+            report(mut out, "name", "quotes and backslashes have a meaning of their own in Linux's menu")
+        }
     }
+}
+
+/// The disk image's window: its size, and the icons inside it.
+priv fn check_dmg(app: App, mut out: Vec<Problem>) {
     let d = app.dmg
-    if d.width < 300 || d.width > 2000 { wrong(mut out, "dmg.width", "the window is 300 to 2000 wide") }
-    if d.height < 200 || d.height > 1500 { wrong(mut out, "dmg.height", "the window is 200 to 1500 high") }
-    if d.icon_size < 16 || d.icon_size > 512 { wrong(mut out, "dmg.icon_size", "icons are 16 to 512 points") }
-    if d.app_x > d.width { wrong(mut out, "dmg.app_x", "the app's icon stands outside the window") }
-    if d.app_y > d.height { wrong(mut out, "dmg.app_y", "the app's icon stands outside the window") }
-    if d.apps_x > d.width { wrong(mut out, "dmg.apps_x", "the Applications folder stands outside the window") }
-    if d.apps_y > d.height { wrong(mut out, "dmg.apps_y", "the Applications folder stands outside the window") }
-    if !d.background.is_empty() && !d.background.ends_with(".png") { wrong(mut out, "dmg.background", "the background is one PNG") }
+    if d.width < 300 || d.width > 2000 { report(mut out, "dmg.width", "the window is 300 to 2000 wide") }
+    if d.height < 200 || d.height > 1500 { report(mut out, "dmg.height", "the window is 200 to 1500 high") }
+    if d.icon_size < 16 || d.icon_size > 512 { report(mut out, "dmg.icon_size", "icons are 16 to 512 points") }
+    if d.app_x > d.width { report(mut out, "dmg.app_x", "the app's icon stands outside the window") }
+    if d.app_y > d.height { report(mut out, "dmg.app_y", "the app's icon stands outside the window") }
+    if d.apps_x > d.width { report(mut out, "dmg.apps_x", "the Applications folder stands outside the window") }
+    if d.apps_y > d.height { report(mut out, "dmg.apps_y", "the Applications folder stands outside the window") }
+    if !d.background.is_empty() && !d.background.ends_with(".png") {
+        report(mut out, "dmg.background", "the background is one PNG")
+    }
+}
+
+/// Everything wrong with a description that can be told without reading a file. An empty list
+/// means the description can be built.
+///
+/// The checks run in the order of the fields, and each problem names its field as a path
+/// ("helpers[0].entry"), which `line_of` turns into a line of ship.blood.
+pub fn problems(app: App) -> Vec<Problem> {
+    let out: Vec<Problem> = []
+    check_identity(app, mut out)
+    check_schemes(app, mut out)
+    check_documents(app, mut out)
+    check_usage(app, mut out)
+    check_helpers(app, mut out)
+    check_resources(app, mut out)
+    check_release(app, mut out)
+    check_linux(app, mut out)
+    check_dmg(app, mut out)
     out
 }

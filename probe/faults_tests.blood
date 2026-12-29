@@ -128,10 +128,10 @@ impl ui.App<Did> for Trap {
                     Case.Marked => {
                         v.rect("editor", ui.Box { h: .Fixed { pt: 40.0 } })
                         v.on_click(Did.Typed)
-                        prim.types(mut v, edit.Editor {})
+                        prim.editor_mark(mut v, edit.Editor {})
                         v.rect("seam", ui.Box { h: .Fixed { pt: 6.0 } })
                         v.on_click(Did.Typed)
-                        prim.quiet(mut v, .Some(true))
+                        prim.no_ring(mut v, .Some(true))
                         v.button("b", "Send", Did.Press)
                     }
                     Case.OffBelow => {
@@ -294,7 +294,7 @@ test "38. a walk keeps the messages sent before it, and none of its own" {
     assert p.app.sent == [Did.ToField]
 }
 
-priv fn tabbed(p: Page<Trap, Did>, kind: prim.Kind, t: prim.Turn) -> str {
+priv fn tabbed(p: Page<Trap, Did>, kind: prim.FocusKind, t: prim.FocusUpdate) -> str {
     let out = Walked {}
     judge_tab(mut out, p, at_page("one"), kind, t)
     out.report()
@@ -303,15 +303,15 @@ priv fn tabbed(p: Page<Trap, Did>, kind: prim.Kind, t: prim.Turn) -> str {
 test "39. the ring Tab should bring: on a control alone, and told as a move" {
     let p = trap(.One)
     let one = at_page("one")
-    let moved = Option.Some(prim.Moved { from: ui.Id.none(), to: one, gone: false, came: prim.Came.Keys })
-    assert tabbed(p, .Control, prim.Turn { moved, ring: one }).is_empty()
-    assert tabbed(p, .Text, prim.Turn { moved }).is_empty() && tabbed(p, .Quiet, prim.Turn { moved }).is_empty()
-    assert tabbed(p, .Control, prim.Turn { moved }).contains("expected the ring on it; got no ring")
-    assert tabbed(p, .Text, prim.Turn { moved, ring: one }).contains("expected no ring (it is text or quiet); got the ring on button \"One\"")
-    assert tabbed(p, .Control, prim.Turn { ring: one }).contains("expected its focus told as a move; got no move")
+    let moved = Option.Some(prim.FocusMove { from: ui.Id.none(), to: one, gone: false, source: prim.FocusSource.Keys })
+    assert tabbed(p, .Control, prim.FocusUpdate { moved, ring: one }).is_empty()
+    assert tabbed(p, .Text, prim.FocusUpdate { moved }).is_empty() && tabbed(p, .Quiet, prim.FocusUpdate { moved }).is_empty()
+    assert tabbed(p, .Control, prim.FocusUpdate { moved }).contains("expected the ring on it; got no ring")
+    assert tabbed(p, .Text, prim.FocusUpdate { moved, ring: one }).contains("expected no ring (it is text or quiet); got the ring on button \"One\"")
+    assert tabbed(p, .Control, prim.FocusUpdate { ring: one }).contains("expected its focus told as a move; got no move")
 }
 
-priv fn blurred(gone: prim.Turn, after: prim.Turn) -> Vec<str> {
+priv fn blurred(gone: prim.FocusUpdate, after: prim.FocusUpdate) -> Vec<str> {
     let out = Walked {}
     judge_blur(mut out, "button", at_page("one"), gone, after)
     [f.got.clone() for f in out.faults]
@@ -319,12 +319,12 @@ priv fn blurred(gone: prim.Turn, after: prim.Turn) -> Vec<str> {
 
 test "40. a blur should be told once, as the control goes" {
     let id = at_page("one")
-    let gone = prim.Turn { moved: .Some(prim.Moved { from: id, to: ui.Id.none(), gone: true, came: prim.Came.Keys }) }
-    assert blurred(gone, prim.Turn {}).is_empty()
-    assert blurred(prim.Turn {}, prim.Turn {}) == ["no move told"]
+    let gone = prim.FocusUpdate { moved: .Some(prim.FocusMove { from: id, to: ui.Id.none(), gone: true, source: prim.FocusSource.Keys }) }
+    assert blurred(gone, prim.FocusUpdate {}).is_empty()
+    assert blurred(prim.FocusUpdate {}, prim.FocusUpdate {}) == ["no move told"]
     assert blurred(gone, gone) == ["told again"]
-    let stayed = prim.Turn { moved: .Some(prim.Moved { from: id, to: ui.Id.none(), gone: false, came: prim.Came.Keys }) }
-    assert blurred(stayed, prim.Turn {}) == ["another move told"]
+    let stayed = prim.FocusUpdate { moved: .Some(prim.FocusMove { from: id, to: ui.Id.none(), gone: false, source: prim.FocusSource.Keys }) }
+    assert blurred(stayed, prim.FocusUpdate {}) == ["another move told"]
 }
 
 test "48. an editor and a divider marked for what they are need no naming: not ringed, not given back from, and the editor is home" {
@@ -333,14 +333,14 @@ test "48. an editor and a divider marked for what they are need no naming: not r
     assert w.report() == ""
     assert w.stops == 3 && w.pressed == 1 && w.unreached.len() == 0
     let f = fresh()
-    let kinds: Vec<prim.Kind> = []
+    let kinds: Vec<prim.FocusKind> = []
     for _ in 0..3u64 {
         p.tab()
         let t = turn(mut f, mut p, Model {}, true, ui.Id.none())
         kinds.push(f.kind)
-        assert t.ring.is_none() == (f.kind != prim.Kind.Control)
+        assert t.ring.is_none() == (f.kind != prim.FocusKind.Control)
     }
-    assert kinds == [prim.Kind.Text, prim.Kind.Quiet, prim.Kind.Control]
+    assert kinds == [prim.FocusKind.Text, prim.FocusKind.Quiet, prim.FocusKind.Control]
 }
 
 test "49. a disabled control out of view is counted as one the walk did not hold" {
@@ -362,9 +362,9 @@ test "51. each stop a press was tried on is looked at behind another app too, wh
     let p = trap(.One)
     let one = at_page("one")
     let out = Walked {}
-    judge_behind(mut out, p, one, prim.Turn {})
+    judge_behind(mut out, p, one, prim.FocusUpdate {})
     assert out.faults.is_empty() && out.behind == 1
-    judge_behind(mut out, p, one, prim.Turn { ring: one })
+    judge_behind(mut out, p, one, prim.FocusUpdate { ring: one })
     assert broke(out) == [Rule.PressRing] && out.faults[0].text().contains("expected no ring while the window is behind another app; got the ring on button \"One\"")
 }
 

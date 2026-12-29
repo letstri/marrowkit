@@ -1,10 +1,25 @@
 namespace panes
 
-/// How a `textarea` stands: its `name` to a screen reader (its label's words), a `placeholder` while it is
-/// empty, how many lines it shows at `least` and at `most` (it grows between them with what it holds, then
-/// scrolls), whether what it holds is `refused`, what Enter does (`enter`) and whether it is written in, only
-/// read, or off (`how`).
-pub struct Textarea { name: str, placeholder: str = "", least: u64 = 3, most: u64 = 8, refused: bool = false, enter: prim.Enter = .Line, how: prim.Use = .Write }
+// The multi-line text field. It grows with its content between a least and a most number of
+// lines, then scrolls. `TextareaOpts` holds its options; `textarea` draws it.
+
+/// What a `textarea` call may leave out, given by name at its end:
+/// `textarea(mut v, "note", "Note", a.note, 320.0, a.root, t, send, placeholder: "Write here", most: 16)`.
+///
+/// - `placeholder`: shown while it is empty.
+/// - `least` and `most`: how many lines it shows. It grows between them with what it holds,
+///   then scrolls.
+/// - `refused`: what it holds is invalid.
+/// - `enter`: what Enter does.
+/// - `how`: written in, only read, or off.
+pub struct TextareaOpts {
+    placeholder: str = "",
+    least: u64 = 3,
+    most: u64 = 8,
+    refused: bool = false,
+    enter: prim.Enter = .Line,
+    how: prim.Use = .Write,
+}
 
 /// How far its words sit in from its top and foot.
 pub const TEXTAREA_PAD: f32 = SPACE_3
@@ -15,7 +30,17 @@ pub const TEXTAREA_LINE_H: f32 = 20.0
 /// What was written in `a`, `w` wide in the `Outline` field's box, keyed `key`. Put it in `labelled` for its
 /// label, its help or its error; a count of what it holds is the app's own words there. `r` is the root its
 /// scroll view is read by.
-pub fn textarea<Msg>(mut v: ui.View<Msg>, key: str, o: Textarea, a: prim.Lines, w: f32, r: prim.Root, t: Theme, send: |move prim.LinesMsg| -> Msg) {
+pub fn textarea<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    name: str,
+    a: prim.Lines,
+    w: f32,
+    r: prim.Root,
+    t: Theme,
+    send: |move prim.LinesMsg| -> Msg,
+    o: TextareaOpts = TextareaOpts {},
+) {
     let under = v.scope_id()
     let home = textarea_field(under, key)
     let focused = t.at == home && o.how != .Off
@@ -29,7 +54,12 @@ pub fn textarea<Msg>(mut v: ui.View<Msg>, key: str, o: Textarea, a: prim.Lines, 
     let h = lines.to_f32() * TEXTAREA_LINE_H + TEXTAREA_PAD * 2.0
     let least = h
     let words = if off { t.dimmed(t.muted) } else { t.fg }
-    let inks = prim.EditInk { text: ink(mut v, TEXT_MD, SANS, words), hint: ink(mut v, TEXT_MD, SANS, if off { t.dimmed(t.muted) } else { t.muted }), selection: v.style(ui.Style { bg: .Some(t.selection), corners: .Sharp }), caret: v.style(ui.Style { bg: .Some(if o.how == .Write { t.primary } else { t.body_clear }), corners: .Sharp }) }
+    let inks = prim.EditInk {
+        text: ink(mut v, TEXT_MD, SANS, words),
+        hint: ink(mut v, TEXT_MD, SANS, if off { t.dimmed(t.muted) } else { t.muted }),
+        selection: v.style(ui.Style { bg: .Some(t.selection), corners: .Sharp }),
+        caret: v.style(ui.Style { bg: .Some(if o.how == .Write { t.primary } else { t.body_clear }), corners: .Sharp }),
+    }
     let surface = field_surface(t, .Outline, focused, o.refused)
     let box = v.style(if off { ui.Style { hover_border: surface.border, ..surface } } else { surface })
     let hint = prim.ellipsize(mut v, o.placeholder, font, room)
@@ -38,7 +68,12 @@ pub fn textarea<Msg>(mut v: ui.View<Msg>, key: str, o: Textarea, a: prim.Lines, 
             v.stack("field", ui.Box { w: .Fill, min_h: least }) { mut v =>
                 // Where the caret's line is, for the scroll view to follow.
                 v.col("at", ui.Box { w: .Fill, pad: ui.Insets { top: TEXTAREA_PAD + row.to_f32() * TEXTAREA_LINE_H } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: TEXTAREA_LINE_H } }) }
-                v.col("words", ui.Box { w: .Fill, pad: ui.Insets { left: FIELD_INSET, right: FIELD_INSET, top: TEXTAREA_PAD, bottom: TEXTAREA_PAD } }) { mut v =>
+                v.col("words", ui.Box { w: .Fill, pad: ui.Insets {
+                    left: FIELD_INSET,
+                    right: FIELD_INSET,
+                    top: TEXTAREA_PAD,
+                    bottom: TEXTAREA_PAD,
+                } }) { mut v =>
                     prim.draw_editor(mut v, "lines", l, a.e, hint, focused, inks)
                     v.decorative()
                 }
@@ -48,11 +83,15 @@ pub fn textarea<Msg>(mut v: ui.View<Msg>, key: str, o: Textarea, a: prim.Lines, 
                 let (enter, how) = (o.enter, o.how)
                 prim.hears(mut v, { move e =>
                     let ev = ui.InputEvent { x: e.x - FIELD_INSET, y: e.y - TEXTAREA_PAD, ..e }
-                    if prim.lines_input(l, ev, enter, how, composing) is .Some(m) { ui.Reply.Send(send(move m)) } else { ui.Reply.Pass }
+                    if prim.lines_input(l, ev, enter, how, composing) is .Some(m) {
+                        ui.Reply.Send(send(move m))
+                    } else {
+                        ui.Reply.Pass
+                    }
                 })
-                prim.types(mut v, a.e)
+                prim.editor_mark(mut v, a.e)
             }
-            prim.writes(mut v, if o.name.is_empty() { o.placeholder } else { o.name }, a.e.text, match o.how { .Write => 0u8, .Read => ui.READ_ONLY, .Off => ui.DISABLED })
+            prim.writes(mut v, if name.is_empty() { o.placeholder } else { name }, a.e.text, match o.how { .Write => 0u8, .Read => ui.READ_ONLY, .Off => ui.DISABLED })
         }
     }
 }

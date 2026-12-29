@@ -2,16 +2,16 @@ namespace flow
 
 test "a resource is pending, then ready, then refreshing with what it had, or failed and why" {
     let r = Resource<str> {}
-    assert r.pending()
+    assert r.is_pending()
     r.ask(10)
-    r.got(move "a", 20)
-    assert r.now == Loaded.Ready("a") && !r.pending() && r.came == 20
+    r.resolve(move "a", 20)
+    assert r.state == Loaded.Ready("a") && !r.is_pending() && r.settled_at == 20
     r.ask(30)
-    assert r.now == Loaded.Refreshing("a") && !r.pending()
+    assert r.state == Loaded.Refreshing("a") && !r.is_pending()
     r.fail("no answer", 40)
-    assert r.why() == "no answer" && r.phase(40) == .Failed
+    assert r.error() == "no answer" && r.phase(40) == .Failed
     r.ask(50)
-    assert r.pending()
+    assert r.is_pending()
 }
 
 test "a boundary waits blank, then shows its fallback, and holds one it showed" {
@@ -26,7 +26,7 @@ test "a boundary waits blank, then shows its fallback, and holds one it showed" 
     assert suspense_phase(false, 0, 900 * ms, 900 * ms) == .Shown
     // Refreshing shows what it had: never a fallback.
     let r = Resource<u64> {}
-    r.got(move 3, 0)
+    r.resolve(move 3, 0)
     r.ask(1000 * ms)
     assert r.phase(2000 * ms) == .Shown
 }
@@ -42,18 +42,18 @@ test "a resource is due when never asked, stale, failed a while ago, or silent t
     r.ask(100 * s)
     assert !r.due(100 * s, every, retry) && !r.due(110 * s - 1, every, retry) && r.due(110 * s, every, retry)
     // Its answer came: fresh for `every` from then.
-    r.got(move 3, 105 * s)
+    r.resolve(move 3, 105 * s)
     assert !r.due(105 * s, every, retry) && !r.due(165 * s - 1, every, retry) && r.due(165 * s, every, retry)
     // Refreshing keeps what it had and is an ask out.
     r.ask(165 * s)
-    assert r.now == Loaded.Refreshing(3) && !r.due(170 * s, every, retry) && r.due(175 * s, every, retry)
+    assert r.state == Loaded.Refreshing(3) && !r.due(170 * s, every, retry) && r.due(175 * s, every, retry)
     // Failed: again after `retry` from the failure, not `every`.
     r.fail("no answer", 168 * s)
     assert !r.due(168 * s, every, retry) && !r.due(178 * s - 1, every, retry) && r.due(178 * s, every, retry)
     // Asked again after a failure it is pending, and the answer makes it fresh again.
     r.ask(178 * s)
-    assert r.pending() && !r.due(179 * s, every, retry)
-    r.got(move 4, 180 * s)
+    assert r.is_pending() && !r.due(179 * s, every, retry)
+    r.resolve(move 4, 180 * s)
     assert !r.due(239 * s, every, retry) && r.due(240 * s, every, retry)
 }
 
@@ -61,12 +61,12 @@ test "due with no retry never asks twice while an ask is out, and a clock set ba
     let r = Resource<u64> {}
     r.ask(50)
     assert !r.due(std.i64.MAX, 10, std.i64.MAX)
-    r.got(move 1, 60)
+    r.resolve(move 1, 60)
     // The clock went back: it is not older than `every`.
     assert !r.due(20, 10, 5) && r.due(70, 10, 5)
     // `every` of 0 is always due once it is there; one held from a file is as old as its `came`.
     assert r.due(60, 0, 5)
-    let kept = Resource<u64> { now: .Ready(7), asked: 1000, came: 1000 }
+    let kept = Resource<u64> { state: .Ready(7), asked_at: 1000, settled_at: 1000 }
     assert !kept.due(1009, 10, 5) && kept.due(1010, 10, 5)
 }
 
@@ -81,8 +81,8 @@ test "a loop over due asks at once, a while after a failure, then each time the 
             asks.push(now / s)
         }
         // Each answer takes two seconds; the first is a failure.
-        if facts.asked == now - 2 * s && facts.came == 0 {
-            if asks.len() == 1 { facts.fail("offline", now) } else { facts.got(move 1, now) }
+        if facts.asked_at == now - 2 * s && facts.settled_at == 0 {
+            if asks.len() == 1 { facts.fail("offline", now) } else { facts.resolve(move 1, now) }
         }
         now += s
     }

@@ -8,7 +8,7 @@ import { after, done, elsewhere, holds, join, mkdirSync, ran, read, released, rm
 const app = stand()
 const dist = join(tmp, "dist")
 const marrow = (...words: string[]) => ran(["./marrow", ...words, "--dist", dist], app)
-const made = released(["release", "--build-number", "41", "--dist", dist], app)
+const made = released(["build", "--build-number", "41", "--dist", dist], app)
 holds("the stand-in is built", made.code === 0, made.out)
 
 const bundle = join(dist, "Stand In.app")
@@ -88,7 +88,7 @@ if (elsewhere) {
   const sound = ran(["fsck_hfs", "-fn", disk])
   holds("the image's volume is sound", sound.code === 0 && sound.out.includes("appears to be OK"), disk + "\n" + sound.out)
   writeFileSync(join(app, "ship.blood"), description.replace('min_macos: "15.2",', () => 'min_macos: "15.2", lto: "full",'))
-  const whole = released(["build", "--build-number", "41", "--dist", dist], app)
+  const whole = released(["build", "--app", "--build-number", "41", "--dist", dist], app)
   holds("link-time optimization is done there too", whole.code === 0 && whole.out.includes("--lto full"), whole.out)
   holds("and what it made runs", run([join(bundle, "Contents/MacOS/stand-sync")]).includes("sync, beside "))
   writeFileSync(join(app, "ship.blood"), description)
@@ -96,19 +96,19 @@ if (elsewhere) {
   const main = read(join(app, "main.blood"))
   writeFileSync(join(app, "package.blood"), manifest.replace("symbols: []", () => 'symbols: ["no_such_function"]'))
   writeFileSync(join(app, "main.blood"), main.replace("        live()\n", () => "        live()\n        provide { Nobody } { Nobody.asked().to_u8() }\n") + '\nextern service Nobody { fn asked() -> i32 = "no_such_function"; }\n')
-  const missing = released(["build", "--dist", dist], app)
+  const missing = released(["build", "--app", "--dist", dist], app)
   holds("a function nobody has stops the build by its name", missing.code !== 0 && /undefined symbol: _?no_such_function/.test(missing.out) && missing.out.includes("next: if a symbol above is undefined, it is misspelt"), missing.out)
   writeFileSync(join(app, "main.blood"), main)
   writeFileSync(join(app, "package.blood"), manifest)
   const inside = (script: string) => ran(["sh", elsewhere, tmp, app, "sh", "-c", script], app)
-  const bent = inside("for f in ~/.cache/marrow/macos-*/clang; do echo >> $f; done && ./marrow build --for macos --dist " + dist)
+  const bent = inside("for f in ~/.cache/marrow/macos-*/clang; do echo >> $f; done && ./marrow build --app --for macos --dist " + dist)
   holds("parts that were changed are thrown away and not used", bent.code !== 0 && bent.out.includes("were changed, so they were thrown away") && !bent.out.includes("blood build"), bent.out)
-  const strange = inside("tar -czf /tmp/other.tar.gz ship.blood && ./marrow build --for macos --parts /tmp/other.tar.gz --dist " + dist)
+  const strange = inside("tar -czf /tmp/other.tar.gz ship.blood && ./marrow build --app --for macos --parts /tmp/other.tar.gz --dist " + dist)
   holds("an archive marrow does not know is not taken", strange.code === 2 && strange.out.includes("is not the archive of parts marrow knows"), strange.out)
-  const none = inside("MARROW_PARTS= ./marrow build --for macos --dist " + dist)
+  const none = inside("MARROW_PARTS= ./marrow build --app --for macos --dist " + dist)
   holds("with no parts it says so, with the way on", none.code === 2 && none.out.includes("are not on this machine") && none.out.includes("next: name their archive with --parts, or build on a Mac"), none.out)
   writeFileSync(join(app, "package.blood"), manifest.replace('frameworks: ["AppKit"]', () => 'frameworks: ["AppKit"], c_sources: ["true.c"]'))
-  const own = released(["release", "--dist", dist], app)
+  const own = released(["build", "--dist", dist], app)
   holds("an app with C of its own is refused before anything runs, with the way on", own.code === 2 && !own.out.includes("  > ") && own.out.includes("which only a Mac may compile") && own.out.includes("next: build it on a Mac"), own.out)
   done("the application made on Linux, field by field")
   process.exit(0)
@@ -120,7 +120,7 @@ function refused(what: string, from: string, to: string, says: string, ...words:
   holds("the change is made: " + what, right.split(from).length === 2)
   writeFileSync(join(app, "ship.blood"), right.replace(from, () => to))
   const line = right.slice(0, right.indexOf(from)).split("\n").length
-  const r = marrow("build", "--build-number", "41", ...words)
+  const r = marrow("build", "--app", "--build-number", "41", ...words)
   holds(what + " is told by its line", r.code !== 0 && r.out.includes("ship.blood:" + line + ": " + says), r.out)
   return r
 }
@@ -138,7 +138,7 @@ unbuilt(refused("a background of another size", '"ground.png", width: 600', '"ic
 rmSync(join(app, "made"), { recursive: true })
 holds("config says which file is not there yet", (writeFileSync(join(app, "ship.blood"), right), marrow("config").out).includes("resource   made/now.txt (not there yet"))
 writeFileSync(join(app, "ship.blood"), right.replace("marrow.Step.BeforeBuild", "marrow.Step.AfterSign"))
-const unmade = marrow("build", "--build-number", "41")
+const unmade = marrow("build", "--app", "--build-number", "41")
 holds("with no hook to make it, it is refused at once", unmade.out.includes("resources[3].from: there is no made/now.txt"), unmade.out)
 early(unmade)
 early(refused("an optimization there is none of", 'min_macos: "15.2",', 'lto: "fat",', 'lto: "fat" is not "thin" or "full"'))
@@ -154,7 +154,7 @@ const dots = (f: string) => { run(["sips", "-s", "format", "bmp", f, "--out", jo
 const alike = (a: Buffer, b: Buffer) => a.every((x, i) => a[i | 3] < 255 || Math.abs(x - b[i]) < 3)
 const iconed = (icon: string) => {
   writeFileSync(join(app, "ship.blood"), right.replace('icon: "icon.png"', 'lto: "full", icon: "' + icon + '"'))
-  const r = marrow("build", "--build-number", "41")
+  const r = marrow("build", "--app", "--build-number", "41")
   holds("built with " + icon, r.code === 0, r.out)
   return r
 }
@@ -172,13 +172,13 @@ rmSync(join(drawn, "icon_512x512.png"))
 unbuilt(refused("an iconset that lacks a size", '"icon.png"', '"drawn.iconset"', "icon: drawn.iconset has no icon_512x512.png"))
 run(["cp", join(app, "LICENCE"), join(app, "drawn.icns")])
 unbuilt(refused("an .icns that is none", '"icon.png"', '"drawn.icns"', "icon: drawn.icns is not an icon file"))
-const typo = (() => { writeFileSync(join(app, "ship.blood"), right.replace("copyright:", "copyrite:")); return marrow("build") })()
+const typo = (() => { writeFileSync(join(app, "ship.blood"), right.replace("copyright:", "copyrite:")); return marrow("build", "--app") })()
 holds("a misspelt field is refused by the compiler at its line", typo.code !== 0 && /ship\.blood:\d+/.test(typo.out) && typo.out.includes("copyrite"), typo.out)
 writeFileSync(join(app, "ship.blood"), right.replace('cp steps', () => 'ln -s /etc/hosts \\"$$MARROW_APP/Contents/Resources/link\\"; cp steps'))
-const linked = marrow("build", "--build-number", "41")
+const linked = marrow("build", "--app", "--build-number", "41")
 holds("a link in the bundle is refused", linked.code === 1 && linked.out.includes("the bundle holds links"), linked.out)
 writeFileSync(join(app, "ship.blood"), right)
-holds("a build number that is none", marrow("build", "--build-number", "1.2").code === 2)
+holds("a build number that is none", marrow("build", "--app", "--build-number", "1.2").code === 2)
 for (const words of [["--channel", "--json"], ["--channel", "--no-timestamp"], ["--channel"], ["--notes", "--rollout", "5"]]) {
   const r = ran(["./marrow", "config", ...words], app)
   holds("a flag is never read as another's value: " + words.join(" "), r.code === 2 && r.out.includes(words[0] + " needs a value"), r.out)
@@ -201,16 +201,17 @@ holds("a channel does not begin with a hyphen", ran(["./marrow", "config", "--ch
 
   writeFileSync(join(app, "package.blood"), manifest.replace(/ *\/\/ Stands in.*\n.*ffi: .*\n/, "    // It does not use ui.app.\n"))
   holds("a program of nothing but Blood", !read(join(app, "package.blood")).includes("ffi:"))
-  for (const verb of ["doctor", "build", "release"]) {
-    const r = ask(verb)
+  for (const words of [["doctor"], ["build", "--app"], ["build"]]) {
+    const verb = words.join(" ")
+    const r = ask(...words)
     same(verb + " says that it has no window", [r.code, last(r)], [6, { ok: false, code: 6, error: none, next: "", cause: "noWindow", kind: "none" }])
     holds("and has run nothing", !r.out.includes("  > ") && !existsSync(at), r.out)
   }
-  holds("a person reads the same", marrow("release").out.includes("marrow: " + none))
+  holds("a person reads the same", marrow("build").out.includes("marrow: " + none))
 
   writeFileSync(join(app, "package.blood"), manifest.replace(link, "macos: Link {}"))
   same("one that may have a window is asked nothing yet", last(ask("doctor")).kind, "unknown")
-  const built = ask("release", "--build-number", "41")
+  const built = ask("build", "--build-number", "41")
   same("the built program tells", [built.code, last(built).cause, last(built).kind, last(built).error], [6, "noWindow", "none", "This project has no window (its program does not link AppKit). marrow makes apps with a window for now."])
   same("and nothing is made of it", readdirSync(at).filter((f) => f !== ".marrow"), [])
   writeFileSync(join(app, "package.blood"), manifest)
@@ -226,15 +227,15 @@ const about = JSON.parse(asked.out)
 same("it says its version and program, with no Blood and no build", [asked.code, about.marrow, about.version, about.program], [0, 1, "0.1.0", "stand"])
 same("and every command help lists", about.commands.map((c: { name: string }) => c.name), [...marrow("help").out.matchAll(/^  marrow (\w+)/gm)].map((m) => m[1]))
 holds("with what each does", about.commands.every((c: { args: string; does: string }) => typeof c.args === "string" && c.does.length > 5))
-const none = ran([script, "release"], "/", bare)
+const none = ran([script, "build"], "/", bare)
 holds("with no Blood it says how to get it", none.code === 2 && none.out.includes("next: "), none.out)
 same("it is found from any folder, and a command there is none of is refused", ran([script, "nonsense"], "/").code, 2)
-same("dev ends as the program ends", ran([script, "dev", "--", "--seven"], "/").code, 7)
-same("dev has the terminal", ran(["sh", "-c", "script -q /dev/null \"$0\" dev -- --terminal < /dev/null", script], "/").code, 0)
-holds("and without one has none", ran([script, "dev", "--", "--terminal"], "/").code !== 0)
+same("it ends as the command ends", ran([script, "--seven"], "/").code, 7)
+same("the command has the terminal", ran(["sh", "-c", "script -q /dev/null \"$0\" --terminal < /dev/null", script], "/").code, 0)
+holds("and without one has none", ran([script, "--terminal"], "/").code !== 0)
 // SIGTERM to ./marrow alone; what a terminal sends goes to all of its group.
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-  const k = spawn(script, ["dev", "--", "--wait"], { stdio: ["ignore", "pipe", "ignore"], detached: true })
+  const k = spawn(script, ["--wait"], { stdio: ["ignore", "pipe", "ignore"], detached: true })
   await new Promise((r) => k.stdout.once("data", r))
   const ended = new Promise<unknown>((r) => k.on("exit", (code, by) => r(by ?? code)))
   const kid = run(["pgrep", "-P", String(k.pid)]).trim()
@@ -263,27 +264,27 @@ const next = (r: { out: string }) => /^next: (.*)$/m.exec(r.out)?.[1]
 const nothing = with_ids(one, "doctor")
 holds("doctor asks no keychain unless it is told to", nothing.code === 0 && nothing.out.includes("unseen   certificate") && !nothing.out.includes("A Maker") && !existsSync(join(bin, "security.asked")), nothing.out)
 holds("and says how to get a certificate and a profile", nothing.out.includes("developer.apple.com/programs") && nothing.out.includes("store-credentials <name>"), nothing.out)
-same("and what works today", next(nothing), "./marrow release makes it for this Mac today; for others, once the two are there: ./marrow release --profile <name>")
+same("and what works today", next(nothing), "./marrow build makes it for this Mac today; for others, once the two are there: ./marrow build --profile <name>")
 holds("told to, it says that there is none", with_ids("", "doctor", "--profile", "notes").out.includes("absent   certificate: there is none"))
-same("with one that is named, the command", next(with_ids(one, "doctor", "--identity", "A Maker")), './marrow release --profile <name> --identity "A Maker"')
+same("with one that is named, the command", next(with_ids(one, "doctor", "--identity", "A Maker")), './marrow build --profile <name> --identity "A Maker"')
 holds("a name that is none's is told", with_ids(one, "doctor", "--identity", "C Maker").out.includes("absent   certificate: none is named C Maker"))
 holds("a profile that does not sign in is told", with_ids(one, "doctor", "--profile", "typo").out.includes("absent   notary: the profile typo"))
 const ready = with_ids(one, "doctor", "--profile", "notes")
-same("with both, the one command left", [next(ready), ready.out.includes("absent ")], ["./marrow release --profile notes", ready.out.includes("absent   gh")])
-same("with several, which has to be said", next(with_ids(one + other, "doctor", "--profile", "notes")), './marrow release --profile notes --identity "<one of the names above>"')
-same("and once it is", next(with_ids(one + other, "doctor", "--profile", "notes", "--identity", "B Maker")), './marrow release --profile notes --identity "B Maker"')
+same("with both, the one command left", [next(ready), ready.out.includes("absent ")], ["./marrow build --profile notes", false])
+same("with several, which has to be said", next(with_ids(one + other, "doctor", "--profile", "notes")), './marrow build --profile notes --identity "<one of the names above>"')
+same("and once it is", next(with_ids(one + other, "doctor", "--profile", "notes", "--identity", "B Maker")), './marrow build --profile notes --identity "B Maker"')
 holds("the one Developer ID is taken by itself", with_ids(one, "config", "--profile", "notes").out.includes("signs as   Developer ID Application: A Maker (ABCDE12345)"))
 same("it is looked for where --keychain says", (with_ids(one, "config", "--profile", "notes", "--keychain", "/k"), read(join(bin, "security.asked")).trim()), "find-identity -v -p codesigning /k")
 const several = with_ids(one + other, "config", "--profile", "notes")
 holds("of several none is guessed", several.code === 2 && several.out.includes("A Maker") && several.out.includes("B Maker"), several.out)
-holds("with none it is refused before anything is built", with_ids("", "release", "--profile", "notes").code === 2)
+holds("with none it is refused before anything is built", with_ids("", "build", "--profile", "notes").code === 2)
 rmSync(join(bin, "security.asked"))
 holds("without a profile a release is ad hoc, and no certificate is looked for", with_ids(one, "config").out.includes("signs as   -") && !existsSync(join(bin, "security.asked")))
-const gh = (says: string) => { writeFileSync(join(bin, "gh"), '#!/bin/sh\necho "$@" > "$0.asked"\n' + says + "\n", { mode: 0o755 }); return ran(["./marrow", "publish", "--build-number", "41", "--dist", dist], app, { PATH: bin + ":" + process.env.PATH }) }
-marrow("release", "--build-number", "41")
-const draft = gh("echo https://github.com/x")
-holds("publish makes a draft", draft.code === 0 && read(join(bin, "gh.asked")).startsWith("release create v0.1.0 --draft "), draft.out)
-same("not signed in and not reached are told apart", [gh("echo 'try gh auth login' >&2; exit 1").code, gh("echo 'could not resolve host' >&2; exit 1").code, gh("echo no >&2; exit 1").code], [3, 4, 1])
+// The verbs of before: each is refused in one line, before anything is read or made, so an old script puts nothing out.
+for (const [old, now] of [["release", "marrow build"], ["publish", "gh release create"], ["dev", "blood run"]]) {
+  const r = marrow(old, "--build-number", "41", "--identity", "A Maker", "--profile", "notes")
+  holds(old + " is refused, and says " + now, r.code === 2 && r.out.trim().split("\n").filter((l) => l.startsWith("marrow: ") || l.startsWith("next: ")).length === 1 && r.out.includes(now) && !r.out.includes("  > "), r.out)
+}
 // ---- marrow ci: the workflow, written once and written again
 
 const tree = join(tmp, "tree")
@@ -359,8 +360,8 @@ const bash = (text: string, at: string, env: Record<string, string>) => ran(["ba
     holds("the step runs", r.code === 0, r.out)
     return read(join(desk, "said")).trim().split("\n")
   }
-  same("the credential helper, the packages, then marrow", order("mac", "Release, ad hoc", "x"), ["gh auth setup-git", "blood pkg fetch", "marrow release --channel"])
-  same("a signed run signs the feed for each share, and with no token asks gh nothing", order("mac-signed", "Release, signed and notarized", ""), ["blood pkg fetch", "marrow release --channel  --rollout steps --profile marrow-notary --keychain /t/marrow.keychain-db"])
+  same("the credential helper, the packages, then marrow", order("mac", "Release, ad hoc", "x"), ["gh auth setup-git", "blood pkg fetch", "marrow build --channel"])
+  same("a signed run signs the feed for each share, and with no token asks gh nothing", order("mac-signed", "Release, signed and notarized", ""), ["blood pkg fetch", "marrow build --channel  --rollout steps --profile marrow-notary --keychain /t/marrow.keychain-db"])
 }
 
 // ---- The workflow's keys: its own step, as it is written, on a keychain made here
@@ -416,6 +417,6 @@ const bash = (text: string, at: string, env: Record<string, string>) => ran(["ba
 // own address is where a page is, said and never asked. On Linux an AppImage's runtime comes from GitHub, held to its SHA-256; freedesktop.org's
 // is the name of a form of file, never asked; github.com.helper is Git's own setting, in the workflow. scripts.blood is what a machine of GitHub's runs, not this tool.
 const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && f !== "scripts.blood").flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
-same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://cli.github.com", "https://developer.apple.com", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
+same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://developer.apple.com", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
 
 done("the application, field by field")
