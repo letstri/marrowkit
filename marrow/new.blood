@@ -1,0 +1,158 @@
+namespace marrow
+
+// marrow new: a new app in a folder of its own. It is the starter, a small whole app on the components, or with --bare one
+// window on Blood's ui alone.
+
+priv struct NewApp { pkg: str, title: str, id: str }
+
+/// The name and the identifier of an app that begins: `--name` and `--id`, else asked, else made of `pkg`, the program's name.
+priv fn named(args: Vec<str>, pkg: str) -> NewApp needs { std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let out = NewApp { pkg: pkg.clone(), title: flag_value(args, "--name"), id: flag_value(args, "--id") }
+    let words = pkg.replace("_", " ").trim().clone()
+    let title = "${words[0..1].upper()}${words[1..words.len()]}"
+    let id = "com.example.${pkg.replace("_", "-")}"
+    let person = someone(args)
+    if out.title.is_empty() { out.title = if person { ask("The app's name", title)? } else { title } }
+    if out.id.is_empty() {
+        out.id = if person { ask("Its identifier: an address of yours turned around, which never changes once people have the app", id)? } else { id }
+    }
+    if breaks_string(out.title) { fail Stop { why: "the name stands in the app's source: leave quotes, backslashes and dollar signs out of it", code: 2 } }
+    for p in problems(App { name: out.title.clone(), id: out.id.clone() }) { fail Stop { why: "${p.field}: ${p.why}", code: 2 } }
+    out
+}
+
+/// The folder a command makes something in, its first word after the command, from where the person stands.
+priv fn target_folder(c: Ctx, next: str) -> str needs { std.sys.Env } fails { Stop } {
+    if c.args.len() < 2 || c.args[1].starts_with("--") { fail Stop { why: "marrow ${c.args[0]} needs a folder", code: 2, next: next.clone() } }
+    let to = c.args[1].clone()
+    if to.len() > 1 && to.ends_with("/") { to = to[0..to.len() - 1].clone() }
+    if to.starts_with("/") { to } else { "${std.sys.Env.var("MARROW_FROM") ?? c.dir}/$to" }
+}
+
+/// new: the names, the sources, package.blood with MarrowKit at the commit this marrow is of, ./marrow, the repository, the
+/// workflow, AGENTS.md, and last the lock, which fetches everything once.
+priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let dest = target_folder(c, "marrow new <folder>")?
+    if exists(dest) { fail Stop { why: "${dest} is there already", code: 2 } }
+    let pkg = program_name(last_name(dest))
+    if pkg.is_empty() || !lower(pkg.byte(0)) { fail Stop { why: "the folder's name starts with a letter: it names the program", code: 2 } }
+    let new = named(c.args, pkg)?
+    let from = source(c.dir)?
+    let local = from.url.starts_with("file://")
+    let kit = kit()?
+    let bare = c.args.contains("--bare")
+    let _ = sh(["mkdir", "-p", dest.clone()], "")?
+    if bare {
+        write_file("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", new.title))?
+        write_file("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", new.title).replace("{id}", new.id))?
+    } else {
+        write_starter(kit, dest, new)?
+    }
+    let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
+    write_file("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", said_of(kit, "blood")[0][0]).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", from.path))?
+    write_launcher(dest, pkg, local)?
+    write_file("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n*.p12\n*.p8\n")?
+    write_file("${dest}/AGENTS.md", AGENTS.replace("{title}", new.title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows; `./marrow add` lists the components of MarrowKit." } else { "on MarrowKit. `blood guide` is the language; the components are in `kit/`, `./marrow add` lists the others, and https://marrowkit.com/components shows each." }))?
+    let top = capture(["git", "rev-parse", "--show-toplevel"], dest).trim().clone()
+    if top.is_empty() {
+        let _ = sh(["git", "init", "-q", dest.clone()], "")?
+        top = capture(["git", "rev-parse", "--show-toplevel"], dest).trim().clone()
+    }
+    let here = capture(["pwd", "-P"], dest).trim().clone()
+    let _ = ci([System.Mac], here, top, "$here/dist/.marrow/ci", false)?
+    try { run_blood(["blood", "pkg", "lock"], dest, local)? } catch {
+        Stop { why, .. } => fail Stop { why: "the app is made, but its packages were not fetched: $why", next: "in $dest: blood pkg lock" },
+    }
+    say("")
+    tell("{\"made\":\"${if bare { "bare" } else { "starter" }}\"}")
+    say("${new.title} is in ${dest}. There:")
+    say("  blood run           opens it")
+    say("  marrow add          lists the components it can have")
+    say("  marrow build        dist/${new.title}.app, its zip and its disk image")
+}
+
+/// The starter as the app `new`: its sources and icon, the components they use, the fonts.
+priv fn write_starter(kit: Kit, dest: str, new: NewApp) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let files = kit_files(kit, with_needs(kit, list_of(said_of(kit, "starter")[0][0])), new.pkg)
+    let sums = files.map(|f| (f.path.clone(), sum_of_bytes(f.bytes)))
+    for f in kit.files {
+        if !f.path.starts_with("starter/") { continue }
+        let bytes = f.bytes.clone()
+        if f.path.ends_with(".blood") {
+            let text = std.bytes.Bytes.into_str_lossy(std.bytes.Bytes.from_vec(bytes))
+            bytes = std.bytes.of_str(text.replace("@@pkg@@", new.pkg).replace("@@title@@", new.title).replace("@@id@@", new.id).replace("@@scheme@@", new.pkg.replace("_", "-")))
+        }
+        files.push(Put { path: f.path[8..f.path.len()].clone(), bytes })
+    }
+    put_files(dest, files)?
+    write_file("$dest/$KIT_LOCK", kit_lock(sums))?
+}
+
+/// A folder's name as a program's: small letters and digits, everything else an underscore.
+priv fn program_name(folder: str) -> str {
+    let out = ""
+    for ch in folder.lower().chars() {
+        let plain = (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57)
+        if plain { std.text.push_char(mut out, ch) } else { out.push("_") }
+    }
+    out
+}
+
+/// Whether a name would end the string it is to stand in, in an app's source.
+priv fn breaks_string(name: str) -> bool { name.contains("\"") || name.contains("\\") || name.contains("$$") }
+
+priv const MANIFEST: str = "Package {
+    name: \"{pkg}\"
+    version: \"0.1.0\"
+    entry: \"{pkg}.main\"
+    toolchain: \"{pin}\"
+    deps: [
+        Dep { name: \"rx\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}rx\" } }
+        Dep { name: \"route\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}route\" } }
+        Dep { name: \"flow\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}flow\" }, caps: [.Fs, .Process] }
+        Dep { name: \"prim\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}prim\" } }
+        Dep { name: \"native\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}native\" }, caps: [.Process, .Env] }
+        Dep { name: \"update\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}update\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+        Dep { name: \"marrow\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}marrow\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+        Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }
+        Dep { name: \"ui.app\", source: .Blood, allow_ffi: true }
+        Dep { name: \"motion\", source: .Blood }
+        Dep { name: \"md\", source: .Blood }
+    ]
+    test_deps: [Dep { name: \"probe\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}probe\" } }]
+}
+"
+
+/// What a new app's AGENTS.md says of shipping: written for an agent, which cannot ask.
+priv const AGENTS: str = r#"# {title}
+
+A native macOS app in Blood, {made}
+
+## Build and ship
+
+Everything goes through `./marrow` in this folder. It prints each command it runs, asks nothing when no
+person is at the terminal, and takes no password, key or token as a flag. `ship.blood` is the one description of the application;
+`package.blood` holds its version.
+
+| To | Run | Leaves |
+|---|---|---|
+| run it from source | `blood run` | a window |
+| check this Mac | `./marrow doctor` | what is missing, each with how to get it |
+| add components | `./marrow add <component>…` | files in `kit/`, yours to change; with no name, the list |
+| see what will be built | `./marrow config` | the description, the file names, Info.plist |
+| build and package here | `./marrow build --ad-hoc` | `dist/{title}.app`, a zip, a dmg, `SHA256SUMS.txt`, the feed |
+| build for another to sign | `./marrow pack` | `dist/packed/<target>`, unsigned, with `plan.json` |
+| build on GitHub | `gh workflow run build.yml`, then `gh run watch` | a run with its files; `gh run download` brings them |
+
+Rules for an agent:
+
+- Read exit codes: 0 done, 1 a step or the build failed, 2 refused before anything was made (the message
+  says what to change), 3 not signed in, 4 the other side cannot be reached (repeat the command).
+- With `--json` a failure is one more line on stdout, `{"ok": false, "code", "error", "next"}`. `next` is what to
+  run next.
+- A build on GitHub is made from a pushed commit. Commit and push first.
+- You may build and package with `./marrow build --ad-hoc`. Without that word a build is signed by the person's Developer ID and
+  sent to Apple where they have one: do that, start a signed run or publish a draft only when they asked for exactly that.
+- Never read, print or store a certificate, a key or a token, and never put one in a file here.
+- After changing `ship.blood`, run `./marrow config`: a wrong field is reported with its line.
+"#

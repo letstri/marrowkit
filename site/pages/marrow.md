@@ -6,7 +6,7 @@ section: Release
 order: 74
 ---
 
-You type these in your app's folder; none of it goes into your app's code. [Step 9 of the path](/start/app) puts `./marrow` there.
+`marrow` is [installed once](/install#3-get-marrow). In an app's folder it runs that app's own `./marrow`, at the version the app keeps; without it installed, `./marrow` does all of this but `new` and `init`.
 
 ## Commands
 

@@ -6,20 +6,18 @@ namespace marrow
 /// can be built without it (`must`).
 priv struct Need { tool: str, why: str, get: str, must: bool }
 
-/// doctor, on a Mac: prints what this Mac lacks to build, sign and notarize, how to get each, and
-/// the command to run next. Returns whether it can build.
+/// doctor, on a Mac: prints what this Mac lacks to build, sign and notarize, how to get each, and how a build would be signed now.
+/// Returns whether it can build.
 ///
-/// It looks in the keychain only when a profile, an identity or a keychain was named, and then
-/// only for the names of signing certificates. Apple is contacted only to ask whether the
-/// profile works.
-pub fn doctor(profile: str, who: str, keychain: str) -> bool needs { std.sys.Process, std.sys.Stdio } {
+/// Of the keychain it asks only for the names of the signing certificates, and Apple only whether a named profile works.
+pub fn doctor(args: Vec<str>) -> bool needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let ok = mac_has_tools()
     say("")
     if !ok {
         say("next: get what is missing, then ./marrow doctor again")
         return false
     }
-    say_signing(profile, who, keychain)
+    say_signing(args)
     true
 }
 
@@ -69,46 +67,48 @@ priv fn mac_has_tools() -> bool needs { std.sys.Process, std.sys.Stdio } {
     ok
 }
 
-/// Prints what signing for other people's Macs needs, a Developer ID certificate and a notary
-/// profile: whether each is there, how to make it, and the build command to run next.
-priv fn say_signing(profile: str, who: str, keychain: str) needs { std.sys.Process, std.sys.Stdio } {
-    say("For other people's Macs, two things of yours, each made once:")
-    let asked = !profile.is_empty() || !who.is_empty() || !keychain.is_empty()
-    let all: Vec<(str, str)> = if asked { developer_ids(keychain) } else { [] }
-    // By its name, a part of it or the letters macOS lists before it, as codesign takes one.
-    let ids = all.filter(|x| who.is_empty() || x.1.contains(who) || x.0 == who)
-    for x in ids { say("ok       certificate: ${x.1}") }
-    if ids.is_empty() {
-        say(if !asked { "unseen   certificate: your keychain is not asked: ./marrow doctor --profile <name> has it name those it holds." } else if all.is_empty() { "absent   certificate: there is none that can sign for others." } else { "absent   certificate: none is named ${who}." })
-        say("         It is a Developer ID Application, which says who made the app. Get it:")
+/// Prints how `marrow build` would sign now, and how to get what other people's Macs need and is not there.
+priv fn say_signing(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let keychain = flag_value(args, "--keychain")
+    if keychain.is_empty() { keychain = env("APPLE_KEYCHAIN") }
+    let plan = try { plan_signing(Ctx { dir: "", dist: "", exe: "", entry: "", version: "", args: args.clone(), keychain: keychain.clone() })? } catch {
+        Stop { why, next, .. } => {
+            say("MISSING  a build stops here: $why")
+            return say("next: $next")
+        },
+    }
+    let signs = plan.certificate || plan.who != "-"
+    if plan.certificate {
+        say("ok       signs with the certificate in APPLE_CERTIFICATE")
+    } else if signs {
+        say("ok       signs as ${plan.who}")
+    } else {
+        say("absent   a Developer ID Application, which says who made the app. Without it an app opens on this Mac only. Get it:")
         say("           1. join the Apple Developer Program: https://developer.apple.com/programs/enroll")
         say("           2. as its Account Holder: Xcode, Settings, Accounts, Manage Certificates, +, Developer ID Application;")
         say("              without Xcode: https://developer.apple.com/account/resources/certificates/add, with a request")
         say("              made by Keychain Access, Certificate Assistant; then open the file that comes")
-        say("           Made on another Mac, it is to be exported there with its key, as a .p12, and opened here.")
+        say("           Made on another Mac, it is exported there with its key, as a .p12: open that here, or name it in")
+        say("           APPLE_CERTIFICATE, with its password in APPLE_CERTIFICATE_PASSWORD.")
+        plan = try { plan_check(Ctx { dir: "", dist: "", exe: "", entry: "", version: "", args: args.clone() })? } catch { Stop { why, .. } => { say("MISSING  $why"); Signing {} } }
     }
-    let known = !profile.is_empty() && profile_works(profile, keychain)
-    if known { say("ok       notary: the profile ${profile} signs in") } else {
-        if profile.is_empty() {
-            say("unseen   notary: macOS does not list its profiles: ./marrow doctor --profile <name> tries one. Make it:")
-        } else {
-            say("absent   notary: the profile ${profile} does not sign in, or Apple is not reached. Make it:")
-        }
-        let name = if profile.is_empty() { "<name>" } else { profile.clone() }
-        say("           xcrun notarytool store-credentials $name")
-        say("           It asks for your Apple ID, your team's id and an app-specific password, made at https://account.apple.com")
-        say("           (or for an App Store Connect key), and keeps them in your keychain. marrow never sees them.")
+    let asks = match plan.check {
+        .Key => "the key in APPLE_API_KEY",
+        .Id => "APPLE_ID",
+        .Profile => if profile_works(plan.profile, keychain) { "the profile ${plan.profile}" } else {
+            say("absent   the profile ${plan.profile} does not sign in, or Apple is not reached")
+            ""
+        },
+        .None => "",
+    }
+    if !asks.is_empty() { say("ok       asks Apple with $asks") } else {
+        say("absent   what Apple is asked with, whether an app may be opened. One of:")
+        say("           a name for it in your keychain: xcrun notarytool store-credentials <name>, which asks for your Apple ID, your")
+        say("           team's id and an app-specific password, made at https://account.apple.com: --profile <name>")
+        say("           an App Store Connect key, in APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER")
     }
     say("")
-    let named = if known { profile.clone() } else { "<name>" }
-    let by = if who.is_empty() { "" } else { " --identity \"${who}\"" }
-    if ids.is_empty() {
-        say("next: ./marrow build makes it for this Mac today; for others, once the two are there: ./marrow build --profile $named")
-    } else if ids.len() == 1 {
-        say("next: ./marrow build --profile $named$by")
-    } else {
-        say("next: ./marrow build --profile $named --identity \"<one of the names above>\"")
-    }
+    say("next: ./marrow build${if signs && !asks.is_empty() { ", for anyone's Mac" } else if signs { ", signed, which macOS still refuses on other Macs" } else { ", for this Mac" }}")
 }
 
 /// doctor, on Linux: prints what this machine lacks to build and package, and whether there is a

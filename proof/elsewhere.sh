@@ -25,7 +25,7 @@ docker build -q -t "$image" --build-arg BLOOD="$(sed -n 's/.*toolchain: "\([^"]*
 cat > "$work/in" <<IN
 tmp=\$1 dir=\$2
 shift 2
-exec docker run --rm --name "mac-on-linux-proof-\$\$" -v "\$tmp:\$tmp" -v "$parts:/parts.tar.gz:ro" -v "$cache:/root/.cache" -e MARROW_PARTS=/parts.tar.gz -w "\$dir" "$image" "\$@"
+exec docker run --rm --name "mac-on-linux-proof-\$\$" -v "\$tmp:\$tmp" -v "$parts:/parts.tar.gz:ro" -v "$cache:/root/.cache" -e APPLE_CERTIFICATE -e APPLE_CERTIFICATE_PASSWORD -e MARROW_PARTS=/parts.tar.gz -w "\$dir" "$image" "\$@"
 IN
 export MARROW_PROOF_LINUX="$work/in"
 cd "$root"

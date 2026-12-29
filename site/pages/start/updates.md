@@ -40,7 +40,7 @@ It looks 20 seconds after the app starts and every six hours, and proves that yo
 {{files 9-updates}}
 
 ```sh typed=step
-./marrow build
+marrow build
 ```
 
 ## Send a version

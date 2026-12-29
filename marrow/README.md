@@ -7,7 +7,8 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 ## The command
 
 ```sh
-./marrow new ~/code/notes --name Notes --id com.example.notes    # from examples/tasks: a new app; --bare: with none of the kit
+marrow new notes     # a new app; --bare: one window, with none of the kit. --name and --id, else it asks
+./marrow add table   # components, with the files, fonts and packages they need; with no name, the list
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
 ./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
@@ -15,17 +16,18 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 ./marrow tools       # Debian and Ubuntu: install what the machine lacks
 ./marrow build       # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
 ./marrow build --app # dist/Notes.app alone
-./marrow build --profile notes-notary    # for other people's Macs, signed by your Developer ID
+./marrow build --profile notes-notary    # for other people's Macs: signed by the Developer ID of your keychain, checked by Apple
 ./marrow key         # Linux: the key its releases are signed with, made once
-./marrow rollback 42 --to old/latest-mac-arm64.json --identity "…"         # apps of build 42 go back; --from: the feed served now
+./marrow rollback 42 --to old/latest-mac-arm64.json    # apps of build 42 go back; --from: the feed served now
 ```
 
-`./marrow` runs the program that the app's `package.lock` pins. `./marrow help` lists every command and flag.
+`./marrow` runs the program that the app's `package.lock` pins. The [installed](https://marrowkit.com/install) `marrow` runs the `./marrow` of the app you are
+in; `new`, `init` and `doctor` it runs anywhere, and only it has the first two. `./marrow help` lists every command and flag.
 
 - Each command is printed before it runs, and the first that fails stops the rest.
-- It never takes a password, a key or a token as a word: `--identity` and `--profile` are names, which macOS looks up in your keychain. On Linux, and
-  for `--key`, they are files that only you may read.
-- With `--profile` and no `--identity` it takes the one Developer ID of this Mac, and guesses none of several.
+- `build` signs by itself: with the certificate in `APPLE_CERTIFICATE`, else with the one Developer ID of the keychain, else for this Mac alone, as
+  `--ad-hoc` does. Of several it guesses none. [Every variable](https://marrowkit.com/guides/release#where-a-signature-comes-from).
+- It never takes a password, a key or a token as a word, and prints none. What it needs of them is in a keychain of the run, deleted however that ends.
 - It puts nothing anywhere: `build` ends by naming the files in `dist`. For a draft release on GitHub:
   `gh release create v0.1.0 --draft dist/Notes-0.1.0-arm64.dmg dist/Notes-0.1.0-arm64.zip`.
 
@@ -44,28 +46,30 @@ What to know before others install the app: [signing and updates](../docs/SHIPPI
 
 A program that calls `./marrow` may count on [its form](FORM.md).
 
-## From a Mac with nothing on it
+## Adding components
 
-```sh
-xcode-select --install                                    # Apple's command line tools: git and clang
-git clone https://github.com/wannabespace/marrowkit.git && cd marrowkit
-sh install.sh --version 0.0.26                            # Blood, into ~/.blood; put ~/.blood/bin on your PATH
-blood pkg fetch                                          # once: what the clone stands on
-examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
-```
+`marrow add dialog table` copies them into `kit/`, in the app's namespace, with every file of the kit they name, the fonts, and the packages
+they stand on. They are of the same commit of MarrowKit as the app's marrow: fetched once as one archive, whose SHA-256 marrow carries, and
+kept in `~/.cache/marrow`. The files are the app's from then on. `kit/kit.lock` holds the sum of each as it was given, so:
 
-`--bare` makes one window with none of the kit. No Apple account is needed until the app is for other people; `./marrow doctor` says what is missing.
+| A file in `kit/` | `marrow add` |
+|---|---|
+| is not there, or nobody changed it | writes it |
+| was changed by you, and only comes along | keeps yours |
+| was changed by you, and you name it, or MarrowKit's is new | shows the difference and asks; with nobody to ask it writes nothing and ends with code 2 |
+
+`--force` writes MarrowKit's. A package goes by the same command, `marrow add route`, at that same commit.
 
 ## Adding it to an app
 
-Run it in a clone of MarrowKit:
+In the app's folder:
 
 ```sh
-examples/tasks/marrow add ~/code/notes --id com.example.notes --kit <address>
+marrow init    # or: marrow init <folder> --name Notes --id com.example.notes
 ```
 
-`<address>` is that of MarrowKit's own repository, as its clone was given it. The app has a window, a `version` in its `package.blood` and a pinned Blood (`blood toolchain use <version>`). `--name` is the name people see,
-else the package's; `--rev` a commit, else the clone's own, which has to be pushed. Nothing is written before all of that is seen to be right. Then the app has:
+The app has a window, a `version` in its `package.blood` and a pinned Blood (`blood toolchain use <version>`). It asks for the name people see and for the
+identifier. Nothing is written before all of that is seen to be right. Then the app has:
 
 - in `package.blood`, one dependency and one grant, the grant in `workspace.blood` where the app is a member of one. Its other lines stay as they are;
 - `ship.blood`, the description below with a name and an identifier; `./marrow`; `dist/` in `.gitignore`; the lock;
@@ -79,7 +83,7 @@ Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .St
 Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
 ```
 
-What is there already is left as it is, so the command may be run again. Without `--kit` the app fetches from the address the clone was made from; from a clone with commits that are not pushed, from its folder, which no other machine has.
+What is there already is left as it is, so the command may be run again.
 
 ## The description
 
@@ -125,7 +129,7 @@ test "the README's refusals" {
 - **Helpers** are programs beside the app's: `entry` is another main of the package, `file` a program there is already.
   Each has its own `entitlements` and none of the app's.
 - **Entitlements** are true, a text or a list. One that Apple grants to a team (an app group, say) needs that team's
-  Developer ID and profile: macOS does not start a program signed ad hoc with it.
+  Developer ID and provisioning profile: macOS does not start a program signed ad hoc with it.
 - **The icon** is one PNG, 1024 a side, from which every size is made; or an `.icns`, or an `.iconset` folder of the ten sizes, each as it was drawn.
 - **`lto`** is `"thin"` or `"full"`, for the program and its helpers; left empty it is Blood's own choice.
 - **Hooks** are commands at a step. What a `BeforeBuild` hook makes may be named as a resource, an icon or a helper's file: these are looked

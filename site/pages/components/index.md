@@ -5,7 +5,7 @@ section: Overview
 order: 30
 ---
 
-[Step 4 of the path](/start/components) puts them all in your app, as files in its `kit/` folder. After that, using one is a call: each page has it.
+`marrow add` and a component's name bring it into your app, as a file in its `kit/` folder that is yours from then on. After that, using it is a call: each page has both. [Step by step](/start/components)
 
 ## Which to use
 

@@ -37,15 +37,8 @@ The tasks are kept in `.tasks/tasks.json` in the folder it runs in, and by the a
 
 ## Starting from it
 
-One command makes a copy with a name, an icon, a workflow and a lock of its own:
-`examples/tasks/marrow new ~/code/myapp --name "My App" --id com.example.myapp`, after `blood pkg fetch` once.
-
-Without the gallery and the static frames it is a smaller start:
-
-```text
-rm gallery.blood site.blood site_tests.blood
-sed -i '' '/site/d' main.blood      # on macOS
-```
+`marrow new myapp` makes a copy with a name, an icon, a workflow and a lock of its own, and with the components it uses alone. The gallery and the
+static frames stay here.
 
 ## The static frames
 

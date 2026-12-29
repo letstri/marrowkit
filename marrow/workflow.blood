@@ -153,9 +153,9 @@ priv const SIGNED: str = "inputs.sign || (github.event_name == 'push' && vars.MA
 
 /// The words of the workflow that are others from one system to another.
 priv const MAC_SECRETS: str = r#"Signed ones read five secrets of an environment named "release"
-# into a keychain made for the run and deleted at its end:
-#   MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD   your Developer ID Application, exported
-#   NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER         an App Store Connect team key
+# which ./marrow keeps in a keychain of the run, deleted at its end:
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD       your Developer ID Application, exported
+#   APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER   an App Store Connect team key
 # both files as base64. "#
 priv const LINUX_SECRETS: str = r#"Signed ones read one secret of an environment named "release":
 #   MARROW_LINUX_KEY   the private half of the app's own key, which ./marrow key makes, as its file is
@@ -281,7 +281,7 @@ priv const MAC_JOBS: str = r#"  # Signed ad hoc: for the Mac it was built for, a
           GH_TOKEN: ${{ secrets.KIT_TOKEN }}
           CHANNEL: ${{ inputs.channel }}
         run: |
-{fetch}          ./marrow build --channel "$CHANNEL"
+{fetch}          ./marrow build --channel "$CHANNEL" --ad-hoc
 {keep}
   # Signed with Developer ID, notarized and stapled: for everyone.
   mac-signed:
@@ -291,52 +291,19 @@ priv const MAC_JOBS: str = r#"  # Signed ad hoc: for the Mac it was built for, a
     timeout-minutes: 60
 {within}    environment: release
     steps:
-{start}      - name: A keychain for this run alone
-        env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-        run: |
-          set -eu
-          umask 077
-          for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER; do
-            [ -n "$(printenv "$name")" ] || { echo "the environment \"release\" has no secret $name: a signed run needs all five (https://marrowkit.com/guides/github). For tags with no signature: the repository variable MARROW_UNSIGNED, true" >&2; exit 1; }
-          done
-          keychain="$RUNNER_TEMP/marrow.keychain-db"
-          # Whatever happens here, no key stays behind as a file.
-          trap 'rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"' EXIT
-          # security reads these commands from its input: a password among its words would be in the list of processes,
-          # for every account of the machine to read. printf is the shell's own and is in no list.
-          password=$(openssl rand -hex 24)
-          quoted=$(printf '%s' "$MACOS_CERTIFICATE_PASSWORD" | sed 's/[\\"]/\\&/g')
-          printf 'create-keychain -p %s "%s"\n' "$password" "$keychain" | security -i
-          security set-keychain-settings -lut 3600 "$keychain"
-          printf 'unlock-keychain -p %s "%s"\n' "$password" "$keychain" | security -i
-          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          printf 'import "%s" -P "%s" -f pkcs12 -k "%s" -T /usr/bin/codesign\n' "$RUNNER_TEMP/certificate.p12" "$quoted" "$keychain" | security -i
-          printf 'set-key-partition-list -S apple-tool:,apple: -k %s "%s"\n' "$password" "$keychain" | security -i > /dev/null
-          printf '%s' "$NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
-          xcrun notarytool store-credentials marrow-notary --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --keychain "$keychain"
-          # codesign finds a key only in the keychains of the search list, whatever --keychain says: this one goes first in
-          # it, before those there. Deleting the keychain takes it out again.
-          security list-keychains -d user | sed 's/^ *"//; s/"$//' | { set -- "$keychain"; while IFS= read -r one; do set -- "$@" "$one"; done; security list-keychains -d user -s "$@"; }
-          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
-          [ -n "$identity" ] || { echo "the certificate is not a Developer ID Application" >&2; exit 1; }
-          echo "MARROW_IDENTITY=$identity" >> "$GITHUB_ENV"
-      - name: Release, signed and notarized
+{start}      - name: Release, signed and notarized
         env:
           GH_TOKEN: ${{ secrets.KIT_TOKEN }}
           CHANNEL: ${{ inputs.channel }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
+          [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_API_KEY" ] || { echo "the environment \"release\" has no secret APPLE_CERTIFICATE or no APPLE_API_KEY (https://marrowkit.com/guides/github). For tags with no signature: the repository variable MARROW_UNSIGNED, true" >&2; exit 1; }
 {fetch}          # The feed is signed for a few in a hundred as well as for everyone, so that a release can spread in steps.
-          ./marrow build --channel "$CHANNEL" --rollout steps --profile marrow-notary --keychain "$RUNNER_TEMP/marrow.keychain-db"
-      - name: Delete the keychain, and any key a stopped run left
-        if: ${{ always() }}
-        run: |
-          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
-          security delete-keychain "$RUNNER_TEMP/marrow.keychain-db" || true
+          ./marrow build --channel "$CHANNEL" --rollout steps
 {keep}"#
 
 priv const LAST_JOBS: str = r#"

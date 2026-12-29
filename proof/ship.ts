@@ -259,32 +259,26 @@ writeFileSync(join(bin, "security"), '#!/bin/sh\necho "$@" > "$0.asked"\ncat "$0
 writeFileSync(join(bin, "xcrun"), '#!/bin/sh\ncase "$*" in "--find "*) echo /x ;; "notarytool history --keychain-profile notes") ;; *) exit 1 ;; esac\n', { mode: 0o755 })
 const one = '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: A Maker (ABCDE12345)"\n'
 const other = '  2) 1123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: B Maker (BBCDE12345)"\n'
-const with_ids = (ids: string, ...words: string[]) => { writeFileSync(join(bin, "security.says"), '  9) 9123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: me (X)"\n' + ids + "     1 valid identities found\n"); return ran(["./marrow", ...words], app, { PATH: bin + ":" + process.env.PATH, MARROW_IDENTITY: "" }) }
+const with_ids = (ids: string, ...words: string[]) => { writeFileSync(join(bin, "security.says"), '  9) 9123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: me (X)"\n' + ids + "     1 valid identities found\n"); return ran(["./marrow", ...words], app, { PATH: bin + ":" + process.env.PATH, APPLE_SIGNING_IDENTITY: "" }) }
 const next = (r: { out: string }) => /^next: (.*)$/m.exec(r.out)?.[1]
-const nothing = with_ids(one, "doctor")
-holds("doctor asks no keychain unless it is told to", nothing.code === 0 && nothing.out.includes("unseen   certificate") && !nothing.out.includes("A Maker") && !existsSync(join(bin, "security.asked")), nothing.out)
-holds("and says how to get a certificate and a profile", nothing.out.includes("developer.apple.com/programs") && nothing.out.includes("store-credentials <name>"), nothing.out)
-same("and what works today", next(nothing), "./marrow build makes it for this Mac today; for others, once the two are there: ./marrow build --profile <name>")
-holds("told to, it says that there is none", with_ids("", "doctor", "--profile", "notes").out.includes("absent   certificate: there is none"))
-same("with one that is named, the command", next(with_ids(one, "doctor", "--identity", "A Maker")), './marrow build --profile <name> --identity "A Maker"')
-holds("a name that is none's is told", with_ids(one, "doctor", "--identity", "C Maker").out.includes("absent   certificate: none is named C Maker"))
-holds("a profile that does not sign in is told", with_ids(one, "doctor", "--profile", "typo").out.includes("absent   notary: the profile typo"))
+const nothing = with_ids("", "doctor")
+holds("doctor says how to get a certificate, and what to ask Apple with", nothing.code === 0 && nothing.out.includes("developer.apple.com/programs") && nothing.out.includes("store-credentials <name>") && nothing.out.includes("APPLE_API_KEY"), nothing.out)
+same("and what works today", next(nothing), "./marrow build, for this Mac")
+holds("with one Developer ID, that it signs", with_ids(one, "doctor").out.includes("ok       signs as Developer ID Application: A Maker (ABCDE12345)"))
+same("which alone is not enough", next(with_ids(one, "doctor")), "./marrow build, signed, which macOS still refuses on other Macs")
+holds("a profile that does not sign in is told", with_ids(one, "doctor", "--profile", "typo").out.includes("absent   the profile typo"))
 const ready = with_ids(one, "doctor", "--profile", "notes")
-same("with both, the one command left", [next(ready), ready.out.includes("absent ")], ["./marrow build --profile notes", false])
-same("with several, which has to be said", next(with_ids(one + other, "doctor", "--profile", "notes")), './marrow build --profile notes --identity "<one of the names above>"')
-same("and once it is", next(with_ids(one + other, "doctor", "--profile", "notes", "--identity", "B Maker")), './marrow build --profile notes --identity "B Maker"')
-holds("the one Developer ID is taken by itself", with_ids(one, "config", "--profile", "notes").out.includes("signs as   Developer ID Application: A Maker (ABCDE12345)"))
-same("it is looked for where --keychain says", (with_ids(one, "config", "--profile", "notes", "--keychain", "/k"), read(join(bin, "security.asked")).trim()), "find-identity -v -p codesigning /k")
-const several = with_ids(one + other, "config", "--profile", "notes")
-holds("of several none is guessed", several.code === 2 && several.out.includes("A Maker") && several.out.includes("B Maker"), several.out)
-holds("with none it is refused before anything is built", with_ids("", "build", "--profile", "notes").code === 2)
-rmSync(join(bin, "security.asked"))
-holds("without a profile a release is ad hoc, and no certificate is looked for", with_ids(one, "config").out.includes("signs as   -") && !existsSync(join(bin, "security.asked")))
-// The verbs of before: each is refused in one line, before anything is read or made, so an old script puts nothing out.
-for (const [old, now] of [["release", "marrow build"], ["publish", "gh release create"], ["dev", "blood run"]]) {
-  const r = marrow(old, "--build-number", "41", "--identity", "A Maker", "--profile", "notes")
-  holds(old + " is refused, and says " + now, r.code === 2 && r.out.trim().split("\n").filter((l) => l.startsWith("marrow: ") || l.startsWith("next: ")).length === 1 && r.out.includes(now) && !r.out.includes("  > "), r.out)
+same("with both nothing is absent", [next(ready), ready.out.includes("absent ")], ["./marrow build, for anyone's Mac", false])
+holds("the one Developer ID is taken by itself", with_ids(one, "config").out.includes("signs as   Developer ID Application: A Maker (ABCDE12345)"))
+same("it is looked for where --keychain says", (with_ids(one, "config", "--keychain", "/k"), read(join(bin, "security.asked")).trim()), "find-identity -v -p codesigning /k")
+for (const verb of ["config", "build", "doctor"]) {
+  const several = with_ids(one + other, verb)
+  holds("of several none is guessed: " + verb, several.code === (verb === "doctor" ? 0 : 2) && several.out.includes("A Maker") && several.out.includes("B Maker") && (next(several) ?? "").includes("--identity"), several.out)
 }
+holds("but one is named", with_ids(one + other, "config", "--identity", "B Maker").out.includes("signs as   B Maker"))
+holds("with none and a profile it is refused before anything is built", with_ids("", "build", "--profile", "notes").code === 2)
+rmSync(join(bin, "security.asked"))
+holds("--ad-hoc looks for none", with_ids(one, "config", "--ad-hoc").out.includes("signs as   -") && !existsSync(join(bin, "security.asked")))
 // ---- marrow ci: the workflow, written once and written again
 
 const tree = join(tmp, "tree")
@@ -356,67 +350,20 @@ const bash = (text: string, at: string, env: Record<string, string>) => ran(["ba
   for (const f of ["gh", "blood", "marrow"]) writeFileSync(join(desk, f), '#!/bin/sh\necho "' + f + ' $*" >> ' + join(desk, "said") + "\n", { mode: 0o755 })
   const order = (job: string, name: string, token: string) => {
     rmSync(join(desk, "said"), { force: true })
-    const r = bash(step(job, name), desk, { PATH: desk + ":" + process.env.PATH, GH_TOKEN: token, CHANNEL: "", RUNNER_TEMP: "/t" })
+    const r = bash(step(job, name), desk, { APPLE_CERTIFICATE: "c", APPLE_API_KEY: "k", PATH: desk + ":" + process.env.PATH, GH_TOKEN: token, CHANNEL: "", RUNNER_TEMP: "/t" })
     holds("the step runs", r.code === 0, r.out)
     return read(join(desk, "said")).trim().split("\n")
   }
-  same("the credential helper, the packages, then marrow", order("mac", "Release, ad hoc", "x"), ["gh auth setup-git", "blood pkg fetch", "marrow build --channel"])
-  same("a signed run signs the feed for each share, and with no token asks gh nothing", order("mac-signed", "Release, signed and notarized", ""), ["blood pkg fetch", "marrow build --channel  --rollout steps --profile marrow-notary --keychain /t/marrow.keychain-db"])
-}
-
-// ---- The workflow's keys: its own step, as it is written, on a keychain made here
-
-{
-  const temp = join(tmp, "runner"), desk = join(tmp, "desk"), password = "a b\"c\\d'e$f*"
-  for (const d of [temp, desk]) mkdirSync(d)
-  // Each word a program is given stands in the list of processes: these write theirs down.
-  writeFileSync(join(desk, "security"), '#!/bin/sh\necho "$@" >> "$0.words"\ncase "$1" in find-identity) echo \'  1) AB "Developer ID Application: A Maker (ABCDE12345)"\' ;; *) exec /usr/bin/security "$@" ;; esac\n', { mode: 0o755 })
-  writeFileSync(join(desk, "xcrun"), '#!/bin/sh\necho "$@" >> "$0.words"\n[ -s "$RUNNER_TEMP/notary.p8" ] && [ -z "$NO_NOTARY" ]\n', { mode: 0o755 })
-  writeFileSync(join(desk, "cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Stand-in\n[ext]\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n")
-  run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "key", "-out", "crt", "-config", "cnf"], desk)
-  run(["/usr/bin/openssl", "pkcs12", "-export", "-inkey", "key", "-in", "crt", "-out", "p12", "-passout", "env:P"], desk, { P: password })
-  const keychain = join(temp, "marrow.keychain-db")
-  // The search list is a file of the home folder. This one is made here, and nothing is written before it is seen to be
-  // the one that is read.
-  const lists = run(["/usr/bin/security", "list-keychains", "-d", "user"])
-  const home = { HOME: join(tmp, "home") }
-  run(["mkdir", "-p", join(home.HOME, "Library/Preferences"), join(home.HOME, "Library/Keychains")])
-  const listed = () => [...run(["/usr/bin/security", "list-keychains", "-d", "user"], tmp, home).matchAll(/"(.*)"/g)].map((m) => m[1])
-  holds("a home of its own has a search list of its own", !listed().some((k) => lists.includes(k)))
-  const theirs = join(tmp, "one there.keychain-db")
-  run(["/usr/bin/security", "create-keychain", "-p", "x", theirs], tmp, home)
-  after(() => { ran(["/usr/bin/security", "delete-keychain", theirs], tmp, home) })
-  run(["/usr/bin/security", "list-keychains", "-d", "user", "-s", theirs], tmp, home)
-  after(() => { ran(["/usr/bin/security", "delete-keychain", keychain], tmp, home) })
-  const keys = (more: Record<string, string> = {}) => {
-    ran(["/usr/bin/security", "delete-keychain", keychain], tmp, home)
-    const r = bash(step("mac-signed", "A keychain for this run alone"), app, { ...home, PATH: desk + ":" + process.env.PATH, RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), MACOS_CERTIFICATE_P12: run(["base64", "-i", join(desk, "p12")]).trim(), MACOS_CERTIFICATE_PASSWORD: password, NOTARY_KEY_P8: Buffer.from("a key").toString("base64"), NOTARY_KEY_ID: "K", NOTARY_ISSUER: "I", ...more })
-    same("no key is left as a file", readdirSync(temp).filter((f) => /\.p(8|12)$/.test(f)), [])
-    return r
-  }
-  const sealed = () => { writeFileSync(join(desk, "one"), "a file\n"); return ran(["codesign", "--force", "--timestamp=none", "--identifier", "com.example.one", "--sign", "Stand-in", join(desk, "one")], desk, home) }
-  holds("codesign does not find a key whose keychain is in no list", sealed().out.includes("no identity found"))
-  const good = keys()
-  holds("the workflow's step brings the certificate in", good.code === 0 && read(join(temp, "env")).includes("MARROW_IDENTITY=Developer ID Application: A Maker"), good.out)
-  holds("with its key", run(["/usr/bin/security", "find-certificate", "-c", "Stand-in", keychain]).includes("Stand-in"))
-  same("its keychain is first in the search list, and what was there is kept", listed(), [keychain, theirs])
-  holds("so codesign finds the key", sealed().code === 0, sealed().out)
-  const words = read(join(desk, "security.words")) + read(join(desk, "xcrun.words"))
-  holds("and no password is a word of any command", !/ -[pPk] ["']?(a b|[0-9a-f]{48})/.test(words) && !/[0-9a-f]{48}/.test(words) && !words.includes("a b"), words)
-  holds("a password that is not the certificate's stops it", keys({ MACOS_CERTIFICATE_PASSWORD: "another" }).code !== 0)
-  holds("so does a notary that refuses", keys({ NO_NOTARY: "1" }).code !== 0)
-  const lacks = keys({ NOTARY_KEY_ID: "" })
-  holds("a secret that is not there is named before a keychain is made", lacks.code === 1 && lacks.out.includes("no secret NOTARY_KEY_ID") && !existsSync(keychain), lacks.out)
-  keys()
-  const swept = bash(step("mac-signed", "Delete the keychain, and any key a stopped run left"), app, { ...home, RUNNER_TEMP: temp })
-  same("the last step takes it out of the list with the keychain", [swept.code, existsSync(keychain), listed()], [0, false, [theirs]])
-  same("this Mac's own search list was never written", run(["/usr/bin/security", "list-keychains", "-d", "user"]), lists)
+  same("the credential helper, the packages, then marrow", order("mac", "Release, ad hoc", "x"), ["gh auth setup-git", "blood pkg fetch", "marrow build --channel  --ad-hoc"])
+  same("a signed run signs the feed for each share, and with no token asks gh nothing", order("mac-signed", "Release, signed and notarized", ""), ["blood pkg fetch", "marrow build --channel  --rollout steps"])
+  const lacks = bash(step("mac-signed", "Release, signed and notarized"), desk, { PATH: desk + ":" + process.env.PATH, APPLE_CERTIFICATE: "c", APPLE_API_KEY: "" })
+  holds("without its secrets it stops, and never signs ad hoc", lacks.code === 1 && lacks.out.includes("APPLE_API_KEY"), lacks.out)
 }
 
 // The local way needs nobody's server: what a command may reach is Apple's notary, and GitHub for those that say so. MarrowKit's
-// own address is where a page is, said and never asked. On Linux an AppImage's runtime comes from GitHub, held to its SHA-256; freedesktop.org's
+// own address is where a page is, said and never asked; dl.marrowkit.com is asked by new and add, for the kit's archive, known by its SHA-256. On Linux an AppImage's runtime comes from GitHub, held to its SHA-256; freedesktop.org's
 // is the name of a form of file, never asked; github.com.helper is Git's own setting, in the workflow. scripts.blood is what a machine of GitHub's runs, not this tool.
 const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && f !== "scripts.blood").flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
-same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://developer.apple.com", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
+same("no address in the tool but Apple's, GitHub's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://developer.apple.com", "https://dl.marrowkit.com", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
 
 done("the application, field by field")
