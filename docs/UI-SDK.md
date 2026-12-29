@@ -300,7 +300,7 @@ one is the current one), so it has no value: the root moves the keyboard to the 
 
 **A confirm.** Before: `asking: bool`, messages `Yes`, `No`, a `Layer` literal with `confirm_home`, `close: Msg.No`.
 After: `ask: prim.Popup`, one message `Ask { e: prim.PopupMsg }`, `s.ask.layer(…)`,
-`confirm(mut v, "sure", c, s.ask, t, { e => Msg.Ask { e } })`, and
+`confirm(mut v, "sure", "Delete it?", s.ask, t, { e => Msg.Ask { e } }, yes: "Delete")`, and
 `if s.ask.on(e) is prim.PopupDid.Closed { value: 1, .. } { delete() }`: Escape, Cmd+. and the
 Cancel button arrive as `Closed` with their own reasons, and the keyboard's return is the popup's.
 
