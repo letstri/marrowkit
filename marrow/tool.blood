@@ -311,6 +311,12 @@ priv const ICON_SIZES: [(u64, str); 10] = [(16, "16x16"), (32, "16x16@2x"), (32,
 /// build: the program compiled for release and laid out as <name>.app in dist, with its icon,
 /// resources, helpers and Info.plist, signed ad hoc with the hardened runtime.
 pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    laid_out(app, c)?
+    if c.makes == .Mac { sign_mac(app, c, "-")? }
+}
+
+/// All of build but the signature.
+priv fn laid_out(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     check(app, c)?
     hooks(app, c, Step.BeforeBuild)?
     if makes_files(app) { told(c, check_files(app, c))? }
@@ -367,7 +373,6 @@ pub fn build(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
         say(links)
         fail Stop { why: "the bundle holds links (above): an update refuses them, so copy the files themselves" }
     }
-    if on_linux() { sign_here(app, c, "-")? } else { sign(app, c, "-")? }
 }
 
 /// The icon file at to, of the folder of pictures at set.
@@ -570,8 +575,21 @@ pub fn package(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, std
         }
     }
     let _ = sh(["hdiutil", "verify", "-quiet", "${c.dist}/${dmg}"], "")?
-    feeds(app, c, who, summed_files(c, f, [zip, dmg])?)?
+    feeds(app, c, f, who, summed_files(c, f, [zip, dmg])?)?
     hooks(app, c, Step.AfterPackage)?
+}
+
+/// The picture behind the image's window, written to as Finder wants it: one twice the window's size is as large as the
+/// window at twice the dots.
+priv fn ground(app: App, c: Ctx, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let from = "${c.dir}/${app.dmg.background}"
+    let dots = if pixels(from).0 == app.dmg.width { "72" } else { "144" }
+    if on_linux() {
+        let _ = sh([drawing(), from, "-units", "PixelsPerInch", "-density", dots, to.clone()], "")?
+        return
+    }
+    let _ = sh(["cp", from, to.clone()], "")?
+    let _ = sh(["sips", "-s", "dpiWidth", dots.clone(), "-s", "dpiHeight", dots, to.clone()], "")?
 }
 
 /// The disk image of what stage holds, its window laid out by a .DS_Store written here. A window with
@@ -587,10 +605,7 @@ priv fn image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.Fs, std.sys
     }
     let _ = sh(["mkdir", "-p", "${stage}/.background"], "")?
     let picture = "${stage}/.background/background.png"
-    let _ = sh(["cp", "${c.dir}/${app.dmg.background}", picture.clone()], "")?
-    // A picture twice the window's size is as large as the window at twice the dots.
-    let dots = if pixels(picture).0 == app.dmg.width { "72" } else { "144" }
-    let _ = sh(["sips", "-s", "dpiWidth", dots.clone(), "-s", "dpiHeight", dots, picture], "")?
+    ground(app, c, picture)?
     // Its place is kept by one as long, so that the image has room for it.
     layout(app, c, "", stage)?
     let draft = "${c.dist}/.marrow/draft.dmg"
@@ -750,6 +765,42 @@ priv fn doctor_linux(key: str) -> bool needs { std.sys.Fs, std.sys.Process, std.
     say("")
     say("next: ./marrow release")
     true
+}
+
+/// What building and packaging runs on Linux; for the macOS app when mac.
+priv fn needed(mac: bool) -> Vec<str> needs { std.sys.Process } {
+    if mac { ["clang", "ld.lld", "llvm-strip", drawing(), "zip", "perl", "openssl", "curl", "sha256sum", "git"] } else { ["clang", "strip", "patchelf", drawing(), "mksquashfs", "dpkg-deb", "curl", "openssl", "sha256sum", "git"] }
+}
+
+/// Which of those this machine lacks.
+priv fn lacking(mac: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let out = needed(mac).filter(|t| ask(["/bin/sh", "-c", "command -v ${t}"], "").trim().is_empty())
+    if mac { return out }
+    if !exists("/usr/local/include/webgpu/wgpu.h") && !exists("/usr/include/webgpu/wgpu.h") { out.push("wgpu-native") }
+    // The windows' libraries, by the name each has for whoever links it.
+    for lib in ["dbus-1", "fontconfig", "freetype", "harfbuzz", "wayland-client", "xcb", "xcb-randr", "xkbcommon"] {
+        if ask(["sh", "-c", "for f in /usr/lib/*/lib$$0.so /usr/lib/lib$$0.so /usr/lib64/lib$$0.so; do [ ! -e \"$$f\" ] || echo $$f; done", lib.clone()], "").is_empty() { out.push("lib$lib") }
+    }
+    out
+}
+
+/// tools: installs what this Linux machine lacks, by the script marrow ci writes, or for the macOS app the packages
+/// docs/MAC-ON-LINUX.md names; nothing where all is there. On a Mac nothing is installed.
+priv fn tools(mac: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    if !on_linux() { return say("On a Mac nothing is installed: ./marrow doctor says what is missing, with how to get it") }
+    let lacks = lacking(mac)
+    if lacks.is_empty() { return say("everything is there") }
+    say("lacking: ${std.text.join(lacks, ", ")}")
+    let work = ask(["mktemp", "-d"], "").trim().clone()
+    if work.is_empty() { fail Stop { why: "no folder can be made for the script" } }
+    defer { let _ = ask(["rm", "-r", work.clone()], "") }
+    put("${work}/tools.sh", if mac { MAC_TOOLS } else { LINUX_TOOLS })?
+    let run: Vec<str> = ["sh", "${work}/tools.sh"]
+    // A password is asked by nobody here: sudo that needs one fails.
+    if ask(["id", "-u"], "").trim() != "0" { run = ["sudo", "-n", "sh", "${work}/tools.sh"] }
+    live(run, "")?
+    let still = lacking(mac)
+    if !still.is_empty() { fail Stop { why: "still lacking: ${std.text.join(still, ", ")}", code: 2, next: "./marrow doctor${if mac { " --for macos" } else { "" }}" } }
 }
 
 /// Whether Apple's notary knows the profile: it is asked for what it was sent before, and sent nothing.

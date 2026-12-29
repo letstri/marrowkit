@@ -54,7 +54,7 @@ What we do not do, and would refuse: fetch an SDK, take a `.tbd` from one, use o
 ## What a person does
 
 ```text
-sudo apt-get install clang lld llvm imagemagick openssl zip curl perl git
+sudo apt-get install clang lld llvm imagemagick openssl zip curl perl git    # or: ./marrow tools --for macos
 ./marrow doctor  --for macos --parts <archive>     # what is missing; the archive is kept, so it is named once
 ./marrow release --for macos                       # signed ad hoc
 ./marrow release --for macos --identity maker.p12 --password-file maker.password --profile notary.json

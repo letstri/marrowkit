@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { closeSync, cpSync, existsSync, linkSync, openSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
-import { after, done, elsewhere, holds, join, mkdirSync, ran, read, released, rmSync, run, same, stand, tmp, writeFileSync } from "./lib.ts"
+import { after, done, elsewhere, holds, join, mkdirSync, ran, read, released, rmSync, sealer, run, same, stand, tmp, writeFileSync } from "./lib.ts"
 
 // An application that updates itself, against a host, a disk and a person that do what they may do to it. Its
 // maker is a stand-in: a certificate made here, in a keychain made here, named to codesign by its path and
@@ -23,7 +23,7 @@ for (const who of ["Maker", "Other"]) {
   writeFileSync(join(tmp, "cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Stand-in " + who + "\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n")
   run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "key", "-out", "crt", "-config", "cnf"])
   run(["/usr/bin/openssl", "pkcs12", "-export", "-inkey", "key", "-in", "crt", "-out", "p12", "-passout", "pass:x"])
-  if (who === "Maker" && elsewhere) { cpSync(join(tmp, "p12"), join(tmp, "maker.p12")); writeFileSync(join(tmp, "maker.p12.password"), "x\n"); run(["chmod", "600", "maker.p12", "maker.p12.password"]) }
+  if (who === "Maker" && (elsewhere || sealer)) { cpSync(join(tmp, "p12"), join(tmp, "maker.p12")); writeFileSync(join(tmp, "maker.p12.password"), "x\n"); run(["chmod", "600", "maker.p12", "maker.p12.password"]) }
   run(["security", "import", "p12", "-P", "x", "-f", "pkcs12", "-k", keychain, "-T", "/usr/bin/codesign"])
 }
 for (const f of ["key", "crt", "p12", "cnf"]) rmSync(join(tmp, f))

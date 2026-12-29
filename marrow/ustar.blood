@@ -1,0 +1,113 @@
+namespace marrow
+
+// An application in one tar of the plainest kind, POSIX's ustar: files and folders alone, no link, no owner, nothing a system
+// adds of its own. The same application gives the same bytes, and whoever reads it needs to know no other form.
+
+/// One thing in the archive: its name in it, a folder's with a slash at its end, how long it is and whether it runs.
+@derive(Eq, Show)
+pub struct Entry { name: str, len: u64 = 0, runs: bool = false }
+
+priv const RECORD: u64 = 512
+
+/// The name's two halves as a head holds them, what stands before a slash and what after; .None when it does not fit.
+pub fn halves(name: str) -> Option<(str, str)> {
+    if name.is_empty() || controls(name) { return .None }
+    if name.len() <= 100 { return .Some(("", name.clone())) }
+    for i in 1..std.num.min(name.len() - 1, 156) {
+        if name.byte(i) == 47 && name.len() - i - 1 <= 100 { return .Some((name[0..i].clone(), name[i + 1..name.len()].clone())) }
+    }
+    .None
+}
+
+/// n in octal, digits long, and what ends it.
+priv fn octal(mut out: std.bytes.Bytes, n: u64, digits: u64) {
+    for i in 0..digits { out.push_byte((48 + ((n >> (3 * (digits - 1 - i))) & 7)).to_u8()) }
+    out.push_byte(0)
+}
+
+priv fn padded(mut out: std.bytes.Bytes, s: str, len: u64) {
+    out.push_str(s)
+    zeros(mut out, len - s.len())
+}
+
+/// The head that stands before e's bytes, made at date. .None when its name or its length does not fit.
+pub fn ustar_head(e: Entry, date: u64) -> Option<Vec<u8>> {
+    let (before, name) = halves(e.name)?
+    // Eleven digits of eight are the most there is room for.
+    if e.len >> 33 > 0 || date >> 33 > 0 { return .None }
+    let folder = e.name.ends_with("/")
+    let out = std.bytes.Bytes.new()
+    padded(mut out, name, 100)
+    octal(mut out, if folder || e.runs { 493 } else { 420 }, 7)
+    octal(mut out, 0, 7)
+    octal(mut out, 0, 7)
+    octal(mut out, e.len, 11)
+    octal(mut out, date, 11)
+    // The sum is of the head with spaces where the sum will stand.
+    out.push_str("        ")
+    out.push_byte(if folder { 53 } else { 48 })
+    zeros(mut out, 100)
+    out.push_str("ustar")
+    out.push_byte(0)
+    out.push_str("00")
+    zeros(mut out, 64)
+    octal(mut out, 0, 7)
+    octal(mut out, 0, 7)
+    padded(mut out, before, 155)
+    zeros(mut out, 12)
+    let all = std.bytes.Bytes.into_vec(move out)
+    let sum = 0u64
+    for b in all { sum += b.to_u64() }
+    for i in 0..6u64 { all[148 + i] = (48 + ((sum >> (3 * (5 - i))) & 7)).to_u8() }
+    all[154] = 0
+    all[155] = 32
+    .Some(all)
+}
+
+/// Everything in the folder at path, named from under on, which ends with a slash.
+priv fn entries_of(path: str, under: str, mut out: Vec<Entry>) needs { std.sys.Fs } fails { Stop } {
+    out.push(Entry { name: under.clone() })
+    let list = try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => fail Stop { why: "${path} cannot be listed" } }
+    for e in list {
+        let at = "${path}/${e.name}"
+        let s = try { std.sys.Fs.lstat(at)? } catch { std.sys.IoError { .. } => fail Stop { why: "${at} cannot be read" } }
+        match s.kind {
+            .Dir => entries_of(at, "${under}${e.name}/", mut out)?,
+            .File => out.push(Entry { name: "${under}${e.name}", len: s.len, runs: s.mode & 73 != 0 }),
+            _ => fail Stop { why: "${at} is neither a file nor a folder" },
+        }
+    }
+}
+
+/// The folder at from as the archive to, its last name the one thing at the top, all in the order of their names and made at date.
+priv fn tar_of(from: str, to: str, date: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let all: Vec<Entry> = []
+    entries_of(from, "${last_name(from)}/", mut all)?
+    all.sort_by_key(|e| e.name.clone())
+    say("  > write ${to}")
+    let base = from[0..from.rfind("/") ?? 0].clone()
+    let file = try { std.sys.AtomicFile.create(to, 420)? } catch { std.sys.IoError { .. } => fail Stop { why: "${to} cannot be written" } }
+    let why = ""
+    for e in all {
+        why = try { put_entry(file, e, base, date)? } catch { std.sys.IoError { .. } => "${to} cannot be written" }
+        if !why.is_empty() { break }
+    }
+    if why.is_empty() { why = try { file.write_all(Vec.filled<u8>(2 * RECORD, 0))?; "" } catch { std.sys.IoError { .. } => "${to} cannot be written" } }
+    if !why.is_empty() {
+        (move file).abort()
+        fail Stop { why }
+    }
+    try { (move file).commit()? } catch { std.sys.IoError { .. } => fail Stop { why: "${to} cannot be written" } }
+}
+
+/// One entry of the archive, read from the folder base; gives why not, "" when it is in.
+priv fn put_entry(file: std.sys.AtomicFile, e: Entry, base: str, date: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let head = ustar_head(e, date) ?? return "${e.name} does not fit an archive of the plainest kind: a name has at most 100 bytes after a slash and 155 before it, and no control character"
+    file.write_all(head)?
+    if e.name.ends_with("/") { return "" }
+    let bytes = std.sys.Fs.read("${base}/${e.name}")?
+    if bytes.len() != e.len { return "${base}/${e.name} changed while the archive was made" }
+    file.write_all(bytes)?
+    file.write_all(Vec.filled<u8>((RECORD - e.len % RECORD) % RECORD, 0))?
+    ""
+}

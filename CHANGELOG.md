@@ -12,7 +12,13 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   [Shipping](docs/SHIPPING.md#linux). `prim.chord_on` names shortcuts as the system does.
 - **macOS from Linux**: `marrow release --for macos` makes, signs, notarizes and packages the macOS app there, with parts made once on a Mac and
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
+- **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
+  the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
 - **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
+
+### If you fetched it before 30 December 2026
+
+- `./marrow ci` writes nothing for MarrowKit Cloud any more: delete `.github/give-files.sh`. The inputs `build` and `upload` are gone.
 
 ### If you fetched it before 29 December 2026
 

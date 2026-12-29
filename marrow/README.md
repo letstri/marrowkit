@@ -12,6 +12,8 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 ./marrow config      # the description as read, the file names, the Info.plist it will write
 ./marrow dev         # the program, from its source
 ./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
+./marrow pack        # the app unsigned, in dist/packed/<target>, for a signer that runs nothing of yours: docs/SHIPPING.md
+./marrow tools       # Debian and Ubuntu: install what the machine lacks
 ./marrow release     # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
 ./marrow release --profile notes-notary    # for other people's Macs, signed by your Developer ID
 ./marrow key         # Linux: the key its releases are signed with, made once
@@ -136,4 +138,6 @@ test "the README's refusals" {
 - Apps with a window, on macOS with Apple silicon and on Linux. Windows and Intel Macs are not made. A Linux release is made on Linux. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
 - The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
+- `tools` is part of the app's own `ship.blood`, so Blood builds it first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has
+  one; Ubuntu 22.04 has not, and there `.github/install-linux.sh` is what begins.
 - `publish` needs GitHub's command line, `gh`, signed in.

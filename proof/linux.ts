@@ -29,9 +29,9 @@ const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/d/
 // ---- The stand-in, for Linux
 
 const tree = join(tmp, "tree"), app = join(tree, "stand")
-for (const p of ["native", "marrow", "update"]) cpSync(join(root, p), join(tree, p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
+for (const p of ["native", "marrow", "update", "seal"]) cpSync(join(root, p), join(tree, p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
 cpSync(join(root, "proof/stand"), app, { recursive: true })
-writeFileSync(join(tree, "workspace.blood"), 'Workspace {\n    members: ["native", "marrow", "update", "stand"]\n    ' + /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0] + "\n}\n")
+writeFileSync(join(tree, "workspace.blood"), 'Workspace {\n    members: ["native", "marrow", "update", "seal", "stand"]\n    ' + /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0] + "\n}\n")
 copyFileSync(join(root, "examples/tasks/icon.png"), join(app, "icon.png"))
 const ship = (systems: string) => writeFileSync(join(app, "ship.blood"), `namespace stand.ship
 
@@ -115,6 +115,36 @@ const two = release("42", "0.1.1", "--notes", "notes.txt", "--rollout", "steps",
   const before = readFileSync(join(two, imageName("0.1.1")))
   must("sign", "--dist", two)
   same("signed twice it is signed once", sum(readFileSync(join(two, imageName("0.1.1")))), sum(before))
+}
+{
+  // The same release packed, and signed by marrow-seal with nothing of the project: it is what is served from here on.
+  run(["blood", "build", "seal.main", "--release", "-o", join(tmp, "marrow-seal")], tree)
+  const packed = marrow("pack", "--json", "--build-number", "42", "--dist", join(tmp, "dist-packed"), "--notes", "notes.txt")
+  holds("it is packed", packed.code === 0, packed.out)
+  const target = "linux-" + FEED_ARCH, from = join(tmp, "dist-packed/packed", target), said = JSON.parse(packed.out.trim().split("\n").at(-1)!)
+  same("the last line says where", said, { ok: true, target, folder: from, version: "0.1.1", build: "42", channel: "latest" })
+  same("the plan and both packages, and nothing else", readdirSync(from).sort(), [imageName("0.1.1"), debName("0.1.1"), "plan.json"].sort())
+  const plan = JSON.parse(read(join(from, "plan.json")))
+  same("the plan of a Linux build", [plan.target, plan.app, plan.dmg, plan.sign, plan.files, plan.commit, plan.isClean, plan.minOs], [target, null, null, [], [imageName("0.1.1"), debName("0.1.1")], null, false, JSON.parse(read(join(two, FEED))).min_os])
+  const seal = (...words: string[]) => ran([join(tmp, "marrow-seal"), ...words])
+  const last = (r: { out: string }) => JSON.parse(r.out.trim().split("\n").at(-1)!)
+  holds("the key's public half is the one in ship.blood", read(join(app, "ship.blood")).includes('key: "' + seal("public", "--key", key).out.trim() + '"'))
+  chmodSync(key, 0o644)
+  const open = seal("feeds", "--in", from, "--key", key, "--json")
+  holds("a key others can read is not used there either", open.code === 2 && last(open).error.includes("can be read by others"), open.out)
+  chmodSync(key, 0o600)
+  holds("a Linux build has no step sign", seal("sign", "--in", from, "--key", key).code === 2)
+  const names = [imageName("0.1.1"), debName("0.1.1"), "SHA256SUMS-" + target + ".txt", ...[".rollout-5", ".rollout-25", ".rollout-50", ""].flatMap((n) => ["latest-" + target + n + ".json", "latest-" + target + n + ".json.sig"])]
+  for (let i = 0; i < 2; i++) {
+    const r = seal("feeds", "--in", from, "--key", key, "--json")
+    holds("it is signed", r.code === 0, r.out)
+    same("and what was made is said", last(r), { ok: true, files: names })
+  }
+  same("out holds that and nothing else", readdirSync(join(from, "out")).sort(), [...names].sort())
+  run(["sha256sum", "-c", "SHA256SUMS-" + target + ".txt"], join(from, "out"))
+  same("what was packed is as it was", readdirSync(from).sort(), [imageName("0.1.1"), debName("0.1.1"), "out", "plan.json"].sort())
+  for (const f of readdirSync(two)) if (/\.(json|sig|AppImage|deb|txt)$/.test(f)) rmSync(join(two, f))
+  for (const f of names) copyFileSync(join(from, "out", f), join(two, f))
 }
 const first = files(one), second = files(two)
 {

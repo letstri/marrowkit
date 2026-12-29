@@ -79,8 +79,13 @@ priv const RCODESIGN: str = "https://github.com/indygreg/apple-platform-rs/relea
 priv const RCODESIGN_X64: str = "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002"
 priv const RCODESIGN_ARM64: str = "4af92c87ddf52f5f2d1258a3b4e56c7dcb8f1b2468df744976c5f139e031961f"
 
-/// Where rcodesign is, fetched once and kept in the person's cache.
+/// Where rcodesign is: where MARROW_RCODESIGN says, for a machine that carries its own, else fetched once and kept in the
+/// person's cache.
 priv fn rcodesign() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    if std.sys.Env.var("MARROW_RCODESIGN") is .Some(own) && !own.is_empty() {
+        if !exists(own) { fail Stop { why: "MARROW_RCODESIGN names ${own}, which is not there", code: 2 } }
+        return own
+    }
     let x64 = processor() == "x64"
     let sum = if x64 { RCODESIGN_X64 } else { RCODESIGN_ARM64 }
     let name = "${if x64 { "x86_64" } else { "aarch64" }}-unknown-linux-musl"
@@ -130,22 +135,35 @@ priv fn ruled(c: Ctx, who: Option<Maker>, id: str, mut words: Vec<str>) needs { 
 priv fn sign_here(app: App, c: Ctx, name: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let b = bundle(app, c)
     if !exists(b) { fail Stop { why: "there is no ${b}: build first", code: 2 } }
+    signed_here(c, name, b, signs(app))?
+    hooks(app, c, Step.AfterSign)?
+}
+
+/// One thing of a bundle to sign: where it is in it, "." the bundle itself, the name it is signed under, and what it holds.
+priv struct Signs { path: str, id: str, holds: Vec<Entitlement> }
+
+/// What of an application's bundle is signed, inside out.
+priv fn signs(app: App) -> Vec<Signs> {
+    let out = app.helpers.map(|h| Signs { path: "Contents/MacOS/${h.name}", id: h.name.clone(), holds: h.entitlements.clone() })
+    out.push(Signs { path: ".", id: app.id.clone(), holds: app.entitlements.clone() })
+    out
+}
+
+/// Signs the bundle b, whose program is c.exe, as name.
+priv fn signed_here(c: Ctx, name: str, b: str, list: Vec<Signs>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let who = maker_of(c, name)?
     let tool = rcodesign()?
-    let signed: Vec<(str, str, Vec<Entitlement>)> = []
-    for h in app.helpers { signed.push((h.name.clone(), "${b}/Contents/MacOS/${h.name}", h.entitlements.clone())) }
-    signed.push((app.id.clone(), b.clone(), app.entitlements.clone()))
-    for (id, path, holds) in signed {
+    for s in list {
+        let path = "${b}${if s.path == "." { "" } else { "/${s.path}" }}"
         let words = signing(tool, who, !c.args.contains("--no-timestamp"))
         for w in ["--code-signature-flags", "runtime", "--binary-identifier"] { words.push(w.clone()) }
-        words.push("${id}")
-        ruled(c, who, id, mut words)?
-        if !holds.is_empty() {
-            let file = "${c.dist}/.marrow/${id}.entitlements"
-            let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-            put(file, entitlements_plist(holds))?
-            for w in ["--entitlements-xml-file", file] { words.push(w.clone()) }
-        }
+        words.push(s.id.clone())
+        ruled(c, who, s.id, mut words)?
+        // With none too: rcodesign would keep those a prebuilt helper came signed with, which codesign drops.
+        let file = "${c.dist}/.marrow/${s.id}.entitlements"
+        let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
+        put(file, entitlements_plist(s.holds))?
+        for w in ["--entitlements-xml-file", file] { words.push(w.clone()) }
         // What is inside is signed already, each with its own.
         if path == b { for w in ["--exclude", "**"] { words.push(w.clone()) } }
         words.push(path.clone())
@@ -154,10 +172,8 @@ priv fn sign_here(app: App, c: Ctx, name: str) needs { std.sys.Fs, std.sys.Proce
     // It finds bytes that are not those signed, but cannot read an ad hoc signature, which has no maker in it. Whether macOS
     // takes the app is for macOS to say, and for the notary.
     if who is .Some(_) {
-        for h in app.helpers { let _ = sh([tool.clone(), "verify", "${b}/Contents/MacOS/${h.name}"], "")? }
-        let _ = sh([tool, "verify", "${b}/Contents/MacOS/${c.exe}"], "")?
+        for s in list { let _ = sh([tool.clone(), "verify", "${b}/${if s.path == "." { "Contents/MacOS/${c.exe}" } else { s.path.clone() }}"], "")? }
     }
-    hooks(app, c, Step.AfterSign)?
 }
 
 /// Sends file to Apple's notary with the key in the file at profile, waits, and stops unless it is accepted; then the
@@ -200,22 +216,29 @@ priv fn package_here(app: App, c: Ctx, name: str, profile: str) needs { std.sys.
     let dmg = artifact(app, f, "dmg")
     let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
     zip_here(app, c, "${c.dist}/${zip}")?
-    image_here(app, c, b, "${c.dist}/${dmg}")?
-    let who = maker_of(c, name)?
-    if who is .Some(_) {
-        let words = signing(rcodesign()?, who, !c.args.contains("--no-timestamp"))
-        // As codesign names an image: by its file, without the ending.
-        let id = dmg[0..dmg.len() - 4].clone()
-        for w in ["--binary-identifier", id.clone()] { words.push(w.clone()) }
-        ruled(c, who, id, mut words)?
-        words.push("${c.dist}/${dmg}")
-        let _ = sh(words, "")?
+    let ready = if app.dmg.background.is_empty() { "" } else { "${c.dist}/.marrow/background.png" }
+    if !ready.is_empty() { ground(app, c, ready)? }
+    image_here(app, c, b, ready, "${c.dist}/${dmg}")?
+    if name != "-" {
+        sign_image(c, name, "${c.dist}/${dmg}")?
         if !profile.is_empty() { notary_here(c, "${c.dist}/${dmg}", profile, "${c.dist}/${dmg}")? }
     }
     // Anyone may fetch them, whoever wrote them last.
     let _ = sh(["chmod", "644", "${c.dist}/${zip}", "${c.dist}/${dmg}"], "")?
-    feeds(app, c, name, summed_files(c, f, [zip, dmg])?)?
+    feeds(app, c, f, name, summed_files(c, f, [zip, dmg])?)?
     hooks(app, c, Step.AfterPackage)?
+}
+
+/// Signs the disk image at path as name.
+priv fn sign_image(c: Ctx, name: str, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let who = maker_of(c, name)?
+    let words = signing(rcodesign()?, who, !c.args.contains("--no-timestamp"))
+    // As codesign names an image: by its file, without the ending.
+    let id = last_name(path[0..path.len() - 4].clone())
+    for w in ["--binary-identifier", id.clone()] { words.push(w.clone()) }
+    ruled(c, who, id, mut words)?
+    words.push(path.clone())
+    let _ = sh(words, "")?
 }
 
 /// Signs the feed at path under id, apart from it, as codesign --detached does: the signature a file beside it.
@@ -319,21 +342,16 @@ priv fn decomposed(name: str) -> str needs { std.sys.Process } fails { Stop } {
     said
 }
 
-/// The disk image of bundle, its window laid out, written to.
-priv fn image_here(app: App, c: Ctx, bundle: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+/// The disk image of bundle, its window laid out, with the picture ready behind it unless that is "", written to.
+priv fn image_here(app: App, c: Ctx, bundle: str, ready: str, to: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let date = number(ask(["date", "+%s"], ""))
     let title = decomposed(app.name)?
     let items: Vec<Item> = []
     let picture = ""
-    if !app.dmg.background.is_empty() {
-        let from = "${c.dir}/${app.dmg.background}"
-        let ready = "${c.dist}/.marrow/background.png"
-        // A picture twice the window's size is as large as the window at twice the dots.
-        let dots = if pixels(from).0 == app.dmg.width { "72" } else { "144" }
-        let _ = sh([drawing(), from, "-units", "PixelsPerInch", "-density", dots, ready.clone()], "")?
+    if !ready.is_empty() {
         let len = try { std.sys.Fs.stat(ready)?.len } catch { std.sys.IoError { .. } => fail Stop { why: "${ready} cannot be read" } }
         items.push(Item { name: ".background", kind: .Folder })
-        items.push(Item { name: "background.png", within: 0, kind: .File { from: ready, len }, mode: 420 })
+        items.push(Item { name: "background.png", within: 0, kind: .File { from: ready.clone(), len }, mode: 420 })
         // Finder finds the picture by the numbers it has here.
         let place = Picture { volume: app.name.clone(), made: date, folder: number_of(0).to_u64(), file: number_of(1).to_u64(), file_made: date }
         picture = std.enc.base64_str(alias(place), std.enc.Base64.Standard)

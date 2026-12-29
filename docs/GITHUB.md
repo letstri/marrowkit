@@ -24,7 +24,6 @@ Both write the same files at the top of the repository, wherever in it the app s
 | `.github/workflows/build.yml` | the workflow: it runs `./marrow release` on a Mac of GitHub's, and on its Linux machines when `ship.blood` says the app is for Linux |
 | `.github/install-linux.sh` | only for an app that is for Linux: what a window is built with there. A person may run it on a machine of theirs |
 | `.github/install-blood.sh` | Blood's own installer, for the version the app pins in `workspace.blood` or `package.blood` |
-| `.github/give-files.sh` | gives the files to [MarrowKit Cloud](https://marrowkit.com/cloud) in a run that it started, and is not run in any other |
 
 A `build.yml` of your own is kept, and marrow's is `marrow.yml`. No Blood pinned: `blood toolchain use <version>` first.
 
@@ -51,7 +50,7 @@ A draft is seen by nobody else until you publish it on its page. It is named by 
 tag, so change that first. Each run keeps its crash symbols too, as `mac-arm64-symbols` and the like, for 90 days: put those of a
 release away with it.
 
-[MarrowKit Cloud](https://marrowkit.com/cloud) can start the same workflow; a run it did not start sends it nothing.
+With [MarrowKit Cloud](https://marrowkit.com/cloud) you need none of this: the app's page there gives a shorter workflow, and so does `marrow cloud ci`.
 
 ## Linux as well
 

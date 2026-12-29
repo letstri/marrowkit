@@ -1,0 +1,169 @@
+namespace marrow
+
+// What a packed build says of itself to whoever signs it: plan.json. The one who signs has a Linux machine, the maker's key
+// and nothing of the project: no ship.blood, no hook, no compiler. So all that signing, the disk image and the feed need
+// stands here, and nothing is taken from it that is not looked at first.
+
+/// The form of plan.json.
+pub const PLAN: u64 = 2
+
+/// The targets a build is packed for.
+pub const PLAN_TARGETS: [str; 3] = ["mac-arm64", "linux-x64", "linux-arm64"]
+
+/// A packed build. Every member is always there; app, dmg and commit may be null.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+pub struct Plan {
+    plan: u64
+    target: str
+    id: str
+    name: str
+    /// The bundle's name, .None for Linux.
+    app: Option<str>
+    version: str
+    build: str
+    channel: str
+    base_url: str
+    /// The oldest system it opens on, as the feed says it.
+    min_os: str
+    notes: str
+    dmg: Option<PlanDmg>
+    /// What of the bundle is signed, inside out, the bundle "." last.
+    sign: Vec<PlanSign>
+    /// The packages of Linux.
+    files: Vec<str>
+    /// The commit it was built from, .None outside a repository.
+    commit: Option<str>
+    /// Whether the checkout held nothing that commit does not.
+    is_clean: bool
+    made: PlanMade
+}
+
+/// The disk image's window, as Dmg says it; its picture is background.png beside the plan.
+@derive(Copy, std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+pub struct PlanDmg { background: bool, width: u64, height: u64, icon_size: u64, app_x: u64, app_y: u64, apps_x: u64, apps_y: u64 }
+
+/// One thing to sign; its entitlements are an object of booleans, strings and lists of strings.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct PlanSign { path: str, identifier: str, entitlements: std.json.Value }
+
+/// The machine it was built on.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct PlanMade { system: str, arch: str, blood: str }
+
+/// A plan as its file holds it.
+pub fn plan_text(p: Plan) -> str {
+    let text = std.json.encode(p)
+    let pretty = try { std.json.format_pretty(text)? } catch { std.json.Bad { .. } => text }
+    "${pretty}\n"
+}
+
+/// The plan text holds, or why nothing is signed by it.
+pub fn read_plan(text: str) -> Result<Plan, str> {
+    let p = try { std.json.decode<Plan>(text)? } catch { b => return .Err("it cannot be read: ${b.format()}") }
+    // A member that may be null is still to be there.
+    let all = try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => return .Err("it cannot be read") }
+    for key in ["app", "dmg", "commit"] { if all.get_view(key) is .None { return .Err("it has no ${key}") } }
+    let why = plan_unsound(p)
+    if why.is_empty() { .Ok(p) } else { .Err(why) }
+}
+
+/// Whether path is one of a file inside the bundle.
+priv fn inside_bundle(path: str) -> bool {
+    path.starts_with("Contents/") && !controls(path) && !path.split("/").any(|x| x.is_empty() || x == "." || x == "..")
+}
+
+/// Whether s is a commit's name.
+priv fn is_commit(s: str) -> bool { s.len() == 40 && std.bytes.of_str(s).all(|b| digit(b) || (b >= 97 && b <= 102)) }
+
+/// What is wrong with what a plan says, "" when nothing is.
+priv fn plan_unsound(p: Plan) -> str {
+    if p.plan != PLAN { return "it is of form ${p.plan}, and this reads ${PLAN}" }
+    if !PLAN_TARGETS.any(|t| t == p.target) { return "target: there is no such target" }
+    let mac = p.target == "mac-arm64"
+    if mac && (p.app ?? "") != "${p.name}.app" { return "app: it is not the name with .app" }
+    if !mac && (p.app is .Some(_) || p.dmg is .Some(_) || !p.sign.is_empty()) { return "app, dmg and sign are a Mac's" }
+    if mac && !p.files.is_empty() { return "files: they are Linux's" }
+    if !made_of(p.version, ".-+") || !digit(p.version.byte(0)) || p.version.len() > 64 { return "version: it is not one" }
+    if !numbered(p.build) || p.build.contains(".") { return "build: it is not a whole number of at most nine digits" }
+    if !p.min_os.is_empty() && !numbered(p.min_os) { return "minOs: it is not a version" }
+    if p.notes.len() > update.NOTES_MOST || controls(p.notes.replace("\n", "")) { return "notes: they are not plain text of at most ${update.NOTES_MOST} bytes" }
+    if p.commit is .Some(c) && !is_commit(c) { return "commit: it is not one" }
+    if controls("${p.made.system}${p.made.arch}${p.made.blood}") { return "made: it is not plain text" }
+    for f in p.files { if !made_of(f, "-_.+") || !begins(f) || !(f.ends_with(".AppImage") || f.ends_with(".deb")) { return "files: a name is not a package's" } }
+    if !mac && (p.files.len() != 2 || !p.files[0].ends_with(".AppImage") || !p.files[1].ends_with(".deb")) { return "files: they are an AppImage and a .deb" }
+    for i in 0..p.sign.len() {
+        let s = p.sign[i]
+        let last = i + 1 == p.sign.len()
+        if last != (s.path == ".") { return "sign: the bundle, \".\", is signed once, and last" }
+        if !last && !inside_bundle(s.path) { return "sign[$i].path: it is not a file of the bundle" }
+        if !made_of(s.identifier, "-_.") || !begins(s.identifier) { return "sign[$i].identifier: it is not a name" }
+        if last && s.identifier != p.id { return "sign: the bundle is signed under the application's id" }
+        for j in 0..i { if p.sign[j].path == s.path { return "sign[$i].path: it is there twice" } }
+        let held = held_by(s.entitlements) ?? return "sign[$i].entitlements: a value is not a boolean, a string or a list of strings"
+        let wrongs: Vec<Problem> = []
+        check_entitlements(mut wrongs, "sign[$i].entitlements", held)
+        if !wrongs.is_empty() { return "${wrongs[0].field}: ${wrongs[0].why}" }
+    }
+    if mac && p.sign.is_empty() { return "sign: there is nothing to sign" }
+    let wrongs = problems(app_of(p))
+    if !wrongs.is_empty() { return "${wrongs[0].field}: ${wrongs[0].why}" }
+    ""
+}
+
+/// The application a plan speaks of, as far as signing, the image and the feed need it.
+priv fn app_of(p: Plan) -> App {
+    let mac = p.target == "mac-arm64"
+    let app = App { name: p.name.clone(), id: p.id.clone(), systems: [if mac { System.Mac } else { System.Linux }], channel: p.channel.clone(), base_url: p.base_url.clone() }
+    // The key a Linux application is known by is the signer's to name.
+    if !mac { app.linux.key = std.enc.base64_str(Vec.filled<u8>(32, 0), std.enc.Base64.Standard) }
+    if p.dmg is .Some(d) {
+        app.dmg = Dmg { background: if d.background { "background.png" } else { "" }, width: d.width, height: d.height, icon_size: d.icon_size, app_x: d.app_x, app_y: d.app_y, apps_x: d.apps_x, apps_y: d.apps_y }
+    }
+    app
+}
+
+/// What a plan's build is, as files and feeds say it.
+priv fn facts_said(p: Plan) -> Facts {
+    let mac = p.target == "mac-arm64"
+    Facts { exe: "", version: p.version.clone(), build: p.build.clone(), min_os: p.min_os.clone(), arch: if p.target.ends_with("x64") { "x64" } else { "arm64" }, system: if mac { System.Mac } else { System.Linux } }
+}
+
+/// Entitlements as an object of JSON.
+priv fn entitled(list: Vec<Entitlement>) -> std.json.Value {
+    let out = "{"
+    for i in 0..list.len() {
+        let value = match list[i].value {
+            .Yes => "true",
+            .No => "false",
+            .Text(s) => std.json.encode(s),
+            .List(l) => std.json.encode(l),
+        }
+        out.push("${if i > 0 { "," } else { "" }}${std.json.encode(list[i].key)}:${value}")
+    }
+    out.push("}")
+    try { std.json.Value.parse(out)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+}
+
+/// The entitlements an object of JSON says, .None when it is none.
+priv fn held_by(v: std.json.Value) -> Option<Vec<Entitlement>> {
+    let .Object { keys, values } = v else { return .None }
+    let out: Vec<Entitlement> = []
+    for i in 0..keys.len() {
+        let value = match values[i] {
+            .Bool { value } => if value { Value.Yes } else { Value.No },
+            .Str { value } => Value.Text(value.clone()),
+            .List { items } => {
+                let all: Vec<str> = []
+                for k in 0..items.len() { all.push(items[k].as_str() ?? return .None) }
+                Value.List(all)
+            },
+            _ => return .None,
+        }
+        out.push(Entitlement { key: keys[i].clone(), value })
+    }
+    .Some(out)
+}

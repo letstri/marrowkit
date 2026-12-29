@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -54,8 +54,40 @@ export const done = (what: string) => console.log("proof: " + what + ": " + held
  *  makes the same app for macOS on Linux. Signed with a certificate and its key in the file p12, or ad hoc. */
 export const elsewhere = process.env.MARROW_PROOF_LINUX ?? ""
 export function released(words: string[], cwd: string, p12 = ""): Ran {
+  if (sealer && words[0] === "release") return sealedRelease(words.slice(1), cwd, p12)
   if (!elsewhere) return ran(["./marrow", ...words], cwd)
   return ran(["sh", elsewhere, tmp, cwd, "./marrow", ...words, "--for", "macos", ...(p12 ? ["--identity", p12, "--password-file", p12 + ".password"] : [])], cwd)
+}
+
+/** marrow-seal in a container with nothing of the project, whose way in MARROW_PROOF_SEAL is (proof/seal.sh). */
+export const sealer = process.env.MARROW_PROOF_SEAL ?? ""
+export const seal = (...words: string[]) => ran(["sh", sealer, tmp, "marrow-seal", ...words])
+
+/** Packs the app in cwd, and unpacks what came of it into the folder to, as whoever signs it does. */
+export function packed(words: string[], cwd: string, to: string): Ran {
+  const r = ran(["./marrow", "pack", "--json", ...words], cwd)
+  if (r.code !== 0) return r
+  rmSync(to, { recursive: true, force: true })
+  cpSync(JSON.parse(r.out.trim().split("\n").at(-1)!).folder, to, { recursive: true })
+  if (existsSync(join(to, "app.tar"))) run(["tar", "-xf", "app.tar"], to)
+  return r
+}
+
+/** release, but packed here and signed there; dist holds the same things in the end. */
+function sealedRelease(words: string[], cwd: string, p12: string): Ran {
+  const dist = words[words.indexOf("--dist") + 1]
+  const flags = words.filter((w, i) => !["--no-timestamp", "--rollout"].includes(w) && words[i - 1] !== "--rollout" && !["--identity", "--keychain"].includes(w) && !["--identity", "--keychain"].includes(words[i - 1]))
+  const to = join(tmp, "to-seal")
+  let r = packed(flags, cwd, to)
+  for (const verb of ["sign", "zip", "image", "feeds"]) {
+    if (r.code !== 0) return r
+    r = seal(verb, "--in", to, ...(verb === "zip" ? [] : ["--identity", p12, "--password-file", p12 + ".password", "--no-timestamp"]))
+  }
+  for (const f of readdirSync(join(to, "out"))) cpSync(join(to, "out", f), join(dist, f))
+  const app = readdirSync(to).find((f) => f.endsWith(".app"))!
+  rmSync(join(dist, app), { recursive: true, force: true })
+  run(["cp", "-R", join(to, app), join(dist, app)])
+  return r
 }
 
 /** The packages the stand-in needs and the stand-in, in a workspace of their own; gives the stand-in's folder. */

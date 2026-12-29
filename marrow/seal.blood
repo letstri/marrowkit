@@ -1,0 +1,144 @@
+namespace marrow
+
+// marrow-seal: signs a packed build (pack.blood) where nothing of its project may run, on Linux, a step a call. Between the
+// steps the caller has Apple's notary look at what was made, with a key this never sees.
+
+priv const SEAL_USAGE: str = "marrow-seal: signs what ./marrow pack left, a step at a time; each may be run again
+
+  marrow-seal sign   --in <folder> --identity <file.p12> --password-file <file>
+      <folder>/<Name>.app, unpacked there from app.tar, signed inside out
+  marrow-seal zip    --in <folder>
+      <folder>/out/<Name>-<version>-<arch>.zip, of the bundle as it is
+  marrow-seal image  --in <folder> --identity <file.p12> --password-file <file>
+      <folder>/out/<Name>-<version>-<arch>.dmg, signed
+  marrow-seal feeds  --in <folder> --identity <file.p12> --password-file <file>
+  marrow-seal feeds  --in <folder> --key <file>                for Linux, with the app's Ed25519 key
+      the checksums and the signed feeds, in <folder>/out
+  marrow-seal public --key <file>
+      the public half of that key, as ship.blood has it
+
+  --json           the last line is {\"ok\":true,\"files\":[…]} or {\"ok\":false,\"error\":\"…\"}
+  --no-timestamp   sign without Apple's clock: the notary refuses it
+
+<folder> holds plan.json. The files of keys and passwords are of their owner alone (mode 600). MARROW_RCODESIGN names an
+rcodesign of this machine's own; else it is fetched once."
+
+/// The whole of marrow-seal: reads its command line and does one step.
+pub fn seal_main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    let json = args.contains("--json")
+    try {
+        let files = seal_step(if args.is_empty() { "help" } else { args[0].clone() }, args)?
+        if json { say("{\"ok\":true,\"files\":${std.json.encode(files)}}") }
+        0u8
+    } catch { Stop { why, code, .. } => {
+        if json { say("{\"ok\":false,\"error\":${std.json.encode(why)}}") } else { std.sys.Stdio.eprintln("marrow-seal: ${why}") }
+        code
+    } }
+}
+
+/// Does one step; gives the names of what it made in out.
+priv fn seal_step(verb: str, args: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let valued: Vec<str> = ["--in", "--identity", "--password-file", "--key"]
+    if verb is "help" | "--help" | "-h" {
+        say(SEAL_USAGE)
+        return []
+    }
+    let i = 1u64
+    while i < args.len() {
+        if valued.contains(args[i]) {
+            if i + 1 == args.len() || args[i + 1].is_empty() || args[i + 1].starts_with("--") { fail Stop { why: "${args[i]} needs a value", code: 2 } }
+            i += 1
+        } else if args[i] != "--json" && args[i] != "--no-timestamp" { fail Stop { why: "there is no flag ${args[i]}", code: 2 } }
+        i += 1
+    }
+    if !["sign", "zip", "image", "feeds", "public"].any(|v| v == verb) { fail Stop { why: "there is no step ${verb}", code: 2 } }
+    if !on_linux() { fail Stop { why: "marrow-seal runs on Linux", code: 2 } }
+    let here = ask(["pwd"], "").trim().clone()
+    let key = opt(args, "--key")
+    if verb == "public" {
+        if key.is_empty() { fail Stop { why: "public needs --key", code: 2 } }
+        say(public_of(read(key)?) ?? fail Stop { why: "${key} is not an Ed25519 private key", code: 2 })
+        return []
+    }
+    let within = opt(args, "--in")
+    if within.is_empty() { fail Stop { why: "${verb} needs --in", code: 2 } }
+    let folder = ask(["pwd", "-P"], within).trim().clone()
+    if folder.is_empty() || !exists("${folder}/plan.json") { fail Stop { why: "there is no plan.json in ${within}", code: 2 } }
+    let p = match read_plan(read("${folder}/plan.json")?) { .Ok(p) => p, .Err(why) => fail Stop { why: "plan.json: ${why}", code: 2 } }
+    let app = app_of(p)
+    let f = facts_said(p)
+    let mac = f.system == .Mac
+    if !mac && verb != "feeds" { fail Stop { why: "${verb} is for a Mac's build: a Linux one is signed by feeds", code: 2 } }
+    let who = if mac { opt(args, "--identity") } else { key }
+    if verb != "zip" {
+        if who.is_empty() { fail Stop { why: "${verb} needs ${if mac { "--identity" } else { "--key" }}", code: 2 } }
+        if who == "-" { fail Stop { why: "nothing is made here without a signature", code: 2 } }
+        if !who.starts_with("/") { who = "${here}/${who}" }
+    }
+    let c = Ctx { dir: here, dist: folder.clone(), exe: "", entry: "", version: p.version.clone(), args: args.clone(), makes: f.system }
+    let b = bundle(app, c)
+    if mac && verb != "feeds" {
+        whole_bundle(p, b)?
+        c.exe = info_of(text_of("${b}/Contents/Info.plist"), "CFBundleExecutable")
+    }
+    let _ = sh(["mkdir", "-p", "${folder}/out", "${folder}/.marrow"], "")?
+    // Whatever becomes of the step, nothing of its work is left beside what it made.
+    defer { let _ = ask(["rm", "-rf", "${folder}/.marrow", "${folder}/out/.marrow"], "") }
+    let zip = artifact(app, f, "zip")
+    let dmg = artifact(app, f, "dmg")
+    if verb == "sign" {
+        signed_here(c, who, b, p.sign.map(|s| Signs { path: s.path.clone(), id: s.identifier.clone(), holds: held_by(s.entitlements) ?? [] }))?
+        return []
+    }
+    if verb == "zip" {
+        zip_here(app, c, "${folder}/out/${zip}")?
+        let _ = sh(["chmod", "644", "${folder}/out/${zip}"], "")?
+        return [zip]
+    }
+    if verb == "image" {
+        let ready = if app.dmg.background.is_empty() { "" } else { "${folder}/background.png" }
+        if !ready.is_empty() {
+            let (w, h) = png_sides(ready)
+            let (x, y) = (app.dmg.width, app.dmg.height)
+            if !(w == x && h == y) && !(w == 2 * x && h == 2 * y) { fail Stop { why: "background.png is not a picture as large as the image's window, or twice that", code: 2 } }
+        }
+        let to = "${folder}/out/${dmg}"
+        // Beside, and then in its place: one already stapled goes only when there is another.
+        let made = "${folder}/.marrow/${dmg}"
+        image_here(app, c, b, ready, made)?
+        sign_image(c, who, made)?
+        let _ = sh(["chmod", "644", made.clone()], "")?
+        let _ = sh(["mv", "-f", made, to], "")?
+        return [dmg]
+    }
+    if p.min_os.is_empty() { fail Stop { why: "plan.json says no minOs, and no app would take a feed without one", code: 2 } }
+    let out = Ctx { dist: "${folder}/out", ..c.clone() }
+    let files: Vec<str> = if mac { [zip, dmg] } else { p.files.clone() }
+    if !mac {
+        app.linux.key = public_of(read(who)?) ?? fail Stop { why: "${who} is not an Ed25519 private key", code: 2 }
+        usable(app, who)?
+        for name in files { let _ = sh(["cp", "${folder}/${name}", "${out.dist}/${name}"], "")? }
+        sealed(app, out, who, f, "${out.dist}/${files[0]}")?
+    }
+    for name in files { if !exists("${out.dist}/${name}") { fail Stop { why: "there is no out/${name}: ${if name.ends_with(".zip") { "zip" } else { "image" }} first", code: 2 } } }
+    let all = feed_of(app, f, now(), summed_files(out, f, files)?)
+    all.notes = p.notes.clone()
+    issue_steps(app, out, f, who, all)?
+    let names: Vec<str> = if mac { [] } else { files }
+    names.push(sums_name(f))
+    for n in STEPS { for end in ["", ".sig"] { names.push("${step_name(app, f, n)}${end}") } }
+    for end in ["", ".sig"] { names.push("${feed_name(app, f)}${end}") }
+    names
+}
+
+/// Stops unless the bundle at b is the one p speaks of, holds files and folders alone, and has each program that is to be signed.
+priv fn whole_bundle(p: Plan, b: str) needs { std.sys.Fs } fails { Stop } {
+    // A link here would lead a step to files that are not the maker's.
+    let real = try { std.sys.Fs.lstat(b)?.kind == .Dir } catch { std.sys.IoError { .. } => false }
+    if !real { fail Stop { why: "there is no folder ${last_name(b)} beside plan.json: unpack app.tar first", code: 2 } }
+    let _ = try { let all: Vec<Entry> = []; entries_of(b, "", mut all)?; true } catch { Stop { why, .. } => fail Stop { why, code: 2 } }
+    let why = other_bundle(p, b)
+    if !why.is_empty() { fail Stop { why, code: 2 } }
+    for s in p.sign { if s.path != "." && !exists("${b}/${s.path}") { fail Stop { why: "the bundle has no ${s.path}, which is to be signed", code: 2 } } }
+}
