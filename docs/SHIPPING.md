@@ -70,6 +70,16 @@ Known gaps:
 - A copy opened twice runs the old build in its second window until that is closed.
 - A build that starts well and breaks later is yours to take back.
 
+## Built here, signed elsewhere
+
+`./marrow pack` builds as `./marrow build` does and leaves in `dist/packed/<target>` what somebody else signs: `plan.json`, and for a Mac
+`app.tar`, the bundle unsigned, with `background.png` when the disk image has a picture; for Linux the AppImage and the .deb. Hooks at `after-sign` and
+`after-package` are not run, and the pack says so. The symbols of a crash report stay with you, in `dist`.
+
+`marrow-seal` ([seal/README.md](../seal/README.md)) signs it on Linux, a step at a time, with nothing of the project there: no `ship.blood`, no hook, no
+program of the bundle, no Blood. The files it makes are named `{name}-{version}-{arch}.{ext}`, whatever `artifact` in `ship.blood` says.
+[MarrowKit Cloud](https://marrowkit.com/cloud) does that for you: the app's page there adds its workflow by a pull request, or `marrow cloud ci`.
+
 ## Linux
 
 `systems: [.Mac, .Linux]` in `ship.blood` makes an app Linux's too; `[.Linux]` its alone. Left out, an app is a Mac's, as before.

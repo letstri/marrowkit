@@ -1,0 +1,52 @@
+namespace marrow
+
+/// The plan of a packed Mac app, with one part of it changed.
+priv fn planned(from: str = "", to: str = "") -> Result<Plan, str> {
+    let text = r#"{"plan":2,"target":"mac-arm64","id":"com.example.tasks","name":"Tasks","app":"Tasks.app","version":"1.2.0","build":"41","channel":"latest","baseUrl":"https://example.com/tasks/","minOs":"14.0","notes":"","dmg":{"background":false,"width":540,"height":380,"iconSize":96,"appX":150,"appY":190,"appsX":390,"appsY":190},"sign":[{"path":"Contents/MacOS/sync","identifier":"sync","entitlements":{"com.apple.security.cs.allow-jit":false}},{"path":".","identifier":"com.example.tasks","entitlements":{"com.apple.security.a":true,"com.apple.security.b":"x","com.apple.security.c":["y"]}}],"files":[],"commit":null,"isClean":false,"made":{"system":"macOS 27.3","arch":"arm64","blood":"0.0.25"}}"#
+    assert from.is_empty() || text.split(from).len() == 2
+    read_plan(if from.is_empty() { text } else { text.replace(from, to) })
+}
+
+priv fn untaken(from: str, to: str) -> bool { planned(from, to) is .Err(_) }
+
+test "a plan is read back as it was written, each kind of entitlement with it" {
+    let p = match planned() { .Ok(p) => p, .Err(_) => return assert false }
+    let held = held_by(p.sign[1].entitlements) ?? []
+    assert held.len() == 3 && held[0].value == Value.Yes && held[1].value == Value.Text("x") && held[2].value == Value.List(["y"])
+    assert (held_by(p.sign[0].entitlements) ?? [])[0].value == Value.No
+    let text = plan_text(p)
+    assert match read_plan(text) { .Ok(q) => plan_text(q) == text, .Err(_) => false }
+    assert text.contains("\"commit\": null") && text.contains("\"isClean\": false") && text.contains("\"baseUrl\"") && text.contains("\"iconSize\": 96")
+}
+
+test "a plan that says more, less or otherwise is not taken" {
+    assert untaken("\"plan\":2", "\"plan\":1") && untaken("\"plan\":2", "\"plan\":2,\"hooks\":[]") && untaken("\"commit\":null,", "")
+    assert untaken("\"commit\":null", "\"commit\":\"HEAD\"") && !untaken("\"commit\":null", "\"commit\":\"0123456789abcdef0123456789abcdef01234567\"")
+    assert untaken("\"target\":\"mac-arm64\"", "\"target\":\"mac-x64\"") && untaken("\"target\":\"mac-arm64\"", "\"target\":\"linux-x64\"")
+    assert untaken("Contents/MacOS/sync", "/Contents/MacOS/sync") && untaken("Contents/MacOS/sync", "Contents/../../sync") && untaken("Contents/MacOS/sync", "Contents//sync") && untaken("Contents/MacOS/sync", "Contents/a\\nb")
+    assert untaken("\"app\":\"Tasks.app\"", "\"app\":\"../Tasks.app\"") && untaken("\"app\":\"Tasks.app\"", "\"app\":null")
+    assert untaken("\"identifier\":\"com.example.tasks\"", "\"identifier\":\"com.example.other\"") && untaken("\"path\":\".\"", "\"path\":\"Contents/MacOS/b\"")
+    assert untaken("[\"y\"]", "[1]") && untaken("[\"y\"]", "null") && untaken("\"files\":[]", "\"files\":[\"a.deb\"]")
+    assert untaken("\"version\":\"1.2.0\"", "\"version\":\"../1\"") && untaken("\"build\":\"41\"", "\"build\":\"4.1\"") && untaken("\"notes\":\"\"", "\"notes\":\"\\u0007\"")
+}
+
+test "a name fits an archive whole or in two halves at a slash, or not at all" {
+    let long = std.text.repeat("a", 100)
+    assert halves("a/b") is .Some(h) && h.0 == "" && h.1 == "a/b"
+    assert halves("dir/$long") is .Some(h) && h.0 == "dir" && h.1 == long
+    assert halves("${long}b") is .None && halves("${std.text.repeat("d", 156)}/$long") is .None && halves("a\nb") is .None && halves("") is .None
+    assert halves("${std.text.repeat("d", 155)}/$long") is .Some(h) && h.0.len() == 155
+}
+
+test "an archive's head is a whole record, its sum its own" {
+    let head = ustar_head(Entry { name: "A.app/x", len: 9, runs: true }, 8) ?? []
+    assert head.len() == 512 && head[156] == 48 && head[257] == 117 && head[262] == 0 && head[263] == 48
+    // 0000755, 00000000011 and 00000000010, in octal.
+    assert head[104] == 55 && head[105] == 53 && head[106] == 53 && head[133] == 49 && head[134] == 49 && head[145] == 49 && head[146] == 48
+    let sum = 0u64
+    for i in 0..512u64 { sum += if i >= 148 && i < 156 { 32 } else { head[i].to_u64() } }
+    let said = 0u64
+    for i in 148..154u64 { said = said * 8 + (head[i] - 48).to_u64() }
+    assert sum == said
+    assert (ustar_head(Entry { name: "A.app/" }, 8) ?? [])[156] == 53
+}

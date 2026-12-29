@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { createServer } from "node:http"
 import { after, done, elsewhere, holds, join, mkdirSync, ran, read, released, rmSync, root, run, same, stand, tmp, writeFileSync } from "./lib.ts"
 
 // Every field of the description, read back with the system's own tools from the application it made; then
@@ -300,9 +299,9 @@ const flow = join(hub, "workflows/build.yml")
   holds("for the folder the app is in", read(flow).split('        working-directory: "stand"\n').length === 3 && read(flow).includes("            stand/dist/*.zip\n"))
   holds("it says where the secrets are explained, and asks for none", first.out.includes("https://marrowkit.com/guides/github"))
   same("the installer is Blood's own, byte for byte, and marrow's line", read(join(hub, "install-blood.sh")).replace(/# marrow ci: \d+\n$/, ""), read(join(root, "install.sh")))
-  for (const f of ["install-blood.sh", "give-files.sh"]) run(["sh", "-n", join(hub, f)])
+  run(["sh", "-n", join(hub, "install-blood.sh")])
   const again = marrow("ci")
-  same("written again nothing changes", [again.code, again.out.match(/^as it is {2}/gm)?.length], [0, 3])
+  same("written again nothing changes", [again.code, again.out.match(/^as it is {2}/gm)?.length], [0, 2])
 
   const mine = read(flow).replace("timeout-minutes: 45", "timeout-minutes: 90")
   writeFileSync(flow, mine)
@@ -311,11 +310,11 @@ const flow = join(hub, "workflows/build.yml")
   // As if another version of marrow had written the one that was changed.
   const older = mine.replace(/# marrow ci: \d+\n$/, "# marrow ci: 1\n")
   writeFileSync(flow, older)
-  rmSync(join(hub, "give-files.sh"))
+  rmSync(join(hub, "install-blood.sh"))
   const stopped = marrow("ci")
   holds("where marrow's own has changed too, it says what it would take and bring", stopped.code === 2 && stopped.out.includes("\n-    timeout-minutes: 90\n+    timeout-minutes: 45\n") && (next(stopped) ?? "").includes("--force"), stopped.out)
-  same("and writes nothing, not of the others either", [read(flow) === older, existsSync(join(hub, "give-files.sh"))], [true, false])
-  holds("--force writes marrow's", marrow("ci", "--force").code === 0 && read(flow).includes("timeout-minutes: 45") && existsSync(join(hub, "give-files.sh")))
+  same("and writes nothing, not of the others either", [read(flow) === older, existsSync(join(hub, "install-blood.sh"))], [true, false])
+  holds("--force writes marrow's", marrow("ci", "--force").code === 0 && read(flow).includes("timeout-minutes: 45") && existsSync(join(hub, "install-blood.sh")))
 }
 
 {
@@ -324,7 +323,7 @@ const flow = join(hub, "workflows/build.yml")
   writeFileSync(flow, other)
   const beside = marrow("ci")
   holds("a repository's own build.yml is left to it", beside.code === 0 && read(flow) === other && read(join(hub, "workflows/marrow.yml")).includes("gh workflow run marrow.yml") && beside.out.includes("gh workflow run marrow.yml"), beside.out)
-  same("and marrow's is found again", marrow("ci").out.match(/^as it is {2}/gm)?.length, 3)
+  same("and marrow's is found again", marrow("ci").out.match(/^as it is {2}/gm)?.length, 2)
   rmSync(join(hub, "workflows/marrow.yml"))
   writeFileSync(flow, ours)
 }
@@ -411,37 +410,6 @@ const bash = (text: string, at: string, env: Record<string, string>) => ran(["ba
   const swept = bash(step("mac-signed", "Delete the keychain, and any key a stopped run left"), app, { ...home, RUNNER_TEMP: temp })
   same("the last step takes it out of the list with the keychain", [swept.code, existsSync(keychain), listed()], [0, false, [theirs]])
   same("this Mac's own search list was never written", run(["/usr/bin/security", "list-keychains", "-d", "user"]), lists)
-}
-
-// ---- The files given to MarrowKit Cloud, by its script and to a stand-in for it on this Mac
-
-{
-  const got: { at: string; by: string | undefined; body: string }[] = []
-  const host = createServer((q, a) => {
-    let body = ""
-    q.setEncoding("latin1").on("data", (d) => (body += d)).on("end", () => {
-      const at = q.url!
-      got.push({ at: q.method + " " + at, by: q.headers.authorization, body })
-      const port = (host.address() as { port: number }).port
-      a.end(JSON.stringify(at.startsWith("/github") ? { value: "word" } : at.endsWith("/oidc") ? { token: "pass" } : at.endsWith("/uploads") ? { url: "http://127.0.0.1:" + port + "/store/" + JSON.parse(body).name, headers: { "x-store": "1" } } : {}))
-    })
-  })
-  await new Promise<void>((r) => host.listen(0, "127.0.0.1", r))
-  const here = "http://127.0.0.1:" + (host.address() as { port: number }).port
-  const files = join(tmp, "given")
-  mkdirSync(files)
-  for (const [f, text] of [["A.zip", "zip"], ["A.dmg", "dmg"], ["latest-mac-arm64.json", "{}"], ["latest-mac-arm64.json.sig", "sig"], ["SHA256SUMS.txt", "sums"], ["else.txt", "no"]]) writeFileSync(join(files, f), text)
-  const k = spawn("sh", [join(hub, "give-files.sh"), files], { env: { ...process.env, UPLOAD: here + "/api", BUILD: "b1", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "ask", ACTIONS_ID_TOKEN_REQUEST_URL: here + "/github?a=1" } })
-  let said = ""
-  for (const s of [k.stdout, k.stderr]) s.on("data", (d) => (said += d))
-  const code = await new Promise((r) => k.on("exit", r))
-  host.close()
-  holds("the script gives the files", code === 0, said)
-  same("it asks GitHub for a word meant for that address, and shows it there alone", [got[0].at, got[0].by, got[1].at, got[1].by, JSON.parse(got[1].body)], ["GET /github?a=1&audience=" + here, "Bearer ask", "POST /api/v1/oidc", undefined, { build: "b1", token: "word" }])
-  const stored = got.filter((g) => g.at.startsWith("PUT "))
-  same("the release's files and no other", stored.map((g) => g.at.slice(11)).sort(), ["A.dmg", "A.zip", "SHA256SUMS.txt", "latest-mac-arm64.json", "latest-mac-arm64.json.sig"])
-  holds("the store is not given the pass", stored.every((g) => g.by === undefined && g.body.length > 0))
-  same("and then it says that that was all", [got.at(-1)!.at, got.at(-1)!.by, JSON.parse(got.at(-1)!.body).files.length], ["POST /api/v1/builds/b1/complete", "Bearer pass", 5])
 }
 
 // The local way needs nobody's server: what a command may reach is Apple's notary, and GitHub for those that say so. MarrowKit's

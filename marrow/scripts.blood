@@ -757,47 +757,11 @@ fi
 echo "ready: ./marrow doctor"
 "#
 
-/// What gives a run's files to MarrowKit Cloud, when that started the run. No program of the app runs beside it.
-pub const GIVE: str = r#"#!/bin/sh
-# What the workflow's last job does in a run that MarrowKit Cloud started: it gives the build's files to the address
-# the run was started with, by GitHub's own word for the run and with no secret. A run nobody gave an address skips it.
-#
-#   UPLOAD=<the address> BUILD=<the id> sh give-files.sh <the folder of the files>
-#
-# It needs curl, jq and shasum, which GitHub's macOS and Linux machines have. A folder in that one is
-# a target by its name, as linux-x64; files in none are the Mac's. No token is ever among
-# a program's words, where the list of processes would show it.
+/// What makes the macOS app on Linux: Debian's own packages.
+pub const MAC_TOOLS: str = r#"#!/bin/sh
 set -eu
-cd "$1"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-umask 077
-
-quietly() { curl -fsS --retry 5 --retry-all-errors --max-time 600 "$@"; }
-
-printf 'authorization: Bearer %s' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" > "$work/github"
-quietly -H "@$work/github" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=${UPLOAD%/api}" |
-  jq --arg build "$BUILD" '{build: $build, token: .value}' > "$work/run"
-printf 'authorization: Bearer %s' "$(quietly --json "@$work/run" "$UPLOAD/v1/oidc" | jq -r .token)" > "$work/build"
-
-: > "$work/files"
-for file in *.zip *.dmg *.json *.json.sig SHA256SUMS.txt \
-  */*.zip */*.dmg */*.AppImage */*.deb */*.json */*.json.sig */SHA256SUMS*.txt; do
-  [ -f "$file" ] || continue
-  name=${file##*/}
-  case "$file" in */*) target=${file%%/*} ;; *) target=mac-arm64 ;; esac
-  hash=$(shasum -a 256 < "$file" | cut -d ' ' -f 1)
-  size=$(wc -c < "$file" | tr -d ' ')
-  jq -n --arg name "$name" --arg platform "${target%%-*}" --arg arch "${target#*-}" --arg sha256 "$hash" --argjson size "$size" '
-    {name: $name, sha256: $sha256, size: $size}
-    + if $name == "SHA256SUMS.txt" then {} else {target: {arch: $arch, platform: $platform}} end' > "$work/ask"
-  # The address is the store's: it is given the headers that came with it, and never our token.
-  quietly -H "@$work/build" --json "@$work/ask" "$UPLOAD/v1/builds/$BUILD/uploads" > "$work/place"
-  jq -r '.headers | to_entries[] | "\(.key): \(.value)"' "$work/place" > "$work/headers"
-  quietly -o /dev/null -H "@$work/headers" -T "$file" "$(jq -r .url "$work/place")"
-  jq -c '{name, sha256}' "$work/ask" >> "$work/files"
-  echo "gave $name"
-done
-jq -s '{files: .}' "$work/files" > "$work/all"
-quietly -H "@$work/build" --json "@$work/all" "$UPLOAD/v1/builds/$BUILD/complete"
+command -v apt-get > /dev/null || { echo "this installs Debian's packages alone; ./marrow doctor --for macos names what is needed" >&2; exit 2; }
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -qy --no-install-recommends ca-certificates clang lld llvm imagemagick openssl zip curl perl git
 "#
