@@ -15,8 +15,8 @@ const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replac
 
 /** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
 const CALLED: Record<string, [string, string?]> = {
-  ask: ["Question card"], matched: ["Search matches"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], inline: ["Paragraph with links"], listbox: ["List to choose from"],
-  marks: ["Labels and shortcuts"], motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], page: ["Page layout"], pixel: ["Icons and spinner"], row: ["List row"], sheet: ["Small table"], shown: ["File or picture"], suspense: ["Loading placeholder"],
+  ask: ["Question card"], highlight: ["Search matches"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], "rich-text": ["Paragraph with links"], listbox: ["List to choose from"],
+  marks: ["Labels and shortcuts"], motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], page: ["Page layout"], pixel: ["Icons and spinner"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], suspense: ["Loading placeholder"],
   tabbed: ["Tabs with panels"], theme: ["Colours and themes", "Every colour, size and font the components use, in dark and light, and how to change one."], tile: ["Tiles"], title: ["Page title"], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
 }
 

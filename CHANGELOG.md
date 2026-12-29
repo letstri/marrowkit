@@ -48,6 +48,7 @@ different. These public names changed, each because the old one misled or was no
 | `kit` | `chip(v, key, symbol, label, list, msg, roll_at, t)`, `chip_named` | `chip(v, key, label, msg, t, …)` with `symbol:`, `list:`, `name:`, `roll_at:` | one function; `chip_named` is its `name:` option |
 | `kit` | `textarea(v, key, Textarea { name, … }, a, w, r, t, send)`, `Textarea` | `textarea(v, key, name, a, w, r, t, send, …)` with `placeholder:`, `least:`, `most:`, `refused:`, `enter:`, `how:`; `TextareaOpts` | the same shape as every component |
 | `kit` | `card(v, key, title, text, w, paper, t, body)` | `card(v, key, title, w, paper, t, …) { body }` with `text:` | |
+| `kit` | files `shown.blood`, `sheet.blood`, `inline.blood`, `matched.blood` | `attachment.blood`, `preview.blood`, `rich_text.blood`, `highlight.blood` | named as others call them; their functions keep their names, and the old pages redirect |
 | `marrow` | `./marrow release` | `./marrow build` | the same word here and in MarrowKit Cloud; `release` now stops with exit 2 and says so |
 | `marrow` | `./marrow build` | `./marrow build --app` | `build` is the whole now |
 | `marrow` | `./marrow publish` | `gh release create v<version> --draft dist/<files>` | it only wrapped that; `publish` stops with exit 2 and says so |
