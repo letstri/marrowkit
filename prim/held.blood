@@ -65,10 +65,15 @@ pub fn held_msg<Msg: Rooted>(name: str, e: PopupMsg, kind: PopupKind, trigger: u
     Rooted.root<Msg>(RootMsg.Popup { name: name.clone(), m: e, kind, trigger })
 }
 
-/// Marks the node as the panel of the held popup `name`. The root finds it by this mark.
-pub fn held_panel<Msg>(mut v: ui.View<Msg>, name: str) {
+/// The kinds in the order of the digit that `held_panel` writes before the name.
+const HELD_KINDS: [PopupKind; 5] = [PopupKind.Popover, PopupKind.Peek, PopupKind.Menu, PopupKind.Dialog, PopupKind.Beside]
+
+/// Marks the node as the panel of the held popup `name`, and says what `kind` of popup it is.
+/// The root finds the panel by this mark.
+pub fn held_panel<Msg>(mut v: ui.View<Msg>, name: str, kind: PopupKind) {
     let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
-    word_mark(mut v, k, name)
+    let digit = HELD_KINDS.find_index(|x| x == kind) ?? 0
+    word_mark(mut v, k, "$digit$name")
 }
 
 /// The held popup `name`, while it is open.
@@ -102,8 +107,46 @@ pub fn Root.hold(mut r: Root, name: str, e: PopupMsg, kind: PopupKind, trigger: 
     }
     let did = r.held[i].p.on(e)
     if !r.held[i].p.open { r.held = [h.clone() for h in r.held if h.name != name] }
+    if did is PopupDid.Closed { value, .. } { r.shut = .Some((name.clone(), value)) }
     did
 }
+
+/// Opens the held popup `name` from `update`: a dialog that asks before something is deleted,
+/// say. The keyboard goes back to whatever has it now when the popup closes.
+pub fn Root.open(mut r: Root, name: str) {
+    let _ = r.hold(name, PopupMsg.Open { why: .Imperative }, PopupKind.Dialog, r.focus.at)
+}
+
+/// Closes the held popup `name` from `update`, with the app's own `value` as its answer.
+pub fn Root.close(mut r: Root, name: str, value: u64 = 0) {
+    let _ = r.hold(name, PopupMsg.Close { why: .Imperative, value }, PopupKind.Dialog, ui.Id.none())
+}
+
+/// What the held popup `name` was closed with, when `e` is the message that closed it: the
+/// `value` of the button pressed (a `confirm` answers 1 for yes and 0 for anything else).
+///
+/// Ask in `update`, in the arm of the root's messages:
+///
+///     Msg.Kit { e } => if r.answer(e, "sure") is .Some(1) { a.delete_asked() }
+pub fn Root.answer(r: Root, e: RootMsg, name: str) -> Option<u64> {
+    let RootMsg.Popup { name: said, m: PopupMsg.Close { .. }, .. } = e else { return .None }
+    let (shut, value) = r.shut?
+    if said == name && shut == name { .Some(value) } else { .None }
+}
+
+/// Says that the action the held popup `name` confirmed is running (`busy`), or has finished.
+/// While it runs nothing closes the popup; when it has finished the popup closes.
+pub fn Root.set_busy(mut r: Root, name: str, busy: bool) {
+    let .Some(i) = r.held.find_index(|h| h.name == name) else { return }
+    if busy {
+        r.held[i].p.busy = true
+    } else {
+        r.held = [h.clone() for h in r.held if h.name != name]
+    }
+}
+
+/// The state of the held popup `name`: open with what the root holds, else a closed one.
+pub fn Root.popup(r: Root, name: str) -> Popup { if r.held_named(name) is .Some(h) { h.p.clone() } else { Popup {} } }
 
 /// Reads where the held popups' panels are in the frame just drawn, and returns their layers,
 /// outermost first, for `Root.frame` and `FrameOut.sends`. Call it after each frame.
@@ -118,10 +161,14 @@ pub fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Ms
         if mk.extra != MARK_PRIM || mk.aux0 & HELD == 0u32 { continue }
         let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
         if hi > bytes.len() { continue }
-        let name = std.text.from_utf8_lossy(bytes[lo..hi])
+        if hi <= lo { continue }
+        // The first byte is the kind's digit (`held_panel`), the rest the name.
+        let name = std.text.from_utf8_lossy(bytes[lo + 1..hi])
+        let digit = (bytes[lo] - 48u8).to_u64()
         let id = d.id[mk.node.to_u64()]
         let .Some(i) = r.held.find_index(|h| h.name == name) else { continue }
         r.held[i].panel = id
+        if digit < HELD_KINDS.len() { r.held[i].kind = HELD_KINDS[digit] }
         seen.push(name.clone())
         if cut_by(scene, id) is .Some(by) { r.fault("the popup \"${name}\" is declared inside ${by}, which cuts it: declare its panel outside") }
     }
@@ -176,7 +223,9 @@ priv fn cut_by<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<str> {
         let u = at.to_u64()
         if d.kind[u] is ui.engine.Kind.Scroll { return .Some("a scroll view") }
         if d.kind[u] is ui.engine.Kind.List { return .Some("a list") }
-        if d.styles[d.style[u].to_u64()].clip_children { return .Some("a parent that clips") }
+        // A parent as large as the window cuts nothing: a dialog's backdrop is one.
+        let whole = scene.rect_of(d.id[u]) is .Some(at) && at.w >= scene.vp().w && at.h >= scene.vp().h
+        if d.styles[d.style[u].to_u64()].clip_children && !whole { return .Some("a parent that clips") }
     }
     .None
 }

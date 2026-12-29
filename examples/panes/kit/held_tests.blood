@@ -3,7 +3,7 @@ namespace panes
 // Popups the root holds: a page with a popover, one nested in it, one in each row of a list, one
 // declared where it is cut, and one with no panel.
 
-priv enum Hm { Kit { e: prim.RootMsg }, Tap { n: u64 } }
+priv enum Hm { Kit { e: prim.RootMsg }, Tap { n: u64 }, Ask, Edit }
 
 impl prim.Rooted for Hm {
     fn root(e: prim.RootMsg) -> Hm { Hm.Kit { e: e.clone() } }
@@ -20,6 +20,8 @@ impl ui.App<Hm> for Hs {
         v.row("page", ui.Box { w: .Fill, gap: SPACE_2, pad: ui.Insets.all(SPACE_4) }) { mut v =>
             popover_button(mut v, "page", "Page", s.root, t)
             button(mut v, "other", "Other", .Some(Hm.Tap { n: 9 }), t)
+            button(mut v, "ask", "Ask", .Some(Hm.Ask), t)
+            button(mut v, "edit", "Edit", .Some(Hm.Edit), t)
             for i in 0..2u64 { popover_button(mut v, "menu $i", "Row $i", s.root, t) }
             if s.ghost { popover_button(mut v, "ghost", "Ghost", s.root, t) }
             if s.cut {
@@ -37,14 +39,23 @@ impl ui.App<Hm> for Hs {
         for i in 0..2u64 {
             popover(mut v, "menu $i", "Row $i", s.root, t) { mut v => button(mut v, "act", "Act $i", .Some(Hm.Tap { n: 10 + i }), t) }
         }
+        confirm(mut v, "sure", "Delete this note?", s.root, t, yes: "Delete", destructive: true)
+        dialog(mut v, "edit", "Edit the note", s.root, t) { mut v =>
+            popover_button(mut v, "colour", "Colour", s.root, t)
+            dialog_actions(mut v) { mut v => button(mut v, "done", "Done", .Some(Hm.Tap { n: 5 }), t) }
+        }
+        popover(mut v, "colour", "Colour of the note", s.root, t) { mut v => button(mut v, "red", "Red", .Some(Hm.Tap { n: 6 }), t) }
         host_over(mut v, s.root, t)
         v.end(move node)
     }
     fn on(mut s: Hs, m: Hm, mut c: ui.Cmds<Hm>) {
         if m is .Tap { n } { s.did.push("tap $n") }
+        if m is .Ask { s.root.open("sure") }
+        if m is .Edit { s.root.open("edit") }
         let .Some(e) = prim.Rooted.as_root<Hm>(m) else { return }
         if e is prim.RootMsg.Popup { name, m: prim.PopupMsg.Close { why, .. }, .. } { s.did.push("close $name $why") }
-        let _ = s.root.on(move e, mut c)
+        let _ = s.root.on(e.clone(), mut c)
+        if s.root.answer(e, "sure") is .Some(n) { s.did.push("answer $n") }
     }
 }
 
@@ -60,7 +71,7 @@ priv fn h_looped(mut p: probe.Page<Hs, Hm>) {
 }
 
 priv fn h_open(move s: Hs) -> probe.Page<Hs, Hm> {
-    let p = probe.open(move s, 500.0, 400.0)
+    let p = probe.open(move s, 900.0, 400.0)
     h_looped(mut p)
     p
 }
@@ -146,4 +157,54 @@ test "held popover: one opened with no panel is named as a fault and forgotten" 
     h_click(mut p, h_page().child("ghost"))
     assert p.app.state.root.faults == ["the popup \"ghost\" was opened, and no panel with that name is drawn"]
     assert p.app.state.root.held.is_empty()
+}
+
+test "held confirm: update opens it, the keyboard starts on No, each button answers once and the keyboard goes back" {
+    let p = h_open(Hs {})
+    // Tab comes to it, so the root has seen where the keyboard is before the dialog covers it.
+    p.focus(h_page().child("ask"))
+    h_looped(mut p)
+    h_key(mut p, .Enter)
+    assert probe.shows(p.scene, "Delete this note?")
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Cancel\"")
+    h_key(mut p, .Tab)
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Delete\"")
+    // Tab stays inside it.
+    h_key(mut p, .Tab)
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Cancel\"")
+    h_key(mut p, .Tab)
+    h_key(mut p, .Enter)
+    assert !probe.shows(p.scene, "Delete this note?")
+    assert p.app.state.did == ["close sure Why.ClosePress", "answer 1"]
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Ask\"")
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held confirm: Escape answers no, and a press on the page behind it reaches nothing" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("ask"))
+    h_click(mut p, h_page().child("other"))
+    assert probe.shows(p.scene, "Delete this note?") && p.app.state.did.is_empty()
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Delete this note?")
+    assert p.app.state.did == ["close sure Why.EscapeKey", "answer 0"]
+}
+
+test "held dialog: a popover inside it opens over it, Escape closes the popover first and then the dialog" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("edit"))
+    assert probe.shows(p.scene, "Edit the note")
+    p.focus(dialog_id(ui.key("root"), "edit").child("colour"))
+    h_key(mut p, .Enter)
+    assert probe.shows(p.scene, "Red")
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Red\"")
+    h_key(mut p, .Enter)
+    assert p.app.state.did == ["tap 6"]
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Red") && probe.shows(p.scene, "Edit the note")
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Colour\"")
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Edit the note")
+    assert p.app.state.root.held.is_empty()
+    assert p.app.state.root.faults.is_empty()
 }
