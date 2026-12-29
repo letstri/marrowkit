@@ -84,13 +84,23 @@ const HELD_HOME: u64 = 9
 pub fn held_panel<Msg>(mut v: ui.View<Msg>, name: str, kind: PopupKind, level: u64 = 0) {
     let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
     let digit = HELD_KINDS.find_index(|x| x == kind) ?? 0
-    word_mark(mut v, k, "$digit${std.num.min(level, 9)}$name")
+    word_mark(mut v, k, "$digit${std.num.min(level, 9)}${held_name(name)}")
 }
+
+/// What ends the key of a held popup's panel: the panel of the popup "sort" has the key
+/// "sort panel", so that it and its button can stand in one parent.
+pub const HELD_SUFFIX: str = " panel"
+
+/// The key of the panel of the held popup `name`.
+pub fn held_key(name: str) -> str { "$name$HELD_SUFFIX" }
+
+/// The popup's name from its panel's key.
+priv fn held_name(key: str) -> str { if key.ends_with(HELD_SUFFIX) { key[0..key.len() - HELD_SUFFIX.len()].clone() } else { key.clone() } }
 
 /// Marks the node as the one that has the keyboard while the held menu `name` is open.
 pub fn held_home<Msg>(mut v: ui.View<Msg>, name: str) {
     let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
-    word_mark(mut v, k, "${HELD_HOME}0$name")
+    word_mark(mut v, k, "${HELD_HOME}0${held_name(name)}")
 }
 
 /// The held popup `name`, while it is open.
@@ -176,11 +186,17 @@ pub fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Ms
     let seen: Vec<str> = []
     // The panels of open submenus: which popup, how deep, the node.
     let subs: Vec<(u64, u64, ui.Id)> = []
+    // What components that keep their own state said of their nodes (`held_ids`).
+    let parts: Vec<HeldParts> = []
     for mk in d.marks {
         if mk.extra != MARK_PRIM || mk.aux0 & HELD == 0u32 { continue }
         let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
         if hi > bytes.len() { continue }
         if hi < lo + 2 { continue }
+        if bytes[lo] == HELD_IDS {
+            if seen_ids(bytes[lo..hi]) is .Some(found) { parts.push(move found) }
+            continue
+        }
         // The kind's digit, the level's digit, then the name (`held_panel`).
         let name = std.text.from_utf8_lossy(bytes[lo + 2..hi])
         let (digit, level) = ((bytes[lo] - 48u8).to_u64(), (bytes[lo + 1] - 48u8).to_u64())
@@ -210,6 +226,7 @@ pub fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Ms
         if h.missed >= HELD_MISSES { r.fault("the popup \"${h.name}\" was opened, and no panel with that name is drawn") }
     }
     r.held = [h.clone() for h in r.held if h.missed < HELD_MISSES]
+    r.parts = move parts
     // One that opened from outside the popup before it takes its place: only one that opened
     // from inside another is nested in it. A dialog stays under whatever opens.
     let i = 1
@@ -257,7 +274,158 @@ pub fn Root.layers_held<Msg: Rooted + std.Clone>(r: Root) -> Vec<Layer<Msg>> {
         }
         out.push(move layer)
     }
+    // Then what is open of the components that keep their own state, a command menu last: it
+    // covers the window.
+    for family in [HeldFamily.Combo, HeldFamily.Date, HeldFamily.Command] {
+        for p in r.parts {
+            if p.family != family || p.id("p").is_none() { continue }
+            out.push(part_layer<Msg>(p))
+        }
+    }
     out
+}
+
+/// The components that keep their state in the app and still need no layer listed: the root
+/// builds their layers from what they say of their nodes.
+@derive(Copy, Eq, Show)
+pub enum HeldFamily {
+    /// Says only where its nodes are; it has no layer.
+    Parts,
+    Combo,
+    Date,
+    Command,
+}
+
+/// The families in the order of the digit `held_ids` writes.
+const HELD_FAMILIES: [HeldFamily; 4] = [HeldFamily.Parts, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Command]
+
+/// The first byte of the mark `held_ids` leaves: the letter i.
+const HELD_IDS: u8 = 105u8
+
+/// What a component said of its nodes in the last frame: its name, its family, and each node by
+/// a letter ("p" its panel, "b" the box it opens from, "f" its field, "r" its rows).
+@derive(Eq, Show)
+pub struct HeldParts { name: str, family: HeldFamily, ids: Vec<(u8, ui.Id)> = [] }
+
+/// The node this component named with `letter`, or none.
+pub fn HeldParts.id(p: HeldParts, letter: str) -> ui.Id {
+    let want: [u8] = letter
+    for x in p.ids { if want.len() == 1 && x.0 == want[0] { return x.1 } }
+    ui.Id.none()
+}
+
+/// Tells the root where the nodes of the component `name` are, each by a letter. A component
+/// that keeps its state in the app calls it on a node it declares, so `update` and the root's
+/// layers can find its field, its rows and its panel without the app working out their ids.
+///
+/// The mark's words are "i", the family's digit, how many nodes, then for each its letter and
+/// its id as 16 hex digits, then the name.
+pub fn held_ids<Msg>(mut v: ui.View<Msg>, name: str, family: HeldFamily, ids: [(str, ui.Id)]) {
+    let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
+    let words = "i${HELD_FAMILIES.find_index(|f| f == family) ?? 0}${std.num.min(ids.len(), 9)}"
+    for x in ids[0..std.num.min(ids.len(), 9)] { words = "$words${x.0}${hex16(x.1.bits)}" }
+    word_mark(mut v, k, "$words$name")
+}
+
+priv const HEX: [u8; 16] = [48u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8, 56u8, 57u8, 97u8, 98u8, 99u8, 100u8, 101u8, 102u8]
+
+/// `n` as 16 hex digits.
+priv fn hex16(n: u64) -> str {
+    let out: Vec<u8> = []
+    for i in 0..16u64 { out.push(HEX[(n >> ((15 - i) * 4)) & 15]) }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Reads the words `held_ids` wrote. `.None` when they are not whole.
+priv fn seen_ids(words: [u8]) -> Option<HeldParts> {
+    if words.len() < 3 { return .None }
+    let (family, n) = ((words[1] - 48u8).to_u64(), (words[2] - 48u8).to_u64())
+    if family >= HELD_FAMILIES.len() || words.len() < 3 + n * 17 { return .None }
+    let ids: Vec<(u8, ui.Id)> = []
+    for i in 0..n {
+        let at = 3 + i * 17
+        let bits = 0u64
+        for b in words[at + 1..at + 17] { bits = bits * 16 + (HEX.find_index(|h| h == b) ?? 0) }
+        ids.push((words[at], ui.Id { bits }))
+    }
+    .Some(HeldParts { name: std.text.from_utf8_lossy(words[3 + n * 17..]), family: HELD_FAMILIES[family], ids })
+}
+
+/// The node the component `name` named with `letter` in the last frame, or none.
+pub fn Root.part(r: Root, name: str, letter: str) -> ui.Id {
+    for p in r.parts {
+        if p.name == name && !p.id(letter).is_none() { return p.id(letter) }
+    }
+    ui.Id.none()
+}
+
+/// The layer of an open component that keeps its own state.
+priv fn part_layer<Msg: Rooted + std.Clone>(p: HeldParts) -> Layer<Msg> {
+    let (panel, box) = (p.id("p"), p.id("b"))
+    match p.family {
+        // A command menu is a dialog in which Escape undoes one thing at a time.
+        HeldFamily.Command => Layer {
+            scope: Scope { root: panel, modal: true },
+            on_escape: Rooted.root<Msg>(RootMsg.Command { name: p.name.clone(), m: CommandMsg.Escape }),
+            on_outside_press: Rooted.root<Msg>(RootMsg.Command { name: p.name.clone(), m: CommandMsg.Close { why: .OutsidePress } }),
+            trigger: ui.Id.none(),
+        },
+        // A date picker's calendar is a popover.
+        HeldFamily.Date => Layer {
+            scope: Scope { root: panel },
+            on_escape: Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .EscapeKey } }),
+            on_outside_press: Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .OutsidePress } }),
+            on_focus_out: .Some(Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .FocusOut } })),
+            trigger: box,
+            click_through: true,
+        },
+        // A combobox's list hangs from its box, whose field keeps the keyboard.
+        _ => Layer {
+            scope: Scope { root: panel, home: p.id("f") },
+            on_escape: Rooted.root<Msg>(RootMsg.Combo { name: p.name.clone(), m: ComboMsg.Close { why: .EscapeKey } }),
+            on_outside_press: Rooted.root<Msg>(RootMsg.Combo { name: p.name.clone(), m: ComboMsg.Close { why: .OutsidePress } }),
+            on_focus_out: .Some(Rooted.root<Msg>(RootMsg.Combo { name: p.name.clone(), m: ComboMsg.Close { why: .FocusOut } })),
+            on_window_blur: .Some(Rooted.root<Msg>(RootMsg.Combo { name: p.name.clone(), m: ComboMsg.Close { why: .WindowBlur } })),
+            trigger: box,
+            click_through: true,
+        },
+    }
+}
+
+/// Passes the root's message `e` to the combobox `name`, whose state the app keeps in `c`.
+/// Call it in `update` for every message of the root:
+///
+///     Msg.Kit { e } => { let _ = r.combo(e, "city", mut a.city) }
+pub fn Root.combo(mut r: Root, e: RootMsg, name: str, mut c: Combo) -> ComboDid {
+    let field = r.part(name, "f")
+    c.heard(e, field)
+    let RootMsg.Combo { name: said, m } = e else { return ComboDid.Nothing }
+    if said != name { return ComboDid.Nothing }
+    r.asked = .None
+    c.on(m, mut r, field, r.part(name, "r"))
+}
+
+/// Passes the root's message `e` to the date picker `name`, whose state the app keeps in `p`.
+/// Call it in `update` for every message of the root:
+///
+///     Msg.Kit { e } => { let _ = r.date(e, "due", mut a.due) }
+pub fn Root.date(mut r: Root, e: RootMsg, name: str, mut p: DatePicker) -> DateDid {
+    if p.heard(r.did, r.part(name, "f")) is DateDid.Changed { return DateDid.Changed }
+    let RootMsg.Date { name: said, m } = e else { return DateDid.Nothing }
+    if said != name { return DateDid.Nothing }
+    r.asked = .None
+    p.on(m.clone(), mut r)
+}
+
+/// Passes the root's message `e` to the command menu `name`, whose state the app keeps in `c`.
+/// Call it in `update` for every message of the root:
+///
+///     Msg.Kit { e } => if r.command(e, "find", mut a.find) is prim.CommandDid.Took { key } { a.run(key) }
+pub fn Root.command(mut r: Root, e: RootMsg, name: str, mut c: Command) -> CommandDid {
+    let RootMsg.Command { name: said, m } = e else { return CommandDid.Nothing }
+    if said != name { return CommandDid.Nothing }
+    r.asked = .None
+    c.on(m, mut r, r.part(name, "r"))
 }
 
 /// What would cut the node `id` in the frame: a scroll view, a list or a clipping parent it is
@@ -336,7 +504,7 @@ pub fn Root.open_menu(mut r: Root, name: str, from: ui.Id, items: [Entry]) {
 /// Called after `update` has had a message: a menu's message that no `took` asked for is a
 /// mistake of the app, and is said. The entry calls it; an app with its own loop may.
 pub fn Root.unasked(mut r: Root) {
-    if r.asked is .Some(name) { r.fault("the menu \"${name}\" was used, and update never asked what it took: call r.took(e, \"${name}\", its entries) where update gets the root's messages") }
+    if r.asked is .Some(name) { r.fault("\"${name}\" was used, and update never passed its message on: where update gets the root's messages, call r.took(e, \"${name}\", its entries) for a menu or a select, r.context_took for the context menu, r.combo, r.date or r.command for those") }
     r.asked = .None
 }
 
