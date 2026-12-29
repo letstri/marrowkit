@@ -8,13 +8,13 @@ sh check.sh
 
 must pass before a change is merged. Its header lists its parts, and `sh check.sh desktop` runs one. It
 writes to a temporary folder and to what `.gitignore` names. The same script runs on GitHub's machines when
-the workflow in `.github` is started by hand. While you work, `blood test rx` (or any package's folder) is the inner loop.
+the workflow in `.github` is started by hand. While you work, `blood test route` (or any package's folder) is the inner loop.
 
 ## How the repository is laid out
 
 | Folder | Is |
 |---|---|
-| `rx` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
+| `route` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
 | `kit/`, `fonts/` | what an app copies; in namespace `app` here |
 | `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
 | `proof/` | what takes more than one program to prove: a release, an update, an app with none of the kit, the install page as it is written |
@@ -32,7 +32,7 @@ the workflow in `.github` is started by hand. While you work, `blood test rx` (o
 
 ## Rules a change keeps
 
-1. **A package names nothing above it.** The order is `rx`, `route`, `flow`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
+1. **A package names nothing above it.** The order is `route`, `flow`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
    (`ui.doc`), `prim` (`ui`, `ui.authority`, `ui.doc`, `edit`), `probe` (`ui`, `prim`), `snap` (`ui`, `ui.tokens`, `html`, `route`), then
    the kit (`ui`, `motion`, `md`, `flow`, `prim`, `edit`). `prim` has no ink, font or radius of its
    own: a look is the kit's.

@@ -21,7 +21,6 @@ Its page has the command. These need no window, so they work in any Blood progra
 
 | Package | For |
 |---|---|
-| [`rx`](/packages/rx) | values that follow others |
 | [`route`](/packages/route) | addresses, and the way back |
 | [`flow`](/packages/flow) | small files, other programs, what has to be fetched |
 | [`edit`](/packages/edit) | a text with a caret and undo |
