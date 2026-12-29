@@ -1,7 +1,7 @@
 ---
 title: Change or write a component
 line: The components are files of your app. How they get there, how to change one, how to write one.
-section: Components
+section: Overview
 order: 32
 ---
 

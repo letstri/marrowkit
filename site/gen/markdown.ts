@@ -10,15 +10,16 @@ import { slug, type Block, type Page } from "./page.ts"
 //   ```blood file=<path> region=<name>     an item of the file, or what "sample: name" marks there
 //   ```blood file=<path> line="<start>"     the line of it that starts so; to="<start>" goes on to another, until="<start>" to before it
 //   ```blood file=<path> fence="<start>"    the fence of a document that starts so
-//   ```sh typed=step                       a command proof/install.ts runs; name="<file>" is over it, fold="<name>" shuts a long one
+//   ```sh typed=step                       a command proof/install.ts runs; name="<file>" is over it, fold="<name>" shuts a long one,
+//                                          add="<start>" marks the line a reader puts in
 //   {{figure name}}                         a number of gen/figures.ts
 //   {{include <path>#<heading>}}            what a document says under a heading
 //   {{<name>}}                              what gen/index.ts makes: every component, a frame of one
 //   {{columns}} .. {{end}}                  side by side, a column a ### heading
 
 /** A fence may hold typed text only when it is one of these. proof/install.ts runs every "step" of the install page and
-    holds what they make to every "made"; a "once" is shown and not run, since it needs a person's account. */
-const TYPED = ["tree", "step", "made", "once"]
+    holds what they make to every "made", and puts the marked line of an "add" where it stands; a "once" is shown and not run, since it needs a person's account. */
+const TYPED = ["tree", "step", "made", "add", "once"]
 /** Which page a document of the repository is, for the links between them. */
 const pageOf = (path: string) => {
   const pkg = /^(\w+)(\/README\.md)?$/.exec(path)?.[1]
@@ -97,7 +98,7 @@ export function blocks(text: string, from: string, given = false): Block[] {
         out.push({ code: part.text, lang, file: at.file })
       } else {
         if (!given && !TYPED.includes(at.typed)) throw new Error(`${from}: a fence holds typed code: name a file (file=, region=), or typed=${TYPED.join(" or typed=")}`)
-        out.push({ code: typed, lang, ...(at.name && { file: at.name }), ...(at.fold && { fold: at.fold }) })
+        out.push({ code: typed, lang, ...(at.name && { file: at.name }), ...(at.fold && { fold: at.fold }), ...(at.add && { add: at.add }) })
       }
     } else if (head) {
       flush()

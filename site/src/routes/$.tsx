@@ -21,14 +21,14 @@ function Doc({ path }: { path: string }) {
   const { section } = place(path)!
   // One after another within a section, and then into the next; a page under another leads back to it.
   const here = read.findIndex((e) => e.path === path)
-  const [before, after] = here < 0 ? [read.find((e) => path.startsWith(e.path + "/"))] : [read[here - 1], read[here + 1]]
+  const [before, after] = here < 0 ? [read.findLast((e) => path.startsWith(e.path + "/"))] : [read[here - 1], read[here + 1]]
   const way = (word: string, to: (typeof read)[number]) => { const s = place(to.path)!.section; return <Link to={to.path} rel={word === "Next" ? "next" : "prev"}><small>{word}{s !== section && `, in ${s.name}`}</small> <span>{to.title}</span></Link> }
   return (
     <>
       <main className="text doc" id="content">
         <p className="crumb">{section.name}</p>
-        <h1>{p.title}{p.code && <code className="named"> {p.code}</code>}</h1>
-        <p className="lead">{p.line}</p>
+        <h1>{p.title}</h1>
+        <p className="lead" dangerouslySetInnerHTML={{ __html: p.lead }} />
         <Blocks blocks={p.blocks} />
         <nav className="next" aria-label="Before and after">{before && way("Previous", before)}{after && way("Next", after)}</nav>
       </main>

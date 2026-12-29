@@ -8,8 +8,8 @@ order: 51
 
 You need it when an app waits for something. The kit draws the waiting: [Loading placeholder](/components/suspense).
 
-{{include flow/README.md}}
+{{add flow}}
 
-{{alone flow}}
+{{include flow/README.md}}
 
 {{every flow}}

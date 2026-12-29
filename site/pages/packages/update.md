@@ -8,8 +8,8 @@ order: 73
 
 An app from [Install](/install) has it already. It works once the app is signed and its files are on a server.
 
-{{include update/README.md}}
+{{add update}}
 
-{{alone update}}
+{{include update/README.md}}
 
 {{every update}}

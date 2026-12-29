@@ -8,8 +8,8 @@ order: 74
 
 An app from [Install](/install) uses it already. You need it when your app brings a file along or keeps one.
 
-{{include native/README.md}}
+{{add native}}
 
-{{alone native}}
+{{include native/README.md}}
 
 {{every native}}

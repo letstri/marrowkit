@@ -11,7 +11,7 @@ export function Bar({ path }: { path: string }) {
     <header className="bar">
       <Link to="/" className="brand"><span className="brand-mark" aria-hidden /><span>MarrowKit</span></Link>
       <nav aria-label="Site" className="nav">
-        {site.side.map((s) => <Link key={s.name} className="button ghost" to={s.to} aria-current={s === here ? "true" : undefined}>{s.name}</Link>)}
+        {site.side.map((s) => <Link key={s.name} className="button ghost" to={s.to} activeOptions={{ exact: true }} aria-current={s === here ? "true" : undefined}>{s.name}</Link>)}
       </nav>
       <Menu key={path} path={path} />
       <span className="grow" />
@@ -35,12 +35,12 @@ function Theme() {
 /** The pages of the section one is in, a group after another. */
 function Pages({ path }: { path: string }): ReactNode {
   const here = place(path)?.section
-  return here?.groups.map((g) => (
+  return here?.groups.map((g, i) => (
     <section key={g.name} aria-label={g.name}>
-      {g.name !== here.name && <h2>{g.name}</h2>}
+      {i > 0 && <h2>{g.name}</h2>}
       <ul>
         {g.pages.filter((p) => !p.under).map((p) => (
-          <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }} aria-current={path === p.path ? "page" : path === p.path + "/all" ? "true" : undefined}>{p.title}{p.code && <code> {p.code}</code>}</Link></li>
+          <li key={p.path}><Link to={p.path} activeOptions={{ exact: true }} aria-current={path === p.path ? "page" : path === p.path + "/all" ? "true" : undefined}>{p.title}</Link></li>
         ))}
       </ul>
     </section>
@@ -71,7 +71,7 @@ function Menu({ path }: { path: string }) {
     <details className="menu" ref={box} onKeyDown={(e) => { if (e.key === "Escape" && box.current!.open) { box.current!.open = false; box.current!.querySelector("summary")!.focus() } }}>
       <summary className="button ghost">Menu</summary>
       <nav aria-label="Menu">
-        <ul>{site.side.map((s) => <li key={s.name}><Link className="menu-section" to={s.to} aria-current={s === here ? "true" : undefined}>{s.name}</Link>{s === here && <div className="side"><Pages path={path} /></div>}</li>)}</ul>
+        <ul>{site.side.map((s) => <li key={s.name}><Link className="menu-section" to={s.to} activeOptions={{ exact: true }} aria-current={s === here ? "true" : undefined}>{s.name}</Link>{s === here && <div className="side"><Pages path={path} /></div>}</li>)}</ul>
       </nav>
     </details>
   )

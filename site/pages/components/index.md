@@ -1,11 +1,13 @@
 ---
 title: All components
 line: Every component of the kit, with a picture it drew itself.
-section: Components
+section: Overview
 order: 30
 ---
 
-An app that [Install](/install) makes has them all in its `kit/`. Each page has the code to put in your app.
+An app made as [Install](/install) says has them all, as files in its `kit/` folder. They are yours to change. Each page has the code to put in your app.
+
+## Which to use
 
 | To say | Use |
 |---|---|
@@ -16,4 +18,12 @@ An app that [Install](/install) makes has them all in its `kit/`. Each page has 
 | one of a few | [segments](/components/tile#segments) or a [radio group](/components/radio-group), or a [select](/components/menu#select) where there is no room |
 | what waits over the page | a [dialog](/components/dialog); there is no drawer |
 
+## Every one
+
 {{components}}
+
+## Foundations
+
+Not components: what they are all made with.
+
+{{foundations}}

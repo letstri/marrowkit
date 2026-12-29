@@ -62,11 +62,59 @@ for (const [section, some] of [["the home page", ["/"]], ...groups.map((g) => [g
   })
 }
 
+/** Code by its look: a declaration, a call with its brace, a command, a key with its value. */
+const CODE = /^\s*(pub |fn |let |struct |enum |import |namespace |Dep \{|\$ |\.\/|sh |curl |git |gh |blood |cd |export |[+-] )|\b\w+\(.*\)|[{};]\s*$|^\s*"[^"]+":/m
+
+test("every block of code on every page is coloured, a part of a file too, and none is without a language", async ({ page }) => {
+  test.setTimeout(180_000)
+  const plain: string[] = []
+  for (const path of paths) {
+    const { blocks } = await (await page.request.get(path)).text().then((html) => page.evaluate((html) => {
+      const at = new DOMParser().parseFromString(html, "text/html")
+      return { blocks: [...at.querySelectorAll("pre")].map((p) => ({ lang: p.querySelector("code")?.dataset.lang ?? "", inks: p.querySelectorAll("code span[class]").length, text: p.textContent! })) }
+    }, html))
+    for (const { lang, inks, text } of blocks) if (!lang || (lang === "text" ? CODE.test(text) : !inks)) plain.push(`${path} (${lang}): ${text.slice(0, 80)}`)
+  }
+  expect(plain).toEqual([])
+})
+
+test("no name of code stands in a list of pages or a title", async ({ page }) => {
+  for (const { to } of site.side) {
+    await page.goto(to)
+    await expect(page.locator(".side code, h1 code")).toHaveCount(0)
+  }
+})
+
+test("the ring of a page in the list at the side is not cut by the window or the list", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/components/button")
+  const [box, a] = [(await page.locator(".docs > .side").boundingBox())!, (await page.locator(".docs > .side a").first().boundingBox())!]
+  expect(a.x - box.x).toBeGreaterThanOrEqual(3)
+  expect(box.x).toBeGreaterThanOrEqual(0)
+})
+
+test("a row that opens has one mark, which turns, and an address of one of its names opens it", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.goto("/components/theme", { waitUntil: "networkidle" })
+  const row = page.locator(".items summary").first(), turned = () => row.evaluate((e) => getComputedStyle(e, "::after").rotate)
+  expect(await row.evaluate((e) => getComputedStyle(e).listStyleType)).toBe("none")
+  const was = await turned()
+  // The whole row takes the press, its far end too.
+  const box = (await row.boundingBox())!
+  await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2)
+  await expect(page.locator(".items details").first()).toHaveAttribute("open", "")
+  expect(await turned()).not.toBe(was)
+  const more = page.locator(".items details > span[id]").first(), id = await more.getAttribute("id")
+  await page.goto("/components/pixel")
+  await page.goto("/components/theme#" + id)
+  await expect(page.locator(`.items details:has(> [id="${id}"])`)).toHaveAttribute("open", "")
+})
+
 test("a primary button has the kit's ink, in both themes", async ({ page }) => {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme })
     await page.goto("/")
-    const link = page.getByRole("main").getByRole("link", { name: "Install", exact: true })
+    const link = page.getByRole("main").getByRole("link", { name: "Start", exact: true })
     expect(await link.evaluate((e) => { const i = document.createElement("i"); i.style.color = "var(--mk-color-button-fg)"; e.after(i); const [a, b] = [getComputedStyle(e).color, getComputedStyle(i).color]; i.remove(); return a === b })).toBe(true)
   }
 })
@@ -144,7 +192,7 @@ test("one ring for every control: a pixel wide, two out, its corners in steps, a
   }
   for (const theme of ["light", "dark"] as const) expect(await picture(theme), theme).toEqual(["..####", ".#....", "#.....", "#....."])
   // Every kind of control has it, and an outline where the system's colours leave no shadow.
-  for (const [path, what] of [["/", ".find"], ["/", ".layers a"], ["/", ".src"], ["/components/button", ".side a"], ["/components/button", "summary:visible"], ["/components/button", "pre"], ["/cloud", ".hint a, .doc a"]]) {
+  for (const [path, what] of [["/", ".find"], ["/", ".layers a"], ["/", ".src"], ["/components/button", ".side a"], ["/components/button", "summary:visible"], ["/components/button", "pre"], ["/cloud", ".doc a"]]) {
     await page.goto(path)
     const at = page.locator(what).filter({ visible: true }).first()
     await page.keyboard.press(tab(browserName))
@@ -178,8 +226,8 @@ test("the search finds a component, a function and a word by the keyboard alone,
   expect(asked).toEqual([])
   for (const [words, heading, address] of [
     ["radio group", "Radio group", /\/components\/radio-group$/],
-    ["round_trips", /^Screens and history: everything in it/, /\/packages\/route\/all#round-trips$/],
-    ["route.Pattern", /^Screens and history: everything in it/, /\/packages\/route\/all#pattern$/],
+    ["round_trips", /^Screens and history: reference/, /\/packages\/route\/all#round-trips$/],
+    ["route.Pattern", /^Screens and history: reference/, /\/packages\/route\/all#pattern$/],
     ["prim", /^Focus, keys and menus/, /\/packages\/prim$/],
     ["reactive", /^Reactive state/, /\/packages\/rx$/],
     ["memoised", /./, /\/packages\//],
@@ -309,8 +357,8 @@ test("under a finger the bar has room for its menu on a phone, which closes by E
   await expect(menu).toBeHidden()
   await open.click()
   await menu.getByRole("link", { name: "Cloud" }).click()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Build in the cloud")
-  await expect(page.getByRole("main").getByRole("link", { name: "Open MarrowKit Cloud" })).toHaveAttribute("href", "https://cloud.marrowkit.com")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MarrowKit Cloud")
+  await expect(page.getByRole("main").getByRole("link", { name: "Open Cloud" })).toHaveAttribute("href", "https://cloud.marrowkit.com")
   await phone.close()
 })
 
@@ -369,8 +417,8 @@ test("right to left and in forced colours a page still reads", async ({ page, br
   test.skip(browserName === "webkit", "Safari has no forced colours")
   await page.emulateMedia({ forcedColors: "active" })
   await page.goto("/")
-  await expect(page.getByRole("main").getByRole("link", { name: "Install", exact: true })).toBeVisible()
-  expect(await page.getByRole("main").getByRole("link", { name: "Install", exact: true }).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid")
+  await expect(page.getByRole("main").getByRole("link", { name: "Start", exact: true })).toBeVisible()
+  expect(await page.getByRole("main").getByRole("link", { name: "Start", exact: true }).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid")
 })
 
 test("page views are counted on the real site alone, with nothing kept", async ({ page, context, baseURL }) => {

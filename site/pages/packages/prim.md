@@ -9,8 +9,8 @@ order: 40
 The kit's components are made on it. An app from [Install](/install) is connected to it already, and most apps call no more of it.
 You need the rest for a control you draw yourself.
 
-{{include prim/README.md}}
+{{add prim}}
 
-{{alone prim}}
+{{include prim/README.md}}
 
 {{every prim}}

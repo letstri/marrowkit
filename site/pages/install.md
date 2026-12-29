@@ -13,19 +13,28 @@ You need a Mac with Apple silicon.
 xcode-select --install
 ```
 
-## 2. Get MarrowKit and Blood
+## 2. Get Blood
+
+Blood is the language apps are written in.
+
+```sh typed=once
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version {{figure blood}}
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+The version is the one MarrowKit is made with; a newer Blood refuses it for now. Put the `export` line in `~/.zshrc` too, so that the next terminal finds Blood.
+
+## 3. Get MarrowKit
 
 ```sh typed=once
 git clone https://github.com/wannabespace/marrowkit.git
 cd marrowkit
-sh install.sh --version {{figure blood}}
-export PATH="$HOME/.blood/bin:$PATH"
 blood pkg fetch
 ```
 
-`install.sh` brings Blood, the language, at the version MarrowKit needs. The last line ends with `verified dependencies`. Put the `export` line in `~/.zshrc` too.
+The last line it prints ends with `verified dependencies`.
 
-## 3. Make an app
+## 4. Make an app
 
 ```sh typed=step
 examples/tasks/marrow new ../notes --name Notes --id com.example.notes
@@ -72,7 +81,7 @@ Package {
 
 `<commit>` is the clone's own. A `Grant` lets a package that came with another touch files or start programs.
 
-## 4. Open its window
+## 5. Open its window
 
 ```sh typed=step
 ./marrow dev
@@ -82,21 +91,18 @@ A task list opens. Cmd+Q ends it.
 
 {{window}}
 
-## 5. Add a component
+## 6. Add a component
 
-`kit/` has them all, so adding one is calling it. Add the `+` line:
+`kit/` has them all, so adding one is calling it. Add the marked line under the button:
 
-```diff typed=step name=screens.blood
-@@ -17,3 +17,4 @@
-             }
-             button(mut v, "go", "", "Add", .Primary, .Default, if m.can_add { .Some(does(Act.Add)) } else { .None }, t)
-+            tooltip(mut v, "Or press Return")
-         }
+```blood typed=add name=screens.blood add="tooltip("
+button(mut v, "go", "", "Add", .Primary, .Default, if m.can_add { .Some(does(Act.Add)) } else { .None }, t)
+tooltip(mut v, "Or press Return")
 ```
 
 Run `./marrow dev` again and rest the pointer on Add: the words appear. A menu or a dialog needs a few lines more, all on its page. [A small program with a menu](/guides/your-components#starting-an-app-on-it).
 
-## 6. Change a component
+## 7. Change a component
 
 Edit its file in `kit/`. This makes the blue violet, and the kit's tests check that words on it have enough contrast:
 
@@ -107,7 +113,7 @@ blood test
 
 It prints `failed=0`.
 
-## 7. Build the application
+## 8. Build the application
 
 ```sh typed=step
 ./marrow release
@@ -125,7 +131,7 @@ It opens on your Mac. For other people's it has to be [signed](/guides/release#4
 
 {{cloud}}
 
-## 8. Release it
+## 9. Release it
 
 ```sh typed=once
 git init -b main
@@ -157,47 +163,42 @@ The components in an app you have: [copy the kit](/guides/your-components#starti
 
 ## Take one package alone
 
-Two files in an empty folder:
+It needs no clone. A new program with `rx` in it:
 
-```blood typed=step name=package.blood
-Package {
-    name: "hello"
-    entry: "hello.main"
-    toolchain: "{{figure blood}}"
-    deps: [
-        Dep { name: "rx", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "rx" } }
-    ]
-}
+```sh typed=step
+blood new hello
+cd hello
+blood pkg add https://github.com/wannabespace/marrowkit.git --path=rx --branch=main
 ```
+
+Put this in `main.blood`:
 
 ```blood typed=step name=main.blood
 namespace hello
 
-pub fn main() -> u8 {
+pub fn main() {
     let r = rx.Reactor.new()
     let price = r.signal(300u64)
     let total = r.memo(0u64)
     let _ = price.set(mut r, 450)
     let sum = total.get(mut r) { mut r => price.get(mut r) * 2 }.get(mut r)
     provide { std.sys.Host } { std.sys.Stdio.eprintln("$sum") }
-    0
 }
 ```
 
 ```sh typed=step
-blood pkg lock
 blood run
 ```
 
-It prints `900`. Each package's page has its own `Dep` line.
+It prints `900`. [What packages are](/packages), and the command for each.
 
 ## When a step fails
 
 | It says | Do this |
 |---|---|
 | `already installed`, for Apple's tools | Go on |
-| `Repository not found`, `could not read Username` | Step 1 again, with the account that has access |
 | `blood: command not found`, `not on the PATH` | The `export` line of step 2, in this terminal |
 | `missing or invalid package provenance receipt` | `blood pkg fetch` in the clone |
+| `pins Blood`, `raise the pin` | Another version of Blood is installed: step 2, as it stands |
 | `is there already` | Another folder name |
-| macOS will not open the app on another Mac | It is not signed: step 7 |
+| macOS will not open the app on another Mac | It is not signed: step 8 |

@@ -5,7 +5,7 @@ section: Home
 order: 0
 ---
 
-[Blood](https://github.com/anomalyco/blood) is a programming language that compiles to native programs.
+[Blood](https://blood-lang.org) is a programming language that compiles to native programs.
 
 ## What it is made of
 
@@ -41,5 +41,5 @@ order: 0
 
 ## Not yet
 
-- Intel Macs, Windows and Linux.
+- Intel Macs and Windows. For Linux an app can be built and packed, but only macOS is tested whole.
 - A run with a screen reader. Names and roles are tested.

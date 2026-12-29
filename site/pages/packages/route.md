@@ -8,8 +8,8 @@ order: 52
 
 An app of one screen does not need it. In the app that [Install](/install) makes, `Screen` in `core.blood` is the list of its places.
 
-{{include route/README.md}}
+{{add route}}
 
-{{alone route}}
+{{include route/README.md}}
 
 {{every route}}

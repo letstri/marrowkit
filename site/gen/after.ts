@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib"
 import { HEADERS, MOVED } from "../host.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
+import { anchors } from "./page.ts"
 import { picture } from "./picture.ts"
 
 // What must hold of the built files, before any browser opens them. Every fault is said, then the build fails.
@@ -22,7 +23,7 @@ const html = new Map(pages.map((p) => [p.path, text(file(p.path))]))
 const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html", ".md"))]))
 
 // Every thing has a page: this asks the repository itself and not the generator.
-const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? b.items.map((i) => i.name) : []))))
+const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
 for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name === "all" || name === "seal" || paths.has("/packages/" + name), `${name} has no page`)
 
@@ -58,7 +59,7 @@ for (const p of pages) {
 const llms = text("/llms.txt"), found = new Set((JSON.parse(text("/search.json")) as { p: string }[]).map((s) => s.p))
 for (const p of pages) {
   must(llms.includes(`(${site}${p.path === "/" ? "/index" : p.path}.md)`), `llms.txt does not name ${p.path}`)
-  for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) for (const { id } of "h" in b ? [b] : "items" in b ? b.items : []) must(found.has(`${p.path}#${id}`), `the search has no ${p.path}#${id}`)
+  for (const b of p.blocks.flatMap((b) => ("columns" in b ? b.columns.flat() : [b]))) for (const { id } of anchors(b)) must(found.has(`${p.path}#${id}`), `the search has no ${p.path}#${id}`)
 }
 
 // Every link leads somewhere: a page and its anchor, or a file.

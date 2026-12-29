@@ -8,8 +8,8 @@ order: 60
 
 Take it once your app has a screen. What an app decides needs no window to test: [Your first app](/guides/app#a-test-with-no-window) has such a test.
 
-{{include probe/README.md}}
+{{add probe}}
 
-{{alone probe}}
+{{include probe/README.md}}
 
 {{every probe}}

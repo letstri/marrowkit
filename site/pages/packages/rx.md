@@ -8,8 +8,8 @@ order: 50
 
 Many apps do not need it: a plain struct that is drawn again is enough. Take it when working a value out each time costs too much.
 
-{{include rx/README.md}}
+{{add rx}}
 
-{{alone rx}}
+{{include rx/README.md}}
 
 {{every rx}}
