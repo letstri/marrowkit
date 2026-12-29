@@ -31,7 +31,7 @@ export const keys = JSON.parse(read("site/keys.json")) as Record<string, Key[]>
 
 function sum(): string {
   const s = createHash("sha256")
-  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", ...files("site/desk", "site/desk-path", "examples/tasks", ...STEPS.map((s) => "examples/path/" + s), ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("/ship.blood"))]) s.update(f).update("\0").update(read(f))
+  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", ...files("site/desk", "site/desk-path", "examples/tasks", "examples/path", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("/ship.blood"))]) s.update(f).update("\0").update(read(f))
   return s.digest("hex")
 }
 
@@ -86,7 +86,8 @@ function walked(tree: string, step: string): Shot[] {
   rmSync(app, { recursive: true, force: true })
   mkdirSync(join(app, "kit"), { recursive: true })
   const put = (from: string, name: string) => writeFileSync(join(app, name), read(from).replace(/^namespace \w+/, "namespace notes"))
-  for (const f of files("examples/path/" + step)) if (!/\/(main|ship)\.blood$/.test(f)) put(f, f.split("/").at(-1)!)
+  // A step holds only what it changes: under it are the steps before.
+  for (const f of files("examples/path").filter((f) => f.split("/")[2] <= step)) if (!/\/(main|ship)\.blood$/.test(f)) put(f, f.split("/").at(-1)!)
   for (const f of sources("examples/tasks/kit")) put(f, "kit/" + f.split("/").at(-1))
   put("site/desk/geist_text.blood", "geist_text.blood")
   put("site/desk-path/shot.blood", "main.blood")
