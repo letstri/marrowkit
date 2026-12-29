@@ -2,7 +2,8 @@ namespace tasks
 
 // How an app uses each component that has something to keep: one app with all of them, which a component's page takes
 // apart (site/gen/used.ts). "at:" is a place of an app, "in:" the component whose lines stand there until the next.
-// Umsg and Used are Msg and App on the pages: this file stands beside an app that has both.
+// Umsg and Used are Msg and App on the pages: this file stands beside an app that has both. It is run as every
+// app of the kit is, by `run`, so `draw` and `update` are given the theme `t` and the root `r`.
 
 priv enum Umsg {
     // at: Among the messages
@@ -21,35 +22,23 @@ priv enum Umsg {
     // in: divider
     Width { e: prim.DividerMsg }
     // in: dialog
-    Settings { e: prim.PopupMsg }, Delete { e: prim.PopupMsg }
-    // in: popover
-    Page { e: prim.PopupMsg }
+    Settings, Done, Delete
     // in: toaster
     Save
     // in: tabs
     Tab { i: u64 }, CloseTab { i: u64 }
     // in: tabbed
     Panel { i: u64 }
-    // in: menu
-    File { e: prim.MenuMsg }, Paper { e: prim.MenuMsg }
-    // in: context-menu
-    Context { m: prim.ContextMsg }
-    // in: sidebar
-    Side { m: prim.SidebarMsg }
     // in: slider
     Volume { m: prim.SliderMsg }
     // in: textarea
     Note { m: prim.LinesMsg }
     // in: command
-    Commands, Find { m: prim.CommandMsg }
-    // in: combobox
-    Bird { m: prim.ComboMsg }
+    Commands
     // in: table
     Rows { m: prim.TableMsg }
     // in: calendar
     Stay { m: prim.CalendarMsg }
-    // in: date-picker
-    Due { m: prim.DateMsg }
     // in: listbox
     Days { e: prim.ListMsg }
     // in: tree
@@ -63,7 +52,7 @@ priv enum Umsg {
     // in: collapsible
     More
     // in: breadcrumb
-    Go { i: u64 }, Up { e: prim.MenuMsg }
+    Go { i: u64 }
     // in: markdown
     Text { m: MarkdownMsg }
     // in: toggles
@@ -74,12 +63,18 @@ priv enum Umsg {
     Answer { i: u64 }
     // in: virtual-list
     Row { i: u64 }
+    // in: suspense
+    Again
     // end
-    Root { e: prim.RootMsg }
+    Kit { e: prim.RootMsg }
+}
+
+impl prim.Rooted for Umsg {
+    fn root(e: prim.RootMsg) -> Umsg { Umsg.Kit { e: e.clone() } }
+    fn as_root(m: Umsg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
 }
 
 priv struct Used {
-    root: prim.Root = prim.Root {},
     // at: In the app's state
     // in: checkbox
     remember: ui.kit.CheckState = ui.kit.CheckState.Unchecked,
@@ -95,18 +90,12 @@ priv struct Used {
     copies: prim.Number = prim.Number.of(1.0),
     // in: divider
     width: prim.Divider = prim.Divider { size: 240.0 },
-    // in: dialog
-    settings: prim.Popup = prim.Popup {}, sure: prim.Popup = prim.Popup {},
-    // in: popover
-    page: prim.Popup = prim.Popup {},
     // in: tabs
     tabs: Vec<str> = ["Overview", "Activity"], tab: u64 = 0,
     // in: tabbed
     panel: u64 = 0,
     // in: menu
-    file: prim.Menu = prim.Menu {}, paper: prim.Menu = prim.Menu {}, chosen: Option<u64> = .None,
-    // in: context-menu
-    context: prim.Context = prim.Context {},
+    chosen: Option<u64> = .None,
     // in: sidebar
     side: prim.Sidebar = prim.Sidebar { edge: prim.Divider { size: 240.0 } }, shelf: str = "today",
     // in: slider
@@ -136,7 +125,7 @@ priv struct Used {
     // in: collapsible
     more: bool = false,
     // in: breadcrumb
-    path: Vec<str> = ["Library", "Poetry", "Sonnets"], up: prim.Menu = prim.Menu {},
+    path: Vec<str> = ["Library", "Poetry", "Sonnets"],
     // in: markdown
     text: Markdown = Markdown.of("A text with **strong** words."),
     // in: toggles
@@ -145,6 +134,8 @@ priv struct Used {
     tile: u64 = 0, density: u64 = 1,
     // in: ask
     answer: Option<u64> = .None,
+    // in: suspense
+    price: flow.Resource<u64> = asked(),
     // end
 }
 
@@ -177,45 +168,14 @@ priv fn birds() -> prim.Combo { prim.Combo.of([prim.Find { key: "heron", label: 
 priv fn from_today() -> prim.Calendar { prim.Calendar { range: true, ..prim.Calendar.on_day(today()) } }
 // in: date-picker
 priv fn from_today_on() -> prim.DatePicker { prim.DatePicker.new(prim.Calendar { least: today(), ..prim.Calendar.on_day(today()) }, .None, prim.DateWords {}) }
+// in: suspense
+/// Not there yet. The loop asks for it while `price.due(…)` says so, and answers with `resolve` or `fail`.
+priv fn asked() -> flow.Resource<u64> { flow.Resource {} }
 // in: calendar, date-picker
 priv fn today() -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(8) } }
 // end
 
-priv fn used_layers(a: Used) -> Vec<prim.Layer<Umsg>> {
-    let root = ui.key("root")
-    let page = root.child("page")
-    prim.layers([
-        // at: In the list of layers, outermost first
-        // in: sidebar
-        sidebar_layer(root, "side", a.side, 800.0, { move m => Umsg.Side { m } }),
-        // in: dialog
-        a.settings.layer(.Dialog, dialog_id(root, "settings"), ui.Id.none(), { e => Umsg.Settings { e } }),
-        a.sure.layer(.Dialog, dialog_id(root, "sure"), ui.Id.none(), { e => Umsg.Delete { e } }),
-        // in: popover
-        a.page.layer(.Popover, panel_id(root, "page-panel"), page.child("page-button"), { e => Umsg.Page { e } }),
-        // in: menu
-        menu_layer(a.file, root, "file", { move e => Umsg.File { e } }),
-        menu_layer(a.paper, root, "paper", { move e => Umsg.Paper { e } }),
-        // in: context-menu
-        context_layer(root, "context", a.context, { move m => Umsg.Context { m } }),
-        // in: command
-        command_layer(root, "find", a.find, { move m => Umsg.Find { m } }),
-        // in: combobox
-        combobox_layer(root, "birds", a.bird, combobox_box(page, "bird"), { move m => Umsg.Bird { m } }),
-        // in: date-picker
-        date_picker_layer(root, "month", a.due, date_picker_box(page, "due"), { move m => Umsg.Due { m } }),
-        // in: breadcrumb
-        menu_layer(a.up, root, "up", { move e => Umsg.Up { e } }),
-        // end
-    ])
-}
-
-impl ui.App<Umsg> for Used {
-    fn draw(a: Used, mut v: ui.View<Umsg>) {
-        let t = Theme.dark().rooted(a.root)
-        let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
-        v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) }) { mut v =>
-            prim.root(mut v, a.root, used_layers(a), { move e => Umsg.Root { e } })
+priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v =>
                 // at: In draw, in the page
                 // in: checkbox
@@ -240,11 +200,10 @@ impl ui.App<Umsg> for Used {
                     v.col("page", ui.Box { w: .Fill }) { mut _v => }
                 }
                 // in: dialog
-                button(mut v, "open", "Settings…", .Some(Umsg.Settings { e: .Toggle }), t, kind: .Outline)
-                button(mut v, "delete", "Delete…", .Some(Umsg.Delete { e: .Toggle }), t, kind: .Destructive)
+                button(mut v, "open", "Settings…", .Some(Umsg.Settings), t, kind: .Outline)
+                button(mut v, "delete", "Delete…", .Some(Umsg.Delete), t, kind: .Destructive)
                 // in: popover
-                button(mut v, "page-button", "Page", .Some(Umsg.Page { e: .Toggle }), t, kind: .Outline, state: State { open: a.page.open })
-                prim.anchor(mut v)
+                popover_button(mut v, "page", "Page", r, t)
                 // in: toaster
                 button(mut v, "save", "Save", .Some(Umsg.Save), t)
                 // in: tabs
@@ -261,43 +220,43 @@ impl ui.App<Umsg> for Used {
                     v.text("says", "Panel ${a.panel + 1}", ink(mut v, TEXT_BODY, SANS, t.fg))
                 }
                 // in: menu
-                menu_button_with(mut v, "file", "File", a.file, t, { move e => Umsg.File { e } })
-                select_with(mut v, "paper", "Paper", a.paper, papers(), a.chosen, 180.0, t, { move e => Umsg.Paper { e } }, placeholder: "Choose a paper")
+                menu_button(mut v, "file", "File", r, t)
+                select(mut v, "paper", "Paper", papers(), a.chosen, 180.0, r, t, SelectOpts { placeholder: "Choose a paper" })
                 // in: context-menu
                 let names = ["plan.md", "notes.md"]
                 for i in 0..names.len() {
                     list_row(mut v, i, Row { name: names[i].clone(), loose: true }, .None, 240.0, t)
-                    prim.context(mut v, names[i], a.context, { move m => Umsg.Context { m } })
+                    context_area(mut v, names[i], r)
                 }
                 // in: sidebar
-                sidebar_with(mut v, "side", "Shelves", a.side, v.width(), 400.0, a.root, t, { move m => Umsg.Side { m } }, { mut v, w =>
-                    sidebar_list_with(mut v, "list", a.side, [SideSection { key: "all", label: "Shelves", n: 1 }], a.shelf, w, 400.0, a.root, t, { move m => Umsg.Side { m } }) { _k, _i => SideRow { key: "today", row: Row { name: "Today" } } }
+                sidebar(mut v, "side", "Shelves", a.side, v.width(), 400.0, r, t, { mut v, w =>
+                    sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", label: "Shelves", n: 1 }], a.shelf, w, 400.0, r, t) { _k, _i => SideRow { key: "today", row: Row { name: "Today" } } }
                 }, { mut v, _w => v.text("title", a.shelf, ink(mut v, TEXT_BODY, SANS, t.fg)) })
                 // in: slider
                 slider(mut v, "volume", ["Volume"], a.volume, prim.PERCENT, 240.0, t, { x => "${x.to_i64()} percent" }, { move m => Umsg.Volume { m } })
                 // in: textarea
-                textarea(mut v, "note", "Note", a.note, 320.0, a.root, t, { move m => Umsg.Note { m } }, enter: .CmdSubmits)
+                textarea(mut v, "note", "Note", a.note, 320.0, r, t, { move m => Umsg.Note { m } }, enter: .CmdSubmits)
                 // in: command
                 v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Umsg.Commands)
                 // in: combobox
-                combobox_with(mut v, "bird", "Bird", a.bird, 240.0, t, { move m => Umsg.Bird { m } }, placeholder: "Pick a bird")
+                combobox(mut v, "bird", "Bird", a.bird, 240.0, t, ComboboxOpts { placeholder: "Pick a bird" })
                 // in: table
-                table(mut v, "birds", "Birds", [TableColumn { name: "Bird", w: 160.0 }, TableColumn { name: "Seen", w: 60.0, right: true }], a.rows, 240.0, 146.0, a.root, t,
+                table(mut v, "birds", "Birds", [TableColumn { name: "Bird", w: 160.0 }, TableColumn { name: "Seen", w: 60.0, right: true }], a.rows, 240.0, 146.0, r, t,
                     { m => Umsg.Rows { m } }, { i => a.birds[i][0].clone() }) { mut v, i, k, w => table_words(mut v, a.birds[i][k], w, k == 1, t) }
                 // in: calendar
                 calendar(mut v, "stay", a.stay, prim.DateWords {}, t, { m => Umsg.Stay { m } })
                 // in: date-picker
-                date_picker_with(mut v, "due", "Due", a.due, 240.0, t, { move m => Umsg.Due { m } }, placeholder: "1 October 2026")
+                date_picker(mut v, "due", "Due", a.due, 240.0, t, DatePickerOpts { placeholder: "1 October 2026" })
                 // in: listbox
-                listbox(mut v, "days", "Days", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 130.0 } }, a.days, day_items(), DAY_KIND, a.root, 240.0, t, { move e => Umsg.Days { e } })
+                listbox(mut v, "days", "Days", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 130.0 } }, a.days, day_items(), DAY_KIND, r, 240.0, t, { move e => Umsg.Days { e } })
                 // in: tree
-                tree(mut v, "files", "Files", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 130.0 } }, a.files, file_items(a.open), FILE_KIND, a.root, 240.0, t, { move e => Umsg.Files { e } })
+                tree(mut v, "files", "Files", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 130.0 } }, a.files, file_items(a.open), FILE_KIND, r, 240.0, t, { move e => Umsg.Files { e } })
                 // in: virtual-list
-                virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 8.0 } }, a.root, 10000, 240.0, t) { mut v, i =>
+                virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 8.0 } }, r, 10000, 240.0, t) { mut v, i =>
                     list_row(mut v, i, Row { name: "Row $i", loose: true }, .Some(Umsg.Row { i }), 240.0, t)
                 }
                 // in: dock
-                dock(mut v, "dock", a.root, a.tiles, prim.Area { w: v.width(), h: 320.0 }, t, { move e => Umsg.Dock { e } }, { key => key.clone() }) { mut v, move key, _w, _h =>
+                dock(mut v, "dock", r, a.tiles, prim.Area { w: v.width(), h: 320.0 }, t, { move e => Umsg.Dock { e } }, { key => key.clone() }) { mut v, move key, _w, _h =>
                     v.text("says", key, ink(mut v, TEXT_BODY, SANS, t.fg))
                 }
                 // in: shown
@@ -311,9 +270,9 @@ impl ui.App<Umsg> for Used {
                     v.text("says", "What few need.", ink(mut v, TEXT_MD, SANS, t.muted))
                 }
                 // in: breadcrumb
-                breadcrumb(mut v, "path", a.path, 320.0, a.up, t, { move e => Umsg.Up { e } }) { i => Umsg.Go { i } }
+                breadcrumb(mut v, "path", a.path, 320.0, r, t) { i => Umsg.Go { i } }
                 // in: markdown
-                markdown(mut v, "text", a.text, 480.0, a.root, t, { m => Umsg.Text { m: m.clone() } })
+                markdown(mut v, "text", a.text, 480.0, r, t, { m => Umsg.Text { m: m.clone() } })
                 // in: toggles
                 toggles(mut v, "style", "Style", ["Bold", "Italic", "Underline"], a.style.clone(), 240.0, t, { i => Umsg.Style { i } })
                 // in: tile
@@ -325,52 +284,51 @@ impl ui.App<Umsg> for Used {
                     }
                 }
                 segments(mut v, "density", "Density", ["Low", "Medium", "High"], a.density, 240.0, t, { i => Umsg.Density { i } })
+                // in: suspense
+                suspense(mut v, "price", a.price, Umsg.Again, r, t) { mut v =>
+                    v.text("says", "${a.price.value() ?? 0}", ink(mut v, TEXT_BODY, SANS, t.fg))
+                }
                 // in: ask
                 ask_card(mut v, "ask", Ask<Umsg> { pages: [AskPage { question: "Which goes first?", choices: ["The core", "The screens"] }] }, 300.0, t) { _page, i => Umsg.Answer { i } }
                 // end
             }
-            // at: In draw, last in the root stack
+            // at: In draw, after the page
             // in: dialog
-            if a.settings.open {
-                dialog_with(mut v, "settings", "Settings", a.settings, .None, t, { e => Umsg.Settings { e } }) { mut v =>
-                    dialog_text(mut v, "says", "Nothing to set yet.", t)
-                    dialog_actions(mut v) { mut v => button(mut v, "done", "Done", .Some(Umsg.Settings { e: .Close { why: .ClosePress } }), t) }
-                }
+            dialog(mut v, "settings", "Settings", r, t) { mut v =>
+                dialog_text(mut v, "says", "Nothing to set yet.", t)
+                dialog_actions(mut v) { mut v => button(mut v, "done", "Done", .Some(Umsg.Done), t) }
             }
-            if a.sure.open { confirm_with(mut v, "sure", "Delete the note?", a.sure, t, { e => Umsg.Delete { e } }, text: "It cannot be brought back.", yes: "Delete", destructive: true) }
+            confirm(mut v, "sure", "Delete the note?", r, t, ConfirmOpts { text: "It cannot be brought back.", yes: "Delete", destructive: true })
             // in: popover
-            if a.page.open && a.root.rect(ui.key("root").child("page").child("page-button")) is .Some(at) {
-                popover_with(mut v, "page-panel", "Size of the page", at, vp, a.root, 220.0, H_CONTROL + SPACE_4, t) { mut v =>
-                    switch(mut v, "online", "Online", a.online, .Some(Umsg.Online), t)
-                }
+            popover(mut v, "page", "Size of the page", r, t, h: H_CONTROL + SPACE_4) { mut v =>
+                switch(mut v, "online", "Online", a.online, .Some(Umsg.Online), t)
             }
             // in: menu
-            menu_with(mut v, "file", a.file, file_rows(), vp, a.root, 180.0, t.body, t, { move e => Umsg.File { e } })
-            select_menu_with(mut v, "paper", a.paper, papers(), a.chosen, vp, a.root, t, { move e => Umsg.Paper { e } })
+            menu(mut v, "file", file_rows(), r, t)
+            select_menu(mut v, "paper", papers(), a.chosen, r, t)
             // in: context-menu
-            if a.context.open() { context_menu_with(mut v, "context", a.context, acts(a.context.target), vp, a.root, t.body, t, { move m => Umsg.Context { m } }) }
+            context_menu(mut v, acts(r.context.target), r, t)
             // in: command
-            if a.find.open { command_dialog_with(mut v, "find", a.find, "Type a command", NoneFound {}, a.root, t, { move m => Umsg.Find { m } }) }
+            command_dialog(mut v, "find", a.find, "Type a command", r, t)
             // in: combobox
-            if a.bird.open && a.root.rect(combobox_box(ui.key("root").child("page"), "bird")) is .Some(at) { combobox_list_with(mut v, "birds", a.bird, at, vp, NoneFound {}, a.root, t.body, t, { move m => Umsg.Bird { m } }) }
+            combobox_list(mut v, "bird", a.bird, r, t)
             // in: date-picker
-            if a.due.open && a.root.rect(date_picker_box(ui.key("root").child("page"), "due")) is .Some(at) { date_picker_panel_with(mut v, "month", a.due, at, vp, a.root, t.body, t, { move m => Umsg.Due { m } }) }
+            date_picker_panel(mut v, "due", a.due, r, t)
             // in: breadcrumb
-            menu_with(mut v, "up", a.up, crumb_entries(a.path), vp, a.root, 180.0, t.body, t, { move e => Umsg.Up { e } })
+            menu(mut v, "path", crumb_entries(a.path), r, t)
             // in: dock
-            dock_over(mut v, a.root, a.tiles, H_CONTROL, "", t, { move e => Umsg.Dock { e } })
-            // in: toaster
-            toasts(mut v, "toasts", a.root, t, { move e => Umsg.Root { e } })
+            dock_over(mut v, r, a.tiles, H_CONTROL, "", t, { move e => Umsg.Dock { e } })
             // end
-        }
-    }
-
-    fn on(mut a: Used, m: Umsg, mut c: ui.Cmds<Umsg>) { a.update(m.clone(), mut c) }
 }
 
-priv fn Used.update(mut a: Used, move m: Umsg, mut c: ui.Cmds<Umsg>) {
-    let root = ui.key("root")
-    let page = root.child("page")
+/// The app as `run` holds it.
+impl ui.App<Umsg> for Hosted<Used, Umsg> {
+    fn draw(h: Hosted<Used, Umsg>, mut v: ui.View<Umsg>) { hosted_draw(h, mut v, used_draw) }
+    fn on(mut h: Hosted<Used, Umsg>, m: Umsg, mut c: ui.Cmds<Umsg>) { host_on(mut h, m.clone(), mut c, used_update) }
+}
+
+priv fn used_update(mut a: Used, move m: Umsg, mut r: prim.Root, mut c: ui.Cmds<Umsg>) {
+    let page = ui.key("root").child("page")
     match move m {
         // at: In update
         // in: checkbox
@@ -386,17 +344,16 @@ priv fn Used.update(mut a: Used, move m: Umsg, mut c: ui.Cmds<Umsg>) {
         // in: number-field
         Umsg.Copies { e } => {
             // Commit comes once, as the key or the button is let go: a.copies.value is the number.
-            let _ = a.copies.on(e, COPIES, mut a.root, mut c, { e => Umsg.Copies { e } })
+            let _ = a.copies.on(e, COPIES, mut r, mut c, { e => Umsg.Copies { e } })
         }
         // in: divider
         Umsg.Width { e } => { let _ = a.width.on(e, LIST_ROOM, false) }
         // in: dialog
-        Umsg.Settings { e } => { let _ = a.settings.on(e) }
-        Umsg.Delete { e } => if a.sure.on(e) is prim.PopupDid.Closed { value: 1, .. } { a.name = "" },
-        // in: popover
-        Umsg.Page { e } => { let _ = a.page.on(e) }
+        Umsg.Settings => r.open("settings"),
+        Umsg.Done => r.close("settings"),
+        Umsg.Delete => r.open("sure"),
         // in: toaster
-        Umsg.Save => { let _ = a.root.toast(.Success, "Saved", "A moment ago") }
+        Umsg.Save => { let _ = r.toast(.Success, "Saved", "A moment ago") }
         // in: tabs
         Umsg.Tab { i } => a.tab = i,
         Umsg.CloseTab { i } => if a.tabs.len() > 1 {
@@ -405,36 +362,18 @@ priv fn Used.update(mut a: Used, move m: Umsg, mut c: ui.Cmds<Umsg>) {
         },
         // in: tabbed
         Umsg.Panel { i } => a.panel = i,
-        // in: menu
-        Umsg.File { e } => if a.file.on(move e, file_rows(), mut a.root) is prim.MenuDid.Took { at: 2, .. } { a.name = "" },
-        Umsg.Paper { e } => if a.paper.on(move e, papers(), mut a.root) is prim.MenuDid.Took { at, .. } { a.chosen = .Some(at) },
-        // in: context-menu
-        Umsg.Context { m } => {
-            let rows = acts(a.context.target_of(m, a.root))
-            if context_on(mut a.context, m, rows, mut a.root, root, "context") is prim.ContextDid.Took { target: on, at: 0 } { a.name = on }
-        }
-        // in: sidebar
-        Umsg.Side { m } => if sidebar_on(mut a.side, m, mut a.root, sidebar_side(page, "side"), "list") is prim.SidebarDid.Took { key } { a.shelf = key },
         // in: slider
-        Umsg.Volume { m } => { let _ = slider_on(mut a.volume, m, prim.PERCENT, mut a.root, page, "volume") }
+        Umsg.Volume { m } => { let _ = slider_on(mut a.volume, m, prim.PERCENT, mut r, page, "volume") }
         // in: textarea
-        Umsg.Note { m } => { let _ = textarea_on(mut a.note, m, mut a.root, page, "note") }
+        Umsg.Note { m } => { let _ = textarea_on(mut a.note, m, mut r, page, "note") }
         // in: command
         Umsg.Commands => a.find.show([prim.Find { key: "new", label: "New note" }, prim.Find { key: "open", label: "Open recent" }]),
-        Umsg.Find { m } => if a.find.on(m, mut a.root, command_dialog_rows(root, "find")) is prim.CommandDid.Took { key } {
-            a.find.hide()
-            a.name = key
-        },
-        // in: combobox
-        Umsg.Bird { m } => { let _ = a.bird.on(m, mut a.root, combobox_field(page, "bird"), combobox_rows(root, "birds")) }
         // in: table
-        Umsg.Rows { m } => if table_on(mut a.rows, m, mut a.root, page, "birds") == .Sort {
+        Umsg.Rows { m } => if table_on(mut a.rows, m, mut r, page, "birds") == .Sort {
             a.rows.show(if a.rows.sort is .Some((k, down)) { prim.rows_by([b[k].clone() for b in a.birds], down) } else { [i for i in 0..a.birds.len()] })
         },
         // in: calendar
-        Umsg.Stay { m } => { let _ = a.stay.on(m, prim.DateWords {}, mut a.root) }
-        // in: date-picker
-        Umsg.Due { m } => { let _ = a.due.on(m, mut a.root) }
+        Umsg.Stay { m } => { let _ = a.stay.on(m, prim.DateWords {}, mut r) }
         // in: listbox
         Umsg.Days { e } => { let _ = a.days.on(e, day_items(), DAY_KIND) }
         // in: tree
@@ -445,23 +384,22 @@ priv fn Used.update(mut a: Used, move m: Umsg, mut c: ui.Cmds<Umsg>) {
         // in: virtual-list
         Umsg.Row { i } => a.name = "Row $i",
         // in: dock
-        Umsg.Dock { e } => match a.root.dock.on(a.tiles, move e) {
+        Umsg.Dock { e } => match r.dock.on(a.tiles, move e) {
             prim.DockDid.Moved { tiles, .. } => a.tiles = tiles,
             prim.DockDid.Laid { tiles } => a.tiles = tiles,
             _ => {},
         },
         // in: shown
         Umsg.Play => a.playing = !a.playing,
-        Umsg.Seek { m } => { let _ = audio_on(mut a.sound, m, SOUND, mut a.root, page, "sound") }
+        Umsg.Seek { m } => { let _ = audio_on(mut a.sound, m, SOUND, mut r, page, "sound") }
         // in: accordion
         Umsg.Part { i } => { let _ = a.parts.toggle(i) }
         // in: collapsible
         Umsg.More => a.more = !a.more,
         // in: breadcrumb
         Umsg.Go { i } => a.path = [a.path[k].clone() for k in 0..i + 1],
-        Umsg.Up { e } => if a.up.on(move e, crumb_entries(a.path), mut a.root) is prim.MenuDid.Took { at, .. } { a.path = [a.path[k].clone() for k in 0..at + 1] },
         // in: markdown
-        Umsg.Text { m } => match a.text.on(m, mut a.root, mut c, { m => Umsg.Text { m: m.clone() } }) {
+        Umsg.Text { m } => match a.text.on(m, mut r, mut c, { m => Umsg.Text { m: m.clone() } }) {
             MarkdownDid.Open { .. } => {}, // the app opens the link, or not
             MarkdownDid.Copy { .. } => {}, // the clipboard is the app's
             _ => {},
@@ -473,13 +411,33 @@ priv fn Used.update(mut a: Used, move m: Umsg, mut c: ui.Cmds<Umsg>) {
         Umsg.Density { i } => a.density = i,
         // in: ask
         Umsg.Answer { i } => a.answer = .Some(i),
+        // in: suspense
+        Umsg.Again => a.price = asked(),
         // end
-        Umsg.Root { e } => {
-            // at: In Msg.Root's arm
+        Umsg.Kit { e } => {
+            // at: In Msg.Kit's arm
+            // in: dialog
+            if r.answer(e, "sure") == .Some(1) { a.name = "" }
+            // in: menu
+            if r.took(e, "file", file_rows()) == .Some(2) { a.name = "" }
+            if r.took(e, "paper", papers()) is .Some(at) { a.chosen = .Some(at) }
+            // in: context-menu
+            if r.context_for(e) is .Some(thing) {
+                if r.context_took(e, acts(thing)) == .Some(0) { a.name = thing }
+            }
+            // in: sidebar
+            if r.side(e, "side", mut a.side, ROW_H) is prim.SidebarDid.Took { key } { a.shelf = key }
+            // in: command
+            if r.command(e, "find", mut a.find) is prim.CommandDid.Took { key } {
+                a.find.hide()
+                a.name = key
+            }
             // in: combobox
-            combobox_heard(mut a.bird, e, page, "bird")
+            let _ = r.combo(e, "bird", mut a.bird)
             // in: date-picker
-            let _ = date_picker_heard(mut a.due, a.root.on(e, mut c), page, "due")
+            let _ = r.date(e, "due", mut a.due)
+            // in: breadcrumb
+            if r.took(e, "path", crumb_entries(a.path)) is .Some(at) { a.path = [a.path[k].clone() for k in 0..at + 1] }
             // end
         }
     }
