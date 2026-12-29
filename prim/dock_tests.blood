@@ -232,6 +232,54 @@ test "dock: groups of one key: the middle takes its place, two groups' keys chan
     assert h.s.t.groups.len() == 3 && h.s.t.shown() == "d" && dp_sound(h.s.t) && !h.s.t.groups.any(|g| g.tabs.len() != 1)
 }
 
+test "dock: a title that is no strip of tabs is part of its group, whose zones are of the whole" {
+    // The model alone: a group 400 by 400 whose title is 40 of it, over its body and then inside it.
+    for body in [Area { y: 40.0, w: 400.0, h: 360.0 }, Area { w: 400.0, h: 400.0 }] {
+        let d = Dock { single: true, least_w: 50.0, least_h: 50.0, reduced: true }
+        let t = Tiles { groups: [Group { id: 1, tabs: ["a"] }] }
+        let parts: Vec<Part> = [Part { kind: PartKind.Strip, group: 1, at: Area { w: 400.0, h: 40.0 } }, Part { kind: PartKind.Body, group: 1, at: body }]
+        let _ = d.read(DockFrame { parts, w: 400.0, h: 400.0, down: true, now: 0, dt: 0.0 })
+        let _ = d.on(t, DockMsg.Drag { key: "b", title: "b", out: false, step: DragStep.Start, x: 200.0, y: 200.0 })
+        for (x, y, zone) in [(200.0f32, 20.0f32, Zone.Top), (10.0, 20.0, Zone.Left), (390.0, 20.0, Zone.Right), (200.0, 90.0, Zone.Top), (200.0, 110.0, Zone.Centre), (200.0, 290.0, Zone.Centre), (200.0, 310.0, Zone.Bottom)] {
+            let _ = d.on(t, DockMsg.Drag { key: "b", title: "b", out: false, step: DragStep.Move, x, y })
+            assert d.landing(t) is .Some(l) && l.zone == zone
+        }
+    }
+}
+
+test "dock: a hand that trembles on a line keeps the shade where it is, and a drop there is as shown" {
+    let h = dp_open([["a"]])
+    h.s.root.dock.single = true
+    h.s.root.dock.least_w = 100.0
+    h.frame(true)
+    let (x, y) = h.point(1, 0.25, 0.5)
+    // From the middle it stays the middle, from the edge the edge.
+    assert h.carry(dp_row("d"), x + 40.0, y) is .Some(l) && l.zone == Zone.Centre
+    for dx in [2.0f32, -2.0, 4.0, -4.0] {
+        h.put(.Move { x: x + dx, y })
+        assert h.s.root.dock.landing(h.s.t) is .Some(l) && l.zone == Zone.Centre
+    }
+    h.put(.Move { x: x - 8.0, y })
+    for dx in [-2.0f32, 2.0, -4.0, 4.0] {
+        h.put(.Move { x: x + dx, y })
+        assert h.s.root.dock.landing(h.s.t) is .Some(l) && l.zone == Zone.Left
+    }
+    h.put(.Up { x: x + 4.0, y })
+    assert h.s.t.groups.len() == 2 && h.s.t.shown() == "d"
+}
+
+test "dock: how near an edge splits, and how far a zone is clung to, are the app's to say" {
+    let h = dp_open([["a"]])
+    h.s.root.dock.least_w = 100.0
+    h.s.root.dock.rim = 0.1
+    h.s.root.dock.cling = 0.0
+    let (x, y) = h.point(1, 0.1, 0.5)
+    assert h.carry(dp_row("d"), x + 2.0, y) is .Some(l) && l.zone == Zone.Centre
+    h.put(.Move { x: x - 2.0, y })
+    assert h.s.root.dock.landing(h.s.t) is .Some(l) && l.zone == Zone.Left
+    h.put(.Cancel)
+}
+
 test "dock: over a strip it goes in at the gap shown, and its own place is nowhere to go" {
     for (key, open) in [("d", false), ("c", true)] {
         let h = dp_open([["a", "b"], ["c"]])
