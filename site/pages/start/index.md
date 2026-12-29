@@ -24,6 +24,13 @@ You take what you need. Nothing here has to be used as a whole.
 | Partly | For Linux, apps are built and packed, but only macOS is tested whole. |
 | Not now | You need Windows, Intel Macs, a phone, a web page, or an API that stays as it is: everything here is 0.x. |
 
+## It will change
+
+Blood is young and changes quickly, and MarrowKit changes with it. Until both reach 1.0, a new version may rename things or ask you to edit your code.
+
+- **Your app does not change by itself.** It keeps the versions written in `package.blood` and `package.lock` until you update.
+- **What to edit** is in the [changelog](https://github.com/wannabespace/marrowkit/blob/main/CHANGELOG.md), old name beside new.
+
 [Known limits](/packages#known-limits)
 
 ## What you will build

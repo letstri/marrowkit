@@ -77,7 +77,7 @@ A package names only what its row lists. `rx`, `route` and `flow` run on a serve
 
 ## Known limits
 
-- **Young.** Any 0.x release of this or of Blood may break an API.
+- **Young.** Blood changes quickly and MarrowKit changes with it: until both reach 1.0, any release may break an API. An app keeps the versions it pins until you update them; [CHANGELOG.md](CHANGELOG.md) says what to edit.
 - **What has been used for real.** One application runs on `flow`, `edit`, `prim`, part of the kit, one-entry `route.History` and
   `rx.Stamp`, and is released and updated with `marrow` and `update`. Signals, memos, route patterns, guards, `snap` and the
   kit's newer components have been used by tests and the examples only.
