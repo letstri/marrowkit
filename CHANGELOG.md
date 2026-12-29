@@ -19,6 +19,8 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   feed); `./marrow build --app` the application alone. `sign`, `notarize`, `package`, `pack` and `rollback` are its single steps.
   `build` signs and notarizes by itself with the Developer ID of the keychain, or with the `APPLE_*` variables, else for this Mac alone.
   marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow `./marrow ci` writes runs itself.
+- **Updates**: a look that reaches nobody is tried again after 5, 15 and 30 minutes, and the six hours between looks count
+  the time a computer slept. `Updates.open`, `check`, `tick` and `wait_ms` now need `std.sys.Clock` beside what they needed.
 - **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
 
 ### If you fetched it before 31 December 2026: names

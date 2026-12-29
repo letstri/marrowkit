@@ -1,65 +1,70 @@
 namespace prim
 
-// One value, or two ends of a range, picked along a line: what a press, a drag and a key do to it, with
-// no look. The kit's `slider` draws it.
+// The behaviour of a slider: one value, or the two ends of a range, chosen along a line. This file
+// says what a press, a drag and a key do to it. It has no look. The kit's `slider` draws it.
 
-/// From 0 to 100 by one: what most sliders go by.
+/// From 0 to 100 in steps of one, which is what most sliders use.
 pub const PERCENT: Steps = Steps { least: 0.0, most: 100.0 }
 
-/// What a slider heard of thumb `i`. `share` is where along the line the pointer is, from 0 to 1.
+/// A message to a slider about thumb `i`. `share` is the pointer's position along the line, from 0
+/// to 1.
 @derive(Copy, Eq)
 pub enum SliderMsg {
-    /// Pressed: `on` the thumb, which stays where it was taken hold of, or beside it, where it goes at once.
+    /// A press. With `on` it was on the thumb, which stays under the pointer where it was grabbed.
+    /// Otherwise it was beside the thumb, which jumps there at once.
     Press { i: u64, share: f64, on: bool },
     Drag { share: f64 },
-    /// Let go.
+    /// The pointer was released.
     Drop,
-    /// Escape as it is dragged.
+    /// Escape was pressed during a drag.
     Undo,
-    /// A key took it a step, and the key came up.
+    /// A key moved the thumb by a step, and the key was released.
     Step { i: u64, to: StepTo },
     Rest,
 }
 
-/// `Change` at every move; `Commit` once, when the pointer or the key lets go of what has changed.
+/// `Change` is returned for every move. `Commit` is returned once, when the pointer or the key that
+/// changed the value is released.
 @derive(Copy, Eq, Show)
 pub enum SliderDid { Nothing, Change, Commit }
 
-/// The value of a slider, or the two of a range, in order.
+/// The value of a slider, or the two values of a range, in order.
 pub struct Slider {
     at: Vec<f64> = [0.0],
-    /// How far apart a range's two stay.
+    /// The smallest distance the two values of a range keep between them.
     gap: f64 = 0.0,
-    /// The thumb the pointer holds, how far from its value it was taken, and what the values were.
+    /// The thumb the pointer holds, how far from the thumb's value it was grabbed, and what the
+    /// values were at that moment.
     held: Option<u64> = .None,
     grab: f64 = 0.0,
     began: Option<Vec<f64>> = .None,
-    /// Where one thumb's half of the line ends while the pointer holds either.
+    /// Where one thumb's half of the line ends, while the pointer holds either thumb.
     split: f64 = 0.0,
 }
 
 pub fn Slider.of(value: f64) -> Slider { Slider { at: [value] } }
 pub fn Slider.range(from: f64, to: f64) -> Slider { Slider { at: [std.f64.min(from, to), std.f64.max(from, to)] } }
 
-/// Sets the value of one whose value moves by itself (a sound that plays), unless a hand or a key has it.
+/// Sets the value of a slider whose value moves on its own (a playing sound), unless the pointer or
+/// a key is changing it.
 pub fn Slider.follow(mut s: Slider, value: f64) { if s.held is .None && s.began is .None { s.at = [value] } }
 
-/// The value of a slider of one.
+/// The value of a slider with one thumb.
 pub fn Slider.value(s: Slider) -> f64 { s.at[0] }
 
-/// The least and the most thumb `i` can go to: a range's stop at each other.
+/// The smallest and largest value thumb `i` can have. In a range, each thumb stops at the other.
 pub fn Slider.bounds(s: Slider, i: u64, g: Steps) -> (f64, f64) {
     if s.at.len() < 2 { return (g.least, g.most) }
     if i == 0 { (g.least, std.f64.max(g.least, s.at[1] - s.gap)) } else { (std.f64.min(g.most, s.at[0] + s.gap), g.most) }
 }
 
-/// Where value `v` is along the line, from 0 to 1.
+/// The position of value `v` along the line, from 0 to 1.
 pub fn Steps.share(g: Steps, v: f64) -> f64 {
     if !(g.most > g.least) { return 0.0 }
     std.f64.min(1.0, std.f64.max(0.0, (v - g.least) / (g.most - g.least)))
 }
 
-/// Where thumb 0's half of the line ends and thumb 1's begins.
+/// The position where thumb 0's half of the line ends and thumb 1's begins.
 pub fn Slider.middle(s: Slider, g: Steps) -> f64 {
     if s.at.len() < 2 { return 1.0 }
     if s.held is .Some(_) { s.split } else { (g.share(s.at[0]) + g.share(s.at[1])) / 2.0 }
@@ -73,7 +78,8 @@ priv fn Slider.put(mut s: Slider, i: u64, v: f64, g: Steps) -> bool {
     true
 }
 
-/// Does what `m` says. `homes` are the thumbs' nodes, for the keyboard to go with the one dragged.
+/// Handles the message `m`. `homes` are the thumbs' nodes, so that the keyboard focus can follow
+/// the thumb being dragged.
 pub fn Slider.on(mut s: Slider, m: SliderMsg, g: Steps, mut r: Root, homes: Vec<ui.Id>) -> SliderDid {
     match m {
         .Press { i, share, on } => {
@@ -88,7 +94,7 @@ pub fn Slider.on(mut s: Slider, m: SliderMsg, g: Steps, mut r: Root, homes: Vec<
         .Drag { share } => {
             let i = s.held ?? return .Nothing
             let v = g.snap(g.least + share * (g.most - g.least) - s.grab)
-            // Two on one value: the way it is dragged says which goes.
+            // Both thumbs are on the same value: the direction of the drag decides which one moves.
             if s.at.len() == 2 && s.at[0] == s.at[1] && s.began == .Some(s.at.clone()) {
                 let to: u64 = if v > s.at[1] { 1 } else if v < s.at[0] { 0 } else { i }
                 if to != i {
@@ -120,7 +126,7 @@ pub fn Slider.on(mut s: Slider, m: SliderMsg, g: Steps, mut r: Root, homes: Vec<
         .Step { i, to } => {
             if s.held is .Some(_) || i >= s.at.len() { return .Nothing }
             let was = s.at.clone()
-            // One that moves freely goes by a hundredth of its way.
+            // A slider with no step size moves by a hundredth of its range.
             let by = if g.step > 0.0 { g } else { Steps { step: (g.most - g.least) / 100.0, ..g } }
             if !s.put(i, by.go(s.at[i], to), g) { return .Nothing }
             if s.began is .None { s.began = .Some(was) }
@@ -129,8 +135,9 @@ pub fn Slider.on(mut s: Slider, m: SliderMsg, g: Steps, mut r: Root, homes: Vec<
     }
 }
 
-/// What an input event on thumb `i`'s part of the line asks, or none to leave it to the window. The part
-/// starts `from` points along a line `w` long, whose thumbs are `thumb` wide; `rtl`, it runs from right to left.
+/// The message for an input event on the part of the line that belongs to thumb `i`, or `.None` to
+/// leave it to the window. That part starts `from` points along a line `w` long, whose thumbs are
+/// `thumb` wide. With `rtl` the line runs from right to left.
 pub fn Slider.input(
     s: Slider,
     i: u64,
@@ -155,7 +162,7 @@ pub fn Slider.input(
         .Key { key, .. } => {
             if key is .Escape { return if s.held is .Some(_) { .Some(.Undo) } else { .None } }
             let to = step_key(key, ev.mods, .Both, rtl)?
-            // Its thumb has no smaller step than its own, unless it says one.
+            // A slider that defines no small step treats a small step as a normal one.
             .Some(.Step { i, to: if g.small > 0.0 { to } else if to == .SmallUp { .Up } else if to == .SmallDown { .Down } else { to } })
         }
         _ => .None,

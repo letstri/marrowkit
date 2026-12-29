@@ -1,30 +1,33 @@
 namespace prim
 
-// A tiling layout any app could use, as an editor's: groups of tabs on a tree of splits, the
-// groups in rows and columns, one of them focused. Pure: it knows nothing of what a tab shows
-// (a key, a string without spaces) nor how it is drawn; it lays the groups out in a box, in
-// whole points, and keeps each split's shares.
+// A tiling layout like a code editor's, for any app. The window is divided by a tree of splits into
+// groups; each group holds tabs, and one group has the focus.
+//
+// This is the model only. A tab is just a key (a string without spaces): the model does not know
+// what a tab shows or how anything is drawn. It lays the groups out in a rectangle, in whole
+// points, and remembers how each split divides its space.
 
-/// Which way a split lays its parts: side by side, or one over another.
+/// The direction of a split: `Across` puts its parts side by side, `Down` puts one above another.
 @derive(Copy, Eq, Show)
 pub enum Axis { Across, Down }
 
-/// Where over a group something dragged lands: at an edge, which splits the group that way, or
-/// in its middle, which joins it.
+/// Where on a group a dragged tab is dropped. An edge splits the group on that side. The centre
+/// adds the tab to the group.
 @derive(Copy, Eq, Show)
 pub enum Zone { Left, Right, Top, Bottom, Centre }
 
-/// A group of tabs: its id, its tabs' keys in order, and the one it shows.
+/// A group of tabs: its id, the keys of its tabs in order, and the index of the tab it shows.
 @derive(Eq, Show)
 pub struct Group { id: u64, tabs: Vec<str> = [], active: u64 = 0 }
 
-/// A node of the tree: a group (`group` its id), or a split of `parts` (other nodes) along
-/// `axis`, each taking its `shares` of the room, which add up to one.
+/// A node of the tree. It is either a group (`group` is the group's id) or a split. A split has
+/// `parts` (indices of other nodes) laid out along `axis`. `shares[i]` is the fraction of the space
+/// that part `i` takes; the shares add up to one.
 @derive(Eq, Show)
 pub struct Split { group: u64 = 0, axis: Axis = Axis.Across, parts: Vec<u64> = [], shares: Vec<f32> = [] }
 
-/// The layout: the groups, the tree (its root first), the focused group, the last id given, and
-/// the most groups side by side and one over another.
+/// The whole layout: the groups, the tree (the root is node 0), the id of the focused group, the
+/// last id handed out, and the largest number of groups allowed side by side and one above another.
 @derive(Eq, Show)
 pub struct Tiles {
     groups: Vec<Group> = [Group { id: 1 }],
@@ -35,29 +38,34 @@ pub struct Tiles {
     most_down: u64 = 2,
 }
 
-/// A group's box in the layout, in whole points.
+/// The rectangle of one group in the layout, in whole points.
 @derive(Copy, Eq, Show)
 pub struct Tile { group: u64, x: f32, y: f32, w: f32, h: f32 }
 
-/// The gap between parts `k` and `k + 1` of split `node`, which drags to share the room
-/// between them: across a split side by side it runs down, between rows it runs across. `size` is
-/// its split's length along its axis.
+/// The gap between parts `k` and `k + 1` of the split `node`. Dragging it changes how the two parts
+/// share the space. Between parts that are side by side the seam is vertical; between rows it is
+/// horizontal. `size` is the length of the split along its axis.
 @derive(Copy, Eq, Show)
 pub struct Seam { node: u64, k: u64, axis: Axis, x: f32, y: f32, w: f32, h: f32, size: f32 = 0.0 }
 
-/// The axis a zone splits along: left and right side by side, top and bottom one over another.
+/// The axis a zone splits along: left and right split across, top and bottom split down.
 pub fn Zone.axis(z: Zone) -> Axis { if z == Zone.Top || z == Zone.Bottom { Axis.Down } else { Axis.Across } }
 
-/// Whether a zone puts the new part after the group (right of it, under it).
+/// Whether a zone puts the new part after the group (to its right, or below it).
 pub fn Zone.after(z: Zone) -> bool { z == Zone.Right || z == Zone.Bottom }
 
-/// How near an edge of a group's box is that edge's zone, in shares of the box's width and height.
+/// How far in from each edge of a group an edge zone reaches, as a fraction of the group's width
+/// and height.
 pub const ZONE_RIM: f32 = 0.25
 
-/// The zone of a group's box `w` by `h` a point `x`, `y` in it (from its top left) falls in: the
-/// rectangle in the middle, `rim` of the box in from each edge, is its centre; round it are four
-/// trapezoids, cut by the lines from each corner of the box to the same corner of the rectangle. So the
-/// nearest edge has it, distances told in shares of the width and the height; on such a line, the side.
+/// The zone that the point `x`, `y` falls in, inside a group `w` by `h` (measured from its top
+/// left).
+///
+/// The centre zone is the rectangle that is `rim` of the size in from each edge. Around it are four
+/// trapezoids, one per edge, separated by the lines from each corner of the group to the same
+/// corner of the centre rectangle. In effect the nearest edge wins, with distances measured as
+/// fractions of the width and the height. A point exactly on a separating line belongs to the left
+/// or right zone.
 pub fn zone_in(x: f32, y: f32, w: f32, h: f32, rim: f32 = ZONE_RIM) -> Zone {
     if w <= 0.0 || h <= 0.0 { return Zone.Centre }
     let (fx, fy) = (x / w, y / h)
@@ -66,8 +74,9 @@ pub fn zone_in(x: f32, y: f32, w: f32, h: f32, rim: f32 = ZONE_RIM) -> Zone {
     if across <= down { if fx < 0.5 { Zone.Left } else { Zone.Right } } else if fy < 0.5 { Zone.Top } else { Zone.Bottom }
 }
 
-/// `zone_in` for a pointer that was in zone `was` of the same box: it is there still until it is `cling`
-/// points past the line, so a hand that trembles on one does not flicker between two zones.
+/// `zone_in` for a pointer that was already in zone `was` of the same group. The pointer stays in
+/// `was` until it is `cling` points past the boundary, so a shaky hand on a boundary does not
+/// flicker between two zones.
 pub fn zone_held(was: Zone, x: f32, y: f32, w: f32, h: f32, rim: f32, cling: f32) -> Zone {
     let to = zone_in(x, y, w, h, rim)
     if to == was { return to }
@@ -125,8 +134,9 @@ pub fn Tiles.pick(mut t: Tiles, id: u64, i: u64) {
     t.focus = id
 }
 
-/// Shows `key`: where it is open, its group gets the focus; else the focused group shows it, in
-/// place of the tab it showed (`replace`, when it has one) or in a new tab after it.
+/// Shows the tab `key`. If it is already open, its group gets the focus. Otherwise the focused
+/// group opens it: with `replace` in place of the tab it was showing (if any), otherwise as a new
+/// tab after that one.
 pub fn Tiles.show(mut t: Tiles, key: str, replace: bool) {
     if t.find(key) is .Some((id, i)) {
         t.pick(id, i)
@@ -152,8 +162,8 @@ pub fn Tiles.rename(mut t: Tiles, was: str, key: str) {
     }
 }
 
-/// The next tab of the focused group (`back`: the one before), round from its end, in the
-/// order of its strip.
+/// Shows the next tab of the focused group (with `back`, the previous one), in the order of its tab
+/// strip, wrapping round at the ends.
 pub fn Tiles.step(mut t: Tiles, back: bool) {
     let k = t.at(t.focus) ?? 0
     let n = t.groups[k].tabs.len()
@@ -162,9 +172,9 @@ pub fn Tiles.step(mut t: Tiles, back: bool) {
     t.groups[k].active = if back { (a + n - 1) % n } else { (a + 1) % n }
 }
 
-/// Closes tab `i` of group `id`: the tab after it shows, or the one before at the strip's end. A
-/// group left with none goes when another is there, giving its room back to its neighbour; the
-/// last one stays, empty. True when the group went.
+/// Closes tab `i` of group `id`. The tab after it is shown next, or the one before it if it was
+/// last. If the group is left with no tabs it is removed and its neighbour takes its space, unless
+/// it is the only group, which stays, empty. Returns true when the group was removed.
 pub fn Tiles.close(mut t: Tiles, id: u64, i: u64) -> bool {
     let .Some(k) = t.at(id) else { return false }
     if i >= t.groups[k].tabs.len() { return false }
@@ -195,8 +205,9 @@ pub fn Tiles.close_right(mut t: Tiles, id: u64, i: u64) {
     if t.groups[k].active > i { t.groups[k].active = i }
 }
 
-/// Moves tab `i` of group `from` to group `to`, at `at` there (past its end: last), and shows it
-/// there with the focus; within one group it is a reorder. A group it leaves empty goes.
+/// Moves tab `i` of group `from` to index `at` of group `to` (an index past the end means last),
+/// shows it there and focuses that group. Within one group this reorders the tabs. A group left
+/// empty is removed.
 pub fn Tiles.move_tab(mut t: Tiles, from: u64, i: u64, to: u64, at: u64) {
     let .Some(f) = t.at(from) else { return }
     if t.at(to) is .None || i >= t.groups[f].tabs.len() { return }
@@ -215,8 +226,9 @@ pub fn Tiles.move_tab(mut t: Tiles, from: u64, i: u64, to: u64, at: u64) {
     if from != to && n == 0 { t.remove(from) }
 }
 
-/// A new group at `side` of group `id` (none at its centre), holding `key` unless it is "", with
-/// the focus; none past the most across or down. Its id.
+/// Makes a new group on the `side` of group `id`, holding the tab `key` unless `key` is "", and
+/// focuses it. Returns the new group's id. Returns `.None` for the centre zone, or when the layout
+/// already has the most groups allowed across or down.
 pub fn Tiles.split(mut t: Tiles, id: u64, side: Zone, key: str) -> Option<u64> {
     if side == Zone.Centre { return .None }
     let .Some(leaf) = t.leaf(id) else { return .None }
@@ -230,7 +242,8 @@ pub fn Tiles.split(mut t: Tiles, id: u64, side: Zone, key: str) -> Option<u64> {
     let after = side.after()
     let up = t.parent(leaf)
     if up is .Some((p, k)) && t.nodes[p].axis == axis {
-        // Beside it in the split it is in, taking half its share.
+        // The parent split already runs this way: put the new part beside the group in it, and give
+        // it half of the group's share.
         let half = t.nodes[p].shares[k] / 2.0
         t.nodes[p].shares[k] = half
         let at = if after { k + 1 } else { k }
@@ -239,7 +252,7 @@ pub fn Tiles.split(mut t: Tiles, id: u64, side: Zone, key: str) -> Option<u64> {
             t.nodes[p].shares.insert(at, half)?
         } catch { std.NotFound {} => return .None }
     } else {
-        // In its place, a split of the two.
+        // Otherwise replace the group's node with a split of the group and the new part.
         t.nodes.push(t.nodes[leaf].clone())
         let old = t.nodes.len() - 1
         t.nodes[leaf] = Split { axis, parts: if after { [old, new] } else { [new, old] }, shares: [0.5, 0.5] }
@@ -253,16 +266,17 @@ pub fn Tiles.split(mut t: Tiles, id: u64, side: Zone, key: str) -> Option<u64> {
     .Some(made)
 }
 
-/// Whether a group can go at `side` of group `id` within the most across and down.
+/// Whether a new group may be added on the `side` of group `id` without passing the most groups
+/// allowed across or down.
 pub fn Tiles.can_split(t: Tiles, id: u64, side: Zone) -> bool {
     let c = t.clone()
     c.split(id, side, "") is .Some(_)
 }
 
-/// Tab `i` of group `from` let go over group `onto` at `zone`: in its middle it joins that group
-/// (at its end); at an edge it goes into a new group there, a group it leaves empty giving its room
-/// back first, so the split is of what `onto` has then. Its group's only tab dropped on that group
-/// changes nothing. True when something did.
+/// Drops tab `i` of group `from` on group `onto` at `zone`. In the centre the tab joins `onto` as
+/// its last tab. At an edge it goes into a new group on that side; if the move leaves `from` empty,
+/// `from` is removed first, so the split divides the space `onto` has after that. Dropping a
+/// group's only tab on its own group changes nothing. Returns true when something changed.
 pub fn Tiles.drop(mut t: Tiles, from: u64, i: u64, onto: u64, zone: Zone) -> bool {
     let .Some(f) = t.at(from) else { return false }
     if i >= t.groups[f].tabs.len() || t.at(onto) is .None { return false }
@@ -281,14 +295,14 @@ pub fn Tiles.drop(mut t: Tiles, from: u64, i: u64, onto: u64, zone: Zone) -> boo
     false
 }
 
-/// Groups `a` and `b` change places: each goes, with all it has, where the other was.
+/// Groups `a` and `b` swap places. Each one, with all its tabs, goes where the other was.
 pub fn Tiles.swap(mut t: Tiles, a: u64, b: u64) {
     let (Option.Some(x), Option.Some(y)) = (t.leaf(a), t.leaf(b)) else { return }
     t.nodes[x].group = b
     t.nodes[y].group = a
 }
 
-/// Whether `u` is `t` with groups in each other's places and nothing else.
+/// Whether `u` is `t` with some groups in each other's places and no other difference.
 fn Tiles.traded(t: Tiles, u: Tiles) -> bool {
     if t.nodes.len() != u.nodes.len() || t.groups.any(|g| u.at(g.id) is .None) { return false }
     for n in 0..t.nodes.len() {
@@ -299,22 +313,22 @@ fn Tiles.traded(t: Tiles, u: Tiles) -> bool {
     t.nodes != u.nodes
 }
 
-/// Whether `u` lays the same tabs in the same boxes as `t`, whatever its groups' ids.
+/// Whether `u` puts the same tabs in the same rectangles as `t`, whatever ids its groups have.
 pub fn Tiles.same(t: Tiles, u: Tiles) -> bool { t.boxes() == u.boxes() }
 
-/// Each group's tabs and its box in a large square.
+/// Each group's tabs and its rectangle, laid out in a large square.
 priv fn Tiles.boxes(t: Tiles) -> Vec<(Vec<str>, Tile)> {
     let (tiles, _) = t.layout(0.0, 0.0, 6000.0, 6000.0, 0.0)
     [(t.groups[t.at(b.group) ?? 0].tabs.clone(), Tile { group: 0, ..b }) for b in tiles]
 }
 
-/// Takes group `id` away, its room going to the part beside it, whose nearest group gets the
-/// focus when it had it. The last group stays.
+/// Removes group `id`. Its space goes to the part beside it; if the group had the focus, the
+/// nearest group in that part gets it. The last group is never removed.
 pub fn Tiles.remove(mut t: Tiles, id: u64) {
     if t.groups.len() < 2 { return }
     let .Some(leaf) = t.leaf(id) else { return }
     let .Some((p, k)) = t.parent(leaf) else { return }
-    // Its share to the part before it, or after it when it is first.
+    // Its share goes to the part before it, or to the part after it when it is the first.
     let to = if k > 0 { k - 1 } else { 1 }
     let next = t.nodes[p].parts[to]
     t.nodes[p].shares[to] = t.nodes[p].shares[to] + t.nodes[p].shares[k]
@@ -327,7 +341,8 @@ pub fn Tiles.remove(mut t: Tiles, id: u64) {
     if t.focus == id { t.focus = near }
 }
 
-/// Drops the tabs `gone` names, and the groups left empty (one stays).
+/// Closes the tabs whose keys are in `gone`, and removes the groups left empty (one group always
+/// stays).
 pub fn Tiles.prune(mut t: Tiles, gone: Vec<str>) {
     for g in mut t.groups {
         let n = g.tabs.len()
@@ -341,9 +356,10 @@ pub fn Tiles.prune(mut t: Tiles, gone: Vec<str>) {
     for id in [g.id for g in t.groups if g.tabs.is_empty()] { t.remove(id) }
 }
 
-/// Gives group `id` `share` of the nearest split along `axis` that holds it (its part there,
-/// which may hold other groups too), kept within 0.05 and 0.95; the split's other parts share the
-/// rest as they shared theirs. That split's node, or `.None` when no split along `axis` holds it.
+/// Sets the share of group `id` to `share` in the nearest split along `axis` that contains it. The
+/// share is of the part that holds the group there, which may hold other groups too, and is kept
+/// between 0.05 and 0.95. The split's other parts divide the rest in the proportions they had.
+/// Returns that split's node, or `.None` when no split along `axis` contains the group.
 pub fn Tiles.size(mut t: Tiles, id: u64, axis: Axis, share: f32) -> Option<u64> {
     let .Some(leaf) = t.leaf(id) else { return .None }
     let n = leaf
@@ -365,9 +381,10 @@ pub fn Tiles.size(mut t: Tiles, id: u64, axis: Axis, share: f32) -> Option<u64> 
     .None
 }
 
-/// Whether each part of split `node`, `size` long, has its least (a group `w` by `h`) by its share
-/// alone, to the point: what a share asked for must leave them, as what `layout_least` would take
-/// back is not what was asked.
+/// Whether every part of the split `node`, which is `size` points long, is at least as large as its
+/// minimum (each group `w` by `h`), going by the shares alone, to the point. A share that was asked
+/// for must pass this check, because `layout_least` would silently correct it to something that was
+/// not asked for.
 pub fn Tiles.holds(t: Tiles, node: u64, size: f32, w: f32, h: f32, gap: f32) -> bool {
     let s = t.nodes[node]
     let room = size - gap * (s.parts.len().to_f32() - 1.0)
@@ -400,15 +417,16 @@ priv fn Tiles.span(t: Tiles, n: u64, axis: Axis) -> u64 {
     out
 }
 
-/// The tree again from its root, without the nodes nothing reaches, a split of one part in that
-/// part's place and a part split its parent's way spliced into it.
+/// Rebuilds the tree from its root. Nodes nothing reaches are dropped, a split with a single part
+/// is replaced by that part, and a part that splits the same way as its parent is merged into the
+/// parent.
 priv fn Tiles.compact(mut t: Tiles) {
     let out: Vec<Split> = []
     let _ = t.copy_into(0, mut out)
     t.nodes = out
 }
 
-/// Node `n` and what is under it, onto the end of `out`; its place there.
+/// Copies node `n` and everything under it to the end of `out`. Returns its index there.
 priv fn Tiles.copy_into(t: Tiles, n: u64, mut out: Vec<Split>) -> u64 {
     let s = t.nodes[n]
     if s.group == 0 && s.parts.len() == 1 { return t.copy_into(s.parts[0], mut out) }
@@ -419,7 +437,8 @@ priv fn Tiles.copy_into(t: Tiles, n: u64, mut out: Vec<Split>) -> u64 {
     let shares: Vec<f32> = []
     for k in 0..s.parts.len() {
         let c = t.nodes[s.parts[k]]
-        // A part split the same way gives its parts to this split, each with its share of its share.
+        // A part that splits the same way as this split hands its parts over to it. Each takes its
+        // share of the part's share.
         if c.group == 0 && c.axis == s.axis && c.parts.len() > 1 {
             for j in 0..c.parts.len() {
                 parts.push(t.copy_into(c.parts[j], mut out))
@@ -430,7 +449,7 @@ priv fn Tiles.copy_into(t: Tiles, n: u64, mut out: Vec<Split>) -> u64 {
             shares.push(s.shares[k])
         }
     }
-    // Shares that drifted add up to one again.
+    // Shares that have drifted through rounding are scaled to add up to one again.
     let sum: f32 = 0.0
     for x in shares { sum += x }
     let count = shares.len().to_f32()
@@ -439,15 +458,17 @@ priv fn Tiles.copy_into(t: Tiles, n: u64, mut out: Vec<Split>) -> u64 {
     at
 }
 
-/// The groups' boxes and the seams between them: the tree laid out in the box at `x`, `y`, `w` by
-/// `h`, `gap` between parts, each part taking its share of the room to the whole point.
+/// Lays the tree out in the rectangle at `x`, `y`, `w` by `h`, with `gap` between parts. Each part
+/// takes its share of the space, rounded to whole points. Returns the groups' rectangles and the
+/// seams between them.
 pub fn Tiles.layout(t: Tiles, x: f32, y: f32, w: f32, h: f32, gap: f32) -> (Vec<Tile>, Vec<Seam>) {
     t.layout_least(x, y, w, h, gap, 0.0, 0.0)
 }
 
-/// `layout` with each group at least `lw` by `lh` where the room allows: a part its share leaves
-/// smaller takes what it lacks from the parts beside it that have more than their least. Where it
-/// does not, each part takes the room its least is of them all, so none is left a sliver.
+/// `layout`, with every group at least `lw` by `lh` where there is room for that. A part that its
+/// share would make too small takes what it lacks from neighbouring parts that have more than their
+/// minimum. Where there is not room for all the minimums, the parts divide the space in proportion
+/// to their minimums, so that none is left a sliver.
 pub fn Tiles.layout_least(t: Tiles, x: f32, y: f32, w: f32, h: f32, gap: f32, lw: f32, lh: f32) -> (Vec<Tile>, Vec<Seam>) {
     let tiles: Vec<Tile> = []
     let seams: Vec<Seam> = []
@@ -500,8 +521,8 @@ priv fn Tiles.place(
     }
 }
 
-/// `size` less the gaps between `shares.len()` parts, shared out to the whole point, the last part
-/// taking what rounding leaves.
+/// Divides `size`, less the gaps between the parts, among the parts by `shares`, in whole points.
+/// The last part takes whatever rounding leaves over.
 priv fn parts_of(size: f32, shares: Vec<f32>, gap: f32) -> Vec<f32> {
     let n = shares.len()
     let room = std.f32.max(0.0, size - gap * (n.to_f32() - 1.0))
@@ -515,9 +536,9 @@ priv fn parts_of(size: f32, shares: Vec<f32>, gap: f32) -> Vec<f32> {
     out
 }
 
-/// `parts_of`, each part at least `least` of it where `size` holds them all (else in proportion to
-/// their leasts): what a part lacks is taken from the others in proportion to what they have over
-/// their least.
+/// `parts_of`, with part `i` at least `least[i]` when `size` has room for all the minimums. What a
+/// part lacks is taken from the others in proportion to what they have above their own minimum.
+/// When there is not room for all, the space is divided in proportion to the minimums.
 priv fn parts_least(size: f32, shares: Vec<f32>, least: Vec<f32>, gap: f32) -> Vec<f32> {
     let out = parts_of(size, shares, gap)
     let n = out.len()
@@ -541,7 +562,8 @@ priv fn parts_least(size: f32, shares: Vec<f32>, least: Vec<f32>, gap: f32) -> V
     out
 }
 
-/// The least node `n` can be along `axis`, each group at least `w` by `h` and `gap` between parts.
+/// The smallest that node `n` can be along `axis`, with every group at least `w` by `h` and `gap`
+/// between parts.
 pub fn Tiles.least(t: Tiles, n: u64, axis: Axis, w: f32, h: f32, gap: f32) -> f32 {
     let s = t.nodes[n]
     if s.group != 0 { return if axis == Axis.Across { w } else { h } }
@@ -552,9 +574,10 @@ pub fn Tiles.least(t: Tiles, n: u64, axis: Axis, w: f32, h: f32, gap: f32) -> f3
     if s.axis == axis { out + gap * (s.parts.len().to_f32() - 1.0) } else { out }
 }
 
-/// Seam `k` of split `node` dragged `d` points from where it was when the split's shares were
-/// `from` (`size` its length along its axis): the parts on its two sides trade room, neither going
-/// under its least (a group `w` by `h`).
+/// Drags seam `k` of the split `node` by `d` points from where it was at the start of the drag.
+/// `from` are the split's shares at that moment and `size` is its length along its axis. The parts
+/// on either side of the seam trade space, and neither goes below its minimum (each group `w` by
+/// `h`).
 pub fn Tiles.drag(mut t: Tiles, node: u64, k: u64, from: Vec<f32>, d: f32, size: f32, w: f32, h: f32, gap: f32) {
     if node >= t.nodes.len() || k + 1 >= t.nodes[node].parts.len() || from.len() != t.nodes[node].parts.len() { return }
     let axis = t.nodes[node].axis
@@ -564,7 +587,7 @@ pub fn Tiles.drag(mut t: Tiles, node: u64, k: u64, from: Vec<f32>, d: f32, size:
     let b = from[k + 1] * room
     let least_a = t.least(t.nodes[node].parts[k], axis, w, h, gap)
     let least_b = t.least(t.nodes[node].parts[k + 1], axis, w, h, gap)
-    // Both too small already (a small window): it stays.
+    // Both parts are already below their minimum (a small window): leave the seam where it is.
     if least_a - a > b - least_b { return }
     let moved = std.f32.min(std.f32.max(d, least_a - a), b - least_b)
     t.nodes[node].shares = from.clone()
@@ -572,10 +595,11 @@ pub fn Tiles.drag(mut t: Tiles, node: u64, k: u64, from: Vec<f32>, d: f32, size:
     t.nodes[node].shares[k + 1] = (b - moved) / room
 }
 
-/// Where seams meet (in `layout`'s seams): a seam between parts side by side and the ends of the
-/// seams between parts one over another that reach it, or the other way round. Meetings within
-/// `gap` of each other are one, so the centre of a grid of four is one crossing of three seams.
-/// `seams` are indices into `seams`, `x`, `y` the meeting's centre.
+/// A point where seams meet, among the seams `layout` returns: a seam between side-by-side parts,
+/// together with the ends of the seams between stacked parts that reach it, or the other way round.
+/// Meeting points within `gap` of each other count as one, so the centre of a two-by-two grid is
+/// one crossing of three seams. `seams` are indices into the seam list, and `x`, `y` is the centre
+/// of the crossing.
 pub struct Cross { seams: Vec<u64>, x: f32, y: f32 }
 
 /// The crossings of `seams`, laid out `gap` apart.
@@ -622,9 +646,10 @@ pub fn Tiles.even(mut t: Tiles, node: u64) {
 /// Every split's parts the same size.
 pub fn Tiles.even_all(mut t: Tiles) { for n in 0..t.nodes.len() { t.even(n) } }
 
-/// The layout as text, to keep: `focus <id>`; the tree on one line (`tree`, then each node in
-/// order: `g <id>` a group, `a <n>` or `d <n>` a split across or down of the next n nodes, each
-/// after its share in ten-thousandths); then a line a group, `group <id> <shown> <keys>…`.
+/// The layout as text, for saving. First `focus <id>`. Then the tree on one line: `tree`, followed
+/// by each node in order, each preceded by its share in ten-thousandths. A node is `g <id>` for a
+/// group, or `a <n>` or `d <n>` for a split across or down of the next n nodes. Then one line per
+/// group: `group <id> <shown> <keys>…`.
 pub fn Tiles.text(t: Tiles) -> str {
     let out = "focus ${t.focus}\ntree"
     t.tree_text(0, mut out)
@@ -651,7 +676,8 @@ priv fn Tiles.tree_text(t: Tiles, n: u64, mut out: str) {
     }
 }
 
-/// A layout read back from `Tiles.text`; one empty group when it does not read.
+/// Reads a layout back from the text `Tiles.text` wrote. Text that cannot be read gives one empty
+/// group.
 pub fn parse_tiles(text: str) -> Tiles {
     let t = Tiles { groups: [], nodes: [], made: 0 }
     let words: Vec<str> = []
@@ -672,7 +698,8 @@ pub fn parse_tiles(text: str) -> Tiles {
     }
     let at: u64 = 0
     if !t.read_node(words, mut at) || at != words.len() { return Tiles {} }
-    // Each group once in the tree, and those of the tree the ones listed.
+    // Check that every group is in the tree exactly once, and that the tree names only groups that
+    // are listed.
     let order = t.order()
     if order.len() != t.groups.len() { return Tiles {} }
     for id in order { if t.at(id) is .None { return Tiles {} } }
