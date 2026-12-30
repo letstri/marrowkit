@@ -10,7 +10,7 @@ Skip this page if your app keeps nothing and starts no other program.
 
 ## Add two packages
 
-`flow` keeps files, `async` waits for things.
+`flow` keeps files, `async` waits for things. A library comes by Blood's own command, long because Blood has no package registry yet: copy it.
 
 {{adding flow}}
 

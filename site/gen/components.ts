@@ -1,3 +1,4 @@
+import { ADD } from "./layers.ts"
 import { dedent, items, region, type Item } from "./blood.ts"
 import type { Frame, Key } from "./desk.ts"
 import { read, sources } from "./files.ts"
@@ -100,7 +101,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       blocks.push({ frame: name, light: fit(light), dark: fit(dark), label: true })
       if (lacks.length) blocks.push({ prose: `Not in this picture, though in the window: ${lacks.map((l) => l.split(" has no shape")[0]).join(", ")}, which the system draws.` })
       blocks.push({ code: s.body, lang: "blood" })
-      blocks.push(h("Add it"), { code: `marrow add ${name}`, lang: "sh" }, { prose: `It is ${file} [in your app's folder](/start/components#get-them) from then on, yours to change.` })
+      blocks.push(h("Add it"), { code: `${ADD} ${name}`, lang: "sh" }, { prose: `It is ${file} [in your app's folder](/start/components#get-them) from then on, yours to change.` })
       if (uses.has(name)) blocks.push(h("When your app keeps the value"), { code: uses.get(name)!, lang: "blood" })
       uses.delete(name)
       blocks.push(h("Keyboard"))

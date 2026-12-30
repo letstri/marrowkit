@@ -22,7 +22,7 @@ order: 20
 
 ## How to add one
 
-In your app's folder. This adds `route`; every library's page has its own command.
+In your app's folder. This adds `route`; every library's page has its own line. It is Blood's own command, and long because Blood has no package registry yet: copy it.
 
 {{adding route}}
 
@@ -34,7 +34,7 @@ Your code then calls it by its name, with nothing to import: `route.History.new(
 
 Any Blood app will do; it needs nothing of MarrowKit first.
 
-- **A library**: Blood's own command, as above. Each library's page has its line.
+- **A library**: Blood's own command, as above.
 - **Components**: `marrow add button menu`, in an app with a window. Their files go into `kit/`, and the libraries they stand on come along. An app that opens its own window is told the few lines its loop needs: [Behaviour](/packages/prim#connecting-it).
 - **Building and releasing**: `marrow init` writes `ship.blood` and `./marrow`, and asks for the app's name and identifier. Then [Make it an application](/start/app).
 

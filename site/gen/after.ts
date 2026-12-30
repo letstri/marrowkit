@@ -5,6 +5,7 @@ import { HEADERS } from "../host.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
 import { items } from "./blood.ts"
+import { ADD, PACKAGES } from "./layers.ts"
 import { homeOf } from "./packages.ts"
 import { anchors } from "./page.ts"
 import { taken } from "./props.ts"
@@ -54,6 +55,14 @@ for (const { path } of pages) {
   must(nav("bar-plain").filter((a) => a.on).map((a) => a.name).join() === (section?.name ?? ""), `${path}: the bar does not mark where it is`)
   if (section) must(nav("side").map((a) => a.to).join() === section.groups.flatMap((g) => g.pages.filter((p) => !p.under).map((p) => p.path)).join(), `${path}: the list beside it is not that of ${section.name}`)
   if (section) must(nav("side").filter((a) => a.on).length === (under.has(path) && !path.endsWith("/all") ? 0 : 1), `${path}: the list beside it does not mark it`)
+}
+
+// `marrow add` brings components alone, and marrow has no command for packages: a library comes by Blood's own, wherever a page, its
+// Markdown, the search or llms.txt says how.
+const libraries = ["marrow", ...PACKAGES]
+for (const [from, said] of [...[...html].map(([p, t]) => [p, t.replace(/<[^>]+>/g, "")]), ...[...twin].map(([p, t]) => [p + ".md", t]), ["/llms.txt", text("/llms.txt")], ["/search.json", text("/search.json")]]) {
+  must(!/marrow pkg\b/.test(said), `${from}: "marrow pkg": packages are Blood's, by blood pkg`)
+  for (const [, names] of said.matchAll(new RegExp(`${ADD}((?: [a-z][\\w-]*)+)`, "g"))) for (const n of names.trim().split(" ")) must(!libraries.includes(n), `${from}: "${ADD} ${n}", and ${n} is a library: it comes by blood pkg add`)
 }
 
 // A command a page shows is one that marrow has.
