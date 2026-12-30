@@ -1,0 +1,59 @@
+namespace prim
+
+// How an app hears that the keyboard left a field of `ui`'s own: `on_leave`.
+
+@derive(Eq)
+priv enum Lv { Text { s: str }, Took, Left, Root { e: RootMsg } }
+
+/// Two fields. The first takes Enter in a handler of its own and says that it was left. What was
+/// heard is in `heard`.
+priv struct Leaves { heard: Vec<str> = [], text: str = "", root: Root = Root {} }
+
+priv fn lv_draw(s: Leaves, mut v: ui.View<Lv>) {
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        root(mut v, s.root, [], { move e => Lv.Root { e } })
+        v.col("page", ui.Box { gap: 8.0 }) { mut v =>
+            v.field("name", "Name", s.text, ui.FieldSpec {}, { move t => Lv.Text { s: t } })
+            hears(mut v, { move e => if e.kind is .Key { key: .Enter, .. } { ui.Reply.Send(Lv.Took) } else { ui.Reply.Pass } })
+            on_leave(mut v, Lv.Left)
+            v.field("other", "Other", "", ui.FieldSpec {}, { move t => Lv.Text { s: t } })
+        }
+    }
+}
+
+priv fn lv_field(key: str) -> ui.Id { ui.key("root").child("page").child(key) }
+
+priv fn lv_heard(mut s: Leaves, move msg: Lv, move cmds: ui.Cmds<Lv>) -> ui.Cmds<Lv> {
+    match move msg {
+        Lv.Text { s: t } => s.text = t,
+        Lv.Took => s.heard.push("took"),
+        Lv.Left => s.heard.push("left"),
+        Lv.Root { e } => {
+            let _ = s.root.on(move e, mut cmds)
+        }
+    }
+    move cmds
+}
+
+/// Moves the keyboard to `to`, with the frame after it and what the root says of that frame.
+priv fn lv_focus(mut w: ui.Scene<Lv>, mut sh: ui.Window, mut s: Leaves, to: ui.Id) {
+    w.input_with(mut s, .Focus { id: to }, lv_draw, lv_heard)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, lv_draw)
+    let out = s.root.frame(mut w, FrameIn { now: 0 }, [], ui.Id.none())
+    for m in out.sends([], { move e => Lv.Root { e } }) { ui.dispatch_with(mut w, mut s, m.clone(), lv_draw, lv_heard) }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, lv_draw)
+}
+
+test "a field says once that the keyboard left it, and keeps its own keys" {
+    let (s, sh, w) = (Leaves {}, ui.Window.headless(.Dark), ui.Scene.open<Lv>(64u64, 320.0, 400.0))
+    w.prefer(.Instant)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, lv_draw)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, lv_draw)
+    lv_focus(mut w, mut sh, mut s, lv_field("name"))
+    assert s.heard.is_empty()
+    w.input_with(mut s, .Commit { text: "a" }, lv_draw, lv_heard)
+    w.input_with(mut s, .Key { key: .Enter, mods: ui.Mods {} }, lv_draw, lv_heard)
+    assert s.text == "a" && s.heard == ["took"]
+    lv_focus(mut w, mut sh, mut s, lv_field("other"))
+    assert s.heard == ["took", "left"]
+}
