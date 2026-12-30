@@ -9,25 +9,33 @@ priv const W: f32 = 320.0
 
 pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
     v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Msg.Commands)
-    let h = v.height()
+    let look = a.system.look(WINDOW)
+    // The system's own bar lies over the window's top on a Mac, and above the window elsewhere.
+    let bar = if !(a.bar is .System) { BAR } else if std.os.target() is .MacOs { 28.0 } else { 0.0 }
+    let h = v.height() - bar
     let at = key_of(a.only)
     let system = system_sections()
-    sidebar(mut v, "side", "Components", a.side, v.width(), h, r, t, { mut v, w =>
-        sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }], at, w, h, r, t) { k, i =>
-            if k == 0 { side_row(i) } else { SideRow { key: key_of(SECTIONS.len() + i + 1), row: Row { name: system[i].name.clone(), end: "${SECTIONS.len() + i + 1}" } } }
+    v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if a.bar is .System { v.spacer("bar", .Fill, .Fixed { pt: bar }) } else {
+            title_bar(mut v, "bar", "Everything", bar_sends(look), BAR, t, { mut _v => () }, room: look.room, buttons: look.buttons, key: look.key, zoomed: look.zoomed || look.full)
         }
-    }, { mut v, w =>
-        v.scroll("page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }) { mut v =>
-            choices(mut v, a, t)
-            fields(mut v, a, r, t)
-            openers(mut v, a, r, t)
-            folds(mut v, a, r, t)
-            lists(mut v, a, r, t)
-            panes(mut v, a, r, t)
-            rest(mut v, a, r, t)
-            for i in 0..system.len() { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
-        }
-    })
+        sidebar(mut v, "side", "Components", a.side, v.width(), h, r, t, { mut v, w =>
+            sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }], at, w, h, r, t) { k, i =>
+                if k == 0 { side_row(i) } else { SideRow { key: key_of(SECTIONS.len() + i + 1), row: Row { name: system[i].name.clone(), end: "${SECTIONS.len() + i + 1}" } } }
+            }
+        }, { mut v, w =>
+            v.scroll("page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+                choices(mut v, a, t)
+                fields(mut v, a, r, t)
+                openers(mut v, a, r, t)
+                folds(mut v, a, r, t)
+                lists(mut v, a, r, t)
+                panes(mut v, a, r, t)
+                rest(mut v, a, r, t)
+                for i in 0..system.len() { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
+            }
+        })
+    }
 
     // What opens over the page, each by the name its control has.
     select_menu(mut v, "paper", paper_rows(), a.paper, r, t)
@@ -43,11 +51,25 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
         dialog_actions(mut v) { mut v => button(mut v, "done", "Done", .Some(Msg.Done), t) }
     }
     confirm(mut v, "sure", "Delete the note?", r, t, ConfirmOpts { text: "It cannot be brought back.", yes: "Delete", destructive: true })
+    confirm(mut v, "leave", "Close without saving?", r, t, ConfirmOpts { text: "The changes that are not saved are lost.", yes: "Close", destructive: true })
     command_dialog(mut v, "find", a.find, "Type a command", r, t)
     menu(mut v, "path", crumb_entries(a.path), r, t)
     dock_over(mut v, r, a.tiles, H_CONTROL, "", t, { move e => Msg.Dock { e } })
     if a.viewing { image_viewer(mut v, "viewer", Viewing { caption: "plan.png", note: "There is no picture here: this is the viewer alone" }, v.width(), v.height(), 0.0, viewer_said, t) }
 }
+
+// sample: bar
+/// What the title bar's presses do to the window. In full screen the middle button leaves it.
+priv fn bar_sends(look: native.Look) -> TitleBarSends<Msg> {
+    TitleBarSends<Msg> {
+        drag: Msg.Bar { act: .Drag },
+        double_click: Msg.Bar { act: .DoubleClick },
+        minimise: Msg.Bar { act: .Minimise },
+        zoom: Msg.Bar { act: if look.full { .FullScreen } else { .Zoom } },
+        close: Msg.Bar { act: .Close },
+    }
+}
+// end
 
 /// The sidebar's row `i`: everything first, then a row a section with its number.
 priv fn side_row(i: u64) -> SideRow {
@@ -88,6 +110,8 @@ priv fn system_section(mut v: ui.View<Msg>, a: App, s: SystemSection, n: u64, t:
                 for i in line * 4..std.num.min(line * 4 + 4, s.buttons.len()) { button(mut v, "do-$i", s.buttons[i].0, .Some(Msg.Press { what: s.buttons[i].1 }), t, kind: .Outline, size: .Sm) }
             }
         }
+        let now = now_of(a, s.part)
+        if !now.is_empty() { v.text_box("now", now, .Fill, .Hug, ink(mut v, TEXT_MD, SANS, t.muted)) }
         let came = came(a, s.part)
         for i in 0..came.len() { v.text_box("came-$i", came[i], .Fill, .Hug, ink(mut v, TEXT_MD, SANS, t.fg)) }
     }

@@ -36,7 +36,7 @@ pub fn System.frame<Msg>(s: System<Msg>, id: u64, w: f32, h: f32) -> Frame {
 
 /// What a loop waits on besides its own window, so that a press in the tray or on a notification
 /// comes at once: give each to `ui.app.Shell.fd`. A Mac wakes the loop itself, and has none.
-pub fn System.fds<Msg>(s: System<Msg>) -> Vec<i32> { [b for b in [s.own.linux.bus.raw, s.own.linux.machine.raw] if b >= 0] }
+pub fn System.fds<Msg>(s: System<Msg>) -> Vec<i32> { [b for b in [s.own.linux.bus.raw, s.own.linux.machine.raw, s.own.linux.display.raw] if b >= 0] }
 
 /// Does what was asked since the last call, and answers with the app's messages. Call it once a
 /// turn, after `Runner.next`. `windows` are the windows that are open, and `hear` makes a message
@@ -44,42 +44,61 @@ pub fn System.fds<Msg>(s: System<Msg>) -> Vec<i32> { [b for b in [s.own.linux.bu
 pub fn turn<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown], hear: fn(move Event) -> Option<Msg>) -> Vec<Msg> needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
     let out = Turn<Msg> { hear }
     if !s.own.given.files.is_empty() || !s.own.given.links.is_empty() { event(mut out, told_opened(std.mem.replace(mut s.own.given, Given {}))) }
-    let i: u64 = 0
     if std.os.target() is .MacOs {
         let pool = msg(class("NSAutoreleasePool"), "new")
-        mac_windows(mut s.own.windows, windows)
-        while i < s.asked.len() {
-            if s.asked[i].number == 0 { s.asked[i].number = mac_do(s.asked[i].wish, mut s.own, s.id, windows, mut out) }
-            if s.asked[i].number == 0 { drop_at(mut s.asked, i) } else { i += 1 }
-        }
+        let moved = mac_windows(mut s.own.windows, windows)
+        mac_wishes(mut s, windows, mut out)
         let news = false
         for row in take_told() {
-            if text_of(nth(row, 0)) == "answer" { mac_answered(mut s, number_of(nth(row, 1)), number_of(nth(row, 2)) == 1, mut out) } else { mac_told(mut s.own, row, mut news, mut out) }
+            let what = text_of(nth(row, 0))
+            if what == "answer" || what == "settings" || what == "added" || what == "unlocked" { mac_answered(mut s, number_of(nth(row, 1)), what, nth(row, 2), mut out) } else { mac_told(mut s.own, row, mut news, mut out) }
         }
-        if news { changed(mut s.facts, mac_facts(), mut out) }
+        // What the person was asked for may be answered now, and is done at once.
+        mac_wishes(mut s, windows, mut out)
+        let facts = if news { mac_facts() } else { s.facts.clone() }
+        changed(mut s.facts, move facts, moved, mut out)
         // 1 is the left button: a window being moved is written once it is let go.
         if msg(class("NSEvent"), "pressedMouseButtons") & 1 == 0 { keep_frames(mut s.own, s.id) }
         tell(pool, "drain")
     } else {
+        // The first window is open: where it went through X11, the display is there to ask.
+        if !windows.is_empty() && !s.own.linux.display.tried { x_first(mut s.own.linux.display, s.own.linux.wayland) }
+        let moved = s.own.linux.display.raw >= 0 && x_turn(mut s.own.linux.display, mut s.own.windows, windows)
         for w in windows { sized(mut s.own.windows, w) }
-        while i < s.asked.len() {
-            if s.asked[i].number == 0 { s.asked[i].number = linux_do(s.asked[i].wish, mut s.own, s.id, mut out) }
-            if s.asked[i].number == 0 { drop_at(mut s.asked, i) } else { i += 1 }
-        }
-        linux_hear(mut s, mut out)
+        linux_wishes(mut s, mut out)
+        linux_hear(mut s, moved, mut out)
+        linux_wishes(mut s, mut out)
         keep_frames(mut s.own, s.id)
     }
     s.files = []
     s.picture = []
+    s.reply = ""
     s.secret_answer = .Absent
     if !s.own.answers.is_empty() {
         s.files = s.own.answers[0].files.clone()
         s.picture = s.own.answers[0].picture.clone()
+        s.reply = s.own.answers[0].reply.clone()
         s.secret_answer = s.own.answers[0].secret.clone()
         out.msgs.push(s.own.answers[0].send.clone())
         drop_at(mut s.own.answers, 0)
     }
     out.msgs
+}
+
+/// Does the wishes that wait for nothing, in the order they were made.
+priv fn mac_wishes<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown], mut out: Turn<Msg>) needs { Desk } {
+    let i: u64 = 0
+    while i < s.asked.len() {
+        if s.asked[i].number == 0 { s.asked[i].number = mac_do(s.asked[i].wish, s.asked[i].tried, mut s.own, s.id, windows, mut out) }
+        if s.asked[i].number == 0 { drop_at(mut s.asked, i) } else { i += 1 }
+    }
+}
+priv fn linux_wishes<Msg: std.Clone + std.Storable>(mut s: System<Msg>, mut out: Turn<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let i: u64 = 0
+    while i < s.asked.len() {
+        if s.asked[i].number == 0 { s.asked[i].number = linux_do(s.asked[i].wish, s.asked[i].tried, mut s.own, s.id, mut out) }
+        if s.asked[i].number == 0 { drop_at(mut s.asked, i) } else { i += 1 }
+    }
 }
 
 /// Lets go of the system, after the last turn. What the app had in it goes with the program: its

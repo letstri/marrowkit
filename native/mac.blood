@@ -32,6 +32,7 @@ pub extern service Desk {
     // One C function, declared once for each kind of answer. Whole numbers and objects travel in one
     // set of registers and floating numbers in another, so one declaration serves any mix of them.
     priv fn send(obj: u64, sel: u64, a: u64, b: u64, c: u64, d: u64, x: f64, y: f64, w: f64, h: f64) -> u64 = "objc_msgSend"
+    priv fn send_event(obj: u64, sel: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, x: f64, y: f64, w: f64, h: f64) -> u64 = "objc_msgSend"
     priv fn send_f64(obj: u64, sel: u64, a: u64) -> f64 = "objc_msgSend"
     priv fn send_rect(obj: u64, sel: u64, a: u64, x: f64, y: f64, w: f64, h: f64) -> NsRect = "objc_msgSend"
     priv fn send_text(obj: u64, sel: u64) -> Option<str> = "objc_msgSend"
@@ -39,11 +40,11 @@ pub extern service Desk {
     priv fn send_bytes(obj: u64, sel: u64, bytes: [u8], a: u64) -> u64 = "objc_msgSend"
     priv fn secret_add(q: u64, out: u64) -> i32 = "SecItemAdd"
     priv fn secret_find(q: u64, mut out: u64) -> i32 = "SecItemCopyMatching"
-    priv fn secret_update(q: u64, set: u64) -> i32 = "SecItemUpdate"
     priv fn secret_delete(q: u64) -> i32 = "SecItemDelete"
     priv fn keychain_ask(may: u8) -> i32 = "SecKeychainSetUserInteractionAllowed"
     priv fn keychain_may_ask(mut may: u8) -> i32 = "SecKeychainGetUserInteractionAllowed"
     priv fn keychain_file(path: std.ffi.CStr, mut out: u64) -> i32 = "SecKeychainOpen"
+    priv fn keychain_unlock(chain: u64, size: u32, password: u64, own: u8) -> i32 = "SecKeychainUnlock"
     priv fn keychain_lock(chain: u64) -> i32 = "SecKeychainLock"
     priv fn keychain_state(chain: u64, mut state: u32) -> i32 = "SecKeychainGetStatus"
     // A shortcut that works in front of any app is Carbon's to give.
@@ -59,6 +60,9 @@ pub extern service Desk {
     // The news the parts of macOS tell each other, for power and network.
     priv fn darwin() -> u64 = "CFNotificationCenterGetDarwinNotifyCenter"
     priv fn darwin_listen(center: u64, about: u64, body: std.ffi.CFn<fn(u64, u64, u64, u64, u64)>, name: u64, of: u64, how: u64) = "CFNotificationCenterAddObserver"
+    // The two things Linux is asked for by a function of C's: which process this is, and to forget a name of the environment.
+    priv fn getpid() -> i32 = "getpid"
+    priv fn unsetenv(name: std.ffi.CStr) -> i32 = "unsetenv"
     @c_symbol("native_news")
     priv fn news_body() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64)>
     @c_symbol("native_hotkey")
@@ -232,8 +236,9 @@ priv fn learn(cls: u64, name: str, types: str) needs { Desk } {
     provide { std.mem.Arena } { let _ = Desk.add_method(cls, sel(name), Desk.told_body(), std.ffi.CStr.from_str(types) ?? c"v@:") }
 }
 
-priv const METHODS: [(str, str); 10] = [
+priv const METHODS: [(str, str); 11] = [
     ("written:", "v@:@"),
+    ("unlock:", "v@:@"),
     ("picked:", "v@:@"),
     ("validateMenuItem:", "B@:@"),
     ("pressed:", "v@:@"),
@@ -249,11 +254,13 @@ priv const METHODS: [(str, str); 10] = [
 priv fn method(this: u64, name: str, a: u64, b: u64, c: u64) -> u64 needs { Desk } {
     match name {
         "written:" => written(a)
+        "unlock:" => { let _ = Desk.keychain_unlock(nth(a, 1), 0, 0, 0); write_row(this, ns("unlocked"), nth(a, 0), 0) }
         "picked:" => write_down("picked", msg(a, "representedObject"), number(msg(a, "tag")))
         // An item of the app's in one of macOS's own menus is asked about as the menu opens.
         "validateMenuItem:" => return if text_of(msg(a, "representedObject")).ends_with(OFF) { 0 } else { 1 }
         "pressed:" => tray_pressed()
-        "windowChanged:" => place_lights(msg(a, "object"))
+        // The window's loop is woken too: how a window is can be drawn in it.
+        "windowChanged:" => { place_lights(msg(a, "object")); wake() }
         "news:" => write_down("news", msg(a, "name"))
         "launched:" => mac_hear_opened()
         "opened:with:" => opened(a)
@@ -262,7 +269,11 @@ priv fn method(this: u64, name: str, a: u64, b: u64, c: u64) -> u64 needs { Desk
             tell(msg(class("NSIndexSet"), "indexSetWithIndex:", 26), "enumerateIndexesUsingBlock:", c)
         }
         "userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:" => {
-            write_row(this, ns("note"), msg(msg(msg(b, "notification"), "request"), "identifier"), msg(b, "actionIdentifier"))
+            let how = list()
+            tell(how, "addObject:", msg(b, "actionIdentifier"))
+            // Only an answer in words has them.
+            if yes(b, "respondsToSelector:", sel("userText")) { tell(how, "addObject:", msg(b, "userText")) }
+            write_row(this, ns("note"), msg(msg(msg(b, "notification"), "request"), "identifier"), how)
             tell(msg(class("NSBlockOperation"), "blockOperationWithBlock:", c), "start")
         }
         // What a window's delegate was taught (files.blood).
@@ -305,23 +316,31 @@ priv fn bytes_of(data: u64) -> Vec<u8> needs { Desk } {
     out
 }
 
-/// A block for macOS to call with a yes or a no, which comes to `answered`. `number` is what the
-/// answer is known by.
+/// A block for macOS to call with its answer, which comes to `answered`. `number` is what the answer is known by, and `name`
+/// what it is: "answer" for a yes or a no, "settings" for what the person allows of notifications, "added" for what went wrong.
 ///
-/// A block is four words and what it carries: here the number and the target. This one belongs to no
+/// A block is four words and what it carries: here the number, the target and the name. This one belongs to no
 /// function's stack, so macOS copies only its address. It is never freed: an app asks for few.
-priv fn block(number: u64) -> u64 needs { Desk } {
-    let about = retained(words([0, 48]))
+priv fn block(number: u64, name: str = "answer") -> u64 needs { Desk } {
+    let about = retained(words([0, 56]))
     // 1 << 28 is BLOCK_IS_GLOBAL.
-    msg(retained(words([Desk.symbol(-2, c"_NSConcreteGlobalBlock"), 1 << 28, Desk.answered_body().raw(), msg(about, "bytes"), number, target()])), "bytes")
+    msg(retained(words([Desk.symbol(-2, c"_NSConcreteGlobalBlock"), 1 << 28, Desk.answered_body().raw(), msg(about, "bytes"), number, target(), retained(ns(name))])), "bytes")
 }
 priv fn retained(obj: u64) -> u64 needs { Desk } { msg(obj, "retain") }
 
 /// What macOS calls when a block of `block` is answered. It can be on any thread.
 @c_fn("native_answered")
-priv fn answered(this: u64, well: u64) -> u64 needs { Desk } {
+priv fn answered(this: u64, said: u64) -> u64 needs { Desk } {
     if !(std.os.target() is .MacOs) { return 0 }
-    pooled() { write_row(word_at(this + 40), ns("answer"), number(word_at(this + 32)), number(well & 0xFF)) }
+    pooled() {
+        let name = word_at(this + 48)
+        let what = match text_of(name) {
+            "settings" => number(msg(said, "authorizationStatus"))
+            "added" => msg(said, "localizedDescription")
+            _ => number(said & 0xFF)
+        }
+        write_row(word_at(this + 40), name, number(word_at(this + 32)), what)
+    }
     0
 }
 

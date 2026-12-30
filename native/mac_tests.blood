@@ -24,18 +24,32 @@ test "a window is what was said of it, and its buttons stay where they were put"
         pooled() {
             unseen()
             let w = a_window(700.0, 500.0)
-            let want = Window { top: true, edited: true, lights: .Some((30.0, 26.0)) }
+            let want = Window { top: true, edited: true, title_bar: .Own { h: 52.0, x: 30.0 } }
+            let was = rect_of(msg(w, "standardWindowButton:", 0), "frame")
             mac_look(w, want, Window {})
             assert msg(w, "level") == 3 && yes(w, "isDocumentEdited")
             let f = rect_of(msg(w, "standardWindowButton:", 0), "frame")
             let bar = rect_of(msg(msg(w, "standardWindowButton:", 0), "superview"), "frame")
-            assert std.f64.abs(f.x + f.w / 2.0 - 30.0) < 1.0 && std.f64.abs(bar.h - f.y - f.h / 2.0 - 26.0) < 1.0
+            assert bar.h == 52.0 && std.f64.abs(f.x + f.w / 2.0 - 30.0) < 1.0 && std.f64.abs(bar.h - f.y - f.h / 2.0 - 26.0) < 1.0
             let gap = rect_of(msg(w, "standardWindowButton:", 1), "frame").x - f.x
             assert gap > 10.0 && gap < 40.0
+            // The app's title begins after the last of the three, as far from it as the first is from the edge.
+            let last = rect_of(msg(w, "standardWindowButton:", 2), "frame")
+            let look = mac_state(w, want.title_bar)
+            assert !look.buttons && !look.full && look.room.to_f64() > last.x + last.w && look.room.to_f64() < last.x + last.w + 30.0
+            // An app that draws the three itself has none of macOS's.
+            mac_look(w, Window { title_bar: .Bare }, want)
+            for k in 0..3 { assert yes(msg(w, "standardWindowButton:", k), "isHidden") }
+            assert mac_state(w, .Bare) == Look { key: false, buttons: true }
+            mac_look(w, want, Window { title_bar: .Bare })
+            assert !yes(msg(w, "standardWindowButton:", 0), "isHidden")
             let at = mac_frame(w, .None)
             assert at == Frame { x: .Some(100.0), y: .Some(200.0), w: 700.0, h: 500.0 }
             mac_look(w, Window {}, want)
             assert msg(w, "level") == 0 && !yes(w, "isDocumentEdited") && kept("lights ${msg(w, "windowNumber")}") == 0
+            // They go back to where macOS had them.
+            let back = rect_of(msg(w, "standardWindowButton:", 0), "frame")
+            assert std.f64.abs(back.x - was.x) < 1.0 && std.f64.abs(back.y - was.y) < 1.0
         }
     }
 }
@@ -223,9 +237,29 @@ test "secrets are kept in a keychain, which a test makes for itself" {
             let got = mac_secret(id, "token")
             assert got == .Is { text: "päss word" } && "$got" == "Is"
             assert mac_keep(id, "token", "two") == .Kept && mac_secret(id, "token") == .Is { text: "two" }
+            // Any text at all: none, one with a zero in it, and a long one.
+            let long = "0123456789".repeat(20000)
+            for text in ["", "a\0b", long] { assert mac_keep(id, "odd", text) == .Kept && mac_secret(id, "odd") == .Is { text: text.clone() } }
+            assert mac_drop(id, "odd") == .Dropped && mac_secret(id, "odd") == .Absent
             assert mac_secret(id, "other") == .Absent && mac_secret("com.example.other", "token") == .Absent
             assert Desk.keychain_lock(chain) == 0
-            assert mac_secret(id, "token") == .Locked
+            // Locked, it says so, and what is there stays there.
+            assert mac_secret(id, "token") == .Locked && mac_keep(id, "token", "three") == .Locked
+            // With `ask` macOS would ask the person. Not here: it is told not to, and what is said is still that it is locked.
+            assert Desk.keychain_ask(0) == 0
+            let s = idle<str>(id)
+            s.secret("token", "read", true)
+            let out = Turn<str> { hear: |move _e| Option<str>.None }
+            let n = mac_do(s.asked[0].wish, false, mut s.own, id, [], mut out)
+            assert n > 0 && s.own.answers.is_empty()
+            s.asked[0].number = n
+            let told: Vec<u64> = []
+            for _ in 0..100 { tell(msg(class("NSRunLoop"), "currentRunLoop"), "runUntilDate:", soon()); told = take_told(); if !told.is_empty() { break } }
+            assert told.len() == 1 && text_of(nth(told[0], 0)) == "unlocked"
+            mac_answered(mut s, n, "unlocked", 0, mut out)
+            assert s.asked[0].number == 0 && mac_do(s.asked[0].wish, s.asked[0].tried, mut s.own, id, [], mut out) == 0
+            assert s.own.answers.len() == 1 && s.own.answers[0].secret == .Locked
+            let _ = Desk.keychain_ask(1)
             keep("keychain", 0)
         }
     }
@@ -252,7 +286,7 @@ test "a turn does what was asked and tells what macOS told, one answer at a time
             let hear: fn(move Event) -> Option<str> = |move e| .Some("$e")
             // The displays may say other sizes once the application is there, which is a change too.
             let first: fn(move Event) -> Option<str> = |move e| if e is .Changed { .None } else { .Some("$e") }
-            assert turn(mut s, [], first) == ["Event.NotShown { id: n, why: only a packaged app can show notifications }", "Event.Unavailable { what: at login }", "Event.Failed { what: browse, with: file:///etc/hosts }", "files"]
+            assert turn(mut s, [], first) == ["Event.NotShown { id: n, why: only a packaged app can show notifications, settings: false }", "Event.Unavailable { what: at login }", "Event.Failed { what: browse, with: file:///etc/hosts }", "files"]
             assert s.files == ["/tmp/a", "/tmp/b"] && s.asked.is_empty()
             assert turn(mut s, [], first) == ["picture"] && s.files.is_empty() && s.picture.is_empty()
             assert turn(mut s, [], first).is_empty()

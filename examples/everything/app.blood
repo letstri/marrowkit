@@ -49,11 +49,13 @@ pub enum Msg {
     Press { what: Do }
     // What the system answers with: each was named when something was asked of it (calls.blood).
     // sample: messages
-    New
+    New { from: str }
+    Edit { from: str }
     NoneChosen
     TrayPressed
     Lunch
     Reply
+    NotToday
     Opened
     Saved
     Pasted
@@ -61,6 +63,10 @@ pub enum Msg {
     Token
     Anywhere
     // end
+    /// A press on the window's own title bar.
+    Bar { act: native.Act }
+    /// Three seconds went by.
+    Due { what: Do }
     /// What the system says by itself.
     Heard { event: native.Event }
 }
@@ -77,12 +83,18 @@ pub struct App {
     system: native.System<Msg> = native.idle(ID),
     /// There are changes that are not saved.
     edited: bool = false,
+    on_top: bool = false,
+    bar: native.TitleBar = native.TitleBar.Own { h: BAR, x: 20.0 },
+    /// What a button does in three seconds.
+    soon: Option<Soon> = .None,
     /// What came back in each part of the system, the newest last.
     said: Vec<(Part, str)> = [],
     /// Where the last button pressed is, which is where a refusal is said.
     last: Part = Part.Facts,
     /// A file made to be tried on: shown, opened, copied and thrown away.
     file: str = "",
+    /// The picture of the tray's icon.
+    icon: str = "",
     // end
     /// The window is closing: the loop lets go of the system and ends (main.blood).
     leaving: bool = false,
@@ -122,6 +134,26 @@ pub struct App {
     price: flow.Resource<u64> = no_price(),
     answer: Option<u64> = .None,
     viewing: bool = false,
+}
+
+/// Something that waits three seconds. `at` is when it is due, on the loop's clock, once the loop has seen it.
+@derive(Copy)
+pub struct Soon { what: Do, at: i64 = 0 }
+
+/// How high this window's own title bar is.
+pub const BAR: f32 = 40.0
+
+/// Sends what waited, once it is due. The loop calls it once a turn.
+pub fn App.waits(mut a: App, mut turn: Turn<Msg>) {
+    let s = a.soon ?? return
+    if s.at == 0 { s.at = turn.now + 3_000_000_000 }
+    if turn.now >= s.at {
+        a.soon = .None
+        turn.sends.push(Msg.Due { what: s.what })
+        return
+    }
+    a.soon = .Some(s)
+    turn.wake_at(s.at)
 }
 
 pub fn file_rows() -> Vec<prim.Entry> {
@@ -210,7 +242,7 @@ pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) 
         Msg.Viewer => a.viewing = !a.viewing,
         Msg.Kit { e } => a.kit(e, mut r),
         // Everything else is the system's.
-        other => system_update(mut a, move other, mut c),
+        other => system_update(mut a, move other),
     }
 }
 
@@ -219,8 +251,9 @@ priv fn App.kit(mut a: App, e: prim.RootMsg, mut r: prim.Root) {
     // sample: close
     // The window asks before it closes (`RunOpts.ask_close`).
     if e is prim.RootMsg.CloseAsked {
-        if a.edited { say(mut a, .Windows, "There are changes that are not saved") } else { a.leaving = true }
+        if a.edited { r.open("leave") } else { a.leaving = true }
     }
+    if r.answer(e, "leave") == .Some(1) { a.leaving = true }
     // end
     // The sidebar's rows are the sections.
     if r.side(e, "side", mut a.side, ROW_H) is prim.SidebarDid.Took { key } { a.only = if key == "all" { 0 } else { number_of(key) } }
