@@ -49,10 +49,14 @@ function Parts($from, [string]$kind) {
   $c = if ($kind) { [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::$kind) } else { [Windows.Automation.Condition]::TrueCondition }
   $from.FindAll([Windows.Automation.TreeScope]::Descendants, $c)
 }
+# By its own name, or by the words drawn within it, wherever those stand in the tree.
 function Named([string]$kind, [string]$name) {
-  foreach ($i in 1..25) { foreach ($e in Parts $script:page $kind) { if ($e.Current.Name -eq $name -or @(Parts $e 'Text' | Where-Object { $_.Current.Name -eq $name }).Count) { return $e } }
-    if ($kind -eq 'CheckBox') { foreach ($e in Parts $script:page $kind) { $row = [Windows.Automation.TreeWalker]::RawViewWalker.GetParent($e); if ($row -and @(Parts $row 'CheckBox').Count -eq 1 -and @(Parts $row 'Text' | Where-Object { $_.Current.Name -eq $name }).Count) { return $e } } }; Start-Sleep -Milliseconds 200 }
-  throw "nothing of the kind $kind is named $name"
+  foreach ($i in 1..10) {
+    $all = @(Parts $script:page $kind); $words = @(Parts $script:page 'Text' | Where-Object { $_.Current.Name -eq $name } | ForEach-Object { $_.Current.BoundingRectangle })
+    foreach ($e in $all) { $b = $e.Current.BoundingRectangle; if ($e.Current.Name -eq $name -or @($words | Where-Object { $b.Contains($_) }).Count) { return $e } }
+    Start-Sleep -Milliseconds 300
+  }
+  throw "nothing of the kind $kind is named $name; there are: $(@($all | ForEach-Object { "'$($_.Current.Name)' $($_.Current.BoundingRectangle)" }) -join '; '); its words: $($words -join '; ')"
 }
 function Value-Of($e) { $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
 function Toggled($e) { "$($e.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }
