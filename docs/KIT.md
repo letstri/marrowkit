@@ -96,7 +96,7 @@ Every control of a size is as tall as any other: 24, 28, 32 or 36 points. Say it
 
 ## Changing the look
 
-The look is one value of `Theme`: ten colours, a radius, the faces, the size of the controls, how much shows through what floats (`frost`) and the side it reads from. Change the two in `theme.blood`, or write another and pass it
+The look is one value of `Theme`: ten colours, a radius, the faces, the size of the controls and the side it reads from. Change the two in `theme.blood`, or write another and pass it
 to `run` (`RunOpts.theme`) or, while the app runs, to `turn.theme`. Its tests hold each colour of words against what they lie on
 (WCAG), so an unreadable one fails there.
 

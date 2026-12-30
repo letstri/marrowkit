@@ -38,7 +38,6 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 
 - **The theme is neutral.** `Theme.light()` and `Theme.dark()` have no blue: the main button is ink on paper, as shadcn/ui's default,
   and the radius is 8. A look with a colour is a `Theme` of your own: `examples/everything/looks.blood` has a Mac's, with the system's accent.
-  `Theme.frost` is new: how much of the page shows, blurred, through a menu, a popover or a toast.
 - **Motion.** `POP`, `RISE` and `opens` are gone: a menu, a select, a combobox, a popover, a date picker and a hover card are there on their
   first frame. `comes(soft, s)` is the short fade of a dialog and a tooltip. `STACK` is the toasts' spring. `panel` takes no `rise`.
 - **Toasts** move as Sonner's: one comes up from the edge, those before slip behind it, they spread under the pointer, one that goes is
