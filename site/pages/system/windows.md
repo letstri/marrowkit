@@ -30,7 +30,11 @@ A window can send a message instead of closing: `ui`'s own `on_close`, which `ru
 
 ## The title bar
 
-Three ways, for every window of the app. Say which as you open the system, before the window is there:
+With the kit's `run` your page begins below the window's title bar on every system. You write nothing for that.
+
+If your page is a [sidebar](/components/sidebar), let it go up to the edge of a Mac's window with `RunOpts { to_top: true }`. The sidebar's paper then lies under the three buttons and its rows begin below them, and `sidebar_bar` stands in line with them. What you draw at the full height of the sidebar is `h - t.now.top` high. On Linux and Windows this changes nothing.
+
+For a bar you draw yourself there is `native`, with three ways, for every window of the app. Open the kit's window with `own_bar: true`, and say which as you open the system, before the window is there:
 
 ```blood file=examples/everything/main.blood line="let a = App { system: native.open"
 ```

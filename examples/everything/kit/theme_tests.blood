@@ -1,63 +1,19 @@
 namespace everything
 
-// Every ink against every fill it is drawn on: WCAG 2's contrast, from the tokens themselves, so a
-// colour that would make a word unreadable fails here first. Text wants 4.5:1, a mark or an edge that
-// says something 3:1. `theme_faults` holds any theme to it: give it yours.
-
-priv fn lum(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
-
-/// `c` laid over `bg` at its alpha, as `ui` blends.
-priv fn over(c: ui.Color, bg: ui.Color) -> ui.Color {
-    ui.Color { r: c.r * c.a + bg.r * (1.0 - c.a), g: c.g * c.a + bg.g * (1.0 - c.a), b: c.b * c.a + bg.b * (1.0 - c.a), a: 1.0 }
-}
-
-/// The contrast of two colours that nothing shows through.
-pub fn contrast(x: ui.Color, y: ui.Color) -> f32 {
-    let (a, b) = (lum(x) + 0.05, lum(y) + 0.05)
-    if a > b { a / b } else { b / a }
-}
-
-priv fn need(mut out: Vec<str>, what: str, a: ui.Color, b: ui.Color, least: f32) {
-    if contrast(a, b) < least { out.push("$what is ${contrast(a, b)}, not $least") }
-}
-
-/// What of `t` cannot be read or seen, a line each; none in a theme that holds.
-pub fn theme_faults(t: Theme) -> Vec<str> {
-    let out: Vec<str> = []
-    for (name, p) in [("paper", t.paper), ("surface", t.surface)] {
-        // Words on the two papers, and on a row there under the pointer or chosen.
-        for (state, f) in [("", p), (", hovered", over(t.hovered(), p)), (", chosen", over(t.chosen(), p))] {
-            need(mut out, "ink on $name$state", t.ink, f, 7.0)
-            need(mut out, "muted on $name$state", t.muted, f, 4.5)
-            need(mut out, "danger on $name$state", t.danger, f, if state.is_empty() { 4.5f32 } else { 4.0 })
-            need(mut out, "the focus ring on $name$state", t.focus, f, 3.0)
-        }
-        // The words of what deletes, at rest, under the pointer and pressed; a link's.
-        for step in [0.0f32, 1.0, 2.0] { need(mut out, "danger on its ground on $name", t.danger, over(t.danger_wash(step), p), 4.5) }
-        need(mut out, "a link on $name", t.focus, p, 4.5)
-        // A checked box and a switch that is on stand out from the paper; an empty box's edge is `muted`.
-        need(mut out, "accent on $name", t.accent, p, 3.0)
-        // A control that cannot be used is faint, and still there.
-        let off = contrast(over(t.dimmed(t.muted), p), p)
-        if off < 2.0 || off > 4.0 { out.push("a dimmed word on $name is $off") }
-        // Decoration: seen, and quieter than any word.
-        let faint = contrast(t.faint(), p)
-        if faint < 1.6 || faint >= contrast(t.muted, p) { out.push("faint on $name is $faint") }
-        if contrast(over(t.chosen(), p), p) <= contrast(over(t.hovered(), p), p) { out.push("chosen is no stronger than hovered on $name") }
-    }
-    // The main button's words, at rest, under the pointer and pressed.
-    need(mut out, "accent_ink on accent", t.accent_ink, t.accent, 4.5)
-    for step in [1.0f32, 2.0] { need(mut out, "accent_ink on a pressed accent", t.accent_ink, t.deeper(t.accent, t.accent_ink, step), 4.5) }
-    // Selected and found words keep their ink; the two inks turned round are a tooltip and a badge.
-    need(mut out, "ink on a selection", t.ink, over(t.selection, t.surface), 4.5)
-    need(mut out, "paper on ink", t.paper, t.ink, 7.0)
-    out
-}
+// The kit's own two are held to `theme_faults`, as yours are to be, and so is what increased contrast makes of them.
 
 test "what the kit's own themes say can be read and seen" {
     for t in [Theme.light(), Theme.dark()] {
         let none: Vec<str> = []
-        assert theme_faults(t) == none
+        assert theme_faults(t) == none && theme_faults(t.contrasted()) == none
+    }
+}
+
+test "increased contrast is a border that is seen and quieter words that read as ink does" {
+    for t in [Theme.light(), Theme.dark()] {
+        let c = t.contrasted()
+        for p in [t.paper, t.surface] { assert theme_contrast(t.line, p) < 3.0 && theme_contrast(c.line, p) >= 3.0 && theme_contrast(c.muted, p) >= 7.0 }
+        assert c.ink == t.ink && c.accent == t.accent
     }
 }
 
@@ -69,8 +25,39 @@ test "a theme whose words are lost is told so" {
 test "the colours a file has of its own are read on both papers" {
     for t in [Theme.light(), Theme.dark()] {
         for p in [t.surface] {
-            for k in 0..8u64 { assert contrast(hue_ink(t, k), p) >= 4.0 }
-            for k in 0..16u64 { assert contrast(ansi_ink(t, k), p) >= 4.5 }
+            for k in 0..8u64 { assert theme_contrast(hue_ink(t, k), p) >= 4.0 }
+            for k in 0..16u64 { assert theme_contrast(ansi_ink(t, k), p) >= 4.5 }
         }
+    }
+}
+
+priv fn sch_draw(s: Kt, mut v: ui.View<Km>, t: Theme) { scheme_of(mut v, 240.0, s.root, t) }
+
+test "scheme_of: what is chosen in it is drawn at once, and System is as the system is" {
+    let h: Hosted<Kt, Km> = hosted(Kt { draw: sch_draw })
+    h.light = Theme { radius: 3.0, ..Theme.light() }
+    let c = ui.Cmds.new<Km>()
+    // As the system is, and again when it changes.
+    let _ = h.dress()
+    assert h.scheme == .System && !h.theme.is_dark() && h.theme.radius == 3.0
+    h.watch.look.dark = true
+    assert h.dress() && h.theme.is_dark() && !h.dress()
+    for (word, scheme, dark) in [("Light", Scheme.Light, false), ("System", Scheme.System, true), ("Dark", Scheme.Dark, true)] {
+        let press = prim.RootMsg.Change { id: k_page().child(SCHEME), key: SCHEME, value: prim.Val.Key { key: word.clone() }, why: .TriggerPress, given: true }
+        host_on(mut h, prim.Rooted.root<Km>(press), mut c) { mut _s, move _m, mut _r, mut _c => () }
+        assert h.scheme == scheme && h.theme.is_dark() == dark && h.theme.now.scheme == scheme
+    }
+    // Chosen, it is no longer the system's to change.
+    h.watch.look.dark = false
+    assert !h.dress() && h.theme.is_dark()
+    // Increased contrast is for either.
+    h.watch.look.contrast = true
+    assert h.dress() && h.theme.line == Theme.dark().contrasted().line
+}
+
+test "an outline is the border of a field, on a button, a badge and a track alike" {
+    for t in [Theme.light(), Theme.dark()] {
+        let field = field_surface(t, .Outline, false, false).border
+        assert field == .Some(t.line) && button_surface_in(t, .Outline, .Default, true, State {}).border == field && track_style(t, true).border == field
     }
 }

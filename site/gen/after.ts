@@ -29,7 +29,7 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
-for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
+for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap", "chrome"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
 // And every parameter, field and value of the kit has words: a table with an empty cell is no reference.
 for (const f of sources("kit")) for (const i of items(f)) for (const r of taken(i)?.rows ?? []) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
 

@@ -96,9 +96,48 @@ Every control of a size is as tall as any other: 24, 28, 32 or 36 points. Say it
 
 ## Changing the look
 
-The look is one value of `Theme`: ten colours, a radius, the faces, the size of the controls and the side it reads from. Change the two in `theme.blood`, or write another and pass it
-to `run` (`RunOpts.theme`) or, while the app runs, to `turn.theme`. Its tests hold each colour of words against what they lie on
-(WCAG), so an unreadable one fails there.
+The look is one value of `Theme`: ten colours, a radius, the faces, the size of the controls and the side it reads from. There are two, for light and
+for dark, and `run` draws the one the person has the system in, from the first frame and as soon as they change it. Where they have it increase
+contrast, borders and quiet words are stronger by themselves. Change the two in `theme.blood`, or write two more:
+
+```blood
+namespace myapp
+
+// A look of its own, a setting for light and dark, and that setting kept for the next start.
+
+fn day() -> Theme { Theme { accent: ui.Color.from_rgb(0x1f6f43, 1.0), radius: 4.0, ..Theme.light() } }
+fn night() -> Theme { Theme { accent: ui.Color.from_rgb(0x7fd6a4, 1.0), radius: 4.0, ..Theme.dark() } }
+
+test "both looks can be read" {
+    for t in [day(), night()] { assert std.text.join(theme_faults(t), ", ") == "" }
+}
+
+@derive(Eq)
+pub enum Msg { Kit { e: prim.RootMsg } }
+
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+fn draw(_a: (), mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+    v.col("page", ui.Box { pad: ui.Insets.all(SPACE_8) }) { mut v => scheme_of(mut v, 240.0, r, t) }
+}
+
+pub fn main() -> u8 {
+    provide { Desktop, std.sys.Host } {
+        let kept = flow.Kept { dir: "/tmp/marrowkit-look" }
+        let was = match kept.read("scheme") { "light" => Scheme.Light, "dark" => Scheme.Dark, _ => Scheme.System }
+        run_each("Look", 480.0, 360.0, (), draw, { mut _a, move _m, mut _r, mut _c => () }, { mut _a, mut turn =>
+            // It is written only when it is another.
+            let _ = kept.save("scheme", match turn.scheme { .Light => "light", .Dark => "dark", .System => "" })
+        }, light: day(), dark: night(), scheme: was)
+    }
+}
+```
+
+`theme_faults` holds each colour of words against what they lie on (WCAG) and names what cannot be read. For several looks, a `select_of` with their names, and
+`turn.light` and `turn.dark` in `each`: `examples/everything` has three.
 
 | To change | Edit |
 |---|---|

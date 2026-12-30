@@ -3,8 +3,10 @@ namespace everything
 // The look: colours, a corner radius and faces in `Theme`, and the sizes under it.
 //
 // This file is yours. Every component takes a `Theme` and draws with nothing else, so another look is
-// another value of it: change the two below, or write a third and give it to `run` (`RunOpts.theme`)
-// or, while the app runs, to `Turn.theme`. The sizes are constants: change them here.
+// another two values of it, for light and for dark: change those below, or write two more and give them to `run`
+// (`RunOpts.light` and `dark`) or, while the app runs, to `Turn`. The sizes are constants: change them here.
+//
+// Which of the two is drawn is a `Scheme`: the system's, until the person says otherwise (`scheme_of`).
 //
 // `Theme` holds what you choose. What follows from it (the fill under the pointer, a pressed button,
 // a word that cannot be used) is made from those colours by the functions after it.
@@ -30,8 +32,19 @@ pub struct Faces {
     base: f32 = 0.378
 }
 
-/// A look. A test holds every one of the kit's to the same contrasts (`theme_tests`); add yours there.
-@derive(Copy)
+/// Which of an app's two themes is drawn.
+@derive(Copy, Eq, Show)
+pub enum Scheme {
+    /// The one the person has the system in, and the other as soon as they change that.
+    System
+    /// The light one, whatever the system is.
+    Light
+    /// The dark one.
+    Dark
+}
+
+/// A look, light or dark. `theme_faults` says what in one of yours cannot be read.
+@derive(Copy, Eq)
 pub struct Theme {
     /// The window.
     paper: ui.Color,
@@ -67,7 +80,7 @@ pub struct Theme {
 
 /// What a component has to know of the window: whether Reduce Motion is on, which node has the
 /// keyboard, whether the caret is in the dark half of its blink, and whether the window is behind.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Now {
     /// Reduce Motion is on.
     still: bool = false
@@ -77,6 +90,11 @@ pub struct Now {
     caret_off: bool = false
     /// Another window has the keyboard.
     behind: bool = false
+    /// Which theme was chosen.
+    scheme: Scheme = Scheme.System
+    /// How much of the window's top lies under a Mac's three buttons, in points: in a page that goes up to the
+    /// edge (`RunOpts.to_top`), and 0 in any other.
+    top: f32 = 0.0
 }
 
 /// The kit's own look, by day: neutral, as shadcn/ui's default is. The main button is ink on paper,
@@ -178,9 +196,22 @@ pub fn Theme.selected(t: Theme) -> ui.Color { if t.now.behind { t.chosen() } els
 /// The corner of something small inside a control: a check box, a badge, a knob.
 pub fn Theme.small_radius(t: Theme) -> f32 { std.f32.min(t.radius, 4.0) }
 
+/// The theme for a person who has the system increase contrast: borders are seen as marks are (3:1), and the
+/// quieter words read as ink does (7:1).
+fn Theme.contrasted(t: Theme) -> Theme { Theme { line: t.toward_ink(t.line, 3.0), muted: t.toward_ink(t.muted, 7.0), ..t } }
+
+/// `c`, as much nearer the ink as gives it the contrast `least` on both papers.
+priv fn Theme.toward_ink(t: Theme, c: ui.Color, least: f32) -> ui.Color {
+    for i in 0..20u64 {
+        let out = c.mix_srgb(t.ink, i.to_f32() * 0.05)
+        if theme_contrast(out, t.paper) >= least && theme_contrast(out, t.surface) >= least { return out }
+    }
+    t.ink
+}
+
 /// The theme with the window as it stands in this frame.
 pub fn Theme.rooted(t: Theme, r: prim.Root) -> Theme {
-    Theme { now: Now { still: r.still, at: r.wanted(), caret_off: r.caret.off, behind: !r.key }, ..t }
+    Theme { now: Now { still: r.still, at: r.wanted(), caret_off: r.caret.off, behind: !r.key, ..t.now }, ..t }
 }
 
 /// The sizes of text, in points: a detail, a control's label, words in a list or a field, a text to
@@ -288,4 +319,61 @@ pub fn title_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, t: Theme) {
 pub fn text_style<Msg>(mut v: ui.View<Msg>, t: Theme, size: f32, face: u8, color: ui.Color, lead: f32 = 0.0) -> ui.StyleId {
     let font = ui.Font.sized(size, face)
     v.style(ui.Style { font, color: .Some(color), pad: level(t, font, lead) })
+}
+
+// What can be read.
+
+priv fn theme_lum(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+/// `c` laid over `bg` at its alpha, as `ui` blends.
+priv fn theme_over(c: ui.Color, bg: ui.Color) -> ui.Color {
+    ui.Color { r: c.r * c.a + bg.r * (1.0 - c.a), g: c.g * c.a + bg.g * (1.0 - c.a), b: c.b * c.a + bg.b * (1.0 - c.a), a: 1.0 }
+}
+
+/// The contrast of two colours that nothing shows through.
+fn theme_contrast(x: ui.Color, y: ui.Color) -> f32 {
+    let (a, b) = (theme_lum(x) + 0.05, theme_lum(y) + 0.05)
+    if a > b { a / b } else { b / a }
+}
+
+priv fn theme_need(mut out: Vec<str>, what: str, a: ui.Color, b: ui.Color, least: f32) {
+    if theme_contrast(a, b) < least { out.push("$what is ${theme_contrast(a, b)}, not $least") }
+}
+
+/// What of `t` cannot be read or seen, a line each, and none in a theme that holds. For a test of your own themes:
+///
+///     let none: Vec<str> = []
+///     assert theme_faults(night()) == none
+///
+/// It is WCAG 2's contrast of every ink on every fill it is drawn on: 4.5:1 for words, 3:1 for a mark or an edge.
+pub fn theme_faults(t: Theme) -> Vec<str> {
+    let out: Vec<str> = []
+    for (name, p) in [("paper", t.paper), ("surface", t.surface)] {
+        // Words on the two papers, and on a row there under the pointer or chosen.
+        for (state, f) in [("", p), (", hovered", theme_over(t.hovered(), p)), (", chosen", theme_over(t.chosen(), p))] {
+            theme_need(mut out, "ink on $name$state", t.ink, f, 7.0)
+            theme_need(mut out, "muted on $name$state", t.muted, f, 4.5)
+            theme_need(mut out, "danger on $name$state", t.danger, f, if state.is_empty() { 4.5f32 } else { 4.0 })
+            theme_need(mut out, "the focus ring on $name$state", t.focus, f, 3.0)
+        }
+        // The words of what deletes, at rest, under the pointer and pressed; a link's.
+        for step in [0.0f32, 1.0, 2.0] { theme_need(mut out, "danger on its ground on $name", t.danger, theme_over(t.danger_wash(step), p), 4.5) }
+        theme_need(mut out, "a link on $name", t.focus, p, 4.5)
+        // A checked box and a switch that is on stand out from the paper; an empty box's edge is `muted`.
+        theme_need(mut out, "accent on $name", t.accent, p, 3.0)
+        // A control that cannot be used is faint, and still there.
+        let off = theme_contrast(theme_over(t.dimmed(t.muted), p), p)
+        if off < 2.0 || off > 4.0 { out.push("a dimmed word on $name is $off") }
+        // Decoration: seen, and quieter than any word.
+        let faint = theme_contrast(t.faint(), p)
+        if faint < 1.6 || faint >= theme_contrast(t.muted, p) { out.push("faint on $name is $faint") }
+        if theme_contrast(theme_over(t.chosen(), p), p) <= theme_contrast(theme_over(t.hovered(), p), p) { out.push("chosen is no stronger than hovered on $name") }
+    }
+    // The main button's words, at rest, under the pointer and pressed.
+    theme_need(mut out, "accent_ink on accent", t.accent_ink, t.accent, 4.5)
+    for step in [1.0f32, 2.0] { theme_need(mut out, "accent_ink on a pressed accent", t.accent_ink, t.deeper(t.accent, t.accent_ink, step), 4.5) }
+    // Selected and found words keep their ink; the two inks turned round are a tooltip and a badge.
+    theme_need(mut out, "ink on a selection", t.ink, theme_over(t.selection, t.surface), 4.5)
+    theme_need(mut out, "paper on ink", t.paper, t.ink, 7.0)
+    out
 }
