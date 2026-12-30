@@ -65,6 +65,12 @@ The same two places in the app, and the same words. What changes hands is the Ap
 `ship.blood` in place of a Developer ID: the AppImage ends with a seal, the feed has its `.sig`, and the system's OpenSSL and Blood's own
 Ed25519 both have to agree to each. A copy installed as a .deb says that the system updates it, and asks nothing.
 
+## On Windows
+
+The same words again, and the app's key is the one of `ship.blood`, as on Linux. What changes hands is the app's folder, whose every file is in a signed list.
+The next version is put in place as the app ends; should the machine stop in the middle, the old one is put back at the next sign-in. A copy with no
+certificate updates to one that has it, and on from there.
+
 ## Limits
 
 - An app that is run from source, signed ad hoc, opened from a disk image or another disk than the home folder's, or in a folder

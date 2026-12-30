@@ -42,16 +42,16 @@ And the window, with what asks the system once a turn:
 
 ## What there is
 
-| | macOS | Linux |
-|---|---|---|
-| [Windows](/system/windows): kept where they were, on top, a title bar of your own | yes | the size is kept, the rest through X11 |
-| [Menus](/system/menus): the menu bar, a context menu | yes | no: use the components |
-| [The tray](/system/menus#the-tray) | yes | where the desktop has one |
-| [Notifications](/system/notifications), the number on the icon | yes | yes |
-| [Passwords and tokens](/system/secrets) | the Keychain | the desktop's keyring |
-| [Files](/system/files): open, save, drop, Trash, clipboard | yes | without dropping and the clipboard |
-| [The app among others](/system/app): one copy, links, login, shortcuts | yes | yes, shortcuts where the desktop has them |
-| [About the system](/system/facts): its version, language, look | yes | without the displays |
+| | macOS | Linux | Windows, early |
+|---|---|---|---|
+| [Windows](/system/windows): kept where they were, on top, a title bar of your own | yes | the size is kept, the rest through X11 | yes |
+| [Menus](/system/menus): the menu bar, a context menu | yes | no: use the components | a context menu alone |
+| [The tray](/system/menus#the-tray) | yes | where the desktop has one | yes |
+| [Notifications](/system/notifications), the number on the icon | yes | yes | yes, once installed |
+| [Passwords and tokens](/system/secrets) | the Keychain | the desktop's keyring | the Credential Manager |
+| [Files](/system/files): open, save, drop, Trash, clipboard | yes | without dropping and the clipboard | yes |
+| [The app among others](/system/app): one copy, links, login, shortcuts | yes | yes, shortcuts where the desktop has them | yes |
+| [About the system](/system/facts): its version, language, look | yes | without the displays | without the displays |
 
 When a system has no such thing, nothing breaks: `update` hears `Unavailable` with its name, once, and the app goes on.
 

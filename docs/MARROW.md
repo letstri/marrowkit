@@ -1,7 +1,7 @@
 # marrow
 
 `./marrow build` makes an app people can install from any Blood app with a window: a signed bundle, a zip, a disk image,
-checksums and the feed its updates come from; on Linux an AppImage and a .deb. Linux can make the macOS app too:
+checksums and the feed its updates come from; on Linux an AppImage and a .deb; on Windows an installer and a zip. Linux can make the macOS app too:
 [how](MAC-ON-LINUX.md). It needs no account and no server but Apple's notary.
 
 ## The command
@@ -17,7 +17,7 @@ marrow new notes     # a new app; --bare: one window, with none of the kit. --na
 ./marrow build       # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
 ./marrow build --app # dist/Notes.app alone
 ./marrow build --profile notes-notary    # for other people's Macs: signed by the Developer ID of your keychain, checked by Apple
-./marrow key         # Linux: the key its releases are signed with, made once
+./marrow key         # Linux, Windows: the key its releases are signed with, made once
 ./marrow rollback 42 --to old/latest-mac-arm64.json    # apps of build 42 go back; --from: the feed served now
 ```
 
@@ -126,7 +126,7 @@ test "the README's refusals" {
 }
 ```
 
-- **`systems`** is `[.Mac]` unless it says more. `[.Mac, .Linux]` is both. `linux` holds what only a Linux package says: the `key` updates are known by,
+- **`systems`** is `[.Mac]` unless it says more. `[.Mac, .Linux]` is both, and `.Windows` is a third. `windows: marrow.Windows { certificate: true }` says that its Windows releases have a bought certificate's signature. `linux` holds what only a Linux package says: the `key` updates are known by,
   which `./marrow key` writes there, a `maker` and a `summary` for the .deb, `categories` for the menu.
 - **Resources** are files, folders or patterns: `*` is any part of one name, `?` one character, `**` any number of
   folders, and a name that begins with a dot is matched only by a pattern that writes it. A pattern that names nothing
@@ -144,7 +144,7 @@ test "the README's refusals" {
 
 ## Limits
 
-- Apps with a window, on macOS with Apple silicon and on Linux. Windows and Intel Macs are not made. A Linux release is made on Linux. The App Store is not a target.
+- Apps with a window, on macOS with Apple silicon, on Linux and, early, on [Windows](SHIPPING.md#windows). Intel Macs are not made. A Linux release is made on Linux, a Windows one on Windows. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
 - The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
 - `tools` is part of the app's own `ship.blood`, so Blood builds it first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has

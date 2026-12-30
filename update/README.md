@@ -20,6 +20,6 @@ pub fn main() -> u8 {
 
 It needs nothing else in your app. The releases it reads are the CLI's: `./marrow build` makes them.
 
-Works in: desktop apps released with the CLI, on Mac and Linux.
+Works in: desktop apps released with the CLI, on Mac and Linux, and early on Windows.
 
 [How to use it](https://marrowkit.com/packages/update)

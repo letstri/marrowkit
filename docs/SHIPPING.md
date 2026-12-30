@@ -1,7 +1,7 @@
 # Shipping an app: signing, updates, and what they protect
 
 What to know before other people install your app. The commands are in [marrow](../marrow/README.md), GitHub's workflow and
-secrets in [GITHUB.md](GITHUB.md). What is said here is of macOS on Apple silicon; [Linux](#linux) is at the end. Such an app can also be
+secrets in [GITHUB.md](GITHUB.md). What is said here is of macOS on Apple silicon; [Linux](#linux) and [Windows](#windows) are at the end. Such an app can also be
 made on Linux, from its program to the notarized disk image, when it has no C or Objective-C of its own: [MAC-ON-LINUX.md](MAC-ON-LINUX.md).
 
 ## Signed or not
@@ -153,3 +153,33 @@ file is trusted with nothing, and an app gets the components of the very commit 
 Before a commit of MarrowKit is one that apps are begun with, its archive is served as `https://dl.marrowkit.com/kit/<sum>.tar`, for good: apps that pin the
 commit ask for it as long as they live. Until then `marrow add` there says that the components cannot be fetched. `MARROW_KIT` names another place, a folder as
 `file:///…/dist/kit` too, to try one that is not served.
+
+## Windows
+
+Early: it was tried on one kind of machine, and by no person yet. `systems: [.Windows]` in `ship.blood`, beside the others or alone. A release is made on Windows, for x86-64,
+in a Developer PowerShell for Visual Studio, with Blood, LLVM and Git for Windows; `doctor` says what is missing.
+
+```sh
+./marrow key       # once in an app's life; the same key as for Linux
+./marrow build     # dist/Notes-0.1.0-x64.exe, .zip, SHA256SUMS-windows-x64.txt, the feed and its .sig
+```
+
+The **.exe** installs for the person alone, asks nothing and needs no administrator; it puts the app in the Start menu and in the list of installed apps, where it is removed.
+The **.zip** is the app's folder, and what updates are made of. They are for Windows 10 version 22H2 or newer.
+
+**Without a certificate** everything above is made and updated the same, for the app's own key says who may replace it. But Windows knows makers only by bought
+certificates, so whoever downloads the installer is told by SmartScreen that Windows protected their PC; **More info**, then **Run anyway**, opens it. Where Smart App Control is on,
+it may be refused with no such way. `build` says so in a line.
+
+**With one**: `MARROW_WINDOWS_SIGNER` names a program or a script that is given one file, signs it and ends with 0, and `ship.blood` says
+`windows: marrow.Windows { certificate: true }`. marrow has the app, its helpers, the installer and the uninstaller signed, and looks that each has a signature. A certificate can be
+added at any time: installed copies update to the signed ones. It cannot be lost by accident: with the word in `ship.blood` and no signer, or a signer whose certificate has ended,
+no release is made. To go back to none, take the word out.
+
+**Proved** by `.github/workflows/windows.yml` on GitHub's Windows Server 2025: every test of the packages, the kit and the examples; windows opened, pressed, typed in and scaled from 100 to 175 %;
+what a screen reader is told; the title bar, the tray, menus, notifications, file panels, shortcuts and sign-in; an app installed, updated, taken back and removed, each forgery refused, and
+the updates from no certificate to one, from one to one and back to none, with a certificate made for the test. **Not proved**: a person's own Windows 10 or 11, a real certificate, SmartScreen's warning itself, a
+graphics card, two displays, 200 %, an input method, Windows on ARM.
+
+**Not there yet**: `marrow ci` writes no Windows job, `marrow pack` and MarrowKit Cloud make no Windows release, and no line installs `marrow` itself there: `blood run <app>.ship.main -- build` in the
+app's folder is `./marrow build`. [What of the system is missing](NATIVE.md#limits).

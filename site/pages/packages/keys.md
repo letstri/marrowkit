@@ -15,7 +15,7 @@ In code this package is `keys`. [Components](/components) bring it. An app says 
 ```blood file=examples/small/shortcuts.blood region=one
 ```
 
-`cmd` is Command on a Mac and Ctrl on Linux. For one or two keys this is all you need, and [the path](/start/keyboard) does it.
+`cmd` is Command on a Mac and Ctrl on Linux and Windows. For one or two keys this is all you need, and [the path](/start/keyboard) does it.
 
 ## A table
 
@@ -41,7 +41,7 @@ A field that is typed in keeps its letters: G is a letter there, and Command-K s
 ```blood file=examples/small/shortcuts.blood region=hint
 ```
 
-`keys.label` writes any keys the same way: `⇧⌘K` on a Mac, `Ctrl+Shift+K` on Linux. A menu's row, a list's row and a command of [the palette](/components/command) take the keys themselves, as `shortcut: a.keys.of(action)`, and write them so.
+`keys.label` writes any keys the same way: `⇧⌘K` on a Mac, `Ctrl+Shift+K` on Linux and Windows. A menu's row, a list's row and a command of [the palette](/components/command) take the keys themselves, as `shortcut: a.keys.of(action)`, and write them so.
 
 ## Let the person change them
 

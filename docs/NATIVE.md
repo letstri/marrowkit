@@ -77,7 +77,8 @@ KWallet can also ask which app may open a wallet, but believes whatever name a p
 - On Linux a notification with `after_s` comes only while the app runs.
 - On a Mac notifications, links, files that open the app and starting at login need the packaged app.
 - Its tests stand in for the system, and on Linux for the desktop. How a menu, a panel or a notification looks is for your eye.
-- Windows is not supported.
+- Windows is early. There the menu bar is `Unavailable`: use the components. A notification needs the installed app. A secret is at most 2560 bytes, in
+  the Credential Manager, where any program of the person's can read it. A title bar of the app's own is there with Windows' own three buttons.
 - Not made, and not planned: the Touch Bar, screen capture, crash reports, printing, Bluetooth, media keys, a spell checker,
   control of other people's pages, and web pages inside a window, which could not be the same on Linux.
 

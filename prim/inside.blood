@@ -91,10 +91,11 @@ fn named<Msg>(mut v: ui.View<Msg>, name: str) {
 /// Makes a name of what each node was called with `View.describe`, once the whole window is declared.
 ///
 /// `describe` gives a node a value. A Mac reads the value of what has no name; Windows says nothing then, and leaves a box out
-/// that has only a value. A field keeps its own, which is what is typed in it. A switch or a radio that was given no words
-/// takes those drawn in it, as `ui` does for a button. The kit's `run` calls it; a loop of your own calls it last in `draw`.
+/// that has only a value. A field keeps its own, which is what is typed in it. A switch, a radio or a line of a list that was given
+/// no words takes those drawn in it, as `ui` does for a button. The kit's `run` calls it; a loop of your own calls it last in `draw`.
 pub fn names<Msg>(mut v: ui.View<Msg>) {
     let all: Vec<ui.engine.Mark> = Vec.with_capacity(v.decl.marks.len() + 64)
+    let done = Vec.filled(v.decl.len(), false)
     let i: u64 = 0
     while i < v.decl.marks.len() {
         let node = v.decl.marks[i].node
@@ -107,13 +108,30 @@ pub fn names<Msg>(mut v: ui.View<Msg>) {
             all.push(m)
             i += 1
         }
-        if named { continue }
+        if named {
+            if node.to_u64() < done.len() { done[node.to_u64()] = true }
+            continue
+        }
         // "mixed" is how a checkbox is, and `ui` reads it so.
         if picks && (words.1 == 0 || value_is(v.decl, words, "mixed")) { words = drawn_in(mut v, node) }
         // The value stays: both systems leave out the one of the two that says the same.
-        if words.1 > 0 { all.push(ui.engine.Mark { node, extra: ui.engine.MARK_LABEL, flags: 0, value_at: words.0, value_len: words.1 }) }
+        if words.1 > 0 {
+            all.push(ui.engine.Mark { node, extra: ui.engine.MARK_LABEL, flags: 0, value_at: words.0, value_len: words.1 })
+            if node.to_u64() < done.len() { done[node.to_u64()] = true }
+        }
     }
     v.decl.marks = move all
+    for i in 0..done.len() {
+        if !(v.decl.kind[i] is .List { .. }) { continue }
+        let j = i + 1
+        while j < v.decl.end[i].to_u64() {
+            if !done[j] {
+                let words = drawn_in(mut v, j.to_u32())
+                if words.1 > 0 { ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node: j.to_u32(), extra: ui.engine.MARK_LABEL, flags: 0, value_at: words.0, value_len: words.1 }) }
+            }
+            j = v.decl.end[j].to_u64()
+        }
+    }
 }
 /// Where in the frame's bytes the words drawn in `node` are, put together.
 priv fn drawn_in<Msg>(mut v: ui.View<Msg>, node: u32) -> (u32, u32) {

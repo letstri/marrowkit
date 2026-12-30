@@ -20,6 +20,6 @@ pub fn main() -> u8 {
 
 An app that is there already takes it with `marrow init`, and needs none of the other libraries.
 
-Works in: desktop apps with a `ui` window, for Mac and Linux.
+Works in: desktop apps with a `ui` window, for Mac and Linux, and early for Windows.
 
 [How to use it](https://marrowkit.com/marrow) · [Every command and field](../docs/MARROW.md)

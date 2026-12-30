@@ -21,9 +21,11 @@ You take what you need. Nothing here has to be used as a whole.
 | | |
 |---|---|
 | Yes | You want a native app for Macs with Apple silicon, for Linux or for both, and to own all of its code, down to the buttons. |
-| Not now | You need Windows, Intel Macs, a phone, a web page, or an API that stays as it is: everything here is 0.x. |
+| Not now | You need Intel Macs, a phone, a web page, or an API that stays as it is: everything here is 0.x. |
 
 Linux is whole too: apps are built, packed as an AppImage and a .deb, signed and updated there. Their windows have been used by people mostly on macOS so far.
+
+Windows is early: apps run, install and update themselves there in our tests, and no person has used one yet. [What works on Windows](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
 
 ## It will change
 
