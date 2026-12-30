@@ -38,4 +38,4 @@ With `press` a click on the icon is a message of its own, and the menu opens on 
 
 ## On Linux
 
-There is no menu bar and no system context menu: use the components [`menu`](/components/menu) and [`context_menu`](/components/context_menu). `std.os.target() is .MacOs` says which to open. The tray works where the desktop has one, as KDE does; GNOME needs an extension for it.
+There is no menu bar and no system context menu: use the components [`menu`](/components/menu) and [`context_menu`](/components/context-menu). `std.os.target() is .MacOs` says which to open. The tray works where the desktop has one, as KDE does; GNOME needs an extension for it.
