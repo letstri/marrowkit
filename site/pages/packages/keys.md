@@ -61,11 +61,7 @@ Section 58 of [examples/everything](https://github.com/wannabespace/marrowkit/tr
 
 On a Ukrainian keyboard the key of K types л. Blood's window hands an app that letter, and Command-K does nothing. With the kit's `run` you have nothing to do about it: Command-K is the key that the Mac's own menus call Command-K, on every layout, also when the person switches it while the app is open. That holds for every key your app binds, with `keys` or with `v.key`.
 
-With a loop of your own, keep a `keys.Layout` and write one line in the loop, before the first key:
-
-```blood fragment
-if layout.follow() { runner.invalidate(window) }    // main provides keys.Keyboard
-```
+With a loop of your own, keep a `keys.Layout`, let `main` provide `keys.Keyboard`, and write one line in the loop, before the first key: `if layout.follow() { runner.invalidate(window) }`.
 
 A letter alone, as J, is heard from the key of J on such a keyboard too. In a loop of your own that takes `keys.latin(mut v, layout)` as the last thing drawn.
 
