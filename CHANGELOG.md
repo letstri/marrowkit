@@ -13,7 +13,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `update` takes an AppImage by it:
   [Shipping](docs/SHIPPING.md#linux).
 - **Windows, early**: an app runs, is packed as an installer and a zip, and updates itself on Windows 10 22H2 and 11, x86-64. A certificate is optional:
-  [what works, what was proved and what a person sees without one](docs/SHIPPING.md#windows).
+  [what works, what was proved and what a person sees without one](docs/SHIPPING.md#windows). `marrow pack` leaves it for another to sign, and `marrow ci` writes its job.
 - **Names for screen readers**: every control of the kit has its words as a name and not only as a value, so Windows says them. A loop of your own calls
   `prim.names(mut v)` last in `draw`; the kit's `run` does.
 - **macOS from Linux**: `marrow build --for macos` makes, signs, notarizes and packages the macOS app there, with parts made once on a Mac and

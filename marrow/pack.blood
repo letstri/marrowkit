@@ -20,6 +20,7 @@ priv fn checkout(c: Ctx) -> Checkout needs { std.sys.Process } {
 
 /// The name of this machine's system, for a message.
 priv fn system_here() -> str needs { std.sys.Fs, std.sys.Process } {
+    if on_windows() { return capture(["cmd", "/c", "ver"], "").trim().clone() }
     if !on_linux() { return "macOS ${capture(["sw_vers", "-productVersion"], "").trim()}" }
     let said = value_after(read_or_empty("/etc/os-release"), "PRETTY_NAME=").replace("\"", "")
     if said.is_empty() { "Linux" } else { said }
@@ -28,6 +29,9 @@ priv fn system_here() -> str needs { std.sys.Fs, std.sys.Process } {
 /// pack: builds the application and leaves it unsigned in dist/packed/<target> with plan.json,
 /// which says how to sign it. The plan is a contract with whoever signs (MarrowKit Cloud).
 priv fn pack(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    if c.makes == .Windows && app.windows.certificate {
+        fail Stop { why: "ship.blood says this app's releases have a certificate's signature, and a packed build gets none yet", code: 2, next: "./marrow build, which signs here; or, to release without a certificate from now on, take windows: marrow.Windows { certificate: true } out of ship.blood" }
+    }
     // Before anything is made: a hook may leave files of its own.
     let from = checkout(c)
     let notes = said_notes(c)?
@@ -47,6 +51,7 @@ priv fn pack(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
         plan: PLAN, target: target.clone(), id: app.id.clone(), name: app.name.clone(), app: .None, version: f.version.clone(), build: f.build.clone(), channel: app.channel.clone(),
         base_url: app.base_url.clone(), min_os: f.min_os.clone(), notes, dmg: .None, sign: [], files: [], commit: from.commit.clone(), is_clean: from.clean,
         made: PlanMade { system: system_here(), arch: processor(), blood },
+        windows: .None,
     }
     if mac {
         let d = app.dmg
@@ -71,6 +76,20 @@ priv fn pack(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
         if app.artifact != named.artifact {
             say("Not carried over: ship.blood's artifact. Whoever signs this names the files {name}-{version}-{arch}.{ext}.")
         }
+    } else if f.system == .Windows {
+        p.app = .Some(app.name.clone())
+        let icon = windows_ico(app, c)
+        p.windows = .Some(PlanWindows {
+            program: c.exe.clone(),
+            helpers: app.helpers.map(|h| h.name.clone()),
+            maker: app.linux.maker.split("<")[0].trim().clone(),
+            copyright: app.copyright.clone(),
+            icon: !icon.is_empty(),
+            schemes: app.schemes.clone(),
+            documents: app.documents.map(|d| PlanDocument { name: d.name.clone(), extensions: d.extensions.clone() }),
+        })
+        tar_of(bundle(app, c), "${to}/app.tar", from.date)?
+        if !icon.is_empty() { let _ = sh(["cp", icon, "${to}/icon.ico"], "")? }
     } else {
         p.files = packages_of(app, c, f)?
         for name in p.files { let _ = sh(["mv", "${c.dist}/${name}", "${to}/${name}"], "")? }
