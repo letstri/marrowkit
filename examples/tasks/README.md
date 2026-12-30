@@ -1,6 +1,6 @@
 # Tasks
 
-A task list to read, and what `marrow new` starts your app from.
+A task list to read: a whole app on the components.
 
 ```sh
 blood run tasks.main

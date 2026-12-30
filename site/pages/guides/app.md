@@ -1,19 +1,21 @@
 ---
-title: A bigger app to start from
-line: A task list with a sidebar, a command menu and dates. Copy it whole, or read how it is arranged.
+title: A bigger app to read
+line: A task list with a sidebar, a command menu and dates. Read how it is arranged, or take it apart.
 section: Advanced
 order: 24
 ---
 
 ## Get it
 
-```sh typed=step
-marrow new todo
-cd todo
-blood run
+It is an example of MarrowKit's repository:
+
+```sh typed=once
+git clone --depth 1 https://github.com/wannabespace/marrowkit
+cd marrowkit
+blood run examples/tasks
 ```
 
-A task list opens. It has the components it uses, their packages, `ship.blood` and a workflow for GitHub already.
+A task list opens. An app of your own starts from [a template](/templates).
 
 ```text typed=tree
 main.blood       opens the window

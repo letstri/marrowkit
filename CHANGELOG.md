@@ -16,7 +16,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
-- **marrow's commands**: `marrow new` begins an app anywhere and `marrow init` gives marrow to one that exists; `marrow add` copies
+- **marrow's commands**: `marrow new` begins an app anywhere, from [a template](https://marrowkit.com/templates) of one short file, and `marrow init` gives marrow to one that exists; `marrow add` copies
   components with what they need into any Blood app with a window, with nothing to set up first; `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the
   feed); `./marrow build --app` the application alone. `sign`, `notarize`, `package`, `pack` and `rollback` are its single steps.
   `build` signs and notarizes by itself with the Developer ID of the keychain, or with the `APPLE_*` variables, else for this Mac alone.
@@ -32,7 +32,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   [how](https://marrowkit.com/packages/valid). `./marrow … --json` names each mistake of `ship.blood` with its field, line and code.
 - **Shortcuts**: `keys` has one table of what an app does from the keyboard, sequences, and the person's own keys, and a shortcut is the same key on every
   layout, with nothing to write: [how](https://marrowkit.com/packages/keys). `shortcut_field` of the kit is where a person changes one.
-- **Examples**: `tasks`, an app to start from, `panes`, tabs and splits, and `system`, a button for everything `native` does.
+- **Examples**: `tasks`, a whole app to read, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
 ### If you fetched it before 31 December 2026: polish
 
@@ -57,6 +57,7 @@ system's own. Nothing of a pixel look, a brand or a font comes with it any more.
 - **Icons** all go through the one function `icon`, in a file of its own: the marks of the components are lines (Hugeicons' free set), any
   other name is the system's symbol.
 - **Scrolling**: what scrolls has a scrollbar of the system's kind: there while it moves, wider under the pointer, to drag and to press.
+  `scroll_area(…, ends: true)` keeps to its end, as a chat does; a `textarea` takes a height `h`, and `sidebar_page` keeps what was set in a page not shown.
   `Turn.bars` and `Turn.still` take what `native` knows of the person's settings.
 - **`run`** takes `RunOpts.theme` (`light` is gone), and `turn.theme` changes it while the app runs.
 

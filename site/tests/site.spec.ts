@@ -227,7 +227,7 @@ test("a page's links go without a load, and back returns", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Test it" })).toBeVisible()
   await expect(page).toHaveTitle("Test it · MarrowKit")
   await page.goBack()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A bigger app to start from")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A bigger app to read")
   expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true)
 })
 

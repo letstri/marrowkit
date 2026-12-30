@@ -1,0 +1,71 @@
+namespace app
+
+// Chat: chats at the left, the messages, and a field to write in below them.
+//
+// App is what the app remembers, Msg what can happen, update what then changes, draw what is seen.
+
+priv const CHATS: Vec<str> = ["Olena", "Garden club", "Work"]
+
+/// A message: in which chat, whether it is mine, and its words.
+@derive(Eq)
+pub struct Said { chat: str, mine: bool = false, text: str }
+
+@derive(Eq)
+pub struct App {
+    at: str = "Olena"
+    said: Vec<Said> = [
+        Said { chat: "Olena", text: "Are you coming on Saturday?" },
+        Said { chat: "Olena", mine: true, text: "Yes, by the morning train." },
+        Said { chat: "Olena", text: "Good. I will bring the map, you bring something to eat." },
+        Said { chat: "Garden club", text: "The tulips are in." },
+        Said { chat: "Work", text: "The meeting is at ten." },
+    ]
+}
+
+@derive(Eq)
+pub enum Msg { Kit { e: prim.RootMsg } }
+
+/// What the components say comes as Msg.Kit.
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+pub fn update(mut a: App, move m: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
+    match m { .Kit { e } => {
+        if r.took(e, "side") is .Some(chat) { a.at = chat }
+        if r.took(e, "draft") is .Some(_) {
+            let text = r.value<str>("draft") ?? ""
+            if !text.trim().is_empty() { a.said.push(Said { chat: a.at.clone(), mine: true, text }) }
+            r.set("draft", "")
+        }
+    } }
+}
+
+pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+    let (w, h) = (v.width(), v.height())
+    sidebar(mut v, "side", "Chats", w, h, r, t, { mut v, side_w =>
+        sidebar_list(mut v, "chats", "side", [SideSection { key: "all", n: CHATS.len() }], a.at, side_w, h, r, t) { _, i =>
+            SideRow { key: CHATS[i].clone(), row: Row { name: CHATS[i].clone() } }
+        }
+    }, { mut v, main_w =>
+        v.row("bar", ui.Box { h: .Fixed { pt: H_BAR }, align: .Center, pad: ui.Insets { left: SPACE_4 } }) { mut v =>
+            sidebar_button(mut v, "toggle", "side", "chats", w, r, t)
+        }
+        scroll_area(mut v, a.at, ui.Box { w: .Fill, h: .Fill }, r, t, ends: true) { mut v =>
+            v.col("in", ui.Box { w: .Fill, pad: ui.Insets.all(SPACE_8) }) { mut v => list(mut v, "messages", a.at, t) { mut v =>
+                for i in 0..a.said.len() { if a.said[i].chat == a.at {
+                    item(mut v, i, t, kind: if a.said[i].mine { .Muted } else { .Default }) { mut v =>
+                        body_text(mut v, "text", a.said[i].text, t)
+                    }
+                } }
+            } }
+        }
+        v.col("foot", ui.Box { pad: ui.Insets.all(SPACE_8) }) { mut v =>
+            textarea(mut v, "draft", "Message", main_w - SPACE_8 * 2.0, r, t,
+                placeholder: "Write to ${a.at}", least: 1, enter: .Submit)
+        }
+    })
+}
+
+pub fn main() -> u8 { provide { Desktop } { run("My app", 760.0, 520.0, App {}, draw, update) } }

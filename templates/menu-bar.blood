@@ -1,0 +1,60 @@
+namespace app
+
+// Menu bar: an icon in the menu bar or the tray, and a small window it brings.
+//
+// App is what the app remembers, Msg what can happen, update what then changes, draw what is seen.
+// A Linux desktop may have no tray: there only the window is seen.
+
+priv const ID: str = "com.example.app"
+
+@derive(Eq)
+pub struct App { opens: bool = false, quits: bool = false }
+
+@derive(Eq)
+pub enum Msg { Kit { e: prim.RootMsg }, Open, Quit }
+
+/// What the components say comes as Msg.Kit.
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+pub fn update(mut a: App, move m: Msg, mut _r: prim.Root, mut _c: ui.Cmds<Msg>) {
+    match m {
+        .Kit { .. } => {}
+        .Open => a.opens = true,
+        .Quit => a.quits = true,
+    }
+}
+
+pub fn draw(_a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+    v.col("panel", ui.Box { w: .Fill, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+        switch_of(mut v, "quiet", "Do not disturb", r, t)
+        switch_of(mut v, "night", "Night light", r, t, start: true)
+        button(mut v, "quit", "Quit", .Some(Msg.Quit), t, kind: .Outline)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, native.Desk } {
+        // A second copy only brings the first one forward.
+        if !native.first(ID) { return 0 }
+        let system = native.open<Msg>(ID)
+        system.tray(.Some(native.Tray<Msg> { title: "My app", items: [
+            native.item("Open", "", Msg.Open),
+            native.item("Quit", "", Msg.Quit),
+        ] }))
+        provide { Desktop } {
+            // Once a turn the system says what was chosen in its menu, and hears what the app wants.
+            run_each("My app", 280.0, 160.0, App {}, draw, update, { mut a, mut turn =>
+                if a.opens { system.act(0, .Front) }
+                a.opens = false
+                let shown = native.Shown { id: 0, handle: turn.handle, w: turn.w, h: turn.h }
+                turn.sends = native.turn(mut system, [shown], { move _event => .None })
+                turn.fds = system.fds()
+                turn.theme = if system.facts.dark { Theme.dark() } else { Theme.light() }
+                turn.quit = a.quits
+            })
+        }
+    }
+}

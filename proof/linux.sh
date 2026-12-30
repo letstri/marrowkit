@@ -36,7 +36,7 @@ awk '/^const LINUX_TOOLS/ { on = 1; sub(/.*r#"/, "") } on && /^"#/ { exit } on' 
 echo "linux: the machine it is built on: Ubuntu 22.04, Blood $blood"
 docker build -q -t "$image" --build-arg BLOOD="$blood" "$work/image" > /dev/null
 # Of the site only what the kit's archive is made with.
-(cd "$root" && { git ls-files -co --exclude-standard | grep -v '^site/'; git ls-files site/gen site/package.json; } | COPYFILE_DISABLE=1 tar --no-xattrs -cf "$work/tree.tar" -T -)
+(cd "$root" && { git ls-files -co --exclude-standard | grep -v '^site/'; git ls-files site/gen site/desk site/package.json; } | COPYFILE_DISABLE=1 tar --no-xattrs -cf "$work/tree.tar" -T -)
 
 inside() { docker run --rm -i $mounts --tmpfs /other-disk:mode=1777,exec -v "$work:/work" "$image" sh -euc "mkdir ~/tree; cd ~/tree; tar -xf /work/tree.tar; $1"; }
 echo "linux: a stand-in released, signed and installed, and all that is done to stop its updates or to fool them"
@@ -52,6 +52,8 @@ docker run --rm -i -v "$work/tree.tar:/tree.tar:ro" ${platform:+--platform "$pla
   [ "$(./marrow tools | tail -1)" = "everything is there" ]
   ./marrow tools --for macos > /log 2>&1 || { tail -30 /log; exit 1; }
   [ "$(./marrow tools --for macos | tail -1)" = "everything is there" ]' "$blood"
+echo "linux: each template of marrow new, checked, tested and built"
+inside 'git init -q; git add -A; git -c user.name=proof -c user.email= commit -qm tree; node proof/templates.ts "file://$PWD" "$(git rev-parse HEAD)"'
 echo "linux: the tasks example, an AppImage and a .deb"
 inside 'cd examples/tasks; blood pkg fetch > /dev/null; ./marrow key > /dev/null; ./marrow build > /work/out/log 2>&1 || { tail -40 /work/out/log; exit 1; }; cp dist/*.AppImage dist/*.deb dist/*.json dist/*.sig /work/out/'
 for system in debian:12 ubuntu:22.04 ubuntu:24.04; do

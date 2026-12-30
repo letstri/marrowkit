@@ -32,3 +32,78 @@ priv fn yes(what: str) -> bool needs { std.sys.Stdio } fails { Stop } {
     let said = ask("$what (y/N)", "")?.lower()
     said == "y" || said == "yes"
 }
+
+/// Has one of `rows` chosen, each a name and what it is, and gives its place: with the arrows and Enter, or where the terminal
+/// cannot give its keys one by one, by its name. The first is chosen by Enter alone.
+priv fn choose(what: str, rows: Vec<(str, str)>) -> u64 needs { std.sys.Stdio, std.sys.Process, std.sys.Env } fails { Stop } {
+    let was = if env("TERM") == "dumb" { "" } else { terminal("stty -g") }
+    if was.is_empty() || terminal("stty -icanon -echo -isig min 1 time 0 && echo set").is_empty() {
+        for i in 0..rows.len() { say(row_of(rows, i, false)) }
+        let said = ask(what, rows[0].0)?
+        return rows.find_index(|r| r.0 == said) ?? fail Stop { why: "there is no $said: ${std.text.join(rows.map(|r| r.0.clone()), ", ")}", code: 2 }
+    }
+    // The cursor away and no line broken in two, while the rows are written over themselves.
+    put("\u{1b}[?25l\u{1b}[?7l$what\n")
+    let at: Option<u64> = .Some(0)
+    let shown = 0u64
+    let more = true
+    while more {
+        put(if shown == 0 { "" } else { "\u{1b}[${rows.len()}A" })
+        for i in 0..rows.len() { put("\u{1b}[2K${row_of(rows, i, at is .Some(x) && x == i)}\n") }
+        shown = rows.len()
+        match pressed() {
+            .Up => at = .Some(((at ?? 0) + rows.len() - 1) % rows.len()),
+            .Down => at = .Some(((at ?? 0) + 1) % rows.len()),
+            .Enter => more = false,
+            .Leave => {
+                at = .None
+                more = false
+            }
+            .Other => {}
+        }
+    }
+    let _ = terminal("stty $was")
+    put("\u{1b}[?7h\u{1b}[?25h")
+    at ?? fail Stop { why: "nothing was chosen, so nothing was done", code: 2 }
+}
+
+/// A row of `choose` as it is written: its name, and what it is in a column.
+priv fn row_of(rows: Vec<(str, str)>, i: u64, on: bool) -> str {
+    let wide = 0u64
+    for r in rows { wide = std.num.max(wide, r.0.len()) }
+    let out = "${if on { "\u{1b}[1m>" } else { " " }} ${rows[i].0}"
+    for _ in rows[i].0.len()..wide + 3 { out.push(" ") }
+    "$out${rows[i].1}${if on { "\u{1b}[0m" } else { "" }}"
+}
+
+/// What a key pressed in `choose` does.
+@derive(Copy)
+priv enum Pressed { Up, Down, Enter, Leave, Other }
+
+/// The next key. Control-C and Control-D leave, as does Escape once another key says it was not the start of an arrow.
+priv fn pressed() -> Pressed needs { std.sys.Stdio } {
+    match byte_in() {
+        10 | 13 => .Enter,
+        0 | 3 | 4 => .Leave,
+        27 => match byte_in() {
+            91 | 79 => match byte_in() { 65 => .Up, 66 => .Down, _ => .Other },
+            _ => .Leave,
+        },
+        _ => .Other,
+    }
+}
+
+/// The next byte typed, 0 when there will be none.
+priv fn byte_in() -> u8 needs { std.sys.Stdio } {
+    let one = std.bytes.Bytes.new()
+    let n = try { std.sys.Stdio.read_in_max(mut one, 1)? } catch { std.sys.IoError { .. } => 0 }
+    if n == 0 { 0u8 } else { one.byte(0) }
+}
+
+/// Writes `text` with no line after it.
+priv fn put(text: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// What a command said that has the terminal for its input, "" when it failed.
+priv fn terminal(command: str) -> str needs { std.sys.Process } { capture(["sh", "-c", "($command) < /dev/tty"], "").trim().clone() }

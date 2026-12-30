@@ -1,0 +1,64 @@
+namespace app
+
+// Settings: sections at the left, and the rows of one at the right.
+//
+// App is what the app remembers, Msg what can happen, update what then changes, draw what is seen.
+
+priv const SECTIONS: Vec<str> = ["General", "Sound", "Account"]
+
+@derive(Eq)
+pub struct App { at: str = "General" }
+
+@derive(Eq)
+pub enum Msg { Kit { e: prim.RootMsg } }
+
+/// What the components say comes as Msg.Kit.
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+/// What is set needs no field of App: the components keep it, and `r.value<bool>("start")` reads it.
+pub fn update(mut a: App, move m: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
+    match m { .Kit { e } => if r.took(e, "side") is .Some(section) { a.at = section } }
+}
+
+pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+    let (w, h) = (v.width(), v.height())
+    sidebar(mut v, "side", "Settings", w, h, r, t, { mut v, side_w =>
+        sidebar_list(mut v, "sections", "side", [SideSection { key: "all", n: SECTIONS.len() }], a.at, side_w, h, r, t) { _, i =>
+            SideRow { key: SECTIONS[i].clone(), row: Row { name: SECTIONS[i].clone() } }
+        }
+    }, { mut v, main_w =>
+        v.row("bar", ui.Box { h: .Fixed { pt: H_BAR }, align: .Center, pad: ui.Insets { left: SPACE_4 } }) { mut v =>
+            sidebar_button(mut v, "toggle", "side", "sections", w, r, t)
+        }
+        // A form is no wider than it reads well.
+        let form = ui.Box { w: .Fixed { pt: std.f32.min(main_w, 400.0) }, gap: SPACE_8, pad: ui.Insets.all(SPACE_12) }
+        let form_w = std.f32.min(main_w, 400.0) - SPACE_12 * 2.0
+        for section in SECTIONS { sidebar_page(mut v, section, a.at) { mut v =>
+            v.col("form", form) { mut v =>
+                title_text(mut v, "title", section, t)
+                match section {
+                    "General" => {
+                        labelled(mut v, "language-row", "Language", t) { mut v =>
+                            select_of(mut v, "language", "Language", ["English", "Українська"], form_w, r, t, start: "English")
+                        }
+                        switch_of(mut v, "start", "Open when I log in", r, t)
+                    }
+                    "Sound" => {
+                        labelled(mut v, "volume-row", "Volume", t) { mut v =>
+                            slider(mut v, "volume", "Volume", form_w, r, t, start: 60.0)
+                        }
+                        switch_of(mut v, "mute", "Mute at night", r, t)
+                    }
+                    _ => labelled(mut v, "name-row", "Name", t) { mut v =>
+                        text_field(mut v, "name", "Name", r, t, placeholder: "Your name") { mut _v => }
+                    },
+                }
+            }
+        } }
+    })
+}
+
+pub fn main() -> u8 { provide { Desktop } { run("My app", 760.0, 520.0, App {}, draw, update) } }

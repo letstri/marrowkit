@@ -3,6 +3,8 @@ import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
+import { apps } from "../../release/apps.ts"
+import { templates } from "../../release/templates.ts"
 import { files, out, read, root, sources, there } from "./files.ts"
 
 // What the kit draws for the site: site/desk in place of the example's main, run once. It needs a Mac
@@ -20,18 +22,20 @@ type Ink = { name: string; light: string; dark: string; light_alpha: number; dar
 type States = { pages: string[]; states: { key: string; page: number; nodes: Node[] }[] }
 /** The path's app at one of its steps; it is dark in either theme. */
 type Shot = { name: string; html: string }
-type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: Shot[] } & States
+type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: Shot[]; templates: { name: string; light: string; dark: string }[] } & States
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
 const PACKAGES = ["route", "async", "edit", "keys", "prim", "probe", "snap"]
 /** The steps of the path whose app its pages show. */
 const STEPS = ["3-components", "6-screens"]
+/** The widest frame that stands on a page with nothing to scroll. */
+const PAGE_W = 640
 export const keys = JSON.parse(read("site/keys.json")) as Record<string, Key[]>
 
 function sum(): string {
   const s = createHash("sha256")
-  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", ...files("site/desk", "site/desk-path", "examples/tasks", "examples/path", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("/ship.blood"))]) s.update(f).update("\0").update(read(f))
+  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", "release/templates.ts", ...files("site/desk", "site/desk-path", "site/desk-templates", "templates", "examples/tasks", "examples/path", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("/ship.blood"))]) s.update(f).update("\0").update(read(f))
   return s.digest("hex")
 }
 
@@ -75,6 +79,7 @@ export function draw(): Drawn {
     sum: sum(), inks: a.inks,
     frames: a.frames.map(({ stops: _, light, dark, nodes, ...f }) => ({ ...f, light: bare(light), dark: bare(dark), nodes: placed(nodes) })),
     path: STEPS.flatMap((s) => walked(tree, s)).map((p) => ({ ...p, html: bare(p.html) })),
+    templates: opened(join(out, "templates")).map(({ name, shots: [s] }) => ({ name, light: bare(s.light), dark: bare(s.dark) })),
     pages: a.pages.map(bare), states: a.states.map((s) => ({ ...s, nodes: placed(s.nodes) })),
   }
   return { style, ...all }
@@ -96,6 +101,24 @@ function walked(tree: string, step: string): Shot[] {
   writeFileSync(join(tree, "workspace.blood"), read("site/.gen/desk/workspace.blood").replace(/"examples\/tasks"(,"examples\/path")?/, `"examples/tasks","${member}"`))
   execFileSync("blood", ["run", member, "--", to], { cwd: tree, stdio: ["ignore", "ignore", "inherit"] })
   return JSON.parse(readFileSync(to, "utf8")) as Shot[]
+}
+
+/** The templates of `marrow new` as they open, in the sizes given (a width and a height each), or in that of their window, no wider than a page's column. */
+export function opened(tree: string, sizes: number[] = []) {
+  rmSync(tree, { recursive: true, force: true })
+  apps(tree)
+  return templates.map(({ name, source }) => {
+    const app = join(tree, name), to = join(tree, name + ".json"), pkg = name.replaceAll("-", "_"), main = readFileSync(join(app, "main.blood"), "utf8")
+    // The app as it is, but for its window.
+    writeFileSync(join(app, "main.blood"), main.slice(0, main.indexOf("\npub fn main()")))
+    for (const f of ["site/desk/geist_text.blood", "site/desk-templates/shot.blood"]) writeFileSync(join(app, f.split("/").at(-1)!), read(f).replace(/^namespace \w+/, "namespace " + pkg))
+    for (const f of ["main_tests.blood", "ship.blood"]) rmSync(join(app, f))
+    const said = join(app, "package.blood")
+    writeFileSync(said, readFileSync(said, "utf8").replace(/ *test_deps: [^\]]*\]\n/, "").replace(/ *Dep \{ name: "(marrow|native|update)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "probe" }\n        Dep { name: "snap" }'))
+    const [, w, h] = /\brun(?:_each)?\("My app", (\d+)\.0, (\d+)\.0/.exec(source)!
+    execFileSync("blood", ["run", name, "--", to, ...(sizes.length ? sizes.map(String) : [String(Math.min(Number(w), PAGE_W)), h])], { cwd: tree, stdio: ["ignore", "ignore", "inherit"] })
+    return { name, shots: JSON.parse(readFileSync(to, "utf8")) as { w: number; h: number; light: string; dark: string }[] }
+  })
 }
 
 /** The kit's inks as custom properties, for both themes. A browser blends in sRGB where `ui` does in
