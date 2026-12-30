@@ -96,7 +96,7 @@ The sources are meant to be read by someone who knows React and TypeScript and l
 ## A new package
 
 Make its folder with a `package.blood` (name, the repository's version, its dependencies by
-name), its sources and tests, and a README: a line of what it does for an app, one program under 15 lines, what it needs of the others, and a link; the rest is a document in docs/ or a page of the site. Add it to `all/package.blood` (with
+name), its sources and tests, and a README: a line of what it does for an app, one program under 15 lines, what it needs of the others, where it works (only what is tested), and a link; the rest is a document in docs/ or a page of the site. Add it to `all/package.blood` (with
 the `caps` it needs, which a consumer then allows), to its test, to the table in
 `docs/PACKAGES.md`, to rule 1 above and to `workspace.blood`.
 

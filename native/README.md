@@ -17,4 +17,6 @@ pub fn main() -> u8 {
 
 It needs nothing else, and what you do not call is not loaded.
 
+Works in: a program on Mac or Linux.
+
 [How to use it](https://marrowkit.com/system)

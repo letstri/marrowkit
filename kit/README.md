@@ -21,4 +21,6 @@ pub fn main() -> u8 { provide { ui.WindowHost } { run("Counter", 320.0, 200.0, 0
 
 It stands on `prim`, Data and Blood's `ui`, which `marrow add` brings along.
 
+Works in: a program with a `ui` window, on Mac and Linux.
+
 [Each component, with its picture](https://marrowkit.com/components) · [How the kit is made](../docs/KIT.md)

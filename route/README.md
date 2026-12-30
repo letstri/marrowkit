@@ -22,6 +22,8 @@ test "a note is opened and left" {
 }
 ```
 
-It needs nothing else, not even a window: a server or a terminal program can use it.
+It needs nothing else, not even a window.
+
+Works in: any Blood program.
 
 [How to use it](https://marrowkit.com/packages/route)

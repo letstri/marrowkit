@@ -1,6 +1,6 @@
 # MarrowKit
 
-Native desktop apps in [Blood](https://github.com/anomalyco/blood), from the first window to the first release.
+Everything around your [Blood](https://github.com/anomalyco/blood) app, from the first line to the first release.
 
 Take one library, or take them all. With Blood and [marrow](https://marrowkit.com/install) installed:
 

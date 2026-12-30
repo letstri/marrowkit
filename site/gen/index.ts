@@ -68,7 +68,7 @@ export function make() {
     const groups = s.groups.map((name) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, line, under }) => ({ path, title, line, under })) }))
     return { name: s.name, to: groups[0].pages[0].path, groups }
   })
-  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: home.line, side, doors: DOORS }))
+  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: `${home.title} ${home.line}`, side, doors: DOORS }))
   write("tokens.css", colours(all.inks) + all.style)
   const found = pages.flatMap(sought)
   for (const [at, names] of Object.entries(also)) {
@@ -78,7 +78,7 @@ export function make() {
   }
   write("public/search.json", JSON.stringify(found))
   const say = side.flatMap((s) => s.groups.map((g, i) => ({ name: !i ? s.name : `${s.name}: ${g.name}`, pages: g.pages }))).map((s) => `## ${s.name}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)}): ${p.line}`).join("\n")}`)
-  write("public/llms.txt", `# MarrowKit\n\n> ${home.line}\n\n- [Home](${site}/index.md): ${home.title}\n\n${say.join("\n\n")}\n`)
+  write("public/llms.txt", `# MarrowKit\n\n> ${home.title} ${home.line}\n\n- [Home](${site}/index.md): ${home.title}\n\n${say.join("\n\n")}\n`)
   write("public/llms-full.txt", pages.map((p) => `<!-- ${site}${p.path} -->\n\n${markdown(p)}`).join("\n"))
   write("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${site}${p.path}</loc></url>`).join("\n")}\n</urlset>\n`)
   write("public/robots.txt", `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`)

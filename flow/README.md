@@ -18,4 +18,6 @@ pub fn main() -> u8 {
 
 It needs nothing else, and no window.
 
+Works in: any Blood program.
+
 [How to use it](https://marrowkit.com/packages/flow)

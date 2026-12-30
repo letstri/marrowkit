@@ -1,5 +1,5 @@
 ---
-title: Native desktop apps in Blood, from the first window to the first release.
+title: Everything around your Blood app, from the first line to the first release.
 line: Take one library, or take them all.
 section: Home
 order: 0

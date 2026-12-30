@@ -34,8 +34,7 @@ const faint = (page: Page) => page.evaluate(() => {
     const [paper, ink] = [over(papers), over([...papers, getComputedStyle(e).color])]
     const [a, b] = [light(paper), light(ink)].sort((x, y) => y - x)
     const ratio = (a + 0.05) / (b + 0.05)
-    // The kit's own blue under its own white, 4.13 to 1, is kit/theme.blood's to change.
-    if (ratio < (e.matches(".button:not(.outline, .ghost)") ? 4.1 : 4.5)) out.add(`${ratio.toFixed(2)} ${walk.currentNode.textContent!.trim().slice(0, 40)}`)
+    if (ratio < 4.5) out.add(`${ratio.toFixed(2)} ${walk.currentNode.textContent!.trim().slice(0, 40)}`)
   }
   return [...out]
 })
@@ -100,6 +99,7 @@ test("a row that opens has one mark, which turns, and an address of one of its n
   expect(await row.evaluate((e) => getComputedStyle(e).listStyleType)).toBe("none")
   const was = await turned()
   // The whole row takes the press, its far end too.
+  await row.scrollIntoViewIfNeeded()
   const box = (await row.boundingBox())!
   await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2)
   await expect(page.locator(".items details").first()).toHaveAttribute("open", "")

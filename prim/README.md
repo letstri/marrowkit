@@ -23,4 +23,6 @@ pub fn sizes(chosen: u64, mut v: ui.View<Msg>) {
 
 It needs Blood's `ui`, and nothing of the other libraries but `edit`, a text with undo, which comes along.
 
+Works in: a program with a `ui` window, on Mac and Linux.
+
 [How to use it](https://marrowkit.com/packages/prim)

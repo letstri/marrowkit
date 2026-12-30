@@ -18,6 +18,8 @@ pub fn main() -> u8 {
 }
 ```
 
-It works for any Blood app with a window, with none of the other libraries: `marrow init`.
+An app that is there already takes it with `marrow init`, and needs none of the other libraries.
+
+Works in: desktop apps with a `ui` window, for Mac and Linux.
 
 [How to use it](https://marrowkit.com/marrow) · [Every command and field](../docs/MARROW.md)

@@ -22,4 +22,6 @@ test "a press counts" {
 
 It tests any window made on Blood's `ui`. The behaviour of Components, `prim`, comes along with it.
 
+Works in: a program with a `ui` window, on Mac and Linux.
+
 [How to use it](https://marrowkit.com/packages/probe)
