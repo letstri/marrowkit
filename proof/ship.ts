@@ -200,7 +200,7 @@ holds("a channel does not begin with a hyphen", ran(["./marrow", "config", "--ch
   same("one with code of its own is unknown, and goes on", [seen.code, last(seen)], [0, { ok: true, kind: "unknown" }])
 
   writeFileSync(join(app, "package.blood"), manifest.replace(/ *\/\/ Stands in.*\n.*ffi: .*\n/, "    // It does not use ui.app.\n"))
-  holds("a program of nothing but Blood", !read(join(app, "package.blood")).includes("ffi:"))
+  holds("a program of nothing but Blood", !/(^|\s)ffi:/m.test(read(join(app, "package.blood"))))
   for (const words of [["doctor"], ["build", "--app"], ["build"]]) {
     const verb = words.join(" ")
     const r = ask(...words)

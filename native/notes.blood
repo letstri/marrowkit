@@ -1,0 +1,148 @@
+namespace native
+
+// Notifications, and what an app says from its icon in the Dock.
+
+/// A notification.
+pub struct Note<Msg> {
+    /// What it is known by. A new one with the same id takes the place of the old one.
+    id: str = "",
+    title: str = "",
+    text: str = "",
+    sound: bool = false,
+    /// The message sent when it is pressed. The app comes to the front first.
+    press: Option<Msg> = .None,
+    /// Up to four buttons under it.
+    buttons: Vec<Button<Msg>> = [],
+}
+
+/// A button of a notification.
+pub struct Button<Msg> {
+    title: str = "",
+    send: Msg,
+}
+
+/// Shows a notification. The first one asks the person whether the app may, and macOS asks it once.
+/// One that is not shown comes back as `Event.NotShown`.
+///
+/// On a Mac only a packaged app can: one run from source gets `NotShown`.
+pub fn System.notify<Msg>(mut s: System<Msg>, move n: Note<Msg>) { ask_for(mut s, .Notify { n: move n }) }
+
+/// Takes a notification away, shown or waiting in the list.
+pub fn System.take_back<Msg>(mut s: System<Msg>, id: str) { ask_for(mut s, .TakeBack { id: id.clone() }) }
+
+/// Shows a few characters on the app's icon in the Dock, "" for none.
+pub fn System.badge<Msg>(mut s: System<Msg>, text: str) { ask_for(mut s, .Badge { text: text.clone() }) }
+
+/// Shows on the app's icon how much of something is done, from 0.0 to 1.0. `.None` takes it away.
+pub fn System.progress<Msg>(mut s: System<Msg>, done: Option<f32>) { ask_for(mut s, .Progress { done }) }
+
+/// Has the icon in the Dock bounce once, when another app is in front.
+pub fn System.attention<Msg>(mut s: System<Msg>) { ask_for(mut s, .Attention) }
+
+/// Remembers `n` as shown, so that a press finds its message. The newest 64 are remembered.
+priv fn remember<Msg: std.Clone + std.Storable>(mut notes: Vec<Note<Msg>>, n: Note<Msg>) {
+    forget(mut notes, n.id)
+    if notes.len() >= 64 { drop_at(mut notes, 0) }
+    notes.push(n.clone())
+}
+priv fn forget<Msg>(mut notes: Vec<Note<Msg>>, id: str) {
+    let i: u64 = 0
+    while i < notes.len() { if notes[i].id == id { drop_at(mut notes, i) } else { i += 1 } }
+}
+
+/// The message of a press on the notification `id`: its own, or that of the button `button`.
+priv fn pressed<Msg: std.Clone + std.Storable>(notes: [Note<Msg>], id: str, button: Option<i64>) -> Option<Msg> {
+    for n in notes {
+        if n.id != id { continue }
+        if button is .Some(b) { return if b >= 0 && b.to_u64() < n.buttons.len() { .Some(n.buttons[b.to_u64()].send.clone()) } else { .None } }
+        return n.press.clone()
+    }
+    .None
+}
+
+/// macOS's centre of notifications, or 0 for a program that is not a packaged app, which it would stop.
+priv fn note_center() -> u64 needs { Desk } {
+    if msg(msg(class("NSBundle"), "mainBundle"), "bundleIdentifier") == 0 { return 0 }
+    load("UserNotifications")
+    let c = msg(class("UNUserNotificationCenter"), "currentNotificationCenter")
+    tell(c, "setDelegate:", target())
+    c
+}
+
+/// Asks whether the app may show notifications. The answer comes as `answer`, and `mac_note` follows.
+priv fn mac_ask_note(number: u64) -> bool needs { Desk } {
+    let c = note_center()
+    if c == 0 { return false }
+    // A badge (1), a sound (2) and a banner (4).
+    let _ = ask(c, "requestAuthorizationWithOptions:completionHandler:", With { a: 7, b: block(number) })
+    true
+}
+
+/// What is handed to macOS for a notification: its request.
+priv fn mac_request<Msg>(n: Note<Msg>) -> u64 needs { Desk } {
+    let c = msg(msg(class("UNMutableNotificationContent"), "new"), "autorelease")
+    tell(c, "setTitle:", ns(n.title))
+    tell(c, "setBody:", ns(n.text))
+    if n.sound { tell(c, "setSound:", msg(class("UNNotificationSound"), "defaultSound")) }
+    if !n.buttons.is_empty() { tell(c, "setCategoryIdentifier:", ns(kind_of_buttons(n))) }
+    ask(class("UNNotificationRequest"), "requestWithIdentifier:content:trigger:", With { a: ns(n.id), b: c })
+}
+
+/// macOS knows buttons as a kind of notification, named here by their titles.
+priv fn kind_of_buttons<Msg>(n: Note<Msg>) -> str {
+    let out = "buttons"
+    for b in n.buttons { out.push("\n${b.title}") }
+    out
+}
+
+priv fn mac_buttons<Msg>(n: Note<Msg>) -> u64 needs { Desk } {
+    let all = list()
+    for i in 0..n.buttons.len() {
+        // 4 is UNNotificationActionOptionForeground: the app comes to the front.
+        tell(all, "addObject:", ask(class("UNNotificationAction"), "actionWithIdentifier:title:options:", With { a: ns("$i"), b: ns(n.buttons[i].title), c: 4 }))
+    }
+    ask(class("UNNotificationCategory"), "categoryWithIdentifier:actions:intentIdentifiers:options:", With { a: ns(kind_of_buttons(n)), b: all, c: list() })
+}
+
+priv fn mac_note<Msg>(n: Note<Msg>) needs { Desk } {
+    let c = note_center()
+    if !n.buttons.is_empty() {
+        let kinds = kept("kinds")
+        if kinds == 0 { kinds = msg(class("NSMutableDictionary"), "dictionary"); keep("kinds", kinds) }
+        tell(kinds, "setObject:forKey:", mac_buttons(n), ns(kind_of_buttons(n)))
+        tell(c, "setNotificationCategories:", msg(class("NSSet"), "setWithArray:", msg(kinds, "allValues")))
+    }
+    tell(c, "addNotificationRequest:withCompletionHandler:", mac_request(n))
+}
+
+priv fn mac_take_back(id: str) needs { Desk } {
+    let c = note_center()
+    let ids = msg(class("NSArray"), "arrayWithObject:", ns(id))
+    tell(c, "removeDeliveredNotificationsWithIdentifiers:", ids)
+    tell(c, "removePendingNotificationRequestsWithIdentifiers:", ids)
+}
+
+/// Draws the app's icon with a bar across its foot, or as it is.
+priv fn mac_progress(done: Option<f32>) needs { Desk } {
+    let tile = msg(app(), "dockTile")
+    if done is .Some(part) {
+        let view = msg(tile, "contentView")
+        let bar = kept("bar of progress")
+        if bar == 0 || view == 0 {
+            let all = NsRect { w: 128.0, h: 128.0 }
+            view = msg(ask(msg(class("NSImageView"), "alloc"), "initWithFrame:", With { r: all }), "autorelease")
+            tell(view, "setImage:", msg(app(), "applicationIconImage"))
+            bar = msg(ask(msg(class("NSProgressIndicator"), "alloc"), "initWithFrame:", With { r: NsRect { x: 8.0, y: 8.0, w: 112.0, h: 20.0 } }), "autorelease")
+            tell(bar, "setIndeterminate:", 0)
+            let _ = ask(bar, "setMaxValue:", With { r: NsRect { x: 1.0 } })
+            tell(view, "addSubview:", bar)
+            keep("bar of progress", bar)
+            tell(tile, "setContentView:", view)
+        }
+        let _ = ask(bar, "setDoubleValue:", With { r: NsRect { x: std.num.clamp(part.to_f64(), 0.0, 1.0) } })
+    } else {
+        keep("bar of progress", 0)
+        tell(tile, "setContentView:")
+    }
+    tell(tile, "display")
+}

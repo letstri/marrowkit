@@ -1,0 +1,166 @@
+namespace native
+
+// The menus the system draws. They are all made of `Item`s. An item carries a message of the app,
+// which arrives in `update` when the item is chosen.
+
+/// What an `Item` is besides a title.
+@derive(Copy, Eq, Show)
+priv enum ItemKind {
+    Action
+    /// It shows a check mark while `on`. The app turns it on and off.
+    Check { on: bool }
+    /// A line between items.
+    Rule
+}
+
+/// One line of a menu.
+pub struct Item<Msg> {
+    title: str = "",
+    /// The message sent when it is chosen. One with none is a heading, or opens a submenu when deeper items follow it.
+    send: Option<Msg> = .None,
+    /// Its shortcut, as `cmd+shift+n`. In the menu bar it works; in the other menus it is only shown.
+    keys: str = "",
+    /// It is grey and cannot be chosen.
+    disabled: bool = false,
+    /// How deeply it is nested: 0 for the menu itself, 1 for a submenu of it.
+    depth: u64 = 0,
+    /// `check` and `rule` give it.
+    kind: ItemKind = ItemKind.Action,
+}
+
+/// An item with a title, a shortcut ("" for none) and the message it sends.
+pub fn item<Msg>(title: str, keys: str, move send: Msg) -> Item<Msg> {
+    Item<Msg> { title: title.clone(), keys: keys.clone(), send: .Some(move send) }
+}
+
+/// An item that shows a check mark while `on`.
+pub fn check<Msg>(title: str, keys: str, on: bool, move send: Msg) -> Item<Msg> {
+    Item<Msg> { title: title.clone(), keys: keys.clone(), kind: .Check { on }, send: .Some(move send) }
+}
+
+/// A line between items.
+pub fn rule<Msg>() -> Item<Msg> { Item<Msg> { kind: .Rule } }
+
+/// A menu of the system's to open over a window.
+pub struct Popup<Msg> {
+    /// The id of the window it belongs to.
+    window: u64 = 0,
+    items: Vec<Item<Msg>> = [],
+    /// Where its corner is, in points from the window's top left. `.None` is the pointer.
+    at: Option<(f32, f32)> = .None,
+    /// The message sent when it closes with nothing chosen.
+    closed: Option<Msg> = .None,
+}
+
+/// Whether this system has menus of its own to open. Linux has none, and the kit's
+/// `context_menu` is the menu there.
+priv fn has_popup() -> bool { std.os.target() is .MacOs }
+
+/// A shortcut as macOS takes it.
+@derive(Eq, Show)
+priv struct Chord {
+    /// The key as it is written, as "up" or "n".
+    name: str = "",
+    /// The character macOS has for it.
+    key: str = "",
+    /// Shift is 1 << 17, Control 1 << 18, Option 1 << 19, Command 1 << 20.
+    held: u64 = 0,
+}
+
+/// Reads a shortcut such as `cmd+shift+n`. The last part is the key: one character, or a name of
+/// `KEYS`. `.None` when it is not a shortcut.
+priv fn chord(keys: str) -> Option<Chord> {
+    let c = Chord {}
+    let rest = std.text.lower(keys)
+    while true {
+        // In `cmd++` the last "+" is the key itself.
+        let cut = rest.find("+") ?? break
+        if cut == 0 || cut + 1 == rest.len() { break }
+        let held: u64 = match rest[0..cut].clone() {
+            "cmd" => 20
+            "alt" => 19
+            "ctrl" => 18
+            "shift" => 17
+            _ => return .None
+        }
+        c.held |= 1u64 << held
+        rest = rest[cut + 1..rest.len()].clone()
+    }
+    c.name = rest.clone()
+    for k in KEYS { if k.0 == rest { if std.text.Char.check(k.1) is .Some(ch) { std.text.push_char(mut c.key, ch) }; return .Some(c) } }
+    if std.text.char_count(rest) != 1 { return .None }
+    c.key = move rest
+    .Some(c)
+}
+
+/// The keys that have a name, as the characters macOS gives them.
+priv const KEYS: [(str, u32); 26] = [
+    ("enter", 0x0D), ("tab", 0x09), ("escape", 0x1B), ("space", 0x20), ("backspace", 0x08), ("delete", 0xF728),
+    ("up", 0xF700), ("down", 0xF701), ("left", 0xF702), ("right", 0xF703), ("home", 0xF729), ("end", 0xF72B),
+    ("pageup", 0xF72C), ("pagedown", 0xF72D), ("f1", 0xF704), ("f2", 0xF705), ("f3", 0xF706), ("f4", 0xF707),
+    ("f5", 0xF708), ("f6", 0xF709), ("f7", 0xF70A), ("f8", 0xF70B), ("f9", 0xF70C), ("f10", 0xF70D), ("f11", 0xF70E), ("f12", 0xF70F),
+]
+
+/// What ends the note on an item that cannot be chosen, for `validateMenuItem:`.
+priv const OFF: str = " off"
+
+/// Makes one `NSMenuItem`. `of` names the menu it is in, and comes back with the item's number when it is chosen.
+priv fn mac_item<Msg>(it: Item<Msg>, i: u64, of: str, opens: bool) -> u64 needs { Desk } {
+    if it.kind is .Rule { return msg(class("NSMenuItem"), "separatorItem") }
+    let keys = chord(it.keys) ?? Chord {}
+    let acts = !opens && it.send is .Some(_)
+    let off = it.disabled || (!opens && !acts)
+    let raw = msg(class("NSMenuItem"), "alloc")
+    let made = msg(ask(raw, "initWithTitle:action:keyEquivalent:", With { a: ns(it.title), b: if acts { sel("picked:") } else { 0 }, c: ns(keys.key) }), "autorelease")
+    tell(made, "setKeyEquivalentModifierMask:", keys.held)
+    tell(made, "setTag:", i)
+    tell(made, "setRepresentedObject:", ns(if off { "$of$OFF" } else { of.clone() }))
+    if acts { tell(made, "setTarget:", target()) }
+    if it.kind is .Check { on } { tell(made, "setState:", if on { 1 } else { 0 }) }
+    if off { tell(made, "setEnabled:", 0) }
+    made
+}
+
+/// Adds the items from `first` on that are at `depth` or deeper to `menu`, each deeper one to the
+/// submenu it belongs to. Answers the first item that is not theirs.
+priv fn mac_fill<Msg>(menu: u64, items: [Item<Msg>], first: u64, depth: u64, of: str) -> u64 needs { Desk } {
+    let i = first
+    while i < items.len() && items[i].depth >= depth {
+        let opens = i + 1 < items.len() && items[i + 1].depth > depth
+        let made = mac_item(items[i], i, of, opens)
+        tell(menu, "addItem:", made)
+        i += 1
+        if opens {
+            let sub = mac_menu("")
+            i = mac_fill(sub, items, i, depth + 1, of)
+            tell(made, "setSubmenu:", sub)
+        }
+    }
+    i
+}
+
+/// An empty menu. Its items are on or off as they were made, and macOS does not decide it.
+priv fn mac_menu(title: str) -> u64 needs { Desk } {
+    let m = msg(msg(msg(class("NSMenu"), "alloc"), "initWithTitle:", ns(title)), "autorelease")
+    tell(m, "setAutoenablesItems:", 0)
+    m
+}
+
+/// Opens the menu over `window`, and returns when it has closed.
+priv fn mac_popup<Msg>(p: Popup<Msg>, window: u64) needs { Desk } {
+    let menu = mac_menu("")
+    let _ = mac_fill(menu, p.items, 0, 0, "popup")
+    let view = msg(window, "contentView")
+    let where = Desk.send_rect(window, sel("mouseLocationOutsideOfEventStream"), 0, 0.0, 0.0, 0.0, 0.0)
+    if p.at is .Some(at) {
+        where.x = at.0.to_f64()
+        where.y = rect_of(view, "bounds").h - at.1.to_f64()
+    }
+    let _ = ask(menu, "popUpMenuPositioningItem:atLocation:inView:", With { b: view, r: where })
+}
+
+/// Opens a menu of the system's over a window. One message comes back: the chosen item's, or
+/// `closed` when nothing was chosen. The window does not draw while the menu is open.
+///
+/// Linux has no such menu , and `closed` comes back at once.
+pub fn System.popup<Msg>(mut s: System<Msg>, move p: Popup<Msg>) { ask_for(mut s, .Popup { p: move p }) }

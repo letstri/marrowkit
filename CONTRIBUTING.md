@@ -29,6 +29,8 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | the kit, a package or the tasks example | in `site/` on a Mac, `pnpm draw`, and commit `drawn.json.gz` and the picture |
 | `install.sh`, newer from Blood | put it between the quotes in `marrow/scripts.blood` |
 | what `marrow` or `update` does on Linux | `sh proof/linux.sh`, in Docker: minutes, so it is apart from the gate |
+| what `native` does on Linux | `sh proof/desktop.sh`, in Docker, after `proof/linux.sh` has made its image: a stand-in desktop, apart too |
+| what `native` shows on a Mac | `blood run system.main`, and its app from `examples/system/ship.blood`: by hand, a button each |
 | `marrow pack`, or `seal/` | `sh proof/seal.sh`, on a Mac with Docker, apart too; what it does for Linux is in `proof/linux.sh` |
 | what `marrow` does for macOS on Linux, or `mac/` | `node mac/pack.ts <folder>` on a Mac, then `sh proof/elsewhere.sh <parts.tar.gz>`, in Docker, apart too |
 | anything | `sh check.sh`; `blood test <folder>` while you work |

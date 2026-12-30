@@ -41,7 +41,7 @@ Package {
         Dep { name: "route", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "route" } }
         Dep { name: "flow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "flow" }, caps: [.Fs, .Process] }
         Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
-        Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Process, .Env] }
+        Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Fs, .Process, .Env, .Net, .Clock], allow_ffi: true, allow_callbacks: ["native_told", "native_answered", "native_news", "native_hotkey"] }
         Dep { name: "update", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "update" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "marrow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "marrow" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
@@ -73,7 +73,7 @@ go. `caps` is what the app lets a package touch.
 | [prim](prim) | behaviour with no look: focus, layers, selection, scrolling, docking | `ui`, `edit` |
 | [probe](probe) | tests of a view with no window | `ui`, `prim` |
 | [snap](snap) | a window's frame as static HTML | `ui`, `html`, `route` |
-| [native](native) | where a program's files are, bare and in a bundle | `std` |
+| [native](native) | menus, notifications, secrets, files and the rest an app has of the system | `std` |
 | [update](update) | an app that updates itself | `std` |
 | [marrow](marrow) | an app built, signed, notarized and packaged | `std`, `update` |
 | [kit](kit), copied | the components, in two themes | `ui`, `motion`, `md`, `flow`, `prim`, `edit` |

@@ -1,0 +1,201 @@
+namespace native
+
+// The app among the others: one copy of it, what it is opened with, starting at login, keeping the
+// machine awake, and shortcuts that work while another app is in front.
+
+/// What the app was opened with: files, and links of its own scheme.
+@derive(Eq, Show)
+priv struct Given {
+    files: Vec<str> = [],
+    links: Vec<str> = [],
+}
+
+/// Sorts what a program was started with: `notes://open/3` is a link, and a path is a file. A flag is neither.
+priv fn given(args: [str], dir: str) -> Given {
+    let g = Given {}
+    for a in args {
+        if a.is_empty() || a.starts_with("-") { continue }
+        if a.starts_with("file://") { g.files.push(unescaped(a["file://".len()..a.len()].clone())); continue }
+        if is_link(a) { g.links.push(a.clone()); continue }
+        g.files.push(if a.starts_with("/") || dir.is_empty() { a.clone() } else { "$dir/$a" })
+    }
+    g
+}
+
+/// Whether `a` begins with a scheme, as `notes:`: a letter, then letters, digits, `+`, `-` or `.`.
+priv fn is_link(a: str) -> bool {
+    let end = a.find(":") ?? return false
+    if end < 2 { return false }
+    let b = std.bytes.of_str(a)
+    for i in 0..end {
+        let c = b[i] | 0x20
+        let letter = c >= 97 && c <= 122
+        let other = b[i] >= 48 && b[i] <= 57 || b[i] == 43 || b[i] == 45 || b[i] == 46
+        if !letter && (i == 0 || !other) { return false }
+    }
+    true
+}
+
+/// A path as a `file://` address has it, with its `%20`s read.
+priv fn unescaped(path: str) -> str {
+    let b = std.bytes.of_str(path)
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 37 && i + 2 < b.len() {
+            if hex(b[i + 1]) is .Some(hi) && hex(b[i + 2]) is .Some(lo) { out.push(hi * 16 + lo); i += 3; continue }
+        }
+        out.push(b[i])
+        i += 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+priv fn hex(c: u8) -> Option<u8> {
+    if c >= 48 && c <= 57 { return .Some(c - 48) }
+    let l = c | 0x20
+    if l >= 97 && l <= 102 { .Some(l - 87) } else { .None }
+}
+
+/// Whether this is the only copy of the app `id` that runs. When it is not, the other one comes to
+/// the front and is given what this one was opened with, as `Event.Opened`, and this one has only to end.
+///
+/// On a Mac a packaged app is one already, unless it is started from a terminal. One run from source is always the only one.
+pub fn first(id: str) -> bool needs { Desk, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let g = given(std.os.args(), std.sys.Env.var("PWD") ?? "")
+    if std.os.target() is .MacOs { return pooled() { mac_first(id, g) } }
+    linux_first(id, g)
+}
+
+/// Starts the app when the person logs in, or no longer. Whether it does is `System.facts.at_login`.
+///
+/// On a Mac only a packaged app can. macOS tells the person of it, who can turn it off in System Settings.
+pub fn System.at_login<Msg>(mut s: System<Msg>, on: bool) { ask_for(mut s, .AtLogin { on }) }
+
+/// Keeps the machine from falling asleep while there is work, and says why. `.None` lets it sleep again.
+/// The display can still go dark.
+pub fn System.awake<Msg>(mut s: System<Msg>, why: Option<str>) { ask_for(mut s, .Awake { why: why.clone() }) }
+
+/// Has a shortcut such as `cmd+shift+space` send `send` whichever app is in front. The keys are where they are on a US keyboard.
+/// One that cannot be had is `Event.Failed`.
+pub fn System.shortcut<Msg>(mut s: System<Msg>, keys: str, move send: Msg) { ask_for(mut s, .Shortcut { keys: keys.clone(), send: .Some(move send) }) }
+
+/// Gives a shortcut back.
+pub fn System.no_shortcut<Msg>(mut s: System<Msg>, keys: str) { ask_for(mut s, .Shortcut { keys: keys.clone(), send: .None }) }
+
+/// A shortcut that works in front of any app.
+priv struct Key<Msg> {
+    keys: str,
+    number: u64,
+    /// Carbon's own word for it, to give it back.
+    ref: u64,
+    send: Msg,
+}
+
+priv fn mac_first(id: str, g: Given) -> bool needs { Desk } {
+    if msg(msg(class("NSBundle"), "mainBundle"), "bundleIdentifier") == 0 { return true }
+    load("AppKit")
+    let all = msg(class("NSRunningApplication"), "runningApplicationsWithBundleIdentifier:", ns(id))
+    let own = msg(msg(class("NSProcessInfo"), "processInfo"), "processIdentifier") & 0xFFFF_FFFF
+    for i in 0..count(all) {
+        let other = nth(all, i)
+        if msg(other, "processIdentifier") & 0xFFFF_FFFF == own || yes(other, "isTerminated") { continue }
+        let urls = list()
+        for f in g.files { tell(urls, "addObject:", file_url(f)) }
+        for l in g.links {
+            let u = msg(class("NSURL"), "URLWithString:", ns(l))
+            if u != 0 { tell(urls, "addObject:", u) }
+        }
+        if count(urls) > 0 {
+            let how = msg(class("NSWorkspaceOpenConfiguration"), "configuration")
+            let _ = ask(msg(class("NSWorkspace"), "sharedWorkspace"), "openURLs:withApplicationAtURL:configuration:completionHandler:", With { a: urls, b: msg(other, "bundleURL"), c: how })
+            // It is handed over by another process, which this one must not leave too soon.
+            let _ = ask(class("NSThread"), "sleepForTimeInterval:", With { r: NsRect { x: 0.5 } })
+        }
+        tell(other, "activateWithOptions:", 2)
+        return false
+    }
+    true
+}
+
+/// Has files and links opened with the app come here. AppKit sets its own answer as the app is made,
+/// so this is said again once it has launched.
+priv fn mac_hear_opened() needs { Desk } {
+    let by = msg(class("NSAppleEventManager"), "sharedAppleEventManager")
+    // "GURL" twice for a link, "aevt" and "odoc" for files.
+    for e in [(0x4755_524Cu64, 0x4755_524Cu64), (0x6165_7674, 0x6F64_6F63)] {
+        let _ = ask(by, "setEventHandler:andSelector:forEventClass:andEventID:", With { a: target(), b: sel("opened:with:"), c: e.0, d: e.1 })
+    }
+}
+
+/// The app was opened with something: an event of one address or of a list of them.
+priv fn opened(event: u64) needs { Desk } {
+    let what = msg(event, "paramDescriptorForKeyword:", 0x2D2D_2D2D)
+    let n = msg(what, "numberOfItems")
+    let all = list()
+    for i in 0..std.num.max(n, 1) {
+        let one = if n == 0 { what } else { msg(what, "descriptorAtIndex:", i + 1) }
+        // A link asked for as a file becomes a path of nothing, so each is read as what the event is of.
+        let text = if msg(event, "eventClass") & 0xFFFF_FFFF == 0x4755_524C { msg(one, "stringValue") } else { msg(msg(one, "fileURLValue"), "absoluteString") }
+        if text != 0 { tell(all, "addObject:", text) }
+    }
+    if count(all) > 0 { write_down("opened", all) }
+}
+
+/// `on` is what is wanted, or `.None` to only ask. Answers whether the app starts at login, or `.None` where it cannot.
+priv fn mac_at_login(on: Option<bool>) -> Option<bool> needs { Desk } {
+    if msg(msg(class("NSBundle"), "mainBundle"), "bundleIdentifier") == 0 { return .None }
+    load("ServiceManagement")
+    let app = msg(class("SMAppService"), "mainAppService")
+    if app == 0 { return .None }
+    if on is .Some(want) { tell(app, if want { "registerAndReturnError:" } else { "unregisterAndReturnError:" }) }
+    // 1 is SMAppServiceStatusEnabled.
+    .Some(msg(app, "status") == 1)
+}
+
+priv fn mac_awake(why: Option<str>) needs { Desk } {
+    let info = msg(class("NSProcessInfo"), "processInfo")
+    let had = kept("awake")
+    if had != 0 { tell(info, "endActivity:", had) }
+    keep("awake", 0)
+    // 1 << 20 is NSActivityIdleSystemSleepDisabled.
+    if why is .Some(w) { keep("awake", ask(info, "beginActivityWithOptions:reason:", With { a: 1 << 20, b: ns(w) })) }
+}
+
+/// Carbon's number for a key, by where it is on a US keyboard.
+priv fn key_code(key: str) -> Option<u32> {
+    for k in CODES { if k.0 == key { return .Some(k.1) } }
+    .None
+}
+priv const CODES: [(str, u32); 72] = [
+    ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7), ("c", 8), ("v", 9), ("b", 11), ("q", 12),
+    ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17), ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("6", 22), ("5", 23), ("=", 24),
+    ("9", 25), ("7", 26), ("-", 27), ("8", 28), ("0", 29), ("]", 30), ("o", 31), ("u", 32), ("[", 33), ("i", 34), ("p", 35), ("l", 37),
+    ("j", 38), ("'", 39), ("k", 40), (";", 41), ("\\", 42), (",", 43), ("/", 44), ("n", 45), ("m", 46), (".", 47), ("`", 50), ("enter", 36),
+    ("tab", 48), ("space", 49), ("backspace", 51), ("escape", 53), ("delete", 117), ("home", 115), ("end", 119), ("pageup", 116), ("pagedown", 121), ("left", 123),
+    ("right", 124), ("down", 125), ("up", 126), ("f1", 122), ("f2", 120), ("f3", 99), ("f4", 118), ("f5", 96), ("f6", 97), ("f7", 98),
+    ("f8", 100), ("f9", 101), ("f10", 109), ("f11", 103),
+]
+
+/// A shortcut as Carbon takes it: the key's number, and the keys held (Command 1 << 8, Shift 1 << 9, Option 1 << 11, Control 1 << 12).
+/// One with no key held is refused: it would take that key from every app.
+priv fn carbon_key(keys: str) -> Option<(u32, u32)> {
+    let c = chord(keys) ?? return .None
+    let code = key_code(c.name) ?? return .None
+    let held: u32 = 0
+    for pair in [(20u64, 8u32), (17, 9), (19, 11), (18, 12)] { if c.held & (1u64 << pair.0) != 0 { held |= 1u32 << pair.1 } }
+    if held == 0 || held == 1 << 9 { return .None }
+    .Some((code, held))
+}
+
+/// Takes a shortcut from the system. Answers what gives it back, or `.None` when another app has it.
+priv fn mac_shortcut(keys: str, number: u64) -> Option<u64> needs { Desk } {
+    let k = carbon_key(keys) ?? return .None
+    if kept("hears keys") == 0 {
+        // "keyb" and 5, kEventHotKeyPressed.
+        let kinds = retained(words([0x6B65_7962 | 5 << 32]))
+        if Desk.hotkey_listen(Desk.hotkey_target(), Desk.hotkey_body(), 1, msg(kinds, "bytes"), 0, 0) != 0 { return .None }
+        keep("hears keys", msg(class("NSNull"), "null"))
+    }
+    let out: u64 = 0
+    if Desk.hotkey_add(k.0, k.1, KEYS_SIGN | number << 32, Desk.hotkey_target(), 0, mut out) == 0 && out != 0 { .Some(out) } else { .None }
+}

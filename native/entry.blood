@@ -1,0 +1,90 @@
+namespace native
+
+// What only a window's loop calls. These are public for the kit's entry, which opens the window and
+// goes round the loop for the app, and for an app with a loop of its own. Any other app never names them.
+
+/// Where a window opens: what `ui.app.WindowSpec` takes.
+@derive(Copy, Eq, Show)
+pub struct Frame {
+    /// Its corner on the screen, as `ui.app` counts it. `.None` lets the system choose.
+    x: Option<f32> = .None,
+    y: Option<f32> = .None,
+    w: f32 = 0.0,
+    h: f32 = 0.0,
+    /// It was left in full screen, which `turn` brings back by itself.
+    full: bool = false,
+}
+
+/// A window that is open: its id, and the handle `ui.app.Runner.window_handle` gives. `w` and `h` are
+/// its size, which Linux tells only to `ui`.
+@derive(Copy)
+pub struct Shown {
+    id: u64,
+    handle: u64,
+    w: f32 = 0.0,
+    h: f32 = 0.0,
+}
+
+/// Where the window `id` opens: where it was left, or `w` by `h` at a place the system chooses. A
+/// place on a display that is gone is not used.
+pub fn System.frame<Msg>(s: System<Msg>, id: u64, w: f32, h: f32) -> Frame {
+    for k in s.own.windows {
+        if k.id == id && k.want.keep && k.frame is .Some(f) { return f }
+    }
+    Frame { w, h }
+}
+
+/// What a loop waits on besides its own window, so that a press in the tray or on a notification
+/// comes at once: give each to `ui.app.Shell.fd`. A Mac wakes the loop itself, and has none.
+pub fn System.fds<Msg>(s: System<Msg>) -> Vec<i32> { [b for b in [s.own.linux.bus.raw, s.own.linux.machine.raw] if b >= 0] }
+
+/// Does what was asked since the last call, and answers with the app's messages. Call it once a
+/// turn, after `Runner.next`. `windows` are the windows that are open, and `hear` makes a message
+/// of what the app did not ask for.
+pub fn turn<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown], hear: fn(move Event) -> Option<Msg>) -> Vec<Msg> needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let out = Turn<Msg> { hear }
+    if !s.own.given.files.is_empty() || !s.own.given.links.is_empty() { event(mut out, told_opened(std.mem.replace(mut s.own.given, Given {}))) }
+    let i: u64 = 0
+    if std.os.target() is .MacOs {
+        let pool = msg(class("NSAutoreleasePool"), "new")
+        mac_windows(mut s.own.windows, windows)
+        while i < s.asked.len() {
+            if s.asked[i].number == 0 { s.asked[i].number = mac_do(s.asked[i].wish, mut s.own, s.id, windows, mut out) }
+            if s.asked[i].number == 0 { drop_at(mut s.asked, i) } else { i += 1 }
+        }
+        let news = false
+        for row in take_told() {
+            if text_of(nth(row, 0)) == "answer" { mac_answered(mut s, number_of(nth(row, 1)), number_of(nth(row, 2)) == 1, mut out) } else { mac_told(mut s.own, row, mut news, mut out) }
+        }
+        if news { changed(mut s.facts, mac_facts(), mut out) }
+        // 1 is the left button: a window being moved is written once it is let go.
+        if msg(class("NSEvent"), "pressedMouseButtons") & 1 == 0 { keep_frames(mut s.own, s.id) }
+        tell(pool, "drain")
+    } else {
+        for w in windows { sized(mut s.own.windows, w) }
+        while i < s.asked.len() {
+            if s.asked[i].number == 0 { s.asked[i].number = linux_do(s.asked[i].wish, mut s.own, s.id, mut out) }
+            if s.asked[i].number == 0 { drop_at(mut s.asked, i) } else { i += 1 }
+        }
+        linux_hear(mut s, mut out)
+        keep_frames(mut s.own, s.id)
+    }
+    s.files = []
+    s.picture = []
+    s.secret_answer = .Absent
+    if !s.own.answers.is_empty() {
+        s.files = s.own.answers[0].files.clone()
+        s.picture = s.own.answers[0].picture.clone()
+        s.secret_answer = s.own.answers[0].secret.clone()
+        out.msgs.push(s.own.answers[0].send.clone())
+        drop_at(mut s.own.answers, 0)
+    }
+    out.msgs
+}
+
+/// Lets go of the system, after the last turn. What the app had in it goes with the program: its
+/// tray, its shortcuts and what kept the machine awake.
+pub fn System.close<Msg>(mut s: System<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Net } {
+    keep_frames(mut s.own, s.id)
+    if !(std.os.target() is .MacOs) { linux_close(mut s.own.linux) }
+}

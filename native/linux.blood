@@ -1,0 +1,616 @@
+namespace native
+
+// The Linux half: the desktop's services, spoken to over D-Bus. Each is a name on a bus, and one the
+// desktop does not have answers with an error, which is how it is known to be missing.
+
+/// What is open to the desktop, and what is waited for from it.
+priv struct Linux {
+    /// The person's own bus: notifications, panels, the tray.
+    bus: Bus = Bus {},
+    /// The machine's: power, sleep and the network.
+    machine: Bus = Bus {},
+    /// The panels that are open: the portal's name for each, and the number it is known by here.
+    panels: Vec<Slip> = [],
+    /// The notifications shown: the app's name for each, and the desktop's number.
+    notes: Vec<Slip> = [],
+    /// What keeps the machine awake: the portal's name for it.
+    awake: str = "",
+    /// The file that starts the app at login, and whether the facts have to be read again.
+    login: str = "",
+    news: bool = false,
+    /// Which picture of the tray and its menu this is.
+    tray: u32 = 0,
+    /// The shortcuts changed and are not asked for again yet.
+    keys_due: bool = false,
+    /// The portal's name for what it was last asked of shortcuts, and for the session they are in.
+    keys_asked: str = "",
+    keys: str = "",
+}
+
+/// A name and a number.
+priv struct Slip {
+    name: str,
+    number: u64,
+}
+
+priv const PORTAL: str = "org.freedesktop.portal.Desktop"
+priv const PORTAL_AT: str = "/org/freedesktop/portal/desktop"
+priv const NOTES: str = "org.freedesktop.Notifications"
+priv const NOTES_AT: str = "/org/freedesktop/Notifications"
+priv const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+priv const TRAY: str = "org.kde.StatusNotifierItem"
+priv const WATCHER: str = "org.kde.StatusNotifierWatcher"
+priv const MENU: str = "com.canonical.dbusmenu"
+priv const APP: str = "org.freedesktop.Application"
+
+/// A call to the desktop's portal.
+priv fn portal(face: str, member: str, move body: Vec<Var>) -> Mail { call(far(PORTAL, PORTAL_AT, "org.freedesktop.portal.$face"), member, move body) }
+
+/// Asks, and answers with the answer's body, or `.None` when there was no answer or it was an error.
+priv fn asked_of(mut b: Bus, move m: Mail) -> Option<Mail> needs { std.sys.Net, std.sys.Clock } {
+    let got = bus_ask(mut b, move m) ?? return .None
+    if got.kind is .Answer { .Some(move got) } else { .None }
+}
+
+priv fn person_bus() -> Bus needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let said = std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? ""
+    let run = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
+    bus_open(if !said.is_empty() { socket_of(said) } else if run.is_empty() { "" } else { "$run/bus" })
+}
+priv fn machine_bus() -> Bus needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let said = socket_of(std.sys.Env.var("DBUS_SYSTEM_BUS_ADDRESS") ?? "")
+    bus_open(if said.is_empty() { "/run/dbus/system_bus_socket" } else { said })
+}
+
+/// "com.example.my-notes" as the name of an object: "/com/example/my_notes".
+priv fn object_of(id: str) -> str { "/${id.replace(".", "/").replace("-", "_")}" }
+
+priv fn linux_open(id: str) -> Linux needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let l = Linux { bus: person_bus(), machine: machine_bus(), login: autostart(std.sys.Env.var("XDG_CONFIG_HOME") ?? "", std.sys.Env.var("HOME") ?? "", id) }
+    // A portal asks which app it is by this, where it can. An older one does not know the call, which is no harm.
+    let _ = bus_ask(mut l.bus, call(far(PORTAL, PORTAL_AT, "org.freedesktop.host.portal.Registry"), "Register", [text_var(id), dict([])]))
+    // 4 is not to wait in line for the name. A second copy of the app finds this one by it.
+    let _ = bus_ask(mut l.bus, bus_call("RequestName", [text_var(id), .U32 { n: 4 }]))
+    for rule in [
+        "interface='org.freedesktop.portal.Request'",
+        "interface='org.freedesktop.portal.Settings'",
+        "interface='org.freedesktop.portal.GlobalShortcuts'",
+        "interface='$NOTES'",
+        "sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='$WATCHER'",
+    ] { bus_hear(mut l.bus, rule) }
+    for rule in [
+        "interface='org.freedesktop.login1.Manager',member='PrepareForSleep'",
+        "interface='$PROPERTIES',path='/org/freedesktop/UPower'",
+        "interface='org.freedesktop.NetworkManager',member='StateChanged'",
+    ] { bus_hear(mut l.machine, rule) }
+    l
+}
+
+priv fn linux_close(mut l: Linux) needs { std.sys.Net } { bus_close(mut l.bus); bus_close(mut l.machine) }
+
+/// Whether the desktop's portal knows a copy of the app `id` that runs. If it does, it is given what
+/// this one was opened with.
+priv fn linux_first(id: str, g: Given) -> bool needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let b = person_bus()
+    let there = if asked_of(mut b, bus_call("NameHasOwner", [text_var(id)])) is .Some(m) { count_of(nth_var(m, 0)) == 1 } else { false }
+    let urls = [address(f) for f in g.files]
+    for l in g.links { urls.push(l.clone()) }
+    // One that owns the name and does not answer has stopped, and is no reason not to start.
+    let heard = there && asked_of(mut b, if urls.is_empty() { call(far(id, object_of(id), APP), "Activate", [dict([])]) } else { call(far(id, object_of(id), APP), "Open", [texts_var(urls), dict([])]) }) is .Some(_)
+    bus_close(mut b)
+    !heard
+}
+
+/// A path as a `file://` address.
+priv fn address(path: str) -> str {
+    let out = "file://"
+    for c in std.bytes.of_str(path) {
+        let plain = c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 45 && c <= 57 || c == 95 || c == 126
+        if plain { out.push(std.text.from_utf8_lossy([c])) } else { out.push("%${std.enc.hex_str_in([c], .Upper)}") }
+    }
+    out
+}
+/// The paths of `file://` addresses.
+priv fn paths_in(all: [str]) -> Vec<str> { [unescaped(a["file://".len()..a.len()].clone()) for a in all if a.starts_with("file://")] }
+
+// What the system is.
+
+priv fn linux_facts() -> Facts needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let l = Linux { bus: person_bus(), machine: machine_bus() }
+    let f = linux_facts_on(mut l)
+    linux_close(mut l)
+    f
+}
+
+priv fn linux_facts_on(mut l: Linux) -> Facts needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock } {
+    let release = read_or_empty("/etc/os-release")
+    let tag = language_in(std.sys.Env.var("LANGUAGE") ?? "", std.sys.Env.var("LC_ALL") ?? "", std.sys.Env.var("LANG") ?? "")
+    let f = Facts {
+        name: field(release, "NAME"),
+        version: field(release, "VERSION_ID"),
+        processor: match std.os.host_arch_raw() { .Some(.Aarch64) => "arm64", .Some(.X86_64) => "x86_64", _ => "" },
+        language: tag.0,
+        country: tag.1,
+        at_login: !read_or_empty(l.login).is_empty(),
+    }
+    if asked_of(mut l.bus, portal("Settings", "ReadAll", [texts_var(["org.freedesktop.appearance", "org.gnome.desktop.interface"])])) is .Some(m) { looks(mut f, nth_var(m, 0)) }
+    // 60 is a network that reaches somewhere. One with nothing to say is taken as online.
+    if property(mut l.machine, far("org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower"), "OnBattery") is .Some(v) { f.battery = count_of(v) == 1 }
+    if property(mut l.machine, far("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager"), "State") is .Some(v) { f.online = count_of(v) >= 60 }
+    f
+}
+
+priv fn property(mut b: Bus, there: Far, name: str) -> Option<Var> needs { std.sys.Net, std.sys.Clock } {
+    if asked_of(mut b, call(far(there.to, there.path, PROPERTIES), "Get", [text_var(there.face), text_var(name)])) is .Some(m) { .Some(nth_var(m, 0)) } else { .None }
+}
+
+/// How the person likes things to look, out of the portal's settings.
+priv fn looks(mut f: Facts, all: Var) {
+    if value_of(all, "org.freedesktop.appearance") is .Some(a) {
+        f.dark = value_of(a, "color-scheme") is .Some(v) && count_of(v) == 1
+        f.contrast = value_of(a, "contrast") is .Some(v) && count_of(v) == 1
+        f.still = value_of(a, "reduced-motion") is .Some(v) && count_of(v) == 1
+        if value_of(a, "accent-color") is .Some(v) { f.accent = colour(v) }
+    }
+    if value_of(all, "org.gnome.desktop.interface") is .Some(g) && value_of(g, "enable-animations") is .Some(v) && count_of(v) == 0 { f.still = true }
+}
+
+/// Three numbers from 0 to 1. Any outside of that means the person chose no colour.
+priv fn colour(v: Var) -> Option<(u8, u8, u8)> {
+    if v is .Any { v: one } { return colour(one[0]) }
+    let out: Vec<u8> = []
+    if v is .Struct { items } {
+        for i in items { if i is .F64 { bits } { let x = std.f64.from_bits(bits); if x >= 0.0 && x <= 1.0 { out.push((x * 255.0 + 0.5).to_u8()) } } }
+    }
+    if out.len() == 3 { .Some((out[0], out[1], out[2])) } else { .None }
+}
+
+/// The value of a line `NAME="Ubuntu"`.
+priv fn field(text: str, name: str) -> str {
+    for line in text.split("\n") { if line.starts_with("$name=") { return line[name.len() + 1..line.len()].clone().replace("\"", "").replace("'", "").clone() } }
+    ""
+}
+
+/// The language and country of the first of these that names one: `en_US.UTF-8`, or a list as `uk:en`.
+priv fn language_in(list: str, all: str, lang: str) -> (str, str) {
+    for one in [list.clone(), all.clone(), lang.clone()] {
+        let tag = one.split(":")[0].split(".")[0].split("@")[0].clone()
+        if tag.is_empty() || tag == "C" || tag == "POSIX" { continue }
+        let got = language_of(tag)
+        // A list of languages often has no country, and the other two have one.
+        if got.1.is_empty() && !lang.starts_with("C") && !lang.is_empty() { got.1 = language_of(lang.split(".")[0]).1 }
+        return got
+    }
+    ("en", "")
+}
+
+// Secrets. They go over the person's own bus, which no other person can listen to.
+
+priv const SECRETS: str = "org.freedesktop.secrets"
+priv const SECRETS_AT: str = "/org/freedesktop/secrets"
+
+/// What the store knows a secret by.
+priv fn secret_name(id: str, name: str) -> Var {
+    .List { of: "{ss}", items: [Var.Pair { kv: [text_var("app"), text_var(id)] }, .Pair { kv: [text_var("name"), text_var(name)] }] }
+}
+
+/// Where the secret is: found, locked, or not there.
+priv enum Place { At { path: str }, No { why: Secret } }
+
+priv fn secret_place(mut b: Bus, id: str, name: str) -> Place needs { std.sys.Net, std.sys.Clock } {
+    let m = asked_of(mut b, call(far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), "SearchItems", [secret_name(id, name)])) ?? return .No { why: .Unavailable }
+    let open = words_of(nth_var(m, 0))
+    if !open.is_empty() { return .At { path: open[0].clone() } }
+    .No { why: if words_of(nth_var(m, 1)).is_empty() { .Absent } else { .Locked } }
+}
+
+priv fn secret_session(mut b: Bus) -> str needs { std.sys.Net, std.sys.Clock } {
+    if asked_of(mut b, call(far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), "OpenSession", [text_var("plain"), any(text_var(""))])) is .Some(m) { word_of(nth_var(m, 1)) } else { "" }
+}
+
+priv fn linux_secret(id: str, name: str) -> Secret needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let b = person_bus()
+    let got = match secret_place(mut b, id, name) {
+        .No { why } => why.clone()
+        .At { path } => {
+            let session = secret_session(mut b)
+            let m = asked_of(mut b, call(far(SECRETS, path, "org.freedesktop.Secret.Item"), "GetSecret", [Var.Path { s: session }]))
+            if move m is .Some(m) && nth_var(m, 0) is .Struct { items } && items.len() > 2 && items[2] is .Bytes { b: bytes } { .Is { text: std.text.from_utf8_lossy(bytes) } } else { .Refused }
+        }
+    }
+    bus_close(mut b)
+    got
+}
+
+priv fn linux_keep(id: str, name: str, text: str) -> Secret needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let b = person_bus()
+    let got = secret_put(mut b, id, name, text)
+    bus_close(mut b)
+    got
+}
+
+priv fn secret_put(mut b: Bus, id: str, name: str, text: str) -> Secret needs { std.sys.Net, std.sys.Clock } {
+    let m = asked_of(mut b, call(far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), "ReadAlias", [text_var("default")])) ?? return .Unavailable
+    let into = word_of(nth_var(m, 0))
+    // "/" is no collection: the person has never made one, which only a dialog of the store's can.
+    if into == "/" || into.is_empty() { return .Unavailable }
+    if property(mut b, far(SECRETS, into, "org.freedesktop.Secret.Collection"), "Locked") is .Some(v) && count_of(v) == 1 { return .Locked }
+    let session = secret_session(mut b)
+    let about: Vec<Var> = [pair("org.freedesktop.Secret.Item.Label", text_var("$id: $name")), pair("org.freedesktop.Secret.Item.Attributes", secret_name(id, name))]
+    let secret: Var = .Struct { items: [Var.Path { s: session }, .Bytes { b: [] }, .Bytes { b: std.bytes.of_str(text) }, text_var("text/plain; charset=utf8")] }
+    let done = asked_of(mut b, call(far(SECRETS, into, "org.freedesktop.Secret.Collection"), "CreateItem", [dict(move about), move secret, .Bool { on: true }])) ?? return .Refused
+    // A second name is a dialog that has to be answered first. It is not shown, and nothing was kept.
+    if word_of(nth_var(done, 0)) == "/" { .Locked } else { .Kept }
+}
+
+priv fn linux_drop(id: str, name: str) -> Secret needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let b = person_bus()
+    let got = match secret_place(mut b, id, name) {
+        .No { why } => if why is .Absent { .Dropped } else { why.clone() }
+        .At { path } => if asked_of(mut b, call(far(SECRETS, path, "org.freedesktop.Secret.Item"), "Delete", [])) is .Some(m) { if word_of(nth_var(m, 0)) == "/" { .Dropped } else { .Locked } } else { .Refused }
+    }
+    bus_close(mut b)
+    got
+}
+
+// What the app asks for.
+
+/// Does one wish. Answers the number its answer will be known by, or 0 when it is done.
+priv fn linux_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, mut o: Own<Msg>, id: str, mut out: Turn<Msg>) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    match w {
+        .Popup { p } => send(mut out, p.closed.clone())
+        .Bar => lacks(mut o, "menus", mut out)
+        .Tray => if o.tray is .Some(_) || o.linux.tray > 0 { if !tray_shown(mut o.linux) { lacks(mut o, "tray", mut out) } }
+        .Act { id: _, name } => lacks(mut o, match name { "hide:" => "hide", "miniaturize:" => "minimise", _ => "front" }, mut out)
+        .Notify { n } => {
+            let before: u64 = 0
+            for s in o.linux.notes { if s.name == n.id { before = s.number } }
+            if asked_of(mut o.linux.bus, note_mail(n, id, before.to_u32())) is .Some(m) {
+                unslip(mut o.linux.notes, n.id)
+                o.linux.notes.push(Slip { name: n.id.clone(), number: count_of(nth_var(m, 0)).to_u64() })
+                remember(mut o.notes, n)
+            } else { event(mut out, .NotShown { id: n.id.clone(), why: "this desktop shows no notifications" }) }
+        }
+        .TakeBack { id: note } => {
+            for s in o.linux.notes { if s.name == note { let _ = bus_send(mut o.linux.bus, call(far(NOTES, NOTES_AT, NOTES), "CloseNotification", [Var.U32 { n: s.number.to_u32() }])) } }
+            unslip(mut o.linux.notes, note)
+            forget(mut o.notes, note)
+        }
+        .Badge { text } => {
+            let n = whole(text)
+            launcher(mut o.linux.bus, id, [pair("count", .I64 { n: n ?? 0 }), pair("count-visible", .Bool { on: n is .Some(_) })])
+        }
+        .Progress { done } => launcher(mut o.linux.bus, id, [pair("progress", .F64 { bits: (done ?? 0.0).to_f64().to_bits() }), pair("progress-visible", .Bool { on: done is .Some(_) })])
+        .Attention => lacks(mut o, "attention", mut out)
+        .KeepSecret { name, text, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: linux_keep(id, name, text) })
+        .ReadSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: linux_secret(id, name) })
+        .DropSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: linux_drop(id, name) })
+        .OpenFiles { pick, send: m } => {
+            if panel_shown(mut o.linux, open_mail(pick), o.next) { o.next += 1; return o.next - 1 }
+            lacks(mut o, "file panels", mut out)
+            o.answers.push(Answer<Msg> { send: m.clone() })
+        }
+        .SaveFile { save, send: m } => {
+            if panel_shown(mut o.linux, save_mail(save), o.next) { o.next += 1; return o.next - 1 }
+            lacks(mut o, "file panels", mut out)
+            o.answers.push(Answer<Msg> { send: m.clone() })
+        }
+        .File { act, path } => match act {
+            .Recent => lacks(mut o, "recent documents", mut out)
+            _ => if !linux_file(mut o.linux.bus, act, path) { event(mut out, .Failed { what: file_word(act).clone(), with: path.clone() }) }
+        }
+        .CopyFiles { .. } => lacks(mut o, "files on the clipboard", mut out)
+        .CopyPicture { .. } => lacks(mut o, "pictures on the clipboard", mut out)
+        .PasteFiles { send: m } => { lacks(mut o, "files on the clipboard", mut out); o.answers.push(Answer<Msg> { send: m.clone() }) }
+        .PastePicture { send: m } => { lacks(mut o, "pictures on the clipboard", mut out); o.answers.push(Answer<Msg> { send: m.clone() }) }
+        .AtLogin { on } => {
+            let file = o.linux.login.clone()
+            let _ = try { if on { write_file(file, login_entry(id, exe()?)) } else { std.sys.Fs.remove(file)?; true } } catch { std.sys.IoError { .. } => false }
+            o.linux.news = true
+        }
+        .Awake { why } => {
+            if !o.linux.awake.is_empty() { let _ = bus_send(mut o.linux.bus, call(far(PORTAL, o.linux.awake, "org.freedesktop.portal.Request"), "Close", [])); o.linux.awake = "" }
+            if why is .Some(reason) {
+                // 4 is the machine's sleep. The display's is 8.
+                if asked_of(mut o.linux.bus, portal("Inhibit", "Inhibit", [text_var(""), .U32 { n: 4 }, dict([pair("reason", text_var(reason))])])) is .Some(m) { o.linux.awake = word_of(nth_var(m, 0)) } else { lacks(mut o, "awake", mut out) }
+            }
+        }
+        .Shortcut { keys, send: message } => {
+            let i: u64 = 0
+            while i < o.keys.len() { if o.keys[i].keys == keys { drop_at(mut o.keys, i) } else { i += 1 } }
+            if message is .Some(m) {
+                if trigger(keys) is .Some(_) { o.keys.push(Key { keys: keys.clone(), number: 0, ref: 0, send: m.clone() }) } else { event(mut out, .Failed { what: "shortcut", with: keys.clone() }) }
+            }
+            // The portal takes them all at once, so they are asked for together at the turn's end.
+            o.linux.keys_due = true
+        }
+    }
+    0
+}
+
+priv fn unslip(mut all: Vec<Slip>, name: str) {
+    let i: u64 = 0
+    while i < all.len() { if all[i].name == name { drop_at(mut all, i) } else { i += 1 } }
+}
+
+priv fn note_mail<Msg: std.Clone + std.Storable>(n: Note<Msg>, id: str, before: u32) -> Mail {
+    let acts: Vec<str> = []
+    if n.press is .Some(_) { acts.push("default"); acts.push("") }
+    for i in 0..n.buttons.len() { acts.push("$i"); acts.push(n.buttons[i].title.clone()) }
+    let hints: Vec<Var> = [pair("desktop-entry", text_var(id)), if n.sound { pair("sound-name", text_var("message-new-instant")) } else { pair("suppress-sound", .Bool { on: true }) }]
+    // The text can hold marks of its own, so what the app wrote is written as itself.
+    let text = n.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    call(far(NOTES, NOTES_AT, NOTES), "Notify", [text_var(""), .U32 { n: before }, text_var(id), text_var(n.title), text_var(text), texts_var(acts), dict(move hints), .I32 { n: -1 }])
+}
+
+/// What the docks of Ubuntu and KDE listen for. Any other desktop passes it over, and none says so.
+priv fn launcher(mut b: Bus, id: str, move about: Vec<Var>) needs { std.sys.Net } {
+    let _ = bus_send(mut b, Mail { kind: .Signal, path: "/", face: "com.canonical.Unity.LauncherEntry", member: "Update", body: [text_var("application://$id.desktop"), dict(move about)] })
+}
+
+/// The kinds of file, as the portal takes them.
+priv fn kinds_var(kinds: [str]) -> Var {
+    // Upper case is a kind of its own there: `*.[mM][dD]` is both.
+    let globs: Vec<Var> = []
+    for k in kinds {
+        let glob = "*."
+        for i in 0..k.len() { let c = k[i..i + 1]; glob.push(if std.text.lower(c) == std.text.upper(c) { c.clone() } else { "[${std.text.lower(c)}${std.text.upper(c)}]" }) }
+        globs.push(.Struct { items: [Var.U32 { n: 0 }, text_var(glob)] })
+    }
+    let names = ""
+    for k in kinds { names.push(if names.is_empty() { ".$k" } else { ", .$k" }) }
+    .List { of: "(sa(us))", items: [Var.Struct { items: [text_var(names), .List { of: "(us)", items: move globs }] }] }
+}
+
+priv fn open_mail(p: Pick) -> Mail {
+    let how: Vec<Var> = [pair("multiple", .Bool { on: p.several }), pair("directory", .Bool { on: p.folders })]
+    if !p.kinds.is_empty() { how.push(pair("filters", kinds_var(p.kinds))) }
+    portal("FileChooser", "OpenFile", [text_var(""), text_var(if p.folders { "Open Folder" } else { "Open" }), dict(move how)])
+}
+priv fn save_mail(s: Save) -> Mail {
+    let how: Vec<Var> = [pair("current_name", text_var(s.name))]
+    if !s.kinds.is_empty() { how.push(pair("filters", kinds_var(s.kinds))) }
+    portal("FileChooser", "SaveFile", [text_var(""), text_var("Save"), dict(move how)])
+}
+
+priv fn panel_shown(mut l: Linux, move m: Mail, number: u64) -> bool needs { std.sys.Net, std.sys.Clock } {
+    if asked_of(mut l.bus, move m) is .Some(got) { l.panels.push(Slip { name: word_of(nth_var(got, 0)), number }); true } else { false }
+}
+
+priv fn linux_file(mut b: Bus, act: FileAct, path: str) -> bool needs { std.sys.Process, std.sys.Net, std.sys.Clock } {
+    match act {
+        .Reveal => asked_of(mut b, call(far("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1"), "ShowItems", [texts_var([address(path)]), text_var("")])) is .Some(_) || ran("[ -e \"$$1\" ] && set -- \"$${1%/*}/\" && $OPENS", path)
+        .Trash => ran("exec gio trash -- \"$$1\"", path)
+        .Open => ran("[ -e \"$$1\" ] && $OPENS", path)
+        .Browse => browsable(path) && (asked_of(mut b, portal("OpenURI", "OpenURI", [text_var(""), text_var(path), dict([])])) is .Some(_) || ran(OPENS, path))
+        .Recent => false
+    }
+}
+
+/// Some desktops' `xdg-open` ends only when the app it opened does, so it is left to itself.
+priv const OPENS: str = "command -v xdg-open >/dev/null && { xdg-open \"$$1\" >/dev/null 2>&1 </dev/null & }"
+
+/// Runs a line of `sh` with `path` as its `$1`.
+priv fn ran(line: str, path: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", line.clone(), "sh", path.clone()]
+    cmd.timeout_ns = 10_000_000_000
+    try { let _ = std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+}
+
+// Starting at login: a file in a folder every desktop reads.
+
+priv fn autostart(config: str, home: str, id: str) -> str {
+    if config.starts_with("/") { "$config/autostart/$id.desktop" } else if home.is_empty() { "" } else { "$home/.config/autostart/$id.desktop" }
+}
+
+/// The program to start. An AppImage runs from a folder that is gone afterwards, and says where it is itself.
+priv fn exe() -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let image = std.sys.Env.var("APPIMAGE") ?? ""
+    if !image.is_empty() { return image }
+    std.sys.Process.self_path()?
+}
+
+priv fn login_entry(id: str, exe: str) -> str {
+    // Inside quotes there, these four are written with a backslash, which the file itself doubles. A percent sign is doubled.
+    let path = exe.replace("\\", "\\\\\\\\").replace("\"", "\\\\\"").replace("`", "\\\\`").replace("$$", "\\\\$$").replace("%", "%%")
+    "[Desktop Entry]\nType=Application\nName=$id\nExec=\"$path\"\nX-GNOME-Autostart-enabled=true\n"
+}
+
+// The tray: an object of the app's that the desktop reads, and a menu it draws itself.
+
+/// Says that the tray is there or changed. False when this desktop has none.
+priv fn tray_shown(mut l: Linux) -> bool needs { std.sys.Net, std.sys.Clock } {
+    l.tray += 1
+    if l.tray == 1 {
+        let name = l.bus.name
+        if asked_of(mut l.bus, call(far(WATCHER, "/StatusNotifierWatcher", WATCHER), "RegisterStatusNotifierItem", [text_var(name)])) is .Some(_) { return true }
+        l.tray = 0
+        return false
+    }
+    for m in ["NewTitle", "NewIcon", "NewToolTip"] { let _ = bus_send(mut l.bus, Mail { kind: .Signal, path: "/StatusNotifierItem", face: TRAY, member: m.clone() }) }
+    true
+}
+
+priv fn tray_about<Msg: std.Clone + std.Storable>(t: Tray<Msg>, id: str) -> Vec<Var> {
+    let no_picture = Var.List { of: "(iiay)", items: [] }
+    [
+        pair("Category", text_var("ApplicationStatus")), pair("Id", text_var(id)), pair("Status", text_var("Active")), pair("WindowId", .I32 { n: 0 }),
+        pair("Title", text_var(if t.title.is_empty() { t.tip } else { t.title })), pair("XAyatanaLabel", text_var(t.title)),
+        pair("IconName", text_var(t.icon)), pair("IconThemePath", text_var("")), pair("OverlayIconName", text_var("")), pair("AttentionIconName", text_var("")),
+        pair("IconPixmap", no_picture.clone()), pair("OverlayIconPixmap", no_picture.clone()), pair("AttentionIconPixmap", no_picture.clone()),
+        pair("ToolTip", .Struct { items: [text_var(""), move no_picture, text_var(t.tip), text_var("")] }),
+        // With no press of its own, the menu opens with either button.
+        pair("ItemIsMenu", .Bool { on: t.press is .None }), pair("Menu", .Path { s: "/MenuBar" }),
+    ]
+}
+
+/// One item as the desktop's menu has it.
+priv fn menu_about<Msg>(i: Item<Msg>, more: bool) -> Vec<Var> {
+    if i.kind is .Rule { return [pair("type", text_var("separator"))] }
+    // An underscore marks a letter there, and two are one.
+    let out: Vec<Var> = [pair("label", text_var(i.title.replace("_", "__")))]
+    if i.disabled || (!more && i.send is .None) { out.push(pair("enabled", .Bool { on: false })) }
+    if i.kind is .Check { on } { out.push(pair("toggle-type", text_var("checkmark"))); out.push(pair("toggle-state", .I32 { n: if on { 1 } else { 0 } })) }
+    if more { out.push(pair("children-display", text_var("submenu"))) }
+    out
+}
+
+/// The items inside the item `at`, which is 0 for the menu itself and one more than its place else, each with those inside it.
+priv fn menu_under<Msg>(items: [Item<Msg>], at: u64) -> Var {
+    let depth = if at == 0 { 0 } else { items[at - 1].depth + 1 }
+    let inside: Vec<Var> = []
+    let i = at
+    while i < items.len() && items[i].depth >= depth {
+        if items[i].depth == depth { inside.push(any(menu_under(items, i + 1))) }
+        i += 1
+    }
+    let about: Vec<Var> = if at == 0 { [pair("children-display", text_var("submenu"))] } else { menu_about(items[at - 1], !inside.is_empty()) }
+    .Struct { items: [Var.I32 { n: at.to_i32() }, dict(move about), .List { of: "v", items: move inside }] }
+}
+
+/// Answers what the desktop asks of the app's own objects. `.None` for what it does not have.
+priv fn answer<Msg: std.Clone + std.Storable>(mut o: Own<Msg>, id: str, m: Mail, mut out: Turn<Msg>) -> Option<Vec<Var>> {
+    let items: Vec<Item<Msg>> = if o.tray is .Some(t) { t.items.clone() } else { [] }
+    match m.member {
+        "Ping" => .Some([])
+        "Activate" => {
+            if m.path == "/StatusNotifierItem" { if o.tray is .Some(t) { send(mut out, t.press.clone()) } } else { event(mut out, .Opened { files: [], links: [] }) }
+            .Some([])
+        }
+        "Open" => { event(mut out, told_opened(given(words_of(nth_var(m, 0)), ""))); .Some([]) }
+        "SecondaryActivate" | "ContextMenu" | "Scroll" | "ActivateAction" => .Some([])
+        "GetAll" | "Get" => {
+            let all: Vec<Var> = if m.path == "/MenuBar" { [pair("Version", .U32 { n: 3 }), pair("Status", text_var("normal")), pair("TextDirection", text_var("ltr")), pair("IconThemePath", texts_var([]))] } else if o.tray is .Some(t) { tray_about(t, id) } else { [] }
+            let whole = dict(move all)
+            if m.member == "GetAll" { .Some([move whole]) } else if value_of(whole, word_of(nth_var(m, 1))) is .Some(v) { .Some([move v]) } else { .None }
+        }
+        "GetLayout" => {
+            let at = count_of(nth_var(m, 0))
+            if at < 0 || at.to_u64() > items.len() { return .None }
+            .Some([Var.U32 { n: o.linux.tray }, menu_under(items, at.to_u64())])
+        }
+        "GetGroupProperties" => {
+            let got: Vec<Var> = []
+            if nth_var(m, 0) is .List { of: _, items: ids } {
+                for i in ids {
+                    let at = count_of(i)
+                    if at > 0 && at.to_u64() <= items.len() && menu_under(items, at.to_u64()) is .Struct { items: one } { got.push(.Struct { items: [one[0].clone(), one[1].clone()] }) }
+                }
+            }
+            .Some([Var.List { of: "(ia{sv})", items: move got }])
+        }
+        "Event" => { menu_event(items, m.body, mut out); .Some([]) }
+        "EventGroup" => {
+            if nth_var(m, 0) is .List { of: _, items: all } { for e in all { if e is .Struct { items: one } { menu_event(items, one, mut out) } } }
+            .Some([Var.List { of: "i", items: [] }])
+        }
+        "AboutToShow" => .Some([Var.Bool { on: false }])
+        "AboutToShowGroup" => .Some([Var.List { of: "i", items: [] }, .List { of: "i", items: [] }])
+        _ => .None
+    }
+}
+
+priv fn menu_event<Msg: std.Clone + std.Storable>(items: [Item<Msg>], about: [Var], mut out: Turn<Msg>) {
+    if about.len() < 2 || word_of(about[1]) != "clicked" { return }
+    let at = count_of(about[0])
+    if at > 0 { send(mut out, sent(items, at.to_u64() - 1)) }
+}
+
+// Shortcuts that work in front of any app. The portal shows the person what the app asks for, who can
+// choose other keys.
+
+/// Keys as the portal takes them: "CTRL+SHIFT+space". `cmd` is Control, as it is on Linux everywhere.
+priv fn trigger(keys: str) -> Option<str> {
+    let parts = std.text.lower(keys).split("+")
+    let out = ""
+    let held = false
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if i + 1 == parts.len() {
+            if p.is_empty() { return .None }
+            out.push(match p { "enter" => "Return", "escape" => "Escape", "tab" => "Tab", "backspace" => "BackSpace", "delete" => "Delete", "up" => "Up", "down" => "Down", "left" => "Left", "right" => "Right", "home" => "Home", "end" => "End", "pageup" => "Page_Up", "pagedown" => "Page_Down", "comma" | "," => "comma", "." => "period", "/" => "slash", _ => if p.starts_with("f") && p.len() > 1 { std.text.upper(p) } else { p.clone() } })
+        } else {
+            let mark = match p { "cmd" | "ctrl" => "CTRL+", "alt" | "opt" => "ALT+", "shift" => "SHIFT+", _ => return .None }
+            if mark != "SHIFT+" { held = true }
+            if !out.contains(mark) { out.push(mark) }
+        }
+    }
+    if held { .Some(out) } else { .None }
+}
+
+/// Begins to ask for the shortcuts: first for a session, then, once that is given, for the keys in it.
+priv fn keys_asked<Msg>(mut o: Own<Msg>, mut out: Turn<Msg>) needs { std.sys.Net, std.sys.Clock } {
+    o.linux.keys_due = false
+    if !o.linux.keys.is_empty() { let _ = bus_send(mut o.linux.bus, call(far(PORTAL, o.linux.keys, "org.freedesktop.portal.Session"), "Close", [])); o.linux.keys = "" }
+    o.linux.keys_asked = ""
+    if o.keys.is_empty() { return }
+    let token = "keys${o.next}"
+    o.next += 1
+    if asked_of(mut o.linux.bus, portal("GlobalShortcuts", "CreateSession", [dict([pair("handle_token", text_var(token)), pair("session_handle_token", text_var(token))])])) is .Some(m) { o.linux.keys_asked = word_of(nth_var(m, 0)) } else { lacks(mut o, "shortcuts", mut out) }
+}
+
+/// The portal answered what it was asked of shortcuts.
+priv fn keys_given<Msg>(mut o: Own<Msg>, well: bool, about: Var, mut out: Turn<Msg>) needs { std.sys.Net, std.sys.Clock } {
+    o.linux.keys_asked = ""
+    if !well {
+        for k in o.keys { event(mut out, .Failed { what: "shortcut", with: k.keys.clone() }) }
+        return
+    }
+    // The second answer names no session: the keys are had.
+    let session = if value_of(about, "session_handle") is .Some(v) { word_of(v) } else { return }
+    o.linux.keys = session.clone()
+    let all: Vec<Var> = [Var.Struct { items: [text_var(k.keys), dict([pair("description", text_var(k.keys)), pair("preferred_trigger", text_var(trigger(k.keys) ?? ""))])] } for k in o.keys]
+    if asked_of(mut o.linux.bus, portal("GlobalShortcuts", "BindShortcuts", [Var.Path { s: session }, .List { of: "(sa{sv})", items: move all }, text_var(""), dict([])])) is .Some(m) { o.linux.keys_asked = word_of(nth_var(m, 0)) }
+}
+
+// What the desktop tells.
+
+/// Takes what came on both buses, and makes messages of it.
+priv fn linux_hear<Msg: std.Clone + std.Storable>(mut s: System<Msg>, mut out: Turn<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock } {
+    let news = s.own.linux.news
+    s.own.linux.news = false
+    if s.own.linux.keys_due { keys_asked(mut s.own, mut out) }
+    for m in bus_take(mut s.own.linux.machine) {
+        if m.member == "PrepareForSleep" { event(mut out, if count_of(nth_var(m, 0)) == 1 { .Slept } else { .Woke }) }
+        if m.member == "PropertiesChanged" || m.member == "StateChanged" { news = true }
+    }
+    for m in bus_take(mut s.own.linux.bus) {
+        if m.kind is .Call {
+            let back = if answer(mut s.own, s.id, m, mut out) is .Some(body) { Mail { kind: .Answer, reply: m.serial, to: m.from.clone(), body: move body } } else { Mail { kind: .Error, reply: m.serial, to: m.from.clone(), error: "org.freedesktop.DBus.Error.UnknownMethod", body: [text_var("There is no ${m.member} here.")] } }
+            let _ = bus_send(mut s.own.linux.bus, move back)
+            continue
+        }
+        if m.kind is .Answer | .Error { continue }
+        match m.member {
+            "Response" => {
+                let well = count_of(nth_var(m, 0)) == 0
+                if m.path == s.own.linux.keys_asked { keys_given(mut s.own, well, nth_var(m, 1), mut out) } else { panel_answered(mut s, m.path, if well { paths_in(words_of(value_of(nth_var(m, 1), "uris") ?? text_var(""))) } else { [] }, mut out) }
+            }
+            "Activated" => if word_of(nth_var(m, 0)) == s.own.linux.keys { for k in s.own.keys { if k.keys == word_of(nth_var(m, 1)) { send(mut out, .Some(k.send.clone())) } } }
+            "SettingChanged" => news = true
+            "ActionInvoked" => for n in s.own.linux.notes { if n.number == count_of(nth_var(m, 0)).to_u64() { send(mut out, pressed(s.own.notes, n.name, whole(word_of(nth_var(m, 1))))) } }
+            // The desktop's own tray came back after it was gone, and knows nothing of this app.
+            "NameOwnerChanged" => if !word_of(nth_var(m, 2)).is_empty() && s.own.tray is .Some(_) { s.own.linux.tray = 0; let _ = tray_shown(mut s.own.linux) }
+            _ => {}
+        }
+    }
+    if news { let now = linux_facts_on(mut s.own.linux); changed(mut s.facts, move now, mut out) }
+}
+
+/// A panel was closed: with files, or with none when it was cancelled.
+priv fn panel_answered<Msg: std.Clone + std.Storable>(mut s: System<Msg>, path: str, move files: Vec<str>, mut out: Turn<Msg>) {
+    let number: u64 = 0
+    for p in s.own.linux.panels { if p.name == path { number = p.number } }
+    if number == 0 { return }
+    unslip(mut s.own.linux.panels, path)
+    let i: u64 = 0
+    while i < s.asked.len() && s.asked[i].number != number { i += 1 }
+    if i == s.asked.len() { return }
+    match s.asked[i].wish {
+        .OpenFiles { pick: _, send: m } => s.own.answers.push(Answer<Msg> { send: m.clone(), files: move files })
+        .SaveFile { save: _, send: m } => s.own.answers.push(Answer<Msg> { send: m.clone(), files: move files })
+        _ => {}
+    }
+    drop_at(mut s.asked, i)
+}

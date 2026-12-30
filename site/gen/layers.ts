@@ -1,4 +1,4 @@
-import { read, there } from "./files.ts"
+import { files, read, there } from "./files.ts"
 
 // What MarrowKit is made of, a layer over another. What each needs is README.md's table, and how a
 // package is taken alone is all/package.blood: a package in no layer, or in two, stops the build.
@@ -39,7 +39,13 @@ for (const n of all) if (layers.flatMap((l) => l.parts).filter((p) => p.code ===
 const url = /source: \.Git \{ url: "(https:[^"]+)"/.exec(read("README.md"))![1]
 /** The repository's page. */
 export const repo = url.replace(/\.git$/, "")
-const lines = read("all/package.blood").split("\n").map((l) => l.trim()), line = (n: string) => lines.find((l) => l.startsWith(`Dep { name: "${n}"`))!
+const lines = read("all/package.blood").split("\n").map((l) => l.trim())
+/** The Dep an app writes for a package: all/package.blood's, with the C names the package is called back by. Blood asks those of who fetches it, and refuses them in a workspace. */
+export function line(name: string): string {
+  const said = lines.find((l) => l.startsWith(`Dep { name: "${name}"`))!
+  const back = files(name).filter((f) => f.endsWith(".blood")).flatMap((f) => [...read(f).matchAll(/^@c_fn\("(\w+)"\)/gm)].map((m) => `"${m[1]}"`))
+  return back.length ? said.replace("allow_ffi: true", `allow_ffi: true, allow_callbacks: [${back.join(", ")}]`) : said
+}
 export const draws = (name: string) => /name: "ui"/.test(read(`${name}/package.blood`))
 /** The command that brings one package, run in the app's folder. */
 export const add = (name: string) => `marrow add ${name}`

@@ -1,0 +1,63 @@
+namespace native
+
+test "a path is a file address and back, whatever is in it" {
+    assert address("/home/me/a b/привіт-1.txt") == "file:///home/me/a%20b/%D0%BF%D1%80%D0%B8%D0%B2%D1%96%D1%82-1.txt"
+    for p in ["/a", "/a b%20c?#.md", "/тест/~x_y"] { assert paths_in([address(p)]) == [p.clone()] }
+    assert paths_in(["https://example.com/a"]).is_empty()
+}
+
+test "the language is the first that names one" {
+    assert language_in("", "", "en_US.UTF-8") == ("en", "US") && language_in("uk:en", "", "en_GB.UTF-8") == ("uk", "GB")
+    assert language_in("", "de_AT@euro", "en_US") == ("de", "AT") && language_in("", "C.UTF-8", "") == ("en", "") && language_in("", "", "POSIX") == ("en", "")
+}
+
+test "the distribution's own file is read" {
+    let text = "PRETTY_NAME=\"Ubuntu 24.04 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID='24.04'\nID=ubuntu\n"
+    assert field(text, "NAME") == "Ubuntu" && field(text, "VERSION_ID") == "24.04" && field(text, "NO") == ""
+}
+
+fn colour_of(r: f64) -> Var { any(.Struct { items: [Var.F64 { bits: r.to_bits() }, .F64 { bits: 0.5f64.to_bits() }, .F64 { bits: 0.0f64.to_bits() }] }) }
+
+test "how the person likes things to look is read from the portal's settings" {
+    let ours: Vec<Var> = [pair("color-scheme", .U32 { n: 1 }), pair("contrast", .U32 { n: 1 }), pair("accent-color", colour_of(1.0))]
+    let all = Var.List { of: "{sa{sv}}", items: [Var.Pair { kv: [text_var("org.freedesktop.appearance"), dict(move ours)] }, .Pair { kv: [text_var("org.gnome.desktop.interface"), dict([pair("enable-animations", .Bool { on: false })])] }] }
+    let f = Facts {}
+    looks(mut f, all)
+    assert f.dark && f.contrast && f.still && f.accent == .Some((255u8, 128u8, 0u8))
+    // Out of the range, the person chose none.
+    assert colour(colour_of(-1.0)) == .None
+}
+
+test "the file that starts the app at login holds any path" {
+    assert login_entry("com.example.notes", "/opt/My $$Notes/100%") == "[Desktop Entry]\nType=Application\nName=com.example.notes\nExec=\"/opt/My \\\\$$Notes/100%%\"\nX-GNOME-Autostart-enabled=true\n"
+    assert autostart("", "/home/me", "a.b") == "/home/me/.config/autostart/a.b.desktop" && autostart("/c", "/home/me", "a.b") == "/c/autostart/a.b.desktop" && autostart("rel", "", "a.b") == ""
+}
+
+test "keys are written as the portal has them" {
+    assert trigger("cmd+shift+space") == .Some("CTRL+SHIFT+space") && trigger("ctrl+alt+f3") == .Some("CTRL+ALT+F3") && trigger("alt+up") == .Some("ALT+Up")
+    assert trigger("shift+a") == .None && trigger("a") == .None && trigger("hyper+a") == .None && trigger("cmd+") == .None
+}
+
+test "the tray's menu is a tree, each item with those inside it" {
+    let sub = Item<u64> { title: "Open _recent" }
+    let inner = item("notes.md", "", 2u64)
+    inner.depth = 1
+    let items = [item("New", "", 1u64), move sub, move inner, rule<u64>(), check("Sync", "", true, 3u64)]
+    let menu = menu_under(items, 0)
+    if menu is .Struct { items: top } {
+        assert count_of(top[0]) == 0
+        if top[2] is .List { of: _, items: inside } {
+            assert inside.len() == 4
+            if inside[1] is .Any { v } && v[0] is .Struct { items: two } {
+                assert count_of(two[0]) == 2 && word_of(value_of(two[1], "label") ?? any(text_var(""))) == "Open __recent" && word_of(value_of(two[1], "children-display") ?? any(text_var(""))) == "submenu"
+            }
+            if inside[3] is .Any { v } && v[0] is .Struct { items: last } { assert count_of(last[0]) == 5 && count_of(value_of(last[1], "toggle-state") ?? any(text_var(""))) == 1 }
+        }
+    }
+    let out = Turn<u64> { hear: |move _e| .None }
+    menu_event(items, [Var.I32 { n: 3 }, text_var("clicked")], mut out)
+    menu_event(items, [Var.I32 { n: 3 }, text_var("hovered")], mut out)
+    menu_event(items, [Var.I32 { n: 99 }, text_var("clicked")], mut out)
+    menu_event(items, [Var.I32 { n: 0 }, text_var("clicked")], mut out)
+    assert out.msgs == [2]
+}

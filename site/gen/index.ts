@@ -22,7 +22,7 @@ import type { Entry } from "../src/finder.tsx"
 export const SECTIONS = [
   { name: "Start", groups: ["Begin", "Build", "Release", "More on releasing", "Advanced"] },
   { name: "Components", groups: ["Overview", "Foundations", "Components"] },
-  { name: "Packages", groups: ["About packages", "For your app", "For tests and pictures"] },
+  { name: "Packages", groups: ["About packages", "For your app", "The system", "For tests and pictures"] },
 ]
 /** A page of a section that the bar names beside the sections. */
 const DOORS = [{ name: "Cloud", to: "/cloud" }]
