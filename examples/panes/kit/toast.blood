@@ -29,16 +29,18 @@ fn toast_mark_of(kind: prim.ToastKind, t: Theme) -> (str, ui.Color) {
     }
 }
 
-/// A toast laid out: the width of its words, the lines of its detail, and its height.
-priv struct ToastFit { words: f32, lines: Vec<str>, h: f32 }
+/// A toast laid out: the width of its words, the lines of its detail, its height, and its action's
+/// label, cut when it would leave the words no room.
+priv struct ToastFit { words: f32, lines: Vec<str>, h: f32, action: str }
 
 priv fn toast_laid<Msg: std.Clone>(mut v: ui.View<Msg>, it: prim.Toast, w: f32, t: Theme) -> ToastFit {
     let mark = if it.kind == prim.ToastKind.Plain { 0.0 } else { 16.0 + SPACE_4 }
-    let act = if it.action.is_empty() { 0.0 } else { button_width(mut v, "", it.action, .Sm, t) + SPACE_4 }
+    let action = prim.ellipsize(mut v, it.action, ui.Font.sized(TEXT_SM, t.faces.strong), w * 0.35)
+    let act = if action.is_empty() { 0.0 } else { button_width(mut v, "", action, .Sm, t) + SPACE_4 }
     let words = std.f32.max(w - SPACE_6 - SPACE_4 - HAIRLINE * 2.0 - mark - act - H_SM - SPACE_4, 0.0)
     let lines: Vec<str> = if it.detail.is_empty() { [] } else { wrapped(mut v, it.detail, ui.Font.sized(TEXT_SM, t.faces.text), words) }
     let h = std.f32.max(NOTICE_TITLE + lines.len().to_f32() * NOTICE_LINE, H_SM) + SPACE_4 * 2.0 + HAIRLINE * 2.0
-    ToastFit { words, lines, h }
+    ToastFit { words, lines, h, action }
 }
 
 /// Draws the root's toasts. Each is a card with the mark of its kind, its title, its detail below in
@@ -72,22 +74,24 @@ pub fn toasts<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Th
             let back = ups.len() - 1 - k
             let i = front - back
             let whole = r.toasts.open || back == 0
-            let inset = if r.toasts.open { 0.0 } else { TOAST_PEEK * back.to_f32() }
+            let id = items[i].id
+            let up = goes(mut v, "up$id", ups[back], SWIFT)
+            let inset = goes(mut v, "in$id", if r.toasts.open { 0.0 } else { TOAST_PEEK * back.to_f32() }, SWIFT)
+            let h = goes(mut v, "h$id", if r.toasts.open { all[i].h } else { all[front].h }, SWIFT)
             let from = if items[i].elapsed_ms < TOAST_LANDS { rise } else { 0.0 }
-            v.col_ix(items[i].id, ui.Box {
-                style: v.style(glides(SWIFT, comes(.Some(from), t.now.still, ui.Style { pad: ui.Insets { right: TOAST_EDGE + inset, bottom: TOAST_EDGE + ups[back] } }))),
+            v.col_ix(id, ui.Box {
+                style: v.style(glides(SWIFT, comes(.Some(from), t.now.still, ui.Style { pad: ui.Insets { right: TOAST_EDGE + inset, bottom: TOAST_EDGE + up } }))),
                 w: .Fill,
                 h: .Fill,
                 align: .End,
                 justify: .End,
             }) { mut v =>
                 v.stack("card", ui.Box {
-                    style: v.style(glides(SWIFT, ui.Style { overlay: true, clip_children: true, ..raised_surface(t) })),
+                    style: v.style(ui.Style { overlay: true, clip_children: true, ..raised_surface(t) }),
                     w: .Fixed { pt: w - inset * 2.0 },
-                    h: .Fixed { pt: if r.toasts.open { all[i].h } else { all[front].h } },
+                    h: .Fixed { pt: h },
                 }) { mut v =>
-                    v.spring_size()
-                    prim.toast_mark(mut v, items[i].id)
+                    prim.toast_mark(mut v, id)
                     // Behind another it is only a card: nothing in it can be read, or reached by Tab.
                     if whole { toast_in(mut v, items[i], all[i], t, wrap) }
                 }
@@ -118,7 +122,7 @@ priv fn toast_in<Msg: std.Clone>(mut v: ui.View<Msg>, it: prim.Toast, l: ToastFi
         }
         if !it.action.is_empty() {
             let said = if it.key.is_empty() { it.action.clone() } else { it.key.clone() }
-            button(mut v, "action", it.action, .Some(wrap(prim.RootMsg.ToastAct { id: it.id, key: said })), t, kind: .Outline, size: .Sm)
+            button(mut v, "action", l.action, .Some(wrap(prim.RootMsg.ToastAct { id: it.id, key: said })), t, kind: .Outline, size: .Sm, name: it.action.clone())
         }
         button(mut v, "dismiss", "Dismiss", .Some(wrap(prim.RootMsg.Untoast { id: it.id })), t, symbol: "xmark", kind: .Ghost, size: .IconSm)
     }
