@@ -1,6 +1,6 @@
 # MarrowKit on Windows, a part at a time. .github/workflows/windows.yml runs it; on a Windows machine it is the same:
 #   pwsh -File proof/windows.ps1 setup      Blood of workspace.blood, by its SHA-256, and Visual Studio's C tools (a runner only)
-#   pwsh -File proof/windows.ps1 libraries | examples | window | marrow
+#   pwsh -File proof/windows.ps1 libraries | examples | window | titlebar | marrow
 # What a command says is in out/<part>/, a file a command. Every one is run, and then the part fails if any did.
 param([Parameter(Mandatory)][string]$Part)
 $ErrorActionPreference = 'Stop'
@@ -172,12 +172,14 @@ function Packed([string]$dist, [string]$title, [string]$program, [string]$label)
   OnScreen "$to/$title/current/$program.exe" 'light' $label
 }
 
+. (Join-Path $PSScriptRoot 'windows_bar.ps1')
 switch ($Part) {
   'setup' { Setup; exit 0 }
   'libraries' { Libraries }
   'examples' { Examples }
   'window' { Window }
   'marrow' { Marrow }
+  'titlebar' { TitleBar }
   default { throw "no part $Part" }
 }
 Done
