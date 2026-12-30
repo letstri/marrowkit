@@ -38,7 +38,7 @@ And draw what `error` answers. Work out what is wrong once for each drawing, and
 ```blood file=examples/small/forms.blood region=draw
 ```
 
-That is a whole form without the components. With them, the error goes into [`labelled`](/components/labelled), and the keyboard to a field by the root's `give`. The form of section 58 in [examples/everything](https://github.com/wannabespace/marrowkit/tree/main/examples/everything) is written so.
+That is a whole form without the components. With them, the error goes into [`labelled`](/components/field), and the keyboard to a field by the root's `give`. The form of section 58 in [examples/everything](https://github.com/wannabespace/marrowkit/tree/main/examples/everything) is written so.
 
 ## When an error shows
 
