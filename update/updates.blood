@@ -133,13 +133,14 @@ priv fn Updates.busy(u: Updates, role: str) -> bool { u.roles.contains(role) }
 /// prints.
 priv fn Updates.start(mut u: Updates, role: str, how: str) -> bool needs { std.sys.Process } {
     let program = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => return false }
+    if windows() { program = slashes(program) }
     let cut = program.rfind("/") ?? return false
     let dir = program[0..cut].clone()
     // A Linux package's own launcher would put a role on a mount that goes away with the app, so
     // the role is started through "start" instead.
     if dir.ends_with("/lib${program[cut..program.len()]}") { program = "${dir}/start" }
     // A program run from its source has nothing to update.
-    else if !dir.ends_with(".app/Contents/MacOS") { return false }
+    else if !dir.ends_with(if windows() { "/current" } else { ".app/Contents/MacOS" }) { return false }
     let cmd = std.sys.command(program)
     for w in [WORD.clone(), role.clone(), "${std.sys.Process.pid()}", u.settings.channel.clone(), how.clone()] {
         std.sys.arg(mut cmd, w)
@@ -150,7 +151,8 @@ priv fn Updates.start(mut u: Updates, role: str, how: str) -> bool needs { std.s
         stderr: .Null,
         own_group: true,
         reset_sigpipe: true,
-        detached: true,
+        // Windows ends what a role started only with a role that is not on its own, and a fetch never outlives the app.
+        detached: !windows() || role != "fetch",
     })?) } catch { std.sys.IoError { .. } => return false }
     u.roles.push(role.clone())
     u.heard.push(std.bytes.Bytes.new())

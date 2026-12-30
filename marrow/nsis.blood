@@ -1,0 +1,233 @@
+namespace marrow
+
+// The installer of a Windows app: one program that asks nothing and no administrator. It puts the app in the person's own folder of
+// programs, in the Start menu and in the list of installed apps, and has Windows open the app's links and documents with it. It
+// is made by NSIS, which marrow fetches by its version and holds to a checksum.
+
+priv const NSIS: str = "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip"
+priv const NSIS_SUM: str = "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8"
+
+/// A text as NSIS has it between quotes.
+fn nsis_text(s: str) -> str { s.replace("$$", "$$$$").replace("\"", "$$\\\"").replace("\n", " ") }
+
+/// A path with the slashes NSIS reads.
+priv fn backslashes(path: str) -> str { path.replace("/", "\\") }
+
+/// Where a document's kind stands in the registry.
+priv fn kind_key(app: App, extension: str) -> str { "${app.id}.${extension}" }
+
+/// The version as four numbers, which is how a program of Windows says it.
+priv fn four_numbers(version: str) -> str {
+    let n: Vec<str> = []
+    for p in version.split("-")[0].split(".") { if n.len() < 4 { n.push("${number(p)}") } }
+    for _ in n.len()..4 { n.push("0") }
+    std.text.join(n, ".")
+}
+
+/// Puts the app's folder aside once none of its programs runs, and asks the person to close the app until then. Windows lets a folder be
+/// renamed under a running program, but not that program be written to, so each is opened as if to write.
+priv fn freed(name: str, what: str, programs: Vec<str>) -> str {
+    let tried = ""
+    for p in programs { tried.push("  $${If} $${FileExists} \"$$INSTDIR\\current\\$p.exe\"\n    FileOpen $$0 \"$$INSTDIR\\current\\$p.exe\" a\n    $${If} $${Errors}\n      Goto open\n    $${EndIf}\n    FileClose $$0\n  $${EndIf}\n") }
+    "  again:
+  ClearErrors
+$tried  $${If} $${FileExists} \"$$INSTDIR\\current\\*.*\"
+    RMDir /r \"$$INSTDIR\\previous\"
+    Rename \"$$INSTDIR\\current\" \"$$INSTDIR\\previous\"
+    $${If} $${Errors}
+      open:
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"$name is open. Close it to $what it.\" /SD IDCANCEL IDRETRY again
+      SetErrorLevel 2
+      Quit
+    $${EndIf}
+  $${EndIf}
+"
+}
+
+/// The files an installer is made with: `from` is the app's folder, `icon` an .ico or "", `out` the installer. `signer` signs
+/// the program that removes the app, which only NSIS has in its hands.
+struct Nsis { from: str, icon: str, out: str, signer: str }
+
+/// The script NSIS makes the installer of.
+fn nsis_script(app: App, f: Facts, w: Nsis) -> str {
+    let (from, icon, out, signer) = (w.from.clone(), w.icon.clone(), w.out.clone(), w.signer.clone())
+    let name = nsis_text(app.name)
+    let id = nsis_text(app.id)
+    let run = "$$INSTDIR\\current\\${f.exe}.exe"
+    let maker = nsis_text(if app.linux.maker.is_empty() { app.name.clone() } else { app.linux.maker.split("<")[0].trim().clone() })
+    let least = f.min_os.split(".")
+    let programs: Vec<str> = [f.exe.clone()]
+    for h in app.helpers { programs.push(h.name.clone()) }
+    let kinds = ""
+    let gone = ""
+    for s in app.schemes {
+        let at = "Software\\Classes\\${s.lower()}"
+        kinds.push("  WriteRegStr HKCU \"$at\" \"\" \"URL:$name\"\n  WriteRegStr HKCU \"$at\" \"URL Protocol\" \"\"\n  WriteRegStr HKCU \"$at\\shell\\open\\command\" \"\" '\"$run\" \"%1\"'\n")
+        gone.push("  ReadRegStr $$0 HKCU \"$at\\shell\\open\\command\" \"\"\n  $${If} $$0 == '\"$run\" \"%1\"'\n    DeleteRegKey HKCU \"$at\"\n  $${EndIf}\n")
+    }
+    for d in app.documents {
+        for e in d.extensions {
+            let kind = nsis_text(kind_key(app, e))
+            kinds.push("  WriteRegStr HKCU \"Software\\Classes\\$kind\" \"\" \"${nsis_text(d.name)}\"\n  WriteRegStr HKCU \"Software\\Classes\\$kind\\DefaultIcon\" \"\" \"$run,0\"\n  WriteRegStr HKCU \"Software\\Classes\\$kind\\shell\\open\\command\" \"\" '\"$run\" \"%1\"'\n  WriteRegStr HKCU \"Software\\Classes\\.$e\\OpenWithProgids\" \"$kind\" \"\"\n")
+            gone.push("  DeleteRegKey HKCU \"Software\\Classes\\$kind\"\n  DeleteRegValue HKCU \"Software\\Classes\\.$e\\OpenWithProgids\" \"$kind\"\n")
+        }
+    }
+    let list = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$id"
+    let pictured = if icon.is_empty() { "" } else { "Icon \"${backslashes(icon)}\"\nUninstallIcon \"${backslashes(icon)}\"\n" }
+    let signed = if signer.is_empty() { "" } else { "!uninstfinalize 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"${backslashes(signer)}\" \"%1\"' = 0\n" }
+    "Unicode true
+ManifestDPIAware true
+ManifestSupportedOS all
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+Name \"$name\"
+OutFile \"${backslashes(out)}\"
+${signed}InstallDir \"$$LOCALAPPDATA\\Programs\\$name\"
+AllowSkipFiles off
+BrandingText \" \"
+AutoCloseWindow true
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
+${pictured}VIProductVersion \"${four_numbers(f.version)}\"
+VIAddVersionKey /LANG=1033 \"ProductName\" \"$name\"
+VIAddVersionKey /LANG=1033 \"FileDescription\" \"$name\"
+VIAddVersionKey /LANG=1033 \"FileVersion\" \"${f.version}\"
+VIAddVersionKey /LANG=1033 \"ProductVersion\" \"${f.version}\"
+VIAddVersionKey /LANG=1033 \"CompanyName\" \"$maker\"
+VIAddVersionKey /LANG=1033 \"LegalCopyright\" \"${nsis_text(app.copyright)}\"
+!include LogicLib.nsh
+!include FileFunc.nsh
+!include WinVer.nsh
+!include x64.nsh
+!include Win\\COM.nsh
+!include Win\\Propkey.nsh
+Page instfiles
+UninstPage uninstConfirm
+UninstPage instfiles
+
+Function .onInit
+  $${IfNot} $${RunningX64}
+  $${OrIfNot} $${AtLeastBuild} ${least[least.len() - 1]}
+    MessageBox MB_OK|MB_ICONSTOP \"$name needs Windows 10 version 22H2 or newer, on an x64 computer.\" /SD IDOK
+    SetErrorLevel 3
+    Quit
+  $${EndIf}
+FunctionEnd
+
+Section
+${freed(name, "install", programs)}  SetOutPath \"$$INSTDIR\\current\"
+  File /r \"${backslashes(from)}\\*.*\"
+  SetOutPath \"$$INSTDIR\"
+  RMDir /r \"$$INSTDIR\\previous\"
+  WriteUninstaller \"$$INSTDIR\\uninstall.exe\"
+  SetOutPath \"$$PROFILE\"
+  CreateShortcut \"$$SMPROGRAMS\\$name.lnk\" \"$run\"
+  ; The shortcut says which app it is, so that the taskbar keeps the app's windows with it, and a notification has a name.
+  !insertmacro ComHlpr_CreateInProcInstance $${CLSID_ShellLink} $${IID_IShellLink} r0 \"\"
+  $${If} $$0 P<> 0
+    $${IUnknown::QueryInterface} $$0 '(\"$${IID_IPersistFile}\",.r1)'
+    $${If} $$1 P<> 0
+      $${IPersistFile::Load} $$1 '(\"$$SMPROGRAMS\\$name.lnk\",$${STGM_READWRITE})'
+      $${IUnknown::QueryInterface} $$0 '(\"$${IID_IPropertyStore}\",.r2)'
+      $${If} $$2 P<> 0
+        System::Call 'Oleaut32::SysAllocString(w \"$id\")p.r3'
+        System::Call '*$${SYSSTRUCT_PROPERTYKEY}($${PKEY_AppUserModel_ID})p.r4'
+        System::Call '*$${SYSSTRUCT_PROPVARIANT}($${VT_BSTR},,&i4 $$3)p.r5'
+        $${IPropertyStore::SetValue} $$2 '($$4,$$5)'
+        $${IPropertyStore::Commit} $$2 \"\"
+        $${IUnknown::Release} $$2 \"\"
+        System::Call 'Oleaut32::SysFreeString(p $$3)'
+        System::Free $$4
+        System::Free $$5
+        $${IPersistFile::Save} $$1 '(\"$$SMPROGRAMS\\$name.lnk\",1)'
+      $${EndIf}
+      $${IUnknown::Release} $$1 \"\"
+    $${EndIf}
+    $${IUnknown::Release} $$0 \"\"
+  $${EndIf}
+  WriteRegStr HKCU \"Software\\Classes\\AppUserModelId\\$id\" \"DisplayName\" \"$name\"
+  ; A press on a notification opens a link of the app's own.
+  WriteRegStr HKCU \"Software\\Classes\\$id\" \"\" \"URL:$name\"
+  WriteRegStr HKCU \"Software\\Classes\\$id\" \"URL Protocol\" \"\"
+  WriteRegStr HKCU \"Software\\Classes\\$id\\shell\\open\\command\" \"\" '\"$run\" \"%1\"'
+  WriteRegStr HKCU \"$list\" \"DisplayName\" \"$name\"
+  WriteRegStr HKCU \"$list\" \"DisplayVersion\" \"${f.version}\"
+  WriteRegStr HKCU \"$list\" \"Publisher\" \"$maker\"
+  WriteRegStr HKCU \"$list\" \"DisplayIcon\" \"$run,0\"
+  WriteRegStr HKCU \"$list\" \"InstallLocation\" \"$$INSTDIR\"
+  WriteRegStr HKCU \"$list\" \"UninstallString\" '\"$$INSTDIR\\uninstall.exe\"'
+  WriteRegStr HKCU \"$list\" \"QuietUninstallString\" '\"$$INSTDIR\\uninstall.exe\" /S'
+  WriteRegDWORD HKCU \"$list\" \"NoModify\" 1
+  WriteRegDWORD HKCU \"$list\" \"NoRepair\" 1
+  $${GetSize} \"$$INSTDIR\\current\" \"/S=0K\" $$0 $$1 $$2
+  WriteRegDWORD HKCU \"$list\" \"EstimatedSize\" $$0
+$kinds  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+SectionEnd
+
+Function .onInstSuccess
+  $${IfNot} $${Silent}
+    Exec '\"$run\"'
+  $${EndIf}
+FunctionEnd
+
+; A file could not be written, so what was there goes back.
+Function .onInstFailed
+  SetOutPath \"$$INSTDIR\"
+  $${If} $${FileExists} \"$$INSTDIR\\previous\\*.*\"
+    RMDir /r \"$$INSTDIR\\current\"
+    Rename \"$$INSTDIR\\previous\" \"$$INSTDIR\\current\"
+  $${EndIf}
+FunctionEnd
+
+Section Uninstall
+${freed(name, "remove", programs)}  SetOutPath \"$$TEMP\"
+  RMDir /r \"$$INSTDIR\\previous\"
+  Delete \"$$INSTDIR\\uninstall.exe\"
+  RMDir \"$$INSTDIR\"
+  Delete \"$$SMPROGRAMS\\$name.lnk\"
+  ; The updater's folder goes. What the app keeps for the person stays.
+  RMDir /r \"$$LOCALAPPDATA\\$id\\update\"
+  RMDir \"$$LOCALAPPDATA\\$id\"
+  DeleteRegKey HKCU \"$list\"
+  DeleteRegKey HKCU \"Software\\Classes\\AppUserModelId\\$id\"
+  DeleteRegKey HKCU \"Software\\Classes\\$id\"
+  DeleteRegValue HKCU \"Software\\Microsoft\\Windows\\CurrentVersion\\Run\" \"$id\"
+$gone  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+SectionEnd
+"
+}
+
+/// NSIS, fetched once and kept in the person's cache. Returns its compiler.
+priv fn nsis() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let to = "${cache()}/nsis-${NSIS_SUM[0..16]}"
+    let made = "$to/nsis-3.13/makensis.exe"
+    if exists(made) { return made }
+    let _ = sh(["mkdir", "-p", cache()], "")?
+    try { let _ = sh([system_tool("curl.exe"), "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "-o", "$to.zip", NSIS.clone()], "")? } catch {
+        Stop { .. } => fail Stop { why: "NSIS, which makes the installer, could not be fetched from sourceforge.net", code: 4, next: "the same command again" },
+    }
+    if !capture(["sha256sum", "$to.zip"], "").contains(NSIS_SUM) {
+        let _ = capture(["rm", "-f", "$to.zip"], "")
+        fail Stop { why: "the NSIS that was fetched is not the one marrow knows, so it was thrown away" }
+    }
+    let _ = sh(["rm", "-rf", "$to.part"], "")?
+    let _ = sh(["mkdir", "-p", "$to.part"], "")?
+    let _ = sh([system_tool("tar.exe"), "-xf", "$to.zip", "-C", "$to.part"], "")?
+    let _ = sh(["mv", "$to.part", to.clone()], "")?
+    let _ = sh(["rm", "-f", "$to.zip"], "")?
+    made
+}
+
+/// A tool Windows itself brings: Git has programs of the same names.
+priv fn system_tool(name: str) -> str needs { std.sys.Env } { "${slashes(env("SystemRoot"))}/System32/$name" }
+
+/// Makes the installer in dist, and returns its name.
+priv fn installer(app: App, c: Ctx, f: Facts) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let name = artifact(app, f, "exe")
+    let icon = windows_ico(app, c)
+    let script = "${c.dist}/.marrow/installer.nsi"
+    write_file(script, nsis_script(app, f, Nsis { from: windows_home(app, c), icon, out: "${c.dist}/$name", signer: signer_of(c) }))?
+    let _ = sh([nsis()?, "/V2", "/INPUTCHARSET", "UTF8", script], "")?
+    certified(c, ["${c.dist}/$name"])?
+    name
+}

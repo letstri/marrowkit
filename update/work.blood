@@ -13,8 +13,8 @@ namespace update
 // Each role checks everything it reads for itself and never trusts what another role wrote.
 //
 // It writes only in the folder "update" inside the app's own data folder
-// (Application Support/<id>, ~/.local/share/<id>), plus the one swap of the app itself (a bundle
-// or an AppImage). Two lock files keep the roles apart, across every copy and every start of one
+// (Application Support/<id>, ~/.local/share/<id>, %LOCALAPPDATA%/<id>), plus the one swap of the app itself (a
+// bundle, an AppImage or a folder: win.blood). Two lock files keep the roles apart, across every copy and every start of one
 // app: "lock" guards the folder's contents and the swap, and is never held during a network
 // request; "net" allows one download at a time.
 
@@ -53,6 +53,10 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
     let role = std.sys.Env.arg(1) ?? ""
     let pid = std.num.parse_u64(std.sys.Env.arg(2) ?? "") ?? 0
     let how = std.sys.Env.arg(4) ?? ""
+    if role == "mend" {
+        if windows() { mend() }
+        return 0
+    }
     let h = match here(std.sys.Env.arg(3) ?? "") {
         .Ok(h) => h,
         .Err(why) => {
@@ -78,6 +82,10 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
         net.release()
         return 0
     }
+    if windows() && role == "install" && aside_for().is_empty() {
+        if !aside(h, role, pid, how) && gone_by(pid) { resume(h, how, false) }
+        return 0
+    }
     if role == "install" && !gone_by(pid) { return 0 }
     // The old build's watcher holds the lock while it watches the new build's first start, so tell
     // the new build at once that it is on trial.
@@ -86,6 +94,13 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
         if first { let _ = tell(Told { what: "trial" }) }
         // The app has quit so that it could be restarted, so restart it as it is.
         if role == "install" { resume(h, how, false) }
+        return 0
+    }
+    if windows() && first && aside_for().is_empty() && there("${h.dir}/trial") {
+        // This build may have to be swapped back, and it runs from the folder that would move.
+        let _ = tell(Told { what: "trial" })
+        held.release()
+        let _ = aside(h, role, pid, how)
         return 0
     }
     if role == "look" { look(h, pid, how) }
@@ -125,6 +140,12 @@ priv fn summing(path: str) -> Vec<str> {
 priv fn command(words: Vec<str>) -> std.sys.Command needs { std.sys.Env } {
     let cmd = std.sys.command(words[0])
     for x in words.slice(1, words.len()) { std.sys.arg(mut cmd, x) }
+    if windows() {
+        cmd.env = .Some(win_env())
+        std.sys.in_dir(mut cmd, std.sys.Env.var("USERPROFILE") ?? system32(""))
+        cmd.stderr = std.sys.Stream.Null
+        return cmd
+    }
     let env: Vec<str> = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=${if linux() { "C.UTF-8" } else { "en_US.UTF-8" }}", "HOME=${std.sys.Env.var("HOME") ?? "/"}", "TMPDIR=${std.sys.Env.var("TMPDIR") ?? "/tmp"}"]
     cmd.env = .Some(env)
     std.sys.in_dir(mut cmd, "/")
@@ -158,7 +179,8 @@ priv fn moved(from: str, to: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.rename(from, to)?; true } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn exchanged(a: str, b: str) -> bool needs { std.sys.Fs } {
+priv fn exchanged(a: str, b: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if windows() { return win_exchanged(a, b) }
     try { std.sys.Fs.exchange(a, b)?; true } catch { std.sys.IoError { .. } => false }
 }
 
@@ -187,10 +209,16 @@ priv fn size_of(path: str) -> u64 needs { std.sys.Fs } { if stat_of(path) is .So
 
 /// The SHA-256 of `text`, which is already in memory, so no file is read twice.
 priv fn sum_of(text: str) -> str needs { std.sys.Process, std.sys.Env } {
+    if windows() { return own_sum(text) }
     let kid = try { std.sys.spawn_stdin(command(summing("-")))? } catch { std.sys.IoError { .. } => return "" }
     let _ = try { kid.write_all(std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
     let out = try { kid.close()? } catch { std.sys.IoError { .. } => return "" }
     first_sum(out.stdout)
+}
+
+/// The SHA-256 of the file at `path`, or "".
+priv fn sum_at(path: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if windows() { own_sum_at(path) } else { first_sum(ran(summing(path)).1) }
 }
 
 priv fn first_sum(said: str) -> str {
@@ -213,7 +241,7 @@ priv const NO_KEY: str = "This copy was made without its maker's key, so it does
 priv const NO_TOOLS: str = "Updates need curl and openssl, and one of them is not installed."
 priv const FAR: str = "Move the app to a folder of yours, on the disk your home folder is on: where it is now it cannot update itself."
 
-/// What a Linux package says about itself, in a file beside its program. marrow writes that file.
+/// What a Linux package or a Windows folder says about itself, in a file beside its program. marrow writes that file.
 @derive(std.Json, Eq)
 struct About {
     id: str
@@ -224,7 +252,7 @@ struct About {
     updates: str = ""
     /// The public half of the maker's key, in base64, or "" for none.
     key: str = ""
-    /// The package format: "appimage" or "deb".
+    /// The package format: "appimage" or "deb", or "folder" on Windows.
     packed: str
 }
 
@@ -252,6 +280,7 @@ priv fn value_of(info: str, key: str) -> str {
 /// What to swap and what to start: on a Mac the bundle and the program inside it, on Linux the
 /// AppImage for both.
 priv fn place() -> Option<(str, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if windows() { return win_place() }
     let program = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return .None }
     if linux() {
         let file = image_of(program) ?? return .None
@@ -265,8 +294,12 @@ priv fn place() -> Option<(str, str)> needs { std.sys.Fs, std.sys.Process, std.s
 /// The folder where this app keeps its data. It is created if it is missing.
 priv fn dir_of(id: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? ""
-    if !home.starts_with("/") { return .None }
     let above = "${home}/Library/Application Support"
+    if windows() {
+        // Not the folder that follows a person from one computer to another.
+        above = slashes(std.sys.Env.var("LOCALAPPDATA") ?? "")
+        if above.is_empty() { return .None }
+    } else if !home.starts_with("/") { return .None }
     if linux() {
         above = std.sys.Env.var("XDG_DATA_HOME") ?? ""
         if !above.starts_with("/") { above = "${home}/.local/share" }
@@ -286,6 +319,7 @@ priv fn dir_of(id: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.
 priv fn about(program: str, bundle: str) -> Option<About> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     if linux() { return about_of(program) }
     if bundle.is_empty() { return .None }
+    if windows() { return try { .Some(std.json.decode<About>(text_of("${bundle}/about.json", 65536))?) } catch { std.json.Bad { .. } => .None } }
     let info = ran(["/usr/bin/plutil", "-convert", "json", "-o", "-", "${bundle}/Contents/Info.plist"]).1
     .Some(About {
         id: value_of(info, "CFBundleIdentifier"),
@@ -299,9 +333,11 @@ priv fn about(program: str, bundle: str) -> Option<About> needs { std.sys.Fs, st
 }
 
 /// The system version that a feed's minimum is compared with: the macOS version, or the C
-/// library's, such as "glibc 2.35".
+/// library's, such as "glibc 2.35", or Windows' with its build, such as 10.0.26100.
 priv fn system_of() -> str needs { std.sys.Process, std.sys.Env } {
-    if linux() {
+    if windows() {
+        version_in(ran([shell(), "/d", "/c", "ver"]).1)
+    } else if linux() {
         ran(["/usr/bin/getconf", "GNU_LIBC_VERSION"]).1.trim().replace("glibc ", "")
     } else {
         ran(["/usr/bin/sw_vers", "-productVersion"]).1.trim().clone()
@@ -320,15 +356,16 @@ priv fn here(channel: str) -> Result<Here, str> needs { std.sys.Fs, std.sys.Proc
     if !made_of(line, "-") || line.starts_with("-") { return .Err(NO_FEED.clone()) }
     // The architecture of the program that is running. An Intel build counts as Intel even on an
     // Apple silicon Mac.
-    let intel = std.os.host_arch() is .Some(cpu) && cpu is .X86_64
-    let arch = if !intel { "arm64" } else if linux() { "x64" } else { "x86_64" }
+    // Blood builds only x64 for Windows, and cannot say there what runs it.
+    let intel = windows() || (std.os.host_arch() is .Some(cpu) && cpu is .X86_64)
+    let arch = if !intel { "arm64" } else if by_key() { "x64" } else { "x86_64" }
     let dir = dir_of(a.id) ?? return .Err(NO_PLACE.clone())
     let me = Me {
         id: a.id.clone(),
         version: a.version.clone(),
         build: a.build.clone(),
         channel: line,
-        os: if linux() { "linux" } else { "mac" },
+        os: if windows() { "windows" } else if linux() { "linux" } else { "mac" },
         system: system_of(),
         arch,
     }
@@ -354,21 +391,24 @@ priv fn keep(h: Here, k: Kept) -> bool needs { std.sys.Fs } { put("${h.dir}/kept
 /// signature; on Linux it is the maker's key. An error says why the app cannot be replaced at all.
 priv fn rule(h: Here) -> Result<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let r = signer(h)?
-    let away = if linux() { FAR } else { AWAY }
+    let away = if by_key() { FAR } else { AWAY }
     // The swap is one rename, and a rename only works within one disk.
     let .Some(a) = stat_of(h.bundle) else { return .Err(away.clone()) }
     let .Some(b) = stat_of(h.dir) else { return .Err(NO_PLACE.clone()) }
     if a.dev != b.dev { return .Err(away.clone()) }
     let above = h.bundle[0..h.bundle.rfind("/") ?? 0].clone()
+    if windows() { return if may_change(above) { .Ok(r) } else { .Err(NO_RIGHT.clone()) } }
     if !does(["/bin/test", "-w", above]) || !does(["/bin/test", "-w", h.bundle.clone()]) { return .Err(NO_RIGHT.clone()) }
     .Ok(r)
 }
 
 /// Who signed the app as it is now, or why nobody did.
 priv fn signer(h: Here) -> Result<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    if linux() {
+    if by_key() {
         if h.key.is_empty() { return .Err(NO_KEY.clone()) }
-        if !there("/usr/bin/curl") || !there("/usr/bin/openssl") { return .Err(NO_TOOLS.clone()) }
+        if windows() {
+            if !there(system32("curl.exe")) { return .Err(NO_SYSTEM.clone()) }
+        } else if !there("/usr/bin/curl") || !there("/usr/bin/openssl") { return .Err(NO_TOOLS.clone()) }
         return if sealed(h, h.bundle, h.key, Of {}) { .Ok(h.key.clone()) } else { .Err(CHANGED.clone()) }
     }
     if h.bundle.contains("/AppTranslocation/") { return .Err(AWAY.clone()) }
@@ -388,7 +428,7 @@ priv fn believed(h: Here, rule: str, path: str) -> Result<Feed, str> needs { std
     let sum = if text.is_empty() { "" } else { sum_of(text) }
     let good = if sum.is_empty() {
         false
-    } else if linux() {
+    } else if by_key() {
         signed_by(rule, Signed { words: feed_words(h.me.id, sum), signature: last_line(text_of("${path}.sig", 1024)) }, h.dir)
     } else {
         does([CODESIGN.clone(), "--verify", "--strict", "--detached", "${path}.sig", "-R=${feed_rule(rule, h.me.id, sum)}", path.clone()])
@@ -405,8 +445,8 @@ priv struct Of { version: str = "", build: str = "" }
 /// Whether `app` is this app from the same signer, is the release `of`, and is intact, including
 /// every program inside it. No network request is made.
 priv fn sealed(h: Here, app: str, rule: str, of: Of) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    if linux() {
-        let s = sealed_by(rule, app, h.dir) ?? return false
+    if by_key() {
+        let s = (if windows() { folder_sealed_by(rule, app, h.dir) } else { sealed_by(rule, app, h.dir) }) ?? return false
         return s.id == h.me.id && (of.version.is_empty() || (s.version == of.version && s.build == of.build))
     }
     let whole = if of.version.is_empty() { rule.clone() } else { bundle_rule(rule, of.version, of.build) }
@@ -417,14 +457,14 @@ priv fn sealed(h: Here, app: str, rule: str, of: Of) -> bool needs { std.sys.Fs,
 /// This is asked once, when a release is unpacked. At the time of the swap the app has already quit
 /// and must not wait for the network.
 priv fn vouched(bundle: str, rule: str) -> bool needs { std.sys.Process, std.sys.Env } {
-    linux() || !is_apple(rule) || does([CODESIGN.clone(), "--verify", "-R=notarized", "--check-notarization", bundle.clone()])
+    by_key() || !is_apple(rule) || does([CODESIGN.clone(), "--verify", "-R=notarized", "--check-notarization", bundle.clone()])
 }
 
 /// The path of the application unpacked in `folder`, or "" unless the folder holds exactly one
 /// application and nothing else.
 priv fn laid(h: Here, folder: str) -> str needs { std.sys.Fs } {
     let all = try { std.sys.Fs.list("${h.dir}/$folder")? } catch { std.sys.IoError { .. } => return "" }
-    let (kind, ending) = if linux() { (std.sys.FileKind.File, ".AppImage") } else { (std.sys.FileKind.Dir, ".app") }
+    let (kind, ending) = if windows() { (std.sys.FileKind.Dir, "current") } else if linux() { (std.sys.FileKind.File, ".AppImage") } else { (std.sys.FileKind.Dir, ".app") }
     if all.len() != 1 || all[0].kind != kind || !all[0].name.ends_with(ending) { return "" }
     "${h.dir}/$folder/${all[0].name}"
 }
@@ -446,9 +486,9 @@ priv fn no(what: str, why: str) -> Told { Told { what: what.clone(), text: why.c
 
 /// The curl command that downloads `from` into `to`. It ignores the person's curl settings and
 /// follows a redirect only to the same scheme as the address.
-priv fn curl(from: str, to: str, most: u64) -> Vec<str> {
+priv fn curl(from: str, to: str, most: u64) -> Vec<str> needs { std.sys.Env } {
     let scheme = if is_local(from) { "=http" } else { "=https" }
-    ["/usr/bin/curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "5", "--proto", scheme.clone(), "--proto-redir", scheme, "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "60", "--max-filesize", "${most}", "--output", to.clone(), "--url", from.clone()]
+    [if windows() { system32("curl.exe") } else { "/usr/bin/curl" }, "-q", "--silent", "--fail", "--location", "--max-redirs", "5", "--proto", scheme.clone(), "--proto-redir", scheme, "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "60", "--max-filesize", "${most}", "--output", to.clone(), "--url", from.clone()]
 }
 
 /// Downloads one small file, completely or not at all. Returns "", or the reason it failed.
@@ -462,6 +502,7 @@ priv fn got(from: str, to: str) -> str needs { std.sys.Fs, std.sys.Process, std.
 
 /// The free bytes on the disk that holds the app's data folder.
 priv fn room(h: Here) -> u64 needs { std.sys.Process, std.sys.Env } {
+    if windows() { return win_room(h) }
     let said = ran(["/bin/df", "-kP", h.dir.clone()]).1
     let lines = said.trim().split("\n")
     let words = lines[lines.len() - 1].split(" ").filter(|w| !w.is_empty())
@@ -608,7 +649,7 @@ priv fn download(
             return NO_ROOM.clone()
         }
         let whole = code == 0 && size_of(part) == file.size
-        if whole && first_sum(ran(summing(part)).1) == file.sha256 { return "" }
+        if whole && sum_at(part) == file.sha256 { return "" }
         // The server sent something other than the file, or cannot send the rest of it. Start again
         // from the beginning, once.
         if code == 0 || code == 33 || code == 63 || (code == 22 && had > 0) {
@@ -672,6 +713,7 @@ priv fn asked_once(
 /// Unpacks the one application of a download into "fresh" and proves it. Returns "" on success, or
 /// the reason it failed.
 priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if windows() { return win_unpack(h, rule, f, zip) }
     if linux() {
         // An AppImage is already the application. There is nothing to unpack.
         let app = "${h.dir}/fresh/app.AppImage"
@@ -754,7 +796,7 @@ priv fn apart(cmd: std.sys.Command) -> Option<std.sys.IoChild> needs { std.sys.P
 /// program directly, which leaves nothing in Launch Services and is meant for tests. The child
 /// process ends when the application does.
 priv fn started(bundle: str, program: str, how: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Env } {
-    let itself = linux() || how == "program"
+    let itself = by_key() || how == "program"
     let cmd = command(if itself { [program.clone()] } else { ["/usr/bin/open", "-n", "-W", bundle.clone()] })
     if itself { cmd.env = .None }
     apart(cmd)
@@ -772,6 +814,7 @@ priv fn word(h: Here, how: str, title: str, text: str) needs { std.sys.Fs, std.s
         let _ = put("${h.dir}/word", "${title}\n${text}")
         return
     }
+    if windows() { return win_word(title, text) }
     if linux() {
         // Uses whichever of these dialog tools is installed. It gets the app's environment, which
         // says which desktop is running.
@@ -824,7 +867,7 @@ priv fn settle(h: Here) needs { std.sys.Fs } {
 
 /// `exchanged`, retried for two seconds. On a full disk the space of `SPARE` becomes free a moment
 /// after the file is removed.
-priv fn exchanged_soon(a: str, b: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+priv fn exchanged_soon(a: str, b: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     for _ in 0..10u64 {
         if exchanged(a, b) { return true }
         std.time.sleep(std.time.millis(200))
@@ -875,7 +918,7 @@ priv fn undo(h: Here, rule: str, j: Journal, how: str) needs { std.sys.Fs, std.s
 /// Puts the waiting release in the app's place. It is proved before the swap and again in its
 /// place. Between the two checks it is in place unproved for as long as codesign takes to read it,
 /// and nothing here can avoid that.
-priv fn swapped(h: Here, rule: str) -> Option<Journal> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+priv fn swapped(h: Here, rule: str) -> Option<Journal> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let (f, app, _) = waiting(h, rule) ?? return .None
     let j = Journal {
         bundle: h.bundle.clone(),
@@ -912,7 +955,10 @@ priv fn install(h: Here, how: str) needs { std.sys.Fs, std.sys.Process, std.sys.
         }
         let_be(move kid)
     }
-    if said_well(h) { settle(h) } else { undo(h, r, j, how) }
+    if said_well(h) {
+        settle(h)
+        if windows() { listed_as(h, j.to_version) }
+    } else { undo(h, r, j, how) }
 }
 
 /// The role `look`: reports to the app, as it starts, what its last run left.
@@ -933,6 +979,7 @@ priv fn look(h: Here, pid: u64, how: str) needs { std.sys.Fs, std.sys.Process, s
         // release is still waiting.
         if j.to == h.me.build { settle(h) } else { for f in ["trial", "well", "journal", "spare"] { gone("${h.dir}/${f}") } }
     }
+    if windows() { swept_aside(h) }
     let k = kept(h)
     if !k.last.is_empty() {
         // Do not report this from the very build that failed to start, in case it does run after

@@ -130,7 +130,7 @@ export function installed(url: string, rev: string): { env: Record<string, strin
     entry: "boot.main"
     ${/toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0]}
     deps: [Dep { name: "marrow", source: .Git { url: "${url}", rev: "${rev}", path: "marrow" }, ${caps} }]
-    grants: [Grant { via: ["marrow", "update"], ${caps} }]
+    grants: [Grant { via: ["marrow", "update"], source: .Git { url: "${url}", path: "update" }, ${caps} }]
 }
 `)
   writeFileSync(join(boot, "main.blood"), "namespace boot\n\npub fn main() -> u8 { provide { std.sys.Host } { marrow.outside() } }\n")

@@ -1,6 +1,6 @@
 namespace marrow
 
-// The key a maker signs Linux releases with. Linux has nobody who vouches for makers, so an app knows its own by one
+// The key a maker signs releases for Linux and Windows with. Linux has nobody who vouches for makers, so an app knows its own by one
 // Ed25519 key: the private half stays with the maker, the public half is in ship.blood and so in every copy of the app.
 
 /// The file of the maker's key for this app: `--key`, else the MARROW_KEY variable, else the
@@ -9,7 +9,7 @@ namespace marrow
 priv fn key_path(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Env } {
     let named = flag_value(c.args, "--key")
     if named.is_empty() { named = std.sys.Env.var("MARROW_KEY") ?? "" }
-    if !named.is_empty() { return if named.starts_with("/") || named == "-" { named } else { "${c.dir}/${named}" } }
+    if !named.is_empty() { return if is_whole(named) || named == "-" { named } else { "${c.dir}/${named}" } }
     let own = own_key(app)
     if exists(own) { own } else { "-" }
 }
@@ -17,7 +17,8 @@ priv fn key_path(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Env } {
 /// Where `./marrow key` keeps this app's key.
 priv fn own_key(app: App) -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
-    if !home.starts_with("/") { home = "${std.sys.Env.var("HOME") ?? ""}/.config" }
+    if on_windows() { home = "${slashes(env("USERPROFILE"))}/.config" }
+    else if !home.starts_with("/") { home = "${std.sys.Env.var("HOME") ?? ""}/.config" }
     "${home}/marrow/${app.id}.pem"
 }
 
@@ -95,7 +96,7 @@ priv fn kept_private(path: str, text: str) -> bool needs { std.sys.Fs } {
 /// that exists.
 priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let path = flag_value(c.args, "--key")
-    if path.is_empty() { path = own_key(app) } else if !path.starts_with("/") { path = "${c.dir}/${path}" }
+    if path.is_empty() { path = own_key(app) } else if !is_whole(path) { path = "${c.dir}/${path}" }
     let there = exists(path)
     if !there {
         if !app.linux.key.is_empty() {
@@ -106,7 +107,7 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
             }
         }
         let folder = path[0..path.rfind("/") ?? 0].clone()
-        let _ = sh(["mkdir", "-p", "-m", "700", folder], "")?
+        own_folder(folder)?
         say("  > write ${path}")
         // From the system's own randomness.
         let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(capture(["sh", "-c", "head -c 32 /dev/urandom | base64"], "").trim()), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => [] }
@@ -138,6 +139,14 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
     say("For GitHub, in the environment \"release\": gh secret set MARROW_LINUX_KEY --env release < ${path}")
 }
 
+/// Makes a folder for this person alone. On Windows it is theirs by where it is, and Git's `mkdir` can give it no mode.
+priv fn own_folder(at: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let words: Vec<str> = ["mkdir", "-p"]
+    if !on_windows() { words.push("-m"); words.push("700") }
+    words.push(at.clone())
+    let _ = sh(words, "")?
+}
+
 /// Signs `words` with the key at `path` and returns the signature in base64, after checking it
 /// the way an installed app checks it.
 priv fn signature(
@@ -148,7 +157,7 @@ priv fn signature(
 ) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let work = "${c.dist}/.marrow/sign"
     let _ = sh(["rm", "-rf", work.clone()], "")?
-    let _ = sh(["mkdir", "-p", "-m", "700", work.clone()], "")?
+    own_folder(work)?
     write_file("${work}/words", words)?
     let _ = sh(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", path.clone(), "-in", "${work}/words", "-out", "${work}/signature"], "")?
     let raw = try { std.sys.Fs.read("${work}/signature")? } catch { std.sys.IoError { .. } => fail Stop { why: "openssl gave no signature" } }
@@ -175,6 +184,8 @@ priv fn usable(app: App, path: str) needs { std.sys.Fs, std.sys.Process } fails 
             next: "./marrow key writes it there",
         }
     }
+    // On Windows a file of the person's is the person's by where it is.
+    if on_windows() { return }
     let mode = capture(["stat", "-c", "%a", path.clone()], "").trim()
     if !mode.ends_with("00") {
         fail Stop { why: "${path} can be read by others (mode ${mode})", code: 2, next: "chmod 600 ${path}" }

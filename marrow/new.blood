@@ -24,9 +24,9 @@ priv fn named(args: Vec<str>, pkg: str) -> NewApp needs { std.sys.Stdio, std.sys
 /// The folder a command makes something in, its first word after the command, from where the person stands.
 priv fn target_folder(c: Ctx, next: str) -> str needs { std.sys.Env } fails { Stop } {
     if c.args.len() < 2 || c.args[1].starts_with("--") { fail Stop { why: "marrow ${c.args[0]} needs a folder", code: 2, next: next.clone() } }
-    let to = c.args[1].clone()
+    let to = slashes(c.args[1])
     if to.len() > 1 && to.ends_with("/") { to = to[0..to.len() - 1].clone() }
-    if to.starts_with("/") { to } else { "${std.sys.Env.var("MARROW_FROM") ?? c.dir}/$to" }
+    if is_whole(to) { to } else { "${slashes(std.sys.Env.var("MARROW_FROM") ?? c.dir)}/$to" }
 }
 
 /// new: the names, the sources, package.blood with MarrowKit at the commit this marrow is of, ./marrow, the repository, the
@@ -51,6 +51,8 @@ priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
     } else {
         write_template(kit, template, dest, new, from)?
     }
+    // It is for the system it was made on, whichever the starter names.
+    if on_windows() { write_file("$dest/ship.blood", for_windows(read("$dest/ship.blood")?))? }
     write_launcher(dest, pkg, local)?
     write_file("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n*.p12\n*.p8\n")?
     write_file("${dest}/AGENTS.md", AGENTS.replace("{title}", new.title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows; `./marrow add` lists the components of MarrowKit." } else { "on MarrowKit. `blood guide` is the language; the components are in `kit/`, `./marrow add` lists the others, and https://marrowkit.com/components shows each." }))?
@@ -59,7 +61,7 @@ priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
         let _ = sh(["git", "init", "-q", dest.clone()], "")?
         top = capture(["git", "rev-parse", "--show-toplevel"], dest).trim().clone()
     }
-    let here = capture(["pwd", "-P"], dest).trim().clone()
+    let here = whole_path(dest)
     let _ = ci([System.Mac], here, top, "$here/dist/.marrow/ci", false)?
     try { run_blood(["blood", "pkg", "lock"], dest, local)? } catch {
         Stop { why, .. } => fail Stop { why: "the app is made, but its packages were not fetched: $why", next: "in $dest: blood pkg lock" },
@@ -69,7 +71,12 @@ priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
     say("${new.title} is in ${dest}. There:")
     say("  blood run           opens it")
     say("  marrow add          lists the components it can have")
-    say("  marrow build        dist/${new.title}.app, its zip and its disk image")
+    say("  marrow build        dist/${new.title}${if on_windows() { ", and its zip" } else { ".app, its zip and its disk image" }}")
+}
+
+/// ship.blood with Windows among its systems.
+fn for_windows(ship: str) -> str {
+    if ship.contains("systems: [") { ship.replace("systems: [", "systems: [.Windows, ") } else { ship.replace("marrow.App { ", "marrow.App { systems: [.Windows], ") }
 }
 
 /// The template of an app that begins: `--template`, else the one chosen of the list, else the first, which is a window and no more.

@@ -46,24 +46,25 @@ priv fn flag_value(args: Vec<str>, name: str) -> str {
 
 /// The system marrow is running on; `.None` for a system it makes nothing on.
 priv fn this_system() -> Option<System> {
-    match std.os.target() { .MacOs => .Some(System.Mac), .Linux => .Some(System.Linux), _ => .None }
+    match std.os.target() { .MacOs => .Some(System.Mac), .Linux => .Some(System.Linux), .Windows => .Some(System.Windows), _ => .None }
 }
 
 /// Whether marrow is running on Linux.
 priv fn on_linux() -> bool { std.os.target() == .Linux }
 
-/// The folder the application is laid out in: `<name>.app` for macOS, `<name>.AppDir` for Linux.
-priv fn bundle(app: App, c: Ctx) -> str { "${c.dist}/${app.name}.${if c.makes == .Linux { "AppDir" } else { "app" }}" }
+/// The folder the application is laid out in: `<name>.app` for macOS, `<name>.AppDir` for Linux, `<name>` for Windows.
+priv fn bundle(app: App, c: Ctx) -> str { "${c.dist}/${app.name}${match c.makes { .Mac => ".app", .Linux => ".AppDir", .Windows => "" }}" }
 
 /// The system to make the app for: what `--for` names, else the system marrow runs on. A macOS
-/// app can be made on Linux; a Linux package is made only on Linux.
+/// app can be made on Linux; a package for Linux or for Windows is made only there.
 priv fn target_system(args: Vec<str>) -> System fails { Stop } {
-    let here = this_system() ?? fail Stop { why: "marrow makes applications on macOS and on Linux", code: 2 }
+    let here = this_system() ?? fail Stop { why: "marrow makes applications on macOS, on Linux and on Windows", code: 2 }
     match flag_value(args, "--for") {
         "" => here,
-        "macos" => System.Mac,
+        "macos" => if here == .Windows { fail Stop { why: "a Mac app is made on macOS or on Linux", code: 2 } } else { System.Mac },
+        "windows" => if here == .Windows { here } else { fail Stop { why: "a Windows app is made on Windows", code: 2 } },
         "linux" => if here == .Linux { here } else { fail Stop { why: "a Linux package is made on Linux", code: 2 } },
-        x => fail Stop { why: "--for is macos or linux, not ${x}", code: 2 },
+        x => fail Stop { why: "--for is macos, linux or windows, not ${x}", code: 2 },
     }
 }
 
@@ -72,7 +73,7 @@ priv fn target_system(args: Vec<str>) -> System fails { Stop } {
 /// else the folder's `dist`).
 priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
     let within = flag_value(args, "--in")
-    let dir = capture(["pwd"], within).trim()
+    let dir = if on_windows() { whole_path(within) } else { capture(["pwd"], within).trim().clone() }
     if dir.is_empty() { fail Stop { why: "there is no folder ${within}", code: 2 } }
     if !exists("${dir}/package.blood") {
         fail Stop { why: "${dir} has no package.blood: run it in the app's folder, or name it with --in", code: 2 }
@@ -86,7 +87,7 @@ priv fn context(args: Vec<str>) -> Ctx needs { std.sys.Fs, std.sys.Process, std.
     let dist = flag_value(args, "--dist")
     if dist.is_empty() {
         dist = "${dir}/dist"
-    } else if !dist.starts_with("/") {
+    } else if !is_whole(dist) {
         fail Stop { why: "--dist needs a whole path, from /", code: 2 }
     }
     let keychain = flag_value(args, "--keychain")

@@ -23,4 +23,4 @@ order: 73
 
 {{include docs/SHIPPING.md#What somebody could do to it}}
 
-For Linux, and for an app built in one place and signed in another, read [the whole document on GitHub](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md).
+For Linux, for Windows, where a certificate is optional, and for an app built in one place and signed in another, read [the whole document on GitHub](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md).

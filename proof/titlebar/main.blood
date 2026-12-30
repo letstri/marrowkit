@@ -1,0 +1,79 @@
+namespace titlebar
+
+// A window with a bar of its own, for proof/windows.ps1. A word in the file "do" of its folder ($BAR) is done to it, and what it
+// is and heard stands in "now" there.
+
+@derive(Copy, Eq, Show)
+enum Msg { Drag, Double, Press }
+
+struct Page { drags: u64 = 0, doubles: u64 = 0, presses: u64 = 0, asked: str = "", light: bool = false, own: bool = false }
+
+priv fn drawn(p: Page, mut v: ui.View<Msg>) {
+    let (ground, bar, ink) = if p.light { (ui.Color.from_rgb(0xfafafa, 1.0), ui.Color.from_rgb(0xe2e8f0, 1.0), ui.Color.from_rgb(0x141418, 1.0)) } else { (ui.Color.from_rgb(0x18181b, 1.0), ui.Color.from_rgb(0x2c2c36, 1.0), ui.Color.from_rgb(0xf0f0f0, 1.0)) }
+    let style = v.style(ui.Style { color: .Some(ink) })
+    let blue = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x3b82f6, 1.0)), color: .Some(ui.Color.from_rgb(0xffffff, 1.0)) })
+    let root = v.open_col("page", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ground) }) })
+    v.stack("bar", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, style: v.style(ui.Style { bg: .Some(bar) }) }) { mut v =>
+        v.rect("grip", ui.Box { w: .Fill, h: .Fill })
+        prim.hears(mut v, { move e => if e.kind is .Down { button: .Left, clicks } { ui.Reply.Send(if clicks == 2 { Msg.Double } else { Msg.Drag }) } else { ui.Reply.Pass } })
+        v.row("line", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 16.0 } }) { mut v =>
+            v.text("title", "The app's own bar", style)
+            v.row("press", ui.Box { w: .Fixed { pt: 100.0 }, h: .Fixed { pt: 28.0 }, align: .Center, style: blue }) { mut v => v.text("words", " A button", blue) }
+            prim.hears(mut v, { move e => if e.kind is .Down { button: .Left, .. } { ui.Reply.Send(Msg.Press) } else { ui.Reply.Pass } })
+        }
+    }
+    v.text("said", "  drags ${p.drags}, double ${p.doubles}, presses ${p.presses}", style)
+    v.end(move root)
+}
+
+priv fn heard(mut p: Page, msg: Msg) {
+    match msg {
+        .Drag => { p.drags += 1; p.asked = "drag" }
+        .Double => { p.doubles += 1; p.asked = "zoom" }
+        .Press => p.presses += 1
+    }
+}
+
+priv fn read(path: str) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text(path)?.trim().clone() } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" } }
+
+/// The title bar a word is.
+priv fn bar_of(word: str) -> Option<native.TitleBar> {
+    match word { "own" => .Some(native.TitleBar.Hidden { h: 44.0 }), "bare" => .Some(native.TitleBar.Bare { h: 44.0 }), "system" => .Some(native.TitleBar.Shown), _ => .None }
+}
+priv fn act_of(word: str) -> Option<native.Act> {
+    match word { "drag" => .Some(native.Act.Drag), "zoom" => .Some(native.Act.DoubleClick), "minimise" => .Some(native.Act.Minimise), "front" => .Some(native.Act.Front), "full" => .Some(native.Act.FullScreen), "close" => .Some(native.Act.Close), _ => .None }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, native.Desk, ui.WindowHost } {
+        let dir = std.sys.Env.var("BAR") ?? "."
+        let system: native.System<Msg> = native.open("com.example.titlebar", bar_of(std.sys.Env.arg(0) ?? "own") ?? .Shown)
+        let at = system.frame(0, 720.0, 420.0)
+        let r = ui.app.Runner.open<u64, Msg>()
+        defer r.close()
+        let page = Page { light: std.sys.Env.arg(1) == .Some("light"), own: !(system.title_bar is .Shown) }
+        let told = ""
+        while r.next(mut page, { p, mut sh =>
+            let kind = ui.app.WindowKind.Standard { initial_size: ui.Size { w: at.w, h: at.h }, toolbar: if p.own { .Unified {} } else { .None } }
+            // One with a bar of its own is another window, as in the kit's `run`.
+            sh.window_with(if p.own { 1 } else { 0 }, "Title bar", ui.app.WindowSpec { kind, theme: if p.light { .Light } else { .Dark } })
+        }, { _w, p, mut v => drawn(p, mut v) }, { mut p, move m, mut _c => heard(mut p, m) }) {
+            r.set_idle_wait_ms(50)
+            let id: u64 = if page.own { 1 } else { 0 }
+            let handle = native.window_of(r.window_handle(id))
+            if handle == 0 { continue }
+            let word = read("$dir/do")
+            if !word.is_empty() { page.asked = word; let _ = try { std.sys.Fs.remove("$dir/do")?; true } catch { std.sys.IoError { .. } => false } }
+            if bar_of(page.asked) is .Some(b) { system.title_bar = b; page.own = !(b is .Shown) }
+            if act_of(page.asked) is .Some(a) { system.act(0, a) }
+            page.asked = ""
+            let size = r.window(id) ?? ui.WindowInfo {}
+            let _ = native.turn(mut system, [native.Shown { id: 0, handle, w: size.w, h: size.h }], |move _e| .None)
+            let l = system.look(0)
+            let now = "hwnd=$handle w=${size.w} h=${size.h} key=${l.key} zoomed=${l.zoomed} full=${l.full} shown=${l.shown} top=${l.top} right=${l.right} buttons=${l.buttons} drags=${page.drags} doubles=${page.doubles} presses=${page.presses}"
+            if now != told { let _ = try { std.sys.Fs.write_atomic("$dir/now", std.bytes.of_str(now))?; true } catch { std.sys.IoError { .. } => false }; told = now }
+        }
+        system.close()
+    }
+    0
+}

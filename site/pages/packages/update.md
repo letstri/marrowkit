@@ -34,6 +34,10 @@ In code this package is `update`. [Update it](/start/updates) puts it in an app.
 
 {{include docs/UPDATE.md#On Linux}}
 
+## On Windows
+
+{{include docs/UPDATE.md#On Windows}}
+
 ## Limits
 
 {{include docs/UPDATE.md#Limits}}

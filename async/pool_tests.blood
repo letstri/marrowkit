@@ -9,8 +9,8 @@ enum A2 { N(u64), Text(str) }
 fn work(job: Job<Q2, A2>) -> Result<A2, Failed> needs { std.sys.Process, std.sys.Net, std.sys.Fs } {
     match job.key {
         .Double(n) => .Ok(A2.N(n * 2)),
-        .Run(script) => .Ok(A2.Text(job.command(["/bin/sh", "-c", script.clone()])?)),
-        .Tail(script) => job.lines(["/bin/sh", "-c", script.clone()], "") { so_far => A2.Text(so_far.clone()) },
+        .Run(script) => .Ok(A2.Text(job.command(["sh", "-c", script.clone()])?)),
+        .Tail(script) => job.lines(["sh", "-c", script.clone()], "") { so_far => A2.Text(so_far.clone()) },
         .Long(n) => {
             let i = n
             while !job.stopped() { i = (i * 7 + 1) % 1000003 }
@@ -27,8 +27,15 @@ fn work(job: Job<Q2, A2>) -> Result<A2, Failed> needs { std.sys.Process, std.sys
 
 const S2: i64 = 1000000000
 
+/// Blood has no pair on Windows: there the pool is not woken, and looks again while an ask runs.
+const WOKEN: u64 = if std.os.target() is .Windows { 0 } else { 1 }
+
 /// Sleeps as a window's loop does, on what the pool says to wake for, and at most `ms`. Whether it was woken.
-fn slept(p: Pool<Q2, A2>, ms: u64) -> bool needs { std.sys.Poll } {
+fn slept(p: Pool<Q2, A2>, ms: u64) -> bool needs { std.sys.Poll, std.sys.Clock } {
+    if p.fds.is_empty() {
+        std.time.sleep(std.time.millis(20))
+        return !p.runs.is_empty()
+    }
     try {
         let q = std.sys.Poll.open()?
         for fd in p.fds { std.sys.Poll.register(mut q, fd, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))? }
@@ -46,9 +53,10 @@ test "a function runs on a thread, wakes the loop, and its answer is in the cach
         c.want(Q2.Double(21), 1 * S2)
         let first = p.turn(mut c, 1 * S2) { move job => job.run(work) }
         // What is asked now shows as asked: a placeholder.
-        assert first && p.fds.len() == 1 && p.runs.len() == 1
+        assert first && p.fds.len() == WOKEN && p.runs.len() == 1
         assert slept(p, 10000)
         let next = p.turn(mut c, 2 * S2) { move job => job.run(work) }
+        while !p.runs.is_empty() && WOKEN == 0 && slept(p, 0) { next = p.turn(mut c, 2 * S2) { move job => job.run(work) } }
         assert next && p.runs.is_empty() && c.get(Q2.Double(21)) == .Some(A2.N(42)) && c.done == [Q2.Double(21)]
         // With nothing to do, nothing wakes it: the byte was read.
         assert !slept(p, 60)
@@ -63,7 +71,9 @@ test "what wakes the loop has no address, no port and no name: nothing outside t
         let c = Cache<Q2, A2> {}
         let p = Pool<Q2, A2> {}
         let _ = p.turn(mut c, 1 * S2) { move job => job.run(work) }
-        for raw in [p.fds[0], p.bell] {
+        if WOKEN == 0 { assert p.fds.is_empty() && p.bell < 0 }
+        let ends: Vec<i32> = if WOKEN == 0 { [] } else { [p.fds[0], p.bell] }
+        for raw in ends {
             let fd = std.os.from_raw(raw)
             // Neither end is a socket of a network, bound or listening, and who holds the other end is this user.
             let port = try { std.sys.Net.local_port(fd)?.to_u64() } catch { std.sys.IoError { .. } => 0 }
@@ -102,7 +112,7 @@ test "a command's output is the answer, and its refusal the failure, in its own 
         p.wait(mut c, 1 * S2) { move job => job.run(work) }
         assert c.get(good) == .Some(A2.Text("hi\n")) && c.get(loud) == .Some(A2.Text("done\n"))
         assert c.state(bad).error == "fatal: not a repository" && !c.state(bad).has
-        assert c.state(mute).error == "/bin/sh ended with 4."
+        assert c.state(mute).error == "sh ended with 4."
         assert c.done.len() == 4
         // It opened nothing to be woken by: there is no loop.
         assert p.fds.is_empty()
@@ -161,6 +171,7 @@ test "an ask past its limit is killed, not only forgotten" {
         assert failed && c.state(q).error == "No answer in 2 s." && p.runs.len() == 1
         assert slept(p, 10000)
         let _ = p.turn(mut c, 5 * S2) { move job => job.run(work) }
+        while !p.runs.is_empty() && WOKEN == 0 && slept(p, 0) { let _ = p.turn(mut c, 5 * S2) { move job => job.run(work) } }
         assert p.runs.is_empty() && c.state(q).error == "No answer in 2 s."
         // Closing waits for no sleep, and a long computation hears of it.
         c.want(Q2.Run("sleep 30"), 6 * S2)

@@ -6,9 +6,10 @@ namespace native
 /// The folder of bundled files for the program at the path `exe`, ending in "/".
 ///
 /// Inside an application laid out by `marrow` this is `Contents/Resources/` in a Mac bundle and
-/// `lib/<program>/resources/` in a Linux package. Anywhere else it is "", which means the folder
-/// the program was started in: where a program run from source keeps its files.
-priv fn resources_of(exe: str) -> str {
+/// `lib/<program>/resources/` in a Linux package, and `current/resources/` beside a Windows program. Anywhere else it
+/// is "", which means the folder the program was started in: where a program run from source keeps its files.
+priv fn resources_of(path: str) -> str {
+    let exe = path.replace("\\", "/")
     let slash = exe.rfind("/") ?? return ""
     let dir = exe[0..slash].clone()
     let program = exe[slash..exe.len()]
@@ -16,7 +17,7 @@ priv fn resources_of(exe: str) -> str {
         let contents = dir[0..dir.len() - "MacOS".len()]
         return "${contents}Resources/"
     }
-    if dir.ends_with("/lib$program") { return "${dir}/resources/" }
+    if (dir.ends_with("/current") && program.ends_with(".exe")) || dir.ends_with("/lib$program") { return "${dir}/resources/" }
     ""
 }
 
@@ -26,19 +27,20 @@ pub fn resources() -> str needs { std.sys.Process } {
     resources_of(exe)
 }
 
-/// Whether the running program is part of a packaged application: a Mac bundle or a Linux package.
+/// Whether the running program is part of a packaged application: a Mac bundle, a Linux package or a folder for Windows.
 pub fn bundled() -> bool needs { std.sys.Process } { !resources().is_empty() }
 
 /// The folder where an application with the identifier `id` keeps the files it writes.
 ///
 /// On a Mac it is `~/Library/Application Support/<id>`. On Linux it is `<id>` in `XDG_DATA_HOME`,
-/// or in `~/.local/share` when that is not set. Returns "" when there is no home folder and on
-/// any other system.
+/// or in `~/.local/share` when that is not set. On Windows it is `%APPDATA%/<id>`. Returns "" when there
+/// is no such folder.
 pub fn support(id: str) -> str needs { std.sys.Env } {
-    support_of(std.os.target(), std.sys.Env.var("HOME") ?? "", std.sys.Env.var("XDG_DATA_HOME") ?? "", id)
+    let data = if std.os.target() is .Windows { "APPDATA" } else { "XDG_DATA_HOME" }
+    support_of(std.os.target(), std.sys.Env.var("HOME") ?? "", std.sys.Env.var(data) ?? "", id)
 }
 
-/// `support` for a given system, home folder and `XDG_DATA_HOME` value ("" for none).
+/// `support` for a given system, home folder and `XDG_DATA_HOME` or `APPDATA` value ("" for none).
 priv fn support_of(os: std.os.Os, home: str, data: str, id: str) -> str {
     match os {
         .MacOs => if home.is_empty() { "" } else { "${home}/Library/Application Support/${id}" },
@@ -52,6 +54,7 @@ priv fn support_of(os: std.os.Os, home: str, data: str, id: str) -> str {
                 "${home}/.local/share/${id}"
             }
         },
+        .Windows => if data.is_empty() { "" } else { "${data.replace("\\", "/")}/${id}" },
         _ => "",
     }
 }

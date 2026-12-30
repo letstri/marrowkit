@@ -1,0 +1,304 @@
+namespace update
+
+// Updating on Windows. An installed app is a folder, `<Name>/current`, with the program and all that goes with it; the
+// uninstaller stands beside it. The maker's key signs that folder as it signs an AppImage: `files` in it lists every other
+// file with its checksum, and `seal` holds the signature over that list.
+//
+// Three things differ from the other systems. Windows lets nobody move a folder a program runs from, so what swaps the build
+// runs from a copy of the program in the updater's own folder ("aside"). Windows cannot exchange two folders in one step, so
+// the swap is three renames, and should the machine stop between them, the copy puts the app back at the next sign-in. And
+// Windows knows makers only by certificates that are bought, so the key alone says who may replace the app.
+
+/// The two files of a folder that are not in its list.
+const LIST: str = "files"
+const SEALED: str = "seal"
+
+const NO_SYSTEM: str = "Updates need curl.exe, which Windows brings, and it is not there."
+
+priv fn windows() -> bool { std.os.target() == .Windows }
+
+/// Whether the maker's own key, not the system, says who may replace the app.
+priv fn by_key() -> bool { linux() || windows() }
+
+priv fn slashes(path: str) -> str { path.replace("\\", "/") }
+
+/// The lines that are signed for the folder that seal `s` describes, where `sum` is the SHA-256 of its list.
+fn folder_words(s: Seal, sum: str) -> str { "marrow folder 1\n${s.id}\n${s.version}\n${s.build}\n${sum}\n" }
+
+priv const HEXES: str = "0123456789abcdef"
+
+priv fn hexes(sum: [u8; 32]) -> str {
+    let out = ""
+    for b in sum {
+        let (hi, lo) = ((b >> 4).to_u64(), (b & 15).to_u64())
+        out.push(HEXES[hi..hi + 1])
+        out.push(HEXES[lo..lo + 1])
+    }
+    out
+}
+
+/// The SHA-256 of `text` by Blood's own hand.
+fn own_sum(text: str) -> str {
+    let h = std.crypto.Sha256.new()
+    h.update(std.bytes.of_str(text))
+    hexes(h.finish())
+}
+
+/// The SHA-256 of the file at `path` by Blood's own hand, or "" when it cannot be read whole.
+fn own_sum_at(path: str) -> str needs { std.sys.Fs } {
+    let h = std.crypto.Sha256.new()
+    let fd = try { std.sys.Fs.open(path, .Read)? } catch { std.sys.IoError { .. } => return "" }
+    let part = std.bytes.Bytes.new()
+    let whole = try {
+        loop {
+            part.clear()
+            if std.sys.Fs.read_some_max(fd, mut part, 1048576)? == 0 { break }
+            h.update(part.view_of())
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Fs.close(move fd)?; true } catch { std.sys.IoError { .. } => false }
+    if whole { hexes(h.finish()) } else { "" }
+}
+
+/// Every file under `dir` but the list and the seal, a line a file, in one order: its checksum, two spaces and its path.
+/// `.None` when something in it is no file and no folder, or cannot be read.
+fn folder_list(dir: str) -> Option<str> needs { std.sys.Fs } {
+    let paths: Vec<str> = []
+    let left: Vec<str> = [""]
+    while !left.is_empty() {
+        let at = left.pop() ?? break
+        let all = try { std.sys.Fs.list("${dir}/${at}")? } catch { std.sys.IoError { .. } => return .None }
+        for e in all {
+            let path = "${at}${e.name}"
+            match e.kind {
+                .Dir => left.push("${path}/")
+                .File => { if path != LIST && path != SEALED { paths.push(path) } }
+                _ => return .None
+            }
+            if e.name.contains("\n") { return .None }
+        }
+    }
+    paths.sort()
+    let out = ""
+    for p in paths {
+        let sum = own_sum_at("${dir}/${p}")
+        if sum.is_empty() { return .None }
+        out.push("${sum}  ${p}\n")
+    }
+    .Some(out)
+}
+
+/// The seal of the folder `dir`, if the holder of `key` signed it and every file in it is as it was signed, with none more.
+fn folder_sealed_by(key: str, dir: str, work: str) -> Option<Seal> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let s = read_seal(text_of("${dir}/${SEALED}", SEAL + 1)) ?? return .None
+    let said = text_of("${dir}/${LIST}", 16777216)
+    if said.is_empty() || !signed_by(key, Signed { words: folder_words(s, own_sum(said)), signature: s.signature.clone() }, work) { return .None }
+    if folder_list(dir) == .Some(said) { .Some(s) } else { .None }
+}
+
+// ---- Where the app is, and the copy that swaps it
+
+/// The folder of the app this copy of the program works for; "" when it is the app's own program.
+priv fn aside_for() -> str needs { std.sys.Env } { if windows() { std.sys.Env.arg(5) ?? "" } else { "" } }
+
+/// The app's folder and its program. An app that was not packaged has no about.json, and so no place.
+priv fn win_place() -> Option<(str, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let program = try { slashes(std.sys.Process.self_path()?) } catch { std.sys.IoError { .. } => return .None }
+    let cut = program.rfind("/") ?? return .None
+    let given = aside_for()
+    let bundle = if given.is_empty() { program[0..cut].clone() } else { given }
+    if !bundle.ends_with("/current") || !there("${bundle}/about.json") { return .None }
+    .Some((bundle.clone(), "${bundle}${program[cut..program.len()]}"))
+}
+
+/// Starts this role again from a copy of the program outside the app's folder. Returns false when it cannot.
+priv fn aside(h: Here, role: str, pid: u64, how: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    swept_aside(h)
+    let to = "${h.dir}/aside-${std.sys.Process.pid()}"
+    gone(to)
+    let program = h.program[(h.program.rfind("/") ?? 0) + 1..h.program.len()].clone()
+    let made = try {
+        std.sys.Fs.create_dir_mode(to, 448)?
+        for name in listed(h.bundle) {
+            // The program, and the C runtime beside it.
+            if name == program || name.lower().ends_with(".dll") { let _ = std.sys.Fs.copy_file_with("${h.bundle}/${name}", "${to}/${name}", std.sys.CopyOptions {})? }
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !made { return false }
+    let cmd = command(["${to}/${program}", WORD.clone(), role.clone(), "${pid}", h.me.channel.clone(), how.clone(), h.bundle.clone()])
+    cmd.env = .None
+    if move apart(cmd) is .Some(kid) {
+        let_be(move kid)
+        true
+    } else { false }
+}
+
+/// Removes the copies no role runs from any more: Windows keeps the ones that run.
+priv fn swept_aside(h: Here) needs { std.sys.Fs } { for e in listed(h.dir) { if e.starts_with("aside-") { gone("${h.dir}/$e") } } }
+
+// ---- The swap
+
+/// `moved`, tried for two seconds: what looks at new files, as an antivirus does, holds them for a moment.
+priv fn moved_soon(from: str, to: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..10u64 {
+        if moved(from, to) { return true }
+        std.time.sleep(std.time.millis(200))
+    }
+    false
+}
+
+/// Exchanges the waiting folder `new` with the app's folder `app`. Whatever fails, both are where they were.
+priv fn win_exchanged(new: str, app: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let cut = new.rfind("/new/") ?? return false
+    let away = "${new[0..cut]}/away"
+    gone(away)
+    if there(away) || !mending(true, app) { return false }
+    let first = moved_soon(app, away)
+    let second = first && moved_soon(new, app)
+    let third = second && moved_soon(away, new)
+    if !third {
+        if second { let _ = moved_soon(app, new) }
+        if first { let _ = moved_soon(away, app) }
+    }
+    if there(app) { let _ = mending(false, app) }
+    third
+}
+
+/// Has Windows start this copy at the next sign-in, or no longer, to put the app back if the machine stops in the middle of a swap.
+priv fn mending(on: bool, app: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    let program = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => return false }
+    let key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce"
+    let name = "marrow ${own_sum(app)[0..16]}"
+    if !on { return does([system32("reg.exe"), "delete", key, "/v", name, "/f"]) }
+    does([system32("reg.exe"), "add", key, "/v", name, "/t", "REG_SZ", "/d", "\"${program}\" ${WORD} mend 0 - program \"${app}\"", "/f"])
+}
+
+/// The role `mend`: a swap was cut short, so the app's folder may be gone. The build that was there goes back.
+priv fn mend() needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let app = aside_for()
+    let program = try { slashes(std.sys.Process.self_path()?) } catch { std.sys.IoError { .. } => return }
+    let own = program[0..program.rfind("/") ?? return].clone()
+    let dir = own[0..own.rfind("/") ?? return].clone()
+    if !own.contains("/update/aside-") || !app.ends_with("/current") || there(app) { return }
+    if there("${dir}/away") { let _ = moved_soon("${dir}/away", app) }
+}
+
+/// Writes the version that runs now where Windows lists its installed apps, if the installer put the app there.
+priv fn listed_as(h: Here, version: str) needs { std.sys.Process, std.sys.Env } {
+    let key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${h.me.id}"
+    if does([system32("reg.exe"), "query", key.clone(), "/v", "DisplayVersion"]) {
+        let _ = does([system32("reg.exe"), "add", key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version.clone(), "/f"])
+    }
+}
+
+// ---- The system's tools
+
+priv fn system32(tool: str) -> str needs { std.sys.Env } { "${slashes(std.sys.Env.var("SystemRoot") ?? "C:/Windows")}/System32/${tool}" }
+
+/// Windows' cmd, by backslashes: it would read a slash in its own path as an option.
+priv fn shell() -> str needs { std.sys.Env } { system32("cmd.exe").replace("/", "\\") }
+
+/// What a command of the system is given of the app's environment.
+priv fn win_env() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = ["PATH=${system32("")}"]
+    for name in ["SystemRoot", "SystemDrive", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA"] {
+        if std.sys.Env.var(name) is .Some(v) { out.push("${name}=${v}") }
+    }
+    out
+}
+
+/// The version in what `ver` says, "Microsoft Windows [Version 10.0.26100.1742]", without its last number.
+fn version_in(said: str) -> str {
+    let end = said.rfind("]") ?? return ""
+    let from = (said[0..end].rfind(" ") ?? return "") + 1
+    let number = said[from..end].clone()
+    let n = number.split(".")
+    if n.len() < 3 || !digits(n[0]) || !digits(n[1]) || !digits(n[2]) { return "" }
+    "${n[0]}.${n[1]}.${n[2]}"
+}
+
+/// The free bytes in the last line of a folder's listing, in whatever language: its largest number.
+fn room_in(said: str) -> u64 {
+    let lines = said.trim().split("\n")
+    let most = 0u64
+    for w in lines[lines.len() - 1].trim().split(" ") { most = std.num.max(most, std.num.parse_u64(w) ?? 0) }
+    most
+}
+
+priv fn win_room(h: Here) -> u64 needs { std.sys.Process, std.sys.Env } {
+    let cmd = command([shell(), "/d", "/c", "dir", "/-c"])
+    std.sys.in_dir(mut cmd, h.dir)
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return 0 }
+    room_in(out.stdout)
+}
+
+/// Whether the app's folder can be put aside: a folder can be made beside it.
+priv fn may_change(above: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let at = "${above}/.marrow-${std.sys.Process.pid()}"
+    let made = try { std.sys.Fs.create_dir_mode(at, 448)?; true } catch { std.sys.IoError { .. } => false }
+    gone(at)
+    made
+}
+
+/// What of a zip that holds `<Name>/current` lies under "current", or "" for a folder's own entry. `.None` for a name that would be written
+/// anywhere else, or that Windows has another meaning for.
+fn placed(path: str, name: str) -> Option<str> {
+    let p = path.split("/")
+    if p.len() < 3 || p[0] != name || p[1] != "current" || path.contains("\\") || path.contains(":") { return .None }
+    for i in 0..p.len() {
+        if p[i].is_empty() && i == p.len() - 1 { return .Some("") }
+        if p[i].is_empty() || p[i].ends_with(".") || p[i].ends_with(" ") || std.bytes.of_str(p[i]).any(|b| b < 32) { return .None }
+    }
+    .Some(std.text.join(p.slice(2, p.len()), "/"))
+}
+
+/// The zip in `data`, or what is wrong with it.
+priv fn unzipped(data: [u8], o: zip.Options) -> Result<zip.Archive, str> { try { .Ok(zip.Archive.from_bytes_with(data, o)?) } catch { _e => .Err("it cannot be read") } }
+/// What the file `i` of a zip holds, or what is wrong with it.
+priv fn unzipped_at(all: zip.Archive, i: u64, o: zip.Options) -> Result<Vec<u8>, str> { try { .Ok(zip.Archive.bytes_at(all, i, o)?) } catch { _e => .Err("it cannot be read") } }
+
+/// `unpack`, on Windows: the zip holds `<Name>/current`, which is put as "fresh/current". Windows' own tar cannot read a name with a
+/// letter that is not in the machine's code page.
+priv fn win_unpack(h: Here, rule: str, f: Feed, from: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let most = 4 * ZIP_MOST
+    let o = zip.Options { max_archive_bytes: ZIP_MOST, max_entry_bytes: most, max_inflated_bytes: most, max_inflate_bytes: most }
+    let bytes = try { std.sys.Fs.read(from)? } catch { std.sys.IoError { .. } => return ODD.clone() }
+    let .Ok(all) = unzipped(bytes, o) else { return ODD.clone() }
+    let files = zip.Archive.entries(all)
+    if files.is_empty() { return ODD.clone() }
+    let name = files[0].path.split("/")[0].clone()
+    let size = 0u64
+    for e in files { size += e.uncompressed_size; if placed(e.path, name) is .None { return ODD.clone() } }
+    if room(h) < size { return NO_ROOM.clone() }
+    let new = "${h.dir}/fresh"
+    gone(new)
+    let made = try { std.sys.Fs.create_dir_mode(new, 448)?; true } catch { std.sys.IoError { .. } => false }
+    if !made { return ODD.clone() }
+    for i in 0..files.len() {
+        let rest = placed(files[i].path, name) ?? continue
+        if rest.is_empty() { continue }
+        let to = "${new}/current/${rest}"
+        let .Ok(inside) = unzipped_at(all, i, o) else { return ODD.clone() }
+        let wrote = try {
+            std.sys.Fs.make_dir_all(to[0..to.rfind("/") ?? 0])?
+            std.sys.Fs.write(to, inside)?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if !wrote { return if room(h) < size { NO_ROOM.clone() } else { ODD.clone() } }
+    }
+    let app = laid(h, "fresh")
+    if app.is_empty() { return ODD.clone() }
+    if sealed(h, app, rule, Of { version: f.version.clone(), build: f.build.clone() }) { "" } else { UNSIGNED.clone() }
+}
+
+/// A box with a sentence in it, of the system's. The words go by its environment, so nothing in them is a command.
+priv fn win_word(title: str, text: str) needs { std.sys.Process, std.sys.Env } {
+    let cmd = command([system32("WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show($$env:MARROW_TEXT, $$env:MARROW_TITLE, 'OK', 'Error')"])
+    let env = win_env()
+    env.push("MARROW_TITLE=${title}")
+    env.push("MARROW_TEXT=${text}")
+    cmd.env = .Some(env)
+    if move apart(cmd) is .Some(kid) { let_be(move kid) }
+}

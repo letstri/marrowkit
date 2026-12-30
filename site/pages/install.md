@@ -6,7 +6,7 @@ order: 2
 step: yes
 ---
 
-You need a Mac with Apple silicon.
+You need a Mac with Apple silicon. On Windows, which is early, no such line installs it yet: [what works there](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
 
 ## 1. Install
 

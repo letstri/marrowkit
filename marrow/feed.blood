@@ -110,7 +110,7 @@ priv fn issue(
         let sum = sh(["sha256sum", path.clone()], "")?[0..64].clone()
         return sign_feed_here(c, maker(c, who)?, update.feed_id(f.id, sum), sum, path)?
     }
-    if on_linux() {
+    if !(std.os.target() is .MacOs) {
         let sum = sh(["sha256sum", path.clone()], "")?
         return write_file("${path}.sig", "${update.feed_id(f.id, sum[0..64].clone())}\n${signature(app, c, who, update.feed_words(f.id, sum[0..64].clone()))?}\n")?
     }
@@ -202,7 +202,7 @@ priv fn own_feed(
         }
         return f
     }
-    if on_linux() {
+    if !(std.os.target() is .MacOs) {
         let sum = sh(["sha256sum", path.clone()], "")?
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
         if !update.signed_by(rule, update.Signed { words: update.feed_words(app.id, sum[0..64].clone()), signature: update.last_line(read_or_empty("${path}.sig")) }, "${c.dist}/.marrow") {
@@ -230,20 +230,20 @@ priv fn rollback(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process
     if to.is_empty() {
         fail Stop { why: "rollback needs --to <file>, the feed of the release to go back to, its .sig beside it", code: 2 }
     }
-    if !to.starts_with("/") { to = "${c.dir}/${to}" }
+    if !is_whole(to) { to = "${c.dir}/${to}" }
     let name = feed_name(app, facts(app, c))
     let from = flag_value(c.args, "--from")
-    if from.is_empty() { from = "${c.dist}/$name" } else if !from.starts_with("/") { from = "${c.dir}/${from}" }
+    if from.is_empty() { from = "${c.dist}/$name" } else if !is_whole(from) { from = "${c.dir}/${from}" }
     if !exists(from) {
         fail Stop { why: "rollback needs --from <file>, the feed served now, its .sig beside it: apps ignore a feed that is not newer than that", code: 2 }
     }
-    if c.makes == .Linux {
+    if by_key(c) {
         usable(app, who)?
     } else if who == "-" {
         fail Stop { why: "rollback needs --identity: apps believe only a feed their maker signed", code: 2 }
     }
     // For macOS on Linux the rule is the certificate itself.
-    let rule = if c.makes == .Linux { app.linux.key.clone() } else if on_linux() { who.clone() } else { own_rule(app, c, who)? }
+    let rule = if by_key(c) { app.linux.key.clone() } else if on_linux() { who.clone() } else { own_rule(app, c, who)? }
     let f = match taken_back(own_feed(app, c, rule, to)?, own_feed(app, c, rule, from)?, builds, now()) {
         .Ok(f) => f,
         .Err(why) => fail Stop { why, code: 2 },

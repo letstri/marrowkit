@@ -88,6 +88,65 @@ fn named<Msg>(mut v: ui.View<Msg>, name: str) {
     if !name.is_empty() { v.describe_label(name) }
 }
 
+/// Makes a name of what each node was called with `View.describe`, once the whole window is declared.
+///
+/// `describe` gives a node a value. A Mac reads the value of what has no name; Windows says nothing then, and leaves a box out
+/// that has only a value. A field keeps its own, which is what is typed in it. A switch, a radio or a line of a list that was given
+/// no words takes those drawn in it, as `ui` does for a button. The kit's `run` calls it; a loop of your own calls it last in `draw`.
+pub fn names<Msg>(mut v: ui.View<Msg>) {
+    let all: Vec<ui.engine.Mark> = Vec.with_capacity(v.decl.marks.len() + 64)
+    let done = Vec.filled(v.decl.len(), false)
+    let i: u64 = 0
+    while i < v.decl.marks.len() {
+        let node = v.decl.marks[i].node
+        let (named, words, picks) = (false, (0u32, 0u32), false)
+        while i < v.decl.marks.len() && v.decl.marks[i].node == node {
+            let m = v.decl.marks[i]
+            named = named || m.field_label is .Some(_) || (m.extra == ui.engine.MARK_LABEL && m.value_len > 0)
+            picks = picks || m.is_switch || m.extra == ui.engine.MARK_RADIO
+            if m.extra == 0 && m.value_len > 0 { words = (m.value_at, m.value_len) }
+            all.push(m)
+            i += 1
+        }
+        if named {
+            if node.to_u64() < done.len() { done[node.to_u64()] = true }
+            continue
+        }
+        // "mixed" is how a checkbox is, and `ui` reads it so.
+        if picks && (words.1 == 0 || value_is(v.decl, words, "mixed")) { words = drawn_in(mut v, node) }
+        // The value stays: both systems leave out the one of the two that says the same.
+        if words.1 > 0 {
+            all.push(ui.engine.Mark { node, extra: ui.engine.MARK_LABEL, flags: 0, value_at: words.0, value_len: words.1 })
+            if node.to_u64() < done.len() { done[node.to_u64()] = true }
+        }
+    }
+    v.decl.marks = move all
+    for i in 0..done.len() {
+        if !(v.decl.kind[i] is .List { .. }) { continue }
+        let j = i + 1
+        while j < v.decl.end[i].to_u64() {
+            if !done[j] {
+                let words = drawn_in(mut v, j.to_u32())
+                if words.1 > 0 { ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node: j.to_u32(), extra: ui.engine.MARK_LABEL, flags: 0, value_at: words.0, value_len: words.1 }) }
+            }
+            j = v.decl.end[j].to_u64()
+        }
+    }
+}
+/// Where in the frame's bytes the words drawn in `node` are, put together.
+priv fn drawn_in<Msg>(mut v: ui.View<Msg>, node: u32) -> (u32, u32) {
+    let at = v.decl.bytes.len()
+    for k in node.to_u64() + 1..v.decl.end[node.to_u64()].to_u64() {
+        if !(v.decl.kind[k] is ui.engine.Kind.Text) || v.decl.text_len[k] == 0 { continue }
+        let word = text_in(v.decl, (v.decl.text_at[k], v.decl.text_len[k]))
+        if v.decl.bytes.len() > at { v.decl.bytes.push_bytes(" ") }
+        v.decl.bytes.push_bytes(word)
+    }
+    (at.to_u32(), (v.decl.bytes.len() - at).to_u32())
+}
+priv fn text_in(d: ui.engine.Decl, at: (u32, u32)) -> str { std.text.from_utf8_lossy(d.bytes[at.0.to_u64()..(at.0 + at.1).to_u64()]) }
+priv fn value_is(d: ui.engine.Decl, at: (u32, u32), word: str) -> bool { at.1.to_u64() == word.len() && text_in(d, at) == word }
+
 /// Marks the target node, which must take input, as a text field for a screen reader, with the name
 /// `name` and the content `value`. It is for an editor drawn by this package, which `ui` does not
 /// recognise as a field. `flags` are the ones `View.describe` takes (`READ_ONLY`, `DISABLED`).

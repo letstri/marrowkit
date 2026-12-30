@@ -2,7 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
-The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.26.
+The first release. macOS on Apple silicon, and apps built and packaged for Linux; Windows early; Blood 0.0.28.
 
 - **Packages**: `route`, `flow`, `async`, `form`, `valid`, `edit`, `keys`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **Loading**: `async` keeps what an app loads in one cache, answers it on threads beside the window, and works with no window too:
@@ -12,6 +12,10 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   `./marrow ci` writes a GitHub workflow that does the same.
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `update` takes an AppImage by it:
   [Shipping](docs/SHIPPING.md#linux).
+- **Windows, early**: an app runs, is packed as an installer and a zip, and updates itself on Windows 10 22H2 and 11, x86-64. A certificate is optional:
+  [what works, what was proved and what a person sees without one](docs/SHIPPING.md#windows).
+- **Names for screen readers**: every control of the kit has its words as a name and not only as a value, so Windows says them. A loop of your own calls
+  `prim.names(mut v)` last in `draw`; the kit's `run` does.
 - **macOS from Linux**: `marrow build --for macos` makes, signs, notarizes and packages the macOS app there, with parts made once on a Mac and
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
@@ -252,7 +256,7 @@ An app with a loop of its own keeps the calls it had, under the names below.
 
 ### If you fetched it before 30 December 2026
 
-- Blood is 0.0.26: raise your app's `toolchain`, then `blood pkg update`. A package your code names has to be among
+- Blood is 0.0.28: raise your app's `toolchain`, then `blood pkg update`. A package your code names has to be among
   its `deps`, so the one line of `marrowkit` with its `grants` gives way to a line for each package you use: [the README](README.md#in-an-app-that-exists)
   has them. `.Dark` and `.Light` name no package.
 - A node's events go to its first `View.on_input` alone, whatever it replies. What listens to a node after another does it with

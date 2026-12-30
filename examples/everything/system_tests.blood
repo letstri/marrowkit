@@ -41,8 +41,8 @@ test "each section of the system keeps its number, and draws alone with its butt
         assert key_of(n) == "$SYSTEM_KEY${i + 1}" && (n == SECTIONS.len() + i + 1 || i >= SYSTEM_FIRST)
         let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App { only: n }), 1100.0, 760.0)
         probe.assert_level(p.app, 1100.0, 760.0, probe.FaceText {}, MEANT)
-        assert probe.shows(p.scene, "$n  ${all[i].name}") && !probe.shows(p.scene, "1  Button")
-        for b in all[i].buttons { assert probe.shows(p.scene, b.0) }
+        assert probe.shows(p.scene, "$n  ${named(all[i].name)}") && !probe.shows(p.scene, "1  Button")
+        for b in all[i].buttons { assert probe.shows(p.scene, named(b.0)) }
     }
 }
 
@@ -61,6 +61,19 @@ test "a window with unsaved changes asks before it closes; else the loop is told
     a.edited = false
     update(mut a, Msg.Kit { e: prim.RootMsg.CloseAsked }, mut r, mut c)
     assert a.leaving
+}
+
+test "no key and no place of a Mac is named on another system" {
+    let all = [s.see.clone() for s in SECTIONS]
+    for s in system_sections() { all.push(s.name.clone()); all.push(s.see.clone()); for b in s.buttons { all.push(b.0.clone()) } }
+    for text in all {
+        for os in [std.os.Os.Windows, std.os.Os.Linux] {
+            let there = named_on(os, text)
+            for word in ["Command-", "Control-", "Option-", "Return", "Finder", "Dock", "Trash", "System Settings", "⌘", "⌥"] { if there.contains(word) { assert there == "no $word" } }
+        }
+        assert named_on(.MacOs, text) == text
+    }
+    assert named_on(.Windows, "press Command-Shift-Space.") == "press Ctrl+Shift+Space."
 }
 
 test "attention waits three seconds, and says when the app never left the front" {
@@ -83,14 +96,15 @@ test "the title bar's presses are the window's, and what is on it keeps its own"
     let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(move a), 1100.0, 760.0)
     let sends = bar_sends(native.Look {})
     assert sends.zoom == (Msg.Bar { act: .Zoom }) && bar_sends(native.Look { full: true }).zoom == (Msg.Bar { act: .FullScreen })
-    // A Mac's own three are not the app's to draw.
+    // A Mac's own three, and Windows', are not the app's to draw.
     let mac = std.os.target() is .MacOs
-    assert probe.shows(p.scene, "Close") == !mac
+    let draws = std.os.target() is .Linux
+    assert probe.shows(p.scene, "Close") == draws
     // Any of the three words is in the next frame.
     for w in ["Hidden, no buttons", "The system's bar", "Hidden"] {
         p.click_on(.Button, w)
         let look = p.app.state.app.system.look(WINDOW)
         assert look.shown == (w == "The system's bar") && look.top == (if !look.shown { BAR } else if mac { 28.0 } else { 0.0 })
-        assert look.buttons == (w == "Hidden" && !mac) && probe.shows(p.scene, "Close") == look.buttons
+        assert look.buttons == (w == "Hidden" && draws) && look.right == (if w == "Hidden" && std.os.target() is .Windows { 138.0 } else { 0.0 }) && probe.shows(p.scene, "Close") == look.buttons
     }
 }

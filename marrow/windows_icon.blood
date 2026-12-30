@@ -1,0 +1,80 @@
+namespace marrow
+
+// The app's icon in a Windows program: `ui` shows the program's first one in the title bar and the taskbar, and Windows in the Start
+// menu and Explorer. It is made of the app's one picture by the PowerShell every Windows has, which writes it into the program and
+// into an .ico for the installer.
+
+priv const WINDOWS_ICON: str = "param($$from, $$ico, $$exe)
+$$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Res {
+  [DllImport(\"kernel32.dll\", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr BeginUpdateResourceW(string file, bool all);
+  [DllImport(\"kernel32.dll\", SetLastError = true)] public static extern bool UpdateResourceW(IntPtr h, IntPtr kind, IntPtr name, ushort lang, byte[] data, uint n);
+  [DllImport(\"kernel32.dll\", SetLastError = true)] public static extern bool EndUpdateResourceW(IntPtr h, bool drop);
+}
+'@
+$$whole = [Drawing.Image]::FromFile($$from)
+$$all = foreach ($$side in 16, 20, 24, 32, 40, 48, 64, 256) {
+  $$one = New-Object Drawing.Bitmap $$side, $$side
+  $$g = [Drawing.Graphics]::FromImage($$one)
+  $$g.InterpolationMode = 'HighQualityBicubic'; $$g.PixelOffsetMode = 'HighQuality'; $$g.CompositingQuality = 'HighQuality'
+  $$g.DrawImage($$whole, 0, 0, $$side, $$side); $$g.Dispose()
+  $$s = New-Object IO.MemoryStream; $$one.Save($$s, [Drawing.Imaging.ImageFormat]::Png)
+  , @($$side, $$s.ToArray())
+}
+# An .ico says where each picture lies in it, and a program's resource says its number.
+function Head([bool]$$inside) {
+  $$s = New-Object IO.MemoryStream; $$w = New-Object IO.BinaryWriter $$s
+  $$w.Write([uint16]0); $$w.Write([uint16]1); $$w.Write([uint16]$$all.Count); $$at = 6 + 16 * $$all.Count; $$i = 1
+  foreach ($$a in $$all) {
+    $$side = [byte]($$a[0] % 256); $$w.Write($$side); $$w.Write($$side); $$w.Write([uint16]0); $$w.Write([uint16]1); $$w.Write([uint16]32); $$w.Write([uint32]$$a[1].Length)
+    if ($$inside) { $$w.Write([uint16]$$i) } else { $$w.Write([uint32]$$at) }
+    $$at += $$a[1].Length; $$i++
+  }
+  , $$s.ToArray()
+}
+$$file = New-Object IO.MemoryStream; $$head = Head $$false; $$file.Write($$head, 0, $$head.Length)
+foreach ($$a in $$all) { $$file.Write($$a[1], 0, $$a[1].Length) }
+[IO.File]::WriteAllBytes($$ico, $$file.ToArray())
+$$h = [Res]::BeginUpdateResourceW($$exe, $$false); if ($$h -eq [IntPtr]::Zero) { throw 'the program cannot be opened' }
+$$i = 1; foreach ($$a in $$all) { if (-not [Res]::UpdateResourceW($$h, [IntPtr]3, [IntPtr]$$i, 0, $$a[1], $$a[1].Length)) { throw 'a picture cannot be written' }; $$i++ }
+$$head = Head $$true; if (-not [Res]::UpdateResourceW($$h, [IntPtr]14, [IntPtr]1, 0, $$head, $$head.Length)) { throw 'the icon cannot be written' }
+if (-not [Res]::EndUpdateResourceW($$h, $$false)) { throw 'the program cannot be written' }
+"
+
+/// The app's picture as one PNG, or "" for an app that has none Windows can read.
+priv fn windows_picture(app: App, c: Ctx) -> str needs { std.sys.Fs } {
+    if app.icon.ends_with(".png") { return "${c.dir}/${app.icon}" }
+    if app.icon.ends_with(".iconset") {
+        for n in ["icon_512x512@2x", "icon_512x512", "icon_256x256@2x", "icon_256x256"] { let one = "${c.dir}/${app.icon}/$n.png"; if exists(one) { return one } }
+    }
+    ""
+}
+
+/// The icon a package's manifest gives its program: `windows: Windows { icon: "app.ico" }`.
+fn named_icon(manifest: str) -> str {
+    let at = manifest.find("windows: Windows {") ?? return ""
+    let rest = manifest[at..manifest.len()].clone()
+    let from = (rest.find("icon: \"") ?? return "") + "icon: \"".len()
+    let to = rest[from..rest.len()].clone()
+    to[0..to.find("\"") ?? 0].clone()
+}
+
+/// The .ico of the build, which `write_windows_icon` made or package.blood names. "" for none.
+priv fn windows_ico(app: App, c: Ctx) -> str needs { std.sys.Fs } {
+    let named = named_icon(read_or_empty("${c.dir}/package.blood"))
+    if !named.is_empty() { return "${c.dir}/$named" }
+    if windows_picture(app, c).is_empty() { "" } else { "${c.dist}/.marrow/app.ico" }
+}
+
+/// Writes the app's icon into the program `exe`, unless package.blood gave it one.
+priv fn write_windows_icon(app: App, c: Ctx, exe: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let from = windows_picture(app, c)
+    let to = windows_ico(app, c)
+    if from.is_empty() || !to.ends_with("/.marrow/app.ico") { return }
+    let script = "${c.dist}/.marrow/icon.ps1"
+    write_file(script, WINDOWS_ICON)?
+    let _ = sh([system_tool("WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, from, to, exe.clone()], "")?
+}

@@ -1,0 +1,144 @@
+namespace native
+
+// A window of Windows whose title bar the app draws, and what is done to a window.
+//
+// `ui` has such a frame: a window it opens with a toolbar (`ui.app.Toolbar.Unified`) has the app's page up to its top edge, keeps
+// its shadow, its edges to resize by and its inset when maximised, and has the three buttons of Windows 11 drawn over the
+// page, with the snap layouts over the middle one. What it has not is a window with no buttons at all: it can leave them undrawn,
+// and they would still be there to press, so a procedure of this package stands before the window's own. A window is given its
+// frame as it opens: one opened with no toolbar has the system's bar and keeps it,
+// and the other way round, so the kit's `run` opens the window anew for the other kind.
+
+/// What the three buttons take of the bar's end, in points.
+priv const WIN_BUTTONS: f32 = 138.0
+
+/// The window `ui` knows by `handle`, as `Shown.handle` has it: by the system's own number on Windows, and by `ui`'s elsewhere.
+/// Only what opened a window with `ui` may ask, since `ui` answers.
+pub fn window_of(handle: u64) -> u64 needs { Desk } { if std.os.target() is .Windows { Desk.win_of(handle) } else { handle } }
+
+/// Has the app draw a window's title bar, with the three buttons of Windows over its end or with none but what it draws. False for
+/// one that was opened with no toolbar, which has the system's bar.
+priv fn win_bar(at: u64, buttons: bool) -> bool needs { Desk } {
+    if std.os.target() is .Windows {
+        // No part of the bar is the system's to drag by: what is on it hears its presses, and the rest asks for `win_drag`. 1 leaves
+        // `ui`'s buttons undrawn.
+        if Desk.win_titlebar(at, 0.0, if buttons { 0 } else { 1 }, 0, 0) == 0 { return false }
+        if Desk.win_before(at, Desk.win_frame_body(), 1, if buttons { 1 } else { 0 }) == 0 { return false }
+        // The frame is measured anew (0x20), and the window's place, size and order are left as they are.
+        let _ = Desk.win_place(at, 0, 0, 0, 0, 0, 0x37)
+        prop_set(at, "bar", if buttons { 1 } else { 2 })
+        true
+    } else { false }
+}
+
+/// What Windows asks a window with a bar of `win_bar`, before `ui` hears it. `buttons` is 0 for a bar with none.
+@c_fn("native_win_frame")
+priv fn win_frame(at: u64, what: u32, a: u64, b: u64, id: u64, buttons: u64) -> u64 needs { Desk } {
+    let _ = id
+    if std.os.target() is .Windows {
+        let on = Desk.win_next(at, what, a, b)
+        // 0x84 asks what is under the pointer. 8, 9 and 20 are the three buttons, and 1 the page.
+        if what == 0x84 && buttons == 0 && (on == 8 || on == 9 || on == 20) { 1 } else { on }
+    } else { 0 }
+}
+
+/// Has the window go with the pointer, as by the system's own bar: it snaps to the screen's edges, and a maximised one comes loose.
+/// Ask for it as the bar is pressed.
+priv fn win_drag(at: u64) needs { Desk } {
+    if std.os.target() is .Windows {
+        // 1 is the left button. Pressed and let go already, there is nothing to drag.
+        if Desk.win_key(1) >= 0 { return }
+        // Windows keeps the release to itself, so `ui` is given one (0x202), or it would think the bar still pressed. Then the
+        // press is told again as one on a title bar: 0xA1, 2.
+        let _ = Desk.win_post(at, 0x202, 0, win_pointer(at))
+        let _ = Desk.win_post(at, 0xA1, 2, 0)
+    }
+}
+
+/// Where the pointer is in the window, as a message has it.
+priv fn win_pointer(at: u64) -> u64 needs { Desk } {
+    let p: u64 = 0
+    if std.os.target() is .Windows {
+        let _ = Desk.win_where(mut p)
+        let _ = Desk.win_within(at, mut p)
+    }
+    (p & 0xFFFF) | ((p >> 32) & 0xFFFF) << 16
+}
+
+/// A command of the window's own menu.
+priv fn win_command(at: u64, what: u64) needs { Desk } { if std.os.target() is .Windows { let _ = Desk.win_post(at, 0x112, what, 0) } }
+
+priv fn win_minimise(at: u64) needs { Desk } { win_command(at, 0xF020) }
+
+/// It fills the screen beside the taskbar, or goes back to the size it had.
+priv fn win_zoom(at: u64) needs { Desk } {
+    // The first press of two began a drag. If that is still on (0x1F ends it), it would put the window back.
+    if std.os.target() is .Windows { let _ = Desk.win_post(at, 0x1F, 0, 0) }
+    win_command(at, if Desk.win_is_zoomed(at) != 0 { 0xF120 } else { 0xF030 })
+}
+
+/// As its close button does, so an app that asks first is asked.
+priv fn win_close(at: u64) needs { Desk } { if std.os.target() is .Windows { let _ = Desk.win_post(at, 0x10, 0, 0) } }
+
+/// It has the screen alone, or goes back: `ui` does that when F11 is pressed.
+priv fn win_full(at: u64) needs { Desk } {
+    if std.os.target() is .Windows {
+        let _ = Desk.win_post(at, 0x100, 0x7A, 1)
+        let _ = Desk.win_post(at, 0x101, 0x7A, 0xC000_0001)
+    }
+}
+
+/// It comes to the front, from the taskbar too.
+priv fn win_front(at: u64) needs { Desk } {
+    if std.os.target() is .Windows {
+        if Desk.win_small(at) != 0 { win_command(at, 0xF120) }
+        let _ = Desk.win_to_front(at)
+    }
+}
+
+/// How a window is now. `want` is what it is to be; what it has is what `win_bar` could give it.
+priv fn win_state(at: u64, want: TitleBar) -> Look needs { Desk } {
+    if std.os.target() is .Windows {
+        let has = prop(at, "bar")
+        let h = match want { .Shown => 32.0, .Hidden { h, .. } => h, .Bare { h } => h }
+        let l = first_look(if has == 0 { .Shown } else if has == 1 { TitleBar.Hidden { h } } else { TitleBar.Bare { h } })
+        l.key = Desk.win_in_front() == at
+        l.zoomed = Desk.win_is_zoomed(at) != 0
+        // -16 is its style, and 0xC0_0000 that it has a title bar at all, which a window with the screen alone has not.
+        l.full = Desk.win_long(at, -16) & 0xC0_0000 == 0
+        if l.full { l.right = 0.0 }
+        l
+    } else { Look {} }
+}
+
+/// Does to a window what `System.act` asked.
+priv fn win_act(at: u64, what: Act) needs { Desk } {
+    if at == 0 { return }
+    match what { .Front => win_front(at), .Drag => win_drag(at), .DoubleClick | .Zoom => win_zoom(at), .Minimise => win_minimise(at), .FullScreen => win_full(at), .Close => win_close(at) }
+}
+
+/// Puts a window that has just opened where it was left, if that is still on a display.
+priv fn win_back(at: u64, f: Frame) needs { Desk } {
+    if std.os.target() is .Windows {
+        if f.x is .Some(x) && f.y is .Some(y) {
+            // A point on its bar, 60 in and 10 down, with its y in the upper half.
+            let p = ((x.to_i64() + 60) & 0xFFFF_FFFF).to_u64() | ((y.to_i64() + 10) & 0xFFFF_FFFF).to_u64() << 32
+            // Its size and order are left as they are, and the window in front too (0x15).
+            if Desk.win_screen(p, 0) != 0 { let _ = Desk.win_place(at, 0, x.to_i32(), y.to_i32(), 0, 0, 0x15) }
+        }
+        if f.full { win_full(at) }
+    }
+}
+/// Where it is, for `win_back`, in the screen's own points. One that fills the screen or is minimised keeps the place it goes back to.
+priv fn win_place_of(at: u64, look: Look, was: Option<Frame>) -> Option<Frame> needs { Desk } {
+    if std.os.target() is .Windows {
+        let f = was ?? return .None
+        f.full = look.full
+        let b: [i32; 4] = [0; 4]
+        // 1 is the left button: a window being moved is written once it is let go.
+        if look.zoomed || look.full || Desk.win_small(at) != 0 || Desk.win_key(1) < 0 || Desk.win_box(at, mut b) == 0 { return .Some(f) }
+        f.x = .Some(b[0].to_f32())
+        f.y = .Some(b[1].to_f32())
+        .Some(f)
+    } else { was }
+}

@@ -1,0 +1,158 @@
+namespace native
+
+// How this package speaks to the parts of Windows that are objects (COM and the Windows Runtime), and to the memory Windows hands
+// over. An object's methods are known by their number in its table, and `DispCallFunc`, which Windows has for scripts, calls one
+// by it. So there is no file of C here either.
+
+/// A text as Windows takes it: UTF-16 with a zero at its end.
+priv fn wide(s: str) -> Vec<u16> {
+    let out: Vec<u16> = []
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i].to_u32()
+        let more: u64 = if c < 0x80 { 0 } else if c < 0xE0 { 1 } else if c < 0xF0 { 2 } else { 3 }
+        let n = match more { 0 => c, 1 => c & 0x1F, 2 => c & 0x0F, _ => c & 0x07 }
+        for k in 0..more { n = n << 6 | (b[i + k + 1] & 0x3F).to_u32() }
+        i += more + 1
+        // A zero in the text would end it.
+        if n == 0 { continue }
+        if n < 0x10000 { out.push(n.to_u16()) } else {
+            out.push((0xD800 + ((n - 0x10000) >> 10)).to_u16())
+            out.push((0xDC00 + ((n - 0x10000) & 0x3FF)).to_u16())
+        }
+    }
+    out.push(0)
+    out
+}
+
+/// The text of UTF-16, up to its first zero.
+priv fn narrow(w: [u16]) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < w.len() && w[i] != 0 {
+        let n = w[i].to_u32()
+        if n >= 0xD800 && n < 0xDC00 && i + 1 < w.len() && w[i + 1] >= 0xDC00 && w[i + 1] < 0xE000 {
+            i += 1
+            n = 0x10000 + ((n - 0xD800) << 10) + (w[i].to_u32() - 0xDC00)
+        }
+        std.text.push_char(mut out, std.text.Char.check(n) ?? '?')
+        i += 1
+    }
+    out
+}
+
+/// A path as Windows writes it.
+priv fn back(path: str) -> str { path.replace("/", "\\") }
+/// And as this package does.
+priv fn forth(path: str) -> str { path.replace("\\", "/") }
+
+/// The 16 bytes of an identifier written as `ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf`: its first three parts are numbers, lowest byte first.
+priv fn guid(s: str) -> Vec<u8> {
+    let b = std.bytes.of_str(s.replace("-", ""))
+    let flat: Vec<u8> = []
+    let i: u64 = 0
+    while i + 1 < b.len() { flat.push((hex(b[i]) ?? 0) * 16 + (hex(b[i + 1]) ?? 0)); i += 2 }
+    if flat.len() != 16 { return Vec.filled(16, 0u8) }
+    [flat[k] for k in [3u64, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15]]
+}
+
+/// Puts a number in `b` at `at`, its lowest byte first.
+priv fn poke(mut b: Vec<u8>, at: u64, n: u64, size: u64) { for k in 0..size { b[at + k] = ((n >> (8 * k)) & 0xFF).to_u8() } }
+priv fn poke_text(mut b: Vec<u8>, at: u64, text: str, most: u64) {
+    let w = wide(text)
+    for k in 0..std.num.min(w.len() - 1, most - 1) { poke(mut b, at + k * 2, w[k].to_u64(), 2) }
+}
+
+/// Memory that is Windows' and not Blood's, with `bytes` in it. `given_back` frees it.
+priv fn placed(bytes: [u8]) -> u64 needs { Desk } {
+    // 0x40 is GPTR: it stays where it is, and is zeros.
+    let at = Desk.win_alloc(0x40, bytes.len() + 8)
+    if at != 0 { Desk.win_put(at, bytes) }
+    at
+}
+priv fn placed_text(s: str) -> u64 needs { Desk } { placed(wide_bytes(s)) }
+priv fn wide_bytes(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for u in wide(s) { out.push((u & 0xFF).to_u8()); out.push((u >> 8).to_u8()) }
+    out
+}
+priv fn given_back(at: u64) needs { Desk } { if at != 0 { let _ = Desk.win_free(at) } }
+
+/// `n` bytes at `at`.
+priv fn bytes_at(at: u64, n: u64) -> Vec<u8> needs { Desk } {
+    let out: Vec<u8> = Vec.filled(n, 0u8)
+    if at != 0 && n != 0 { Desk.win_get(mut out, at, n) }
+    out
+}
+priv fn number_at(at: u64) -> u64 needs { Desk } { std.bytes.load_u64_le(bytes_at(at, 8), 0) }
+priv fn text_at(at: u64) -> str needs { Desk } {
+    if at == 0 { return "" }
+    let b = bytes_at(at, Desk.win_length(at) * 2)
+    narrow([b[i * 2].to_u16() | b[i * 2 + 1].to_u16() << 8 for i in 0..b.len() / 2])
+}
+
+/// Calls the method `slot` of the object `at`. Less than 0 is that it failed. An argument is a whole number or an address.
+priv fn com(at: u64, slot: u64, args: [u64]) -> i32 needs { Desk } {
+    if at == 0 { return -1 }
+    let n = args.len()
+    let block = Desk.win_alloc(0x40, n * 40 + 8)
+    if block == 0 { return -1 }
+    // First where each argument is, then the arguments (24 bytes: 21, which is VT_UI8, the number, nothing), then their kinds.
+    let raw = std.bytes.Bytes.new()
+    for i in 0..n { raw.push_u64_le(block + n * 8 + i * 24) }
+    for a in args { raw.push_u64_le(21); raw.push_u64_le(a); raw.push_u64_le(0) }
+    for _i in 0..n { raw.push_byte(21); raw.push_byte(0) }
+    Desk.win_put(block, raw)
+    let said: Vec<u64> = Vec.filled(3, 0u64)
+    // 4 is the way of calling, which x64 has one of, and 3 a whole number for an answer.
+    let well = Desk.win_call(at, slot * 8, 4, 3, n.to_u32(), block + n * 32, block, mut said)
+    given_back(block)
+    if well != 0 { return -1 }
+    let low = said[1] & 0xFFFF_FFFF
+    if low >= 0x8000_0000 { -1 } else { low.to_i32() }
+}
+
+/// `com` for a method whose last argument is where to put its answer. 0 when it failed.
+priv fn com_gives(at: u64, slot: u64, args: [u64]) -> u64 needs { Desk } {
+    let cell = placed([0u8; 16])
+    let all: Vec<u64> = [a for a in args]
+    all.push(cell)
+    let got = if com(at, slot, all) >= 0 { number_at(cell) } else { 0 }
+    given_back(cell)
+    got
+}
+
+/// The same object by another of its faces, or 0.
+priv fn com_as(at: u64, face: str) -> u64 needs { Desk } {
+    let id = placed(guid(face))
+    let got = com_gives(at, 0, [id])
+    given_back(id)
+    got
+}
+priv fn com_drop(at: u64) needs { Desk } { if at != 0 { let _ = com(at, 2, []) } }
+
+/// Makes an object of the class `kind`, by the face `face`.
+priv fn com_new(kind: str, face: str) -> u64 needs { Desk } {
+    let out: u64 = 0
+    // 1 is that it lives in this program.
+    if Desk.win_object(guid(kind), 0, 1, guid(face), mut out) < 0 { 0 } else { out }
+}
+
+/// A text as the Windows Runtime takes it. `Desk.win_rt_drop` frees it.
+priv fn rt_text(s: str) -> u64 needs { Desk } {
+    let w = wide(s)
+    let out: u64 = 0
+    let _ = Desk.win_rt_text(w, (w.len() - 1).to_u32(), mut out)
+    out
+}
+/// And back.
+priv fn rt_said(s: u64) -> str needs { Desk } { let n: u32 = 0; text_at(Desk.win_rt_words(s, mut n)) }
+/// What makes the runtime's objects of the class `kind`.
+priv fn rt_maker(kind: str, face: str) -> u64 needs { Desk } {
+    let name = rt_text(kind)
+    let out: u64 = 0
+    if Desk.win_rt_maker(name, guid(face), mut out) < 0 { out = 0 }
+    let _ = Desk.win_rt_drop(name)
+    out
+}

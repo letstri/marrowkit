@@ -15,7 +15,7 @@ pub struct Frame {
     full: bool = false,
 }
 
-/// A window that is open: its id, and the handle `ui.app.Runner.window_handle` gives. `w` and `h` are
+/// A window that is open: its id, and `window_of` the handle `ui.app.Runner.window_handle` gives. `w` and `h` are
 /// its size, which Linux tells only to `ui`.
 @derive(Copy)
 pub struct Shown {
@@ -29,7 +29,8 @@ pub struct Shown {
 /// place on a display that is gone is not used.
 pub fn System.frame<Msg>(s: System<Msg>, id: u64, w: f32, h: f32) -> Frame {
     for k in s.own.windows {
-        if k.id == id && k.want.keep && k.frame is .Some(f) { return f }
+        // Windows counts in its own points, so there `turn` puts the window where it was.
+        if k.id == id && k.want.keep && k.frame is .Some(f) { return if std.os.target() is .Windows { Frame { x: .None, y: .None, ..f } } else { f } }
     }
     Frame { w, h }
 }
@@ -48,7 +49,7 @@ pub fn System.fds<Msg>(s: System<Msg>) -> Vec<i32> {
 /// of what the app did not ask for.
 pub fn turn<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown], hear: fn(move Event) -> Option<Msg>) -> Vec<Msg> needs { Desk, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
     let out = Turn<Msg> { hear }
-    if !s.own.given.files.is_empty() || !s.own.given.links.is_empty() { event(mut out, told_opened(std.mem.replace(mut s.own.given, Given {}))) }
+    if !(std.os.target() is .Windows) && (!s.own.given.files.is_empty() || !s.own.given.links.is_empty()) { event(mut out, told_opened(std.mem.replace(mut s.own.given, Given {}))) }
     if std.os.target() is .MacOs {
         let pool = msg(class("NSAutoreleasePool"), "new")
         settle(mut s.own.windows, windows, s.title_bar)
@@ -66,6 +67,17 @@ pub fn turn<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown],
         // 1 is the left button: a window being moved is written once it is let go.
         if msg(class("NSEvent"), "pressedMouseButtons") & 1 == 0 { keep_frames(mut s.own, s.id) }
         tell(pool, "drain")
+    } else if std.os.target() is .Windows {
+        settle(mut s.own.windows, windows, s.title_bar)
+        let moved = win_windows(mut s.own.windows, windows, hub(s.id))
+        for w in windows { sized(mut s.own.windows, w) }
+        if !windows.is_empty() { win_given(mut s.own, s.id, std.mem.replace(mut s.own.given, Given {}), mut out) }
+        // What is asked for while a menu or a panel is open waits for the next turn.
+        for a in std.mem.replace(mut s.asked, []) { win_do(a.wish, mut s.own, s.id, windows, mut out) }
+        win_hear(mut s.own, s.id, windows, mut out)
+        // Windows tells a window that its settings changed, and the turn that follows reads them.
+        changed(mut s.facts, win_facts_of(s.id), moved, mut out)
+        keep_frames(mut s.own, s.id)
     } else {
         // The first window is open: where it went through X11, the display is there to ask.
         if !windows.is_empty() && !s.own.linux.display.tried { x_first(mut s.own.linux.display, s.own.linux.wayland) }
@@ -115,7 +127,7 @@ priv fn linux_wishes<Msg: std.Clone + std.Storable>(mut s: System<Msg>, mut out:
 
 /// Lets go of the system, after the last turn. What the app had in it goes with the program: its
 /// tray, its shortcuts and what kept the machine awake.
-pub fn System.close<Msg>(mut s: System<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Net } {
+pub fn System.close<Msg>(mut s: System<Msg>) needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Net } {
     keep_frames(mut s.own, s.id)
-    if !(std.os.target() is .MacOs) { linux_close(mut s.own.linux) }
+    if std.os.target() is .Windows { win_tray<Msg>(hub(s.id), .None) } else if std.os.target() is .Linux { linux_close(mut s.own.linux) }
 }
