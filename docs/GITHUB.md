@@ -21,8 +21,9 @@ Both write the same files at the top of the repository, wherever in it the app s
 
 | File | What it is |
 |---|---|
-| `.github/workflows/build.yml` | the workflow: it runs `./marrow build` on a Mac of GitHub's, and on its Linux machines when `ship.blood` says the app is for Linux |
+| `.github/workflows/build.yml` | the workflow: it runs `./marrow build` on a Mac of GitHub's, and on its Linux and Windows machines when `ship.blood` says the app is for them |
 | `.github/install-linux.sh` | only for an app that is for Linux: what a window is built with there. A person may run it on a machine of theirs |
+| `.github/install-windows.ps1` | only for an app that is for Windows: Blood, clang and Visual Studio's C tools |
 | `.github/install-blood.sh` | Blood's own installer, for the version the app pins in `workspace.blood` or `package.blood` |
 
 A `build.yml` of your own is kept, and marrow's is `marrow.yml`. No Blood pinned: `blood toolchain use <version>` first.
@@ -67,6 +68,11 @@ gh secret set MARROW_LINUX_KEY --env release < ~/.config/marrow/<the app's id>.p
 The first makes the key that installed apps will know you by, and writes its public half in `ship.blood`: commit that. Put the file in your password manager too. If
 it is lost, copies already installed can never be updated again. [How it works](SHIPPING.md#linux).
 
+## Windows as well
+
+Windows is early. `.Windows` among the `systems` in `ship.blood`, then `./marrow ci` again: the run leaves an installer and a zip as `windows-x64`. It is signed with the same key and the same
+secret as Linux, `MARROW_LINUX_KEY`. No certificate is needed, and [without one Windows warns](SHIPPING.md#windows) whoever downloads the installer.
+
 ## The secrets
 
 Whoever has these can sign as you. **Never put one in a chat, an issue, a file of the repository or a command's own words.**
@@ -80,7 +86,7 @@ Every command here reads it from a file or asks for it without showing it, and G
 | `APPLE_API_KEY` | the same | to sign |
 | `APPLE_API_KEY_ID` | the same | to sign |
 | `APPLE_API_ISSUER` | the same | to sign |
-| `MARROW_LINUX_KEY` | the same | to sign for Linux: `./marrow key` makes it |
+| `MARROW_LINUX_KEY` | the same | to sign for Linux and Windows: `./marrow key` makes it |
 
 ### First the environment, then what it holds
 

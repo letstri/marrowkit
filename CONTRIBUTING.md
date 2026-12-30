@@ -33,7 +33,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | what `native` does on Linux | `sh proof/desktop.sh`, in Docker, after `proof/linux.sh` has made its image: a stand-in desktop, apart too |
 | a title bar of the app's own under Wayland | `sh proof/wayland.sh`, in Docker, after `proof/linux.sh`: GNOME's compositor and KDE's, apart too |
 | what `native` shows on a Mac | `blood run everything.main`, sections 44 to 57, and its app from `examples/everything/marrow build`: by hand, a button each |
-| `marrow pack`, or `seal/` | `sh proof/seal.sh`, on a Mac with Docker, apart too; what it does for Linux is in `proof/linux.sh` |
+| `marrow pack`, or `seal/` | `sh proof/seal.sh`, on a Mac with Docker, apart too; what it does for Linux is in `proof/linux.sh`, for Windows in `proof/windows_seal.sh` |
 | what `marrow` does for macOS on Linux, or `mac/` | `node mac/pack.ts <folder>` on a Mac, then `sh proof/elsewhere.sh <parts.tar.gz>`, in Docker, apart too |
 | anything | `sh check.sh`; `blood test <folder>` while you work |
 

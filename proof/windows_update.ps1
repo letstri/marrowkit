@@ -22,6 +22,8 @@ function Until([string]$what, [scriptblock]$is, [int]$seconds = 60) {
 function Says([string]$words, [int]$seconds = 60) { Until "it says: $words" { (Stood) -like "*$words*" } $seconds }
 function Build-Of { (Get-Content (Join-Path $current 'about.json') -Raw | ConvertFrom-Json).build }
 function Is([string]$what, $is, $wants) { if ("$is" -ne "$wants") { throw "${what}: $is, and it should be $wants" }; "${what}: $is" }
+# A host on this machine is begun and takes a while, longer on some runners, before it answers.
+function Answers([int]$at) { Until "port $at answers" { $c = [Net.Sockets.TcpClient]::new(); try { $c.Connect('127.0.0.1', $at); $true } catch { $false } finally { $c.Dispose() } } }
 # A step that failed may have left its app open.
 function Afresh { Get-Process stand -ErrorAction Ignore | Stop-Process -Force; Remove-Item (Join-Path $env:HOME 'stand/log') -ErrorAction Ignore }
 function Open-App { Start-Process (Join-Path $current 'stand.exe') -WorkingDirectory $env:HOME }
@@ -30,7 +32,8 @@ function Quit-App { Do-Word 'quit'; All-Gone }
 function Serve([string]$dist) { Get-ChildItem $dist -File | Where-Object Extension -In '.zip', '.json', '.sig' | Copy-Item -Destination $served -Force }
 function Settled { Until 'the trial is over and nothing of it is left' { -not (Test-Path "$up/trial") -and -not (Test-Path "$up/journal") -and -not (Test-Path "$up/new") -and -not (Test-Path "$up/away") } }
 
-function Update {
+# The stand-in app in a tree of its own, and its maker's key: for a part to begin with, by a dot, since what it sets is the part's.
+function Stand-Tree {
   $tree = Join-Path $env:RUNNER_TEMP 'stand-tree'
   $env:HOME = Join-Path $env:RUNNER_TEMP 'stand-home'
   $served = Join-Path $env:RUNNER_TEMP 'stand-served'
@@ -64,6 +67,10 @@ pub fn main() -> u8 {
   'well' | Set-Content (Join-Path $at 'behaviour') -NoNewline
   Step 'lock' { blood pkg lock } $tree
   Step 'a key' { blood run stand.ship.main -- key --key ($key -replace '\\', '/'); Get-Content ship.blood | Select-String 'key:' } $at
+}
+
+function Update {
+  . Stand-Tree
   $manifest = Get-Content -Raw (Join-Path $at 'package.blood')
   # Builds one release: its number, its version, and how it behaves once it is open.
   function Release([string]$number, [string]$version, [string]$how = 'well') {
@@ -87,7 +94,7 @@ pub fn main() -> u8 {
   $mine = Join-Path $env:APPDATA "$id\mine.txt"; New-Item -ItemType Directory -Force (Split-Path $mine) | Out-Null; 'mine' | Set-Content $mine
 
   Step 'the host is there, and is asked as the updater asks it' {
-    Serve $of['42']; Start-Sleep 2; "it runs: $(-not $net.HasExited)"; $curl = "$env:SystemRoot\System32\curl.exe"
+    Serve $of['42']; Answers $port; "it runs: $(-not $net.HasExited)"; $curl = "$env:SystemRoot\System32\curl.exe"
     $words = '-q', '--fail', '--location', '--max-redirs', '5', '--proto', '=http', '--proto-redir', '=http', '--connect-timeout', '20', '--speed-limit', '1', '--speed-time', '60', '--max-filesize', '1000000', '--output', (Join-Path $env:RUNNER_TEMP 'asked.json'), '--url', "http://127.0.0.1:$port/$feed", '--max-time', '60'
     & $curl @words; "with all of the environment: $LASTEXITCODE"
     $few = [Diagnostics.ProcessStartInfo]::new($curl); $words | ForEach-Object { $few.ArgumentList.Add($_) }; $few.UseShellExecute = $false; $few.RedirectStandardError = $true

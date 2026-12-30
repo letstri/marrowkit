@@ -30,6 +30,30 @@ test "a plan that says more, less or otherwise is not taken" {
     assert untaken("\"version\":\"1.2.0\"", "\"version\":\"../1\"") && untaken("\"build\":\"41\"", "\"build\":\"4.1\"") && untaken("\"notes\":\"\"", "\"notes\":\"\\u0007\"")
 }
 
+/// The plan of a packed Windows app, with one part of it changed.
+priv fn planned_windows(from: str = "", to: str = "") -> Result<Plan, str> {
+    let text = r#"{"plan":2,"target":"windows-x64","id":"com.example.tasks","name":"My Tasks","app":"My Tasks","version":"1.2.0","build":"41","channel":"latest","baseUrl":"https://example.com/tasks/","minOs":"10.0.19045","notes":"","dmg":null,"sign":[],"files":[],"commit":null,"isClean":false,"made":{"system":"Microsoft Windows","arch":"x64","blood":"0.0.28"},"windows":{"program":"tasks","helpers":["sync"],"maker":"A & B","copyright":"2026 A \"B\"","icon":true,"schemes":["tasks"],"documents":[{"name":"List","extensions":["list"]}]}}"#
+    assert from.is_empty() || text.split(from).len() == 2
+    read_plan(if from.is_empty() { text } else { text.replace(from, to) })
+}
+
+priv fn unmade(from: str, to: str) -> bool { planned_windows(from, to) is .Err(_) }
+
+test "a plan for Windows says what its installer says, and nothing that NSIS would run" {
+    let p = match planned_windows() { .Ok(p) => p, .Err(why) => { assert why == ""; return } }
+    let text = plan_text(p)
+    assert text.contains("\"windows\": {") && match read_plan(text) { .Ok(q) => plan_text(q) == text, .Err(_) => false }
+    let (app, f) = (app_of(p), facts_said(p))
+    assert f.exe == "tasks" && f.system == .Windows && f.arch == "x64" && artifact(app, f, "exe") == "My-Tasks-1.2.0-x64.exe" && feed_name(app, f) == "latest-windows-x64.json"
+    let script = nsis_script(app, f, Nsis { from: "/w/My Tasks/current", icon: "/w/icon.ico", out: "/w/out/a.exe", signer: "" })
+    assert script.contains("sync.exe") && script.contains("\"CompanyName\" \"A & B\"") && script.contains("Classes\\tasks") && script.contains("OpenWithProgids") && !script.contains("uninstfinalize")
+    assert unmade("\"app\":\"My Tasks\"", "\"app\":\"Tasks\"") && unmade("\"app\":\"My Tasks\"", "\"app\":null") && unmade("\"files\":[]", "\"files\":[\"a.exe\"]")
+    assert unmade("A & B", "$$%HOME%") && unmade("\"List\"", "\"$${NSISDIR}\"") && unmade("\"program\":\"tasks\"", "\"program\":\"../tasks\"") && unmade("[\"sync\"]", "[\"a b\"]") && unmade("\"icon\":true,", "")
+    assert unmade("[\"list\"]", "[\"li'st\"]") && unmade("[\"tasks\"]", "[\"a b\"]")
+    // It is there for Windows alone, and another's plan does not name it.
+    assert planned("\"commit\":null", "\"windows\":null,\"commit\":null") is .Ok(_) && match planned() { .Ok(q) => !plan_text(q).contains("windows"), .Err(_) => false }
+}
+
 test "a name fits an archive whole or in two halves at a slash, or not at all" {
     let long = std.text.repeat("a", 100)
     assert halves("a/b") is .Some(h) && h.0 == "" && h.1 == "a/b"

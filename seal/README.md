@@ -10,9 +10,12 @@ marrow-seal zip    --in <folder>                                                
 marrow-seal image  --in <folder> --identity <file.p12> --password-file <file>    # <folder>/out/<Name>-<version>-arm64.dmg, signed
      … the image to the notary, then: rcodesign staple on it
 marrow-seal feeds  --in <folder> --identity <file.p12> --password-file <file>    # the checksums, the feed and its shares of 5, 25 and 50
-marrow-seal feeds  --in <folder> --key <file>                                    # for Linux: the packages signed as well
+marrow-seal feeds  --in <folder> --key <file>                                    # for Linux: the packages signed as well; for Windows see below
 marrow-seal public --key <file>                                                  # the public half, as ship.blood has it
 ```
+
+For Windows `feeds` is the whole: `<folder>/<Name>`, unpacked there from `app.tar`, is sealed with the key, and then its zip and its installer are made of it.
+They are in no way signed for Windows itself: a certificate's signature on the programs would come before the seal, which holds their checksums.
 
 - `--json` ends with `{"ok":true,"files":["…"]}`, the names made in `out`, or `{"ok":false,"error":"…"}`. The exit code is 2 for what was refused before
   anything was done, 1 for a step that failed.
@@ -20,6 +23,7 @@ marrow-seal public --key <file>                                                 
   id, version or build than the plan's.
 - The files of keys and passwords have to be their owner's alone (mode 600).
 - Needed at run time: `openssl`, `zip`, `curl`, `perl` and rcodesign, which is fetched once and held to its SHA-256, or named by `MARROW_RCODESIGN`.
+- For Windows also `makensis`, NSIS 3.08 or newer (Debian's `nsis`), and a locale of UTF-8. Nothing of a plan is a word of NSIS's: a text with a dollar is refused.
 - `--no-timestamp` is for tests: the notary refuses what was signed so.
 
 The program is marrow's own steps, called with no description:
