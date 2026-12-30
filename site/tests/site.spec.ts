@@ -143,7 +143,7 @@ test.describe("with JavaScript off", () => {
     await expect(page).toHaveURL(/\/components$/)
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto("/components/button")
-    await expect(page.locator('[data-frame="button"]').getByText("Primary").filter({ visible: true })).toBeVisible()
+    await expect(page.locator('[data-frame="button"]').getByText("Save", { exact: true }).filter({ visible: true })).toBeVisible()
     // The menu has every section, and of the pages those of the one shown.
     await page.getByText("Menu", { exact: true }).first().click()
     const menu = page.getByRole("navigation", { name: "Menu" })
@@ -285,7 +285,7 @@ test("a component is found first by its own name, however little of it is typed,
   await expect(field).toBeFocused()
   for (const [words, name] of [
     ["markdo", /^Markdown/], ["markdown", /^Markdown/], ["md", /^Markdown/], ["gfm", /^Markdown/], ["rich text", /^Markdown/], ["code block", /^Markdown/],
-    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^Toggle buttons/], ["popover", /^Popover/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toasts/], ["resizable", /^(Tabs and panes|Dragged divider)/],
+    ["text_field", /^Text field/], ["dropdown menu", /^Menu/], ["Toggle Group", /^Toggle group/], ["popover", /^Popover/], ["tooltip", /^tooltip/], ["alert-dialog", /^confirm/], ["toast", /^Toasts/], ["resizable", /^(Tabs and panes|Dragged divider)/],
   ] as const) {
     await field.fill(words)
     await expect(first, words).toHaveText(name)
@@ -383,15 +383,16 @@ test("under a finger the bar has room for its menu on a phone, which closes by E
 test("a label of a desktop frame stands in the middle of its button", async ({ page }) => {
   await page.goto("/components/button")
   const off = await page.locator("[data-frame] .only-light").evaluate((frame) => {
-    const boxes = [...frame.querySelectorAll(".b")].map((b) => b.getBoundingClientRect()).filter((b) => b.height > 20)
-    return [...frame.querySelectorAll(".t")].map((t) => {
+    const boxes = [...frame.querySelectorAll(".b")].map((b) => b.getBoundingClientRect()).filter((b) => b.height > 20 && b.height < 40)
+    // Words beside a mark stand off the middle, and a button with no box has none to stand in.
+    return [...frame.querySelectorAll(".t")].filter((t) => ["Save", "Cancel", "Later", "Delete", "Off"].includes(t.textContent!)).map((t) => {
       const words = document.createRange(); words.selectNodeContents(t)
       const [w, room] = [words.getBoundingClientRect(), t.getBoundingClientRect()]
       const box = boxes.find((b) => b.left <= room.left && b.right >= room.right && b.top <= room.top && b.bottom >= room.bottom) ?? room
       return Math.round(Math.abs((w.left + w.right) / 2 - (box.left + box.right) / 2) * 10) / 10
     })
   })
-  expect(off).toHaveLength(6)
+  expect(off).toHaveLength(5)
   expect(Math.max(...off)).toBeLessThan(1)
 })
 

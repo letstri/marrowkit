@@ -47,7 +47,7 @@ A menu, for example, is made of three of them. A right click opens this one:
 | Part | What it does for the menu |
 |---|---|
 | Behaviour | `prim.Context`: opens at the pointer, takes arrows and letters, closes on Escape, gives the keyboard back |
-| Components | `context_menu`: how it looks and moves |
+| Components | The context menu: how it looks and moves |
 | Your app | the rows, and what each does |
 
 ## Known limits

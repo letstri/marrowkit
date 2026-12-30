@@ -14,7 +14,7 @@ test("a press shows the frame the program drew for it, and says what it sent", a
   await app(page).getByRole("switch", { name: "Write a test" }).click()
   await expect(app(page).getByRole("switch", { name: "Write a test" })).toBeChecked()
   await expect(app(page).getByText("1 left")).toBeVisible()
-  await expect(app(page).getByText("Act.Toggle { id: 3 }")).toBeVisible()
+  await expect(app(page).getByText('changed "done 3": on')).toBeVisible()
   await app(page).getByRole("button", { name: "Done", exact: true }).click()
   await expect(app(page).getByRole("switch")).toHaveCount(2)
   await expect(app(page).getByRole("button", { name: "Done", exact: true })).toHaveAttribute("aria-pressed", "true")

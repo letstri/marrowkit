@@ -382,29 +382,35 @@ priv fn val_of(words: [u8]) -> Val {
 /// `Whole` with no id. A part of a component asks for its root with it.
 fn piece_of<Msg>(v: ui.View<Msg>, part: Piece) -> Whole {
     let kind = (PIECES.find_index(|p| p == part) ?? 0).to_u32()
-    let marks = v.decl.marks
     let k = v.open.len()
-    let m = marks.len()
-    // Both are in the order of the nodes: one walk back over the marks meets every open node.
     while k > 0 {
         k -= 1
-        let node = v.open[k]
-        while m > 0 && marks[m - 1].node > node { m -= 1 }
-        let i = m
-        while i > 0 && marks[i - 1].node == node {
-            i -= 1
-            if marks[i].extra != MARK_VALUE || marks[i].aux0 & 255u32 != kind || marks[i].aux0 & VALUE_KEEPS != 0u32 { continue }
-            return whole_of(v, marks[i])
-        }
+        if piece_at(v, v.open[k], kind) is .Some(i) { return whole_of(v, v.decl.marks[i]) }
     }
     Whole {}
+}
+
+/// The mark of the kind `kind` at `node`. The marks are in the order of their nodes, and a row of a long
+/// list asks for its list: they are searched, not walked.
+priv fn piece_at<Msg>(v: ui.View<Msg>, node: u32, kind: u32) -> Option<u64> {
+    let (lo, hi) = (0u64, v.decl.marks.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if v.decl.marks[mid].node > node { hi = mid } else { lo = mid + 1 }
+    }
+    while lo > 0 && v.decl.marks[lo - 1].node == node {
+        lo -= 1
+        let m = v.decl.marks[lo]
+        if m.extra == MARK_VALUE && m.aux0 & 255u32 == kind && m.aux0 & VALUE_KEEPS == 0u32 { return .Some(lo) }
+    }
+    .None
 }
 
 /// How many components of the kind `part` are open round what is declared now.
 fn pieces_round<Msg>(v: ui.View<Msg>, part: Piece) -> u64 {
     let kind = (PIECES.find_index(|p| p == part) ?? 0).to_u32()
     let n = 0u64
-    for m in v.decl.marks { if m.extra == MARK_VALUE && m.aux0 & VALUE_KEEPS == 0u32 && m.aux0 & 255u32 == kind && v.open.contains(m.node) { n += 1 } }
+    for node in v.open { if piece_at(v, node, kind) is .Some(_) { n += 1 } }
     n
 }
 
@@ -484,20 +490,29 @@ struct Member {
     round: ui.Id = ui.Id.none(),
     /// The words in it, for its place among the others to be told with, and for typing to find.
     words: str,
+    /// Its place among the items of its component, and how many they are.
+    at: u64 = 0,
+    n: u64 = 0,
 }
 
 /// The items of the component at the node `of` in the last frame, in order.
 fn Root.items_of(r: Root, of: ui.Id) -> Vec<Member> { [x.clone() for x in r.items if x.of == of] }
+
+/// What `Root.item_at` knows an item by: its component's node and the hash of its key.
+priv fn item_key(of: ui.Id, key: u64) -> u64 { of.index(key).bits }
+
+/// The item whose key has the hash `key` in the component at the node `of`, as an index in `Root.items`.
+fn Root.item_of(r: Root, of: ui.Id, key: u64) -> Option<u64> { r.item_at.get_cloned(item_key(of, key)) }
 
 /// What a screen reader is told of the item `key` of `w`: its words and its place ("Weekly, 2 of 3").
 /// Empty until a frame has drawn it: its own words are then said.
 ///
 /// `does` is what it is when no role says it ("tab").
 fn Root.item_said(r: Root, w: Whole, key: str, does: str = "") -> str {
-    let its = r.items_of(w.id)
-    let .Some(i) = its.find_index(|x| x.key == key) else { return "" }
-    if its[i].words.is_empty() { return "" }
-    if does.is_empty() { "${its[i].words}, ${i + 1} of ${its.len()}" } else { "${its[i].words}, $does, ${i + 1} of ${its.len()}" }
+    let .Some(i) = r.item_of(w.id, ui.key(key).bits) else { return "" }
+    let x = r.items[i]
+    if x.words.is_empty() { return "" }
+    if does.is_empty() { "${x.words}, ${x.at + 1} of ${x.n}" } else { "${x.words}, $does, ${x.at + 1} of ${x.n}" }
 }
 
 /// Applies an arrow key in a component whose items the keys choose (`walks`).
@@ -668,8 +683,23 @@ fn Root.frame_values<Msg>(mut r: Root, scene: ui.Scene<Msg>) -> bool {
     }
     let menus = r.frame_menus(d)
     let finds = r.frame_finders()
-    let again = menus || finds || items != r.items
-    r.items = move items
+    let many: std.Map<u64, u64> = std.Map.new()
+    for i in 0..items.len() {
+        let n = many.get(items[i].of.bits) ?? 0
+        items[i].at = n
+        many.insert(items[i].of.bits, n + 1)
+    }
+    for i in 0..items.len() { items[i].n = many.get(items[i].of.bits) ?? 0 }
+    let moved = items != r.items
+    let again = menus || finds || moved
+    if moved {
+        r.item_at = std.Map.new()
+        for i in 0..items.len() {
+            let k = item_key(items[i].of, ui.key(items[i].key).bits)
+            if !r.item_at.contains(k) { r.item_at.insert(k, i) }
+        }
+        r.items = move items
+    }
     if seen == r.values.len() { return again }
     let kept: Vec<ui.Id> = [ui.Id { bits: mk.value_at.to_u64() | (mk.value_len.to_u64() << 32) } for mk in d.marks if mk.extra == MARK_VALUE && mk.aux0 & VALUE_KEEPS != 0u32]
     r.values = [c.clone() for c in r.values if c.seen == r.frames || c.id.is_none() || c.round.any(|id| kept.contains(id))]
