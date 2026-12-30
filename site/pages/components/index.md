@@ -27,12 +27,32 @@ What every one takes, in this order: the view `v`, a `key` that is one among its
 | one of a few | a [segmented control](/components/segmented) or a [radio group](/components/radio-group), or a [select](/components/select) where there is no room |
 | what waits over the page | a [dialog](/components/dialog); there is no drawer |
 
-## Every one
+## Buttons
 
-{{components}}
+{{components Buttons}}
+
+## Fields
+
+{{components Fields}}
+
+## Lists and tables
+
+{{components Lists and tables}}
+
+## Popups
+
+{{components Popups}}
+
+## Layout
+
+{{components Layout}}
+
+## Messages
+
+{{components Messages}}
 
 ## Foundations
 
 Not components: what they are all made with.
 
-{{foundations}}
+{{components Foundations}}

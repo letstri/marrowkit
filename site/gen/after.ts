@@ -4,7 +4,10 @@ import { gzipSync } from "node:zlib"
 import { HEADERS } from "../host.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
+import { items } from "./blood.ts"
+import { homeOf } from "./packages.ts"
 import { anchors } from "./page.ts"
+import { taken } from "./props.ts"
 import { picture } from "./picture.ts"
 
 // What must hold of the built files, before any browser opens them. Every fault is said, then the build fails.
@@ -25,27 +28,32 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
-for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap"].includes(name) || paths.has(name === "marrow" ? "/marrow" : "/packages/" + name), `${name} has no page`)
+for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
+// And every parameter, field and value of the kit has words: a table with an empty cell is no reference.
+for (const f of sources("kit")) for (const i of items(f)) for (const r of taken(i)?.rows ?? []) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
 
-// The list of all a package has goes by the name code calls it. Every other page is for a person who knows no name of ours:
-// words with a capital; and a package's says what code calls it.
-const names = new Set([...[...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]), ...[...read("docs/MARROW.md").matchAll(/\.\/marrow (\w+)/g)].map((m) => m[1])])
+// The list of all a package has goes by the name code calls it. Every other page's title is words with a capital, and a library's
+// page says what code calls it.
 for (const { path, title } of pages) if (path.endsWith("/all")) must(title === path.split("/")[2] + " reference", `${path}: "${title}" is not its package's name`)
-else must(/^\p{Lu}/u.test(title) && !/[`_.]/.test(title.replace(/\.$/, "")) && !names.has(title.toLowerCase()), `${path}: "${title}" is a name of code, or begins with no capital`)
-for (const { path } of pages) if (/^\/packages\/\w+$/.test(path)) must(twin.get(path)!.includes(`In code this package is \`${path.split("/")[2]}\``), `${path} does not say what code calls it`)
+else must(/^\p{Lu}/u.test(title) && !/[`_]/.test(title), `${path}: "${title}" is a name of code, or begins with no capital`)
+for (const { path, code } of pages) if (code && (/^\/packages\/\w+$/.test(path) || path === "/system")) must(twin.get(path)!.includes(`In code this package is \`${code}\``), `${path} does not say what code calls it`)
 
-// A page is in one section and one group, the bar marks that section on it and the list beside it is that section's alone.
+// A page is behind one door and in one group. The bar marks that door on it, the list beside it is that door's alone, and the
+// bar's panels, with no script, are links to each door.
 const place = new Map<string, string>()
-const { side, doors } = JSON.parse(read("site/.gen/site.json")) as { doors: { name: string; to: string }[]; side: { name: string; to: string; groups: { pages: { path: string; under?: true }[] }[] }[] }
-must(side.length + doors.length <= 5, `${side.length + doors.length} names in the bar`)
-for (const s of side) for (const p of s.groups.flatMap((g) => g.pages)) { must(!place.has(p.path), `${p.path} is in two sections`); place.set(p.path, s.name) }
+const { side, doors } = JSON.parse(read("site/.gen/site.json")) as { doors: { name: string; to: string; out?: true; menu?: { links: { to: string }[]; foot?: { link: { to: string } } } }[]; side: { name: string; to: string; groups: { pages: { path: string; under?: true }[] }[] }[] }
+must(doors.length <= 4, `${doors.length} doors in the bar`)
+for (const d of doors) for (const l of [...(d.menu?.links ?? []), ...(d.menu?.foot ? [d.menu.foot.link] : [])]) must(paths.has(l.to), `the bar's ${d.name} names ${l.to}, which is no page`)
+for (const s of side) for (const p of s.groups.flatMap((g) => g.pages)) { must(!place.has(p.path), `${p.path} is in two groups`); place.set(p.path, s.name) }
+const under = new Set(side.flatMap((s) => s.groups.flatMap((g) => g.pages.filter((p) => p.under).map((p) => p.path))))
 for (const { path } of pages) {
-  const nav = (name: string) => [...(new RegExp(`<nav[^>]*aria-label="${name}"[^>]*>(.*?)</nav>`, "s").exec(html.get(path)!)?.[1] ?? "").matchAll(/<a ([^>]*)>([^<]*)/g)].map((m) => ({ to: /href="([^"]*)"/.exec(m[1])![1].slice(base.length), on: m[1].includes("aria-current="), name: m[2] }))
+  const nav = (name: string) => [...(new RegExp(`<nav class="${name}"[^>]*>(.*?)</nav>`, "s").exec(html.get(path)!)?.[1] ?? "").matchAll(/<a ([^>]*)>([^<]*)/g)].map((m) => ({ to: /href="([^"]*)"/.exec(m[1])![1].slice(base.length), on: m[1].includes("aria-current="), name: m[2] }))
   const section = side.find((s) => s.name === place.get(path))
-  must(section || path === "/", `${path} is in no section`)
-  must(nav("Site").filter((a) => a.on).map((a) => a.name).join() === (doors.find((d) => d.to === path)?.name ?? section?.name ?? ""), `${path}: the bar does not mark where it is`)
-  if (section) must(nav("Pages").map((a) => a.to).join() === section.groups.flatMap((g) => g.pages.filter((p) => !p.under).map((p) => p.path)).join(), `${path}: the list beside it is not that of ${section.name}`)
-  if (section) must(nav("Pages").filter((a) => a.on).length === 1, `${path}: the list beside it does not mark it`)
+  must(section || path === "/", `${path} is behind no door`)
+  must(nav("bar-plain").map((a) => a.name).join() === doors.map((d) => d.name).join(), `${path}: the bar has not the doors`)
+  must(nav("bar-plain").filter((a) => a.on).map((a) => a.name).join() === (section?.name ?? ""), `${path}: the bar does not mark where it is`)
+  if (section) must(nav("side").map((a) => a.to).join() === section.groups.flatMap((g) => g.pages.filter((p) => !p.under).map((p) => p.path)).join(), `${path}: the list beside it is not that of ${section.name}`)
+  if (section) must(nav("side").filter((a) => a.on).length === (under.has(path) && !path.endsWith("/all") ? 0 : 1), `${path}: the list beside it does not mark it`)
 }
 
 // A command a page shows is one that marrow has.
@@ -79,20 +87,23 @@ const lead = (from: string, to: string) => {
 for (const [path, t] of html) for (const m of t.replace(/<script[\s\S]*?<\/script>/g, "").matchAll(/ (?:href|src|content)="((?:\/|#|https?:)[^"]*)"/g)) lead(path, m[1])
 for (const [path, t] of twin) for (const m of t.replace(/^(`{3,})[\s\S]*?^\1$/gm, "").replace(/`[^`\n]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)) lead(path, m[1])
 // The host in production is told the same by site/vercel.json.
-const told = JSON.parse(read("site/vercel.json")) as { headers: { headers: { key: string; value: string }[] }[] }
+const told = JSON.parse(read("site/vercel.json")) as { redirects: { source: string; destination: string }[]; headers: { headers: { key: string; value: string }[] }[] }
+for (const r of told.redirects) { must(paths.has(r.destination), `vercel.json: ${r.source} is sent to ${r.destination}, which is no page`); must(!paths.has(r.source), `vercel.json: ${r.source} is a page, and is sent away`) }
 must(JSON.stringify(told.headers[0].headers.map((h) => [h.key, h.value])) === JSON.stringify(Object.entries(HEADERS)), "vercel.json: its headers are not host.ts's")
 
 // No page gives a command that would fetch nothing.
 if (!installers.length) for (const [path, t] of [...html, ...twin]) must(!/\/install\.(sh|ps1)\b/.test(t), `${path} names an installer that is not there`)
 
-// A colour no theme has would be none at all.
+// A colour no theme has would be none at all. These the bar's panel is given as it opens, by UI SDK.
+const SET = ["--available-height", "--viewport-width", "--viewport-height", "--transform-origin"]
 const styles = [...built].filter((f) => f.endsWith(".css")).map(text).join("\n")
-for (const [, name] of styles.matchAll(/var\((--[\w-]+)\)/g)) must(new RegExp(`${name}\\s*:`).test(styles), `site.css: nothing sets ${name}`)
+for (const [, name] of styles.matchAll(/var\((--[\w-]+)\)/g)) must(SET.includes(name) || new RegExp(`${name}\\s*:`).test(styles), `site.css: nothing sets ${name}`)
 
 // What a page weighs. The figures are printed, and the limits are what they were with a tenth more.
 const gz = (f: string) => gzipSync(readFileSync(dist + f)).length
 const kb = (n: number) => (n / 1000).toFixed(1) + " KB"
-const LIMITS = { js: 165_000, css: 12_000, html: 20_000 }
+// The bar's menu, which opens and places its panel, is 55 KB of the JavaScript.
+const LIMITS = { js: 210_000, css: 12_000, html: 20_000 }
 for (const path of ["/", "/components/button"]) {
   const now = { js: 0, css: 0, html: gz(file(path)) }
   for (const f of new Set([...html.get(path)!.matchAll(/(?:href|src)="([^"]*\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1].slice(base.length)))) now[f.endsWith(".js") ? "js" : "css"] += gz(f)

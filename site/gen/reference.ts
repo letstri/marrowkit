@@ -1,5 +1,6 @@
 import type { Item } from "./blood.ts"
 import { distinct, slug, type Block, type Listed } from "./page.ts"
+import { rest, taken } from "./props.ts"
 
 /** What a comment says first, without what it has in brackets. */
 export const first = (text: string) => /^[\s\S]*?[.:](?=\s|$)/.exec(text.replace(/\s\([^)]*\)/g, ""))?.[0].replace(/\s+/g, " ").replace(/:$/, ".").replaceAll("`", "")
@@ -16,7 +17,7 @@ export function listed(all: Item[], open: Item[] = []): Extract<Block, { items: 
     const at = (line: number) => `${i.file}:${line}`, one = { id: slug(i.name), name: i.name }, next = i.line + i.sig.split("\n").length
     const run = i.kind === "const" && !i.doc ? over.get(at(i.line)) : undefined
     if (run) { run.names.push(one); run.code += "\n" + i.sig }
-    const own = run ?? (i.doc ? { names: [one], line: first(i.doc + "\n") ?? i.doc.split("\n")[0], code: i.sig, file: i.file, doc: i.doc, ...(open.includes(i) && { open: true as const }), ...(types.has(of(i)!) && { part: true as const }) } : undefined)
+    const own = run ?? (i.doc ? { names: [one], line: first(i.doc + "\n") ?? i.doc.split("\n")[0], code: i.sig, file: i.file, doc: i.kind === "fn" ? rest(i.doc) : i.doc, ...(taken(i) && { takes: taken(i) }), ...(open.includes(i) && { open: true as const }), ...(types.has(of(i)!) && { part: true as const }) } : undefined)
     if (own && !run) found.set(i, own)
     if (!own) also.push(i)
     else if (i.kind === "const") over.set(at(next), own)

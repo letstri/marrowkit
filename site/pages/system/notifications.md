@@ -1,7 +1,7 @@
 ---
 title: Notifications
 line: Tell the person something while they are in another app.
-section: The system
+section: Native
 order: 53
 ---
 

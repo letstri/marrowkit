@@ -1,8 +1,8 @@
 ---
 title: Update it
 line: At the end a copy people already have fetches your next version and offers to restart into it.
-section: Release
-order: 11
+section: Ship
+order: 13
 step: yes
 ---
 
@@ -55,6 +55,6 @@ latest-mac-arm64.json           says that there is one
 latest-mac-arm64.json.sig       proves that you said so
 ```
 
-With MarrowKit Cloud the files are served for you, to a few people first if you like: [how](/cloud).
+With MarrowKit Release the files are served for you, to a few people first if you like: [how](/release).
 
-That is the whole path: Notes is an app that people have and that you can improve.
+That is the whole path: Notes is an app that people have and that you can improve. For a bigger app to read, with a sidebar, a command menu and dates: [the tasks example](https://github.com/wannabespace/marrowkit/tree/main/examples/tasks).

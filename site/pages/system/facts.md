@@ -1,7 +1,7 @@
 ---
 title: About the system
 line: Its version, language and look, and a message when one of them changes.
-section: The system
+section: Native
 order: 57
 ---
 

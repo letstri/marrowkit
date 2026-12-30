@@ -26,7 +26,7 @@ function Doc({ path }: { path: string }) {
   return (
     <>
       <main className="text doc" id="content">
-        <p className="crumb">{section.name !== "Start" ? section.name : group.name}</p>
+        <p className="crumb">{section.name}{section.groups.length > 1 && <> <span aria-hidden>/</span> {group.name}</>}</p>
         <h1>{p.title}</h1>
         <p className="lead" dangerouslySetInnerHTML={{ __html: p.lead }} />
         <Blocks blocks={p.blocks} />

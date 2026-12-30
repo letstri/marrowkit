@@ -1,33 +1,28 @@
 ---
-title: What is in MarrowKit
-line: Components you copy, packages you call, and one command. You take only what you need.
-section: About packages
-order: 39
+title: Take one library
+line: Each library stands alone. One command brings it into your app, and you take only what you need.
+section: Libraries
+order: 20
 ---
 
-## The packages
-
-A package is ready-made code your app calls. Blood fetches it, and you never edit it. [The path](/start) adds the ones an app needs, each with why.
-
-| What for | In code | Do you need it |
+| Library | In code | Take it |
 |---|---|---|
-| [How controls behave](/packages/prim): keyboard, menus, dragging | `prim` | the components bring it |
-| [Screens and Back](/packages/route) | `route` | from the second screen on |
-| [Loading data](/packages/async): a program, a server, a big file | `async` | the components bring it |
-| [Small files](/packages/flow) the app keeps | `flow` | when it keeps something |
-| [Forms](/packages/form): errors at the right time | `form` | once a form has two fields and a button |
-| [Checking what comes in](/packages/valid): typed text, a file, an argument | `valid` | once a value comes from outside |
-| [Keyboard shortcuts](/packages/keys), on every layout | `keys` | the components bring it |
-| [The app's own files](/packages/native): its pictures, sounds and fonts | `native` | once you build the app |
-| [The Mac or Linux around it](/system): menus, notifications, passwords, files | `native` | when the app needs one of them |
-| [Updates](/packages/update): the app updates itself | `update` | once other people have it |
-| [Test a window](/packages/probe): press, type, read | `probe` | to test your windows |
-
-The buttons, menus and tables are not packages. They are files copied into your app, so that you can change them: [Components](/components). The command that builds, signs and packs is [marrow](/marrow).
+| [Components](/components): buttons, menus, tables | files in `kit/` | for controls that are finished |
+| [Router](/packages/route): screens and Back | `route` | from the second screen on |
+| [Form](/packages/form): errors at the right time | `form` | once a form has two fields and a button |
+| [Valid](/packages/valid): typed text, a file, an argument | `valid` | once a value comes from outside |
+| [Hotkeys](/packages/keys): shortcuts on every layout | `keys` | the components bring it |
+| [Async](/packages/async): a program, a server, a big file | `async` | the components bring it |
+| [Native](/system): menus, notifications, passwords, files | `native` | when the app needs one of them |
+| [Testing](/packages/probe): press, type, read | `probe` | to test your windows |
+| [Updater](/packages/update): the app updates itself | `update` | once other people have it |
+| [CLI](/marrow): starts, builds, signs | `marrow` | to give the app to people |
+| [Storage](/packages/flow): small files the app keeps | `flow` | when it keeps something |
+| [Behaviour](/packages/prim): keyboard, focus, layers | `prim` | the components bring it; alone, when you draw every control yourself |
 
 ## How to add one
 
-In your app's folder. This adds `route`; every package's page has its own command.
+In your app's folder. This adds `route`; every library's page has its own command.
 
 {{adding route}}
 
@@ -35,21 +30,13 @@ In your app's folder. This adds `route`; every package's page has its own comman
 
 Your code then calls it by its name, with nothing to import: `route.History.new(…)`.
 
-## How it fits together
+## In an app you have
 
-You can use all of it without knowing this. Each part needs only what is below it.
+Any Blood app with a window will do; it needs nothing of MarrowKit first.
 
-{{layers}}
-
-A menu, for example, is made of three of them. A right click opens this one:
-
-{{frame context-menu}}
-
-| Part | What it does for the menu |
-|---|---|
-| Behaviour | `prim.Context`: opens at the pointer, takes arrows and letters, closes on Escape, gives the keyboard back |
-| Components | The context menu: how it looks and moves |
-| Your app | the rows, and what each does |
+- **A library**: `marrow add route`, as above.
+- **Components**: `marrow add button menu`. Their files go into `kit/`, with the libraries they stand on. An app that opens its own window is told the few lines its loop needs: [Behaviour](/packages/prim#connecting-it).
+- **Building and releasing**: `marrow init` writes `ship.blood` and `./marrow`, and asks for the app's name and identifier. Then [Make it an application](/start/app).
 
 ## Known limits
 

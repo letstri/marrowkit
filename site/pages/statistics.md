@@ -1,8 +1,9 @@
 ---
 title: What marrow counts
 line: The installed marrow counts which commands are used. Here is all of it, and how to turn it off.
-section: Advanced
+section: Ship
 order: 90
+under: yes
 ---
 
 To know what to work on, the [installed `marrow`](/install#1-install) counts how it is used. The counts go to PostHog, in the EU. It prints nothing about it, so it is said here.

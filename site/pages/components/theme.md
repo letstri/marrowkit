@@ -1,6 +1,6 @@
 ---
-title: Colours and themes
-line: Every colour, size and font the components use, in dark and light, and how to change one.
+title: Colours and sizes
+line: Every colour, size, face and movement the components use, in dark and light.
 section: Foundations
 order: 31
 ---

@@ -1,8 +1,8 @@
 ---
 title: Test it
 line: At the end one command uses the app as a person would and says whether it still works.
-section: Build
-order: 8
+section: Test
+order: 9
 step: yes
 ---
 

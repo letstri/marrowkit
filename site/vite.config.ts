@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url"
 import { tanstackStart } from "@tanstack/react-start/plugin/vite"
+import tailwind from "@tailwindcss/vite"
 import viteReact from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 import { base } from "./gen/files.ts"
@@ -23,7 +24,9 @@ export default defineConfig(() => ({
       prerender: { enabled: true, crawlLinks: false, autoSubfolderIndex: false, failOnError: true },
     }),
     viteReact(),
+    tailwind(),
   ],
+  resolve: { alias: { "~": at(".") } },
 }))
 
 /** In dev, what the pages are made from is watched, and made again when it is saved. */
@@ -32,7 +35,7 @@ function again(): Plugin {
     name: "marrowkit-site",
     apply: "serve",
     configureServer(server) {
-      const from = ["site/pages", "site/keys.json", "site/drawn.json.gz", "all", "async", "edit", "flow", "form", "keys", "kit", "prim", "probe", "route", "snap", "valid", "examples", "README.md"].map((p) => at("../" + p))
+      const from = ["site/pages", "site/gen/nav.ts", "site/keys.json", "site/drawn.json.gz", "all", "async", "edit", "flow", "form", "keys", "kit", "prim", "probe", "route", "snap", "valid", "examples", "README.md"].map((p) => at("../" + p))
       server.watcher.add(from)
       server.watcher.on("change", (f) => {
         if (!from.some((p) => f.startsWith(p)) || /\/\.\w+\//.test(f)) return

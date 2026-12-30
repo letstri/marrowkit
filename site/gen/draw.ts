@@ -60,12 +60,13 @@ const marked = new Marked({
   },
 })
 export const html = (text: string) => marked.parse(text, { async: false }).trim()
+const inline = (text: string) => marked.parseInline(text, { async: false })
 
 export type Drawn =
   | { h: 2 | 3; text: string; id: string }
   | { html: string }
   | DrawnCode
-  | Extract<Block, { table: unknown } | { frame: unknown } | { layers: unknown } | { index: unknown } | { aside: unknown } | { door: unknown } | { way: unknown } | { share: unknown } | { cards: unknown }>
+  | Extract<Block, { table: unknown } | { frame: unknown } | { grid: unknown } | { index: unknown } | { aside: unknown } | { door: unknown } | { way: unknown } | { share: unknown } | { cards: unknown }>
   | { columns: Drawn[][] }
   | Extract<Block, { items: unknown }>
 export type DrawnCode = { code: string; lang: string; file?: string; fold?: string }
@@ -74,7 +75,7 @@ export type DrawnPage = Omit<Page, "blocks"> & { blocks: Drawn[]; /** The page's
 export function drawn(b: Block): Drawn {
   if ("prose" in b) return { html: html(b.prose) }
   if ("code" in b) return { code: coloured(b.code, b.lang).map((l, i) => (b.fresh?.includes(i) ? `<ins>${l}</ins>` : l)).join("\n"), lang: b.lang, file: b.file, fold: b.fold }
-  if ("items" in b) return { ...b, items: b.items.map((i) => ({ ...i, code: coloured(i.code, "blood").join("\n"), doc: i.doc && html(i.doc) })) }
+  if ("items" in b) return { ...b, items: b.items.map((i) => ({ ...i, code: coloured(i.code, "blood").join("\n"), doc: i.doc && html(i.doc), ...(i.takes && { takes: { head: i.takes.head, rows: i.takes.rows.map((r) => ({ ...r, does: inline(r.does) })) } }) })) }
   if ("columns" in b) return { columns: b.columns.map((c) => c.map(drawn)) }
   return b
 }

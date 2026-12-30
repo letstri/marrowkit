@@ -1,9 +1,9 @@
 ---
-title: Keyboard shortcuts
+title: Hotkeys
 code: keys
 line: For what your app does from the keyboard, on whatever keyboard the person has.
-section: For your app
-order: 47
+section: Libraries
+order: 24
 ---
 
 In code this package is `keys`. [Components](/components) bring it. An app says which keys do what; this makes them work, writes them as the system does, and lets the person change them.

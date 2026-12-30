@@ -1,8 +1,8 @@
 ---
 title: Sign it and give it to people
 line: At the end other people can download the app and open it with no warning.
-section: Release
-order: 10
+section: Ship
+order: 11
 step: yes
 ---
 
@@ -10,13 +10,13 @@ Skip this page while the app is only for you.
 
 macOS opens a downloaded app only if a developer known to Apple signed it and Apple has checked that very build. There are three ways to get there:
 
-| | On your Mac | On GitHub | With MarrowKit Cloud |
+| | On your Mac | On GitHub | With MarrowKit Release |
 |---|---|---|---|
 | You need | an [Apple Developer Program](https://developer.apple.com/programs/enroll) membership | the same | the same |
-| Your certificate is | in your keychain | in your repository's secrets | kept encrypted by Cloud |
+| Your certificate is | in your keychain | in your repository's secrets | kept encrypted by MarrowKit Release |
 | You do | one command a version | push a tag | press Release |
-| The files are served from | wherever you put them | GitHub, or wherever you put them | Cloud |
-| Read | on, here | [Release from GitHub](/guides/github) | [MarrowKit Cloud](/cloud) |
+| The files are served from | wherever you put them | GitHub, or wherever you put them | MarrowKit Release |
+| Read | on, here | [Release from GitHub](/guides/github) | [MarrowKit Release](/release) |
 
 ## 1. Get ready, once
 
@@ -74,30 +74,19 @@ A signed app is sent to Apple when there is something to ask with, one of:
 
 With half of a set nothing is built, and the message names what is missing. marrow prints no secret and puts none in a command's words, where other accounts of the machine could read it. A certificate or a key inside a git repository that does not ignore it is refused.
 
-## Coming from electron-builder
-
-The variables for Apple's check are the same. Those of the certificate have other names:
-
-| electron-builder | marrow |
-|---|---|
-| `CSC_LINK` | `APPLE_CERTIFICATE`, a file or base64; not an address |
-| `CSC_KEY_PASSWORD` | `APPLE_CERTIFICATE_PASSWORD` |
-| `CSC_NAME` | `APPLE_SIGNING_IDENTITY` |
-| `CSC_IDENTITY_AUTO_DISCOVERY=false` | `--ad-hoc` |
-| `APPLE_API_KEY…`, `APPLE_ID…`, `APPLE_KEYCHAIN_PROFILE` | the same |
-| `electron-builder.yml` | `ship.blood` |
-| `electron-builder --dir` | `marrow build --app` |
-| `--publish` | none: put the files of `dist` where you like |
-
 ## A step at a time
 
 `build` is these, for when you want to see each one:
 
 ```sh typed=once
 marrow build --app
-marrow sign
+marrow seal
 marrow notarize --profile notes-notary
 marrow package --profile notes-notary
 ```
 
-[Who could do what to a release](/guides/signing) is worth reading once before many people have the app.
+## Signed or not
+
+{{include docs/SHIPPING.md#Signed or not}}
+
+[How an update reaches people, and what somebody could do to one](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md) is worth reading once before many people have the app.

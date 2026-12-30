@@ -1,7 +1,7 @@
 ---
 title: Files
 line: Let the person choose, drop, open and throw away files.
-section: The system
+section: Native
 order: 55
 ---
 

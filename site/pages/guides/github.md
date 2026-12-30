@@ -1,18 +1,18 @@
 ---
 title: Release from GitHub
 line: Push a tag, and GitHub builds the app, signs it and makes a draft release.
-section: More on releasing
-order: 72
+section: Ship
+order: 12
 ---
 
-{{cloud}}
+{{release}}
 
 ## The command
 
 In your app's folder, which has `./marrow` from `marrow new` or `marrow init`:
 
 ```sh typed=once
-marrow ci
+marrow workflow
 ```
 
 It writes `.github/workflows/build.yml` and the script it needs. Commit and push them.

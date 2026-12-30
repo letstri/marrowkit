@@ -1,8 +1,8 @@
 ---
 title: Make it an application
 line: At the end there is a Notes.app you can put in Applications, and a disk image of it.
-section: Release
-order: 9
+section: Ship
+order: 10
 step: yes
 ---
 

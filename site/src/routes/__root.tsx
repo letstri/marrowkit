@@ -6,7 +6,7 @@ import { count } from "../count"
 import { early } from "../early"
 import { Missing } from "../missing"
 import { at } from "../pages"
-import { theme } from "../theme"
+import { theme } from "../../look/theme"
 import "../site.css"
 
 export const Route = createRootRoute({

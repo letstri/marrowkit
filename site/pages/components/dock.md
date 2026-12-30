@@ -1,7 +1,7 @@
 ---
 title: Tabs and panes
 line: Tabs that are dragged about a window, and panes that split it.
-section: Components
+section: Layout
 order: 0
 ---
 

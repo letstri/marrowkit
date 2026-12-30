@@ -1,7 +1,7 @@
 ---
 title: Your app among others
 line: One copy at a time, links that open it, start at login, and shortcuts from anywhere.
-section: The system
+section: Native
 order: 56
 ---
 

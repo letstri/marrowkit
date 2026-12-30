@@ -1,9 +1,9 @@
 ---
-title: Small files
+title: Storage
 code: flow
 line: For what an app keeps between two runs, written only when it changed.
-section: For your app
-order: 42.5
+section: Libraries
+order: 29
 ---
 
 In code this package is `flow`. A program or a server you wait for is [`async`](/packages/async).

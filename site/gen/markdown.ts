@@ -24,8 +24,9 @@ const TYPED = ["tree", "step", "once"]
 /** Which page a document of the repository is, for the links between them. */
 const pageOf = (path: string) => {
   const pkg = (/^(\w+)(\/README\.md)?$/.exec(path) ?? /^docs\/(\w+)\.md$/.exec(path))?.[1].toLowerCase()
+  if (pkg === "native") return "/system"
   if (OFFERED.includes(pkg!)) return "/packages/" + pkg
-  return ({ "docs/MARROW.md": "/marrow", marrow: "/marrow", "docs/KIT.md": "/start/components", kit: "/components", "README.md": "/start", "docs/GITHUB.md": "/guides/github", "docs/SHIPPING.md": "/guides/signing" } as Record<string, string>)[path]
+  return ({ "docs/MARROW.md": "/marrow", marrow: "/marrow", "docs/KIT.md": "/start/components", kit: "/components", "README.md": "/install", "docs/GITHUB.md": "/guides/github" } as Record<string, string>)[path]
 }
 
 /** A document's links, made to work from a page of the site, one to the site itself too. One to a file that is no page is its words alone. */
@@ -173,6 +174,6 @@ export function written(parts: Record<string, () => Block[]>): Page[] {
       out.push(...blocks(relink(section(take[1], take[2]), take[1]), take[1], true))
     }
     flush()
-    return { ...(said.step && { step: 1 }), order: Number(said.order), path, title: said.title, code: said.code, line: said.line, section: said.section, blocks: out, from }
+    return { ...(said.step && { step: 1 }), ...(said.under && { under: true as const }), order: Number(said.order), path, title: said.title, code: said.code, line: said.line, section: said.section, blocks: out, from }
   }).sort((a, b) => a.order - b.order).map(({ order: _, ...p }) => p)
 }

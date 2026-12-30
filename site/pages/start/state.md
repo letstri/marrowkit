@@ -1,7 +1,7 @@
 ---
-title: Text, a button and state
+title: State and messages
 line: At the end a button adds notes to a list, and you know how every screen here is made.
-section: Begin
+section: Start
 order: 3
 step: yes
 ---

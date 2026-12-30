@@ -1,15 +1,11 @@
 ---
-title: Everything around your Blood app, from the first line to the first release.
+title: Everything around your Blood desktop app, from the first line to the first release.
 line: Take one library, or take them all.
 section: Home
 order: 0
 ---
 
-Buttons, menus, dialogs and tables that already know the keyboard, focus and screen readers, for [Blood](https://blood-lang.org), a language that compiles to native programs. And a command that builds and signs the app.
-
-## Begin
-
-With [Blood and marrow installed](/install):
+Components that already know the keyboard, focus and screen readers, the libraries an app needs beside them, and a command that builds and signs it. For [Blood](https://blood-lang.org), a language that compiles to native programs.
 
 ```sh typed=once
 marrow new notes
@@ -17,22 +13,22 @@ cd notes
 blood run
 ```
 
-It asks [what to start from](/templates): a chat, a dashboard, settings. A window opens, and all that is in it is one short file. [Install](/install) starts from less, and explains each step.
+## Libraries
 
-## Where to go
+Each stands alone: one command brings it into an app you have.
 
-{{columns}}
-### Build your first app
+{{libraries}}
 
-One path, read in order, from an empty folder to an app that updates itself. [The path](/start)
+## The path
 
-### Look at the components
+From an empty folder to an app that updates itself, read in order.
 
-Buttons, menus, dialogs, tables: each drawn, with its code and its keys. [All components](/components)
+{{steps}}
 
-### Release an app you have
+## Release
 
-On your Mac, on GitHub or with MarrowKit Cloud. [Three ways to release](/guides/release)
-{{end}}
+Sign and deliver by hand, from your CI, or let [MarrowKit Release](/release) do it: you build the app, it signs it, makes the download and brings the next version to people who have it.
 
-It is young: everything is 0.x and may change, only macOS on Apple silicon is tested whole, and no one has yet tried it with a screen reader. [Known limits](/packages#known-limits)
+## Where it stands
+
+macOS on Apple silicon and Linux are whole. Windows is early: apps run, install and update there in our tests, and no person has used one yet. Everything is 0.x and may change; your app keeps the versions it pins until you update. [Known limits](/packages#known-limits)

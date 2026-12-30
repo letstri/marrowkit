@@ -1,7 +1,7 @@
 ---
 title: Menus and the tray
 line: The menu bar, a menu under the pointer, and an icon by the clock, all made of the same items.
-section: The system
+section: Native
 order: 52
 ---
 

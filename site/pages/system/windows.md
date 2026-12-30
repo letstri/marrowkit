@@ -1,7 +1,7 @@
 ---
 title: Windows
 line: A window opens where it was left, asks before it closes, and can have a title bar of your own.
-section: The system
+section: Native
 order: 51
 ---
 

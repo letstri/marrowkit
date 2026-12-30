@@ -1,9 +1,9 @@
 ---
-title: Checking what comes in
+title: Valid
 code: valid
 line: Rules for a value from outside. It comes back typed, or with the reason it is wrong.
-section: For your app
-order: 46.5
+section: Libraries
+order: 23
 ---
 
 In code this package is `valid`. It works in any Blood program: a server, a command line, an app. A rule is a function: it gives the value, or fails with why.

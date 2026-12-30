@@ -1,9 +1,9 @@
 ---
-title: Screens and Back
+title: Router
 code: route
 line: Each screen of an app has an address, so it can be gone back to, saved, opened from a link and tested.
-section: For your app
-order: 41
+section: Libraries
+order: 21
 ---
 
 In code this package is `route`. An app of one screen does not need it. [A second screen](/start/screens) adds a second screen with it.

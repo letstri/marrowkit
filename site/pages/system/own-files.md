@@ -2,15 +2,11 @@
 title: The app's own files
 code: native
 line: Where a built app finds its pictures, sounds and fonts, and where it may write.
-section: For your app
-order: 43
+section: Native
+order: 58
 ---
 
-In code this package is `native`. You need it when your app brings a file along or keeps one: [Make it an application](/start/app).
-
-{{add native}}
-
-The same package has menus, notifications, passwords and files: [The Mac or Linux around your app](/system).
+You need this when your app brings a file along or keeps one: [Make it an application](/start/app). It is a part of `native`, as all of [Native](/system) is.
 
 ## A small example
 
@@ -31,4 +27,3 @@ Where a sound of yours is, both when you run the app from its source and when it
 
 {{include docs/NATIVE.md#Its own files}}
 
-{{every native}}

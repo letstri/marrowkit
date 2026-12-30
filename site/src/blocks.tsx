@@ -1,8 +1,10 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react"
-import type { Drawn, DrawnCode } from "../gen/draw.ts"
-import type { Layer } from "../gen/layers.ts"
+import type { Drawn } from "../gen/draw.ts"
 import type { Cell } from "../gen/page.ts"
+import { buttonVariants } from "../look/button"
+import { Code } from "../look/code"
+import { Mark, type MarkName } from "../look/marks"
 import { at } from "./pages"
 
 /** The blocks of a page, in order. */
@@ -31,11 +33,11 @@ function One({ b }: { b: Drawn }) {
   if ("items" in b) return <Items {...b} />
   if ("index" in b) return <ul className="index">{b.index.map((i) => <li key={i.path}><Link to={i.path}>{i.title}</Link><span>{i.line}</span></li>)}</ul>
   if ("aside" in b) return <aside className="hint"><p>{b.aside}</p><Link to={b.to}>{b.words}</Link></aside>
-  if ("door" in b) return <p className="door"><a className="button" href={b.to}>{b.door}</a><span>{b.line}</span></p>
+  if ("door" in b) return <p className="door"><a className={buttonVariants({ size: "lg" })} href={b.to}>{b.door}</a><span>{b.line}</span></p>
   if ("way" in b) return <Way {...b} />
   if ("share" in b) return <Share {...b} />
   if ("cards" in b) return <Cards {...b} />
-  if ("layers" in b) return <Layers layers={b.layers} />
+  if ("grid" in b) return <Grid {...b} />
   if ("frame" in b) return <div className="stage scroll" data-frame={b.frame} role="group" aria-label={`${b.frame.replace("on-", "")}, as a window draws it`} tabIndex={b.label ? 0 : undefined}><div className="only-light" {...raw(b.light)} /><div className="only-dark" {...raw(b.dark)} /></div>
   return (
     <div className="scroll" role="region" aria-label={b.label} tabIndex={0}>
@@ -54,7 +56,16 @@ const Items = ({ items, also }: Extract<Drawn, { items: unknown }>) => (
       <details key={one.id} id={one.id} open={i.open} data-part={i.part}>
         <summary><span><code>{one.name}</code>{more.length > 0 && <small> and {more.length} more</small>} <span>{i.line}</span></span></summary>
         {more.map((n) => <span key={n.id} id={n.id} />)}
-        <Code code={i.code} lang="blood" file={i.file} />{i.doc && <div className="prose" {...raw(i.doc)} />}
+        <Code code={i.code} lang="blood" file={i.file} />
+        {i.takes && (
+          <div className="scroll" role="region" aria-label={`What ${one.name} takes`} tabIndex={0}>
+            <table className="takes">
+              <thead><tr><th scope="col">{i.takes.head}</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">What it is</th></tr></thead>
+              <tbody>{i.takes.rows.map((r) => <tr key={r.name}><th scope="row"><code>{r.name}</code></th><td>{r.type && <code>{r.type}</code>}</td><td>{r.default && <code>{r.default}</code>}</td><td {...raw(r.does)} /></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+        {i.doc && <div className="prose" {...raw(i.doc)} />}
       </details>
     ))}</div>}
     {also.length > 0 && <p className="also">Also public: {also.map((n, k) => <span key={n.id}>{k > 0 && ", "}<code id={n.id}>{n.name}</code></span>)}.</p>}
@@ -79,33 +90,18 @@ function Share({ share, back }: Extract<Drawn, { share: unknown }>) {
 
 const Cards = ({ cards }: Extract<Drawn, { cards: unknown }>) => <ol className="cards">{cards.map((c) => <li key={c.name}><strong>{c.name}</strong><p>{c.line}</p>{c.code && (/^[a-z]/.test(c.code) ? <code>{c.code}</code> : <span className="press">{c.code}</span>)}</li>)}</ol>
 
-/** What MarrowKit is made of, as it stands: what is over another needs it. Read out, it is a list from the top down. */
-function Layers({ layers }: { layers: Layer[] }) {
-  return (
-    <ol className="layers" aria-label="The parts, from the top down">
-      {layers.map((l) => (
-        <li key={l.id} id={l.id} data-layer={l.id}>
-          <p className="layer-name">{l.name}</p>
-          <p>{l.line}</p>
-          <ul>{l.parts.map((p) => <li key={p.name}>{p.to.startsWith("/") ? <Link to={p.to}>{p.name}</Link> : <a href={p.to}>{p.name}</a>}<span> {p.line}</span></li>)}</ul>
-          {l.on.length > 0 && <p className="layer-on">Needs {l.on.join(", ")}</p>}
-          {l.only && <p className="layer-only">Take only this if {l.only}.</p>}
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-/** Code with the file it is from. Its lines scroll in their own room, and its edge fades where there is more. */
-export function Code({ code, lang, file }: DrawnCode) {
-  const pre = useRef<HTMLPreElement>(null)
-  const [copied, setCopied] = useState(false)
-  const copy = () => void navigator.clipboard.writeText(pre.current!.textContent!.trimEnd()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })
-  return (
-    <figure className="code">
-      {file && <figcaption>{file}</figcaption>}
-      <pre ref={pre} className="scroll" tabIndex={0} aria-label={file ?? "Code"}><code data-lang={lang} {...raw(code)} /></pre>
-      <button type="button" className="copy" onClick={copy}><span aria-live="polite">{copied ? "Copied" : "Copy"}</span></button>
-    </figure>
-  )
-}
+/** A few things side by side between thin lines, each a link: the libraries with their marks, the path's steps with their numbers. */
+const Grid = ({ grid, label }: Extract<Drawn, { grid: unknown }>) => (
+  <ul className={grid[0]?.n ? "grid steps" : "grid"} aria-label={label}>
+    {grid.map((g) => (
+      <li key={g.to}>
+        <Link to={g.to}>
+          <span className="grid-mark" aria-hidden>{g.mark ? <Mark name={g.mark as MarkName} /> : g.n}</span>
+          <strong>{g.name}</strong>
+          <span>{g.line}</span>
+          {g.code && <code>{g.code}</code>}
+        </Link>
+      </li>
+    ))}
+  </ul>
+)

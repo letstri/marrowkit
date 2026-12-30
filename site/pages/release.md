@@ -1,19 +1,19 @@
 ---
-title: MarrowKit Cloud
-line: You build the app. Cloud signs it, makes the download, and brings the next version to people who have it.
-section: More on releasing
-order: 90
+title: MarrowKit Release
+line: Sign, notarize and deliver your desktop app. Updates included. You build it, and your code is never run there.
+section: Ship
+order: 14
 ---
 
-{{open cloud}}
+{{open release}}
 
 {{way}}
 
 ## What you get
 
 - **A signed app.** It is signed as yours and checked by Apple, so it opens on other people's Macs.
-- **A download address**, with a disk image for the Mac and packages for Linux.
-- **Updates.** Installed copies fetch the next version from the same address.
+- **One link for your site.** `https://dl.marrowkit.com/d/<organisation>/<app>/latest` gives each visitor the file for their system, or a page with the choices where the browser does not tell. Exact links stay beside it: `…/latest/mac-arm64/dmg`, and so on.
+- **Updates.** Installed copies fetch the next version from the same place.
 - **Your code stays yours.** Only the finished build is sent, never the source, and nothing in it is run.
 - **Your certificate stays safe.** It is kept encrypted and never shown again. What it may sign, you confirm with a passkey, such as Touch ID.
 
@@ -31,12 +31,8 @@ order: 90
 |---|---|
 | Macs with Apple silicon | Yes |
 | Linux | Yes |
-| Intel Macs | Not yet |
 | Windows | Early |
+| Intel Macs | Not yet |
 | Programs without a window | Not yet |
 
 The app has to be written in Blood. It may be made without MarrowKit's components.
-
-## What is free
-
-3 signed builds a month, 3 apps and 5 GB of files, one build at a time.

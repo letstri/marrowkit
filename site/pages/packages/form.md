@@ -1,9 +1,9 @@
 ---
-title: Forms
+title: Form
 code: form
 line: For a form of several fields and a button. It says when each error shows.
-section: For your app
-order: 46
+section: Libraries
+order: 22
 ---
 
 In code this package is `form`. The values stay in your own struct, and what is wrong with them is a function of yours. `form` remembers the rest: what was typed in, what was left, what is being sent.

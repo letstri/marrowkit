@@ -1,11 +1,12 @@
 ---
-title: The Mac or Linux around your app
+title: Native
+code: native
 line: Menus, notifications, the tray, passwords, files and the rest that an app has of the system.
-section: The system
+section: Native
 order: 50
 ---
 
-`native` gives your app what the system has for apps. It needs no other package, and an app pays only for what it calls.
+In code this package is `native`. It gives your app what the system has for apps. It needs no other package, and an app pays only for what it calls.
 
 {{add native}}
 

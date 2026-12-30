@@ -1,5 +1,5 @@
 import { base } from "./files.ts"
-import type { Layer } from "./layers.ts"
+import type { Prop } from "./props.ts"
 
 // What a page is: its head, and blocks. A person's page and a generated one are the same thing, drawn
 // by src/blocks.tsx and written as Markdown here.
@@ -8,7 +8,7 @@ import type { Layer } from "./layers.ts"
 export type Cell = string | { code: string }
 export type Code = { code: string; lang: string; file?: string; /** What it is, when it is shut until it is asked for. */ fold?: string; /** The lines that are new since the step before, from 0. */ fresh?: number[]; /** Its calls stay on one line longer. */ wide?: true }
 /** A public item, shut until it is asked for; constants that one comment is written over are one, each with an address of its own. */
-export type Listed = { names: { id: string; name: string }[]; line: string; code: string; file: string; doc: string; /** It is open from the start. */ open?: true; /** It is a method, and stands under its type. */ part?: true }
+export type Listed = { names: { id: string; name: string }[]; line: string; code: string; file: string; doc: string; /** What it takes: a function's parameters, a struct's fields, an enum's values. */ takes?: { head: string; rows: Prop[] }; /** It is open from the start. */ open?: true; /** It is a method, and stands under its type. */ part?: true }
 export type Block =
   | { h: 2 | 3; text: string; id: string }
   | { prose: string }
@@ -16,7 +16,7 @@ export type Block =
   | { table: { head: string[]; rows: Cell[][] }; label: string }
   | { frame: string; light: string; dark: string; label?: true }
   | { columns: Block[][] }
-  | { layers: Layer[] }
+  | { grid: { name: string; line: string; to: string; mark?: string; code?: string; n?: number }[]; label: string }
   | { items: Listed[]; /** What has nothing written over it: its names alone. */ also: { id: string; name: string }[] }
   | { aside: string; to: string; words: string }
   | { door: string; to: string; line: string }
@@ -41,11 +41,12 @@ export type Page = { path: string; /** What it is for, in words. */ title: strin
 export const slug = (words: string) => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")
 export const h = (text: string, level: 2 | 3 = 2): Block => ({ h: level, text, id: slug(text) })
 
-const cell = (c: Cell) => (typeof c === "string" ? c : c.code && "`" + c.code + "`").replaceAll("|", "\\|").replaceAll("\n", " ")
+const cell = (c: Cell) => (typeof c === "string" ? c : c.code && "`" + c.code.replaceAll("`", "") + "`").replaceAll("|", "\\|").replaceAll("\n", " ")
 const fence = (b: Code) => {
   const marks = "`".repeat(Math.max(3, ...[...b.code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
   return `${b.file ?? b.fold ? `${b.file ?? b.fold}:\n\n` : ""}${marks}${b.lang}\n${b.code}\n${marks}`
 }
+const table = (head: string[], rows: Cell[][]) => [head, head.map(() => "---"), ...rows.map((r) => r.map(cell))].map((r) => `| ${r.join(" | ")} |`).join("\n")
 /** Where the same page is as Markdown. */
 export const twin = (path: string) => (path === "/" ? "/index" : path) + ".md"
 
@@ -56,10 +57,10 @@ export function markdown(p: Page): string {
     if ("h" in b) return "#".repeat(b.h) + " " + b.text
     if ("prose" in b) return b.prose.replace(/\]\(\//g, `](${base}/`)
     if ("code" in b) return fence(b)
-    if ("table" in b) return [b.table.head, b.table.head.map(() => "---"), ...b.table.rows.map((r) => r.map(cell))].map((r) => `| ${r.join(" | ")} |`).join("\n")
-    if ("layers" in b) return ["| Part | What it does | Made of | Needs | Take only this if |", "|---|---|---|---|---|", ...b.layers.map((l) => `| ${l.name} | ${l.line} | ${l.parts.map((p) => `[${p.name}](${p.to.startsWith("/") ? base + p.to : p.to})${p.code && p.code !== p.name ? ` (\`${p.code}\`)` : ""}: ${p.line}`).join("; ")} | ${l.id === "app" ? "what you take" : l.on.join(", ")} | ${l.only ?? ""} |`)].join("\n")
+    if ("table" in b) return table(b.table.head, b.table.rows)
+    if ("grid" in b) return b.grid.map((g) => `- [${g.name}](${g.to.startsWith("/") ? base + twin(g.to) : g.to}): ${g.line}${g.code ? ` \`${g.code}\`` : ""}`).join("\n")
     if ("frame" in b) return `(A picture of it: ${b.frame.replace("on-", "")}.)`
-    if ("items" in b) return [...b.items.map((i) => [`### ${i.names.map((n) => n.name).join(", ")}`, fence({ code: i.code, lang: "blood", file: i.file }), i.doc].filter(Boolean).join("\n\n")), ...(b.also.length ? [`Also public: ${b.also.map((n) => "`" + n.name + "`").join(", ")}.`] : [])].join("\n\n")
+    if ("items" in b) return [...b.items.map((i) => [`### ${i.names.map((n) => n.name).join(", ")}`, fence({ code: i.code, lang: "blood", file: i.file }), i.takes && table([i.takes.head, "Type", "Default", "What it is"], i.takes.rows.map((r) => [{ code: r.name }, { code: r.type }, r.default ? { code: r.default } : "", r.does])), i.doc].filter(Boolean).join("\n\n")), ...(b.also.length ? [`Also public: ${b.also.map((n) => "`" + n.name + "`").join(", ")}.`] : [])].join("\n\n")
     if ("aside" in b) return `> ${b.aside} [${b.words}](${base}${b.to})`
     if ("door" in b) return `[${b.door}](${b.to}). ${b.line}`
     if ("way" in b) return b.way.map((s, i) => `${i + 1}. **${s.name}.** ${s.line}`).join("\n")

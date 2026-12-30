@@ -1,6 +1,6 @@
 import { files, read, there } from "./files.ts"
 
-// What MarrowKit is made of, a layer over another. What each needs is the table of docs/PACKAGES.md, and how a
+// What MarrowKit is made of, a layer over another: release/archive.ts says each package by its line here. What each needs is the table of docs/PACKAGES.md, and how a
 // package is taken alone is all/package.blood: a package in no layer, or in two, stops the build.
 
 export type Layer = { id: string; name: string; line: string; only?: string; on: string[]; parts: { name: string; code?: string; to: string; line: string }[] }
@@ -17,9 +17,9 @@ const pkg = (code: string, line: string) => ({ name: code, code, to: "/packages/
 const LAYERS: Omit<Layer, "on">[] = [
   { id: "release", name: "Release", line: "Turns the app into one people download.", only: "your app exists and has to be shipped", parts: [
     { name: "marrow", code: "marrow", to: "/marrow", line: "the command that builds and signs" }, pkg("update", "a new version comes by itself"), pkg("native", "finds the fonts inside it"),
-    { name: "MarrowKit Cloud", to: "/cloud", line: "the same from a page" },
+    { name: "MarrowKit Release", to: "/release", line: "signs it and delivers it" },
   ] },
-  { id: "app", name: "Your app", line: "Your state and your screens.", parts: [{ name: "Notes", to: "/start", line: "the app the path builds" }] },
+  { id: "app", name: "Your app", line: "Your state and your screens.", parts: [{ name: "Notes", to: "/install", line: "the app the path builds" }] },
   { id: "components", name: "Components", line: "Buttons, menus, tables, drawn. You copy the files and own them.", only: "you want controls that are finished", parts: [{ name: "All components", code: "kit", to: "/components", line: "a folder in your app" }] },
   { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging"), pkg("keys", "shortcuts, the same on every keyboard")] },
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [

@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs"
 import { join } from "node:path"
 import { region } from "./blood.ts"
-import { parts as cloud } from "./cloud.ts"
+import { parts as release } from "./release.ts"
 import { components } from "./components.ts"
 import { drawn as desk, keys, tokens as colours, type Node } from "./desk.ts"
 import { coloured, page } from "./draw.ts"
@@ -9,7 +9,8 @@ import { figure } from "./figures.ts"
 import { format, tokens } from "./format.ts"
 import { templates } from "../../release/templates.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
-import { layers } from "./layers.ts"
+import { add, OFFERED } from "./layers.ts"
+import { DOORS, doorOf, GITHUB, GROUPS, OUT } from "./nav.ts"
 import { written } from "./markdown.ts"
 import { lists, parts as takes } from "./packages.ts"
 import { distinct, h, markdown, twin, type Block, type Page } from "./page.ts"
@@ -19,39 +20,34 @@ import type { Entry } from "../src/finder.tsx"
 // each is as Markdown, the lists for search and for agents, the colours, and the states of the app on
 // the home page.
 
-/** The site's parts, each an item of the bar with a list of its own at the side; a page's head names the group it is in. */
-export const SECTIONS = [
-  { name: "Start", groups: ["Begin", "Build", "Release", "More on releasing", "Advanced"] },
-  { name: "Components", groups: ["Overview", "Foundations", "Components"] },
-  { name: "Packages", groups: ["About packages", "For your app", "The system", "For tests and pictures"] },
-]
-/** A page of a section that the bar names beside the sections. */
-const DOORS = [{ name: "Cloud", to: "/cloud" }]
-const GROUPS = SECTIONS.flatMap((s) => s.groups)
-const sectionOf = (group: string) => SECTIONS.find((s) => s.groups.includes(group))?.name ?? group
+/** A page's group, and the door it is behind: gen/nav.ts. */
+const sectionOf = doorOf
 
 export function make() {
   const all = desk()
   const parts = components(all.frames.filter((f) => !f.name.startsWith("on-")), keys)
   const index = (list: Page[]): Block[] => [{ index: list.map(({ path, title, line }) => ({ path, title, line })) }]
-  // The path from the beginning, which its first page lists: its pages are known once they are read.
-  const path: { path: string; title: string; line: string }[] = []
+  // What a page names of the others is known once all are read: such a part is made then.
+  const pages: Page[] = []
+  const at = (path: string) => { const p = pages.find((p) => p.path === path); if (!p) throw new Error(`gen/nav.ts: there is no page ${path}`); return p }
+  const later = (make: () => Block[]) => () => [{ later: make } as unknown as Block]
   const own = written({
-    ...takes, ...cloud,
-    path: () => [{ index: path }],
-    components: () => index(parts.filter((p) => p.section === "Components")),
-    foundations: () => index(parts.filter((p) => p.section === "Foundations")),
-    layers: () => [{ layers }],
+    ...takes, ...release,
+    ...Object.fromEntries(DOORS[2].groups.slice(1).map((g) => [`components ${g.name}`, () => index(parts.filter((p) => p.section === g.name))])),
+    // The libraries, as the bar's panel has them, each with the command that brings it.
+    libraries: later(() => [{ label: "The libraries", grid: DOORS[1].menu.links.map((l) => { const p = at(l.to); return { name: l.name ?? p.title, line: l.line, to: l.to, mark: l.mark, code: OFFERED.includes(p.code ?? "") ? add(p.code!) : l.to === "/components" ? "marrow add button" : l.to === "/system" ? add("native") : undefined } }) }]),
+    // The path's steps, each to its first page.
+    steps: later(() => [{ label: "The path", grid: DOORS[0].groups.map((g, i) => ({ name: g.name, line: g.line!, to: pages.find((p) => p.section === g.name)!.path, n: i + 1 })) }]),
     ...Object.fromEntries(parts.map((p) => ["the " + p.path.split("/").at(-1), () => p.blocks])),
     templates: () => templates.flatMap(({ name, title, line }) => { const { light, dark } = all.templates.find((t) => t.name === name)!; return [h(title), { prose: line + "." }, { code: `marrow new my-app --template ${name}`, lang: "sh" }, { frame: title, light, dark, label: true }] as Block[] }),
     window: () => { const page = (dark: 0 | 1) => all.pages[all.states.find((s) => s.key === `${dark} / / 1`)!.page]; return [{ frame: "window", light: page(0), dark: page(1) }] },
     ...Object.fromEntries(all.path.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.html, dark: f.html, label: true }]])),
     ...Object.fromEntries(all.frames.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.light, dark: f.dark }]])),
   })
-  for (const p of own.filter((p) => p.step)) path.push({ path: p.path, title: p.title, line: p.line.replace(/^At the end (.)/, (_, c: string) => c.toUpperCase()) })
   // What a person wrote of a component stands in place of its generated page, and says with {{the <name>}} where that goes.
   const both = parts.map((p) => { const w = own.find((o) => o.path === p.path); return w ? { ...p, title: w.title, line: w.line, blocks: w.blocks } : p })
-  const pages: Page[] = [...own.filter((o) => !both.some((p) => p.path === o.path)), ...both, ...lists(own)].sort((a, b) => GROUPS.indexOf(a.section) - GROUPS.indexOf(b.section))
+  pages.push(...[...own.filter((o) => !both.some((p) => p.path === o.path)), ...both, ...lists(own)].sort((a, b) => GROUPS.indexOf(a.section) - GROUPS.indexOf(b.section)))
+  for (const p of pages) p.blocks = p.blocks.flatMap((b) => ("later" in b ? (b as unknown as { later: () => Block[] }).later() : [b]))
   for (const p of pages) {
     p.blocks = p.blocks.map(shaped)
     if (p.path !== "/" && !GROUPS.includes(p.section)) throw new Error(`${p.from}: no section has a group ${p.section}`)
@@ -66,11 +62,21 @@ export function make() {
   }
 
   const home = pages.find((p) => p.path === "/")!
-  const side = SECTIONS.map((s) => {
-    const groups = s.groups.map((name) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, line, under }) => ({ path, title, line, under })) }))
+  const side = DOORS.map((s) => {
+    const groups = s.groups.map(({ name }) => ({ name, pages: pages.filter((p) => p.section === name).map(({ path, title, line, under }) => ({ path, title, line, under })) }))
+    for (const g of groups) if (!g.pages.length) throw new Error(`gen/nav.ts: the group ${g.name} has no page`)
     return { name: s.name, to: groups[0].pages[0].path, groups }
   })
-  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: `${home.title} ${home.line}`, side, doors: DOORS }))
+  // The bar's doors as site/look draws them: a panel of a few links each, all its pages for a phone's sheet, and those that lead out.
+  const doors = [
+    ...DOORS.map((d, i) => ({
+      name: d.name, to: side[i].to,
+      menu: { cols: d.menu.cols, links: d.menu.links.length ? d.menu.links.map((l) => ({ name: l.name ?? at(l.to).title, to: l.to, line: l.line, mark: l.mark })) : d.groups.map((g, k) => ({ name: g.name, to: side[i].groups[k].pages[0].path, line: g.line })), foot: d.menu.foot && { words: d.menu.foot.words, link: { name: d.menu.foot.name, to: at(d.menu.foot.to).path } } },
+      tree: side[i].groups.map((g) => ({ name: g.name, links: g.pages.filter((p) => !p.under).map((p) => ({ name: p.title, to: p.path })) })),
+    })),
+    ...OUT.map((o) => ({ ...o, out: true })),
+  ]
+  write("site.json", JSON.stringify({ site, base, version: figure("version"), blood: figure("blood"), about: `${home.title} ${home.line}`, side, doors, github: GITHUB }))
   write("tokens.css", colours(all.inks) + all.style)
   const found = pages.flatMap(sought)
   for (const [at, names] of Object.entries(also)) {

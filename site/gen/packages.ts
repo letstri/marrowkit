@@ -23,11 +23,14 @@ export const parts: Record<string, () => Block[]> = {
   "every field": () => { const all = fields("App"); return [listed(all, [all[0]])] },
 }
 
+/** The page that says how a package is used. */
+export const homeOf = (name: string) => (name === "native" ? "/system" : "/packages/" + name)
+
 /** A page for every public item of a package, with what is written over it. */
 export const lists = (pages: Page[]): Page[] => OFFERED.map((name) => {
-  const { section, from, title } = pages.find((p) => p.path === "/packages/" + name)!
+  const { section, from, title } = pages.find((p) => p.path === homeOf(name))!
   return {
     path: `/packages/${name}/all`, title: `${name} reference`, code: name, line: "Each function and type: how it is declared and what it does.", section, from, under: true,
-    blocks: [{ prose: `How to add and use it: [${title}](/packages/${name}).` }, ...reference(every.get(name)!)],
+    blocks: [{ prose: `How to add and use it: [${title}](${homeOf(name)}).` }, ...reference(every.get(name)!)],
   }
 })

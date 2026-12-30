@@ -1,9 +1,9 @@
 ---
-title: Loading data
+title: Async
 code: async
 line: Say what is on screen. It is loaded beside the window, once, and shows while a newer answer comes.
-section: For your app
-order: 42
+section: Libraries
+order: 25
 ---
 
 In code this package is `async`. It works in any Blood program: an app, a command line, a server.

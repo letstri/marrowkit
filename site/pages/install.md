@@ -1,8 +1,8 @@
 ---
-title: Install and open a window
+title: Install
 line: At the end you have an app of your own, open in a window.
-section: Begin
-order: 2
+section: Start
+order: 1
 step: yes
 ---
 
@@ -53,4 +53,4 @@ Run it again with `blood run`: it says Hello.
 | `blood: command not found` | The same; if it stays, run the line of step 1 again and answer yes |
 | anything about a tool that is missing | `marrow doctor` says what your Mac lacks, and how to get it |
 
-You have an app already? [`marrow add`](/guides/alone) works in it too.
+You have an app already? [`marrow add`](/packages#in-an-app-you-have) works in it too.

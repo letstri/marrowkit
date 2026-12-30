@@ -1,9 +1,9 @@
 ---
-title: Test a window
+title: Testing
 code: probe
 line: Press, type and read a window in a test, with no window open.
-section: For tests and pictures
-order: 47
+section: Libraries
+order: 26
 ---
 
 In code this package is `probe`. [Test it](/start/tests) adds it and writes the first tests.

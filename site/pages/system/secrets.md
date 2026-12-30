@@ -1,7 +1,7 @@
 ---
 title: Passwords and tokens
 line: Keep a secret where the system keeps its own, never in a file.
-section: The system
+section: Native
 order: 54
 ---
 
