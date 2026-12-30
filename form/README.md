@@ -10,7 +10,7 @@ pub enum Field { Name }
 
 pub fn main() -> u8 {
     let join = form.Form<Field> {}
-    let wrong = [(Field.Name, "A name is needed.")]
+    let wrong: Vec<(Field, str)> = [(Field.Name, "A name is needed.")]
     join.edit(.Name)
     let typing = join.error(.Name, wrong)
     join.leave(.Name)
