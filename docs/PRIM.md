@@ -121,7 +121,7 @@ Leave a filter or a tab out of the key, or each is a new screen.
 | `autofocus` | gets focus when its panel opens |
 | `editor_mark(editor)` | an editor the app draws |
 | `anchor` | a panel opens from here: `root.rect(id)` |
-| `tooltip(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
+| `tooltip(text, arrow)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
 | `button_keys`, `toggle_keys` | a button of your own (Enter and Space), a switch of your own (Space alone) |
 | `focusable_disabled`, `busy` | can do nothing for now; is at work. Both keep their Tab stop |
 | `listed`, `pointer_only` | a list to a screen reader; hears the pointer and is no Tab stop |
@@ -143,7 +143,8 @@ window points needs the style `prim.placed()`. A dock's panes are not mirrored.
 | motion | `Sprung`: a value on a spring, a closed form of the time, so a test reads it at any moment |
 
 `Root` is these, called in the one order that is right. `Root.reveal`, `give`, `toast` and `announce` scroll to a row, move the keyboard, raise a
-toast and tell a screen reader.
+toast and tell a screen reader. A toast has a `kind`, a `detail`, an `action` (heard by `root.acted`) and a `key`: another with the
+same key takes its place, so what was loading becomes its result.
 
 ## Lists
 
@@ -173,7 +174,8 @@ and End the ends. `Number` is a field on it: hand it what `on_input` hears (`num
 its two buttons, and take its message with `number.on(m, steps, mut a.root, mut c, wrap)`, which says `Change` at every step
 and `Commit` once, as the key or the button comes up, on Enter or as the keyboard leaves. `Divider` is the line between two
 panes: `divides` draws its hit box, `divider.on(m, room, far)` takes its message, and `Room` says how small and large
-the pane goes and whether it folds. `divider.size` is the pane's, 0 folded.
+the pane goes and whether it folds. `divider.size` is the pane's, 0 folded, and `divider.over` how far past its limits the
+pointer pulls, for what is drawn to give a little.
 
 ## Tabs and splits
 

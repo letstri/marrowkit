@@ -83,7 +83,7 @@ to `run` (`RunOpts.theme`) or, while the app runs, to `turn.theme`. Its tests ho
 |---|---|
 | colours, the corner, faces, spacing, heights | `theme.blood` |
 | icons, which are the system's | the one function in `icon.blood` |
-| how things move | `motion.blood` |
+| how things move | `motion.blood`; `goes` moves a number of yours the same way |
 
 ## Limits
 

@@ -63,6 +63,10 @@ system's own. Nothing of a pixel look, a brand or a font comes with it any more.
 | `separator`, `alert`, `chip`, `tile` | gone: `rule`; a `notice` or your own box; `button` or `badge`; `segments` or `radio_group` |
 | `kbd` | gone: the option `keys` of a row and of a menu's entry |
 | a `paper` argument of `card`, `avatar`, `popover`, `menu_with` and others | gone |
+| `let id = r.toast(.Success, "Saved", "…")`, `r.untoast(id)` | `r.toast("Saved", kind: .Success, detail: "…")`, with `action:` and `key:`; `r.untoast("key")` |
+| `tooltip(v, text)` | the same, with `arrow:` |
+| `collapsible(…, w, t, …)`, `accordion(…, w, t, …)` | the same with the root before the theme: they open by their height |
+| `divider` beside a box of your own | the same, or `pane(v, key, a.width, room, axis, t) { … }`, which moves with it |
 | files `tile.blood`, `pixel.blood` | `segments.blood`; `icon.blood` and `spinner.blood` |
 
 ### If you fetched it before 31 December 2026: names
