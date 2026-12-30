@@ -102,15 +102,12 @@ different. These public names changed, each because the old one misled or was no
 | `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
 | `edit` | `Editor.wrap(mark)` | `Editor.toggle_wrap(mark)` | it also removes the marks when they are there |
 | `edit` | `Editor.landed(delta)` | `Editor.sync_after(delta)`; `Editor.undo()` and `Editor.redo()` are new | says what it does; undo and redo no longer need the document's own call |
-| `flow` | `Resource.now`, `.asked`, `.came` | `Resource.state`, `.asked_at`, `.settled_at` | `now` was a state beside parameters named `now` that are times |
-| `flow` | `Resource.got(value, at)` | `Resource.resolve(value, at)` | the usual word |
-| `flow` | `Resource.pending()`, `Resource.why()` | `Resource.is_pending()`, `Resource.error()` | a question reads as one; `why` did not say it is the failure |
-| `flow` | `Jobs.done(name)` | `Jobs.poll(name)` | it reads output and may answer "not yet"; it does not say the job is done |
-| `flow` | `Jobs.sh(…)`, `Jobs.since(name)` | `Jobs.start_sh(…)`, `Jobs.started_at(name)` | beside `start`; a time, not a duration |
+| `flow` | `Resource`, `Phase`, `suspense_phase` | `async.Cache`, `async.State`; the kit's `SuspensePhase` | what is loaded is one cache for the app: asked once, kept, asked again, tried again |
+| `flow` | `Jobs` | `async.Pool`, `async.Job.command` | a command answers a question of that cache, and the loop sleeps until it has |
 | `flow` | `Kept.hold(name, text)`, field `was` | `Kept.remember(name, text)`, field `known` | it records what the file holds |
-| `flow` | `Beats.strike`, `.at`, `.phase`, `.sweep`; `Beat.at`, `.life` | `Beats.start`, `.step_at`, `.revision`, `.prune`; `Beat.started_at`, `.duration` | `phase` was not a `flow.Phase`; the rest are the usual words |
+| `flow` | `Beats.strike`, `.at`, `.phase`, `.sweep`; `Beat.at`, `.life` | `Beats.start`, `.step_at`, `.revision`, `.prune`; `Beat.started_at`, `.duration` | the usual words |
 | `prim` | `pressed_once`, `turned_once` | `button_keys`, `toggle_keys` | they bind a button's keys (Enter and Space) and a toggle's (Space) |
-| `prim` | `pending`, `dimmed`, `paper` | `busy`, `focusable_disabled`, `pointer_only` | the usual words; `pending` is `flow`'s word for a fetch |
+| `prim` | `pending`, `dimmed`, `paper` | `busy`, `focusable_disabled`, `pointer_only` | the usual words; `pending` is `async`'s word for a first load |
 | `prim` | `reads`, `link`, `rings`, `quiet`, `types`, `tips`, `first`, `toasted` | `text_cursor`, `link_cursor`, `ring_target`, `no_ring`, `editor_mark`, `tooltip`, `autofocus`, `toast_mark` | a mark's name says what it gives the node |
 | `prim` | `reach`, `reads_on(v)` | `extend_selection`, `content_direction(v)` | says what it does |
 | `prim` | `Shown`, `shown()`, `Shown.Gap` | `RowRender`, `row_render()`, `RowRender.Spacer` | `shown` named four different things |
@@ -169,11 +166,10 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `kit` | a `prim.Popup` and a message of yours for each dialog and menu | `r.open(name)`, `r.close(name, value)`, `r.answer(e, name)`, `r.took(e, name, rows)`, `r.is_open(name)` | the root holds what is open by its name |
 | `kit` | `prim.context(…)` on a row, a `prim.Context` in your state | `context_area(mut v, thing, r)`, `context_menu(mut v, rows, r, t)`, `r.context_for(e)`, `r.context_took(e, rows)` | the same |
 | `kit` | `Combobox.on`, `DatePicker.on`, `Command.on`, `sidebar_on` with the boxes they need | `r.combo(e, name, mut c)`, `r.date(e, name, mut p)`, `r.command(e, name, mut c)`, `r.side(e, name, mut s, row_h)` | the root knows where each was drawn |
-| `kit` | `suspense(v, key, phase, w, h, retry, t) { body }` | `suspense(v, key, res, retry, r, t, …) { body }` with `w:`, `h:`, `since:`; `SuspenseOpts` | it takes the `flow.Resource` itself and works out the phase; Retry sends your message |
+| `kit` | `suspense(v, key, phase, w, h, retry, t) { body }` | `suspense(v, key, state, retry, r, t, …) { body }` with `w:`, `h:`, `since:`; `SuspenseOpts` | it takes the `async.State` of a question and works out the phase; Retry sends your message |
 | `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `hosted`, `hosted_draw`, `hosted_frame`, `host_on` over `Hosted<App, Msg>` | the loop is written once |
 | `kit` | copy and paste done in your loop | `r.clipboard(text)`, `r.paste()`, answered by `prim.RootMsg.Pasted { text }` | `update` can ask for both |
 | `prim` | | `Rooted`, `RootMsg.Side`, `RootMsg.Pasted`, `wake_at(mut v, at)`, `Root.now()` | new: what the one call stands on |
-| `flow` | | `Resource.value()` | new: the value, once it is there |
 | `rx` | the package: `Reactor`, `Signal`, `Memo`, `Effect`, `Stamp` | none | an app's state is a plain struct, and what is worked out from it a plain field set where the data changes ([State](https://marrowkit.com/guides/state)). Take `rx` out of `package.blood`; an app that used `Stamp` to tell whether to draw again keeps a copy of its thirty lines |
 | `route` | `History.hold`, `land`, `held` | `History.wait(to, coming, now)`, `settle(coming, now)`, `waiting()`, with `wait_due()`, `early_at()` and `WAIT_DELAY` | a screen that waits for its data: the old one stays a second, then the new one shows what it waits for |
 | `kit` | `Markdown { tint: … }` | `Markdown.set(text, whole, tint)` | a function kept in the state kept an app's whole state out of `run`; it is given where the text is read |
