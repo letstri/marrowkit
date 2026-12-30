@@ -72,7 +72,7 @@ const asked = typed(join(tmp, "boot"), ["blood", "run", "--", "new", "small", "-
 holds("the name and the identifier are asked for", asked.code === 0 && read(join(tmp, "small/ship.blood")).includes('name: "Small One", id: "com.example.small-one"'), asked.out)
 const small = join(tmp, "small")
 const menu = ran(["./marrow", "add", "menu", "suspense", "markdown"], small, env)
-holds("an app with no component gets them, and the packages", menu.code === 0 && ["prim", "flow", "motion", "md"].every((p) => read(join(small, "package.blood")).includes(`name: "${p}"`)), menu.out)
+holds("an app with no component gets them, and the packages", menu.code === 0 && ["prim", "async", "motion", "md"].every((p) => read(join(small, "package.blood")).includes(`name: "${p}"`)), menu.out)
 run(["blood", "check"], small, env)
 
 // Where the components come from.

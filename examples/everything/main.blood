@@ -10,7 +10,7 @@ pub const WINDOW: u64 = 0
 pub fn main() -> u8 {
     // Asked for its static page or whether it is packed, it opens no window (below).
     provide { std.sys.Host } { if asked() is .Some(code) { return code } }
-    provide { std.sys.Host, native.Desk } {
+    provide { std.sys.Host, std.sys.Threads.Live, native.Desk } {
         // A second copy hands over what it was opened with, and ends.
         if !native.first(ID) { return 0 }
         provide { Desktop } {
@@ -19,12 +19,19 @@ pub fn main() -> u8 {
             the_window(mut a)
             menu_bar(mut a)
             let at = a.system.frame(WINDOW, 1100.0, 760.0)
+            // What is loaded from elsewhere is answered on threads beside the window (loads.blood).
+            let pool = async.Pool<Want, Got> {}
             // `run_each` opens the window and runs the loop. Once a turn the system is asked what
             // it has to say, and what it says goes to `update` as messages.
-            run_each("Everything", at.w, at.h, move a, draw, update, { mut a, mut turn =>
+            let code = run_each("Everything", at.w, at.h, move a, draw, update, { mut a, mut turn =>
                 let shown = native.Shown { id: WINDOW, handle: turn.handle, w: turn.w, h: turn.h }
                 for m in native.turn(mut a.system, [shown], heard) { turn.sends.push(m.clone()) }
+                if a.only == 0 || a.only == number_of("suspense") { loads_want(mut a.loads, turn.now) }
+                turn.redraw = pool.turn(mut a.loads, turn.now) { move job => job.run(server) }
                 turn.fds = a.system.fds()
+                turn.fds.append_cloned(pool.fds)
+                turn.wake_at(a.loads.due)
+                for q in a.loads.done { turn.sends.push(Msg.Load { m: .Came { what: q } }) }
                 turn.theme = look(a.look, a.system.facts.dark)
                 turn.still = a.system.facts.still
                 turn.bars = a.system.facts.scroll_bars
@@ -34,6 +41,8 @@ pub fn main() -> u8 {
                     turn.quit = true
                 }
             }, RunOpts { x: at.x, y: at.y, ask_close: true })
+            pool.close()
+            code
         }
     }
 }

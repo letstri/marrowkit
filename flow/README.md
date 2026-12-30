@@ -1,20 +1,22 @@
 # MarrowKit Data
 
-What an app waits for, a value from elsewhere or another program, and the small files it keeps.
+The small files an app keeps, written only when what they hold changed.
 
 ```blood
 namespace demo
 
 pub fn main() -> u8 {
-    let price = flow.Resource<u64> {}
-    // Due at first, then a minute after an answer, or ten seconds after none. The times are the app's clock.
-    if price.due(1000, 60000, 10000) { price.ask(1000) }
-    price.resolve(42, 1200)
-    if price.value() == .Some(42) && !price.due(1300, 60000, 10000) { 0 } else { 1 }
+    provide { std.sys.Host } {
+        let kept = flow.Kept { dir: "/tmp/marrowkit-demo" }
+        let _ = kept.save("name", "Ada")
+        // The file holds it already: nothing is written.
+        let again = kept.save("name", "Ada")
+        if !again && kept.read("name") == "Ada" { 0 } else { 1 }
+    }
 }
 ```
 
-`Jobs` runs programs while the window goes on, and `Kept` writes a file only when it changed.
+What has to be waited for is [Async](../async).
 
 It needs nothing else, and no window.
 

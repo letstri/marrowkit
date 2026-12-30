@@ -1,0 +1,370 @@
+namespace async
+
+// Everything an app has loaded from elsewhere, by question, in one value of its state.
+//
+// Read in this order: `Rules` (when a question is asked again), `State` (what a view may know of one), then `Cache`: `want` and
+// `ask` ask, `get` and `state` read, `set`, `stale` and `forget` change it by hand. It runs nothing: a `Pool` does. What stands
+// below `Cache.forget` is what the pool calls, and `give`, by which a test answers by hand. All times are the caller's clock in
+// nanoseconds.
+
+/// `s` seconds in nanoseconds, held to a length that can be added to a time.
+fn ns(s: i64) -> i64 { std.num.clamp(s, 0, 4000000000) * 1000000000 }
+
+/// What `Rules.fresh_s` is when nothing is said: only `stale` and `ask` ask again.
+const ALWAYS: i64 = std.i64.MAX
+
+/// When one question is asked again, and how long its answer is kept. All in seconds.
+@derive(Copy, Eq, Show)
+pub struct Rules {
+    /// How long an answer is good. An older one still shows, and is asked for again.
+    fresh_s: i64 = ALWAYS,
+    /// How long an answer nobody wants stays in memory.
+    keep_s: i64 = 300,
+    /// How many times it is asked in a row before a failure that may pass (`Failed.again`) shows.
+    tries: u64 = 3,
+    /// How long one ask may take before it is stopped and has failed.
+    limit_s: i64 = 60,
+}
+
+/// Why a question got no answer.
+@derive(Eq, Show)
+pub struct Failed {
+    /// In words for the person.
+    why: str,
+    /// Asking again may help (no network, a server that is busy), so it is tried again before it shows.
+    again: bool = false,
+}
+
+/// What a view may know of a question besides its answer.
+@derive(Eq, Show)
+pub struct State {
+    /// There is an answer: also the last good one, while it is asked again or after a failure.
+    has: bool = false,
+    /// It is being asked now, or is about to be.
+    asking: bool = false,
+    /// Nothing to show and nothing wrong yet: the moment for a placeholder.
+    pending: bool = true,
+    /// Why the last ask failed, or "".
+    error: str = "",
+    /// When it was last asked, and when that was answered. 0: never, or not yet.
+    asked_at: i64 = 0,
+    settled_at: i64 = 0,
+    /// The answer that came is the first there was: until then a placeholder stood in its place.
+    first: bool = false,
+}
+
+/// What the cache keeps of one question besides its answer.
+struct Meta {
+    rules: Rules = Rules {},
+    has: bool = false,
+    value_at: i64 = 0,
+    error: str = "",
+    failed_at: i64 = 0,
+    /// Failures in a row.
+    tries: u64 = 0,
+    /// The ticket of the ask that is out; 0 with none.
+    out: u64 = 0,
+    /// When the first ask of this row of tries went out.
+    asked_at: i64 = 0,
+    /// When the ask was handed to a worker; 0 while it waits its turn.
+    started_at: i64 = 0,
+    /// When a failed ask goes again by itself; 0 when it does not.
+    retry_at: i64 = 0,
+    wanted_at: i64 = 0,
+    /// The turn it was last wanted in (`Own.turns` then).
+    wanted_in: u64 = 0,
+    first: bool = false,
+    stale: bool = false,
+    /// Made stale while an ask was out: its answer is taken, and asked for again.
+    redo: bool = false,
+}
+
+/// Whether an ask for it is out, or a failed one waits to go again.
+fn Meta.asking(m: Meta) -> bool { m.out != 0 || m.retry_at != 0 }
+
+/// When it was last answered, one way or the other.
+fn Meta.settled(m: Meta) -> i64 { if m.error.is_empty() { m.value_at } else { m.failed_at } }
+
+/// When its answer is no longer fresh; `ALWAYS` when it stays so.
+fn Meta.old_at(m: Meta) -> i64 {
+    if m.rules.fresh_s == ALWAYS { ALWAYS } else { m.settled() + ns(std.num.max(m.rules.fresh_s, 1)) }
+}
+
+/// An ask for a worker to answer.
+@derive(Copy)
+struct Start<K> { ticket: u64, key: K }
+
+/// What a cache keeps for itself.
+struct Own<K: Discard, V: Discard> {
+    meta: Map<K, Meta> = Map.new(),
+    values: Map<K, V> = Map.new(),
+    ticket: u64 = 0,
+    /// Counts the turns: what was wanted since the last one is on screen.
+    turns: u64 = 0,
+    starts: Vec<Start<K>> = [],
+    /// The tickets of asks to stop.
+    stops: Vec<u64> = [],
+    /// Counts what changed, for `Pool.turn` to say whether to draw again.
+    changes: u64 = 0,
+    /// `changes` as the last turn of the pool left it.
+    drawn: u64 = 0,
+}
+
+/// Blood takes a call as a field's default inside a default, and not a literal that has maps in it.
+fn Own.new<K, V>() -> Own<K, V> { Own {} }
+
+/// Every answer the app has, by question. `K` is the app's enum of questions, `V` its enum of answers:
+/// `async.Cache<Want, Got> {}`.
+pub struct Cache<K: Discard, V: Discard> {
+    /// The questions that were answered or failed in the last turn, in order. `state(k).error` says which.
+    done: Vec<K> = [],
+    /// When the loop has to turn next for the cache's sake. 0: nothing is due, sleep.
+    due: i64 = 0,
+    /// The most asks that run at once; the rest wait in the order they were asked.
+    at_once: u64 = 8,
+    /// The most questions kept; past it those wanted longest ago go first.
+    most: u64 = 1000,
+    own: Own<K, V> = Own.new(),
+}
+
+fn Cache.meta_of<K: std.Eq + std.Hash, V>(c: Cache<K, V>, k: K) -> Meta from {} { c.own.meta.get(k) ?? Meta {} }
+
+/// Has the loop turn again at `at`, if it would sleep longer.
+fn Cache.wake<K, V>(mut c: Cache<K, V>, at: i64) { if c.due == 0 || at < c.due { c.due = at } }
+
+/// Puts an ask out for `k`.
+fn Cache.out<K: std.Eq + std.Hash + std.Clone, V>(mut c: Cache<K, V>, k: K, move m: Meta, now: i64) {
+    c.own.ticket += 1
+    c.own.changes += 1
+    m.out = c.own.ticket
+    if m.tries == 0 { m.asked_at = now }
+    m.started_at = 0
+    m.retry_at = 0
+    m.stale = false
+    c.own.meta.insert(k.clone(), move m)
+    c.wake(now)
+}
+
+/// Says that `k` is on screen: call it every turn for all that is. It asks when there is no answer yet, or when the one
+/// there is is no longer fresh. Two calls for one question make one ask, and a failure is not asked again by being shown.
+///
+///     a.data.want(Want.Weather(a.city.clone()), turn.now, fresh_s: 600)
+pub fn Cache.want<K: std.Eq + std.Hash + std.Clone, V>(mut c: Cache<K, V>, k: K, now: i64, rules: Rules = Rules {}) {
+    let m = c.meta_of(k)
+    m.wanted_at = now
+    m.wanted_in = c.own.turns
+    m.rules = rules
+    let never = !m.has && m.error.is_empty()
+    if !m.asking() && (never || m.stale || now >= m.old_at()) {
+        m.tries = 0
+        c.out(k, move m, now)
+    } else { c.own.meta.insert(k.clone(), move m) }
+}
+
+/// Asks for `k` now, whatever its age: a Retry button, a save. Returns false, and asks nothing, when it is being
+/// asked already, so a second press does nothing.
+pub fn Cache.ask<K: std.Eq + std.Hash + std.Clone, V>(mut c: Cache<K, V>, k: K, now: i64, rules: Rules = Rules {}) -> bool {
+    let m = c.meta_of(k)
+    m.wanted_at = now
+    m.wanted_in = c.own.turns
+    m.rules = rules
+    if m.out != 0 {
+        c.own.meta.insert(k.clone(), move m)
+        return false
+    }
+    m.tries = 0
+    m.error = ""
+    c.out(k, move m, now)
+    true
+}
+
+/// The answer to `k`, when there is one: also the last good one, while it is asked again or after a failure.
+pub fn Cache.get<K: std.Eq + std.Hash, V>(c: Cache<K, V>, k: K) -> Option<view V> { c.own.values.get_view(k) }
+
+/// What a view may know of `k` besides its answer.
+pub fn Cache.state<K: std.Eq + std.Hash, V>(c: Cache<K, V>, k: K) -> State {
+    let m = c.own.meta.get_view(k) ?? return State {}
+    State {
+        has: m.has,
+        asking: m.asking(),
+        pending: !m.has && m.error.is_empty(),
+        error: m.error.clone(),
+        asked_at: m.asked_at,
+        settled_at: if m.asking() { 0 } else { m.settled() },
+        first: m.first && !m.asking(),
+    }
+}
+
+/// Puts an answer in by hand, as of `at`: what a file kept, or a change shown before its save is answered. An ask that is out for
+/// `k` is stopped, so an older answer cannot land on it.
+pub fn Cache.set<K: std.Eq + std.Hash + std.Clone, V>(mut c: Cache<K, V>, k: K, move v: V, at: i64) {
+    let m = c.meta_of(k)
+    c.own.changes += 1
+    if m.out != 0 { c.own.stops.push(m.out) }
+    c.own.meta.insert(k.clone(), Meta {
+        rules: m.rules,
+        has: true,
+        value_at: at,
+        asked_at: m.asked_at,
+        wanted_at: m.wanted_at,
+        wanted_in: c.own.turns,
+    })
+    c.own.values.insert(k.clone(), move v)
+    c.wake(1)
+}
+
+/// Marks every answer `which` picks as old. It still shows, and is asked for again as soon as it is wanted:
+/// `c.stale { k => k is .Weather(_) }`, or `c.stale { _ => true }` for all.
+pub fn Cache.stale<K, V>(mut c: Cache<K, V>, which: |K| -> bool) {
+    c.own.meta.for_each_mut { k, mut m => if which(k) { if m.out != 0 { m.redo = true } else { m.stale = true } } }
+    c.wake(1)
+}
+
+/// Drops every question `which` picks with its answer, and stops its ask: the person signed out, a save is over.
+pub fn Cache.forget<K: std.Eq + std.Hash, V>(mut c: Cache<K, V>, which: |K| -> bool) {
+    let stops: Vec<u64> = []
+    c.own.meta.retain { k, m =>
+        let goes = which(k)
+        if goes && m.out != 0 { stops.push(m.out) }
+        !goes
+    }
+    c.own.values.retain { k, _v => !which(k) }
+    if stops.is_empty() { return }
+    for t in stops { c.own.stops.push(t) }
+    c.wake(1)
+}
+
+/// Whether any question is being asked, or waits to be asked again.
+fn Cache.busy<K, V>(c: Cache<K, V>) -> bool {
+    let any = false
+    c.own.meta.for_each { _k, m => if m.asking() { any = true } }
+    any
+}
+
+/// How long after its `n`-th failure in a row an ask goes again: 1 s, 2 s, 4 s, to 30 s.
+fn backoff(n: u64) -> i64 { ns([1i64, 2, 4, 8, 16, 30][std.num.min(std.num.max(n, 1) - 1, 5)]) }
+
+/// Takes what came for the ask `ticket`. An answer to an ask that is no longer the one out for its question (it was `set`,
+/// forgotten or timed out) is dropped.
+fn Cache.settle<K: std.Eq + std.Hash + std.Clone, V>(
+    mut c: Cache<K, V>,
+    k: K,
+    ticket: u64,
+    move said: Result<V, Failed>,
+    now: i64,
+) {
+    let m = c.meta_of(k)
+    if ticket == 0 || m.out != ticket { return }
+    c.own.changes += 1
+    m.out = 0
+    m.started_at = 0
+    match move said {
+        .Ok(v) => {
+            m.first = !m.has
+            m.has = true
+            m.value_at = now
+            m.error = ""
+            m.tries = 0
+            m.stale = m.redo
+            m.redo = false
+            c.own.values.insert(k.clone(), move v)
+            c.done.push(k.clone())
+        }
+        .Err(f) => {
+            m.tries += 1
+            if f.again && m.tries < m.rules.tries { m.retry_at = now + backoff(m.tries) } else {
+                // A reason is what says that it failed, so one is never empty.
+                m.error = if f.why.is_empty() { "It did not work." } else { f.why.clone() }
+                m.failed_at = now
+                m.stale = m.redo
+                m.redo = false
+                c.done.push(k.clone())
+            }
+        }
+    }
+    c.own.meta.insert(k.clone(), move m)
+}
+
+/// A part of an answer that is still coming takes the answer's place: a program's lines so far.
+fn Cache.part<K: std.Eq + std.Hash + std.Clone, V>(mut c: Cache<K, V>, k: K, ticket: u64, move v: V, now: i64) {
+    let m = c.meta_of(k)
+    if ticket == 0 || m.out != ticket { return }
+    c.own.changes += 1
+    m.has = true
+    m.value_at = now
+    c.own.meta.insert(k.clone(), move m)
+    c.own.values.insert(k.clone(), move v)
+}
+
+/// Answers the ask that is out for `k` by hand, for a test. With none out it does nothing.
+fn Cache.give<K: std.Eq + std.Hash + std.Clone, V>(mut c: Cache<K, V>, k: K, move said: Result<V, Failed>, now: i64) {
+    let ticket = c.meta_of(k).out
+    c.settle(k, ticket, move said, now)
+}
+
+/// The cache's own work, once a turn, after the turn's `want`s: asks that waited start (`at_once` at most), one out longer than
+/// its limit fails, a failed one whose time came goes again, and what nobody wanted for its `keep_s` leaves.
+fn Cache.tend<K: std.Eq + std.Hash + std.Clone, V>(mut c: Cache<K, V>, now: i64) {
+    let late: Vec<(K, u64, i64)> = []
+    let again: Vec<K> = []
+    let waiting: Vec<(u64, K)> = []
+    let running: u64 = 0
+    // What may leave: nobody wants it, and it is not being asked.
+    let idle: Vec<(i64, K)> = []
+    let crowded = c.own.meta.len() > c.most
+    let turns = c.own.turns
+    c.own.meta.for_each { k, m =>
+        if m.out != 0 && m.started_at != 0 {
+            if now - m.started_at >= ns(m.rules.limit_s) { late.push((k.clone(), m.out, m.rules.limit_s)) } else { running += 1 }
+        } else if m.out != 0 { waiting.push((m.out, k.clone())) }
+        else if m.retry_at != 0 { if m.retry_at <= now { again.push(k.clone()) } }
+        else if m.wanted_in != turns && (m.wanted_at == 0 || crowded || now - m.wanted_at >= ns(m.rules.keep_s)) {
+            idle.push((m.wanted_at, k.clone()))
+        }
+    }
+    for l in move late {
+        c.own.stops.push(l.1)
+        c.settle(l.0, l.1, .Err(Failed { why: "No answer in ${l.2} s.", again: true }), now)
+    }
+    for k in move again {
+        let m = c.meta_of(k)
+        c.out(k, move m, now)
+        waiting.push((c.own.ticket, move k))
+    }
+    waiting.sort_by_key { a => a.0 }
+    for w in move waiting {
+        if running >= c.at_once { break }
+        let m = c.meta_of(w.1)
+        m.started_at = now
+        c.own.meta.insert(w.1.clone(), move m)
+        c.own.starts.push(Start { ticket: w.0, key: w.1.clone() })
+        running += 1
+    }
+    idle.sort_by_key { a => a.0 }
+    let over = if crowded { c.own.meta.len() - c.most } else { 0 }
+    for i in 0..idle.len() {
+        let m = c.meta_of(idle[i].1)
+        if i < over || m.wanted_at != 0 && now - m.wanted_at >= ns(m.rules.keep_s) {
+            let _ = c.own.meta.remove(idle[i].1)
+            let _ = c.own.values.remove(idle[i].1)
+        } else if m.wanted_at == 0 {
+            // Put in by hand and never wanted yet: its time in memory counts from here.
+            m.wanted_at = now
+            c.own.meta.insert(idle[i].1.clone(), move m)
+        }
+    }
+    c.own.turns += 1
+    c.due = c.next()
+}
+
+/// When something has to happen that nothing else wakes the loop for: an ask's limit, a failed one's next try, the moment an
+/// answer on screen (wanted this turn) is no longer fresh.
+fn Cache.next<K, V>(c: Cache<K, V>) -> i64 {
+    let at = ALWAYS
+    c.own.meta.for_each { _k, m =>
+        if m.out != 0 { if m.started_at != 0 { at = std.num.min(at, m.started_at + ns(m.rules.limit_s)) } }
+        else if m.retry_at != 0 { at = std.num.min(at, m.retry_at) }
+        else if m.wanted_in + 1 == c.own.turns { at = std.num.min(at, if m.stale { 1 } else { m.old_at() }) }
+    }
+    if at == ALWAYS { 0 } else { std.num.max(at, 1) }
+}

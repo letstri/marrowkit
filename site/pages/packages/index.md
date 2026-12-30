@@ -13,7 +13,8 @@ A package is ready-made code your app calls. Blood fetches it, and you never edi
 |---|---|---|
 | [How controls behave](/packages/prim): keyboard, menus, dragging | `prim` | the components bring it |
 | [Screens and Back](/packages/route) | `route` | from the second screen on |
-| [Waiting for something](/packages/flow): a file, a program, a server | `flow` | the components bring it |
+| [Loading data](/packages/async): a program, a server, a big file | `async` | the components bring it |
+| [Small files](/packages/flow) the app keeps | `flow` | when it keeps something |
 | [Forms](/packages/form): errors at the right time | `form` | once a form has two fields and a button |
 | [Checking what comes in](/packages/valid): typed text, a file, an argument | `valid` | once a value comes from outside |
 | [Keyboard shortcuts](/packages/keys), on every layout | `keys` | the components bring it |

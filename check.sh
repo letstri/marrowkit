@@ -81,7 +81,7 @@ private() {
     # What an app's author calls is marked pub, and is what the documentation lists. All else can be named by the kit, by a test
     # or by an app with a loop of its own, and may change without a word. A number that moves here is meant.
     say "private: the names each library offers"
-    for said in keys:18 prim:129 route:28 flow:16 form:15 valid:11 update:13 probe:29 native:61 marrow:17 edit:0 snap:0 kit:474; do
+    for said in keys:18 prim:129 route:28 flow:3 async:20 form:15 valid:11 update:13 probe:29 native:61 marrow:17 edit:0 snap:0 kit:474; do
         p=${said%:*}
         n=$(ls "$p"/*.blood | grep -v '_tests\.blood$' | xargs cat | grep -cE '^pub (linear )?(fn|struct|enum|const|trait|type) ' || true)
         [ "$n" = "${said#*:}" ] || die "$p offers $n names, and ${said#*:} are meant: take pub off what only the others need, or change the number in check.sh"
@@ -146,7 +146,7 @@ desktop() {
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;
     #   anything else  a test file of that README's own package, in place of its readme_tests.blood; docs/PRIM.md is prim's too.
-    deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "form" }, Dep { name: "valid" }, Dep { name: "edit" }, Dep { name: "keys", allow_ffi: true }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
+    deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "async" }, Dep { name: "form" }, Dep { name: "valid" }, Dep { name: "edit" }, Dep { name: "keys", allow_ffi: true }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
     tree=$tmp/tree
     mkdir "$tree" "$tree/docs" "$tmp/blocks"
     members=""
@@ -207,10 +207,12 @@ desktop() {
     say "desktop: an app of its own, as the READMEs say"
     consumer
     cd "$tmp/app"
-    # flow's own example beside that manifest, in the namespace of its package.
-    awk '/^```blood$/ { k++; on = k == 1; next } /^```$/ { on = 0 } on' "$root/flow/README.md" | sed "1s/^namespace .*/namespace $app/" > main.blood
+    # flow's and async's own examples beside that manifest, in the namespace of its package.
     as_app blood pkg lock
-    as_app blood run
+    for p in flow async; do
+        awk '/^```blood$/ { k++; on = k == 1; next } /^```$/ { on = 0 } on' "$root/$p/README.md" | sed "1s/^namespace .*/namespace $app/" > main.blood
+        as_app blood run
+    done
     # The kit README's steps: the kit in the app's namespace, motion after ui.app, its program.
     mkdir "$tmp/kitted" && cp package.blood "$tmp/kitted/" && cd "$tmp/kitted"
     kit_into kit "$app"
@@ -223,7 +225,8 @@ namespace $app
 
 test "every package of the manifest goes by its own name" {
     assert route.Pattern.new("/a/:b") is .Some(_)
-    assert flow.Resource<u64> {}.due(5, 1, 1)
+    assert flow.Kept { dir: "a" }.known.is_empty()
+    assert async.Cache<u8, u8> {}.state(1).pending
     assert form.why([(1u8, "no")], 1) == "no"
     assert valid.words(valid.Why.Needed) == "This is needed."
     assert keys.text([keys.ch('k', cmd: true)]) == "cmd+k"
@@ -248,7 +251,7 @@ with() { sed "/name: \"$2\"/a\\
 example() {
     # A machine that has not built this yet has none of the packages package.lock names; one that has fetches nothing.
     run blood pkg fetch
-    if grep -nE '(^|[^A-Za-z_."])(ui|prim|flow|snap)\.[A-Za-z]' examples/tasks/core.blood | grep -vE '^[0-9]+: *//' >&2; then die "examples/tasks/core.blood names what only a window has (above)"; fi
+    if grep -nE '(^|[^A-Za-z_."])(ui|prim|flow|async|snap)\.[A-Za-z]' examples/tasks/core.blood | grep -vE '^[0-9]+: *//' >&2; then die "examples/tasks/core.blood names what only a window has (above)"; fi
     for m in examples/*/package.blood; do
         e=$(dirname "$m")
         name=$(name_of "$e")

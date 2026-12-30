@@ -8,7 +8,10 @@ pub struct Note { id: u64, title: str, text: str = "" }
 pub struct App {
     notes: Vec<Note> = [],
     asked: u64 = 0,
-    backup: Backup = Backup.No,
+    /// The folder the notes are kept in.
+    folder: str = "",
+    /// What the app waits for, and what came of it.
+    data: async.Cache<Want, str> = async.Cache {},
     /// Where the app is, and where Back goes.
     nav: route.History<Screen> = route.History.new(Screen.All),
     /// What there is to say of a new version, mostly nothing; whether it waits for a restart; and whether its button was pressed.
@@ -16,10 +19,6 @@ pub struct App {
     ready: bool = false,
     answered: bool = false,
 }
-
-/// A backup: asked for with the button, then running until its command ends.
-@derive(Copy, Eq)
-pub enum Backup { No, Asked, Running }
 
 @derive(Eq)
 pub enum Msg {
@@ -31,8 +30,8 @@ pub enum Msg {
     Go { to: Screen }
     Back
     Backup
-    /// The backup's command ended, and whether it made the file.
-    BackedUp { ok: bool }
+    /// The backup's command ended.
+    BackedUp
     News { words: str, ready: bool }
     Answer
     /// What the kit's own parts say: a menu's row chosen, a dialog answered, where the keyboard went.
@@ -100,7 +99,7 @@ priv fn notes_screen(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     v.row("tools", ui.Box { w: .Fill, gap: SPACE_2, align: .Center }) { mut v =>
         menu_trigger_of(mut v, "sort", order, r, t, kind: .Ghost, size: .Sm, live: a.notes.len() > 1)
         v.spacer("gap", .Fill, .Hug)
-        let busy = a.backup != Backup.No
+        let busy = a.data.state(Want.Backup(a.folder.clone())).asking
         button(mut v, "backup", if busy { "Backing up" } else { "Back up" }, .Some(Msg.Backup), t, kind: .Ghost, size: .Sm, state: State { busy })
     }
     list(mut v, "rows", "Notes", t) { mut v =>
@@ -137,10 +136,11 @@ pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>)
             a.asked = id
             r.open("sure")
         }
-        Msg.Backup => if a.backup == Backup.No { a.backup = Backup.Asked },
-        Msg.BackedUp { ok } => {
-            a.backup = Backup.No
-            if ok { r.toast("Backed up", kind: .Success, detail: "$BACKUP is in your home folder.") } else { r.toast("Not backed up", kind: .Error, detail: "$BACKUP could not be written.") }
+        // While one runs, another press does nothing.
+        Msg.Backup => { let _ = a.data.ask(Want.Backup(a.folder.clone()), r.now()) }
+        Msg.BackedUp => {
+            let why = a.data.state(Want.Backup(a.folder.clone())).error
+            if why.is_empty() { r.toast("Backed up", kind: .Success, detail: "$BACKUP is in your home folder.") } else { r.toast("Not backed up", kind: .Error, detail: why) }
         }
         Msg.News { words, ready } => {
             a.news = move words
