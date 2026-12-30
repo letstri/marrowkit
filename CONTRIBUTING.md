@@ -30,6 +30,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | `install.sh`, newer from Blood | put it between the quotes in `marrow/scripts.blood` |
 | what `marrow` or `update` does on Linux | `sh proof/linux.sh`, in Docker: minutes, so it is apart from the gate |
 | what `native` does on Linux | `sh proof/desktop.sh`, in Docker, after `proof/linux.sh` has made its image: a stand-in desktop, apart too |
+| a title bar of the app's own under Wayland | `sh proof/wayland.sh`, in Docker, after `proof/linux.sh`: GNOME's compositor and KDE's, apart too |
 | what `native` shows on a Mac | `blood run everything.main`, sections 44 to 57, and its app from `examples/everything/marrow build`: by hand, a button each |
 | `marrow pack`, or `seal/` | `sh proof/seal.sh`, on a Mac with Docker, apart too; what it does for Linux is in `proof/linux.sh` |
 | what `marrow` does for macOS on Linux, or `mac/` | `node mac/pack.ts <folder>` on a Mac, then `sh proof/elsewhere.sh <parts.tar.gz>`, in Docker, apart too |
@@ -37,9 +38,9 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 
 ## Rules a change keeps
 
-1. **A package names nothing above it.** The order is `route`, `flow`, `form`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
-   (`ui.doc`), `prim` (`ui`, `ui.authority`, `ui.doc`, `edit`), `probe` (`ui`, `prim`), `snap` (`ui`, `ui.tokens`, `html`, `route`), then
-   the kit (`ui`, `motion`, `md`, `flow`, `prim`, `edit`). `prim` has no ink, font or radius of its
+1. **A package names nothing above it.** The order is `route`, `flow`, `form`, `valid`, `native`, `update` (`std` only), `marrow` (over `update` and `valid`), `edit`
+   (`ui.doc`), `keys` (`ui`), `prim` (`ui`, `ui.authority`, `ui.doc`, `edit`, `keys`), `probe` (`ui`, `prim`), `snap` (`ui`, `ui.tokens`, `html`, `route`), then
+   the kit (`ui`, `motion`, `md`, `flow`, `prim`, `edit`, `keys`). `prim` has no ink, font or radius of its
    own: a look is the kit's.
 2. **A sibling is named, never pathed.** `Dep { name: "edit" }`, with no `source`: Blood refuses
    a fetched package whose dependency is a path.

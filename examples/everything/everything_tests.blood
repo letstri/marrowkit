@@ -9,7 +9,14 @@ impl ui.App<Msg> for Hosted<App, Msg> {
 }
 
 /// Controls whose height differs from their neighbours' on purpose, and why.
-priv const MEANT: Vec<probe.Meant> = [probe.Meant { name, why: "the sizes, shown in a row" } for name in ["Extra small", "Extra small icon", "Small", "Small icon", "Large", "Large icon"]]
+priv const MEANT: Vec<probe.Meant> = [
+    probe.Meant { name: "Extra small", why: "the sizes, shown in a row" },
+    probe.Meant { name: "Extra small icon", why: "the sizes, shown in a row" },
+    probe.Meant { name: "Small", why: "the sizes, shown in a row" },
+    probe.Meant { name: "Small icon", why: "the sizes, shown in a row" },
+    probe.Meant { name: "Large", why: "the sizes, shown in a row" },
+    probe.Meant { name: "Large icon", why: "the sizes, shown in a row" },
+]
 
 /// A page with section `key` alone, so what a test presses is in sight. What stands in its lines is level.
 priv fn page_of(key: str) -> probe.Page<Hosted<App, Msg>, Msg> needs { std.test.Asserts } {
@@ -139,6 +146,30 @@ test "the save button raises a toast" {
     assert probe.shows(p.scene, "Saved") && probe.shows(p.scene, "A moment ago")
 }
 
+test "a shortcut and a sequence do their action, and a changed one is right wherever it is shown" {
+    let p = page_of("shortcuts")
+    turns(mut p)
+    p.key(.Char { ch: 'g' })
+    assert p.app.state.app.keys.pending == [keys.ch('g')] && probe.shows(p.scene, "G and then…")
+    p.key(.Char { ch: 'i' })
+    assert p.app.state.app.did == "In Inbox" && probe.shows(p.scene, "In Inbox")
+    p.click_on(.Button, "Commands, ${keys.label([keys.ch('k', cmd: true)])}")
+    turns(mut p)
+    p.chord(.Char { ch: 'j' }, ui.Mods { cmd: true })
+    turns(mut p)
+    assert !p.app.state.root.is_open("find") && p.app.state.app.keys.file() == "commands\tcmd+j\n"
+    p.send(Msg.Only { n: number_of("command") })
+    p.redraw()
+    assert probe.shows(p.scene, "Commands ${keys.label([keys.ch('j', cmd: true)])}")
+    p.chord(.Char { ch: 'j' }, ui.Mods { cmd: true })
+    assert p.app.state.root.is_open("find")
+}
+
+test "nothing of the window's table is the system's own, or another action's" {
+    let a = App {}
+    for x in actions(a) { assert a.keys.refuses(actions(a), x.id, x.keys) == "" }
+}
+
 /// A section in a state that can be compared and put back, for probe to walk.
 @derive(Copy, Eq)
 priv struct Shown { n: u64, look: u64, dark: bool }
@@ -170,13 +201,16 @@ test "every section answers the keyboard and the pointer as people expect, in ev
 /// What the walk of every section finds in the look `l`, a line a section; "" is nothing.
 priv fn walked_in(l: u64, dark: bool) -> str needs { std.test.Asserts } {
     let faults = ""
-    let keys = [s.key.clone() for s in SECTIONS]
-    for s in MORE { keys.push(s.key.clone()) }
-    for key in keys {
+    let every = [s.key.clone() for s in SECTIONS]
+    for s in FORMS { every.push(s.key.clone()) }
+    for s in LATER { every.push(s.key.clone()) }
+    for key in every {
         // Where the section is, as the root read it from a frame of the app.
         let at = page_of(key)
         let _ = hosted_frame(mut at.app.state, mut at.scene, 0)
-        let drags: Vec<ui.Id> = [ui.key("root").child("side").child("hold").child("pane").child("grip")]
+        let window = ui.key("root").child("window")
+        // The sidebar's edge, and the title bar, which takes the window along from the press on.
+        let drags: Vec<ui.Id> = [window.child("bar").child("grip"), window.child("side").child("hold").child("pane").child("grip")]
         if ON_PRESS.contains(key) { drags.push(at.app.state.root.part(key, "p")) }
         if FORM_KEYS.contains(key) { drags.push(ui.key("root")) }
         let p = probe.open(Shown { n: number_of(key), look: l, dark }, 1100.0, 760.0)

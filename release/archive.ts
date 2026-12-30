@@ -28,6 +28,12 @@ const allows = (name: string) => {
   return [dep.includes("allow_ffi: true") && "ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(dep)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => "callback:" + m[1])]
 }
 
+/** The packages of ours a package stands on that call C: Blood has the app itself allow that, so they are added before it. */
+const with_c = (name: string, seen = new Set<string>()): string[] => {
+  for (const [, on] of read(`${name}/package.blood`).split("test_deps")[0].matchAll(/name: "(\w+)"/g)) if (LAYERED.includes(on) && on !== name && !seen.has(on)) { seen.add(on); with_c(on, seen) }
+  return [...seen].filter((n) => allows(n).some(Boolean))
+}
+
 /** The starter's files that show or prove the whole kit, which an app does not. */
 const LEFT_OUT = ["package.blood", "gallery.blood", "aligned_tests.blood", "site.blood", "site_tests.blood", "specimens_tests.blood"]
 
@@ -99,7 +105,7 @@ function contents(): Map<string, Buffer> {
   for (const f of kit) lines.push(`file ${f} ${needs.get(f)!.join(",") || "-"} ${PACKAGES.filter((p) => new RegExp(`(?<![\\w.])${p}\\.`).test(bare(read("kit/" + f)))).join(",") || "-"}`)
   for (const name of PACKAGES) {
     const ours = LAYERED.includes(name), line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line ?? (ours ? "inner: what others of MarrowKit stand on" : "Blood's own")
-    lines.push(`package ${name} ${ours ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", UNLISTED.includes(name) && "unlisted", ours && draws(name) && "window", ...(ours ? allows(name) : [])].filter(Boolean).join(",") || "-"} ${line}`)
+    lines.push(`package ${name} ${ours ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", UNLISTED.includes(name) && "unlisted", ours && draws(name) && "window", ...(ours ? [...allows(name), ...with_c(name).map((n) => "after:" + n)] : [])].filter(Boolean).join(",") || "-"} ${line}`)
   }
   const sources = files.map((f) => read("examples/tasks/" + f)), parts = whole(from(sources.join("\n")))
   lines.push("starter " + parts.join(","))

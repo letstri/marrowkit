@@ -1,6 +1,7 @@
 """A Linux desktop with nobody at it: every service `native` speaks to, which writes down what it was
 asked and answers as a person would. It says "ready" once it is there."""
 
+import os
 import sys
 
 import dbus
@@ -98,6 +99,13 @@ class Portal(dbus.service.Object):
         request = Request(person, f"{DESKTOP}/request/me/awake")
         return dbus.ObjectPath(request._object_path)
 
+    @method(PORTAL + "Secret", "ha{sv}", "o")
+    def RetrieveSecret(self, fd, how):
+        note("own secret")
+        with os.fdopen(fd.take(), "wb") as pipe:
+            pipe.write(b"an app's own secret, sixty-four bytes of it".ljust(64, b"."))
+        return asked(0, dbus.Dictionary({}, "sv"))
+
     @method(PORTAL + "GlobalShortcuts", "a{sv}", "o")
     def CreateSession(self, how):
         return asked(0, dbus.Dictionary({"session_handle": f"{DESKTOP}/session/me/1"}, "sv"))
@@ -143,6 +151,22 @@ class Watcher(dbus.service.Object):
 
         soon(lambda: icon.GetAll("org.kde.StatusNotifierItem", dbus_interface=dbus.PROPERTIES_IFACE, reply_handler=read, error_handler=failed))
 
+    @method(dbus.PROPERTIES_IFACE, "ss", "v")
+    def Get(self, face, name):
+        return dbus.Boolean(True)
+
+
+class Blind(dbus.service.Object):
+    """A watcher with no panel to show what it hears of. It stands on the machine's bus, where no app would look for it."""
+
+    @method("org.kde.StatusNotifierWatcher", "s", "")
+    def RegisterStatusNotifierItem(self, who):
+        pass
+
+    @method(dbus.PROPERTIES_IFACE, "ss", "v")
+    def Get(self, face, name):
+        return dbus.Boolean(False)
+
 
 class Machine(dbus.service.Object):
     @method(dbus.PROPERTIES_IFACE, "ss", "v")
@@ -171,10 +195,10 @@ class Other(dbus.service.Object):
 
 names = [dbus.service.BusName(n, b) for n, b in [
     ("org.freedesktop.Notifications", person), ("org.freedesktop.portal.Desktop", person), ("org.freedesktop.FileManager1", person),
-    ("org.kde.StatusNotifierWatcher", person), ("com.example.other", person), ("org.freedesktop.UPower", machine), ("org.freedesktop.NetworkManager", machine)]]
+    ("org.kde.StatusNotifierWatcher", person), ("org.kde.StatusNotifierWatcher", machine), ("com.example.other", person), ("org.freedesktop.UPower", machine), ("org.freedesktop.NetworkManager", machine)]]
 objects = [
     Notifications(person, "/org/freedesktop/Notifications"), Portal(person, DESKTOP), Files(person, "/org/freedesktop/FileManager1"),
-    Watcher(person, "/StatusNotifierWatcher"), Other(person, "/com/example/other"), Machine(machine, "/org/freedesktop/UPower"), Machine(machine, "/org/freedesktop/NetworkManager")]
+    Watcher(person, "/StatusNotifierWatcher"), Blind(machine, "/StatusNotifierWatcher"), Other(person, "/com/example/other"), Machine(machine, "/org/freedesktop/UPower"), Machine(machine, "/org/freedesktop/NetworkManager")]
 person.add_signal_receiver(lambda uri, about: note("dock", uri, about), "Update", "com.canonical.Unity.LauncherEntry")
 print("ready", flush=True)
 GLib.MainLoop().run()

@@ -16,7 +16,7 @@ fn draw(n: u64, mut v: ui.View<Msg>, t: Theme, _r: prim.Root) { button(mut v, "a
 
 fn update(mut n: u64, move m: Msg, mut _r: prim.Root, mut _c: ui.Cmds<Msg>) { if m is .Add { n += 1 } }
 
-pub fn main() -> u8 { provide { ui.WindowHost } { run("Counter", 320.0, 200.0, 0u64, draw, update) } }
+pub fn main() -> u8 { provide { Desktop } { run("Counter", 320.0, 200.0, 0u64, draw, update) } }
 ```
 
 A component keeps its own value, and is made of parts that hold whatever you draw:

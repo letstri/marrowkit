@@ -3,7 +3,7 @@ namespace panes
 // The entry that runs an app: the window, the loop, and everything the kit needs wired.
 //
 //     pub fn main() -> u8 {
-//         provide { ui.WindowHost } { run("Notes", 480.0, 520.0, App {}, draw, update) }
+//         provide { Desktop } { run("Notes", 480.0, 520.0, App {}, draw, update) }
 //     }
 //
 // `run` opens the window, keeps the `prim.Root` (focus, the ring, the
@@ -13,6 +13,10 @@ namespace panes
 // is all of it in order.
 //
 // Read `run`, then `run_each`, then `host_on`, `host_under` and `host_over`.
+
+/// What `run` needs of the system: a window, and the keyboard the person types with, by which a shortcut is the same key
+/// on every layout.
+pub bundle Desktop = { ui.WindowHost, keys.Keyboard }
 
 /// What `run` can be told besides the app.
 pub struct RunOpts {
@@ -50,6 +54,8 @@ struct Hosted<S, Msg> {
     batch: u64 = 0,
     /// File descriptors the loop also wakes for (`Turn.fds`).
     fds: Vec<i32> = [],
+    /// The layout of the keyboard, read again when the person switches it.
+    keyboard: keys.Layout = keys.Layout {},
 }
 
 /// What the app's own code does once a turn (`run_each`), and what it asks of the loop.
@@ -108,7 +114,7 @@ pub fn run<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> (),
     on: |mut S, move Msg, mut prim.Root, mut ui.Cmds<Msg>| -> (),
     o: RunOpts = RunOpts {},
-) -> u8 needs { ui.WindowHost } {
+) -> u8 needs { Desktop } {
     run_each(title, w, h, move state, { a, mut v, t, r => draw(a, mut v, t, r) }, { mut a, move m, mut rr, mut c => on(mut a, move m, mut rr, mut c) }, { mut _a, mut _turn => () }, o)
 }
 
@@ -128,11 +134,12 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     on: |mut S, move Msg, mut prim.Root, mut ui.Cmds<Msg>| -> (),
     each: |mut S, mut Turn<Msg>| -> (),
     o: RunOpts = RunOpts {},
-) -> u8 needs { ui.WindowHost } {
+) -> u8 needs { Desktop } {
     let r = ui.app.Runner.open<u64, Msg>()
     defer r.close()
     for f in o.fonts { r.font(f.0, f.1) }
     let host = Hosted<S, Msg> { app: move state, theme: o.theme, base: o.theme }
+    let _ = host.keyboard.follow()
     let pasted: Option<str> = .None
     // Each turn: `next` draws, and hands what the person did to `host_on`. Messages found after
     // the last frame come in by a timer that is due at once, so `on` is called in one place.
@@ -149,6 +156,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         let root = host_under(mut v, hh.root, hh.theme)
         draw(hh.app, mut v, hh.theme, hh.root)
         host_over(mut v, hh.root, hh.theme)
+        keys.latin(mut v, hh.keyboard)
         v.end(move root)
     }, { mut hh, move m, mut c => host_on(mut hh, move m, mut c, { mut a, move m2, mut rr, mut c2 => on(mut a, move m2, mut rr, mut c2) }) }) {
         let now = std.perf.now_ns().to_i64()
@@ -188,7 +196,8 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
             host.batch += 1
             r.wake_now()
         }
-        if out.again || turn.redraw || pasted is .Some(_) { r.invalidate(RUN_WINDOW) }
+        let switched = host.keyboard.follow()
+        if out.again || turn.redraw || switched || pasted is .Some(_) { r.invalidate(RUN_WINDOW) }
         // Something drawn asked for a frame at a time of its own (`prim.wake_at`).
         let wait = out.wait_ms(turn.wait_ms)
         if host.root.wake > 0 {
@@ -231,6 +240,7 @@ fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, Msg>
     let root = host_under(mut v, h.root, h.theme)
     draw(h.app, mut v, h.theme, h.root)
     host_over(mut v, h.root, h.theme)
+    keys.latin(mut v, h.keyboard)
     v.end(move root)
 }
 

@@ -27,6 +27,8 @@ priv enum Umsg {
     Row { i: u64 }
     // in: suspense
     Again
+    // in: shortcut
+    Inbox, Keys { m: keys.MapMsg }
     // end
     Kit { e: prim.RootMsg }
 }
@@ -98,6 +100,8 @@ priv struct Used {
     answer: Option<u64> = .None,
     // in: suspense
     price: flow.Resource<u64> = asked(),
+    // in: shortcut
+    keys: keys.Map = keys.Map {},
     // end
 }
 
@@ -105,6 +109,9 @@ priv struct Used {
 // in: suspense
 /// Not there yet. The loop asks for it while `price.due(…)` says so, and answers with `resolve` or `fail`.
 priv fn asked() -> flow.Resource<u64> { flow.Resource {} }
+// in: shortcut
+/// All the window does from the keyboard.
+priv fn actions() -> Vec<keys.Action<Umsg>> { [keys.Action { id: "inbox", title: "Go to Inbox", keys: [keys.ch('g'), keys.ch('i')], send: .Some(Umsg.Inbox) }] }
 // in: calendar, date-picker, date-input
 priv fn today() -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(8) } }
 // end
@@ -116,6 +123,9 @@ priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
                 checkbox_of(mut v, "remember", "Remember me", r, t, value: .Some(a.remember))
                 // in: switch
                 switch_of(mut v, "online", "Online", r, t, value: .Some(a.online))
+                // in: shortcut
+                keys.bind(mut v, actions(), a.keys, { move m => Umsg.Keys { m } })
+                for x in actions() { shortcut_field(mut v, x.id, x, a.keys, t, { move m => Umsg.Keys { m } }) }
                 // in: radio-group
                 radio_group_of(mut v, "size", "Size", ["Small", "Medium", "Large"], r, t, value: .Some(a.size.clone()))
                 // in: text-field
@@ -164,7 +174,7 @@ priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
                 // in: textarea
                 textarea(mut v, "note", "Note", 320.0, r, t, value: .Some(a.note.clone()), enter: .CmdSubmits)
                 // in: command
-                v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Umsg.Commands)
+                keys.on(mut v, keys.ch('k', cmd: true), Umsg.Commands)
                 // in: combobox
                 combobox_of(mut v, "bird", "Bird", ["Heron", "Wren", "Kite"], 240.0, r, t, value: .Some(a.bird.clone()), placeholder: "Pick a bird")
                 // in: table
@@ -250,6 +260,10 @@ priv fn used_update(mut a: Used, move m: Umsg, mut r: prim.Root, mut c: ui.Cmds<
             let _ = a.docs.remove(i) ?? ""
             if a.doc > 0 && a.doc >= i { a.doc -= 1 }
         },
+        // in: shortcut
+        Umsg.Inbox => a.shelf = "inbox",
+        // It is true when the person changed one: keep a.keys.file() then, and give it to a.keys.load() as the app starts.
+        Umsg.Keys { m } => { let _ = shortcut_on(mut a.keys, move m, actions(), mut r, mut c, { move m => Umsg.Keys { m } }) }
         // in: command
         Umsg.Commands => r.open("find"),
         // in: virtual-list

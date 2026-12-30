@@ -141,7 +141,11 @@ writeFileSync(join(app, "ship.blood"), right.replace("marrow.Step.BeforeBuild", 
 const unmade = marrow("build", "--app", "--build-number", "41")
 holds("with no hook to make it, it is refused at once", unmade.out.includes("resources[3].from: there is no made/now.txt"), unmade.out)
 early(unmade)
-early(refused("an optimization there is none of", 'min_macos: "15.2",', 'lto: "fat",', 'lto: "fat" is not "thin" or "full"'))
+early(refused("an optimization there is none of", 'min_macos: "15.2",', 'lto: "fat",', 'lto: it is one of: thin, full'))
+// The same for a program: each with its field, its line and a code.
+writeFileSync(join(app, "ship.blood"), right.replace('min_macos: "15.2",', 'lto: "fat",').replace('"com.example.stand-in",', '"stand",'))
+const listed = JSON.parse(marrow("config", "--json").out.trim().split("\n").at(-1)!)
+same("with --json each mistake is a member of the last line", [listed.ok, listed.code, listed.problems.map((p: { field: string; line: number; code: string; why: string }) => [p.field, p.line > 0, p.code])], [false, 2, [["id", true, "said"], ["lto", true, "notOf"]]])
 refused("a macOS older than the program's", '"15.2"', '"10.13"', "min_macos: 10.13 is older than the")
 refused("an entry that is not there", '"stand.sync.main"', '"stand.sink.main"', "helpers[0].entry: stand.sink.main does not build")
 // The icon as it was drawn, size by size, and link-time optimization.

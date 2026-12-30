@@ -1,0 +1,73 @@
+namespace keys
+
+// What a key is called on each keyboard. The tables are what macOS says of its layouts; the last tests ask this Mac itself,
+// with events that are made and never sent.
+
+/// The keys of keyboard `name`: the US character, the one typed, and the one with Command.
+priv fn keys_of(name: str) -> Vec<(u32, u32, u32)> {
+    let (typed, cmd) = keyboard(name)
+    let (u, t, c) = (letters(US), letters(typed), letters(cmd))
+    [(u[i], t[i], c[i]) for i in 0..u.len()]
+}
+
+priv fn letters(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c: u32 in s.chars() { out.push(c) }
+    out
+}
+
+/// What `Layout` holds for it.
+fn twins_of(name: str) -> Vec<(u32, u32)> { [(k.1, k.2) for k in keys_of(name) if k.1 >= 128 && k.2 < 127] }
+
+/// What the key of the US character `us` is called with Command held.
+priv fn with_command(name: str, us: u32) -> u32 {
+    for k in keys_of(name) { if k.0 == us { return chord_name(k.1, k.2, 0, true) } }
+    0
+}
+
+test "Command-K is the key the system's menus take it on, whatever that key types" {
+    for name in ["ABC", "Ukrainian-PC", "Ukrainian", "Russian", "Russian-Phonetic", "Greek", "Hebrew", "DVORAK-QWERTYCMD", "German", "French"] {
+        assert with_command(name, 'k') == 'k'
+    }
+    // Dvorak with no Command layer of its own: K is where k is typed. German: Z and Y are where they are printed.
+    assert with_command("Dvorak", 'v') == 'k' && with_command("German", 'y') == 'z'
+    // Ukrainian-PC: the key that types a full stop is Command-slash.
+    assert with_command("Ukrainian-PC", '/') == '/' && with_command("Ukrainian-PC", '.') == '.'
+}
+
+test "on every keyboard each letter is one key with Command" {
+    for name in KEYBOARDS {
+        for l in 0..26u32 { assert [k for k in keys_of(name) if chord_name(k.1, k.2, 0, true) == 'a' + l].len() == 1 }
+    }
+}
+
+test "with Control or Option a Latin letter is the one typed, and another is named by its Latin twin" {
+    // On Dvorak-QWERTY⌘ only Command changes the letters.
+    assert chord_name('t', 'k', 'K', false) == 't' && chord_name('t', 'k', 'K', true) == 'k'
+    assert chord_name(0x043B, 'k', 'K', false) == 'k'
+    // An AZERTY keyboard types & on the key of 1.
+    assert chord_name('&', '&', '1', true) == '1' && chord_name('/', '/', '?', true) == '/'
+}
+
+test "this Mac names a chord by its Command character, on the layout it has now" {
+    if std.os.target() is .MacOs {
+        provide { Keyboard } {
+            let l = Layout {}
+            let _ = l.follow()
+            assert l.source != 0
+            // Every key, as `ui` asks for it: the event has the keys held, and the question is without them.
+            for code in 0..LAST_KEY + 1 {
+                let (typed, cmd) = (key_of(code, 0, 0), key_of(code, 0, COMMAND))
+                let shifted = key_of(code, 0, COMMAND | SHIFT)
+                assert key_of(code, COMMAND, 0) == chord_name(typed, cmd, shifted, true)
+                assert key_of(code, COMMAND | SHIFT, 0) == key_of(code, COMMAND, 0)
+                assert key_of(code, 1 << 18, 0) == chord_name(typed, cmd, shifted, false)
+            }
+            // Followed twice it changes nothing, and is not put in place again.
+            assert !l.follow()
+            let again = Layout {}
+            let _ = again.follow()
+            assert again.twins == l.twins && key_of(40, COMMAND, 0) == chord_name(key_of(40, 0, 0), key_of(40, 0, COMMAND), 0, true)
+        }
+    } else { assert Layout {}.twins.is_empty() }
+}

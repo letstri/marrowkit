@@ -31,7 +31,7 @@ Give the window `drops: true`. `update` then hears `Dropped` with the paths and 
 ```blood file=examples/everything/calls.blood region=with_a_file
 ```
 
-The first shows it in Finder, the second opens it as a double click would, the third puts it in Open Recent. `trash` moves it to the Trash, from where it can come back:
+The first shows it in Finder, the second opens it as a double click would. `trash` moves it to the Trash, from where it can come back:
 
 ```blood file=examples/everything/calls.blood region=throw_away
 ```
@@ -55,4 +55,4 @@ A picture is the bytes of a PNG file, in `system.picture`.
 
 ## On Linux
 
-Choosing, showing, opening, the Trash and the browser work through the desktop. Dropping files, recent files and files or pictures on the clipboard do not.
+Choosing, showing, opening, the Trash and the browser work through the desktop. Dropping files and files or pictures on the clipboard do not.

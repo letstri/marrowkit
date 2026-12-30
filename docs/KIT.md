@@ -40,7 +40,7 @@ fn update(mut _a: (), move m: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
 
 pub fn main() -> u8 {
     // `run` opens the window and runs the loop.
-    provide { ui.WindowHost } { run("Kit", 480.0, 360.0, (), draw, update) }
+    provide { Desktop } { run("Kit", 480.0, 360.0, (), draw, update) }
 }
 ```
 

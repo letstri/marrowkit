@@ -1,0 +1,80 @@
+namespace tasks
+
+@derive(Copy)
+priv enum BarMsg { Drag, Double, Minimise, Zoom, Close, Find }
+
+priv struct BarApp { o: TitleBarOpts = TitleBarOpts {}, said: Vec<str> = [] }
+
+impl ui.App<BarMsg> for BarApp {
+    fn draw(s: BarApp, mut v: ui.View<BarMsg>) {
+        let t = Theme.dark()
+        let sends = TitleBarSends<BarMsg> { drag: BarMsg.Drag, double_click: BarMsg.Double, minimise: BarMsg.Minimise, zoom: BarMsg.Zoom, close: BarMsg.Close }
+        title_bar(mut v, "bar", "Notes", sends, H_BAR, t, { mut v => button(mut v, "find", "Find", .Some(BarMsg.Find), t, kind: .Ghost, size: .Sm) }, left: s.o.left, right: s.o.right, buttons: s.o.buttons, key: s.o.key, zoomed: s.o.zoomed)
+    }
+    fn on(mut s: BarApp, m: BarMsg, mut _c: ui.Cmds<BarMsg>) {
+        s.said.push(match m { .Drag => "drag", .Double => "double", .Minimise => "minimise", .Zoom => "zoom", .Close => "close", .Find => "find" })
+    }
+}
+
+test "a title bar drags by its title and its empty room, and a control on it keeps its press" {
+    let p = probe.open(BarApp {}, 600.0, 200.0)
+    let title = p.scene.rect_of(ui.key("bar").child("line").child("title")) ?? ui.Rect.zero()
+    for x in [300.0f32, title.x + title.w / 2.0] {
+        p.app.state.said = []
+        p.click_at(x, H_BAR / 2.0)
+        assert p.app.state.said == ["drag"]
+        p.app.state.said = []
+        p.click_at(x, H_BAR / 2.0)
+        assert p.app.state.said == ["double"]
+        p.advance(2000)
+    }
+    p.app.state.said = []
+    p.click_on(.Button, "Find")
+    for name in ["Minimise", "Maximise", "Close"] { p.click_on(.Button, name) }
+    assert p.app.state.said == ["find", "minimise", "zoom", "close"]
+}
+
+test "a title bar leaves the system's buttons their room, and draws its own only where it has to" {
+    let p = probe.open(BarApp { o: TitleBarOpts { left: 80.0, buttons: false } }, 600.0, 200.0)
+    let title = p.scene.rect_of(ui.key("bar").child("line").child("title")) ?? ui.Rect.zero()
+    assert title.x >= 80.0 && !probe.shows(p.scene, "Close")
+    let full = probe.open(BarApp { o: TitleBarOpts { zoomed: true } }, 600.0, 200.0)
+    full.click_on(.Button, "Restore")
+    assert full.app.state.said == ["zoom"]
+}
+
+priv struct GripApp { said: u64 = 0, found: u64 = 0 }
+
+impl ui.App<BarMsg> for GripApp {
+    fn draw(_s: GripApp, mut v: ui.View<BarMsg>) {
+        v.row("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: H_BAR } }) { mut v =>
+                window_grip(mut v, BarMsg.Drag, BarMsg.Double)
+                v.row("line", ui.Box { w: .Fill, h: .Fill }) { mut v => button(mut v, "find", "Find", .Some(BarMsg.Find), Theme.dark(), kind: .Ghost, size: .Sm) }
+            }
+        }
+    }
+    fn on(mut s: GripApp, m: BarMsg, mut _c: ui.Cmds<BarMsg>) { if m is .Find { s.found += 1 } else { s.said += if m is .Double { 10 } else { 1 } } }
+}
+
+test "a row of the app's moves the window where nothing else is on it" {
+    let p = probe.open(GripApp {}, 600.0, 200.0)
+    p.click_at(180.0, H_BAR / 2.0)
+    p.click_at(180.0, H_BAR / 2.0)
+    p.click_on(.Button, "Find")
+    assert p.app.state.said == 11 && p.app.state.found == 1
+    p.click_at(400.0, H_BAR / 2.0)
+    assert p.app.state.said == 11
+}
+
+test "a title bar's buttons are at its end, however wide it becomes" {
+    let p = probe.open(BarApp {}, 1100.0, 200.0)
+    for w in [1100.0f32, 1600.0, 1150.0, 600.0] {
+        p.resize(w, 200.0)
+        for _ in 0..2u64 {
+            let close = p.get(.Button, "Close").rect
+            assert close.x + close.w == w - SPACE_3
+            p.redraw()
+        }
+    }
+}

@@ -155,7 +155,7 @@ fn says_entry<Msg: Rooted>(mut v: ui.View<Msg>, typing: bool, e: Entry, of: ui.I
     if v.open.is_empty() { return }
     let p = pass_now(v)
     let at = v.decl.bytes.len()
-    v.decl.bytes.push_bytes("${hex16(of.bits)}${e.key}\0${e.label}\0${e.shortcut}\0${e.words}")
+    v.decl.bytes.push_bytes("${hex16(of.bits)}${e.key}\0${e.label}\0${keys.text(e.shortcut)}\0${e.words}")
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark {
         // On the last node, so that the rows' marks stay in their order.
         node: (v.decl.len() - 1).to_u32(),
@@ -166,7 +166,13 @@ fn says_entry<Msg: Rooted>(mut v: ui.View<Msg>, typing: bool, e: Entry, of: ui.I
         aux0: kind_code(e.kind) | (if e.disabled { 16u32 } else { 0u32 }) | (if e.destructive { 32u32 } else { 0u32 }) | (p.depth.to_u32() << 8u32),
         aux1: e.h.to_bits(),
     })
-    if !e.disabled && chord_of(e.shortcut) is .Some((key, mods)) && (!typing || mods.cmd || mods.ctrl || key is ui.KeyIn.F { .. }) { v.key(key, mods, Rooted.root<Msg>(RootMsg.Row { name: piece_of(v, .MenuRows).key, key: e.key.clone() })) }
+    if !e.disabled && e.shortcut.len() == 1 {
+        let c = keys.canon(e.shortcut[0])
+        if typing && !keys.held(c.mods) && !(c.key is .F { .. }) { return }
+        v.key(c.key, c.mods, Rooted.root<Msg>(RootMsg.Row { name: piece_of(v, .MenuRows).key, key: e.key.clone() }))
+        // A character typed alone may need Shift or not: which is the keyboard's to say.
+        if c.key is .Char { .. } && !keys.held(c.mods) { v.key(c.key, ui.Mods { shift: true }, Rooted.root<Msg>(RootMsg.Row { name: piece_of(v, .MenuRows).key, key: e.key.clone() })) }
+    }
 }
 
 /// A hash of what `rows_in` reads.
@@ -200,7 +206,7 @@ priv fn rows_in(d: ui.engine.Decl, from: u64, to: u64) -> Vec<MenuRow> {
             entry: Entry {
                 key: std.text.from_utf8_lossy(rest[0..a]).clone(),
                 label: std.text.from_utf8_lossy(tail[0..b]).clone(),
-                shortcut: std.text.from_utf8_lossy(last[0..c]).clone(),
+                shortcut: keys.read(std.text.from_utf8_lossy(last[0..c])) ?? [],
                 words: std.text.from_utf8_lossy(last[std.num.min(c + 1, last.len())..]).clone(),
                 kind: kind_of_code(m.aux0 & 15u32),
                 disabled: m.aux0 & 16u32 != 0u32,
@@ -423,41 +429,3 @@ fn Root.context_on(mut r: Root, move m: ContextMsg, items: [Entry]) {
 
 /// Opens the menu `name` from `update`, at the control `from`.
 pub fn Root.open_menu(mut r: Root, name: str, from: ui.Id) { r.menu_on(name, MenuMsg.Open { why: .Imperative, from, lit: .First }) }
-
-/// The key a shortcut's words say (`chord`), or `.None` for words that say none.
-fn chord_of(words: str) -> Option<(ui.KeyIn, ui.Mods)> {
-    if words.is_empty() { return .None }
-    let mac = std.os.target() == .MacOs
-    let rest = words.clone()
-    let mods = ui.Mods {}
-    let signs: [(str, u8)] = if mac { [("⌃", 0u8), ("⌥", 1u8), ("⇧", 2u8), ("⌘", 3u8)] } else { [("Super+", 0u8), ("Alt+", 1u8), ("Shift+", 2u8), ("Ctrl+", 3u8)] }
-    let more = true
-    while more {
-        more = false
-        for (sign, k) in signs {
-            if !rest.starts_with(sign) || rest.len() == sign.len() { continue }
-            rest = rest[sign.len()..].clone()
-            more = true
-            if k == 0u8 { mods.ctrl = true } else if k == 1u8 { mods.opt = true } else if k == 2u8 { mods.shift = true } else { mods.cmd = true }
-        }
-    }
-    let named: [ui.KeyIn] = [ui.KeyIn.Tab, ui.KeyIn.Enter, ui.KeyIn.Escape, ui.KeyIn.Backspace, ui.KeyIn.Delete, ui.KeyIn.Space, ui.KeyIn.Home, ui.KeyIn.End, ui.KeyIn.PageUp, ui.KeyIn.PageDown, ui.KeyIn.Left, ui.KeyIn.Right, ui.KeyIn.Up, ui.KeyIn.Down]
-    for key in named { if chord_on(mac, key, ui.Mods {}) == rest { return .Some((key, mods)) } }
-    for n in 1..13u64 { if rest == "F$n" { return .Some((ui.KeyIn.F { n: n.to_u8() }, mods)) } }
-    // A letter with no modifier is typing.
-    if mods == (ui.Mods {}) || mods == (ui.Mods { shift: true }) { return .None }
-    let one: Option<u32> = .None
-    for ch in std.text.lower(rest).chars() {
-        if one is .Some(_) { return .None }
-        one = .Some(ch)
-    }
-    let .Some(ch) = one else { return .None }
-    .Some((ui.KeyIn.Char { ch: ch }, mods))
-}
-
-test "entries: a shortcut's words say its key" {
-    for (key, mods) in [(ui.KeyIn.Down, ui.Mods { cmd: true }), (ui.KeyIn.Tab, ui.Mods { ctrl: true, shift: true }), (ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }), (ui.KeyIn.F { n: 10u8 }, ui.Mods { shift: true })] {
-        assert chord_of(chord(key, mods)) == .Some((key, mods))
-    }
-    for no in ["", "n", "N", "soon"] { assert chord_of(no) is .None }
-}

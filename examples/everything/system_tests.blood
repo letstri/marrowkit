@@ -9,7 +9,7 @@ test "a locked keychain is said in words" {
     let c = ui.Cmds.new<Msg>()
     a.system.secret_answer = .Locked
     update(mut a, Msg.Token, mut r, mut c)
-    assert came(a, .Secrets) == ["Unlock the keychain first"]
+    assert came(a, .Secrets) == ["The store is still locked"]
 }
 // end
 
@@ -34,11 +34,11 @@ test "what came back is said in its own section, the newest first" {
     assert came(a, .Files) == ["Open /tmp/b", "Open /tmp/a"] && came(a, .Dropping) == ["Dropped [/tmp/c]"] && came(a, .Tray).is_empty()
 }
 
-test "the sections of the system are numbered after the kit's, and each draws alone with its buttons" {
+test "each section of the system keeps its number, and draws alone with its buttons" {
     let all = system_sections()
     for i in 0..all.len() {
-        let n = SECTIONS.len() + i + 1
-        assert number_of(key_of(n)) == n
+        let n = number_of("$SYSTEM_KEY${i + 1}")
+        assert key_of(n) == "$SYSTEM_KEY${i + 1}" && (n == SECTIONS.len() + i + 1 || i >= SYSTEM_FIRST)
         let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App { only: n }), 1100.0, 760.0)
         probe.assert_level(p.app, 1100.0, 760.0, probe.FaceText {}, MEANT)
         assert probe.shows(p.scene, "$n  ${all[i].name}") && !probe.shows(p.scene, "1  Button")
@@ -48,17 +48,49 @@ test "the sections of the system are numbered after the kit's, and each draws al
 
 test "a button of the system says under it what came back" {
     let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App { only: number_of(key_of(SECTIONS.len() + 14)) }), 1100.0, 760.0)
-    p.click_on(.Button, "What is this system")
+    p.click_on(.Button, "Say it again")
     assert p.app.state.app.said.len() == 1 && p.app.state.app.last == Part.Facts
 }
 
-test "an edited window does not close, and says why; else the loop is told to end" {
+test "a window with unsaved changes asks before it closes; else the loop is told to end" {
     let a = App { edited: true }
     let r = prim.Root {}
     let c = ui.Cmds.new<Msg>()
     update(mut a, Msg.Kit { e: prim.RootMsg.CloseAsked }, mut r, mut c)
-    assert !a.leaving && came(a, .Windows) == ["There are changes that are not saved"]
+    assert !a.leaving && r.is_open("leave")
     a.edited = false
     update(mut a, Msg.Kit { e: prim.RootMsg.CloseAsked }, mut r, mut c)
     assert a.leaving
+}
+
+test "attention waits three seconds, and says when the app never left the front" {
+    let a = App {}
+    press(mut a, .Attention)
+    assert came(a, .Icon) == ["Go to another app now"]
+    let turn = Turn<Msg> { theme: Theme.light(), now: 1000, wait_ms: 60000 }
+    a.waits(mut turn)
+    assert turn.sends.is_empty() && turn.wait_ms <= 3001 && turn.wait_ms > 2900
+    turn.now += 3_000_000_000
+    a.waits(mut turn)
+    assert turn.sends == [Msg.Due { what: .Attention }] && a.soon is .None
+    system_update(mut a, turn.sends[0].clone())
+    assert came(a, .Icon, 1) == ["This window is still in front, so its icon stays still. Press again, and go to another app"]
+}
+
+test "the title bar's presses are the window's, and what is on it keeps its own" {
+    let a = App { only: number_of("${SYSTEM_KEY}15") }
+    hide_bar(mut a)
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(move a), 1100.0, 760.0)
+    let sends = bar_sends(native.Look {})
+    assert sends.zoom == (Msg.Bar { act: .Zoom }) && bar_sends(native.Look { full: true }).zoom == (Msg.Bar { act: .FullScreen })
+    // A Mac's own three are not the app's to draw.
+    let mac = std.os.target() is .MacOs
+    assert probe.shows(p.scene, "Close") == !mac
+    // Any of the three words is in the next frame.
+    for w in ["Hidden, no buttons", "The system's bar", "Hidden"] {
+        p.click_on(.Button, w)
+        let look = p.app.state.app.system.look(WINDOW)
+        assert look.shown == (w == "The system's bar") && look.top == (if !look.shown { BAR } else if mac { 28.0 } else { 0.0 })
+        assert look.buttons == (w == "Hidden" && !mac) && probe.shows(p.scene, "Close") == look.buttons
+    }
 }

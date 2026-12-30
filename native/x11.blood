@@ -1,0 +1,457 @@
+namespace native
+
+// What a Linux app can do to its own window, which only X11 allows: Wayland lets nobody but the window's own connection move,
+// minimise or read it, and that one is `ui`'s. So an app that draws its title bar has its windows opened through X11
+// (`open`), which every desktop still takes. The protocol is spoken here itself, over the display's socket, as D-Bus is.
+//
+// X11 has two halves: the server, which knows where windows and the pointer are, and the window manager, a program that is
+// asked by messages to the root window (EWMH names them) to minimise, zoom or give the keyboard.
+
+/// A connection to the display. One that is not open has -1 for its socket.
+priv struct X11 {
+    raw: i32 = -1,
+    /// Whether it was tried. Once is enough: a display does not come later.
+    tried: bool = false,
+    /// What came and is no whole message yet, and the events that came while an answer was waited for.
+    part: Vec<u8> = [],
+    events: Vec<Vec<u8>> = [],
+    root: u32 = 0,
+    /// The first number this connection may give to what it makes, and how many it gave.
+    base: u32 = 0,
+    made: u32 = 0,
+    atoms: Vec<(str, u32)> = [],
+    drag: Option<Held> = .None,
+    edges: Vec<Edge> = [],
+    /// Which window has the keyboard. 0 is none, and `.None` that this window manager does not say.
+    key: Option<u32> = .None,
+}
+
+/// The window that goes with the pointer.
+@derive(Copy)
+priv struct Held {
+    win: u32,
+    /// Where the pointer was on the screen, and where in the window: how far across, from 0 to 1, and how many pixels down.
+    from: (i64, i64),
+    across: f64,
+    down: i64,
+    /// It is zoomed, and goes back to its size once the pointer has moved a little.
+    zoomed: bool,
+}
+
+/// A strip along one edge or corner of a window that has no frame of the desktop's: a window of its own with nothing in it,
+/// which takes the press that begins a resize. `way` is how EWMH counts them, from the top left, clockwise.
+@derive(Copy)
+priv struct Edge {
+    id: u32,
+    of: u32,
+    way: u32,
+}
+
+/// The pointers of the eight edges, out of X11's own font of them.
+priv const POINTERS: [u16; 8] = [134, 138, 136, 96, 14, 16, 12, 70]
+/// How thick an edge is and how long a corner, in pixels.
+priv const EDGE: i64 = 6
+priv const CORNER: i64 = 16
+
+/// The number of the display and its socket: ":1.0" is /tmp/.X11-unix/X1. "" for one on another machine.
+priv fn display_of(name: str) -> (str, str) {
+    let at = name.find(":") ?? return ("", "")
+    let host = name[0..at].clone()
+    let rest = name[at + 1..name.len()].clone()
+    let n = rest[0..rest.find(".") ?? rest.len()].clone()
+    if whole(n) is .None || !(host.is_empty() || host == "unix") { return ("", "") }
+    (n.clone(), "/tmp/.X11-unix/X$n")
+}
+
+/// The word this person's programs show the display to be let in, out of the file it is kept in: entries of a kind, an address, the
+/// display's number, the word's name and the word, each length in two bytes, the high one first.
+priv fn cookie_in(b: [u8], display: str) -> Vec<u8> {
+    let at: u64 = 0
+    while at + 2 <= b.len() {
+        at += 2
+        let parts: Vec<Vec<u8>> = []
+        for _ in 0..4 {
+            if at + 2 > b.len() { return [] }
+            let n = b[at].to_u64() * 256 + b[at + 1].to_u64()
+            at += 2
+            if at + n > b.len() { return [] }
+            parts.push(b[at..at + n].to_vec())
+            at += n
+        }
+        let of = std.text.from_utf8_lossy(parts[1])
+        if (of.is_empty() || of == display) && std.text.from_utf8_lossy(parts[2]) == COOKIE { return parts[3].clone() }
+    }
+    []
+}
+priv const COOKIE: str = "MIT-MAGIC-COOKIE-1"
+
+/// A request: its number, the byte beside it, and its body, which is filled up to whole words.
+priv fn x_request(op: u8, beside: u8, body: std.bytes.Bytes) -> std.bytes.Bytes {
+    let all = std.bytes.Bytes.new()
+    let words = (4 + body.len() + 3) / 4
+    all.push_byte(op)
+    all.push_byte(beside)
+    all.push_byte((words % 256).to_u8())
+    all.push_byte((words / 256).to_u8())
+    all.push_bytes(body)
+    pad(mut all, 4)
+    all
+}
+/// The body of a request that is all numbers.
+priv fn x_words(xs: [u32]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for x in xs { out.push_u32_le(x) }
+    out
+}
+priv fn x_half(b: [u8], at: u64) -> u64 { b[at].to_u64() + b[at + 1].to_u64() * 256 }
+/// A half that can be under zero, as a place on the screen.
+priv fn x_place(b: [u8], at: u64) -> i64 { let n = x_half(b, at).to_i64(); if n >= 32768 { n - 65536 } else { n } }
+priv fn x_word(b: [u8], at: u64) -> u32 { std.bytes.load_u32_le(b, at) }
+
+/// How long the message at the start of `b` is: 32 bytes, and more for an answer (1) or an event that says so (35).
+priv fn x_length(b: [u8]) -> Option<u64> {
+    if b.len() < 32 { return .None }
+    let n = if b[0] == 1 || b[0] & 0x7F == 35 { 32 + x_word(b, 4).to_u64() * 4 } else { 32 }
+    if b.len() < n { .None } else { .Some(n) }
+}
+
+// The connection. It reads and writes as a bus does, so it borrows one for the moment.
+
+priv fn x_write(mut x: X11, b: [u8]) needs { std.sys.Net } {
+    let line = Bus { raw: x.raw }
+    let _ = bus_write(mut line, b)
+    x.raw = line.raw
+}
+/// Takes what has come. False when the display is gone.
+priv fn x_read(mut x: X11, wait: bool) -> bool needs { std.sys.Net, std.sys.Clock } {
+    let line = Bus { raw: x.raw, part: std.mem.replace(mut x.part, []) }
+    let well = bus_read(mut line, wait)
+    x.raw = line.raw
+    x.part = std.mem.replace(mut line.part, [])
+    well
+}
+priv fn x_next(mut x: X11) -> Option<Vec<u8>> {
+    let n = x_length(x.part)?
+    let one = x.part[0..n].to_vec()
+    x.part = x.part[n..x.part.len()].to_vec()
+    .Some(one)
+}
+
+/// Sends a request that has an answer, and waits for it. `.None` for an error, or when none came.
+priv fn x_ask(mut x: X11, request: [u8]) -> Option<Vec<u8>> needs { std.sys.Net, std.sys.Clock } {
+    x_write(mut x, request)
+    let until = std.sys.Clock.now() + SOON
+    while x.raw >= 0 && std.sys.Clock.now() < until {
+        // Requests with no answer can only bring errors, which are no answer to this one: a window just gone, for one.
+        while x_next(mut x) is .Some(m) { if m[0] == 1 { return .Some(m) } else if m[0] != 0 { x.events.push(m) } }
+        if !x_read(mut x, true) { return .None }
+    }
+    .None
+}
+
+/// Opens the connection to the display `name`.
+priv fn x_open(mut x: X11, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    x.tried = true
+    let (display, path) = display_of(name)
+    if path.is_empty() { return }
+    x.raw = try { std.os.into_raw(std.sys.Unix.connect(path)?) } catch { std.sys.IoError { .. } => return }
+    let file = std.sys.Env.var("XAUTHORITY") ?? "${std.sys.Env.var("HOME") ?? ""}/.Xauthority"
+    let word: Vec<u8> = try { cookie_in(std.sys.Fs.read_regular_bounded(file, 1 << 20)?, display) } catch { std.sys.IoError { .. } => [] }
+    let hello = std.bytes.Bytes.new()
+    // "l" for the byte order, then version 11.0.
+    hello.push_u32_le(108 | 11 << 16)
+    hello.push_u32_le(if word.is_empty() { 0 } else { (COOKIE.len() << 16).to_u32() })
+    hello.push_u32_le(word.len().to_u32())
+    if !word.is_empty() {
+        hello.push_str(COOKIE)
+        pad(mut hello, 4)
+        hello.push_bytes(word)
+        pad(mut hello, 4)
+    }
+    x_write(mut x, hello)
+    let until = std.sys.Clock.now() + SOON
+    while x.part.len() < 8 || x.part.len() < 8 + x_half(x.part, 6) * 4 {
+        if std.sys.Clock.now() > until || !x_read(mut x, true) { x_close(mut x); return }
+    }
+    let end = 8 + x_half(x.part, 6) * 4
+    // The first screen stands after the server's name and its kinds of picture, eight bytes each.
+    let screen = 40 + (x_half(x.part, 24) + 3) / 4 * 4 + x.part[29].to_u64() * 8
+    if x.part[0] != 1 || screen + 4 > end { x_close(mut x); return }
+    x.base = x_word(x.part, 12)
+    x.root = x_word(x.part, screen)
+    x.part = x.part[end..x.part.len()].to_vec()
+    // Which window has the keyboard is a property of the root's.
+    x_listen(mut x, x.root, 0x40_0000)
+    x.key = x_key(mut x)
+}
+priv fn x_close(mut x: X11) needs { std.sys.Net } {
+    let line = Bus { raw: x.raw }
+    bus_close(mut line)
+    x.raw = -1
+}
+
+/// The number of a name.
+priv fn atom(mut x: X11, name: str) -> u32 needs { std.sys.Net, std.sys.Clock } {
+    for a in x.atoms { if a.0 == name { return a.1 } }
+    let body = std.bytes.Bytes.new()
+    body.push_u32_le(name.len().to_u32())
+    body.push_str(name)
+    let n = if x_ask(mut x, x_request(16, 0, body)) is .Some(m) { x_word(m, 8) } else { 0 }
+    x.atoms.push((name.clone(), n))
+    n
+}
+
+/// The numbers of a property of a window's. `.None` when it has none by that name.
+priv fn x_property(mut x: X11, win: u32, name: str) -> Option<Vec<u32>> needs { std.sys.Net, std.sys.Clock } {
+    let a = atom(mut x, name)
+    let m = x_ask(mut x, x_request(20, 0, x_words([win, a, 0, 0, 4096])))?
+    if m[1] != 32 { return .None }
+    let n = std.num.min(x_word(m, 16).to_u64(), (m.len() - 32) / 4)
+    .Some([x_word(m, 32 + i * 4) for i in 0..n])
+}
+priv fn x_put(mut x: X11, win: u32, name: str, kind: str, values: [u32]) needs { std.sys.Net, std.sys.Clock } {
+    let words: Vec<u32> = [win, atom(mut x, name), atom(mut x, kind), 32, values.len().to_u32()]
+    for v in values { words.push(v) }
+    x_write(mut x, x_request(18, 0, x_words(words)))
+}
+/// Asks to hear of a window's events of the kinds `mask`.
+priv fn x_listen(mut x: X11, win: u32, mask: u32) needs { std.sys.Net } { x_write(mut x, x_request(2, 0, x_words([win, 0x800, mask]))) }
+
+/// A message about the window `win`. One to the window manager goes to the root window, to whoever manages what is on it.
+priv fn x_message(mut x: X11, to: u32, win: u32, kind: str, values: [u32]) needs { std.sys.Net, std.sys.Clock } {
+    let words: Vec<u32> = [to, if to == x.root { 0x18_0000u32 } else { 0 }, 33 | 32 << 8, win, atom(mut x, kind)]
+    for i in 0..5 { words.push(if i < values.len() { values[i] } else { 0 }) }
+    x_write(mut x, x_request(25, 0, x_words(words)))
+}
+/// Turns states of a window on (1), off (0) or over (2).
+priv fn x_state(mut x: X11, win: u32, how: u32, a: str, b: str = "") needs { std.sys.Net, std.sys.Clock } {
+    let two = [how, atom(mut x, "_NET_WM_STATE_$a"), if b.is_empty() { 0 } else { atom(mut x, "_NET_WM_STATE_$b") }, 1]
+    x_message(mut x, x.root, win, "_NET_WM_STATE", two)
+}
+
+priv fn x_key(mut x: X11) -> Option<u32> needs { std.sys.Net, std.sys.Clock } {
+    let all = x_property(mut x, x.root, "_NET_ACTIVE_WINDOW")?
+    .Some(if all.is_empty() { 0 } else { all[0] })
+}
+
+/// The windows of the process `pid`, oldest first.
+priv fn x_windows(mut x: X11, pid: u32) -> Vec<u32> needs { std.sys.Net, std.sys.Clock } {
+    let all = x_property(mut x, x.root, "_NET_CLIENT_LIST") ?? []
+    if all.is_empty() && x_ask(mut x, x_request(15, 0, x_words([x.root]))) is .Some(m) {
+        // With no window manager they are the root's own children.
+        for i in 0..std.num.min(x_half(m, 16), (m.len() - 32) / 4) { all.push(x_word(m, 32 + i * 4)) }
+    }
+    [w for w in all if x_property(mut x, w, "_NET_WM_PID") is .Some(p) && p.contains(pid)]
+}
+
+/// Where a window is: its corner on the screen, and its size.
+priv fn x_box(mut x: X11, win: u32) -> Option<(i64, i64, i64, i64)> needs { std.sys.Net, std.sys.Clock } {
+    let size = x_ask(mut x, x_request(14, 0, x_words([win])))?
+    let at = x_ask(mut x, x_request(40, 0, x_words([win, x.root, 0])))?
+    .Some((x_place(at, 12), x_place(at, 14), x_half(size, 16).to_i64(), x_half(size, 18).to_i64()))
+}
+/// Where the pointer is on the screen, and whether the left button is held.
+priv fn x_pointer(mut x: X11) -> Option<(i64, i64, bool)> needs { std.sys.Net, std.sys.Clock } {
+    let m = x_ask(mut x, x_request(38, 0, x_words([x.root])))?
+    .Some((x_place(m, 16), x_place(m, 18), x_half(m, 24) & 256 != 0))
+}
+/// Puts a window somewhere. `what` says which of its corner (3) and size (12) are given.
+priv fn x_place_at(mut x: X11, win: u32, what: u32, values: [i64]) needs { std.sys.Net } {
+    let words: Vec<u32> = [win, what]
+    for v in values { words.push(v.to_i32().cast_unsigned()) }
+    x_write(mut x, x_request(12, 0, x_words(words)))
+}
+
+// The app's windows.
+
+/// Opens the display `ui` opened its windows on. Where they went by Wayland, there is none to open. `kept_from` is Wayland's
+/// name, where `ui` was kept from it.
+priv fn x_first(mut x: X11, kept_from: str) needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    x.tried = true
+    if !kept_from.is_empty() || (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() { x_open(mut x, std.sys.Env.var("DISPLAY") ?? "") }
+}
+
+/// Does to each open window what `System.window` said, moves the one that is dragged, and sees how each is. Answers whether how
+/// one of them is changed.
+priv fn x_turn(mut x: X11, mut known: Vec<Known>, windows: [Shown]) -> bool needs { Desk, std.sys.Net, std.sys.Clock } {
+    let events = x_events(mut x)
+    if x.raw < 0 { return false }
+    let pid_windows: Option<Vec<u32>> = .None
+    let changed = false
+    for w in windows {
+        let i: u64 = 0
+        while i < known.len() && known[i].id != w.id { i += 1 }
+        if i == known.len() { continue }
+        let fresh = known[i].x == 0 || known[i].handle != w.handle
+        if fresh {
+            if pid_windows is .None { pid_windows = .Some(x_windows(mut x, Desk.getpid().to_u32())) }
+            let taken = [k.x for k in known if k.id != w.id]
+            // The oldest that no other window of the app's is: they open one after another.
+            let mine = [a for a in pid_windows ?? [] if !taken.contains(a)]
+            if mine.is_empty() { continue }
+            if known[i].x != 0 { x_no_edges(mut x, known[i].x) }
+            known[i].x = mine[0]
+            known[i].handle = w.handle
+            known[i].done = .None
+            // Its properties and its size.
+            x_listen(mut x, mine[0], 0x42_0000)
+        }
+        let win = known[i].x
+        let want = known[i].want
+        let had = known[i].done ?? Window {}
+        if want.top != had.top { x_state(mut x, win, if want.top { 1 } else { 0 }, "ABOVE") }
+        let own = !(bar_of(want) is .Shown)
+        if own == (bar_of(had) is .Shown) {
+            // The desktop draws no frame around it (0), or its own (1). Some give the frame's room to the window then, or take it
+            // back, so it is asked for the size it had.
+            let had_size = x_box(mut x, win)
+            x_put(mut x, win, "_MOTIF_WM_HINTS", "_MOTIF_WM_HINTS", [2, 0, if own { 1 } else { 0 } ^ 1, 0, 0])
+            if had_size is .Some(b) { x_place_at(mut x, win, 12, [b.2, b.3]) }
+            if own { x_edges(mut x, win) } else { x_no_edges(mut x, win) }
+        }
+        let same = known[i].done == .Some(want)
+        known[i].done = .Some(want)
+        if same && !events.any(|e| x_word(e, 4) == win || x_word(e, 4) == x.root) { continue }
+        let states = x_property(mut x, win, "_NET_WM_STATE") ?? []
+        let full = states.contains(atom(mut x, "_NET_WM_STATE_FULLSCREEN"))
+        let zoomed = !full && states.contains(atom(mut x, "_NET_WM_STATE_MAXIMIZED_VERT")) && states.contains(atom(mut x, "_NET_WM_STATE_MAXIMIZED_HORZ"))
+        let now = first_look(bar_of(want))
+        now.key = x.key is .None || x.key == .Some(win)
+        now.zoomed = zoomed
+        now.full = full
+        x_lay_edges(mut x, win, !zoomed && !full)
+        if known[i].look != .Some(now) { known[i].look = .Some(now); changed = true }
+    }
+    x_dragged(mut x)
+    changed
+}
+
+/// What came: the properties and sizes that changed are answered, and a press on an edge begins its resize.
+priv fn x_events(mut x: X11) -> Vec<Vec<u8>> needs { std.sys.Net, std.sys.Clock } {
+    while x.raw >= 0 {
+        let had = x.part.len()
+        if !x_read(mut x, false) || x.part.len() == had { break }
+    }
+    while x_next(mut x) is .Some(m) { if m[0] > 1 { x.events.push(m) } }
+    let all = std.mem.replace(mut x.events, [])
+    for e in all {
+        // 4 is a press, and what is under it is the edge itself.
+        if e[0] & 0x7F == 4 && e[1] == 1 {
+            for g in x.edges {
+                if g.id != x_word(e, 12) { continue }
+                // The window manager takes the pointer from here on, which this connection has to let go of first.
+                x_write(mut x, x_request(27, 0, x_words([0])))
+                x_message(mut x, x.root, g.of, "_NET_WM_MOVERESIZE", [x_half(e, 20).to_u32(), x_half(e, 22).to_u32(), g.way, 1, 1])
+            }
+        }
+    }
+    // 28 is a property that changed. The root's is which window has the keyboard.
+    if all.any(|e| e[0] & 0x7F == 28 && x_word(e, 4) == x.root) { x.key = x_key(mut x) }
+    [e.clone() for e in all if e[0] & 0x7F == 28 || e[0] & 0x7F == 22]
+}
+
+/// Does to a window what `System.act` asked.
+priv fn x_act(mut x: X11, k: Known, what: Act) needs { std.sys.Net, std.sys.Clock } {
+    let win = k.x
+    match what {
+        .Front => x_message(mut x, x.root, win, "_NET_ACTIVE_WINDOW", [1])
+        .Drag => x_drag(mut x, k)
+        // 3 is an icon, which is what minimising was.
+        .Minimise => x_message(mut x, x.root, win, "WM_CHANGE_STATE", [3])
+        .Zoom | .DoubleClick => x_state(mut x, win, 2, "MAXIMIZED_VERT", "MAXIMIZED_HORZ")
+        .FullScreen => x_state(mut x, win, 2, "FULLSCREEN")
+        // What the desktop's own close button sends.
+        .Close => { let gone = atom(mut x, "WM_DELETE_WINDOW"); x_message(mut x, win, win, "WM_PROTOCOLS", [gone]) }
+    }
+}
+
+/// Has a window go with the pointer. The window manager could do it, but not while `ui` holds the pointer, as it does from
+/// the press on: so the window is moved here, by each move of the pointer, which the display tells of whoever holds it.
+priv fn x_drag(mut x: X11, k: Known) needs { std.sys.Net, std.sys.Clock } {
+    let look = k.look ?? Look {}
+    if bar_of(k.want) is .Shown || look.full { return }
+    let p = x_pointer(mut x) ?? return
+    let b = x_box(mut x, k.x) ?? return
+    if !p.2 || b.2 < 1 || !x_moves(mut x, true) { return }
+    x.drag = .Some(Held { win: k.x, from: (p.0, p.1), across: (p.0 - b.0).to_f64() / b.2.to_f64(), down: p.1 - b.1, zoomed: look.zoomed })
+}
+
+/// Asks for every move of the pointer, or no longer. False on a display too old to tell.
+priv fn x_moves(mut x: X11, on: bool) -> bool needs { std.sys.Net, std.sys.Clock } {
+    let name = std.bytes.Bytes.new()
+    name.push_u32_le("XInputExtension".len().to_u32())
+    name.push_str("XInputExtension")
+    let m = x_ask(mut x, x_request(98, 0, name)) ?? return false
+    if m[8] != 1 { return false }
+    let op = m[9]
+    // 47 says this side speaks version 2.2, which it must first. 46 chooses events of the main pointer (1): the release of
+    // a button (16) and a move (17), raw.
+    let _ = x_ask(mut x, x_request(op, 47, x_words([2 | 2 << 16]))) ?? return false
+    x_write(mut x, x_request(op, 46, x_words([x.root, 1, 1 | 1 << 16, if on { 1 << 16 | 1 << 17 } else { 0 }])))
+    true
+}
+
+/// Puts the window that is dragged where the pointer has it, and lets it go once the button is up.
+priv fn x_dragged(mut x: X11) needs { std.sys.Net, std.sys.Clock } {
+    if x.drag is .None { return }
+    let h = std.mem.replace(mut x.drag, .None) ?? return
+    let p = x_pointer(mut x) ?? return
+    if !p.2 { let _ = x_moves(mut x, false); return }
+    let moved = (p.0 - h.from.0).abs() + (p.1 - h.from.1).abs()
+    if h.zoomed && moved > 6 { x_state(mut x, h.win, 0, "MAXIMIZED_VERT", "MAXIMIZED_HORZ"); h.zoomed = false }
+    if !h.zoomed && moved > 0 && x_box(mut x, h.win) is .Some(b) {
+        x_place_at(mut x, h.win, 3, [p.0 - (h.across * b.2.to_f64()).to_i64(), p.1 - h.down])
+    }
+    x.drag = .Some(h)
+}
+
+/// Makes the eight edges of a window that lost its frame.
+priv fn x_edges(mut x: X11, win: u32) needs { std.sys.Net } {
+    let font = x_id(mut x)
+    let name = x_words([font, 6])
+    name.push_str("cursor")
+    x_write(mut x, x_request(45, 0, name))
+    for way in 0..8u64 {
+        let pointer = x_id(mut x)
+        let glyph = POINTERS[way].to_u32()
+        // Black on white.
+        x_write(mut x, x_request(94, 0, x_words([pointer, font, font, glyph | (glyph + 1) << 16, 0, 0xFFFF_0000, 0xFFFF_FFFF])))
+        let id = x_id(mut x)
+        // A window that is only felt (2), with its presses (4) and its pointer.
+        x_write(mut x, x_request(1, 0, x_words([id, win, 0, 1 | 1 << 16, 2 << 16, 0, 0x4800, 4, pointer])))
+        x.edges.push(Edge { id, of: win, way: way.to_u32() })
+    }
+}
+priv fn x_id(mut x: X11) -> u32 { x.made += 1; x.base + x.made }
+
+priv fn x_no_edges(mut x: X11, win: u32) needs { std.sys.Net } {
+    for g in x.edges { if g.of == win { x_write(mut x, x_request(4, 0, x_words([g.id]))) } }
+    x.edges = [g for g in x.edges if g.of != win]
+}
+
+/// Where the edge `way` of a window of that size lies.
+priv fn edge_box(way: u32, w: i64, h: i64) -> [i64; 4] {
+    // The top corners are no higher than the edge, to leave the bar's own buttons alone.
+    let (long_w, long_h) = (std.num.max(w - 2 * CORNER, 1), std.num.max(h - EDGE - CORNER, 1))
+    match way {
+        0 => [0, 0, CORNER, EDGE]
+        1 => [CORNER, 0, long_w, EDGE]
+        2 => [w - CORNER, 0, CORNER, EDGE]
+        3 => [w - EDGE, EDGE, EDGE, long_h]
+        4 => [w - CORNER, h - CORNER, CORNER, CORNER]
+        5 => [CORNER, h - EDGE, long_w, EDGE]
+        6 => [0, h - CORNER, CORNER, CORNER]
+        _ => [0, EDGE, EDGE, long_h]
+    }
+}
+
+/// Lays the edges along the window as it is now. One that is zoomed or alone on the screen has none.
+priv fn x_lay_edges(mut x: X11, win: u32, shown: bool) needs { std.sys.Net, std.sys.Clock } {
+    let mine = [g for g in x.edges if g.of == win]
+    if mine.is_empty() { return }
+    let b = x_box(mut x, win) ?? return
+    for g in mine {
+        x_place_at(mut x, g.id, 15, edge_box(g.way, b.2, b.3))
+        x_write(mut x, x_request(if shown { 8 } else { 10 }, 0, x_words([g.id])))
+    }
+}

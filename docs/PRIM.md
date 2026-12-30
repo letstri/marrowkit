@@ -161,7 +161,7 @@ and again when rows come or go:
 
 ```blood fragment
 a.root.sel.along(ids)                                        // every row's group, built or not
-if !a.root.sel.empty() { prim.copy_key(mut v, Msg.Copy) }    // in draw, on the window: Copy is yours
+if !a.root.sel.empty() { keys.on(mut v, keys.ch('c', cmd: true), Msg.Copy) }    // in draw, on the window: Copy is yours
 ```
 
 `sel.groups()` are the groups reached, in order, and `sel.span(g).text(n, whole)` what is taken of text `n` of one. The drag goes on

@@ -10,7 +10,7 @@ namespace app
 //     }
 //
 //     command_content(mut v, "find", "Type a command", r, t) { mut v =>
-//         command_item_of(mut v, "new", "New note", r, t, shortcut: "⌘N")
+//         command_item_of(mut v, "new", "New note", r, t, shortcut: [keys.ch('n', cmd: true)])
 //         command_page(mut v, "move", "Move to…", r, t) { mut v => … }
 //     }
 //     r.open("find")                                                // in update
@@ -88,8 +88,7 @@ priv fn finder_rows<Msg: prim.Rooted + std.Clone + std.Storable>(
             }
             let on = f.at == .Some(i)
             let chosen = picked.any(|p| p.key == x.key)
-            let keys = if x.chord is .Some((k, m)) { prim.chord(k, m) } else { "" }
-            let end = keys_room(mut v, keys, t) + (if chosen { 12.0 + ROW_GAP } else { 0.0 })
+            let end = keys_room(mut v, x.shortcut, t) + (if chosen { 12.0 + ROW_GAP } else { 0.0 })
             v.row_ix(i, ui.Box {
                 style: v.style(ui.Style { opacity: if x.off { t.dim() } else { 1.0 }, ..lit_surface(t, !x.off, on) }),
                 w: .Fixed { pt: w },
@@ -102,11 +101,11 @@ priv fn finder_rows<Msg: prim.Rooted + std.Clone + std.Storable>(
                     prim.passes(mut v, prim.Pass { w: w - end, only: .Some(x.row) })
                     row(mut v)
                 }
-                if !keys.is_empty() { keys_label(mut v, "keys", keys, t) }
+                if !x.shortcut.is_empty() { keys_label(mut v, "keys", x.shortcut, t) }
                 if chosen { icon(mut v, "on", "checkmark", t.ink, box: 12.0, pt: 11.0, weight: 2) }
             }
             if x.off { prim.disabled(mut v) } else { v.on_click(act(true, i)) }
-            v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0u8 }) | (if chosen { ui.CHECKED } else { 0u8 }), if keys.is_empty() { x.label.clone() } else { "${x.label}, $keys" })
+            v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0u8 }) | (if chosen { ui.CHECKED } else { 0u8 }), if x.shortcut.is_empty() { x.label.clone() } else { "${x.label}, ${keys.label(x.shortcut)}" })
             if on { prim.current(mut v) }
             if !on && !x.off { prim.hears(mut v, { move e => if e.kind is .Move { ui.Reply.Send(act(false, i)) } else { ui.Reply.Pass } }) }
         }
@@ -125,9 +124,16 @@ priv fn finder_keys<Msg>(step: |prim.FindStep| -> Msg) -> Vec<(ui.KeyIn, ui.Mods
     [(ui.KeyIn.Down, ui.Mods {}, step(.Next)), (ui.KeyIn.Up, ui.Mods {}, step(.Prev)), (ui.KeyIn.Char { ch: 'n' }, ui.Mods { ctrl: true }, step(.Next)), (ui.KeyIn.Char { ch: 'p' }, ui.Mods { ctrl: true }, step(.Prev)), (ui.KeyIn.PageDown, ui.Mods {}, step(.PageDown)), (ui.KeyIn.PageUp, ui.Mods {}, step(.PageUp)), (ui.KeyIn.Down, ui.Mods { cmd: true }, step(.Last)), (ui.KeyIn.Up, ui.Mods { cmd: true }, step(.First))]
 }
 
-/// Binds `keys` on the field that was just declared.
-priv fn bind_keys<Msg: std.Clone>(mut v: ui.View<Msg>, keys: Vec<(ui.KeyIn, ui.Mods, Msg)>) {
-    for (k, m, msg) in keys { v.on_key(k, m, msg.clone()) }
+/// Binds the keys `own` on the field that was just declared.
+priv fn bind_keys<Msg: std.Clone>(mut v: ui.View<Msg>, own: Vec<(ui.KeyIn, ui.Mods, Msg)>) {
+    for (k, m, msg) in own { v.on_key(k, m, msg.clone()) }
+}
+
+/// The one press that runs the command `x` while the menu is open. Letters and a sequence are typed into the field.
+priv fn ran_by(x: prim.Find) -> Option<keys.Chord> {
+    if x.off || x.shortcut.len() != 1 { return .None }
+    let k = keys.canon(x.shortcut[0])
+    if k.key is .Char { .. } && !(k.mods.cmd || k.mods.ctrl || k.mods.opt) { .None } else { .Some(k) }
 }
 
 // ---- The rows ----
@@ -140,8 +146,8 @@ pub struct FindItemOpts {
     symbol: str = ""
     /// Muted words at its end.
     detail: str = ""
-    /// For a command: shown at its end ("⌘N", from `prim.chord`), and runs it while the menu is shut too.
-    shortcut: str = ""
+    /// For a command: the keys shown at its end, which run it while the menu is shut too.
+    shortcut: Vec<keys.Chord> = []
     /// Off, it is dimmed and takes no input.
     live: bool = true
     /// Its height, for one that draws more than a line.
@@ -309,17 +315,17 @@ priv fn combo_box<Msg: prim.Rooted + std.Clone + std.Storable>(
                 }
             }
         }
-        let keys = finder_keys({ by => combo_msg<Msg>(key, prim.ComboMsg.Step { by }) })
-        keys.push((ui.KeyIn.Down, ui.Mods { opt: true }, combo_msg<Msg>(key, if c.open { prim.ComboMsg.Step { by: .Next } } else { prim.ComboMsg.Flip })))
-        keys.push((ui.KeyIn.Up, ui.Mods { opt: true }, combo_msg<Msg>(key, prim.ComboMsg.Close { why: .EscapeKey })))
+        let own = finder_keys({ by => combo_msg<Msg>(key, prim.ComboMsg.Step { by }) })
+        own.push((ui.KeyIn.Down, ui.Mods { opt: true }, combo_msg<Msg>(key, if c.open { prim.ComboMsg.Step { by: .Next } } else { prim.ComboMsg.Flip })))
+        own.push((ui.KeyIn.Up, ui.Mods { opt: true }, combo_msg<Msg>(key, prim.ComboMsg.Close { why: .EscapeKey })))
         // While the list is closed, Enter is left to the form.
         if c.open {
-            keys.push((ui.KeyIn.Enter, ui.Mods {}, combo_msg<Msg>(key, prim.ComboMsg.Enter)))
-            keys.push((ui.KeyIn.Escape, ui.Mods {}, combo_msg<Msg>(key, prim.ComboMsg.Close { why: .EscapeKey })))
+            own.push((ui.KeyIn.Enter, ui.Mods {}, combo_msg<Msg>(key, prim.ComboMsg.Enter)))
+            own.push((ui.KeyIn.Escape, ui.Mods {}, combo_msg<Msg>(key, prim.ComboMsg.Close { why: .EscapeKey })))
         }
         if !last.is_none() && c.text().is_empty() {
-            keys.push((ui.KeyIn.Backspace, ui.Mods {}, combo_msg<Msg>(key, prim.ComboMsg.Back)))
-            keys.push((back, ui.Mods {}, combo_msg<Msg>(key, prim.ComboMsg.Go { to: last })))
+            own.push((ui.KeyIn.Backspace, ui.Mods {}, combo_msg<Msg>(key, prim.ComboMsg.Back)))
+            own.push((back, ui.Mods {}, combo_msg<Msg>(key, prim.ComboMsg.Go { to: last })))
         }
         let (flip, clear) = (combo_msg<Msg>(key, prim.ComboMsg.Flip), combo_msg<Msg>(key, prim.ComboMsg.Clear))
         field_as(mut v, "box", name, "", placeholder, c.text(), .Outline, refused, "", "", true, .None, t, { move s => combo_msg<Msg>(key, prim.ComboMsg.Typed { text: move s }) }) { mut v =>
@@ -327,7 +333,7 @@ priv fn combo_box<Msg: prim.Rooted + std.Clone + std.Storable>(
                 prim.disabled(mut v)
                 return
             }
-            bind_keys(mut v, keys)
+            bind_keys(mut v, own)
             if !c.many && !c.text().is_empty() {
                 button(mut v, "clear", "Clear", .Some(clear.clone()), t, symbol: "xmark.circle.fill", kind: .Ghost, size: .IconXs)
             }
@@ -478,18 +484,18 @@ priv fn command_in<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<M
     v.col(key, ui.Box { w: .Fixed { pt: w } }) { mut v =>
         let _ = prim.holds_val(mut v, r, name, .Command, .None, prim.Val.Empty, if o.asks { prim.VALUE_ALL } else { 0u32 })
         let c = r.command_at(id, name)
-        let keys = finder_keys({ by => command_msg<Msg>(name, .Step { by }) })
-        keys.push((ui.KeyIn.Enter, ui.Mods {}, command_msg<Msg>(name, .Enter)))
+        let own = finder_keys({ by => command_msg<Msg>(name, .Step { by }) })
+        own.push((ui.KeyIn.Enter, ui.Mods {}, command_msg<Msg>(name, .Enter)))
         // When there is nothing to undo, Escape is left to whatever contains the menu.
-        if over || !c.list.text.is_empty() || !c.back.is_empty() { keys.push((ui.KeyIn.Escape, ui.Mods {}, command_msg<Msg>(name, .Escape))) }
-        if c.list.text.is_empty() && !c.back.is_empty() { keys.push((ui.KeyIn.Backspace, ui.Mods {}, command_msg<Msg>(name, .Back))) }
+        if over || !c.list.text.is_empty() || !c.back.is_empty() { own.push((ui.KeyIn.Escape, ui.Mods {}, command_msg<Msg>(name, .Escape))) }
+        if c.list.text.is_empty() && !c.back.is_empty() { own.push((ui.KeyIn.Backspace, ui.Mods {}, command_msg<Msg>(name, .Back))) }
         // Over the window, Tab does not leave the field for as long as the menu is open.
-        if over { for shift in [false, true] { keys.push((ui.KeyIn.Tab, ui.Mods { shift }, command_msg<Msg>(name, .Stay))) } }
+        if over { for shift in [false, true] { own.push((ui.KeyIn.Tab, ui.Mods { shift }, command_msg<Msg>(name, .Stay))) } }
         // The window's keys do not reach the card, so the rows' own are the field's.
-        for x in c.list.items { if !x.off && x.chord is .Some((k, m)) { keys.push((k, m, prim.Rooted.root<Msg>(prim.RootMsg.Row { name: name.clone(), key: x.key.clone() }))) } }
+        for x in c.list.items { if ran_by(x) is .Some(k) { own.push((k.key, k.mods, prim.Rooted.root<Msg>(prim.RootMsg.Row { name: name.clone(), key: x.key.clone() }))) } }
         let hint = if c.title.is_empty() { placeholder.clone() } else { c.title.clone() }
         field_as(mut v, "find", hint, "magnifyingglass", hint.clone(), c.list.text, .Head, false, "", "", false, .None, t, { move s => command_msg<Msg>(name, .Typed { text: move s }) }) { mut v =>
-            bind_keys(mut v, keys)
+            bind_keys(mut v, own)
             if over { prim.autofocus(mut v) }
         }
         rule(mut v, "rule", w, t)
