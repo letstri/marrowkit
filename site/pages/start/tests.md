@@ -12,9 +12,7 @@ You can come back to this page later. Nothing after it depends on it.
 
 `probe` finds a control by its name, presses it and types, with no window on the screen. `--test` keeps it out of the app itself.
 
-```sh typed=step
-marrow add probe
-```
+{{adding probe}}
 
 ## Write a test
 

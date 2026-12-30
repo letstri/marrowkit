@@ -25,7 +25,7 @@ It asks for the name and the identifier, and writes `ship.blood` and `./marrow`.
 
 ## You want one package
 
-`marrow add` and its name. These need no window, so they work in any Blood program:
+Blood's own `blood pkg add`, whole on the package's page. These need no window, so they work in any Blood program:
 
 | Package | For |
 |---|---|

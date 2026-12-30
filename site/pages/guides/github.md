@@ -12,7 +12,7 @@ order: 72
 In your app's folder, which has `./marrow` from `marrow new` or `marrow init`:
 
 ```sh typed=once
-marrow ci
+marrow workflow
 ```
 
 It writes `.github/workflows/build.yml` and the script it needs. Commit and push them.

@@ -14,8 +14,12 @@ Skip this page if your app has one screen.
 
 `route` gives each screen an address, as a website has, and remembers the way back.
 
+{{adding route}}
+
+The second screen has a field of many lines, a component:
+
 ```sh typed=step
-marrow add route textarea
+marrow add textarea
 ```
 
 ## Name the screens

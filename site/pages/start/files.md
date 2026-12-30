@@ -12,10 +12,9 @@ Skip this page if your app keeps nothing and starts no other program.
 
 `flow` keeps files, `async` waits for things.
 
-```sh typed=step
-marrow add flow
-marrow add async
-```
+{{adding flow}}
+
+{{adding async}}
 
 ## Keep something
 

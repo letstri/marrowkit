@@ -95,7 +95,7 @@ The variables for Apple's check are the same. Those of the certificate have othe
 
 ```sh typed=once
 marrow build --app
-marrow sign
+marrow seal
 marrow notarize --profile notes-notary
 marrow package --profile notes-notary
 ```

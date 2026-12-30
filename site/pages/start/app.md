@@ -10,9 +10,7 @@ Until now the app ran from its folder. An application runs from anywhere, so it 
 
 ## Add a package
 
-```sh typed=step
-marrow add native
-```
+{{adding native}}
 
 `native` knows where an application's files are.
 
