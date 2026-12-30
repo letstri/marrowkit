@@ -43,7 +43,7 @@ test "the choices keep what was chosen" {
     p.click_on(.Switch, "Remember me")
     assert p.app.state.app.remember is .Checked
     let p = page_of("radio")
-    p.click_on(.Button, "Large")
+    p.click_on(.RadioButton, "Large, 3 of 3")
     assert p.app.state.app.size == 2
 }
 
@@ -66,7 +66,7 @@ test "the price waits, comes and fails as it is told" {
 }
 
 /// A section in a state that can be compared and put back, for probe to walk.
-@derive(Eq)
+@derive(Copy, Eq)
 priv struct Shown { n: u64 }
 
 impl ui.App<Msg> for Shown {
@@ -78,12 +78,23 @@ impl ui.App<Msg> for Shown {
     fn on(mut _s: Shown, _msg: Msg, mut _c: ui.Cmds<Msg>) {}
 }
 
+/// The sections whose controls act as the button goes down, and so send something when a press
+/// on them is let go elsewhere: a menu opens on the press, a thumb, a divider, a tab and a
+/// selection are dragged, a number's arrow repeats while held, a list's row is taken on the press.
+priv const ON_PRESS: Vec<str> = ["number", "textarea", "slider", "select", "calendar", "menu", "breadcrumb", "listbox", "tree", "table", "divider", "dock", "markdown"]
+
 test "every section answers the keyboard and the pointer as people expect" {
     let faults = ""
     for i in 0..SECTIONS.len() {
+        let key = SECTIONS[i].key
+        // Where the section is, as the root read it from a frame of the app.
+        let at = page_of(key)
+        let _ = hosted_frame(mut at.app.state, mut at.scene, 0)
+        let drags: Vec<ui.Id> = [ui.key("root").child("side").child("hold").child("pane").child("grip")]
+        if ON_PRESS.contains(key) { drags.push(at.app.state.root.part(key, "p")) }
         let p = probe.open(Shown { n: i + 1 }, 1100.0, 760.0)
-        let said = p.walk(probe.Model { drags: [ui.key("root").child("side").child("hold").child("pane").child("grip")] }).report()
-        if said != "" { faults = "$faults${SECTIONS[i].key}: $said\n" }
+        let walked = p.walk(probe.Model { drags })
+        if walked.report() != "" { faults = "$faults$key: ${walked.report()}\n" }
     }
     assert faults == ""
 }
