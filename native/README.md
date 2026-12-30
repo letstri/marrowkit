@@ -23,19 +23,19 @@ that calls nothing loads nothing.
 
 ## Its own files
 
-A program run from its source finds its fonts in the folder it was started in. In a Mac's bundle its files are in
+A program run from its source finds its files in the folder it was started in. In a Mac's bundle its files are in
 `Contents/Resources`, in a Linux package beside it in `resources`, and it may write in neither. A path that begins with
 `resources()` is right every way:
 
 ```blood
 namespace myapp
 
-// Where this app's fonts are and where it keeps its notes, run bare or from its bundle.
+// Where this app's sounds are and where it keeps its notes, run bare or from its bundle.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let font = "${native.resources()}fonts/Geist-Regular.ttf"
+        let sound = "${native.resources()}sounds/done.wav"
         let notes = if native.bundled() { native.support("com.example.notes") } else { ".notes" }
-        if !native.bundled() && font == "fonts/Geist-Regular.ttf" && notes == ".notes" { 0 } else { 1 } // the exit code: 0 is no error
+        if !native.bundled() && sound == "sounds/done.wav" && notes == ".notes" { 0 } else { 1 } // the exit code: 0 is no error
     }
 }
 ```

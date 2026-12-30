@@ -146,7 +146,7 @@ and a window on x86_64. There, in an emulator, the stand-in went through all of 
 
 ## The kit's archive
 
-`marrow new` and `marrow add` copy from one file: the components, the fonts, the starter and a list of what each needs. `node release/archive.ts` makes it from this
+`marrow new` and `marrow add` copy from one file: the components, the starter and a list of what each needs. `node release/archive.ts` makes it from this
 tree, `dist/kit/<its SHA-256>.tar`, the same bytes each time, and writes that sum into `marrow/kit_sum.blood`. marrow takes no other bytes, so whoever serves the
 file is trusted with nothing, and an app gets the components of the very commit its `package.lock` names.
 

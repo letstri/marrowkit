@@ -14,10 +14,9 @@ toasts use the state machines of `ui.kit` as they are.
 
 ## Geist, Geist Mono and Geist Pixel
 
-`fonts/`: Copyright (c) 2023 Vercel, in collaboration with basement.studio. Licensed under the
-SIL Open Font License, Version 1.1, whose full text is `fonts/OFL.txt`. The fonts stay under
-that licence whatever licence the rest has; an app that copies the kit and its fonts copies
-`OFL.txt` with them.
+The site is set in them, from the npm package `geist`: Copyright (c) 2023 Vercel, in collaboration with
+basement.studio, under the SIL Open Font License, Version 1.1. No app gets them: the components are drawn in the
+system's fonts.
 
 ## What a Linux package holds
 

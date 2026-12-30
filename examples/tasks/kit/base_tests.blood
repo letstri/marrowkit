@@ -583,11 +583,11 @@ test "base: an empty list and an empty group draw nothing to take, and a list th
 test "base: the theme follows the root: clear while the caret is away, greyed behind, still under Reduce Motion" {
     let t = Theme.light()
     let r = prim.Root {}
-    assert t.rooted(r).primary == t.primary && t.rooted(r).selection == t.selection && !t.rooted(r).still
+    assert t.rooted(r).caret() == t.ink && t.rooted(r).selected() == t.selection && !t.rooted(r).now.still
     r.caret.off = true
     r.key = false
     r.still = true
-    assert t.rooted(r).primary == t.body_clear && t.rooted(r).selection == t.selected && t.rooted(r).still
+    assert t.rooted(r).caret() == ui.Color.clear() && t.rooted(r).selected() == t.chosen() && t.rooted(r).now.still
 }
 
 priv fn seam_page(across: bool, mut v: ui.View<Bm>) {
@@ -629,7 +629,7 @@ priv fn fed_words(k: u64) -> str {
 }
 
 priv fn fed_page(c: Fed, mut v: ui.View<Bm>) {
-    let t = Theme { still: c.still, ..if c.light { Theme.light() } else { Theme.dark() } }
+    let t = Theme { now: Now { still: c.still }, ..if c.light { Theme.light() } else { Theme.dark() } }
     v.col("page", ui.Box { w: .Fixed { pt: c.w }, gap: SPACE_4 }) { mut v =>
         for k in 0..4u64 {
             let s = fed_words(k)
@@ -642,7 +642,7 @@ priv fn fed_page(c: Fed, mut v: ui.View<Bm>) {
                 labelled(mut v, "field", s, t, hint: s.clone()) { mut v => select_with(mut v, "f", s, prim.Menu {}, [], .None, 200.0, t, { move e => Bm.Menu { e } }, placeholder: s.clone()) }
                 labelled(mut v, "wrong", "Name", t, error: s.clone()) { mut _v => }
                 progress(mut v, "prog", s, 7.5, 200.0, t)
-                v.col("empty", ui.Box { w: .Fill, h: .Fixed { pt: 220.0 } }) { mut v => empty_state(mut v, "e", s, t, bits: GLYPH_FOLDER, text: fed_words(k)) { mut _v => } }
+                v.col("empty", ui.Box { w: .Fill, h: .Fixed { pt: 220.0 } }) { mut v => empty_state(mut v, "e", s, t, symbol: "folder", text: fed_words(k)) { mut _v => } }
             }
         }
     }
@@ -654,7 +654,7 @@ priv fn fed_faces(d: ui.Scene<Bm>) -> bool {
     for r in fb.runs {
         let off = r.byte_off.to_u64()
         // A shortcut's keys are in the system face, which has their glyphs.
-        if r.face < SANS && !std.text.from_utf8_lossy(d.slab.v.decl.bytes[off..off + r.byte_len.to_u64()]).contains("⌘") { return false }
+        if r.face == ui.FACE_LIGHT && !std.text.from_utf8_lossy(d.slab.v.decl.bytes[off..off + r.byte_len.to_u64()]).contains("⌘") { return false }
     }
     true
 }
@@ -690,12 +690,11 @@ test "base: a screen reader hears a checkbox and a switch as what they are, on o
     let d = probe.drawn(0u64, 400.0, 100.0, probe.WARM, |_a, mut v| {
         v.row("row", ui.Box {}) { mut v =>
             for i in 0..2u64 { button(mut v, ["day", "week"][i], ["Day", "Week"][i], .Some(Bm.Flip), t, kind: .Ghost, size: .Sm, state: State { chosen: .Some(i == 1) }) }
-            tile(mut v, 0, "Model", true, Bm.Flip, 100.0, t, under: "low")
         }
     })
     let hears = [(n.name.clone(), n.checked()) for n in probe.all(d, .RadioButton)]
-    assert hears == [("Day", false), ("Week", true), ("Model low", true)]
-    assert button_surface_in(t, .Ghost, .Sm, true, State { chosen: .Some(true) }).bg == .Some(t.selected)
+    assert hears == [("Day", false), ("Week", true)]
+    assert button_surface_in(t, .Ghost, .Sm, true, State { chosen: .Some(true) }).bg == .Some(t.chosen())
     assert button_surface_in(t, .Ghost, .Sm, true, State { chosen: .Some(false) }).bg is .None
 }
 
@@ -733,8 +732,8 @@ test "base: a check, a dash and a radio's dot stand in the middle of their boxes
 test "base: a field is named apart from its placeholder, and finds for itself whether it has the keyboard" {
     let id = ui.key("page").child("mail").child("field")
     for on in [false, true] {
-        let t = Theme { at: if on { id } else { ui.Id.none() }, ..Theme.dark() }
-        let d = probe.drawn(t.at, 300.0, 100.0, probe.WARM, |_a, mut v| {
+        let t = Theme { now: Now { at: if on { id } else { ui.Id.none() } }, ..Theme.dark() }
+        let d = probe.drawn(t.now.at, 300.0, 100.0, probe.WARM, |_a, mut v| {
             v.col("page", ui.Box { w: .Fill }) { mut v =>
                 text_field(mut v, "mail", "", .None, t, { move s => Bm.Text { s } }, name: "Email", placeholder: "name at host") { mut _v => }
                 text_field(mut v, "plain", "x", .None, t, { move s => Bm.Text { s } }, placeholder: "Search") { mut _v => }
@@ -743,13 +742,13 @@ test "base: a field is named apart from its placeholder, and finds for itself wh
         assert probe.shows(d, "name at host") && probe.find(d, .TextField, "Email") is .Some(n) && n.id == id && n.value.is_empty()
         assert probe.find(d, .TextField, "Search") is .Some(p) && p.value == "x"
         let edge = d.slab.shown.style[(d.slab.v.decl.find(ui.key("page").child("mail")) ?? 0u32).to_u64()].border
-        assert edge == .Some(if on { t.hairline_hover } else { t.hairline })
+        assert edge == .Some(if on { t.line_hovered() } else { t.line })
     }
     let r = prim.Root {}
     r.focus.at = id
-    assert Theme.dark().rooted(r).at == id
+    assert Theme.dark().rooted(r).now.at == id
     r.give(ui.key("next"))
-    assert Theme.dark().rooted(r).at == ui.key("next")
+    assert Theme.dark().rooted(r).now.at == ui.key("next")
 }
 
 test "base: the worst words stay inside a page 280 and 520 wide in the kit's faces: a choice's and an error's wrap whole, the rest keep to a line" {
@@ -796,7 +795,7 @@ test "base: long words in a menu, a confirmation and a toast stay inside them" {
                     let t = Theme.dark()
                     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                         confirm_with(mut v, "sure", s, prim.Popup { open: true }, t, { e => Bm.Ask { e } }, c)
-                        menu_with(mut v, "menu", prim.Menu { popup: prim.Popup { open: true }, from: ui.key("from"), lit: [.None] }, [prim.Entry { label: s.clone(), shortcut: "⇧⌘O" }], ui.Rect.new(0.0, 0.0, width, 640.0), r, 180.0, t.body, t, { move e => Bm.Menu { e } })
+                        menu_with(mut v, "menu", prim.Menu { popup: prim.Popup { open: true }, from: ui.key("from"), lit: [.None] }, [prim.Entry { label: s.clone(), shortcut: "⇧⌘O" }], ui.Rect.new(0.0, 0.0, width, 640.0), r, 180.0, t, { move e => Bm.Menu { e } })
                         toasts(mut v, "toasts", r, t, { move e => Bm.Root { e } })
                     }
                 })
@@ -830,9 +829,9 @@ test "base: under Reduce Motion nothing of the set draws from the clock" {
         let d = ui.Scene.open<Bm>(64u64, 300.0, 100.0)
         for _ in 0..2u64 {
             let _ = d.step_with(k, mut sh, ui.OutlineText {}, |k, mut v| {
-                let t = Theme { still: k % 2 == 1, ..Theme.dark() }
+                let t = Theme { now: Now { still: k % 2 == 1 }, ..Theme.dark() }
                 v.col("page", ui.Box {}) { mut v =>
-                    if k < 2 { progress(mut v, "wait", "Upload", -1.0, 200.0, t) } else if k < 4 { spinner(mut v, "spin", 2.0, t.fg, t.still) } else { suspense_with(mut v, "page", .Fallback, 200.0, 40.0, t.still, t) { mut _v => } }
+                    if k < 2 { progress(mut v, "wait", "Upload", -1.0, 200.0, t) } else if k < 4 { spinner(mut v, "spin", 12.0, t.ink, t) } else { suspense_with(mut v, "page", .Fallback, 200.0, 40.0, t) { mut _v => } }
                 }
             })
         }

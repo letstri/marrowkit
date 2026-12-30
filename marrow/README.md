@@ -107,7 +107,7 @@ pub fn main() -> u8 {
             id: "com.example.notes",
             icon: "icon.png",
             category: "public.app-category.productivity",
-            resources: [marrow.Res { from: "fonts", to: "fonts" }],
+            resources: [marrow.Res { from: "sounds", to: "sounds" }],
             schemes: ["notes"],
             base_url: "https://example.com/notes/", // where its updates are served from
         })

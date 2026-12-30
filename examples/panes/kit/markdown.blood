@@ -522,7 +522,7 @@ pub enum MarkdownMsg {
 pub enum MarkdownDid { Nothing, Open { href: str }, Copy { text: str, source: str }, Tick { source: str } }
 
 /// Handles a message from a drawn text. The selection is updated in `r`, the button of a copied
-/// fence says "Copied" for `HOLD`, and the result is what the app should do.
+/// fence says "Copied" for a second and a half, and the result is what the app should do.
 pub fn Markdown.on<Msg>(
     mut m: Markdown,
     msg: MarkdownMsg,
@@ -537,7 +537,7 @@ pub fn Markdown.on<Msg>(
         .CopyCode { block } => if block < m.blocks.len() {
             m.copied = .Some(block)
             m.copies += 1
-            c.after(std.time.nanos(HOLD.to_u64()), wrap(MarkdownMsg.Copied { copies: m.copies }))
+            c.after(std.time.millis(COPIED_MS), wrap(MarkdownMsg.Copied { copies: m.copies }))
             let b = m.blocks[block]
             return .Copy { text: b.code.clone(), source: m.src[b.at..b.end].clone() }
         },
@@ -650,9 +650,16 @@ pub fn runs_text(runs: Vec<Span>) -> str {
     out
 }
 
+/// How long a fence says "Copied".
+priv const COPIED_MS: i64 = 1500
+
+/// The sizes only a reply has: its code, and its second heading.
+priv const CODE_PT: f32 = 12.5
+priv const HEADING_2: f32 = 17.0
+
 /// The size and face of a heading of this level, and whether it is muted.
-priv fn heading_look(level: u64) -> (f32, u8, bool) {
-    let looks = [(TEXT_H1, SANS_MEDIUM, false), (TEXT_H2, SANS_MEDIUM, false), (TEXT_H3, SANS_MEDIUM, false), (TEXT_BODY, SANS_SEMIBOLD, false), (TEXT_BODY, SANS_MEDIUM, false), (TEXT_MD, SANS_MEDIUM, true)]
+priv fn heading_look(level: u64, t: Theme) -> (f32, u8, bool) {
+    let looks = [(TEXT_XL, t.faces.strong, false), (HEADING_2, t.faces.strong, false), (TEXT_LG, t.faces.strong, false), (TEXT_LG, t.faces.bold, false), (TEXT_LG, t.faces.strong, false), (TEXT_MD, t.faces.strong, true)]
     looks[std.num.clamp(level, 1, 6) - 1]
 }
 
@@ -660,16 +667,17 @@ priv fn heading_look(level: u64) -> (f32, u8, bool) {
 /// and an underline; inline code is monospaced on a pill.
 pub fn markdown_inks<Msg>(mut v: ui.View<Msg>, size: f32, face: u8, color: ui.Color, t: Theme) -> Inks {
     Inks {
-        plain: ink(mut v, size, face, color),
-        strong: ink(mut v, size, SANS_SEMIBOLD, color),
-        em: ink(mut v, size, SANS_MEDIUM, color),
-        code: ink(mut v, size - 1.0, MONO, color, size),
-        link: v.style(lit_ink(ui.Font.sized(size, face), t.link, t.fg)),
-        pill: v.style(ui.Style { bg: .Some(t.pill), radius: NOTCH_RADIUS, pad: ui.Insets { left: PILL_PAD, right: PILL_PAD } }),
-        under: v.style(ui.Style { bg: .Some(t.faint), hover_bg: .Some(t.link), corners: .Sharp, inherit_hover: true }),
+        plain: text_style(mut v, t, size, face, color),
+        strong: text_style(mut v, t, size, t.faces.bold, color),
+        em: text_style(mut v, t, size, t.faces.strong, color),
+        code: text_style(mut v, t, size - 1.0, t.faces.mono, color, size),
+        link: v.style(lit_words(t, ui.Font.sized(size, face), t.ink, t.ink)),
+        pill: v.style(ui.Style { bg: .Some(t.hovered()), radius: t.radius, pad: ui.Insets { left: PILL_PAD, right: PILL_PAD } }),
+        under: v.style(ui.Style { bg: .Some(t.faint()), hover_bg: .Some(t.ink), corners: .Sharp, inherit_hover: true }),
         strike: v.style(ui.Style { bg: .Some(t.muted), corners: .Sharp }),
         size,
         face,
+        faces: t.faces,
     }
 }
 
@@ -708,7 +716,7 @@ pub fn markdown_with<Msg: std.Clone + std.Storable>(
 ) {
     let g = v.scope_id().child(key)
     let held = r.sel.span(g)
-    let looks = markdown_stamp([t.fg, t.muted, t.link, t.input, t.hairline, t.selection, t.pill], w)
+    let looks = markdown_stamp([t.ink, t.muted, t.ink, t.surface, t.line, t.selected(), t.hovered()], w)
     v.col(key, ui.Box { w: .Fixed { pt: w } }) { mut v =>
         let n: u64 = 0
         // How far down the column the drawing has come, and the height that stands in for the
@@ -791,7 +799,7 @@ priv fn markdown_mix(h: u64, x: u64) -> u64 { std.hash.mix64(h.wrapping_mul(std.
 /// Draws the nesting round block `b`: the quote bars and list indents. The innermost list level
 /// shows its marker, or the task's checkbox.
 priv fn markdown_frames<Msg: std.Clone>(mut v: ui.View<Msg>, b: MarkdownBlock, share: f32, tick: Option<Msg>, t: Theme) {
-    let bar = v.style(ui.Style { bg: .Some(t.hairline_hover), corners: .Sharp })
+    let bar = v.style(ui.Style { bg: .Some(t.line_hovered()), corners: .Sharp })
     let own = b.frames.len()
     for i in 0..b.frames.len() { if !b.frames[i].quote { own = i } }
     for i in 0..b.frames.len() {
@@ -807,7 +815,7 @@ priv fn markdown_frames<Msg: std.Clone>(mut v: ui.View<Msg>, b: MarkdownBlock, s
         let task = i == own && !(b.task is .None)
         v.row_ix(i, ui.Box { w: .Fixed { pt: fw } }) { mut v =>
             if task { task_box(mut v, b.task is .Checked, runs_text(b.runs), tick.clone(), t) } else if i == own && !b.mark.is_empty() {
-                v.text_box("mark", b.mark, .Hug, .Hug, ink(mut v, TEXT_BODY, SANS, t.muted))
+                v.text_box("mark", b.mark, .Hug, .Hug, text_style(mut v, t, TEXT_LG, t.faces.text, t.muted))
                 v.decorative()
             }
         }
@@ -830,13 +838,13 @@ priv fn task_box<Msg>(mut v: ui.View<Msg>, on: bool, name: str, move msg: Option
 priv fn block_inks<Msg>(mut v: ui.View<Msg>, b: MarkdownBlock, i: u64, quoted: bool, t: Theme) -> Inks {
     match b.kind {
         .Heading => {
-            let (size, face, quiet) = heading_look(b.level)
-            markdown_inks(mut v, size, face, if quiet || quoted { t.muted } else { t.fg }, t)
+            let (size, face, quiet) = heading_look(b.level, t)
+            markdown_inks(mut v, size, face, if quiet || quoted { t.muted } else { t.ink }, t)
         }
-        .Table => markdown_inks(mut v, TEXT_BODY, SANS_TABULAR, if i < b.aligns.len() { t.muted } else { t.fg }, t),
-        .Code => Inks.plain_as(ink(mut v, TEXT_CODE, MONO, t.fg), TEXT_CODE, MONO),
-        .Html => Inks.plain_as(ink(mut v, TEXT_CODE, MONO, t.muted), TEXT_CODE, MONO),
-        _ => markdown_inks(mut v, TEXT_BODY, SANS, if quoted { t.muted } else { t.fg }, t),
+        .Table => markdown_inks(mut v, TEXT_LG, t.faces.digits, if i < b.aligns.len() { t.muted } else { t.ink }, t),
+        .Code => Inks.plain_as(text_style(mut v, t, CODE_PT, t.faces.mono, t.ink), CODE_PT, t.faces.mono),
+        .Html => Inks.plain_as(text_style(mut v, t, CODE_PT, t.faces.mono, t.muted), CODE_PT, t.faces.mono),
+        _ => markdown_inks(mut v, TEXT_LG, t.faces.text, if quoted { t.muted } else { t.ink }, t),
     }
 }
 
@@ -869,14 +877,14 @@ priv fn markdown_body<Msg: std.Clone>(
     match b.kind {
         .Rule => {
             v.rect("rule", ui.Box {
-                style: v.style(ui.Style { bg: .Some(t.hairline), corners: .Sharp }),
+                style: v.style(ui.Style { bg: .Some(t.line), corners: .Sharp }),
                 w: .Fill,
                 h: .Fixed { pt: HAIRLINE },
             })
         }
         .Code => {
             let tints: Vec<ui.StyleId> = if b.runs.any(|r| r.tint > 0u8) {
-                [ink(mut v, TEXT_CODE, MONO, t.ansi(i)) for i in 0..16]
+                [text_style(mut v, t, CODE_PT, t.faces.mono, ansi_ink(t, i)) for i in 0..16]
             } else {
                 []
             }
@@ -886,15 +894,15 @@ priv fn markdown_body<Msg: std.Clone>(
             v.stack("code", ui.Box { w: .Fill }) { mut v =>
                 v.col("card", ui.Box { style: card, w: .Fill, gap: SPACE_3 }) { mut v =>
                     v.describe(0u8, if b.lang.is_empty() { "Code" } else { "Code, ${b.lang}" })
-                    if !b.lang.is_empty() { v.text("lang", b.lang, ink(mut v, TEXT_XS, SANS, t.muted)) }
+                    if !b.lang.is_empty() { v.text("lang", b.lang, text_style(mut v, t, TEXT_XS, t.faces.text, t.muted)) }
                     markdown_pan(mut v, m.pans, j, full, inner, t) { mut v =>
-                        flow_said(mut v, "w", runs_text(b.runs), false, lines, k, tints, sel.cut(g, n), t.selection, { href => on(MarkdownMsg.Open { href: href.clone() }) })
+                        flow_said(mut v, "w", runs_text(b.runs), false, lines, k, tints, sel.cut(g, n), t.selected(), { href => on(MarkdownMsg.Open { href: href.clone() }) })
                     }
                     pan_input(mut v, j, pan_most(full, inner), on)
                 }
                 v.row("copy", ui.Box { w: .Fill, justify: .End, pad: ui.Insets { top: SPACE_3, right: SPACE_3 } }) { mut v =>
                     let done = m.copied == .Some(j)
-                    float_button(mut v, "button", if done { "checkmark" } else { "doc.on.doc" }, if done { "Copied" } else { "Copy code" }, H_SM, 12.0, .None, on(MarkdownMsg.CopyCode { block: j }), t)
+                    float_button(mut v, "button", if done { "checkmark" } else { "doc.on.doc" }, if done { "Copied" } else { "Copy code" }, H_SM, 12.0, on(MarkdownMsg.CopyCode { block: j }), t)
                 }
             }
         }
@@ -910,16 +918,16 @@ priv fn markdown_body<Msg: std.Clone>(
         _ => {
             let lines = lay(mut v, b.runs, k, room)
             let words = runs_text(b.runs)
-            flow_said(mut v, "w", if b.mark.is_empty() || !(b.task is .None) { words } else { "${b.mark} $words" }, b.kind == .Heading, lines, k, [], sel.cut(g, n), t.selection, { href => on(MarkdownMsg.Open { href: href.clone() }) })
+            flow_said(mut v, "w", if b.mark.is_empty() || !(b.task is .None) { words } else { "${b.mark} $words" }, b.kind == .Heading, lines, k, [], sel.cut(g, n), t.selected(), { href => on(MarkdownMsg.Open { href: href.clone() }) })
         }
     }
     if !b.more.is_empty() {
-        v.row("more", ui.Box { w: .Fill, pad: ui.Insets { top: SPACE_2 } }) { mut v => v.text("t", b.more, ink(mut v, TEXT_SM, SANS, t.muted)) }
+        v.row("more", ui.Box { w: .Fill, pad: ui.Insets { top: SPACE_2 } }) { mut v => v.text("t", b.more, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted)) }
     }
 }
 
 /// A viewport `room` wide onto content that is `full` wide, scrolled sideways as far as block `j`
-/// has been, with a fade at each edge that hides more. Calling `pan_input` after it lets a sideways
+/// has been. Calling `pan_input` after it lets a sideways
 /// wheel scroll it, and Left and Right while it has the keyboard.
 @inline
 priv fn markdown_pan<Msg>(
@@ -938,23 +946,6 @@ priv fn markdown_pan<Msg>(
         // starts `x` before the viewport.
         v.row("lines", ui.Box { w: .Fixed { pt: full - x }, justify: .End }) { mut v =>
             v.col("at", ui.Box { w: .Fixed { pt: full } }) { mut v => body(mut v) }
-        }
-        if most > 0.0 {
-            let left = v.style(ui.Style { gradient: .Some(ui.Gradient {
-                from: t.input,
-                to: t.input_clear,
-                vertical: false,
-            }), opacity: if x > 0.5 { 1.0 } else { 0.0 } })
-            let right = v.style(ui.Style { gradient: .Some(ui.Gradient {
-                from: t.input_clear,
-                to: t.input,
-                vertical: false,
-            }), opacity: if x < most - 0.5 { 1.0 } else { 0.0 } })
-            v.row("edges", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween }) { mut v =>
-                v.rect("left", ui.Box { style: left, w: .Fixed { pt: SPACE_8 }, h: .Fill })
-                v.rect("right", ui.Box { style: right, w: .Fixed { pt: SPACE_8 }, h: .Fill })
-            }
-            v.decorative()
         }
     }
 }
@@ -1022,7 +1013,7 @@ pub fn column_widths(natural: Vec<f32>, least: Vec<f32>, room: f32, gap: f32) ->
 }
 
 /// Draws a table's rows. The cells are in columns `widths` wide, aligned as each column says, with
-/// a hairline between rows. A screen reader announces each cell with its column's name.
+/// a thin line between rows. A screen reader announces each cell with its column's name.
 priv fn table_rows<Msg>(
     mut v: ui.View<Msg>,
     b: MarkdownBlock,
@@ -1033,7 +1024,7 @@ priv fn table_rows<Msg>(
     t: Theme,
     on: |MarkdownMsg| -> Msg,
 ) {
-    let rule = v.style(ui.Style { bg: .Some(t.hairline), corners: .Sharp })
+    let rule = v.style(ui.Style { bg: .Some(t.line), corners: .Sharp })
     let head = block_inks(mut v, b, 0, false, t)
     let k = block_inks(mut v, b, b.aligns.len(), false, t)
     let cols = b.aligns.len()
@@ -1049,11 +1040,23 @@ priv fn table_rows<Msg>(
                             let words = runs_text(b.cells[ri][ci])
                             let name = runs_text(b.cells[0][ci])
                             let lines = lay(mut v, b.cells[ri][ci], inks, widths[ci])
-                            flow_said(mut v, "w", if ri == 0 || name.is_empty() { words } else { "$name: $words" }, false, lines, inks, [], sel.cut(g, n + ri * cols + ci), t.selection, { href => on(MarkdownMsg.Open { href: href.clone() }) })
+                            flow_said(mut v, "w", if ri == 0 || name.is_empty() { words } else { "$name: $words" }, false, lines, inks, [], sel.cut(g, n + ri * cols + ci), t.selected(), { href => on(MarkdownMsg.Open { href: href.clone() }) })
                         }
                     }
                 }
             }
         }
     }
+}
+
+/// The sixteen named colours of terminal output (black, red, green, yellow, blue, magenta, cyan and
+/// white, then the bright version of each), on dark paper and on light paper. Each has a contrast
+/// of at least 4.5:1 on a card (`markdown_tests` measures them). Black and white are greys of the
+/// paper, so neither disappears into the background.
+priv const ANSI_DARK: [u64; 16] = [0x8f8f8f, 0xff6467, 0x00bc7d, 0xe5b23e, 0x5ab4ff, 0xc28cff, 0x3cc8d8, 0xd4d4d4, 0xa8a8a8, 0xff8f91, 0x4cdb9c, 0xf6d36b, 0x8ccaff, 0xdcb3ff, 0x7fdfea, 0xffffff]
+priv const ANSI_LIGHT: [u64; 16] = [0x141414, 0xc8000a, 0x117a37, 0x8a5a00, 0x1b5fc2, 0x8436b8, 0x0b6a78, 0x5c5c59, 0x4a4a47, 0xa30008, 0x0b6a2e, 0x6f4800, 0x154ea0, 0x6c2a98, 0x075866, 0x3d3d3a]
+
+/// The named terminal colour `k` (0 to 15) for this theme.
+fn ansi_ink(t: Theme, k: u64) -> ui.Color {
+    ui.Color.from_rgb((if t.is_dark() { ANSI_DARK[k % 16] } else { ANSI_LIGHT[k % 16] }).to_u32(), 1.0)
 }

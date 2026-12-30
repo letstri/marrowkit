@@ -45,7 +45,7 @@ priv fn finder_rows<Msg: std.Clone>(
     let lit_y: f32 = 0.0
     if f.at is .Some(at) { for i in 0..at { lit_y += ROW_H + (if f.heads(i) { FIND_HEAD_H } else { 0.0 }) } }
     let over = ROW_H * VIRTUAL_OVER.to_f32()
-    faded_scroll(mut v, key, ui.Box { w: .Fill, max_h: most }, r.scrolls, w, t) { mut v =>
+    scroll_area(mut v, key, ui.Box { w: .Fill, max_h: most }) { mut v =>
         // The rows form one group. The field's arrow keys move within it, and Tab stops at one row
         // only, the highlighted one.
         prim.group(mut v)
@@ -70,7 +70,7 @@ priv fn finder_rows<Msg: std.Clone>(
                     w: .Fixed { pt: w },
                     h: .Fixed { pt: FIND_HEAD_H },
                     align: .Center,
-                }) { mut v => section_label(mut v, "label", x.group, t, pad: ui.Insets { left: MENU_ROW_PAD }) }
+                }) { mut v => section_label(mut v, "label", x.group, t, ui.Insets { left: MENU_ROW_PAD }) }
             }
             let on = f.at == .Some(i)
             let keys = if x.chord is .Some((k, m)) { prim.chord(k, m) } else { "" }
@@ -114,8 +114,8 @@ priv fn bind_keys<Msg: std.Clone>(mut v: ui.View<Msg>, keys: Vec<(ui.KeyIn, ui.M
 
 /// Draws a command menu's field and list in the layout, `w` wide, with the key `key`. The field
 /// shows `placeholder`, or the title of the current page once one has been pushed. Most apps want
-/// the menu over the window, which is what `command_dialog` does. In the layout it has the `input`
-/// background, like a panel.
+/// the menu over the window, which is what `command_dialog` does. In the layout it has the background
+/// of a panel.
 ///
 /// Enter chooses the highlighted command, as a press does. Escape first clears what was typed, then
 /// goes back one page. Backspace in an empty field goes back one page.
@@ -201,12 +201,12 @@ pub fn command_dialog_with<Msg: std.Clone + std.Storable>(
     let (vw, vh) = (v.width(), v.vp().h)
     let w = fit_window(COMMAND_W, vw, prim.PLACE_EDGE)
     let from: Option<f32> = if r.opened_by_key(command_dialog_id(v.scope_id(), key)) { .None } else { .Some(0.0) }
-    let scrim = v.style(comes(from, t.still, ui.Style { overlay: true, blocks_input: true, clip_children: true }))
-    let card = v.style(card_surface(t))
+    let scrim = v.style(comes(from, t.now.still, ui.Style { overlay: true, blocks_input: true, clip_children: true }))
+    let card = v.style(raised_surface(t))
     v.stack(key, ui.Box { style: scrim, w: .Fill, h: .Fill }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, send(prim.CommandMsg.Escape))
         v.key(ui.KeyIn.Char { ch: '.' }, ui.Mods { cmd: true }, send(prim.CommandMsg.Escape))
-        prim.dither_ground(mut v, "dim", vw, vh, CELL, SCRIM_LEVEL, t.shadow)
+        veil(mut v, "dim", vw, vh)
         v.rect("off", ui.Box { w: .Fill, h: .Fill })
         v.on_click(send(prim.CommandMsg.Close { why: .OutsidePress }))
         v.decorative()
@@ -281,9 +281,9 @@ pub fn combobox_with<Msg: std.Clone + std.Storable>(
         let last = ui.Id.none()
         let (back, on) = if v.rtl() { (ui.KeyIn.Right, ui.KeyIn.Left) } else { (ui.KeyIn.Left, ui.KeyIn.Right) }
         if c.many && !c.picks.is_empty() {
-            let font = ui.Font.sized(TEXT_SM, SANS_MEDIUM)
-            let names = [prim.ellipsize(mut v, p.label, font, w - button_width(mut v, "xmark", "", .Sm)) for p in c.picks]
-            let widths = [button_width(mut v, "xmark", n, .Sm) for n in names]
+            let font = ui.Font.sized(TEXT_SM, t.faces.strong)
+            let names = [prim.ellipsize(mut v, p.label, font, w - button_width(mut v, "xmark", "", .Sm, t)) for p in c.picks]
+            let widths = [button_width(mut v, "xmark", n, .Sm, t) for n in names]
             let rows = prim.pack_rows(widths, w, SPACE_2)
             // The id of each chip, so that the arrow keys can move along them and from the last one
             // into the field.
@@ -330,7 +330,7 @@ pub fn combobox_with<Msg: std.Clone + std.Storable>(
             if !c.many && !c.text().is_empty() {
                 button(mut v, "clear", "Clear", .Some(clear.clone()), t, symbol: "xmark.circle.fill", kind: .Ghost, size: .IconSm)
             }
-            button(mut v, "open", "Show all", .Some(flip.clone()), t, symbol: "chevron.up.chevron.down", kind: .Ghost, size: .IconSm, state: State { open: c.open })
+            button(mut v, "open", "Show all", .Some(flip.clone()), t, symbol: "chevron.down", kind: .Ghost, size: .IconSm, state: State { open: c.open })
         }
         prim.anchor(mut v)
     }
@@ -355,7 +355,6 @@ pub fn combobox_list_with<Msg: std.Clone>(
     vp: ui.Rect,
     none: NoneFound,
     r: prim.Root,
-    paper: ui.Color,
     t: Theme,
     send: |move prim.ComboMsg| -> Msg,
 ) {
@@ -367,7 +366,7 @@ pub fn combobox_list_with<Msg: std.Clone>(
         c.list.hits.len().to_f32() * ROW_H + heads.to_f32() * FIND_HEAD_H
     }
     let at = prim.place_at(anchor, anchor.w, std.f32.min(all, COMBO_LIST_H) + PANEL_PAD * 2.0 + HAIRLINE * 2.0, vp, .Below, .Start, SPACE_2, v.rtl())
-    panel(mut v, key, at, at.y < anchor.y, r, paper, t) { mut v =>
+    panel(mut v, key, at, at.y < anchor.y, r, t) { mut v =>
         finder_rows(mut v, "rows", c.list, c.picks, r, std.f32.max(ROW_H, at.h - PANEL_PAD * 2.0 - HAIRLINE * 2.0), anchor.w - PANEL_PAD * 2.0 - HAIRLINE * 2.0, none, t, { (take: bool, at: u64) -> Msg => send(if take { prim.ComboMsg.Take { at } } else { prim.ComboMsg.Point { at } }) })
     }
 }
@@ -431,7 +430,7 @@ pub fn combobox_list<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str
     let (box, field) = (r.part(key, "b"), r.part(key, "f"))
     let .Some(anchor) = r.rect(box) else { return }
     let (vp, under, panel) = (ui.Rect.new(0.0, 0.0, v.width(), v.height()), v.scope_id(), prim.held_key(key))
-    combobox_list_with(mut v, panel, c, anchor, vp, none, r, t.body, t, { move m => combo_msg<Msg>(key, move m) })
+    combobox_list_with(mut v, panel, c, anchor, vp, none, r, t, { move m => combo_msg<Msg>(key, move m) })
     prim.held_ids(mut v, key, .Combo, [("p", panel_id(under, panel)), ("r", combobox_rows(under, panel)), ("f", field), ("b", box)])
 }
 

@@ -27,10 +27,10 @@ The layout is kept in `.panes/layout` in the folder it runs in.
 
 ## Starting from it
 
-Copy this folder out of the repository, `fonts/` into it, and give it a name of its own:
+Copy this folder out of the repository and give it a name of its own:
 
 ```text
-cp -R examples/panes ../myapp && cp -R fonts ../myapp/ && cd ../myapp
+cp -R examples/panes ../myapp && cd ../myapp
 sed -i '' '1s/^namespace .*/namespace myapp/' *.blood kit/*.blood      # on macOS
 ```
 

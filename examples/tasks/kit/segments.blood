@@ -1,0 +1,97 @@
+namespace tasks
+
+// Segments: a few choices side by side on one track. `toggles` draws its own on the same track.
+
+/// The height of a row of segments, and the width of the track that shows around the chosen one.
+pub const STOPS_H: f32 = H_CONTROL
+const STOP_INSET: f32 = SPACE_1
+
+/// The width of each of `n` segments on a track `w` wide. All are equal and in whole points. What
+/// is left over is split between the two ends of the track.
+fn stop_side(w: f32, n: u64) -> f32 { std.f32.floor(w / std.num.max(n, 1).to_f32()) }
+
+/// Draws a segmented control: one of a few options, side by side. The `labels` are on one quiet
+/// track `w` wide. The option at index `at` has a background of its own and its text in the text
+/// colour, and that background slides over from the previous option when the choice changes.
+///
+/// To the keyboard and to a screen reader it is a group of radio buttons on one line
+/// (`radio_group`), named `name`. It is a single Tab stop, at the chosen option, and the arrow keys
+/// choose as they move. A press or an arrow key sends `pick`.
+pub fn segments<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    name: str,
+    labels: Vec<str>,
+    at: u64,
+    w: f32,
+    t: Theme,
+    pick: |u64| -> Msg,
+) {
+    let track = v.style(ui.Style { bg: .Some(t.chosen()), radius: t.radius })
+    let on = v.style(glides(TICK, ui.Style { bg: .Some(t.surface), radius: t.small_radius() }))
+    let n = labels.len()
+    v.stack(key, ui.Box { style: track, w: .Fixed { pt: w }, h: .Fixed { pt: STOPS_H } }) { mut v =>
+        v.describe(0u8, name)
+        prim.group(mut v)
+        let side = stop_side(w, n)
+        let lead = std.f32.floor((w - side * n.to_f32()) / 2.0)
+        // There is one background for all options, drawn below their labels, so that it moves from
+        // one to another instead of disappearing and reappearing.
+        if at < n {
+            v.row("on", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: STOPS_H }, align: .Center }) { mut v =>
+                v.spacer("lead", .Fixed { pt: lead + side * at.to_f32() + STOP_INSET }, .Fixed { pt: 0.0 })
+                v.rect("fill", ui.Box {
+                    style: on,
+                    w: .Fixed { pt: side - STOP_INSET * 2.0 },
+                    h: .Fixed { pt: STOPS_H - STOP_INSET * 2.0 },
+                })
+            }
+            v.decorative()
+        }
+        v.row("stops", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: STOPS_H }, pad: ui.Insets { left: lead } }) { mut v =>
+            for k in 0..n {
+                stop_box(mut v, k, labels[k], side, k == at, true, t, .Some(pick(k)))
+                v.describe_radio(k == at)
+                v.describe(0u8, "${labels[k]}, ${k + 1} of $n")
+                if k == at { prim.current(mut v) }
+                prim.select_on_arrows(mut v, k, n, .Both, pick)
+                prim.toggle_keys(mut v, t.now.at == v.scope_id().index(k), pick(k))
+            }
+        }
+    }
+}
+
+/// Draws one segment of a track, `side` wide. Its label is in the text colour while `on` and while
+/// under the pointer.
+fn stop_box<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    k: u64,
+    label: str,
+    side: f32,
+    on: bool,
+    live: bool,
+    t: Theme,
+    move msg: Option<Msg>,
+) {
+    let face = if on { t.faces.strong } else { t.faces.text }
+    let font = ui.Font.sized(TEXT_XS, face)
+    let words = v.style(ui.Style {
+        font,
+        pad: level(t, font),
+        color: .Some(if on { t.ink } else { t.muted }),
+        hover_color: if live { .Some(t.ink) } else { .None },
+        inherit_hover: true,
+        text_trim: .Cap,
+    })
+    v.row_ix(k, ui.Box {
+        style: v.style(ui.Style { inherit_hover: false }),
+        w: .Fixed { pt: side },
+        h: .Fixed { pt: STOPS_H },
+        justify: .Center,
+        align: .Center,
+    }) { mut v =>
+        if move msg is .Some(m) { v.on_click(move m) }
+        v.text("label", prim.ellipsize(mut v, label, ui.Font.sized(TEXT_XS, face), side - STOP_INSET * 2.0), words)
+        v.decorative()
+    }
+}

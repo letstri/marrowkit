@@ -6,7 +6,7 @@ Every component, with its picture and how to call it: https://marrowkit.com/comp
 ## Starting an app on it
 
 `marrow new myapp` makes [a new app](../README.md#a-new-app) on it. In an app you have, `marrow add button checkbox menu toaster` copies
-the files with the fonts and the packages they need, and `main.blood` is then as this:
+the files with the packages they need, and `main.blood` is then as this:
 
 ```blood
 namespace myapp
@@ -53,7 +53,7 @@ fn update(mut a: App, move m: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
 }
 
 pub fn main() -> u8 {
-    // `run` opens the window, loads the fonts from `fonts/` and runs the loop.
+    // `run` opens the window and runs the loop.
     provide { ui.WindowHost } { run("Kit", 480.0, 360.0, App {}, draw, update) }
 }
 ```
@@ -75,12 +75,15 @@ take the value, the rectangles and the wrap that `run` otherwise holds.
 
 ## Changing the look
 
+The look is one value of `Theme`: ten colours, a radius and the faces. Change the two in `theme.blood`, or write another and pass it
+to `run` (`RunOpts.theme`) or, while the app runs, to `turn.theme`. Its tests hold each colour of words against what they lie on
+(WCAG), so an unreadable one fails there.
+
 | To change | Edit |
 |---|---|
-| colours, type, spacing, heights, fonts | `theme.blood`. Its tests hold each ink against its paper (WCAG), so an unreadable one fails there |
-| the corner, dither, marks | `pixel.blood` |
+| colours, the corner, faces, spacing, heights | `theme.blood` |
+| icons, which are the system's | the one function in `icon.blood` |
 | how things move | `motion.blood` |
-| add marks of your own | `r.font(OWN, path)`, then the mark `own.A` is that font's letter A |
 
 ## Limits
 

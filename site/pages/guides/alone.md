@@ -13,7 +13,7 @@ It can be any Blood app with a window. With [`marrow` installed](/install), in t
 marrow add button dialog
 ```
 
-There is nothing to set up first. The files get your app's own name at their top, and the packages they need go into `package.blood`. The window is opened by the kit's `run`, which loads the fonts too. [A few lines](/start/components#run-it-with-the-kit), written once, are yours to put in: `marrow add` shows them when they are missing.
+There is nothing to set up first. The files get your app's own name at their top, and the packages they need go into `package.blood`. The window is opened by the kit's `run`. [A few lines](/start/components#run-it-with-the-kit), written once, are yours to put in: `marrow add` shows them when they are missing.
 
 ## You want to build and release it
 

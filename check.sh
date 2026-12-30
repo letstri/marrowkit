@@ -56,9 +56,9 @@ private() {
     apps='(^|[^A-Za-z])Fina[l]([^A-Za-z]|$)|fina[l]-ui|Fina[l]Marks|~/\.fina[l]|^namespace fina[l]$|[b]loomkit|[-]-bk-'
     makers='claud[e]|code[x]|opena[i]|antigravit[y]|gro[k]|anthropi[c]|postho[g]'
     person='/Users/[A-Za-z]|[/]private/tmp|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z]+'
-    # Every file Git has or would take. The installer and the font licence are others' texts.
+    # Every file Git has or would take. The installer is another's text.
     git ls-files -co --exclude-standard | while IFS= read -r f; do [ ! -f "$f" ] || printf '%s\n' "$f"; done > "$tmp/files"
-    grep -vxE 'install\.sh|fonts/OFL\.txt' "$tmp/files" > "$tmp/ours"
+    grep -vxE 'install\.sh' "$tmp/files" > "$tmp/ours"
     found() { # <list> <what> <grep flags...>
         list=$1; what=$2; shift 2
         if tr '\n' '\0' < "$list" | xargs -0 grep -n "$@" /dev/null >&2; then die "$what (above)"; fi
@@ -73,6 +73,10 @@ private() {
     # Fonts and pictures too: a build can leave its folder in them.
     found "$tmp/ours" "a person's folder in a binary file" -aE -e '/Users/[A-Za-z]'
     if grep -iE "$makers" "$tmp/files" >&2 || grep -E 'Marks|(^|/)marks\.(json|py)$' "$tmp/files" >&2; then die "a file named as a maker's logo (above)"; fi
+
+    # A look is the theme's: elsewhere in the kit a colour, a face or a corner in numbers is a constant with a name.
+    ls kit/*.blood | grep -vE '_tests\.blood$|/theme\.blood$' > "$tmp/looks"
+    if tr '\n' '\0' < "$tmp/looks" | xargs -0 grep -nE 'from_rgb\((0x|[0-9])[^)]*\)|Color \{ *r:|ui\.FACE_[A-Z]|radius: *[0-9.]*[1-9]' | grep -vE '^[^:]*:[0-9]+: *//|(priv|pub) const ' >&2; then die "a component has a look of its own (above): take it from the theme, or give it a name"; fi
 
     say "private: one version ($version)"
     for m in */package.blood examples/*/package.blood; do
@@ -286,11 +290,10 @@ ship() {
     run codesign --verify --strict --deep "$made"
     codesign --display --verbose=4 "$made" 2>&1 | grep -q 'flags=.*runtime' || die "the bundle is not under the hardened runtime"
     [ "$(plutil -extract CFBundleShortVersionString raw "$made/Contents/Info.plist")" = "$version" ] || die "the bundle is not version $version"
-    # Out of its folder it still finds what it carries.
-    (cd / && "$made/Contents/MacOS/tasks" --where) | grep -q "^bundled=true resources=$made/Contents/Resources/ fonts=true$" || die "the bundle does not find its fonts"
     # The screen of everything, which shows what only an application can do, is one too.
     run examples/everything/marrow build --app --dist "$tmp/dist-everything"
-    (cd / && "$tmp/dist-everything/Everything.app/Contents/MacOS/everything" --where) | grep -q "^bundled=true fonts=$tmp/dist-everything/Everything.app/Contents/Resources/fonts/ found=true$" || die "the bundle of examples/everything does not find its fonts"
+    # Out of its folder it still knows where what it carries is.
+    (cd / && "$tmp/dist-everything/Everything.app/Contents/MacOS/everything" --where) | grep -q "^bundled=true resources=$tmp/dist-everything/Everything.app/Contents/Resources/$" || die "the bundle of examples/everything does not find its resources"
     # What people download holds that same bundle: the zip, and the disk image with its layout.
     (cd "$dist" && run shasum -a 256 -c SHA256SUMS.txt)
     mkdir "$tmp/unzipped"

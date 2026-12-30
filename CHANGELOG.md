@@ -5,7 +5,7 @@
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.26.
 
 - **Packages**: `route`, `flow`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
-- **The kit**: the components at https://marrowkit.com/components, in a dark and a light theme.
+- **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow ci` writes a GitHub workflow that does the same.
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `update` takes an AppImage by it:
@@ -25,6 +25,36 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   Dock's badge, secrets, files, links, start at login, shortcuts from anywhere and facts about the system, on a Mac and on Linux:
   [how](https://marrowkit.com/system). It now needs `.Fs`, `.Net`, `.Clock` and C beside what it needed: `marrow add native` writes them.
 - **Examples**: `tasks`, an app to start from, `panes`, tabs and splits, and `system`, a button for everything `native` does.
+
+### If you fetched it before 31 December 2026: the look is yours
+
+The kit is unstyled: every component keeps what it does and takes its look from one `Theme`, which starts plain and near the
+system's own. Nothing of a pixel look, a brand or a font comes with it any more.
+
+- **The theme** is ten colours, a radius and the faces. What follows from them is worked out by functions beside it.
+- **Fonts**: none are copied into an app. Text is set in the system's; an app's own go into `RunOpts.fonts`, each in a slot its theme names.
+- **Icons** are the system's, by name, through the one function `icon`.
+- **`run`** takes `RunOpts.theme` (`light` is gone), and `turn.theme` changes it while the app runs.
+
+| Old | New |
+|---|---|
+| `t.body`, `t.surface`, `t.input` | `t.paper`, `t.paper`, `t.surface` |
+| `t.fg`, `t.hairline`, `t.destructive` | `t.ink`, `t.line`, `t.danger` |
+| `t.button`, `t.button_fg` | `t.accent`, `t.accent_ink` |
+| `t.accent`, `t.selected`, `t.grain` | `t.hovered()`, `t.chosen()`, `t.chosen()` |
+| `t.hairline_hover`, `t.faint`, `t.dim`, `t.primary` | `t.line_hovered()`, `t.faint()`, `t.dim()`, `t.caret()` |
+| `t.selection`, `t.found` | `t.selected()`, `t.selection` |
+| `t.still`, `t.at` | `t.now.still`, `t.now.at` |
+| `SANS`, `SANS_MEDIUM`, `SANS_SEMIBOLD`, `SANS_TABULAR`, `MONO`, `OWN` | `t.faces.text`, `.strong`, `.bold`, `.digits`, `.mono`; a slot of yours |
+| `ink(v, size, face, color)`, `level(font)` | `text_style(v, t, size, face, color)`, `level(t, font)` |
+| `mark_glyph`, `bitmap`, `pixel_mark`, `morph` | `icon(v, key, symbol, color)` |
+| `faded_scroll` | `scroll_area`, or `v.scroll` |
+| `march` | gone: `progress` below 0 is one whose end is not known |
+| `page`, `title` | `v.scroll` with `prim.screen` and a text with `prim.heading`, as `examples/tasks` does |
+| `separator`, `alert`, `chip`, `tile` | gone: `rule`; a `notice` or your own box; `button` or `badge`; `segments` or `radio_group` |
+| `kbd` | gone: the option `keys` of a row and of a menu's entry |
+| a `paper` argument of `card`, `avatar`, `popover`, `menu_with` and others | gone |
+| files `tile.blood`, `pixel.blood` | `segments.blood`; `icon.blood` and `spinner.blood` |
 
 ### If you fetched it before 31 December 2026: names
 

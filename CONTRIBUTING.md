@@ -15,7 +15,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | Folder | Is |
 |---|---|
 | `route` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
-| `kit/`, `fonts/` | what an app copies; in namespace `app` here |
+| `kit/` | what an app copies; in namespace `app` here |
 | `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
 | `examples/everything` | every component and every call of `native` on one screen, a numbered section each; a file added to `kit/` gets a section there |
 | `proof/` | what takes more than one program to prove: a new app and its components, a release, an update, an app with none of the kit, the install page as it is written |
@@ -25,7 +25,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | After changing | Run |
 |---|---|
 | `kit/` | `for e in tasks panes; do for f in kit/*.blood; do sed "1s/^namespace .*/namespace $e/" "$f" > "examples/$e/$f"; done; done` |
-| `kit/`, `fonts/`, `examples/tasks`, a component's line in `site/desk/shown.blood` | `node release/archive.ts`, and commit `marrow/kit_sum.blood`: the archive `marrow new` and `marrow add` copy from |
+| `kit/`, `examples/tasks`, a component's line in `site/desk/shown.blood` | `node release/archive.ts`, and commit `marrow/kit_sum.blood`: the archive `marrow new` and `marrow add` copy from |
 | the kit, a package or the tasks example | in `site/` on a Mac, `pnpm draw`, and commit `drawn.json.gz` and the picture |
 | `install.sh`, newer from Blood | put it between the quotes in `marrow/scripts.blood` |
 | what `marrow` or `update` does on Linux | `sh proof/linux.sh`, in Docker: minutes, so it is apart from the gate |
