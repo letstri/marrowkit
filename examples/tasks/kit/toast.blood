@@ -1,8 +1,16 @@
 namespace tasks
 
-// Toasts: short messages from the window that need no answer. They stack at the bottom right of the
-// window, the newest in front, for a few seconds. `prim.Root.toast` shows one; how they all look and
-// move is here.
+// Toasts: short messages from the window that need no answer. They stack at the bottom of the window
+// on the side where lines end, the newest in front, for a few seconds. `prim.Root.toast` shows one; how
+// they all look and move is here.
+//
+// How they move is Sonner's. One comes up from under the edge as it fades in, and those before it
+// slip behind it, each a little smaller and higher, three deep. Under the pointer, or with the
+// keyboard in one, they rise into a column, each as tall as its own words. One that goes fades as
+// it sinks, and those behind it close up. Dragged to the side past a little way and let go, one
+// leaves that way. Each of these is a number on one spring (`STACK`), so any of them turns round
+// from wherever it is: a toast that comes while the column is open, the pointer that leaves while
+// they rise. Under Reduce Motion everything is where it belongs at once.
 
 /// The width of a toast, and the distance of the stack from the corner of the window.
 pub const TOAST_W: f32 = 320.0
@@ -11,13 +19,11 @@ pub const TOAST_EDGE: f32 = SPACE_8
 /// The gap between two toasts of a stack that is spread out.
 pub const TOAST_GAP: f32 = SPACE_4
 
-/// How many show of a stack that is not, and how much of each shows over the one before it. It is
-/// narrower by as much on each side.
+/// How many show of a stack that is not, how much of each shows over the one before it, and how
+/// much smaller each is than the one before it.
 const TOAST_DEEP: u64 = 3
 const TOAST_PEEK: f32 = SPACE_4
-
-/// How long a toast may still be coming in, in milliseconds: the time `SWIFT` takes, plus one frame.
-priv const TOAST_LANDS: u32 = 320
+priv const TOAST_LESS: f32 = 0.05
 
 /// The mark of a toast, and its colour. A plain one has none, and one that loads has a spinner.
 fn toast_mark_of(kind: prim.ToastKind, t: Theme) -> (str, ui.Color) {
@@ -43,67 +49,141 @@ priv fn toast_laid<Msg: std.Clone>(mut v: ui.View<Msg>, it: prim.Toast, w: f32, 
     ToastFit { words, lines, h, action }
 }
 
+/// Where a toast stands: how far over the foot of the stack, how far to the side, how tall, how
+/// large, and how much of it and of its words shows.
+priv struct ToastPose { up: f32, dx: f32 = 0.0, h: f32, scale: f32 = 1.0, alpha: f32 = 1.0, words: f32 = 1.0 }
+
 /// Draws the root's toasts. Each is a card with the mark of its kind, its title, its detail below in
 /// the muted colour, its action and a dismiss button. (`wrap` makes the app's message from the
 /// root's.) Only the toasts themselves take presses; the space around them does not.
 ///
 /// The newest comes up from the edge of the window and those before it slip behind it, the last
 /// `TOAST_DEEP` of them showing at the top. While the pointer is over them or the keyboard is in
-/// one, they spread out into a column, as many as the window has room for. Everything moves on
-/// `SWIFT` and turns round where it is. One that goes disappears at once.
+/// one, they spread out into a column, as many as the window has room for. One that goes is shown
+/// going, and takes no press.
 pub fn toasts<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, wrap: |move prim.RootMsg| -> Msg) {
     let items = r.toasts.items.clone()
-    if items.is_empty() { return }
+    if items.is_empty() && r.toasts.leaving.is_empty() { return }
     let w = fit_window(TOAST_W, v.width(), TOAST_EDGE)
-    let front = items.len() - 1
     let all = [toast_laid(mut v, it, w, t) for it in items]
     let room = v.height() - TOAST_EDGE * 2.0
-    // How far up each stands, the newest first.
+    let open = r.toasts.open
+    let front_h = if items.is_empty() { 0.0 } else { all[items.len() - 1].h }
+    // How far up each stands in the column, the newest first; those the window has no room for are 
+    // left out of it.
     let ups: Vec<f32> = []
     let up: f32 = 0.0
     for back in 0..items.len() {
-        let h = all[front - back].h
-        if back > 0 && (if r.toasts.open { up + h > room } else { back >= TOAST_DEEP }) { break }
+        let h = all[items.len() - 1 - back].h
+        if back > 0 && up + h > room { break }
         ups.push(up)
-        up += if r.toasts.open { h + TOAST_GAP } else { TOAST_PEEK }
+        up += h + TOAST_GAP
     }
-    let rise = all[front].h + TOAST_EDGE
-    // The very first comes with the stack itself, since `ui` fades nothing whose parent is new.
-    v.stack(key, ui.Box { style: v.style(glides(SWIFT, comes(.Some(rise), t.now.still, ui.Style { overlay: true, blocks_input: false }))), w: .Fill, h: .Fill }) { mut v =>
-        for k in 0..ups.len() {
-            let back = ups.len() - 1 - k
-            let i = front - back
-            let whole = r.toasts.open || back == 0
-            let id = items[i].id
-            let up = goes(mut v, "up$id", ups[back], SWIFT)
-            let inset = goes(mut v, "in$id", if r.toasts.open { 0.0 } else { TOAST_PEEK * back.to_f32() }, SWIFT)
-            let h = goes(mut v, "h$id", if r.toasts.open { all[i].h } else { all[front].h }, SWIFT)
-            let from = if items[i].elapsed_ms < TOAST_LANDS { rise } else { 0.0 }
-            v.col_ix(id, ui.Box {
-                style: v.style(glides(SWIFT, comes(.Some(from), t.now.still, ui.Style { pad: ui.Insets { right: TOAST_EDGE + inset, bottom: TOAST_EDGE + up } }))),
-                w: .Fill,
-                h: .Fill,
-                align: .End,
-                justify: .End,
-            }) { mut v =>
-                v.stack("card", ui.Box {
-                    style: v.style(ui.Style { overlay: true, clip_children: true, ..raised_surface(t) }),
-                    w: .Fixed { pt: w - inset * 2.0 },
-                    h: .Fixed { pt: h },
-                }) { mut v =>
-                    prim.toast_mark(mut v, id)
-                    // Behind another it is only a card: nothing in it can be read, or reached by Tab.
-                    if whole { toast_in(mut v, items[i], all[i], t, wrap) }
-                }
+    v.stack(key, ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill }) { mut v =>
+        // Those that go are under those that stay.
+        for gone in r.toasts.leaving {
+            let l = toast_laid(mut v, gone.toast, w, t)
+            let was = toast_pose(gone.back, open, ups, l.h, if gone.back == 0 { l.h } else { front_h })
+            // The one in front sinks under the edge; one behind fades where it is; one swiped goes on that way.
+            let to = if gone.dx != 0.0 {
+                ToastPose { dx: if gone.dx < 0.0 { -w } else { w }, alpha: 0.0, ..was }
+            } else if gone.back == 0 {
+                ToastPose { up: -l.h, alpha: 0.0, ..was }
+            } else {
+                ToastPose { alpha: 0.0, ..was }
             }
+            toast_card(mut v, gone.toast, l, w, to, .None, false, false, t, wrap)
+        }
+        for i in 0..items.len() {
+            let back = items.len() - 1 - i
+            let to = toast_pose(back, open, ups, all[i].h, front_h)
+            // Until a frame has drawn it, it stands under the edge.
+            let from: Option<ToastPose> = if items[i].seen || !prim.moves(v) { .None } else { .Some(ToastPose { up: -all[i].h, alpha: 0.0, ..to }) }
+            let held = if r.toasts.swipe is .Some((id, dx)) && id == items[i].id { dx } else { 0.0 }
+            toast_card(mut v, items[i], all[i], w, ToastPose { dx: held, ..to }, from, open || back == 0, true, t, wrap)
         }
     }
 }
 
-/// What stands in a toast.
-priv fn toast_in<Msg: std.Clone>(mut v: ui.View<Msg>, it: prim.Toast, l: ToastFit, t: Theme, wrap: |move prim.RootMsg| -> Msg) {
+/// Where the toast with `back` others in front of it belongs: in the column (`ups`, which is short
+/// of those that have no room), or behind the newest.
+priv fn toast_pose(back: u64, open: bool, ups: Vec<f32>, h: f32, front_h: f32) -> ToastPose {
+    if open {
+        if back < ups.len() { return ToastPose { up: ups[back], h } }
+        return ToastPose { up: if ups.is_empty() { 0.0 } else { ups[ups.len() - 1] }, h, alpha: 0.0, words: 0.0 }
+    }
+    let deep = std.num.min(back, TOAST_DEEP - 1).to_f32()
+    ToastPose {
+        up: TOAST_PEEK * deep,
+        h: front_h,
+        scale: 1.0 - TOAST_LESS * deep,
+        alpha: if back < TOAST_DEEP { 1.0 } else { 0.0 },
+        words: if back == 0 { 1.0 } else { 0.0 },
+    }
+}
+
+/// One toast on its way to `to`, from `from` when it is new. `live`: it can be read and pressed.
+/// `stays`: it is not one that goes, so the pointer on it keeps the stack, and the root knows it drawn.
+priv fn toast_card<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    it: prim.Toast,
+    l: ToastFit,
+    w: f32,
+    to: ToastPose,
+    from: Option<ToastPose>,
+    live: bool,
+    stays: bool,
+    t: Theme,
+    wrap: |move prim.RootMsg| -> Msg,
+) {
+    let id = it.id
+    let aim = from ?? to
+    let up = goes(mut v, "up$id", aim.up, STACK)
+    // In the hand it is where the hand is.
+    let dx = goes(mut v, "dx$id", aim.dx, if live && to.dx != 0.0 { FOLLOWS } else { STACK })
+    let h = goes(mut v, "h$id", aim.h, STACK)
+    let scale = goes(mut v, "scale$id", aim.scale, STACK)
+    let alpha = goes(mut v, "alpha$id", aim.alpha, STACK)
+    let words = goes(mut v, "words$id", aim.words, STACK)
+    if alpha <= 0.004 && to.alpha == 0.0 && from is .None { return }
+    let rtl = v.rtl()
+    // The box is the window less where the card stands from its corner, so one under the edge, or
+    // swiped past the side, is a box larger than the window.
+    v.col_ix(id, ui.Box {
+        w: .Fixed { pt: v.width() - TOAST_EDGE + (if rtl { -dx } else { dx }) },
+        h: .Fixed { pt: v.height() - TOAST_EDGE - up },
+        align: .End,
+        justify: .End,
+    }) { mut v =>
+        v.stack("card", ui.Box {
+            style: v.style(ui.Style {
+                overlay: true,
+                clip_children: true,
+                scale,
+                anchor_y: 0.0,
+                opacity: std.f32.min(std.f32.max(alpha, 0.0), 1.0),
+                group_opacity: true,
+                ..raised_surface(t)
+            }),
+            w: .Fixed { pt: w },
+            h: .Fixed { pt: std.f32.max(h, 0.0) },
+        }) { mut v =>
+            if stays { prim.toast_mark(mut v, id) }
+            if live {
+                v.rect("hold", ui.Box { w: .Fill, h: .Fill })
+                prim.toast_hold(mut v)
+                v.on_drag({ e => .Some(wrap(prim.RootMsg.ToastSwipe { id, kind: e.kind, dx: e.dx, rtl })) })
+            }
+            // Behind another it is only a card: nothing in it can be read, or reached by Tab.
+            if live || words > 0.02 { toast_in(mut v, it, l, std.f32.min(std.f32.max(words, 0.0), 1.0), live, t, wrap) }
+        }
+    }
+}
+
+/// What stands in a toast, `shown` of it; one that is not `live` sends nothing.
+priv fn toast_in<Msg: std.Clone>(mut v: ui.View<Msg>, it: prim.Toast, l: ToastFit, shown: f32, live: bool, t: Theme, wrap: |move prim.RootMsg| -> Msg) {
     v.row("in", ui.Box {
-        style: v.style(fades_in(ui.Style { pad: ui.Insets { left: SPACE_6, top: SPACE_4, right: SPACE_4, bottom: SPACE_4 } })),
+        style: v.style(ui.Style { opacity: shown, pad: ui.Insets { left: SPACE_6, top: SPACE_4, right: SPACE_4, bottom: SPACE_4 } }),
         w: .Fill,
         h: .Fixed { pt: l.h - HAIRLINE * 2.0 },
         gap: SPACE_4,
@@ -119,6 +199,19 @@ priv fn toast_in<Msg: std.Clone>(mut v: ui.View<Msg>, it: prim.Toast, l: ToastFi
             v.col("detail", ui.Box { w: .Fill }) { mut v =>
                 for k in 0..l.lines.len() { v.row_ix(k, ui.Box { w: .Fill }) { mut v => v.text_box("text", l.lines[k], .Hug, .Fixed { pt: NOTICE_LINE }, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted)) } } // line box: wrapped lines
             }
+        }
+        if !live {
+            // On its way out or behind another: the same picture, which nothing presses.
+            if !it.action.is_empty() {
+                let m = ButtonSize.Xs.metrics(t)
+                let look = ui.Style { hover_bg: .None, pressed_bg: .None, ..button_surface_in(t, .Outline, .Xs, true, State {}) }
+                v.row("was", ui.Box { style: v.style(look), w: .Hug, h: .Fixed { pt: m.h }, align: .Center, justify: .Center }) { mut v =>
+                    v.text("label", l.action, text_style(mut v, t, m.text, t.faces.strong, t.ink))
+                }
+            }
+            // Under other names than the buttons': the keyboard must not stay on what is no button.
+            icon(mut v, "cross", "xmark", t.ink, box: H_XS, pt: 12.0)
+            return
         }
         if !it.action.is_empty() {
             let said = if it.key.is_empty() { it.action.clone() } else { it.key.clone() }

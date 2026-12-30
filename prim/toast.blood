@@ -5,6 +5,10 @@ namespace prim
 // Toasts are kept oldest first. The kit stacks them, the newest in front, and opens the stack while
 // the pointer is over it or the keyboard is in it (`Toasts.open`). All timers pause then, and while
 // the window is in the background, so nobody misses a toast they were reading or were away for.
+//
+// One that goes (its time is up, it was dismissed, or swiped away) is no toast any more: nothing
+// in it can be pressed or read. It stays in `Toasts.leaving` for `TOAST_LEAVES` so that the kit can
+// show it going.
 
 /// What a toast tells. A `Loading` one stays until another with its key takes its place.
 @derive(Copy, Eq, Show)
@@ -19,9 +23,31 @@ pub enum ToastKind { Plain, Success, Error, Warning, Loading }
 ///   its own result.
 pub struct ToastOpts { kind: ToastKind = ToastKind.Plain, detail: str = "", action: str = "", key: str = "" }
 
-/// One toast. `said` once a screen reader was told of it.
+/// One toast. `said` once a screen reader was told of it, `seen` once a frame has drawn it: until
+/// then it stands where it comes from.
 @derive(Eq, Show)
-struct Toast { id: u64, title: str, detail: str = "", kind: ToastKind = ToastKind.Plain, action: str = "", key: str = "", elapsed_ms: u32 = 0, said: bool = false }
+struct Toast {
+    id: u64,
+    title: str,
+    detail: str = "",
+    kind: ToastKind = ToastKind.Plain,
+    action: str = "",
+    key: str = "",
+    elapsed_ms: u32 = 0,
+    said: bool = false,
+    seen: bool = false,
+}
+
+/// A toast on its way out: how long it has been going, how many stood in front of it when it
+/// went, and how far to the side it was swiped (0 when it was not).
+@derive(Eq, Show)
+struct Left { toast: Toast, ms: u32 = 0, back: u64 = 0, dx: f32 = 0.0 }
+
+/// How long a toast that goes is still drawn, in ms.
+const TOAST_LEAVES: u32 = 400u32
+
+/// How far to the side a toast is dragged before letting go dismisses it, in points.
+const TOAST_SWIPE: f32 = 45.0
 
 /// Mark bit of `toast_mark`. The mark's stamp is the toast's id.
 const TOASTED: u32 = 134217728u32
@@ -38,6 +64,10 @@ struct Toasts {
     within: Option<u64> = .None,
     /// What had focus before it moved into a toast.
     from: ui.Id = ui.Id.none(),
+    /// Those on their way out, which the kit still draws.
+    leaving: Vec<Left> = [],
+    /// The toast a drag holds, and how far to the side.
+    swipe: Option<(u64, f32)> = .None,
 }
 
 /// Adds a toast, or puts it in the place of the one with its key.
@@ -45,20 +75,52 @@ fn Toasts.push(mut t: Toasts, title: str, o: ToastOpts) {
     let at = if o.key.is_empty() { Option<u64>.None } else { t.items.find_index(|x| x.key == o.key) }
     let id = if at is .Some(i) { t.items[i].id } else { t.next }
     let one = Toast { id, title: title.clone(), detail: o.detail.clone(), kind: o.kind, action: o.action.clone(), key: o.key.clone() }
-    if at is .Some(i) { t.items[i] = one } else {
+    if at is .Some(i) {
+        // The same card with other words: it does not come again.
+        t.items[i] = Toast { seen: t.items[i].seen, ..one }
+    } else {
         t.next += 1
         t.items.push(one)
     }
 }
 
-/// Advances the timers by `dt_ms` and removes the expired toasts.
+/// Advances the timers by `dt_ms` and takes the expired toasts out; `running` is false while the
+/// timers stand still, when only those already going go on.
 ///
-/// Returns whether any toast was removed.
-fn Toasts.tick(mut t: Toasts, dt_ms: u32) -> bool {
-    let count = t.items.len()
-    for i in 0..count { t.items[i].elapsed_ms += dt_ms }
-    t.items = [item.clone() for item in t.items if item.kind == ToastKind.Loading || item.elapsed_ms < TOAST_MS]
-    t.items.len() != count
+/// Returns whether any toast went, or was let go of for good.
+fn Toasts.tick(mut t: Toasts, dt_ms: u32, running: bool) -> bool {
+    let before = t.leaving.len()
+    for i in 0..before { t.leaving[i].ms += dt_ms }
+    t.leaving = [l.clone() for l in t.leaving if l.ms < TOAST_LEAVES]
+    let changed = t.leaving.len() != before
+    if !running { return changed }
+    for i in 0..t.items.len() { t.items[i].elapsed_ms += dt_ms }
+    let late = [item.id for item in t.items if item.kind != ToastKind.Loading && item.elapsed_ms >= TOAST_MS]
+    for id in late { t.drop(id, 0.0) }
+    changed || !late.is_empty()
+}
+
+/// Takes the toast `id` out, to be shown going: `dx` is how far it was swiped.
+fn Toasts.drop(mut t: Toasts, id: u64, dx: f32) {
+    let .Some(i) = t.items.find_index(|x| x.id == id) else { return }
+    // One that no frame has drawn has nothing to show going.
+    if t.items[i].seen { t.leaving.push(Left { toast: t.items[i].clone(), back: t.items.len() - 1 - i, dx }) }
+    t.items = [x.clone() for x in t.items if x.id != id]
+    if t.swipe is .Some((held, _)) && held == id { t.swipe = .None }
+}
+
+/// A drag on the toast `id`: it follows the pointer to the side where lines end, and let go past
+/// `TOAST_SWIPE` it is dismissed. Let go before, or called off, it goes back.
+fn Toasts.swiped(mut t: Toasts, id: u64, kind: ui.DragKind, dx: f32, rtl: bool) {
+    let out = std.f32.max(if rtl { -dx } else { dx }, 0.0)
+    match kind {
+        ui.DragKind.Start | ui.DragKind.Move => t.swipe = .Some((id, if rtl { -out } else { out })),
+        ui.DragKind.End => {
+            t.swipe = .None
+            if out >= TOAST_SWIPE { t.drop(id, if rtl { -out } else { out }) }
+        }
+        ui.DragKind.Cancel => t.swipe = .None,
+    }
 }
 
 /// Marks the node just declared as the drawn toast `id`.
@@ -67,10 +129,13 @@ fn Toasts.tick(mut t: Toasts, dt_ms: u32) -> bool {
 /// Escape inside it dismiss it, and moves focus to the next toast when a focused one goes away.
 fn toast_mark<Msg>(mut v: ui.View<Msg>, id: u64) { mark(mut v, TOASTED, id.to_u32()) }
 
+/// Marks the node just declared as what a toast is dragged by: it is no Tab stop, and has no ring.
+fn toast_hold<Msg>(mut v: ui.View<Msg>) { mark(mut v, QUIET | CATCHES, 0u32) }
+
 /// The toasts the last frame drew: `(toast id, its node, the first Tab stop inside it)`.
 priv fn drawn_toasts<Msg>(scene: ui.Scene<Msg>) -> Vec<(u64, ui.Id, ui.Id)> {
     let out: Vec<(u64, ui.Id, ui.Id)> = []
-    let stops = tab_stops(scene, ui.Id.none())
+    let stops = [s for s in tab_stops(scene, ui.Id.none()) if marked(scene, s.0).0 & CATCHES == 0u32]
     for (bits, _) in marked_boxes(scene, TOASTED) {
         let node = ui.Id { bits }
         let first_stop = ui.Id.none()

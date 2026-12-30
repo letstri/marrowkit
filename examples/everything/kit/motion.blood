@@ -9,29 +9,31 @@ namespace everything
 // and 91% after 128 ms.
 //
 // The rules: whatever a key does happens at once. That covers typing, filtering, the keyboard's
-// highlight, and any list opened with a key. Something the pointer opens over the window fades in
-// while it moves `RISE` away from its control, both on one spring, and it accepts input while it is
-// still arriving. Content that opens in the layout pushes what is under it down, and shuts the same
-// way (`unfolds`). Whatever closes over the window disappears at once: a fading ghost would lie on top of the live
-// content beneath it, and it would be missing what a canvas draws, which `ui` leaves out of a
-// ghost. Something that is moving can be turned round from wherever it is, and nothing is redrawn
+// highlight, and anything opened with a key. So does whatever is opened many times a day from its own
+// control: a menu, a select, a combobox's list, a popover, a calendar. They are there at once, as the
+// system's are; motion there would only be waited for. What covers the window (a dialog, the command
+// palette, a sidebar over a narrow window) fades in when the pointer opened it, and so does a
+// tooltip, which comes by itself. Content that opens in the layout pushes what is under it down, and
+// shuts the same way (`unfolds`). Whatever closes over the window disappears at once: a fading ghost
+// would lie on top of the live content beneath it, and it would be missing what a canvas draws,
+// which `ui` leaves out of a ghost. Toasts are the one thing that is shown going (toast.blood). Something that is moving can be turned round from wherever it is, and nothing is redrawn
 // once everything is at rest. Reduce Motion (`Theme.now`, and `ui`'s own `MotionPref.Reduced`)
 // keeps the fades and puts every box in its final position at once.
 //
 // Nothing outside this file defines a spring, so an app changes how it moves here.
 
 /// For a part inside a control (a switch's knob, the fill of a segment), and for something that
-/// fades in over the window without moving (a dialog, a tooltip): about 100 ms.
+/// fades in over the window (a dialog, a tooltip): about 100 ms.
 pub const TICK: motion.Spring = motion.Spring { duration: 0.12, bounce: 0.0 }
 
-/// For something that rises over the window from its control (`comes`): half way after one frame
-/// and nearly complete after three. It is shorter than `TICK` because text that is still moving
-/// looks soft until the spring's very end, which is at about 100 ms.
-pub const POP: motion.Spring = motion.Spring { duration: 0.06, bounce: 0.0 }
-
-/// For something that travels further among its siblings: toasts, where one arrives as the others
-/// make room for it, and the fill of a progress bar. About 160 ms.
+/// For something that travels further among its siblings: a tab that makes room for another, and
+/// the fill of a progress bar. About 160 ms.
 pub const SWIFT: motion.Spring = motion.Spring { duration: 0.20, bounce: 0.0 }
+
+/// For the toasts: one that comes, the stack that rises into a column and closes up, one that goes.
+/// Long enough for the eye to follow several cards at once, which is why Sonner takes 400 ms for the
+/// same: about 300 ms here, most of the way after 150.
+pub const STACK: motion.Spring = motion.Spring { duration: 0.38, bounce: 0.0 }
 
 /// For a slot that makes room in the layout, such as a card that appears above a footer: 180 ms.
 pub const ROOM: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.0 }
@@ -78,41 +80,21 @@ fn unfolds<Msg>(mut v: ui.View<Msg>, key: str, open: bool, r: prim.Root, body: |
     }
 }
 
-/// How far from its final position, towards its control, a surface over the window starts.
-pub const RISE: f32 = SPACE_2
-
-/// The style `s` for a surface that appears over the window. It fades in starting `from` points
-/// below its final position (above it when `from` is negative; exactly at it under Reduce Motion).
-/// The fade and the movement share one `POP` spring, so the surface becomes opaque and sharp at the
-/// same moment. With a `from` of zero it only fades, on `TICK`. With no `from` at all it appears at
-/// once (see `opens`). It always disappears at once.
+/// The style `s` for a surface that covers the window or comes by itself (a dialog and its shade, a
+/// tooltip, a tab in the hand): with `soft` it fades in where it is, on `TICK`; without, it is there at
+/// once, as what a key opened is. It always disappears at once.
 ///
 /// Put this style on the outermost box that is new, because `ui` fades nothing whose parent is also
 /// new. That box must fill the layer it is in: since the style has a curve, the box would glide if
 /// its own position changed.
-/// `still`: whether Reduce Motion is on.
-pub fn comes(from: Option<f32>, still: bool, s: ui.Style = ui.Style {}) -> ui.Style {
-    let .Some(dy) = from else { return s }
-    ui.Style {
-        fade_enter: true,
-        enter_dy: if still { 0.0 } else { dy },
-        transition: .Curve(if still || dy == 0.0 { TICK } else { POP }),
-        ..s
-    }
+pub fn comes(soft: bool, s: ui.Style = ui.Style {}) -> ui.Style {
+    if !soft { return s }
+    ui.Style { fade_enter: true, transition: .Curve(TICK), ..s }
 }
-
-/// The `from` value for `comes`, for the layer whose root is `root`: `rise`, or `.None`, meaning
-/// appear at once, when a key opened the layer.
-pub fn opens(r: prim.Root, root: ui.Id, rise: f32) -> Option<f32> { if r.opened_by_key(root) { .None } else { .Some(rise) } }
-
-/// The `rise` of a panel at `at`: `RISE` towards the control `anchor` it opened from, which is
-/// under it or over it.
-fn rise_from(at: ui.Rect, anchor: ui.Rect) -> f32 { if at.y < anchor.y { RISE } else { -RISE } }
 
 /// The style `s` for a box that glides to its new position when its siblings change. Never use it
 /// on a box whose position the app itself animates, pans or scrolls through layout, because it
-/// would glide there as well. Applied on top of `comes`, it makes the arrival use the spring `on`
-/// too.
+/// would glide there as well.
 pub fn glides(on: motion.Spring, s: ui.Style) -> ui.Style { ui.Style { transition: .Curve(on), ..s } }
 
 /// The style `s` for a box in the layout that fades in where it opens, using `ui`'s own fade.

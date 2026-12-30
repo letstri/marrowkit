@@ -520,7 +520,17 @@ fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: Vec<L
     // `TICK_MOST`, however long the loop slept.
     let dt_ms = if r.last == 0 || f.now <= r.last { 0u32 } else { std.num.min((f.now - r.last) / 1000000, TICK_MOST).to_u32() }
     r.frame_tooltip(scene, f.key, pressed, dt_ms, mut out)
-    if r.toasting && r.toasts.tick(dt_ms) { out.again = true }
+    if r.toasts.tick(dt_ms, r.toasting) { out.again = true }
+    // A toast a frame has drawn leaves where it came from.
+    if r.toasts.items.any(|x| !x.seen) {
+        let drawn = [marked(scene, ui.Id { bits }).1.to_u64() for (bits, _) in marked_boxes(scene, TOASTED)]
+        for i in 0..r.toasts.items.len() {
+            if !r.toasts.items[i].seen && drawn.contains(r.toasts.items[i].id) {
+                r.toasts.items[i].seen = true
+                out.again = true
+            }
+        }
+    }
     let spread = r.toasts_spread(scene)
     if spread != r.toasts.open {
         r.toasts.open = spread
@@ -528,6 +538,7 @@ fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: Vec<L
     }
     r.toasting = r.key && !spread && r.toasts.items.any(|x| x.kind != ToastKind.Loading)
     if r.toasting { out.wake(TOAST_TICK) }
+    if !r.toasts.leaving.is_empty() { out.wake(TOAST_GOING) }
     r.announce_toasts()
     let busy_due = r.announce_busy(scene, f.now)
     if busy_due > 0 { out.wake(busy_due) }
@@ -588,7 +599,7 @@ priv fn Root.frame_scrolls<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameI
     if r.frame_reveal(mut scene, f) { out.again = true }
     // A visible scrollbar hides a while after the view last moved: wake then.
     for s in r.scrolls.at {
-        if s.shown && !s.always && !s.over && s.grab is .None { out.wake(s.moved + SCROLLER_LINGER - f.now) }
+        if s.shown && !s.always && !s.over && !s.near && s.grab is .None { out.wake(s.moved + SCROLLER_LINGER - f.now) }
     }
 }
 
@@ -1048,6 +1059,8 @@ pub enum RootMsg {
     Untoast { id: u64 },
     /// A toast's action was pressed. `Root.acted` hears it.
     ToastAct { id: u64, key: str },
+    /// A toast is dragged to the side (`Toasts.swiped`).
+    ToastSwipe { id: u64, kind: ui.DragKind, dx: f32, rtl: bool },
     /// The tooltip was dismissed.
     Untip,
     /// A control opens or closes the popup `name`, which the root holds (`held.blood`).
@@ -1127,6 +1140,7 @@ fn Root.on<Msg: Rooted>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) ->
         RootMsg.Scroll { list, m } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].on(m) },
         RootMsg.Untoast { id } => r.drop_toast(id),
         RootMsg.ToastAct { id, .. } => r.drop_toast(id),
+        RootMsg.ToastSwipe { id, kind, dx, rtl } => r.toasts.swiped(id, kind, dx, rtl),
         RootMsg.Untip => r.tip.reset(),
         RootMsg.Popup { name, m, kind, trigger } => {
             if m is PopupMsg.Close { why: Why.EscapeKey, .. } && r.command_goes_back(name) { r.command_on(name, .Escape) } else { let _ = r.hold(name, m, kind, trigger) }
@@ -1214,6 +1228,9 @@ const TOAST_MS: u32 = 5000u32
 /// How often the root checks its toasts while any shows, in ns.
 const TOAST_TICK: i64 = 250000000
 
+/// The same while one is going.
+priv const TOAST_GOING: i64 = 50000000
+
 /// Shows a toast: a line about what just happened, which needs no answer and goes by itself.
 ///
 ///     r.toast("Copied")
@@ -1226,7 +1243,7 @@ const TOAST_TICK: i64 = 250000000
 pub fn Root.toast(mut r: Root, title: str, o: ToastOpts = ToastOpts {}) { r.toasts.push(title, o) }
 
 /// Takes away the toast with the key `key`: what was loading ended with nothing to say.
-pub fn Root.untoast(mut r: Root, key: str) { r.toasts.items = [t.clone() for t in r.toasts.items if t.key != key] }
+pub fn Root.untoast(mut r: Root, key: str) { for id in [t.id for t in r.toasts.items if t.key == key] { r.toasts.drop(id, 0.0) } }
 
 /// Whether `e` is the action of the toast `key` (of one with no key, its action's label). Ask in
 /// `update`, where the root's messages come:
@@ -1235,7 +1252,7 @@ pub fn Root.untoast(mut r: Root, key: str) { r.toasts.items = [t.clone() for t i
 pub fn Root.acted(_r: Root, e: RootMsg, key: str) -> bool { e is RootMsg.ToastAct { key: k, .. } && k == key }
 
 /// Dismisses the toast `id`.
-fn Root.drop_toast(mut r: Root, id: u64) { r.toasts.items = [t.clone() for t in r.toasts.items if t.id != id] }
+fn Root.drop_toast(mut r: Root, id: u64) { r.toasts.drop(id, 0.0) }
 
 /// What Escape does before it closes a layer: dismisses the toast that contains focus, else
 /// hides the tooltip.

@@ -36,37 +36,33 @@ priv fn m_press(mut w: ui.Scene<Bm>, mut sh: ui.Window, mut s: Bs, id: ui.Id) {
 /// How far `id` is from where it rests, down being more, and how solid it is.
 priv fn m_at(w: ui.Scene<Bm>, id: ui.Id, rest: f32) -> (f32, f32) { ((w.rect_of(id) ?? ui.Rect.zero()).y - rest, probe.alpha(w, id)) }
 
-/// Where the select's menu rests, and how far from there it starts: over its control on a Mac, where
-/// it only fades, and under it elsewhere.
-priv fn m_menu(w: ui.Scene<Bm>) -> (f32, f32) {
-    let at = w.rect_of(b_page().child("select")) ?? ui.Rect.zero()
-    if SELECT_OVER { (over_box(b_entries(), [0, 1, 2, 3, 4, 5], at, 160.0, b_tall(), ui.Rect.new(0.0, 0.0, 480.0, 640.0), false).y, 0.0) } else { (at.y + H_CONTROL + POP_GAP, -RISE) }
-}
-
 priv fn near(a: f32, b: f32, by: f32) -> bool { std.f32.abs(a - b) <= by }
 
-test "motion: a menu the pointer opens comes from its control, whole and sharp together, and goes at once" {
-    let (w, sh, s) = m_open(.Full)
-    let sel = b_page().child("select")
-    let menu = panel_id(b_root(), prim.held_key("select"))
-    let (below, rise) = m_menu(w)
-    m_press(mut w, mut sh, mut s, sel)
-    let _ = m_turn(mut w, mut sh, mut s, 0)
-    let (dy, a) = m_at(w, menu, below)
-    assert b_menu(s).open() && a < 0.05 && near(dy, rise, 0.1)
-    // Each frame nearer and more solid, with nothing of it over its place.
-    let was = (dy, a)
-    for ms in [16u64, 16, 32, 64] {
-        let _ = m_turn(mut w, mut sh, mut s, ms)
-        let now = m_at(w, menu, below)
-        assert (now.0 > was.0 || now.0 == 0.0) && now.0 <= 0.0 && (now.1 > was.1 || now.1 == 1.0)
-        was = now
+test "motion: a menu is whole at its place on its first frame, opened by pointer or by key, and gone on the frame it closes" {
+    for pref in [ui.MotionPref.Full, .Reduced] {
+        for by_key in [false, true] {
+            let (w, sh, s) = m_open(pref)
+            let sel = b_page().child("select")
+            let menu = panel_id(b_root(), prim.held_key("select"))
+            if by_key {
+                w.input_with(mut s, .Focus { id: sel }, b_draw, b_heard)
+                let _ = m_turn(mut w, mut sh, mut s, 0)
+                b_key(mut w, mut s, .Enter)
+            } else {
+                m_press(mut w, mut sh, mut s, sel)
+                let _ = m_turn(mut w, mut sh, mut s, 0)
+            }
+            let rest = w.rect_of(menu) ?? ui.Rect.zero()
+            assert b_menu(s).open() && rest.h > 0.0 && probe.alpha(w, menu) == 1.0
+            // Nothing of it moves or changes after.
+            for ms in [16u64, 16, 64, 500] {
+                let _ = m_turn(mut w, mut sh, mut s, ms)
+                assert w.rect_of(menu) == .Some(rest) && probe.alpha(w, menu) == 1.0
+            }
+            b_key(mut w, mut s, .Escape)
+            assert !b_menu(s).open() && w.rect_of(menu) is .None && !w.wants_frame()
+        }
     }
-    assert near(was.1, 1.0, 0.01) && near(was.0, 0.0, 0.05) && w.focused() == menu_home(b_root(), "select")
-    let _ = m_turn(mut w, mut sh, mut s, 1000)
-    assert m_at(w, menu, below) == (0.0, 1.0)
-    b_key(mut w, mut s, .Escape)
-    assert !b_menu(s).open() && w.rect_of(menu) is .None && !w.wants_frame()
 }
 
 test "motion: a press on a menu's row one frame after it opened takes that row" {
@@ -74,53 +70,8 @@ test "motion: a press on a menu's row one frame after it opened takes that row" 
     m_press(mut w, mut sh, mut s, b_page().child("select"))
     let _ = m_turn(mut w, mut sh, mut s, 0)
     let _ = m_turn(mut w, mut sh, mut s, 8)
-    assert probe.alpha(w, panel_id(b_root(), prim.held_key("select"))) < 0.3
     m_press(mut w, mut sh, mut s, menu_home(b_root(), "select").index(1))
     assert s.taken == [1] && !b_menu(s).open()
-}
-
-test "motion: a menu a key opens is there on its first frame and gone on the frame it closes" {
-    let (w, sh, s) = m_open(.Full)
-    w.input_with(mut s, .Focus { id: b_page().child("select") }, b_draw, b_heard)
-    let _ = m_turn(mut w, mut sh, mut s, 0)
-    b_key(mut w, mut s, .Enter)
-    let menu = panel_id(b_root(), prim.held_key("select"))
-    let rest = (w.rect_of(menu) ?? ui.Rect.zero()).y
-    assert m_at(w, menu, rest) == (0.0, 1.0) && !w.wants_frame()
-    for _ in 0..2u64 { let _ = m_turn(mut w, mut sh, mut s, 16) }
-    assert m_at(w, menu, rest) == (0.0, 1.0)
-    b_key(mut w, mut s, .Escape)
-    assert !b_menu(s).open() && w.rect_of(menu) is .None && !w.wants_frame()
-}
-
-test "motion: a menu closed while it comes leaves nothing, and opened again comes whole" {
-    let (w, sh, s) = m_open(.Full)
-    let sel = b_page().child("select")
-    let menu = panel_id(b_root(), prim.held_key("select"))
-    m_press(mut w, mut sh, mut s, sel)
-    let _ = m_turn(mut w, mut sh, mut s, 0)
-    let _ = m_turn(mut w, mut sh, mut s, 32)
-    b_key(mut w, mut s, .Escape)
-    assert w.rect_of(menu) is .None && !w.wants_frame()
-    let _ = m_turn(mut w, mut sh, mut s, 0)
-    m_press(mut w, mut sh, mut s, sel)
-    let _ = m_turn(mut w, mut sh, mut s, 0)
-    assert b_menu(s).open() && probe.alpha(w, menu) < 0.05
-    for _ in 0..2u64 { let _ = m_turn(mut w, mut sh, mut s, 500) }
-    // The control, which the list lies over, hears that the pointer left it.
-    w.input_with(mut s, .Tick { now_ns: w.now_ns }, b_draw, b_heard)
-    assert probe.alpha(w, menu) == 1.0 && !w.wants_frame()
-}
-
-test "motion: under Reduce Motion a menu only fades, at its place from its first frame" {
-    let (w, sh, s) = m_open(.Reduced)
-    let sel = b_page().child("select")
-    let below = m_menu(w).0
-    m_press(mut w, mut sh, mut s, sel)
-    let _ = m_turn(mut w, mut sh, mut s, 0)
-    let _ = m_turn(mut w, mut sh, mut s, 32)
-    let (dy, a) = m_at(w, panel_id(b_root(), prim.held_key("select")), below)
-    assert dy == 0.0 && near(a, 0.50, 0.05)
 }
 
 test "motion: a confirmation and its scrim fade in together over a window still there, and go at once" {
@@ -139,6 +90,9 @@ test "motion: a confirmation and its scrim fade in together over a window still 
     assert s.check
 }
 
+/// Long enough for the stack to be at rest.
+priv fn m_rest(mut w: ui.Scene<Bm>, mut sh: ui.Window, mut s: Bs) { for ms in [0u64, 0, 500, 500, 0] { let _ = m_turn(mut w, mut sh, mut s, ms) } }
+
 /// Where the toast `id` is and how large.
 priv fn m_card(w: ui.Scene<Bm>, id: u64) -> ui.Rect { w.rect_of(card_of(id)) ?? ui.Rect.zero() }
 
@@ -147,18 +101,19 @@ test "motion: toasts slip behind the newest one, three deep, and spread out whil
         let (w, sh, s) = m_open(pref)
         for name in ["One", "Two", "Three", "Four"] {
             s.root.toast(name, detail: if name == "Two" { "With a second line" } else { "" })
-            for ms in [0u64, 400, 0] { let _ = m_turn(mut w, mut sh, mut s, ms) }
+            m_rest(mut w, mut sh, mut s)
         }
         let front = m_card(w, 4)
         assert front.x + front.w == 480.0 - TOAST_EDGE && front.y + front.h == 640.0 - TOAST_EDGE && front.w == TOAST_W
         for (id, back) in [(3u64, 1.0f32), (2, 2.0)] {
             let r = m_card(w, id)
-            assert near(r.y, front.y - TOAST_PEEK * back, 0.5) && near(r.x, front.x + TOAST_PEEK * back, 0.5) && near(r.w, front.w - TOAST_PEEK * back * 2.0, 0.5)
+            // Each a twentieth smaller than the one before it, about its middle.
+            assert near(r.y, front.y - TOAST_PEEK * back, 0.5) && near(r.x, front.x + front.w * 0.025 * back, 0.5) && near(r.w, front.w * (1.0 - 0.05 * back), 0.5)
         }
         assert w.rect_of(card_of(1)) is .None && w.rect_of(button_of(3)) is .None
         // The pointer comes: all four, each whole, none over another.
         w.input_with(mut s, .Move { x: front.x + 20.0, y: front.y + 10.0 }, b_draw, b_heard)
-        for ms in [0u64, 0, 400, 400, 0] { let _ = m_turn(mut w, mut sh, mut s, ms) }
+        m_rest(mut w, mut sh, mut s)
         let below = m_card(w, 4)
         assert below == front && s.root.toasts.open
         for id in [3u64, 2, 1] {
@@ -168,10 +123,10 @@ test "motion: toasts slip behind the newest one, three deep, and spread out whil
         }
         // Between two of them it is still over the stack; away, they go back.
         w.input_with(mut s, .Move { x: front.x + 20.0, y: front.y - TOAST_GAP / 2.0 }, b_draw, b_heard)
-        for ms in [0u64, 0, 400] { let _ = m_turn(mut w, mut sh, mut s, ms) }
+        m_rest(mut w, mut sh, mut s)
         assert s.root.toasts.open
         w.input_with(mut s, .Move { x: 4.0, y: 4.0 }, b_draw, b_heard)
-        for ms in [0u64, 0, 400, 400] { let _ = m_turn(mut w, mut sh, mut s, ms) }
+        m_rest(mut w, mut sh, mut s)
         assert !s.root.toasts.open && near(m_card(w, 3).y, front.y - TOAST_PEEK, 0.5)
     }
 }
@@ -180,7 +135,7 @@ test "motion: a stack turned round on its way goes back from where it is" {
     let (w, sh, s) = m_open(.Full)
     for name in ["One", "Two"] {
         s.root.toast(name)
-        for ms in [0u64, 400, 0] { let _ = m_turn(mut w, mut sh, mut s, ms) }
+        m_rest(mut w, mut sh, mut s)
     }
     let (front, rest) = (m_card(w, 2), m_card(w, 1).y)
     w.input_with(mut s, .Move { x: front.x + 20.0, y: front.y + 10.0 }, b_draw, b_heard)
@@ -190,8 +145,52 @@ test "motion: a stack turned round on its way goes back from where it is" {
     w.input_with(mut s, .Move { x: 4.0, y: 4.0 }, b_draw, b_heard)
     for _ in 0..2u64 { let _ = m_turn(mut w, mut sh, mut s, 0) }
     assert near(m_card(w, 1).y, at, 1.0)
-    for ms in [400u64, 0] { let _ = m_turn(mut w, mut sh, mut s, ms) }
+    m_rest(mut w, mut sh, mut s)
     assert near(m_card(w, 1).y, rest, 0.5)
+}
+
+test "motion: a toast comes up from under the edge as it fades in, and one that goes is drawn going, each frame further" {
+    let (w, sh, s) = m_open(.Full)
+    s.root.toast("One")
+    let _ = m_turn(mut w, mut sh, mut s, 0)
+    let foot = 640.0 - TOAST_EDGE
+    let was = m_card(w, 1)
+    assert was.y >= foot && probe.alpha(w, card_of(1)) < 0.05
+    let _ = m_turn(mut w, mut sh, mut s, 0)
+    for _ in 0..4u64 {
+        let _ = m_turn(mut w, mut sh, mut s, 32)
+        let now = m_card(w, 1)
+        assert now.y < was.y && now.y + now.h >= foot - 0.5
+        was = now
+    }
+    assert probe.alpha(w, card_of(1)) > 0.2 && probe.alpha(w, card_of(1)) < 1.0
+    m_rest(mut w, mut sh, mut s)
+    let rest = m_card(w, 1)
+    assert rest.y + rest.h == foot && probe.alpha(w, card_of(1)) == 1.0
+    // Gone from the list at once, and still drawn on its way down for a while: never cut off.
+    s.root.drop_toast(1)
+    let _ = m_turn(mut w, mut sh, mut s, 0)
+    assert s.root.toasts.items.is_empty() && s.root.toasts.leaving.len() == 1 && m_card(w, 1) == rest
+    let (y, a) = (rest.y, 1.0f32)
+    for _ in 0..4u64 {
+        let _ = m_turn(mut w, mut sh, mut s, 32)
+        let (ny, na) = (m_card(w, 1).y, probe.alpha(w, card_of(1)))
+        assert ny > y && na < a && na > 0.0
+        y = ny
+        a = na
+    }
+    // Nothing in it takes a press on the way.
+    assert w.rect_of(button_of(1)) is .None
+    for _ in 0..6u64 { let _ = m_turn(mut w, mut sh, mut s, 100) }
+    assert s.root.toasts.leaving.is_empty() && w.rect_of(card_of(1)) is .None
+}
+
+test "motion: under Reduce Motion a toast is at its place on its first frame and gone on the frame it goes" {
+    let (w, sh, s) = m_open(.Reduced)
+    s.root.toast("One")
+    let _ = m_turn(mut w, mut sh, mut s, 0)
+    let at = m_card(w, 1)
+    assert at.y + at.h == 640.0 - TOAST_EDGE && probe.alpha(w, card_of(1)) == 1.0
 }
 
 test "motion: the first tooltip fades in, the next one soon after is there at once" {
