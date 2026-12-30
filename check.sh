@@ -254,6 +254,14 @@ example() {
                 grep -qE "(^|[^a-z_])$c([^a-z_]|$)" "$e/specimens_tests.blood" || die "kit/: $c takes a message and does not stand on the bench of $e/specimens_tests.blood"
             done
         fi
+        if [ -f "$e/sections.blood" ]; then
+            # The screen that shows the whole kit: a file of the kit is shown there, or said not to be.
+            for f in kit/*.blood; do
+                c=$(basename "$f" .blood)
+                case $c in *_tests) continue ;; esac
+                grep -qE "(file: \"$c\"|^    \(\"$c\",)" "$e/sections.blood" || die "kit/$c.blood has no section in $e/sections.blood, and no line in its NOT_SHOWN saying why"
+            done
+        fi
         run blood build "$e" -o "$tmp/$name"
         run blood run "$name.main" -- --site "$tmp/site-$name"
         [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"
