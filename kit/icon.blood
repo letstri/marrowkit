@@ -1,12 +1,13 @@
 namespace app
 
-// Every icon the kit draws, and what it needs to draw one, in one function. It takes the name of an
-// SF Symbol and lets the system draw it. An app with icons of its own (a font, images, drawings)
-// changes `icon`, and every component follows.
+// Every icon the kit draws, in one function. The marks the components themselves need (a chevron, a
+// check, a cross) are lines drawn here, from Hugeicons' free set; any other name is an SF Symbol's,
+// which the system draws. To have your own icons, change this file, and every component follows: put
+// another path in `mark_path`, or draw something else in `icon`.
 
-/// How an icon looks: the square box it stands in, in points; its size in that box; its weight (0
-/// regular to 3 bold); and its colour while the control it is in is under the pointer, when that is
-/// another one.
+/// How an icon looks: the square box it stands in, in points; its size in that box, as a text's; its
+/// weight (0 regular to 3 bold); and its colour while the control it is in is under the pointer, when
+/// that is another one.
 @derive(Copy)
 pub struct IconOpts { box: f32 = 16.0, pt: f32 = 12.0, weight: u8 = 1, hover: Option<ui.Color> = .None }
 
@@ -16,5 +17,157 @@ pub struct IconOpts { box: f32 = 16.0, pt: f32 = 12.0, weight: u8 = 1, hover: Op
 ///
 /// A screen reader is not told of it: the control it stands in says what it does.
 pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, color: ui.Color, o: IconOpts = IconOpts {}) {
-    v.system_symbol_styled(key, symbol, o.box, o.pt, o.weight, .StyleInk, v.style(ui.Style { color: .Some(color), hover_color: o.hover, inherit_hover: true }))
+    let path = mark_path(symbol)
+    if path.is_empty() {
+        v.system_symbol_styled(key, symbol, o.box, o.pt, o.weight, .StyleInk, v.style(ui.Style { color: .Some(color), hover_color: o.hover, inherit_hover: true }))
+        return
+    }
+    let size = ui.Size { w: o.box, h: o.box }
+    if o.hover is .Some(lit) && lit != color {
+        // A drawing takes no colour from the pointer, so there are two, and the pointer shows the other.
+        v.stack(key, ui.Box { w: .Fixed { pt: o.box }, h: .Fixed { pt: o.box } }) { mut v =>
+            v.canvas_static_styled("rest", size, v.style(ui.Style { hover_opacity: .Some(0.0), inherit_hover: true })) { mut c => draw_mark(mut c, path, o, color) }
+            v.canvas_static_styled("lit", size, v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true })) { mut c => draw_mark(mut c, path, o, lit) }
+        }
+    } else { v.canvas_static(key, size) { mut c => draw_mark(mut c, path, o, color) } }
+    v.decorative()
+}
+
+/// Draws the SVG path `d`, made for a square 24 wide, in the middle of the canvas with round lines about
+/// as thick as those of a text of `o.pt`. It reads what icon sets write once their paths are absolute:
+/// M, L, H, V, C and Z.
+priv fn draw_mark(mut c: ui.canvas.Ctx, d: str, o: IconOpts, ink: ui.Color) {
+    let scale = o.pt * 1.25 / 24.0
+    let off = (o.box - 24.0 * scale) / 2.0
+    let st = ui.canvas.StrokeStyle { width: std.f32.max(1.1, o.pt * 0.1) * (0.85 + 0.15 * o.weight.to_f32()), ink, caps: ui.CAP_ROUND }
+    let pt = ui.canvas.Pt { x: 0.0, y: 0.0 }
+    let start = pt
+    let b = std.bytes.of_str(d)
+    let i: u64 = 0
+    while i < b.len() {
+        let act = b[i]
+        i += 1
+        // The numbers after the letter, up to the next one.
+        let n: Vec<f32> = []
+        while i < b.len() && !(b[i] >= 'A' && b[i] <= 'Z') {
+            let from = i
+            while i < b.len() && b[i] != ' ' && !(b[i] >= 'A' && b[i] <= 'Z') { i += 1 }
+            if i > from { n.push((std.num.parse_f64(d[from..i]) ?? 0.0).to_f32() * scale + off) }
+            while i < b.len() && b[i] == ' ' { i += 1 }
+        }
+        let from = pt
+        if act == 'M' {
+            pt = ui.canvas.Pt { x: n[0], y: n[1] }
+            start = pt
+        } else if act == 'C' {
+            for k in 0..n.len() / 6 {
+                let j = k * 6
+                let to = ui.canvas.Pt { x: n[j + 4], y: n[j + 5] }
+                c.cubic_bezier(pt, ui.canvas.Pt { x: n[j], y: n[j + 1] }, ui.canvas.Pt { x: n[j + 2], y: n[j + 3] }, to, st)
+                pt = to
+            }
+        } else {
+            pt = if act == 'H' { ui.canvas.Pt { x: n[0], y: pt.y } } else if act == 'V' { ui.canvas.Pt { x: pt.x, y: n[0] } } else if act == 'Z' { start } else { ui.canvas.Pt { x: n[0], y: n[1] } }
+            // A line of no length is a dot.
+            if from != pt { c.line(from, pt, st) }
+        }
+    }
+}
+
+/// The lines of the marks the components use, by the name of the SF Symbol each stands in for; "" for
+/// any other. They are from Hugeicons' free set, Stroke Rounded (MIT License, Copyright (c) 2025 Hugeicons).
+priv fn mark_path(symbol: str) -> str {
+    match symbol {
+        "checkmark" => "M5 14L8.5 17.5L19 6.5",
+        "xmark" => "M19 19L5 5M19 5L5 19",
+        "xmark.circle.fill" => std.text.join([
+            "M22 12C22 6.48 17.52 2 12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12ZM15 15",
+            "L12 12M12 12L9 9M12 12L9 15M12 12L15 9",
+        ], ""),
+        "plus" => "M12 4V20M20 12H4",
+        "minus" => "M20 12L4 12",
+        "chevron.up" => "M18 15C18 15 13.58 9 12 9C10.42 9 6 15 6 15",
+        "chevron.down" => "M18 9C18 9 13.58 15 12 15C10.42 15 6 9 6 9",
+        "chevron.left" => "M15 6C15 6 9 10.42 9 12C9 13.58 15 18 15 18",
+        "chevron.right" => "M9 6C9 6 15 10.42 15 12C15 13.58 9 18 9 18",
+        "magnifyingglass" => std.text.join([
+            "M17 17L21 21M19 11C19 6.58 15.42 3 11 3C6.58 3 3 6.58 3 11C3 15.42 6.58 19 11 19",
+            "C15.42 19 19 15.42 19 11Z",
+        ], ""),
+        "calendar" => std.text.join([
+            "M16 2V6M8 2V6M13 4H11C7.23 4 5.34 4 4.17 5.17C3 6.34 3 8.23 3 12V14C3 17.77 3 19.66 4.17 20.83",
+            "C5.34 22 7.23 22 11 22H13C16.77 22 18.66 22 19.83 20.83C21 19.66 21 17.77 21 14V12",
+            "C21 8.23 21 6.34 19.83 5.17C18.66 4 16.77 4 13 4ZM3 10H21M12.13 14H12M12.13 18H12M7.63 14H7.5",
+            "M7.63 18H7.5M16.63 14H16.5M12.25 14C12.25 14.14 12.14 14.25 12 14.25",
+            "C11.86 14.25 11.75 14.14 11.75 14C11.75 13.86 11.86 13.75 12 13.75C12.14 13.75 12.25 13.86 12.25 14Z",
+            "M12.25 18C12.25 18.14 12.14 18.25 12 18.25C11.86 18.25 11.75 18.14 11.75 18",
+            "C11.75 17.86 11.86 17.75 12 17.75C12.14 17.75 12.25 17.86 12.25 18ZM7.75 14",
+            "C7.75 14.14 7.64 14.25 7.5 14.25C7.36 14.25 7.25 14.14 7.25 14C7.25 13.86 7.36 13.75 7.5 13.75",
+            "C7.64 13.75 7.75 13.86 7.75 14ZM7.75 18C7.75 18.14 7.64 18.25 7.5 18.25",
+            "C7.36 18.25 7.25 18.14 7.25 18C7.25 17.86 7.36 17.75 7.5 17.75C7.64 17.75 7.75 17.86 7.75 18Z",
+            "M16.75 14C16.75 14.14 16.64 14.25 16.5 14.25C16.36 14.25 16.25 14.14 16.25 14",
+            "C16.25 13.86 16.36 13.75 16.5 13.75C16.64 13.75 16.75 13.86 16.75 14Z",
+        ], ""),
+        "ellipsis" => std.text.join([
+            "M6 12.5V12M18 12.5V12M12 12.5V12M7 12.5C7 11.95 6.56 11.5 6 11.5C5.45 11.5 5 11.95 5 12.5",
+            "C5 13.05 5.45 13.5 6 13.5C6.56 13.5 7 13.05 7 12.5ZM19 12.5C19 11.95 18.56 11.5 18 11.5",
+            "C17.45 11.5 17 11.95 17 12.5C17 13.05 17.45 13.5 18 13.5C18.56 13.5 19 13.05 19 12.5ZM13 12.5",
+            "C13 11.95 12.56 11.5 12 11.5C11.45 11.5 11 11.95 11 12.5C11 13.05 11.45 13.5 12 13.5",
+            "C12.56 13.5 13 13.05 13 12.5Z",
+        ], ""),
+        "pencil" => std.text.join([
+            "M16.42 4.61L17.41 3.62C18.24 2.79 19.56 2.79 20.38 3.62C21.2 4.44 21.2 5.76 20.38 6.59L19.39 7.58",
+            "M16.42 4.61L9.77 11.26C9.26 11.77 8.9 12.41 8.72 13.1L8 16L10.9 15.28",
+            "C11.59 15.1 12.23 14.74 12.74 14.23L19.39 7.58M16.42 4.61L19.39 7.58M19 13.5",
+            "C19 16.79 19 18.43 18.09 19.54C17.93 19.74 17.74 19.93 17.54 20.09C16.43 21 14.79 21 11.5 21H11",
+            "C7.23 21 5.34 21 4.17 19.83C3 18.66 3 16.77 3 13V12.5C3 9.21 3 7.57 3.91 6.46",
+            "C4.07 6.26 4.26 6.07 4.46 5.91C5.57 5 7.21 5 10.5 5",
+        ], ""),
+        "play.fill" => std.text.join([
+            "M18.89 12.85C18.54 14.19 16.87 15.14 13.53 17.04C10.3 18.87 8.68 19.79 7.38 19.42",
+            "C6.84 19.27 6.35 18.98 5.96 18.58C5 17.61 5 15.74 5 12C5 8.26 5 6.39 5.96 5.42",
+            "C6.35 5.02 6.84 4.73 7.38 4.58C8.68 4.21 10.3 5.13 13.53 6.96C16.87 8.86 18.54 9.81 18.89 11.15",
+            "C19.04 11.71 19.04 12.29 18.89 12.85Z",
+        ], ""),
+        "pause.fill" => std.text.join([
+            "M4 7C4 5.59 4 4.88 4.44 4.44C4.88 4 5.59 4 7 4C8.41 4 9.12 4 9.56 4.44C10 4.88 10 5.59 10 7V17",
+            "C10 18.41 10 19.12 9.56 19.56C9.12 20 8.41 20 7 20C5.59 20 4.88 20 4.44 19.56C4 19.12 4 18.41 4 17V7",
+            "ZM14 7C14 5.59 14 4.88 14.44 4.44C14.88 4 15.59 4 17 4C18.41 4 19.12 4 19.56 4.44",
+            "C20 4.88 20 5.59 20 7V17C20 18.41 20 19.12 19.56 19.56C19.12 20 18.41 20 17 20",
+            "C15.59 20 14.88 20 14.44 19.56C14 19.12 14 18.41 14 17V7Z",
+        ], ""),
+        "stop.fill" => std.text.join([
+            "M4 12C4 8.72 4 7.08 4.81 5.92C5.11 5.49 5.49 5.11 5.92 4.81C7.08 4 8.72 4 12 4",
+            "C15.28 4 16.92 4 18.08 4.81C18.51 5.11 18.89 5.49 19.19 5.92C20 7.08 20 8.72 20 12",
+            "C20 15.28 20 16.92 19.19 18.08C18.89 18.51 18.51 18.89 18.08 19.19C16.92 20 15.28 20 12 20",
+            "C8.72 20 7.08 20 5.92 19.19C5.49 18.89 5.11 18.51 4.81 18.08C4 16.92 4 15.28 4 12Z",
+        ], ""),
+        "exclamationmark.triangle" => std.text.join([
+            "M13.92 21H10.08C5.44 21 3.13 21 2.28 19.49C1.42 17.99 2.61 15.99 4.98 12L6.9 8.75",
+            "C9.18 4.92 10.31 3 12 3C13.69 3 14.82 4.92 17.1 8.75L19.02 12C21.39 15.99 22.58 17.99 21.72 19.49",
+            "C20.87 21 18.56 21 13.92 21ZM12 9V13M12.13 16.75H12M12.25 16.75C12.25 16.89 12.14 17 12 17",
+            "C11.86 17 11.75 16.89 11.75 16.75C11.75 16.61 11.86 16.5 12 16.5C12.14 16.5 12.25 16.61 12.25 16.75Z",
+        ], ""),
+        "doc.on.doc" => std.text.join([
+            "M7.5 14.5C7.5 11.2 7.5 9.55 8.53 8.53C9.55 7.5 11.2 7.5 14.5 7.5C17.8 7.5 19.45 7.5 20.47 8.53",
+            "C21.5 9.55 21.5 11.2 21.5 14.5C21.5 17.8 21.5 19.45 20.47 20.47C19.45 21.5 17.8 21.5 14.5 21.5",
+            "C11.2 21.5 9.55 21.5 8.53 20.47C7.5 19.45 7.5 17.8 7.5 14.5ZM7.5 16.5C6.1 16.5 5.41 16.5 4.84 16.3",
+            "C3.84 15.95 3.05 15.16 2.7 14.16C2.5 13.59 2.5 12.9 2.5 11.5V9.5C2.5 6.2 2.5 4.55 3.53 3.53",
+            "C4.55 2.5 6.2 2.5 9.5 2.5H11.5C12.9 2.5 13.59 2.5 14.16 2.7C15.16 3.05 15.95 3.84 16.3 4.84",
+            "C16.5 5.41 16.5 6.1 16.5 7.5",
+        ], ""),
+        "sidebar.left" => std.text.join([
+            "M2 12C2 8.31 2 6.47 2.81 5.16C3.11 4.68 3.49 4.25 3.92 3.92C5.08 3 6.72 3 10 3H14",
+            "C17.28 3 18.92 3 20.08 3.92C20.51 4.25 20.89 4.68 21.19 5.16C22 6.47 22 8.31 22 12",
+            "C22 15.69 22 17.53 21.19 18.84C20.89 19.32 20.51 19.75 20.08 20.08C18.92 21 17.28 21 14 21H10",
+            "C6.72 21 5.08 21 3.92 20.08C3.49 19.75 3.11 19.32 2.81 18.84C2 17.53 2 15.69 2 12ZM9.5 3L9.5 21M5 7",
+            "H6M5 10H6",
+        ], ""),
+        "arrow.down.right.and.arrow.up.left" => std.text.join([
+            "M6.5 13.26C7.35 13.25 10.14 12.67 10.74 13.26C11.33 13.86 10.75 16.65 10.74 17.5M13.27 6.5",
+            "C13.26 7.34 12.68 10.14 13.27 10.73C13.86 11.32 16.66 10.74 17.5 10.73M21 3L13.61 10.38M10.37 13.62",
+            "L3 21",
+        ], ""),
+        _ => "",
+    }
 }

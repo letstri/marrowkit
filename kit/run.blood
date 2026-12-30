@@ -74,6 +74,11 @@ pub struct Turn<Msg> {
     h: f32 = 0.0,
     /// File descriptors the loop also wakes for, until a later turn says otherwise.
     fds: Vec<i32> = [],
+    /// How the person has set the system up: reduced motion, and scrollbars that are always visible.
+    /// `native` knows both (`System.facts.still` and `.scroll_bars`); what is written here holds until
+    /// a later turn says otherwise.
+    still: bool = false,
+    bars: bool = false,
     /// The look. It starts as `RunOpts.theme`; write another here to change it while the app runs.
     theme: Theme,
 }
@@ -138,11 +143,12 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         let now = std.perf.now_ns().to_i64()
         // The app's own work.
         let size = r.window(RUN_WINDOW) ?? ui.WindowInfo {}
-        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(RUN_WINDOW), w: size.w, h: size.h, fds: host.fds.clone(), theme: host.base }
+        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(RUN_WINDOW), w: size.w, h: size.h, fds: host.fds.clone(), theme: host.base, still: host.root.still, bars: host.root.scrolls.always }
         pasted = .None
         each(mut host.app, mut turn)
         host.fds = turn.fds.clone()
         host.base = turn.theme
+        host.root.scrolls.always = turn.bars
 
         // The root reads the frame: where the keyboard is, what closes, what a screen reader is told.
         let .Some(ix) = r.find_slot(RUN_WINDOW) else { continue }
@@ -150,7 +156,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         let layers: Vec<prim.Layer<Msg>> = []
         if move r.take_slot(ix) is .Some(lw) {
             layers = host.root.held_layers(lw.session.scene)
-            out = host.root.frame(mut lw.session.scene, prim.FrameIn { now }, layers, o.home)
+            out = host.root.frame(mut lw.session.scene, prim.FrameIn { now, still: turn.still }, layers, o.home)
             if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
             if turn.copy is .Some(text) { let _ = lw.sh.clipboard_write(text) }
             if turn.paste { pasted = lw.sh.clipboard_read() }

@@ -43,4 +43,4 @@ static frames stay here.
 ## The static frames
 
 Nothing on them presses. They are set in a fixed-width font, which the
-frames were measured for, so the words fit their boxes; in the window the kit's own font is used.
+frames were measured for, so the words fit their boxes; in the window the system's font is used.

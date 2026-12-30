@@ -33,7 +33,10 @@ system's own. Nothing of a pixel look, a brand or a font comes with it any more.
 
 - **The theme** is ten colours, a radius and the faces. What follows from them is worked out by functions beside it.
 - **Fonts**: none are copied into an app. Text is set in the system's; an app's own go into `RunOpts.fonts`, each in a slot its theme names.
-- **Icons** are the system's, by name, through the one function `icon`.
+- **Icons** all go through the one function `icon`, in a file of its own: the marks of the components are lines (Hugeicons' free set), any
+  other name is the system's symbol.
+- **Scrolling**: what scrolls has a scrollbar of the system's kind: there while it moves, wider under the pointer, to drag and to press.
+  `Turn.bars` and `Turn.still` take what `native` knows of the person's settings.
 - **`run`** takes `RunOpts.theme` (`light` is gone), and `turn.theme` changes it while the app runs.
 
 | Old | New |
@@ -48,9 +51,11 @@ system's own. Nothing of a pixel look, a brand or a font comes with it any more.
 | `SANS`, `SANS_MEDIUM`, `SANS_SEMIBOLD`, `SANS_TABULAR`, `MONO`, `OWN` | `t.faces.text`, `.strong`, `.bold`, `.digits`, `.mono`; a slot of yours |
 | `ink(v, size, face, color)`, `level(font)` | `text_style(v, t, size, face, color)`, `level(t, font)` |
 | `mark_glyph`, `bitmap`, `pixel_mark`, `morph` | `icon(v, key, symbol, color)` |
-| `faded_scroll` | `scroll_area`, or `v.scroll` |
+| `faded_scroll` | `scroll_area`, which has a scrollbar of the system's kind and takes the root and the theme |
+| `prim.scroller(v, key, s, thumb, radius, wrap)` | `prim.scroller(v, key, list, s, thumb, radius)`, which sends `RootMsg.Scroll` |
+| components for any `Msg` | those that scroll need `Msg: prim.Rooted`, as `run` does |
 | `march` | gone: `progress` below 0 is one whose end is not known |
-| `page`, `title` | `v.scroll` with `prim.screen` and a text with `prim.heading`, as `examples/tasks` does |
+| `page`, `title` | `scroll_area` with `prim.screen` and a text with `prim.heading`, as `examples/tasks` does |
 | `separator`, `alert`, `chip`, `tile` | gone: `rule`; a `notice` or your own box; `button` or `badge`; `segments` or `radio_group` |
 | `kbd` | gone: the option `keys` of a row and of a menu's entry |
 | a `paper` argument of `card`, `avatar`, `popover`, `menu_with` and others | gone |

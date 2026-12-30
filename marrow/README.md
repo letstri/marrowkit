@@ -8,7 +8,7 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 
 ```sh
 marrow new notes     # a new app; --bare: one window, with none of the kit. --name and --id, else it asks
-./marrow add table   # components, with the files, fonts and packages they need; with no name, the list
+./marrow add table   # components, with the files and packages they need; with no name, the list
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
 ./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
@@ -48,13 +48,13 @@ A program that calls `./marrow` may count on [its form](FORM.md).
 
 ## Adding components
 
-`marrow add dialog table` copies them into `kit/`, in the app's namespace, with every file of the kit they name, the fonts, and the packages
+`marrow add dialog table` copies them into `kit/`, in the app's namespace, with every file of the kit they name, and the packages
 they stand on. They are of the same commit of MarrowKit as the app's marrow: fetched once as one archive, whose SHA-256 marrow carries, and
 kept in `~/.cache/marrow`. The files are the app's from then on. `kit/kit.lock` holds the sum of each as it was given, so:
 
 The app needs no `init` and no `./marrow` for it: with the installed `marrow`, any Blood app that uses `ui` will do, found from any folder
 inside it. It is told when it runs another Blood than the kit is made with, and asked whether to pin that one. Where one line of the app's
-own opens the window with `ui.app.Runner.open`, the fonts are loaded after it; [the rest of the loop](../kit/README.md#starting-an-app-on-it)
+own opens the window with `ui.app.Runner.open`, [the rest of the loop](../kit/README.md#starting-an-app-on-it)
 is said to be missing until it is there.
 
 | A file in `kit/` | `marrow add` |
