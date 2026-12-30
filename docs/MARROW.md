@@ -85,7 +85,7 @@ The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit'
 
 ```blood fragment
 Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-Grant { via: ["marrow", "update"], caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+Grant { via: ["marrow", "update"], source: .Git { url: "https://github.com/wannabespace/marrowkit", path: "update" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
 ```
 
 What is there already is left as it is, so the command may be run again.
