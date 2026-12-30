@@ -16,7 +16,7 @@ blood pkg add https://github.com/wannabespace/marrowkit.git --path=update --bran
 blood pkg add https://github.com/wannabespace/marrowkit.git --path=marrow --branch=main --caps=Fs,Process,Env,Clock,Random,Stdio
 ```
 
-`native` knows where an application's files are. `marrow` builds and packs it. `update` is there because `marrow` needs it; [step 11](/start/updates) uses it.
+`native` knows where an application's files are. `marrow` builds and packs it. `update` is there because `marrow` needs it; [Update it](/start/updates) uses it.
 
 ## Find its files
 

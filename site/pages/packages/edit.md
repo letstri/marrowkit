@@ -1,20 +1,18 @@
 ---
-title: edit
+title: Text with undo
 code: edit
 line: A text with its caret, selection and undo, for a program that keeps or changes a draft.
-section: Every package
-order: 41
+section: For your app
+order: 45
 ---
 
-For a text field you do not need it: there are components of [one line](/components/text-field) and of [several](/components/textarea). It opens no window, so a server can use it too.
+In code this package is `edit`. For a text field you do not need it: there are components of [one line](/components/text-field) and of [several](/components/textarea). It opens no window, so a server can use it too.
 
 {{add edit}}
 
 ## A small example
 
-In your app write `edit.Editor`.
-
-```blood file=edit/README.md fence='test "the README'
+```blood file=examples/small/draft.blood region=draft
 ```
 
 ## Main parts

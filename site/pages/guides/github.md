@@ -1,7 +1,7 @@
 ---
 title: Release from GitHub
 line: Push a tag, and GitHub builds the app, signs it and makes a draft release.
-section: Release
+section: More on releasing
 order: 72
 ---
 
@@ -9,7 +9,7 @@ order: 72
 
 ## The command
 
-In your app's folder, which has `./marrow` since [step 9 of the path](/start/app):
+In your app's folder, which has `./marrow` since [Make it an application](/start/app):
 
 ```sh typed=once
 ./marrow ci

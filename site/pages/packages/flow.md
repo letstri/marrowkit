@@ -1,20 +1,30 @@
 ---
-title: flow
+title: Waiting for something
 code: flow
 line: For what an app waits for: a file, a program, an answer from a server.
-section: Every package
+section: For your app
 order: 42
 ---
 
-You need it when something takes a while. A component draws the waiting: [Loading placeholder](/components/suspense).
+In code this package is `flow`. You need it when something takes a while. [Suspense](/components/suspense) draws the waiting.
 
 {{add flow}}
 
 ## A small example
 
-A value asked for, and asked for again when that fails:
+Ask for a price. While it is on its way, it is pending:
 
-```blood file=flow/README.md fence="namespace demo"
+```blood file=examples/small/waits.blood region=ask
+```
+
+When it has come, give it over, and it can be shown:
+
+```blood file=examples/small/waits.blood region=comes
+```
+
+Or say why it did not:
+
+```blood file=examples/small/waits.blood region=fails
 ```
 
 ## Main parts

@@ -2,11 +2,11 @@
 title: The marrow command
 code: marrow
 line: It builds your app, signs it and packs it for download. Every command, and what you may write in ship.blood.
-section: Release
+section: More on releasing
 order: 74
 ---
 
-You type these in your app's folder; none of it goes into your app's code. [Step 9 of the path](/start/app) puts `./marrow` there.
+You type these in your app's folder; none of it goes into your app's code. [Make it an application](/start/app) puts `./marrow` there.
 
 ## Commands
 

@@ -5,7 +5,7 @@ section: Overview
 order: 30
 ---
 
-[Step 4 of the path](/start/components) puts them all in your app, as files in its `kit/` folder. After that, using one is a call: each page has it.
+[Add components](/start/components) puts them all in your app, as files in its `kit/` folder. After that, using one is a call: each page has it.
 
 ## Which to use
 

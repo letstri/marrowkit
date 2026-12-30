@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
-const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.json"), "utf8")) as { side: { name: string; to: string; groups: { name: string; pages: { path: string; title: string; under?: true; step?: number }[] }[] }[]; doors: { name: string }[] }
+const site = JSON.parse(readFileSync(join(import.meta.dirname, "../.gen/site.json"), "utf8")) as { side: { name: string; to: string; groups: { name: string; pages: { path: string; title: string; under?: true }[] }[] }[]; doors: { name: string }[] }
 const groups = site.side.flatMap((s) => s.groups)
 const paths = ["/", ...groups.flatMap((g) => g.pages.map((p) => p.path))]
 const tab = (browser: string) => (browser === "webkit" ? "Alt+Tab" : "Tab")
@@ -148,11 +148,11 @@ test.describe("with JavaScript off", () => {
     await page.getByText("Menu", { exact: true }).first().click()
     const menu = page.getByRole("navigation", { name: "Menu" })
     await expect(menu.getByRole("link", { name: "Card", exact: true })).toBeVisible()
-    await expect(menu.getByRole("link", { name: "route", exact: true })).toHaveCount(0)
+    await expect(menu.getByRole("link", { name: "Screens and Back", exact: true })).toHaveCount(0)
     await menu.getByRole("link", { name: "Packages" }).click()
     await page.getByText("Menu", { exact: true }).first().click()
-    await menu.getByRole("link", { name: "route", exact: true }).click()
-    await expect(page.getByRole("heading", { level: 1, name: "route" })).toBeVisible()
+    await menu.getByRole("link", { name: "Screens and Back", exact: true }).click()
+    await expect(page.getByRole("heading", { level: 1, name: "Screens and Back" })).toBeVisible()
   })
 })
 
@@ -169,16 +169,13 @@ test("previous and next go through a section and then into the next one", async 
     }
   }
   await page.goto("/packages/prim/all")
-  await expect(ways.getByRole("link")).toHaveText(["Previous prim"])
+  await expect(ways.getByRole("link")).toHaveText(["Previous How controls behave"])
 })
 
-test("the path is numbered from its first page to its last, and each page leads to the next", async ({ page }) => {
-  const path = groups.flatMap((g) => g.pages.filter((p) => p.step))
-  expect(path.map((p) => p.step)).toEqual(path.map((_, i) => i + 1))
+test("the path leads from its first page to its last, each to the next", async ({ page }) => {
+  const path = groups.filter((g) => ["Begin", "Build", "Release"].includes(g.name)).flatMap((g) => g.pages)
   await page.goto(path[0].path)
-  await expect(page.locator(".docs > .side .step")).toHaveText(path.map((p) => `${p.step} `))
   for (const [i, p] of path.entries()) {
-    await expect(page.locator(".crumb")).toHaveText(new RegExp(`, step ${i + 1} of ${path.length}$`))
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(p.title)
     if (path[i + 1]) await page.getByRole("navigation", { name: "Before and after" }).locator("a[rel=next]").click()
   }
@@ -249,8 +246,8 @@ test("the search finds a component, a function and a word by the keyboard alone,
     ["radio group", "Radio group", /\/components\/radio-group$/],
     ["round_trips", /^route reference/, /\/packages\/route\/all#round-trips$/],
     ["route.Pattern", /^route reference/, /\/packages\/route\/all#pattern$/],
-    ["prim", /^prim$/, /\/packages\/prim$/],
-    ["reactive", /^rx$/, /\/packages\/rx$/],
+    ["prim", /^How controls behave$/, /\/packages\/prim$/],
+    ["reactive", /^Values worked out from others$/, /\/packages\/rx$/],
     ["memoised", /./, /\/packages\//],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")
@@ -492,4 +489,19 @@ test("the server: one address a page, and those that lead nowhere", async ({ req
   expect(await leads("/install?a=b", "www.marrowkit.com")).toEqual([308, "https://marrowkit.com/install?a=b"])
   expect((await leads(`${baseURL}//nowhere.test/`))[1]).toBe("/nowhere.test")
   for (const gone of ["/r/button.json", "/play/tasks", "/compiler/errors", "/nope", "/package.json", "/../host.ts", "/%2e%2e/host.ts"]) expect((await leads(gone))[0], gone).toBe(404)
+})
+
+test("in a reference a type stands over its methods", async ({ page }) => {
+  for (const path of ["/components/theme", "/components/button", "/packages/prim/all"]) {
+    await page.goto(path)
+    const wrong = await page.locator(".items details").evaluateAll((all) => {
+      let type = ""
+      return all.flatMap((d) => {
+        const name = d.querySelector("code")!.textContent!
+        if (!d.hasAttribute("data-part")) { type = name; return [] }
+        return name.startsWith(type + ".") ? [] : [`${name} under ${type}`]
+      })
+    })
+    expect(wrong, path).toEqual([])
+  }
 })

@@ -13,7 +13,7 @@ Every command of [the path](/start) adds one thing to the folder you are in, so 
 
 ## You want to build and release an app you have
 
-It can be any Blood app with a window. Its `package.blood` needs a `version`, and Blood has to be pinned: `blood toolchain use {{figure blood}}`. Then add `update` and `marrow`, write `ship.blood` and build: [step 9](/start/app).
+It can be any Blood app with a window. Its `package.blood` needs a `version`, and Blood has to be pinned: `blood toolchain use {{figure blood}}`. Then add `update` and `marrow`, write `ship.blood` and build: [Make it an application](/start/app).
 
 ## You want one package
 

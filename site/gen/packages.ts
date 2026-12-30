@@ -25,9 +25,9 @@ export const parts: Record<string, () => Block[]> = {
 
 /** A page for every public item of a package, with what is written over it. */
 export const lists = (pages: Page[]): Page[] => PACKAGES.map((name) => {
-  const { section, from } = pages.find((p) => p.path === "/packages/" + name)!
+  const { section, from, title } = pages.find((p) => p.path === "/packages/" + name)!
   return {
     path: `/packages/${name}/all`, title: `${name} reference`, code: name, line: "Each function and type: how it is declared and what it does.", section, from, under: true,
-    blocks: [{ prose: `How to add and use it: [${name}](/packages/${name}).` }, ...reference(every.get(name)!)],
+    blocks: [{ prose: `How to add and use it: [${title}](/packages/${name}).` }, ...reference(every.get(name)!)],
   }
 })
