@@ -1,0 +1,195 @@
+namespace form
+
+// The rules of a form, with no window: a sign-up form and a list that grows, as an app has them.
+
+@derive(Copy, Eq, Show)
+enum Field { Name, Pass, Again }
+
+struct SignUp { name: str = "", pass: str = "", again: str = "" }
+
+/// The whole of the form's checks: one function of its values.
+fn check(v: SignUp) -> Vec<(Field, str)> {
+    let wrong: Vec<(Field, str)> = []
+    say(mut wrong, Field.Name, if v.name.trim().is_empty() { "A name is needed." } else { "" })
+    say(mut wrong, Field.Pass, if v.pass.len() < 8 { "At least 8 characters." } else { "" })
+    say(mut wrong, Field.Again, if v.again != v.pass { "The two passwords differ." } else { "" })
+    wrong
+}
+
+test "nothing shows while a field is typed in for the first time, and it shows once it is left" {
+    let v = SignUp {}
+    let f: Form<Field> = Form {}
+    v.pass = "abc"
+    f.edit(.Pass)
+    assert f.error(.Pass, check(v)) == ""
+    f.leave(.Pass)
+    assert f.error(.Pass, check(v)) == "At least 8 characters."
+    // The others were not touched: nothing is said of them.
+    assert f.error(.Name, check(v)) == "" && f.error(.Again, check(v)) == ""
+}
+
+test "an error shown goes at once as the field is mended, and comes back as it breaks" {
+    let v = SignUp { pass: "abc" }
+    let f: Form<Field> = Form {}
+    f.edit(.Pass)
+    f.leave(.Pass)
+    v.pass = "abcdefgh"
+    f.edit(.Pass)
+    assert f.error(.Pass, check(v)) == ""
+    v.pass = "abcdefg"
+    f.edit(.Pass)
+    assert f.error(.Pass, check(v)) == "At least 8 characters."
+}
+
+test "tabbing through an empty form blames nobody" {
+    let f: Form<Field> = Form {}
+    f.leave(.Name)
+    f.leave(.Pass)
+    assert f.error(.Name, check(SignUp {})) == "" && !f.dirty()
+}
+
+test "a field's error follows another field with no link between them" {
+    let v = SignUp { name: "ada", pass: "abcdefgh", again: "abcdefgh" }
+    let f: Form<Field> = Form {}
+    f.edit(.Again)
+    f.leave(.Again)
+    assert f.error(.Again, check(v)) == ""
+    v.pass = "abcdefgh1"
+    f.edit(.Pass)
+    assert f.error(.Again, check(v)) == "The two passwords differ."
+}
+
+test "a submit shows every error and names the first wrong field; a sound one goes once" {
+    let v = SignUp { pass: "abcdefgh", again: "abcdefgh" }
+    let f: Form<Field> = Form {}
+    assert f.submit(check(v)) == Submit.Wrong { at: Field.Name, why: "A name is needed." }
+    assert f.error(.Name, check(v)) == "A name is needed." && !f.sending
+    v.name = "ada"
+    f.edit(.Name)
+    assert f.submit(check(v)) == Submit.Go && f.sending
+    // Pressed twice.
+    assert f.submit(check(v)) == Submit.Busy && f.sending
+    f.reset()
+    assert !f.sending && !f.dirty() && f.error(.Name, check(SignUp {})) == ""
+}
+
+test "a second press while it is sent changes nothing, even if a value is wrong by now" {
+    let v = SignUp { name: "ada", pass: "abcdefgh", again: "abcdefgh" }
+    let f: Form<Field> = Form {}
+    assert f.submit(check(v)) == Submit.Go
+    v.name = ""
+    f.edit(.Name)
+    assert f.submit(check(v)) == Submit.Busy && f.sending
+}
+
+test "a submit that failed as a whole says why until the next change or submit" {
+    let v = SignUp { name: "ada", pass: "abcdefgh", again: "abcdefgh" }
+    let f: Form<Field> = Form {}
+    let _ = f.submit(check(v))
+    f.fail("The server did not answer.")
+    assert !f.sending && f.said == "The server did not answer." && f.error(.Name, check(v)) == ""
+    f.edit(.Name)
+    assert f.said == ""
+    let _ = f.submit(check(v))
+    f.fail("The server did not answer.")
+    assert f.submit(check(v)) == Submit.Go && f.said == ""
+}
+
+test "what a server says of a field shows at once, until the field is changed or the form is sent again" {
+    let v = SignUp { name: "ada", pass: "abcdefgh", again: "abcdefgh" }
+    let f: Form<Field> = Form {}
+    let _ = f.submit(check(v))
+    f.refuse(.Name, "ada is taken.")
+    f.refuse(.Pass, "This password has leaked.")
+    assert !f.sending && f.error(.Name, check(v)) == "ada is taken." && f.error(.Pass, check(v)) == "This password has leaked."
+    v.name = "ada2"
+    f.edit(.Name)
+    assert f.error(.Name, check(v)) == "" && f.error(.Pass, check(v)) == "This password has leaked."
+    // The server is asked again: only it knows whether it still refuses.
+    assert f.submit(check(v)) == Submit.Go && f.error(.Pass, check(v)) == ""
+}
+
+test "it is dirty from the first change until it is reset, and a refusal alone changes nothing" {
+    let f: Form<Field> = Form {}
+    f.refuse(.Name, "ada is taken.")
+    let _ = f.ask(.Name)
+    assert !f.dirty()
+    f.edit(.Name)
+    f.fail("No answer.")
+    assert f.dirty()
+    f.reset()
+    assert !f.dirty() && !f.sending && f.said == "" && f.error(.Name, []) == ""
+}
+
+test "a check that is out does not hold a submit, and its answer is not heard once the form starts over" {
+    let v = SignUp { name: "ada", pass: "abcdefgh", again: "abcdefgh" }
+    let f: Form<Field> = Form {}
+    f.edit(.Name)
+    let ticket = f.ask(.Name)
+    assert f.submit(check(v)) == Submit.Go
+    f.reset()
+    assert !f.asking(.Name) && !f.answer(.Name, ticket, "ada is taken.") && f.error(.Name, []) == ""
+    // Nor is it taken for the answer to the next question.
+    assert f.ask(.Name) != ticket && !f.answer(.Name, ticket, "ada is taken.") && f.asking(.Name)
+}
+
+test "say adds nothing for an empty reason, and why is the first thing said of a field" {
+    let wrong: Vec<(Field, str)> = []
+    say(mut wrong, Field.Pass, "")
+    say(mut wrong, Field.Pass, "Too short.")
+    say(mut wrong, Field.Pass, "Too plain.")
+    assert wrong.len() == 2 && why(wrong, Field.Pass) == "Too short." && why(wrong, Field.Name) == ""
+}
+
+test "an old answer never wins: a change or a newer question outdates it" {
+    let f: Form<Field> = Form {}
+    f.edit(.Name)
+    let first = f.ask(.Name)
+    assert f.asking(.Name)
+    let second = f.ask(.Name)
+    assert !f.answer(.Name, first, "taken") && f.asking(.Name)
+    assert f.answer(.Name, second, "") && !f.asking(.Name)
+    let third = f.ask(.Name)
+    f.edit(.Name)
+    assert !f.asking(.Name) && !f.answer(.Name, third, "taken") && f.error(.Name, []) == ""
+    // One that counts shows at once, though the field was never left.
+    let fourth = f.ask(.Name)
+    assert f.answer(.Name, fourth, "ada is taken.") && f.error(.Name, []) == "ada is taken."
+}
+
+// A list that grows: a row is named by its own id, so removing one moves nothing.
+
+@derive(Copy, Eq, Show)
+enum Var { Name(u64), Value(u64) }
+
+struct Row { id: u64, name: str = "", value: str = "" }
+
+fn check_rows(rows: Vec<Row>) -> Vec<(Var, str)> {
+    let wrong: Vec<(Var, str)> = []
+    for r in rows {
+        let twice = rows.any(|o| o.id != r.id && o.name == r.name)
+        say(mut wrong, Var.Name(r.id), if r.name.is_empty() { "A variable needs a name." } else if twice { "${r.name} is there twice." } else { "" })
+    }
+    wrong
+}
+
+test "a row's error stays with the row when one before it is removed" {
+    let rows: Vec<Row> = [Row { id: 1, name: "A" }, Row { id: 2, name: "" }, Row { id: 3, name: "A" }]
+    let f: Form<Var> = Form {}
+    f.edit(.Name(3))
+    f.leave(.Name(3))
+    assert f.error(.Name(3), check_rows(rows)) == "A is there twice." && f.error(.Name(2), check_rows(rows)) == ""
+    rows.retain(|r| r.id != 2)
+    assert f.error(.Name(3), check_rows(rows)) == "A is there twice."
+    rows.retain(|r| r.id != 1)
+    assert f.error(.Name(3), check_rows(rows)) == "" && f.submit(check_rows(rows)) == Submit.Go
+}
+
+test "a row that a server refused and that is then removed does not hold the next submit" {
+    let rows: Vec<Row> = [Row { id: 1, name: "A" }, Row { id: 2, name: "B" }]
+    let f: Form<Var> = Form {}
+    assert f.submit(check_rows(rows)) == Submit.Go
+    f.refuse(.Name(2), "B is not allowed.")
+    rows.retain(|r| r.id != 2)
+    assert f.error(.Name(1), check_rows(rows)) == "" && f.submit(check_rows(rows)) == Submit.Go
+}
