@@ -98,8 +98,8 @@ function contents(): Map<string, Buffer> {
   }
   for (const f of kit) lines.push(`file ${f} ${needs.get(f)!.join(",") || "-"} ${PACKAGES.filter((p) => new RegExp(`(?<![\\w.])${p}\\.`).test(bare(read("kit/" + f)))).join(",") || "-"}`)
   for (const name of PACKAGES) {
-    const line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line
-    lines.push(`package ${name} ${line ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", UNLISTED.includes(name) && "unlisted", line && draws(name) && "window", ...(line ? allows(name) : [])].filter(Boolean).join(",") || "-"} ${line ?? "Blood's own"}`)
+    const ours = LAYERED.includes(name), line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line ?? (ours ? "inner: what others of MarrowKit stand on" : "Blood's own")
+    lines.push(`package ${name} ${ours ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", UNLISTED.includes(name) && "unlisted", ours && draws(name) && "window", ...(ours ? allows(name) : [])].filter(Boolean).join(",") || "-"} ${line}`)
   }
   const sources = files.map((f) => read("examples/tasks/" + f)), parts = whole(from(sources.join("\n")))
   lines.push("starter " + parts.join(","))

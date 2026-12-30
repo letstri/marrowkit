@@ -15,7 +15,7 @@ Components are files you copy into your app. They are yours from then on: to cha
 In the app's folder, or in any folder inside it:
 
 ```sh typed=step
-marrow add button text-field menu dialog toaster focus-ring
+marrow add button text-field menu dialog list scroll-area toaster focus-ring
 ```
 
 Their files are in `kit/` now, and what they need came along. `marrow add` alone lists all there are.
