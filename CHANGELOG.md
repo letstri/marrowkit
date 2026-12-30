@@ -9,11 +9,11 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   [how](https://marrowkit.com/packages/async).
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
-  `./marrow ci` writes a GitHub workflow that does the same.
+  `./marrow workflow` writes a GitHub workflow that does the same.
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `update` takes an AppImage by it:
   [Shipping](docs/SHIPPING.md#linux).
 - **Windows, early**: an app runs, is packed as an installer and a zip, and updates itself on Windows 10 22H2 and 11, x86-64. A certificate is optional:
-  [what works, what was proved and what a person sees without one](docs/SHIPPING.md#windows). `marrow pack` leaves it for another to sign, and `marrow ci` writes its job.
+  [what works, what was proved and what a person sees without one](docs/SHIPPING.md#windows). `marrow pack` leaves it for another to sign, and `marrow workflow` writes its job.
 - **Names for screen readers**: every control of the kit has its words as a name and not only as a value, so Windows says them. A loop of your own calls
   `prim.names(mut v)` last in `draw`; the kit's `run` does.
 - **macOS from Linux**: `marrow build --for macos` makes, signs, notarizes and packages the macOS app there, with parts made once on a Mac and
@@ -22,9 +22,9 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
 - **marrow's commands**: `marrow new` begins an app anywhere, from [a template](https://marrowkit.com/templates) of one short file, and `marrow init` gives marrow to one that exists; `marrow add` copies
   components with what they need into any Blood app with a window, with nothing to set up first; `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the
-  feed); `./marrow build --app` the application alone. `sign`, `notarize`, `package`, `pack` and `rollback` are its single steps.
+  feed); `./marrow build --app` the application alone. `seal`, `notarize`, `package`, `pack` and `withdraw` are its single steps.
   `build` signs and notarizes by itself with the Developer ID of the keychain, or with the `APPLE_*` variables, else for this Mac alone.
-  marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow `./marrow ci` writes runs itself.
+  marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow `./marrow workflow` writes runs itself.
 - **Updates**: a look that reaches nobody is tried again after 5, 15 and 30 minutes, and the six hours between looks count
   the time a computer slept. `Updates.open`, `check`, `tick` and `wait_ms` now need `std.sys.Clock` beside what they needed.
 - **The system around an app**: `native` has windows kept where they were, the menu bar, context menus, the tray, notifications, the
@@ -172,6 +172,7 @@ different. These public names changed, each because the old one misled or was no
 | `native` | `turn(…)` | it needs `std.sys.Random` too | it seals the secrets of an app in Flatpak or Snap |
 | `prim` | `switches(v, on)` | `v.describe_switch(on)` | Blood 0.0.26's `ui` does it for any node |
 | `prim` | `event_of(v)`, `v.on_input(…)`, `pass_on(v, was)` | `hears(v, …)` | one call adds a handler after the node's first (Blood 0.0.26) |
+| `marrow` | `./marrow sign`, `./marrow ci`, `./marrow rollback` | `./marrow seal`, `./marrow workflow`, `./marrow withdraw` | the old words are the installed `marrow`'s own, for MarrowKit Release. Run `./marrow launcher`, and `./marrow workflow --force` once |
 | `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
 | `edit` | `Editor.wrap(mark)` | `Editor.toggle_wrap(mark)` | it also removes the marks when they are there |
 | `edit` | `Editor.landed(delta)` | `Editor.sync_after(delta)`; `Editor.undo()` and `Editor.redo()` are new | says what it does; undo and redo no longer need the document's own call |
@@ -265,7 +266,7 @@ An app with a loop of its own keeps the calls it had, under the names below.
   has them. `.Dark` and `.Light` name no package.
 - A node's events go to its first `View.on_input` alone, whatever it replies. What listens to a node after another does it with
   `prim.hears`, in place of `prim.event_of` and `prim.pass_on`, which are gone. A copy of the kit needs the new one.
-- `./marrow ci` writes nothing for MarrowKit Cloud any more: delete `.github/give-files.sh`. The inputs `build` and `upload` are gone.
+- Nothing is written for MarrowKit Release any more: delete `.github/give-files.sh`. The inputs `build` and `upload` are gone.
 
 ### If you fetched it before 29 December 2026
 

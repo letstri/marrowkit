@@ -31,7 +31,7 @@ marrow build ──> app.zip, feed.json, feed.json.sig ──> your host (base_u
 - **A few first.** `--rollout steps` signs the feed for 5, 25 and 50 in a hundred beside the whole. You go from one to the
   next by serving another file. A person who asks gets it at any share but 0.
 - **Taking a release back.** Serve the earlier feed again: nobody new gets the bad one, and nobody is moved down. To move
-  people down, `marrow rollback <build> --to <the earlier feed> --from <the one served now>`; the earlier files must still be there.
+  people down, `marrow withdraw <build> --to <the earlier feed> --from <the one served now>`; the earlier files must still be there.
 - **A build that does not start well** (its loop ends before five seconds) is swapped back by itself and not tried again.
 
 ### What the host has to do
@@ -80,7 +80,7 @@ Known gaps:
 
 `marrow-seal` ([seal/README.md](../seal/README.md)) signs it on Linux, a step at a time, with nothing of the project there: no `ship.blood`, no hook, no
 program of the bundle, no Blood. The files it makes are named `{name}-{version}-{arch}.{ext}`, whatever `artifact` in `ship.blood` says.
-[MarrowKit Cloud](https://marrowkit.com/cloud) does that for you: the app's page there gives its workflow, and so does `marrow cloud ci`.
+[MarrowKit Release](https://marrowkit.com/release) does that for you: the app's page there gives its workflow, and so does `marrow ci`.
 
 ## Linux
 
@@ -89,7 +89,7 @@ Each system's release is made on itself, but that Linux can make the Mac's too (
 is needed.
 
 ```sh
-./marrow ci                              # on any machine: writes .github/install-linux.sh, with the workflow
+./marrow workflow                        # on any machine: writes .github/install-linux.sh, with the workflow
 sudo sh .github/install-linux.sh         # what a window is built with, on Debian and Ubuntu, 22.04 or newer
 ./marrow key                             # once in an app's life
 ./marrow build                         # dist/Notes-0.1.0-x64.AppImage, .deb, SHA256SUMS-linux-x64.txt, the feed and its .sig
@@ -118,7 +118,7 @@ where it goes into every copy. Three things are signed, each in words that say w
 - the **AppImage**, by a seal in its last 512 bytes: the app's id, version, build and the SHA-256 of all before it;
 - the **feed**, by `<feed>.sig`: the app's id and the feed's SHA-256. Its last line is the signature; the one before names the feed, for a host to
   pair the two by, and no app believes it;
-- the feeds for each share, and the one of a rollback, in the same way.
+- the feeds for each share, and the one of a withdrawal, in the same way.
 
 The .deb is held by its checksum in the signed feed. An installed app proves its own file, the feed, the download, and that file again where it stands,
 as on a Mac, and the old one before it goes back. Two have to agree each time: the system's OpenSSL and Blood's own Ed25519, which nobody has audited.
@@ -127,7 +127,7 @@ Without the key a release is made and says **NOT SIGNED**, has no `.sig`, and no
 What is weaker than on a Mac, and cannot be otherwise: nobody can revoke a key, as Apple can a certificate, and nobody has looked at the app. A key that leaks gives
 whoever has it and the host every install; one that is lost ends updates for every copy there is. So it is kept twice, and not where the app is built:
 
-**Building and signing are two steps.** `./marrow build --key -` builds and signs nothing. `./marrow sign` takes `dist`, on that machine or another, holds
+**Building and signing are two steps.** `./marrow build --key -` builds and signs nothing. `./marrow seal` takes `dist`, on that machine or another, holds
 each file to the feed made for it, and signs. It compiles `ship.blood` and nothing of the app. The workflow does it so: the job that builds has no key, and the job that has the key builds nothing.
 
 **The workflow.** `linux` builds for x86_64 and arm64 beside each other, on GitHub's machines of each; `linux-signed` signs what each made. One that fails takes nothing
@@ -180,11 +180,11 @@ no release is made. To go back to none, take the word out.
 **Proved** by `.github/workflows/windows.yml` on GitHub's Windows Server 2025: every test of the packages, the kit and the examples; windows opened, pressed, typed in and scaled from 100 to 175 %;
 what a screen reader is told; the title bar, the tray, menus, notifications, file panels, shortcuts and sign-in; an app installed, updated, taken back and removed, each forgery refused, and
 the updates from no certificate to one, from one to one and back to none, with a certificate made for the test; an app packed there, signed on Linux, and then installed and updated on Windows;
-the steps of the workflow `marrow ci` writes; and `install.ps1`, against a host made for the test. **Not proved**: a person's own Windows 10 or 11, a real certificate, SmartScreen's warning itself, a
+the steps of the workflow `marrow workflow` writes; and `install.ps1`, against a host made for the test. **Not proved**: a person's own Windows 10 or 11, a real certificate, SmartScreen's warning itself, a
 graphics card, two displays, 200 %, an input method, Windows on ARM.
 
-**Without a Windows machine of yours**: `./marrow ci` writes its job into the GitHub workflow, with `.github/install-windows.ps1`, which finds what a window is built with. A signed run takes the one
-secret Linux does, `MARROW_LINUX_KEY`. For a certificate there, give the job `windows-signed` `MARROW_WINDOWS_SIGNER` and what it reads: `./marrow ci` keeps your change.
+**Without a Windows machine of yours**: `./marrow workflow` writes its job into the GitHub workflow, with `.github/install-windows.ps1`, which finds what a window is built with. A signed run takes the one
+secret Linux does, `MARROW_LINUX_KEY`. For a certificate there, give the job `windows-signed` `MARROW_WINDOWS_SIGNER` and what it reads: `./marrow workflow` keeps your change.
 
 **The command**: `irm https://marrowkit.com/install.ps1 | iex` puts `marrow` in `%LOCALAPPDATA%\marrow\bin`, with no administrator. In an app begun on another system `sh marrow build`, in Git Bash,
 is what `marrow build` is. `./marrow pack` leaves an app [for another to sign](#built-here-signed-elsewhere); one whose releases have a certificate's signature is not packed yet. [What of the system is missing](NATIVE.md#limits).

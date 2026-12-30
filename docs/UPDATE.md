@@ -55,7 +55,7 @@ them are served from that folder. Nothing is assumed of the folder's path, nor o
 - **A share.** A feed's `rollout` is how many installs in a hundred take it by themselves. Each keeps a number of its own, never
   sent. A person who asks does not wait for it, except at 0, which holds a release back from everyone.
 - **Another channel**: `Settings.channel`.
-- **Older only when signed for**: `marrow rollback <build> --to <the earlier feed> --from <the one served now>` signs a feed that takes builds back.
+- **Older only when signed for**: `marrow withdraw <build> --to <the earlier feed> --from <the one served now>` signs a feed that takes builds back.
 
 What somebody could do to it, and what not: [Shipping an app](SHIPPING.md#what-somebody-could-do-to-it).
 

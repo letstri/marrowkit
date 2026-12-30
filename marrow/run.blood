@@ -23,8 +23,8 @@ priv const FLAGS: str = "  --app                   build: the application alone,
   --notes <file>          what is new, as plain text in the feed
   --rollout <n>           the share of installs, in a hundred, that take it by themselves; \"steps\" signs a feed
                           for 5, 25 and 50 too, for a host to go through
-  --from <file>           the feed served now, which a rollback has to be newer than, when it is not in dist
-  --force                 ci: write marrow's workflow over one that was changed by hand
+  --from <file>           the feed served now, which withdraw's has to be newer than, when it is not in dist
+  --force                 workflow: write marrow's workflow over one that was changed by hand
   --no-timestamp          sign without Apple's clock, to try things with no network: the notary refuses it
 
 Signing takes these variables too, a file's path or what is in it as base64:
@@ -84,7 +84,7 @@ priv fn stopped(args: Vec<str>, s: Stop) -> u8 needs { std.sys.Stdio } {
 const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--template", "--for", "--parts"]
 
 /// The commands that make or sign something for one system, so the app has to be for that system.
-const FOR_ONE_SYSTEM: Vec<str> = ["build", "pack", "sign", "notarize", "package", "rollback"]
+const FOR_ONE_SYSTEM: Vec<str> = ["build", "pack", "seal", "notarize", "package", "withdraw"]
 
 /// Stops when a flag that takes a value has none. What follows such a flag is its value, never
 /// another flag. Nothing after "--" is looked at.
@@ -142,10 +142,10 @@ priv fn run_command(
             }
         },
         "pack" => pack(app, c)?,
-        "sign" => if c.makes == .Windows { sign_windows(app, c, who)? } else if linux { sign_linux(app, c, who)? } else { sign_mac(app, c, who)? },
+        "seal" => if c.makes == .Windows { sign_windows(app, c, who)? } else if linux { sign_linux(app, c, who)? } else { sign_mac(app, c, who)? },
         "notarize" => {
             if linux {
-                fail Stop { why: "Linux has no notary: ./marrow sign with the app's key is all there is", code: 2 }
+                fail Stop { why: "Linux has no notary: ./marrow seal with the app's key is all there is", code: 2 }
             }
             notarize_mac(app, c, profile)?
         },
@@ -157,13 +157,13 @@ priv fn run_command(
             if linux { package_linux(app, c)? } else { package_mac(app, c, who, profile)? }
             summary(app, c, if linux { "-" } else { who }, profile)?
         },
-        "rollback" => rollback(app, c, who)?,
+        "withdraw" => withdraw(app, c, who)?,
         "config" => config(app, c, plan)?,
-        "ci" => {
+        "workflow" => {
             // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
             let top = capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
-            let file = ci(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/ci", args.contains("--force"))?
-            ci_next(c.dir, file, app.systems)
+            let file = write_workflow(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/workflow", args.contains("--force"))?
+            workflow_next(c.dir, file, app.systems)
         },
         "add" => add(c, "")?,
         "launcher" => {
@@ -201,7 +201,7 @@ priv fn require_buildable(c: Ctx) needs { std.sys.Fs } fails { Stop } {
     if c.makes == .Mac && on_linux() {
         let why = needs_mac(read("${c.dir}/package.blood")?)
         if !why.is_empty() {
-            fail Stop { why, code: 2, next: "build it on a Mac, or on a runner that is one: ./marrow ci writes the workflow" }
+            fail Stop { why, code: 2, next: "build it on a Mac, or on a runner that is one: ./marrow workflow writes the workflow" }
         }
     }
 }
@@ -212,18 +212,18 @@ priv fn by_key(c: Ctx) -> bool { c.makes != .Mac }
 /// How a command signs. A Linux app is signed with its own key, whose file `who` then is; `build --app` leaves the application ad
 /// hoc, as what signs nothing is.
 ///
-/// What people install by, `rollback`'s feed, is believed from a Developer ID alone.
+/// What people install by, `withdraw`'s feed, is believed from a Developer ID alone.
 priv fn plan_for(app: App, c: Ctx, verb: str) -> Signing needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
     if c.makes == .Windows {
-        if verb == "notarize" { fail Stop { why: "Windows has no notary: ./marrow sign with the app's key is all there is", code: 2 } }
+        if verb == "notarize" { fail Stop { why: "Windows has no notary: ./marrow seal with the app's key is all there is", code: 2 } }
     }
     if by_key(c) { return Signing { who: key_path(app, c) } }
-    if !(verb is "build" | "sign" | "notarize" | "package" | "rollback" | "config") || c.args.contains("--app") { return Signing {} }
+    if !(verb is "build" | "seal" | "notarize" | "package" | "withdraw" | "config") || c.args.contains("--app") { return Signing {} }
     if verb == "notarize" { return plan_check(c)? }
     let plan = plan_signing(c)?
-    if verb == "sign" || verb == "rollback" { plan.check = .None }
+    if verb == "seal" || verb == "withdraw" { plan.check = .None }
     if plan.who == "-" {
-        if verb == "rollback" || !flag_value(c.args, "--profile").is_empty() {
+        if verb == "withdraw" || !flag_value(c.args, "--profile").is_empty() {
             fail Stop { why: "that needs a Developer ID Application to sign with, and there is none", code: 2, next: "./marrow doctor says how to get one" }
         }
         return plan
@@ -336,7 +336,7 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
         say(read("${c.dist}/${names[2]}")?.trim())
         say("They open on Linux with glibc ${f.min_os} or newer, on ${if f.arch == "x64" { "x86-64" } else { "arm64" }}.")
         if who == "-" {
-            say("NOT SIGNED: people can open these, but no installed app takes them as an update, and there is no proof of who made them. ./marrow key makes a key, once; then ./marrow sign.")
+            say("NOT SIGNED: people can open these, but no installed app takes them as an update, and there is no proof of who made them. ./marrow key makes a key, once; then ./marrow seal.")
         } else {
             say("Signed with ${who}: installed apps take it from nobody else.")
             if app.base_url.is_empty() {

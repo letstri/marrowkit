@@ -104,16 +104,16 @@ const two = release("42", "0.1.1", "--notes", "notes.txt", "--rollout", "steps",
   holds("a release with no key says what it is not", must("package", "--build-number", "42", "--dist", two, "--notes", "notes.txt", "--rollout", "steps", "--key", "-").includes(words))
   same("and has no signature", readdirSync(two).filter((f) => f.endsWith(".sig")), [])
   chmodSync(key, 0o644)
-  const open = marrow("sign", "--dist", two)
+  const open = marrow("seal", "--dist", two)
   holds("a key others can read is not used", open.code === 2 && open.out.includes("chmod 600"), open.out)
   chmodSync(key, 0o600)
   const theirs = join(tmp, "other.pem")
   writeFileSync(theirs, other.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 })
-  const wrong = marrow("sign", "--dist", two, "--key", theirs)
+  const wrong = marrow("seal", "--dist", two, "--key", theirs)
   holds("another's key does not sign", wrong.code === 2 && wrong.out.includes("is not the key ship.blood names"), wrong.out)
-  must("sign", "--dist", two)
+  must("seal", "--dist", two)
   const before = readFileSync(join(two, imageName("0.1.1")))
-  must("sign", "--dist", two)
+  must("seal", "--dist", two)
   same("signed twice it is signed once", sum(readFileSync(join(two, imageName("0.1.1")))), sum(before))
 }
 {
@@ -263,7 +263,7 @@ async function refused(what: string, why: string, fetched = false) {
   await until("once it is well the old one goes", () => left(m).length === 0, m)
   await quit(m)
 
-  must("rollback", "42", "--to", join(one, FEED), "--from", join(two, FEED), "--dist", join(tmp, "back"))
+  must("withdraw", "42", "--to", join(one, FEED), "--from", join(two, FEED), "--dist", join(tmp, "back"))
   served = { ...first, ...files(join(tmp, "back")) }
   // As of an app that ended in the middle of a proof: no process has this number.
   mkdirSync(join(m.up, "proof-99999999"))
@@ -285,8 +285,8 @@ async function refused(what: string, why: string, fetched = false) {
   const theirs = join(tmp, "theirs.json")
   writeFileSync(theirs, first[FEED])
   writeFileSync(theirs + ".sig", signWith(null, Buffer.from("marrow feed 1\n" + ID + "\n" + sum(first[FEED]) + "\n"), other).toString("base64"))
-  const r = marrow("rollback", "42", "--to", theirs, "--from", join(two, FEED), "--dist", join(tmp, "none"))
-  holds("a rollback to a feed another signed is refused", r.code === 2 && r.out.includes("not signed with the key"), r.out)
+  const r = marrow("withdraw", "42", "--to", theirs, "--from", join(two, FEED), "--dist", join(tmp, "none"))
+  holds("a withdrawal to a feed another signed is refused", r.code === 2 && r.out.includes("not signed with the key"), r.out)
 }
 
 // ---- What is not the maker's

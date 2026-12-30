@@ -283,46 +283,46 @@ holds("but one is named", with_ids(one + other, "config", "--identity", "B Maker
 holds("with none and a profile it is refused before anything is built", with_ids("", "build", "--profile", "notes").code === 2)
 rmSync(join(bin, "security.asked"))
 holds("--ad-hoc looks for none", with_ids(one, "config", "--ad-hoc").out.includes("signs as   -") && !existsSync(join(bin, "security.asked")))
-// ---- marrow ci: the workflow, written once and written again
+// ---- marrow workflow: the workflow, written once and written again
 
 const tree = join(tmp, "tree")
 const hub = join(tree, ".github")
 const flow = join(hub, "workflows/build.yml")
 {
-  const unpinned = marrow("ci")
+  const unpinned = marrow("workflow")
   same("with no version of Blood pinned in the repository it is not written", [unpinned.code, next(unpinned), existsSync(join(app, ".github"))], [2, "blood toolchain use <version>: blood --version says yours", false])
   // The app stands in a folder of its repository, whose workspace.blood holds the pin.
   run(["git", "init", "-q", "."], tree)
-  const first = marrow("ci")
-  holds("ci writes where GitHub reads, at the repository's top", first.code === 0 && existsSync(flow) && !existsSync(join(app, ".github")), first.out)
+  const first = marrow("workflow")
+  holds("workflow writes where GitHub reads, at the repository's top", first.code === 0 && existsSync(flow) && !existsSync(join(app, ".github")), first.out)
   holds("for the folder the app is in", read(flow).split('        working-directory: "stand"\n').length === 3 && read(flow).includes("            stand/dist/*.zip\n"))
   holds("it says where the secrets are explained, and asks for none", first.out.includes("https://marrowkit.com/guides/github"))
-  same("the installer is Blood's own, byte for byte, and marrow's line", read(join(hub, "install-blood.sh")).replace(/# marrow ci: \d+\n$/, ""), read(join(root, "install.sh")))
+  same("the installer is Blood's own, byte for byte, and marrow's line", read(join(hub, "install-blood.sh")).replace(/# marrow workflow: \d+\n$/, ""), read(join(root, "install.sh")))
   run(["sh", "-n", join(hub, "install-blood.sh")])
-  const again = marrow("ci")
+  const again = marrow("workflow")
   same("written again nothing changes", [again.code, again.out.match(/^as it is {2}/gm)?.length], [0, 2])
 
   const mine = read(flow).replace("timeout-minutes: 45", "timeout-minutes: 90")
   writeFileSync(flow, mine)
-  const kept = marrow("ci")
+  const kept = marrow("workflow")
   holds("what a person changed is kept", kept.code === 0 && kept.out.includes("kept      .github/workflows/build.yml") && read(flow) === mine, kept.out)
   // As if another version of marrow had written the one that was changed.
-  const older = mine.replace(/# marrow ci: \d+\n$/, "# marrow ci: 1\n")
+  const older = mine.replace(/# marrow workflow: \d+\n$/, "# marrow workflow: 1\n")
   writeFileSync(flow, older)
   rmSync(join(hub, "install-blood.sh"))
-  const stopped = marrow("ci")
+  const stopped = marrow("workflow")
   holds("where marrow's own has changed too, it says what it would take and bring", stopped.code === 2 && stopped.out.includes("\n-    timeout-minutes: 90\n+    timeout-minutes: 45\n") && (next(stopped) ?? "").includes("--force"), stopped.out)
   same("and writes nothing, not of the others either", [read(flow) === older, existsSync(join(hub, "install-blood.sh"))], [true, false])
-  holds("--force writes marrow's", marrow("ci", "--force").code === 0 && read(flow).includes("timeout-minutes: 45") && existsSync(join(hub, "install-blood.sh")))
+  holds("--force writes marrow's", marrow("workflow", "--force").code === 0 && read(flow).includes("timeout-minutes: 45") && existsSync(join(hub, "install-blood.sh")))
 }
 
 {
   // A workflow of that name which has nothing to do with marrow.
   const ours = read(flow), other = "name: tests\non: push\njobs: {}\n"
   writeFileSync(flow, other)
-  const beside = marrow("ci")
+  const beside = marrow("workflow")
   holds("a repository's own build.yml is left to it", beside.code === 0 && read(flow) === other && read(join(hub, "workflows/marrow.yml")).includes("gh workflow run marrow.yml") && beside.out.includes("gh workflow run marrow.yml"), beside.out)
-  same("and marrow's is found again", marrow("ci").out.match(/^as it is {2}/gm)?.length, 2)
+  same("and marrow's is found again", marrow("workflow").out.match(/^as it is {2}/gm)?.length, 2)
   rmSync(join(hub, "workflows/marrow.yml"))
   writeFileSync(flow, ours)
 }
