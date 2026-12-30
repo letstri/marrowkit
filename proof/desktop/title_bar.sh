@@ -1,6 +1,7 @@
 #!/bin/sh
 # A person at the title bar the example draws itself: they drag it, double click it, take the window by its corner and press
-# its buttons. What came of it is read from the display, not from the app. $1 is the app's process.
+# its buttons. What came of it is read from the display, not from the app. $1 is the app's process. HAND is the program that moves
+# the pointer, where that is not the display's own (proof/wayland.sh).
 set -eu
 win=$(xdotool search --onlyvisible --pid "$1" | tail -1)
 [ -n "$win" ] || { echo 'title bar: there is no window' >&2; exit 1; }
@@ -10,11 +11,14 @@ place() { xdotool getwindowgeometry --shell "$win" | sed -n 's/^\(X\|Y\|WIDTH\|H
 state() { xprop -id "$win" _NET_WM_STATE WM_STATE; }
 # until <what> <command...>: the command holds within three seconds.
 until_it() { what=$1; shift; for _ in $(seq 60); do if "$@"; then echo "title bar: $what"; return; fi; sleep 0.05; done; echo "title bar: not so: $what: $(place) $(state)" >&2; exit 1; }
+# hand move <x> <y>, hand down, hand up.
+hand() { if [ -n "${HAND:-}" ]; then "$HAND" "$@"; else case $1 in move) xdotool mousemove "$2" "$3" ;; *) xdotool "mouse$1" 1 ;; esac; fi; }
+click() { hand down; sleep 0.04; hand up; }
 # drag <from x> <from y> <by x> <by y>, in steps as a hand does.
 drag() {
-    xdotool mousemove "$1" "$2"; sleep 0.2; xdotool mousedown 1; sleep 0.2
-    for i in 1 2 3 4 5 6 7 8 9 10; do xdotool mousemove $(($1 + $3 * i / 10)) $(($2 + $4 * i / 10)); sleep 0.03; done
-    sleep 0.2; xdotool mouseup 1
+    hand move "$1" "$2"; sleep 0.2; hand down; sleep 0.2
+    for i in 1 2 3 4 5 6 7 8 9 10; do hand move $(($1 + $3 * i / 10)) $(($2 + $4 * i / 10)); sleep 0.03; done
+    sleep 0.2; hand up
 }
 is_at() { [ "$(place)" = "$1" ]; }
 has() { state | grep -q "$1"; }
@@ -27,12 +31,12 @@ drag 500 120 90 60
 until_it 'it went with the pointer' is_at '190 160 1100 760'
 drag 1288 918 50 40
 until_it 'its corner makes it larger' is_at '190 160 1150 800'
-xdotool mousemove 600 180 click --repeat 2 --delay 80 1
+hand move 600 180; sleep 0.2; click; sleep 0.08; click
 until_it 'a double click fills the screen' has MAXIMIZED_VERT
 drag 800 20 60 200
 until_it 'dragged, it is itself again' lacks MAXIMIZED
 until_it 'and as large as before' sh -c "xdotool getwindowgeometry $win | grep -q 1150x800"
-press() { set -- "$1" $(place); xdotool mousemove $(($2 + $4 - $1)) $(($3 + 20)); sleep 0.3; xdotool click 1; }
+press() { set -- "$1" $(place); hand move $(($2 + $4 - $1)) $(($3 + 20)); sleep 0.3; click; }
 # The three stand at the end, 26 points apart: close, maximise, minimise from the right.
 press 44
 until_it 'its middle button fills the screen' has MAXIMIZED_VERT
