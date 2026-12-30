@@ -1,0 +1,68 @@
+namespace prim
+
+priv fn day_on() -> MomentOn { MomentOn { units: DateWords {}.units(), days: Days { today: std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(15) } } } }
+priv fn typed_in(mut m: Moment, on: MomentOn, text: str) { m.on(.Type { at: m.at, text: text.clone() }, on) }
+
+test "moment: digits fill a part and go on, a separator ends one, and an impossible day is the last of its month" {
+    let on = day_on()
+    let m = moment_of(on, Val.Empty)
+    typed_in(mut m, on, "3")
+    assert m.at == 0 && m.typed == 1
+    typed_in(mut m, on, "1")
+    assert m.at == 1 && m.parts[0] == .Some(31)
+    typed_in(mut m, on, "2/")
+    // Two could begin no other month, so it went on by itself, and the separator had nothing to end.
+    assert m.at == 2 && m.parts == [.Some(29), .Some(2), .None]
+    typed_in(mut m, on, "2027")
+    assert m.whole(on) == (Val.Day { d: std.time.Date { year: 2027, month: std.time.Month(2), day: std.time.Day(28) } }) && m.typed == 0
+    // A year of two digits is a year near today, once it is left.
+    typed_in(mut m, on, "31")
+    m.on(.Left { at: 2 }, on)
+    assert m.parts[2] == .Some(2031)
+}
+
+test "moment: the arrows go round, an empty part begins at an end, and Backspace empties, then goes back" {
+    let on = day_on()
+    let m = moment_of(on, Val.Empty)
+    m.on(.Step { at: 1, to: .Up }, on)
+    m.on(.Step { at: 1, to: .Down }, on)
+    assert m.parts[1] == .Some(12)
+    m.on(.Step { at: 1, to: .LargeUp }, on)
+    assert m.parts[1] == .Some(3)
+    m.on(.Step { at: 2, to: .Down }, on)
+    assert m.parts[2] == .Some(2026)
+    m.on(.Erase { at: 2 }, on)
+    assert m.at == 2 && m.parts[2] is .None
+    m.on(.Erase { at: 2 }, on)
+    assert m.at == 1 && m.parts[1] == .Some(3)
+}
+
+test "moment: a clock of twelve hours and one of twenty-four, and a time as one writes it" {
+    let half = MomentOn { units: clock_units(true, false), days: day_on().days }
+    let m = moment_of(half, Val.Empty)
+    typed_in(mut m, half, "230p")
+    assert m.whole(half) == (Val.Clock { s: 14 * 3600 + 30 * 60 })
+    assert moment_of(half, Val.Clock { s: 30 * 60 }).parts == [.Some(12), .Some(30), .Some(0)]
+    let full = MomentOn { units: clock_units(false, true), days: day_on().days }
+    let m = moment_of(full, Val.Empty)
+    typed_in(mut m, full, "235905")
+    assert m.whole(full) == (Val.Clock { s: 23 * 3600 + 59 * 60 + 5 })
+    for (text, h, min) in [("9:30", 9u64, 30u64), ("14.05", 14, 5), ("2:15 PM", 14, 15), ("12 am", 0, 0)] { assert read_clock(text) == .Some(Clock.at(h, min)) }
+    for bad in ["", "later", "25:00", "9:75", "13 pm"] { assert read_clock(bad) is .None }
+}
+
+test "trigger: the character counts at the start of a word, with the caret in it" {
+    let cases: [(str, u64, Option<u64>)] = [("@a", 2u64, .Some(0u64)), ("hi @ada", 7, .Some(3)), ("hi @ada", 4, .Some(3)), ("(@x", 3, .Some(1)), ("a@b", 3, .None), ("hi @ada ", 8, .None), ("hi", 2, .None), ("@", 0, .None)]
+    for (text, caret, at) in cases {
+        assert trigger_match(text, caret, "@", false) == at
+    }
+    assert trigger_match("go /x", 5, "/", true) is .None && trigger_match("/x", 2, "/", true) == .Some(0)
+}
+
+test "group: one that does not loop stays at its ends" {
+    let stops: Vec<Stop> = [Stop { id: ui.key(k), group: 7, ends: true, moves: .Some(.Across) } for k in ["a", "b", "c"]]
+    for (at, key, to) in [(2u64, ui.KeyIn.Right, 2u64), (0, .Left, 0), (0, .End, 2), (1, .Right, 2), (2, .Home, 0)] {
+        let r = Root { stops: stops.clone(), focus: Focus { at: stops[at].id } }
+        assert r.step_to(key) == stops[to].id
+    }
+}

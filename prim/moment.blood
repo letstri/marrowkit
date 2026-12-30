@@ -1,0 +1,313 @@
+namespace prim
+
+// A date or a time typed one part at a time: the day, the month, the hour. Each part is a control of
+// its own that digits fill and the arrows step, and the next one gets the keyboard as one is full.
+//
+// The value is a whole one or none: while a part is empty there is no date yet. The kit's `date_input`
+// and `time_input` draw it.
+
+/// A part of a date or a time. `Half` is the half of the day of a 12-hour clock.
+@derive(Copy, Eq, Show)
+enum Unit { Day, Month, Year, Hour, Minute, Second, Half }
+
+/// The parts in the order they stand in, and what the whole may be: the days a date can be, and the
+/// seconds from midnight a time can be.
+@derive(Eq, Show)
+struct MomentOn { units: Vec<Unit>, days: Days, least: u64 = 0, most: u64 = 86399 }
+
+/// What the person has filled in. `parts` go with the units; `typed` counts the digits typed in the part
+/// `at` since the keyboard came to it.
+@derive(Eq, Show)
+struct Moment { parts: Vec<Option<u64>> = [], at: u64 = 0, typed: u64 = 0 }
+
+/// What an input does to the part it names.
+@derive(Eq, Show)
+enum MomentMsg {
+    Type { at: u64, text: str },
+    Step { at: u64, to: StepTo },
+    Erase { at: u64 },
+    /// The part before or after it.
+    Go { at: u64, back: bool },
+    /// The keyboard left it: what was typed is taken as it stands.
+    Left { at: u64 },
+    Copy,
+    Paste { at: u64 },
+}
+
+/// The parts of a date in the language's order, and of a time on a clock of 12 or 24 hours.
+fn DateWords.units(w: DateWords) -> Vec<Unit> {
+    match w.order { .DayMonthYear => [.Day, .Month, .Year], .MonthDayYear => [.Month, .Day, .Year], .YearMonthDay => [.Year, .Month, .Day] }
+}
+fn clock_units(half: bool, seconds: bool) -> Vec<Unit> {
+    let out: Vec<Unit> = [.Hour, .Minute]
+    if seconds { out.push(.Second) }
+    if half { out.push(.Half) }
+    out
+}
+
+/// The least and the most of the part `i`. A day goes up to the last of its month, once that is known.
+fn Moment.range(m: Moment, on: MomentOn, i: u64) -> (u64, u64) {
+    match on.units[i] {
+        .Day => {
+            let month = m.of(on, .Month) ?? 1
+            if month < 1 || month > 12 { return (1, 31) }
+            (1, std.time.days_in_month((m.of(on, .Year) ?? 2000).to_i32(), std.time.Month(month.to_u8())).to_u64())
+        }
+        .Month => (1, 12),
+        .Year => (1, 9999),
+        .Hour => if on.units.contains(Unit.Half) { (1, 12) } else { (0, 23) },
+        .Minute | .Second => (0, 59),
+        .Half => (0, 1),
+    }
+}
+
+fn Moment.of(m: Moment, on: MomentOn, u: Unit) -> Option<u64> {
+    let i = on.units.find_index(|x| x == u)?
+    if i < m.parts.len() { m.parts[i] } else { .None }
+}
+
+/// The parts of the value `v`.
+fn moment_of(on: MomentOn, v: Val) -> Moment {
+    let out: Vec<Option<u64>> = []
+    for u in on.units {
+        let x: Option<u64> = match v {
+            Val.Day { d } => match u { .Day => .Some(d.day.to_u64()), .Month => .Some(d.month.to_u64()), .Year => .Some(d.year.to_u64()), _ => .None },
+            Val.Clock { s } => {
+                let h = s / 3600
+                match u {
+                    .Hour => .Some(if on.units.contains(Unit.Half) { (h + 11) % 12 + 1 } else { h }),
+                    .Minute => .Some(s / 60 % 60),
+                    .Second => .Some(s % 60),
+                    .Half => .Some(h / 12),
+                    _ => .None,
+                }
+            }
+            _ => .None,
+        }
+        out.push(x)
+    }
+    Moment { parts: out }
+}
+
+/// The value it makes, or `Empty` while a part is.
+fn Moment.whole(m: Moment, on: MomentOn) -> Val {
+    for i in 0..on.units.len() {
+        if i >= m.parts.len() { return Val.Empty }
+        let .Some(x) = m.parts[i] else { return Val.Empty }
+        let (least, most) = m.range(on, i)
+        if x < least || x > most { return Val.Empty }
+    }
+    if m.of(on, .Year) is .Some(y) {
+        return if day_of(y.to_i64(), m.of(on, .Month) ?? 0, m.of(on, .Day) ?? 0) is .Some(d) { Val.Day { d } } else { Val.Empty }
+    }
+    let h = m.of(on, .Hour) ?? 0
+    if m.of(on, .Half) is .Some(half) { h = h % 12 + half * 12 }
+    Val.Clock { s: h * 3600 + (m.of(on, .Minute) ?? 0) * 60 + (m.of(on, .Second) ?? 0) }
+}
+
+/// Whether the whole is one that `on` does not allow.
+fn moment_off(on: MomentOn, v: Val) -> bool {
+    match v {
+        Val.Day { d } => d < on.days.least || d > on.days.most || on.days.off_week.contains(week_day(d)) || on.days.off_days.contains(d),
+        Val.Clock { s } => s < on.least || s > on.most,
+        _ => false,
+    }
+}
+
+/// Applies `e`. The part that has the keyboard now is `at`.
+fn Moment.on(mut m: Moment, e: MomentMsg, on: MomentOn) {
+    let n = on.units.len()
+    while m.parts.len() < n { m.parts.push(.None) }
+    match e {
+        .Type { at, text } => {
+            m.stand(at)
+            for ch in text.chars() { m.type(on, ch) }
+        }
+        .Step { at, to } => {
+            m.stand(at)
+            m.typed = 0
+            m.step(on, to)
+        }
+        .Erase { at } => {
+            m.stand(at)
+            m.typed = 0
+            if m.parts[at] is .None { m.at = at - std.num.min(at, 1) } else { m.parts[at] = .None }
+        }
+        .Go { at, back } => {
+            m.leave(on, at)
+            m.at = if back { at - std.num.min(at, 1) } else { std.num.min(at + 1, n - 1) }
+        }
+        .Left { at } => m.leave(on, at),
+        .Copy | .Paste { .. } => (),
+    }
+    // The day before stays in the month that is now.
+    if on.units.find_index(|u| u == Unit.Day) is .Some(i) && m.parts[i] is .Some(d) && !(m.at == i && m.typed > 0) {
+        let most = m.range(on, i).1
+        if d > most { m.parts[i] = .Some(most) }
+    }
+}
+
+priv fn Moment.stand(mut m: Moment, at: u64) {
+    if at != m.at { m.typed = 0 }
+    m.at = at
+}
+
+/// What was typed in the part `at` is what it is: a zero is no day, and "26" is a year near today.
+priv fn Moment.leave(mut m: Moment, on: MomentOn, at: u64) {
+    let typed = if m.at == at { m.typed } else { 0 }
+    m.typed = 0
+    let .Some(x) = m.parts[at] else { return }
+    if x < m.range(on, at).0 { m.parts[at] = .None }
+    if on.units[at] == Unit.Year && typed > 0 && typed <= 2 { if year_of(if x < 10 { "0$x" } else { "$x" }, on.days.today) is .Some(y) { m.parts[at] = .Some(y.to_u64()) } }
+}
+
+priv fn Moment.next(mut m: Moment, on: MomentOn) {
+    m.leave(on, m.at)
+    if m.at + 1 < on.units.len() { m.at += 1 }
+}
+
+priv fn Moment.type(mut m: Moment, on: MomentOn, ch: u32) {
+    if ch == 'a' || ch == 'p' || ch == 'A' || ch == 'P' {
+        let .Some(i) = on.units.find_index(|u| u == Unit.Half) else { return }
+        m.leave(on, m.at)
+        m.at = i
+        m.parts[i] = .Some(if ch == 'p' || ch == 'P' { 1 } else { 0 })
+        return
+    }
+    if ch < '0' || ch > '9' {
+        // A separator ends a part that was begun; after one that was full there is nothing to end.
+        if m.typed > 0 { m.next(on) }
+        return
+    }
+    if on.units[m.at] == Unit.Half { return }
+    let digit = (ch - '0').to_u64()
+    let width: u64 = if on.units[m.at] == Unit.Year { 4 } else { 2 }
+    let most = if on.units[m.at] == Unit.Day { 31 } else { m.range(on, m.at).1 }
+    let was = if m.typed > 0 { m.parts[m.at] ?? 0 } else { 0 }
+    let to = was * 10 + digit
+    m.typed += 1
+    if to > most {
+        to = digit
+        m.typed = 1
+    }
+    m.parts[m.at] = .Some(to)
+    if m.typed >= width || to * 10 > most { m.next(on) }
+}
+
+/// Steps the part it is at, round at its ends. An empty one begins at its least or its most, and a year
+/// at today's.
+priv fn Moment.step(mut m: Moment, on: MomentOn, to: StepTo) {
+    let (least, most) = m.range(on, m.at)
+    if to is .Least | .Most {
+        m.parts[m.at] = .Some(if to is .Least { least } else { most })
+        return
+    }
+    let .Some(x) = m.parts[m.at] else {
+        m.parts[m.at] = .Some(if on.units[m.at] == Unit.Year { on.days.today.year.to_u64() } else if to.up() { least } else { most })
+        return
+    }
+    let large: u64 = match on.units[m.at] { .Day => 7, .Month | .Hour => 3, .Half => 1, _ => 10 }
+    let by = if to is .LargeUp | .LargeDown { large } else { 1 }
+    let n = most - least + 1
+    let from = std.num.max(x, least) - least
+    m.parts[m.at] = .Some(least + (if to.up() { from + by } else { from + n - by % n }) % n)
+}
+
+/// What an input on the part `at` does. Enter is the window's, unless a part is being typed (`typing`).
+fn moment_input(e: ui.InputEvent, at: u64, typing: bool, rtl: bool) -> Option<MomentMsg> {
+    if letters(e) is .Some(text) { return .Some(.Type { at, text }) }
+    match e.kind {
+        .Key { key, .. } => {
+            if e.mods == (ui.Mods { cmd: true }) {
+                if key is .Char { ch: 'c' } { return .Some(.Copy) }
+                if key is .Char { ch: 'v' } { return .Some(.Paste { at }) }
+            }
+            if e.mods == (ui.Mods {}) {
+                match key {
+                    ui.KeyIn.Left => return .Some(.Go { at, back: !rtl }),
+                    ui.KeyIn.Right => return .Some(.Go { at, back: rtl }),
+                    ui.KeyIn.Backspace | ui.KeyIn.Delete => return .Some(.Erase { at }),
+                    ui.KeyIn.Enter => return if typing { .Some(.Left { at }) } else { .None },
+                    ui.KeyIn.Space => return .Some(.Type { at, text: " " }),
+                    _ => (),
+                }
+            }
+            .Some(.Step { at, to: step_key(key, e.mods, .Down, false)? })
+        }
+        .Blur => .Some(.Left { at }),
+        _ => .None,
+    }
+}
+
+/// The parts of the component at the node `id`, whose value is `at`.
+fn Root.moment_at(r: Root, id: ui.Id, at: Val, on: MomentOn) -> Moment {
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Moment { m, .. } && m.parts.len() == on.units.len() && (m.typed > 0 || m.whole(on) == at) { return m.clone() }
+    moment_of(on, at)
+}
+
+fn Root.moment_on(mut r: Root, id: ui.Id, e: MomentMsg, on: MomentOn) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let key = r.values[i].key.clone()
+    let m = r.moment_at(id, r.values[i].value, on)
+    if e is .Copy {
+        r.clip_out = .Some(r.moment_words(m.whole(on)))
+        return
+    }
+    if e is .Paste { .. } {
+        r.clip_ask = true
+        r.pastes = id
+        r.values[i].inner = Inner.Moment { m, on: on.clone() }
+        return
+    }
+    let was = if e is .Type { at, .. } | .Step { at, .. } | .Erase { at } | .Go { at, .. } | .Left { at } { at } else { m.at }
+    m.on(e, on)
+    let (to, typing) = (m.whole(on), m.typed > 0)
+    if m.at != was { r.give(r.part(key, "${m.at}")) }
+    r.values[i].inner = Inner.Moment { m, on: on.clone() }
+    // One that is being typed is told once it is typed.
+    if !typing && r.values[i].value != to { r.turn(i, to, if e is .Step { .. } { .StepKey } else { .InputChange }) }
+}
+
+/// The value written out: "1 October 2026", "09:30".
+priv fn Root.moment_words(r: Root, v: Val) -> str {
+    match v {
+        Val.Day { d } => r.dates.write(d),
+        Val.Clock { s } => "${two(s / 3600)}:${two(s / 60 % 60)}${if s % 60 > 0 { ":${two(s % 60)}" } else { "" }}",
+        _ => "",
+    }
+}
+
+/// A number as at least two digits.
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Reads a time as a person writes one: "9:30", "14:05:20", "2.30 pm", "7 am".
+fn read_clock(text: str) -> Option<Clock> {
+    let nums: Vec<u64> = []
+    let (inside, half): (bool, Option<u64>) = (false, .None)
+    for ch in text.chars() {
+        if ch >= '0' && ch <= '9' {
+            if !inside { nums.push(0) }
+            inside = true
+            nums[nums.len() - 1] = std.num.min(nums[nums.len() - 1] * 10 + (ch - '0').to_u64(), 100)
+            continue
+        }
+        inside = false
+        if half is .None { if ch == 'a' || ch == 'A' { half = .Some(0) } else if ch == 'p' || ch == 'P' { half = .Some(1) } }
+    }
+    if nums.is_empty() || nums.len() > 3 { return .None }
+    let (h, m, s) = (nums[0], if nums.len() > 1 { nums[1] } else { 0 }, if nums.len() > 2 { nums[2] } else { 0 })
+    if m > 59 || s > 59 || h > 23 { return .None }
+    if half is .Some(k) {
+        if h < 1 || h > 12 { return .None }
+        h = h % 12 + k * 12
+    }
+    .Some(Clock.at(h, m, s))
+}
+
+/// Puts the clipboard's `text` in the date or the time at `i`, when it names one.
+fn Root.moment_pasted(mut r: Root, i: u64, on: MomentOn, text: str) {
+    let to: Val = if on.units.contains(Unit.Day) { Value.val<Option<std.time.Date>>(r.dates.read(text, on.days.today)) } else { Value.val<Option<Clock>>(read_clock(text)) }
+    if to is Val.Empty { return }
+    r.values[i].inner = Inner.None
+    if r.values[i].value != to { r.turn(i, to, .InputChange) }
+}
