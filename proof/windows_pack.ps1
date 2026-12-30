@@ -125,6 +125,7 @@ function Sealed-Part {
   $setup = { param($n) (Get-ChildItem $of[$n] -Filter *.exe | Select-Object -First 1).FullName }
   $net = Start-Process node -ArgumentList (Join-Path $root 'proof/windows_host.ts'), $served, $port -PassThru -WindowStyle Hidden
   Step 'an installer made on Linux installs' {
+    Answers $port
     $r = Start-Process (& $setup '41') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0; Is 'build' (Build-Of) 41
     $l = Get-ItemProperty $list; Is 'in the list of installed apps' "$($l.DisplayName) $($l.DisplayVersion)" 'Stand In 0.1.0'
     Is 'a file whose name is not ASCII' (Test-Path (Join-Path $current 'resources/art/ü/Größe 見本.txt')) 'True'
@@ -167,8 +168,8 @@ function Install-Part {
     $script:code = $LASTEXITCODE; $global:LASTEXITCODE = 0; $said
   }
   function Here { & (Join-Path $bin 'marrow.exe') --version }
-  $net = Start-Process node -ArgumentList (Join-Path $root 'proof/windows_tree.ts'), $served, 8318 -PassThru -WindowStyle Hidden; Start-Sleep 2
-  Step 'it installs' { Publish '0.1.0'; Install; Is 'exit' $script:code 0; Is 'it says' (Here) 'marrow 0.1.0' }
+  $net = Start-Process node -ArgumentList (Join-Path $root 'proof/windows_tree.ts'), $served, 8318 -PassThru -WindowStyle Hidden
+  Step 'it installs' { Answers 8318; Publish '0.1.0'; Install; Is 'exit' $script:code 0; Is 'it says' (Here) 'marrow 0.1.0' }
   Step 'and again, a newer one in its place' { Publish '0.2.0'; Install @('-Path'); Is 'exit' $script:code 0; Is 'it says' (Here) 'marrow 0.2.0' }
   Step 'an older one is not put in its place unasked' { Publish '0.1.0'; Install; Is 'it says' (Here) 'marrow 0.2.0'; if (-not $script:code) { throw 'it said nothing was wrong' } }
   Step 'by its version it is' { Install @('-Version', '0.1.0'); Is 'it says' (Here) 'marrow 0.1.0' }
