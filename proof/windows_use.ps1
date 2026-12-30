@@ -50,7 +50,8 @@ function Parts($from, [string]$kind) {
   $from.FindAll([Windows.Automation.TreeScope]::Descendants, $c)
 }
 function Named([string]$kind, [string]$name) {
-  foreach ($i in 1..25) { foreach ($e in Parts $script:page $kind) { if ($e.Current.Name -eq $name -or @(Parts $e 'Text' | Where-Object { $_.Current.Name -eq $name }).Count) { return $e } }; Start-Sleep -Milliseconds 200 }
+  foreach ($i in 1..25) { foreach ($e in Parts $script:page $kind) { if ($e.Current.Name -eq $name -or @(Parts $e 'Text' | Where-Object { $_.Current.Name -eq $name }).Count) { return $e } }
+    if ($kind -eq 'CheckBox') { foreach ($e in Parts $script:page $kind) { $row = [Windows.Automation.TreeWalker]::RawViewWalker.GetParent($e); if ($row -and @(Parts $row 'CheckBox').Count -eq 1 -and @(Parts $row 'Text' | Where-Object { $_.Current.Name -eq $name }).Count) { return $e } } }; Start-Sleep -Milliseconds 200 }
   throw "nothing of the kind $kind is named $name"
 }
 function Value-Of($e) { $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
