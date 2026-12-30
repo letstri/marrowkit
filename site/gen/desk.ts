@@ -26,7 +26,7 @@ type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: S
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
-const PACKAGES = ["route", "async", "edit", "keys", "prim", "probe", "snap"]
+const PACKAGES = ["route", "async", "edit", "keys", "chrome", "prim", "probe", "snap"]
 /** The steps of the path whose app its pages show. */
 const STEPS = ["3-components", "6-screens"]
 /** The widest frame that stands on a page with nothing to scroll. */
