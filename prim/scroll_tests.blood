@@ -80,6 +80,9 @@ test "a press on the track pages toward it, again and again while it is held, un
     scene.input(mut s, .Up { x: 295.0, y: 150.0 })
     s.at.moved = 1000000000
     assert at_ms(mut s, mut scene, mut shell, 1001) == 0.0 && s.at.shown
+    // The pointer comes to the bar, as it must before any press there.
+    scene.input(mut s, .Move { x: 295.0, y: 90.0 })
+    assert at_ms(mut s, mut scene, mut shell, 1002) == 0.0 && s.at.over
     scene.input(mut s, .Down { x: 295.0, y: 90.0 })
     assert at_ms(mut s, mut scene, mut shell, 1010) == 160.0
     assert at_ms(mut s, mut scene, mut shell, 1300) == 160.0
@@ -97,7 +100,7 @@ test "the pointer on a visible scrollbar keeps it, wider; always visible, it nee
     let (s, scene, shell) = (Long {}, ui.Scene.new<Sm>(300.0, 200.0), ui.Window.headless(.Dark))
     scene.prefer(.Instant)
     let _ = scene.step(s, mut shell, ui.OutlineText {})
-    let thumb = ui.key("all").child("scroller").child("bar").child("room").child("thumb")
+    let thumb = ui.key("all").child("scroller").child("bar").child("room").child("pill")
     let _ = at_ms(mut s, mut scene, mut shell, 1000)
     assert scene.rect_of(thumb) is .None
     s.at.moved = 1000000000
@@ -106,17 +109,58 @@ test "the pointer on a visible scrollbar keeps it, wider; always visible, it nee
     scene.input(mut s, .Move { x: 295.0, y: 10.0 })
     let _ = at_ms(mut s, mut scene, mut shell, 1002)
     assert s.at.over && (scene.rect_of(thumb) ?? ui.Rect.zero()).w == BAR_WIDE
+    // Tab never stops at a bar: the keys scroll the view itself.
+    assert group_stops(scene).is_empty() && !tab_stops(scene, ui.Id.none()).is_empty()
     // It stays as long as the pointer does, then goes a while after.
     let _ = at_ms(mut s, mut scene, mut shell, 9000)
     assert s.at.shown
     scene.input(mut s, .Move { x: 100.0, y: 10.0 })
     let _ = at_ms(mut s, mut scene, mut shell, 9001)
-    assert s.at.shown && !s.at.over
-    let _ = at_ms(mut s, mut scene, mut shell, 9001 + SCROLLER_LINGER / 1000000)
+    // Off the bar and still over what it scrolls: it stays, at its resting width.
+    assert s.at.shown && !s.at.over && s.at.near && (scene.rect_of(thumb) ?? ui.Rect.zero()).w == BAR_W
+    let _ = at_ms(mut s, mut scene, mut shell, 60000)
+    assert s.at.shown
+    scene.input(mut s, .Move { x: -10.0, y: -10.0 })
+    let _ = at_ms(mut s, mut scene, mut shell, 60001)
+    assert s.at.shown && !s.at.near
+    let _ = at_ms(mut s, mut scene, mut shell, 60001 + SCROLLER_LEFT / 1000000)
     assert !s.at.shown
     s.at.always = true
     let _ = at_ms(mut s, mut scene, mut shell, 60000)
     assert s.at.shown && !(scene.rect_of(thumb) is .None)
+}
+
+@derive(Copy) priv struct Two { a: Scrolled = Scrolled {}, b: Scrolled = Scrolled {} }
+
+impl ui.App<Sm> for Two {
+    fn draw(s: Two, mut v: ui.View<Sm>) {
+        v.row("all", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            for (key, at) in [("a", s.a), ("b", s.b)] {
+                v.stack(key, ui.Box { w: .Fixed { pt: 150.0 }, h: .Fill }) { mut v =>
+                    v.scroll("long", ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("tall", .Fill, .Fixed { pt: 2000.0 }) }
+                    scroller(mut v, "scroller", ui.key("all").child(key).child("long"), at, ui.Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }, 3.0)
+                }
+            }
+        }
+    }
+    fn on(mut _s: Two, _m: Sm, mut _c: ui.Cmds<Sm>) {}
+}
+
+test "the pointer over one of two scroll views shows that one's bar and lights it, never the other's" {
+    let (s, scene, shell) = (Two {}, ui.Scene.new<Sm>(300.0, 200.0), ui.Window.headless(.Dark))
+    scene.prefer(.Instant)
+    let (a, b) = (ui.key("all").child("a").child("long"), ui.key("all").child("b").child("long"))
+    for (x, on_a, on_bar) in [(50.0f32, true, false), (146.0, true, true), (200.0, false, false), (296.0, false, true), (146.0, true, true)] {
+        scene.input(mut s, .Move { x, y: 50.0 })
+        for now in [1000i64, 1001] {
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            let _ = sync_scroll(mut scene, a, mut s.a, now * 1000000)
+            let _ = sync_scroll(mut scene, b, mut s.b, now * 1000000)
+            scene.invalidate()
+        }
+        assert s.a.near == on_a && s.b.near == !on_a
+        assert s.a.over == (on_a && on_bar) && s.b.over == (!on_a && on_bar)
+    }
 }
 
 test "Escape puts back what a drag of the thumb moved" {

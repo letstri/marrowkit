@@ -11,8 +11,10 @@ namespace prim
 /// How far from its end a scroll view may be and still count as at the end, in points.
 const SCROLL_SLACK: f32 = 2.0
 
-/// How long a scroller stays visible after the view last moved, in nanoseconds.
+/// How long a scroller stays visible after the view last moved, in nanoseconds; and after the
+/// pointer has left the view, which is shorter: nobody is looking where it was.
 const SCROLLER_LINGER: i64 = 1200000000
+const SCROLLER_LEFT: i64 = 400000000
 
 /// The narrowest a scroller thumb gets, in points.
 const THUMB_MIN: f32 = 28.0
@@ -37,8 +39,10 @@ struct Scrolled {
     shown: bool = false,
     /// The scrollbar is always visible (`Scrolls.always`).
     always: bool = false,
-    /// The pointer is on the visible scrollbar, which is wider then and stays.
+    /// The pointer is on the visible scrollbar, which is stronger then and stays.
     over: bool = false,
+    /// The pointer is over this view and over none inside it: it is the one a wheel would scroll.
+    near: bool = false,
     /// The offset a drag of the thumb started from, while one is in progress.
     grab: Option<f32> = .None,
     /// Where on the track the button is held down (points from its top), while it is.
@@ -60,7 +64,7 @@ fn Scrolled.at_end(s: Scrolled) -> bool { s.y >= s.most - SCROLL_SLACK }
 
 /// Whether the scrollbar should be visible at the time `now`.
 fn Scrolled.visible(s: Scrolled, now: i64) -> bool {
-    s.most > 0.0 && (s.always || s.over || s.grab is .Some(_) || s.track is .Some(_) || (s.moved != 0 && now - s.moved < SCROLLER_LINGER))
+    s.most > 0.0 && (s.always || s.near || s.over || s.grab is .Some(_) || s.track is .Some(_) || (s.moved != 0 && now - s.moved < SCROLLER_LINGER))
 }
 
 /// Scrolls to the end and keeps following it.
@@ -203,12 +207,17 @@ fn sync_scroll<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, mut s: Scrolled, now: i
     let was_over = s.over
     let (_, under) = marked(scene, scene.hovered())
     let (px, py) = pointer_at(scene)
-    s.over = s.shown && s.most > 0.0 && (s.grab is .Some(_) || s.track is .Some(_) || (under == BAR && r.contains(px, py)))
-    // It stays a while after the pointer has left it, too.
-    if was_over && !s.over { s.moved = now }
+    // The view a wheel would scroll now, which is the innermost under the pointer and under nothing else.
+    s.near = s.most > 0.0 && scene.pick(.Scroll, px, py) is .Some(p) && p.target.owner.key == id.bits
+    // On its bar: by the bar's own stamp, since a view inside another lies in the other's box too.
+    let stamp = bar_stamp(id)
+    let on_strip = s.near && marked_parts(scene, QUIET).any(|m| m.1 == stamp && m.2.contains(px, py))
+    s.over = s.shown && s.most > 0.0 && (s.grab is .Some(_) || s.track is .Some(_) || under == stamp || on_strip)
+    // It stays a moment after the pointer has left it, too.
+    if (was_over && !s.over && !s.near) || (before.near && !s.near && !s.over) { s.moved = std.num.max(s.moved, now - (SCROLLER_LINGER - SCROLLER_LEFT)) }
     let shown = s.visible(now)
     let measures_changed = s.y != before.y || s.most != before.most || s.view != before.view
-    let changed = s.track is .Some(_) || measures_changed || shown != s.shown || s.over != was_over || s.follow != before.follow
+    let changed = s.track is .Some(_) || measures_changed || shown != s.shown || s.over != was_over || s.near != before.near || s.follow != before.follow
     s.shown = shown
     changed
 }
@@ -268,20 +277,29 @@ fn pin_at<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, mut s: Scrolled, y: f32) {
     s = Scrolled { y, w: -1.0, pinned: true, to: .None, ..s }
 }
 
-/// How wide a scrollbar's thumb is, and how wide with the pointer on it; and the room of both, which
-/// takes presses while the bar is visible.
-const BAR_W: f32 = 7.0
-const BAR_WIDE: f32 = 11.0
-const BAR_ROOM: f32 = 15.0
-/// The stamp by which the frame knows a scrollbar's parts.
-priv const BAR: u32 = 0xba50ba5u32
+/// How wide a scrollbar's thumb is drawn, and with the pointer on it; how far it stands from the edge;
+/// and how wide the strip is that takes the pointer for it, which is more than is drawn so that it is
+/// easy to take.
+const BAR_W: f32 = 6.0
+const BAR_WIDE: f32 = 8.0
+const BAR_EDGE: f32 = 3.0
+const BAR_ROOM: f32 = 12.0
 
-/// Draws an overlay scrollbar for a view, as a Mac's. Put it over the scroll view in a `stack`.
+/// The stamp by which the frame knows the scrollbar of the view `list` from that of any other.
+priv fn bar_stamp(list: ui.Id) -> u32 { ((list.bits ^ (list.bits >> 32)) & 0x7fffffff).to_u32() | 0x80000000u32 }
+
+/// Draws the scrollbar of a view: put it over the scroll view in a `stack`.
 ///
-/// It is a thin thumb on the edge where lines end, in the colour `thumb` with corners of `radius` at
-/// most. It is visible while the view moves and a moment after, or always (`Scrolls.always`). With the
-/// pointer on it it is wider and shows its track. Dragging it scrolls, and a press on the track scrolls
-/// a page toward the pointer. While hidden it takes nothing, so what is under it gets the press.
+/// It is the same on every system: a thin thumb on the edge where lines end, in the colour `thumb`
+/// with corners of `radius` at most, and no track drawn. It shows while the view moves or the pointer
+/// is over that view (and over no view inside it), and fades a moment after; or always
+/// (`Scrolls.always`). Under the pointer it is stronger and a little wider. The strip that takes the
+/// pointer for the thumb is wider than what is drawn, and a drag goes on wherever the pointer goes.
+///
+/// It takes no room, and of what the view holds it covers only what is under the thumb itself: the
+/// strip beside the thumb takes a press only once the pointer is on the bar, so a row or a button at
+/// the edge keeps its own. Such a press scrolls a page toward the pointer, again while held, as a
+/// Page key does: in a long list a jump to the place pressed lands nobody knows where.
 ///
 /// `list` is the scroll view's id. What the bar does is `RootMsg.Scroll` with that id, which the root
 /// takes itself; an app that keeps `s` itself gives the message to `Scrolled.on`.
@@ -289,26 +307,40 @@ fn scroller<Msg: Rooted>(mut v: ui.View<Msg>, key: str, list: ui.Id, s: Scrolled
     if s.most <= 0.0 || !s.shown { return }
     let (h, top) = s.thumb()
     let w = if s.over { BAR_WIDE } else { BAR_W }
-    let pill = v.style(ui.Style { bg: .Some(thumb), radius: std.f32.min(radius, w / 2.0) })
-    let way = v.style(ui.Style { bg: if s.over { .Some(thumb.scale_alpha(0.2)) } else { .None }, corners: .Sharp })
-    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .End }) { mut v => v.stack("bar", ui.Box { w: .Fixed { pt: BAR_ROOM }, h: .Fill }) { mut v =>
-        v.rect("track", ui.Box { style: way, w: .Fill, h: .Fill })
-        mark(mut v, QUIET, BAR)
-        v.on_drag({ e => match e.kind {
-            .Start => .Some(Rooted.root<Msg>(RootMsg.Scroll { list, m: .Track { at: e.y - e.rect.y } })),
-            .Move => .None,
-            _ => .Some(Rooted.root<Msg>(RootMsg.Scroll { list, m: .Let })),
-        } })
-        v.col("room", ui.Box { w: .Fill, align: .End, pad: ui.Insets { top: top + 2.0, right: 2.0 } }) { mut v =>
-            // The drag handler is on the thumb, not on a box around it: a box that takes a drag
-            // would become a Tab stop.
-            v.rect("thumb", ui.Box { style: pill, w: .Fixed { pt: w }, h: .Fixed { pt: std.f32.max(0.0, h - 4.0) } })
-            mark(mut v, QUIET, BAR)
-            v.on_drag({ e => .Some(Rooted.root<Msg>(RootMsg.Scroll { list, m: .Thumb { kind: e.kind, dy: e.dy } })) })
+    let ink = if s.over { thumb } else { thumb.scale_alpha(BAR_REST) }
+    let pill = v.style(ui.Style { bg: .Some(ink), radius: std.f32.min(radius, w / 2.0) })
+    // It comes and goes softly, by `ui`'s own fade, which Reduce Motion keeps.
+    let soft = v.style(ui.Style { fade_enter: true, fade_exit: true })
+    v.col(key, ui.Box { style: soft, w: .Fill, h: .Fill, align: .End }) { mut v =>
+        v.stack("bar", ui.Box { w: .Fixed { pt: BAR_ROOM }, h: .Fill }) { mut v =>
+            if s.over {
+                v.rect("track", ui.Box { w: .Fill, h: .Fill })
+                mark(mut v, QUIET | CATCHES, bar_stamp(list))
+                v.on_drag({ e => match e.kind {
+                    .Start => .Some(Rooted.root<Msg>(RootMsg.Scroll { list, m: .Track { at: e.y - e.rect.y } })),
+                    .Move => .None,
+                    _ => .Some(Rooted.root<Msg>(RootMsg.Scroll { list, m: .Let })),
+                } })
+            }
+            v.col("room", ui.Box { w: .Fill, align: .End, pad: ui.Insets { top: top + 2.0, right: BAR_EDGE } }) { mut v =>
+                v.rect("pill", ui.Box { style: pill, w: .Fixed { pt: w }, h: .Fixed { pt: std.f32.max(0.0, h - 4.0) } })
+            }
+            v.col("grab", ui.Box { w: .Fill, pad: ui.Insets { top: top + 2.0 } }) { mut v =>
+                // The drag handler is on a leaf, not on a box around it: a box that takes a drag would
+                // become a Tab stop.
+                v.rect("thumb", ui.Box { w: .Fill, h: .Fixed { pt: std.f32.max(0.0, h - 4.0) } })
+                mark(mut v, QUIET | CATCHES, bar_stamp(list))
+                v.on_drag({ e => .Some(Rooted.root<Msg>(RootMsg.Scroll { list, m: .Thumb { kind: e.kind, dy: e.dy } })) })
+            }
         }
-    } }
+        // The strip, for the frame to know the pointer is on it before it takes a press.
+        mark(mut v, QUIET, bar_stamp(list))
+    }
     v.decorative()
 }
+
+/// How much of its colour a scrollbar's thumb has while the pointer is not on it.
+priv const BAR_REST: f32 = 0.5
 
 /// How much of the previous page stays visible after a page scroll: about one line, in points.
 const PAGE_KEEP: f32 = 40.0
