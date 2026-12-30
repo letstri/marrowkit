@@ -1,14 +1,16 @@
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog"
+import type { RefObject } from "react"
 import { Button } from "./button"
 import type { Props } from "./header"
 import { Mark } from "./marks"
 
 /** A phone's menu: the same doors down the screen, the one the page is behind open, every page of it under its group. */
-export default function Sheet({ brand, doors, here, path, link: Link, open, onOpenChange: setOpen }: Omit<Props, "children"> & { open: boolean; onOpenChange: (open: boolean) => void }) {
+export default function Sheet({ brand, doors, here, path, link: Link, open, onOpenChange: setOpen, back }: Omit<Props, "children"> & { open: boolean; onOpenChange: (open: boolean) => void; back: RefObject<HTMLElement | null> }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogBackdrop className="sheet-back" />
-      <DialogContent className="sheet" aria-label="Menu">
+      {/* The keyboard goes back to the button as the sheet shuts: a browser that gives a pressed button no focus would leave it nowhere. */}
+      <DialogContent className="sheet" aria-label="Menu" finalFocus={() => back.current}>
         <div className="sheet-head">
           <DialogTitle render={<h2 />}>{brand}</DialogTitle>
           <DialogClose render={<Button variant="ghost" size="icon" className="icon-button" aria-label="Close the menu" />}><Mark name="close" /></DialogClose>

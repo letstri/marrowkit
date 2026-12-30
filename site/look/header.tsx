@@ -79,12 +79,10 @@ function Narrow(props: Omit<Props, "children">) {
   const [open, setOpen] = useState(false)
   const [asked, setAsked] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
-  // The keyboard goes back to the button as the sheet shuts: a browser that gives a pressed button no focus would leave it nowhere.
-  const change = (to: boolean) => { setOpen(to); if (!to) button.current?.focus() }
   return (
     <>
       <Button ref={button} variant="ghost" size="icon" className="bar-narrow icon-button" aria-label="Menu" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setAsked(true); setOpen(true) }}><Mark name="menu" /></Button>
-      {asked && <Suspense><Sheet {...props} open={open} onOpenChange={change} /></Suspense>}
+      {asked && <Suspense><Sheet {...props} open={open} onOpenChange={setOpen} back={button} /></Suspense>}
     </>
   )
 }
