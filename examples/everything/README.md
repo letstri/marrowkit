@@ -16,7 +16,7 @@ blood run
 | --- | --- |
 | 1 to 43 | the components, in the order of `sections.blood` |
 | 44 to 57 | the system (`native`): windows, menus, the tray, notifications, the Dock's icon, secrets, files, dropping, the clipboard, one copy and links, start at login, awake, a shortcut from anywhere, facts |
-| 58 and 59 | two forms (`form`): a sign-up, and one with a list that grows |
+| 58 and 59 | two forms (`form`, `valid`): a sign-up, and one with a list that grows |
 
 The numbers stay: a new section goes to the end of the last list.
 

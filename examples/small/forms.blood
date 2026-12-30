@@ -11,12 +11,25 @@ pub struct Join { name: str = "", email: str = "", form: form.Form<Field> = form
 // end
 
 // sample: wrong
-pub fn wrong(a: Join) -> Vec<(Field, str)> {
-    let w: Vec<(Field, str)> = []
-    form.say(mut w, Field.Name, if a.name.is_empty() { "A name is needed." } else { "" })
-    form.say(mut w, Field.Email, if a.email.contains("@") { "" } else { "An email has an @ in it." })
-    w
+pub struct Person { name: str, email: str }
+
+priv fn email(s: str) -> str fails { valid.Why } {
+    let t = valid.text(s, most: 254)?
+    if !t.contains("@") { fail .Said("An email has an @ in it.") }
+    t
 }
+
+/// The person to send, and all that is wrong with what is typed.
+pub fn person(a: Join) -> (Person, Vec<(Field, valid.Why)>) {
+    let w: Vec<(Field, valid.Why)> = []
+    let p = Person {
+        name: valid.take(mut w, Field.Name, try valid.text(a.name, most: 40), ""),
+        email: valid.take(mut w, Field.Email, try email(a.email), ""),
+    }
+    (p, w)
+}
+
+pub fn wrong(a: Join) -> Vec<(Field, str)> { valid.in_words(person(a).1) }
 // end
 
 @derive(Eq, Show)
@@ -42,7 +55,7 @@ pub fn join_update(mut a: Join, move m: JoinMsg, mut c: ui.Cmds<JoinMsg>) {
         }
         .Left { k } => a.form.leave(k)
         .Send => match a.form.submit(wrong(a)) {
-            .Go => {} // send it
+            .Go => {} // send person(a).0
             .Busy => {}
             .Wrong { at, .. } => c.focus(field_at(at))
         }
@@ -91,9 +104,9 @@ pub enum Cell { Title, Key { row: u64 }, Value { row: u64 } }
 pub struct Settings { port: str = "", form: form.Form<()> = form.Form {} }
 
 fn settings_wrong(a: Settings) -> Vec<((), str)> {
-    let w: Vec<((), str)> = []
-    form.say(mut w, (), if (std.text.parse_u64(a.port) ?? 0) > 0 { "" } else { "A port is a number." })
-    w
+    let w: Vec<((), valid.Why)> = []
+    let _ = valid.take(mut w, (), try valid.whole(a.port, 1, 65535), 0)
+    valid.in_words(w)
 }
 
 test "a form says an error once its field is left, and sends once" {
@@ -102,10 +115,10 @@ test "a form says an error once its field is left, and sends once" {
     assert !probe.shows(page.scene, "An email has an @ in it.")
     page.tab()
     page.redraw()
-    assert probe.shows(page.scene, "An email has an @ in it.") && !probe.shows(page.scene, "A name is needed.")
+    assert probe.shows(page.scene, "An email has an @ in it.") && !probe.shows(page.scene, "This is needed.")
     page.click_on(.Button, "Join")
     page.redraw()
-    assert probe.shows(page.scene, "A name is needed.") && page.scene.focused() == field_at(.Name)
+    assert probe.shows(page.scene, "This is needed.") && page.scene.focused() == field_at(.Name)
     page.fill("Name", "ada")
     page.fill("Email", "a@b.c")
     page.key(.Enter)
