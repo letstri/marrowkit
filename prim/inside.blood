@@ -11,7 +11,7 @@ namespace prim
 /// The payload kind of the marks that the primitives leave on nodes (`ui.engine.Mark.extra`). The
 /// number is far above `ui`'s own kinds. `ui`'s accessibility tree reads its own kinds and ignores
 /// this one.
-pub const MARK_PRIM: u8 = 225u8
+const MARK_PRIM: u8 = 225u8
 
 /// A traversal index that no view uses. `put_mark` asks `ui` to mark a node with it, then looks for
 /// it to find the mark and take it over.
@@ -45,9 +45,10 @@ fn put_mark<Msg>(mut v: ui.View<Msg>, bits: u32, stamp: u32) -> Option<u64> {
 ///
 /// `ui` gives a node's events to its first handler only. With this, an event that one handler
 /// passes on (`.Pass`) goes to the next, so a row that takes its own Enter can have a context
-/// menu too. Every handler of a node except its first must be added with this function.
+/// menu too. Add every handler of such a node with this function, the first one too: one added
+/// with `View.on_input` lets nothing through to the others.
 @inline
-pub fn hears<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.Reply<Msg>) {
+fn hears<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.Reply<Msg>) {
     let was: Option<ui.engine.InputRequest> = if v.input_request is .Some(r) {
         .Some(ui.engine.InputRequest { key: r.key, event: r.event.clone() })
     } else {
@@ -60,12 +61,24 @@ pub fn hears<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.Reply<Ms
     }
 }
 
+/// Sends `left` when the keyboard leaves the field just declared. Other events go on to the field.
+///
+/// Call it in a field's `keys` block. A form shows a field's error from then on:
+///
+///     text_field(mut v, "name", a.name, .None, t, send) { mut v => prim.on_leave(mut v, Msg.Left { k: .Name }) }
+///
+/// For a control that has no such block, ask `Root.left` in `update`.
+@inline
+pub fn on_leave<Msg: std.Clone>(mut v: ui.View<Msg>, left: Msg) {
+    hears(mut v, { move e => if e.kind is .Blur { ui.Reply.Send(left.clone()) } else { ui.Reply.Pass } })
+}
+
 /// Marks the target node as a button that cannot be pressed. Use it on a button's box that was
 /// given no message. `ui` gives the button role only to something that takes a press or a drag, so
 /// a box that takes neither is plain content to a screen reader. This declares a drag, which the
 /// disabled flag then keeps from ever starting. The node is not a Tab stop, like a disabled button
 /// on the web.
-pub fn disabled<Msg>(mut v: ui.View<Msg>) {
+fn disabled<Msg>(mut v: ui.View<Msg>) {
     v.on_drag({ _e => .None })
     v.describe(ui.DISABLED, "")
 }
@@ -73,14 +86,14 @@ pub fn disabled<Msg>(mut v: ui.View<Msg>) {
 /// Gives the field that was just declared the name `name` for a screen reader. Without it the name
 /// is the field's placeholder, which is what `View.field` uses. An empty `name` leaves the
 /// placeholder as the name.
-pub fn named<Msg>(mut v: ui.View<Msg>, name: str) {
+fn named<Msg>(mut v: ui.View<Msg>, name: str) {
     if !name.is_empty() { v.describe_label(name) }
 }
 
 /// Marks the target node, which must take input, as a text field for a screen reader, with the name
 /// `name` and the content `value`. It is for an editor drawn by this package, which `ui` does not
 /// recognise as a field. `flags` are the ones `View.describe` takes (`READ_ONLY`, `DISABLED`).
-pub fn writes<Msg>(mut v: ui.View<Msg>, name: str, value: str, flags: u8) {
+fn writes<Msg>(mut v: ui.View<Msg>, name: str, value: str, flags: u8) {
     let .Some(k) = put_mark(mut v, 0u32, 0u32) else { return }
     v.decl.marks[k].field_label = .Some((v.decl.bytes.len().to_u32(), name.len().to_u32()))
     v.decl.bytes.push_bytes(name)
@@ -93,13 +106,13 @@ pub fn writes<Msg>(mut v: ui.View<Msg>, name: str, value: str, flags: u8) {
 /// list, which must be told the number of rows before they are drawn; here the rows are counted
 /// afterwards.
 @inline
-pub fn listed<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
+fn listed<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
     let at = v.decl.len()
     v.list(key, b, ui.ListAt.none()) { mut v => body(mut v) }
     count_list(mut v, at)
 }
 
-pub fn count_list<Msg>(mut v: ui.View<Msg>, at: u64) {
+fn count_list<Msg>(mut v: ui.View<Msg>, at: u64) {
     if at >= v.decl.len() { return }
     let .List { at: ix } = v.decl.kind[at] else { return }
     let end = v.decl.end[at].to_u64()
@@ -173,7 +186,7 @@ priv fn end_words(w: Vec<str>, i: u64) -> Option<(u64, u64, u64)> {
 }
 
 /// The words of the tooltip left on node `id` (`tips`), as the last frame declared it.
-pub fn tip_text<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
+fn tip_text<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
     let d = scene.slab.v.decl
     let .Some(node) = d.find(id) else { return "" }
     for mk in d.marks {
@@ -187,7 +200,7 @@ pub fn tip_text<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
 }
 
 /// The primitives' mark on node `id` as the last frame declared it: its bits and its stamp.
-pub fn marked<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> (u32, u32) {
+fn marked<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> (u32, u32) {
     if id.is_none() { return (0u32, 0u32) }
     let d = scene.slab.v.decl
     let .Some(node) = d.find(id) else { return (0u32, 0u32) }
@@ -301,14 +314,14 @@ fn key_bound<Msg>(scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, but: ui.Id
 }
 
 /// Whether node `id` is one of `ui`'s fields, as the last frame declared them, focused or not.
-pub fn is_field<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> bool {
+fn is_field<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> bool {
     for f in scene.slab.v.fields { if f.id == id { return true } }
     false
 }
 
 /// The visible part of node `id`, inside whatever clips it (a scroll view, a panel), as the last
 /// frame showed it. The focus ring is drawn there. `.None` when less than a point of it is visible.
-pub fn shown_box<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<ui.Rect> {
+fn shown_box<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<ui.Rect> {
     if id.is_none() { return .None }
     let r = scene.rect_of(id)?
     let ix = scene.slab.v.decl.find(id)?
@@ -325,7 +338,7 @@ pub fn shown_box<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<ui.Rect> {
 
 /// The controls that Tab stops at, in Tab order (the order they are drawn in), with their
 /// rectangles. `skip` (a control only the pointer uses) and controls with no size are left out.
-pub fn tab_stops<Msg>(scene: ui.Scene<Msg>, skip: ui.Id) -> Vec<(ui.Id, ui.Rect)> {
+fn tab_stops<Msg>(scene: ui.Scene<Msg>, skip: ui.Id) -> Vec<(ui.Id, ui.Rect)> {
     let out: Vec<(ui.Id, ui.Rect)> = []
     for t in scene.routing.displayed.tabs {
         let id = ui.Id { bits: t.owner.key }
@@ -472,7 +485,7 @@ fn field_at<Msg>(scene: ui.Scene<Msg>, id: ui.Id, x: f32) -> Option<u64> {
 /// Without it `ui` spaces a plain field's characters evenly over the width of its text, so the
 /// caret, the selection and a press would fall inside letters. Call it right after the `v.field`
 /// that shows `value`.
-pub fn field_stops<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font) {
+fn field_stops<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font) {
     if value.is_empty() || v.fields.is_empty() || v.is_probe { return }
     let k = v.fields.len() - 1
     if v.fields[k].stop_count > 0u32 || v.fields[k].value_len.to_u64() != value.len() { return }
@@ -492,7 +505,7 @@ pub fn field_stops<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font) {
 /// time (a spinner, a moving band, a skeleton: `View.canvas`, not the time-independent
 /// `canvas_static`), that is not faded out, and that is on screen inside whatever clips it. A
 /// window that redraws on a timer for such things only needs to do so while one is visible.
-pub fn timed_in_view<Msg>(scene: ui.Scene<Msg>) -> bool {
+fn timed_in_view<Msg>(scene: ui.Scene<Msg>) -> bool {
     let decl = scene.slab.v.decl
     let shown = scene.slab.shown
     let vp = scene.vp()

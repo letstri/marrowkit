@@ -34,8 +34,7 @@ const faint = (page: Page) => page.evaluate(() => {
     const [paper, ink] = [over(papers), over([...papers, getComputedStyle(e).color])]
     const [a, b] = [light(paper), light(ink)].sort((x, y) => y - x)
     const ratio = (a + 0.05) / (b + 0.05)
-    // The kit's own blue under its own white, 4.13 to 1, is kit/theme.blood's to change.
-    if (ratio < (e.matches(".button:not(.outline, .ghost)") ? 4.1 : 4.5)) out.add(`${ratio.toFixed(2)} ${walk.currentNode.textContent!.trim().slice(0, 40)}`)
+    if (ratio < 4.5) out.add(`${ratio.toFixed(2)} ${walk.currentNode.textContent!.trim().slice(0, 40)}`)
   }
   return [...out]
 })
@@ -100,12 +99,13 @@ test("a row that opens has one mark, which turns, and an address of one of its n
   expect(await row.evaluate((e) => getComputedStyle(e).listStyleType)).toBe("none")
   const was = await turned()
   // The whole row takes the press, its far end too.
+  await row.scrollIntoViewIfNeeded()
   const box = (await row.boundingBox())!
   await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2)
   await expect(page.locator(".items details").first()).toHaveAttribute("open", "")
   expect(await turned()).not.toBe(was)
   const more = page.locator(".items details > span[id]").first(), id = await more.getAttribute("id")
-  await page.goto("/components/pixel")
+  await page.goto("/components/icon")
   await page.goto("/components/theme#" + id)
   await expect(page.locator(`.items details:has(> [id="${id}"])`)).toHaveAttribute("open", "")
 })
@@ -115,7 +115,7 @@ test("a primary button has the kit's ink, in both themes", async ({ page }) => {
     await page.emulateMedia({ colorScheme })
     await page.goto("/")
     const link = page.getByRole("main").getByRole("link", { name: "Start", exact: true })
-    expect(await link.evaluate((e) => { const i = document.createElement("i"); i.style.color = "var(--mk-color-button-fg)"; e.after(i); const [a, b] = [getComputedStyle(e).color, getComputedStyle(i).color]; i.remove(); return a === b })).toBe(true)
+    expect(await link.evaluate((e) => { const i = document.createElement("i"); i.style.color = "var(--mk-color-paper)"; e.after(i); const [a, b] = [getComputedStyle(e).color, getComputedStyle(i).color]; i.remove(); return a === b })).toBe(true)
   }
 })
 

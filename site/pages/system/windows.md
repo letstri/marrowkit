@@ -32,7 +32,7 @@ A window can send a message instead of closing: `ui`'s own `on_close`, which `ru
 
 Three ways, for every window of the app. Say which as you open the system, before the window is there:
 
-```blood file=examples/everything/main.blood line="native.open(ID"
+```blood file=examples/everything/main.blood line="let a = App { system: native.open"
 ```
 
 | | What is seen at the top |

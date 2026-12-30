@@ -10,7 +10,7 @@ import { after, done, forget, holds, installed, join, mkdirSync, ran, read, root
 const [url, rev] = process.argv.slice(2)
 if (!url || !rev) throw new Error("proof/bare.ts needs a repository's address and a commit")
 const { env, marrow } = installed(url, rev)
-const readme = read(join(root, "marrow/README.md"))
+const readme = read(join(root, "docs/MARROW.md"))
 const section = readme.split("## Adding it to an app\n")[1]?.split("\n## ")[0] ?? ""
 const steps = [...section.matchAll(/^```(?:sh|blood fragment)\n([^]*?)^```$/gm)].map((m) => m[1].trim().split("\n"))
 same("the README's way is one command, and by hand two lines", steps.map((s) => s.length), [1, 2])
@@ -50,7 +50,7 @@ async function opens(bundle: string, program: string, wide: number) {
 
 async function released(app: string, name: string, program: string, wide: number) {
   const lock = read(join(app, "package.lock"))
-  same("nothing of the kit is fetched but marrow and update", ["marrowkit", "prim", "flow", "route", "snap", "probe", "edit", "native"].filter((p) => new RegExp('name: "' + p + '"').test(lock)), [])
+  same("nothing of the kit is fetched but marrow, and update and valid, which it stands on", ["marrowkit", "prim", "flow", "form", "keys", "route", "snap", "probe", "edit", "native"].filter((p) => new RegExp('name: "' + p + '"').test(lock)), [])
   holds("the lock names marrow", /name: "marrow"/.test(lock), lock)
   holds("doctor sees its window", run(["./marrow", "doctor", "--json"], app, env).trim().endsWith('{"ok": true, "kind": "window"}'))
   run(["./marrow", "build"], app, env)

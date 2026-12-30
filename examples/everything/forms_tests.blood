@@ -1,0 +1,147 @@
+namespace everything
+
+// The two forms, and the one field of section 8, typed in as a person does.
+
+test "the forms are numbered after the system, and no number before them moved" {
+    assert number_of("button") == 1 && number_of("labelled") == 8 && number_of("signup") == 58 && number_of("server") == 59
+    assert number_of("system 15") == 60 && number_of("shortcuts") == 61
+    for n in 1..62u64 { assert number_of(key_of(n)) == n }
+}
+
+test "a city's digit is said once the field is left, and goes as it is mended" {
+    let p = page_of("labelled")
+    p.fill("City", "Lviv1")
+    assert !probe.shows(p.scene, "A city has no digits.")
+    p.tab()
+    p.redraw()
+    assert probe.shows(p.scene, "A city has no digits.")
+    p.fill("City", "Lviv")
+    assert !probe.shows(p.scene, "A city has no digits.")
+}
+
+test "a press anywhere else is leaving the field: on another control, or on the page itself" {
+    for on_paper in [false, true] {
+        let p = page_of("labelled")
+        p.fill("City", "6654")
+        turns(mut p)
+        assert !probe.shows(p.scene, "A city has no digits.")
+        if on_paper { p.drag(900.0, 700.0, 900.0, 700.0) } else { p.click_on(.RadioButton, "Terminal, 2 of 3") }
+        turns(mut p)
+        assert probe.shows(p.scene, "A city has no digits.")
+    }
+}
+
+test "any digit is wrong in a city" {
+    for n in 0..10u64 { assert form.why(city_wrong("6${n}5"), ()) != "" && form.why(city_wrong("$n"), ()) != "" }
+    assert form.why(city_wrong("Lviv"), ()) == ""
+}
+
+/// A sign-up with nothing wrong in it but the name, perhaps.
+priv fn signing(name: str) -> probe.Page<Hosted<App, Msg>, Msg> needs { std.test.Asserts } {
+    let p = page_of("signup")
+    p.fill("Name", name)
+    p.fill("Email", "a@b.c")
+    p.fill("Email again", "a@b.c")
+    p
+}
+
+test "nothing is said of a sign-up until it is sent; then all is, and the first field has the keyboard" {
+    let p = page_of("signup")
+    turns(mut p)
+    assert !probe.shows(p.scene, "This is needed.")
+    p.click_on(.Button, "Sign up")
+    turns(mut p)
+    assert probe.shows(p.scene, "This is needed.")
+    assert p.scene.focused() == sign_at(p.app.state.root, .Name) && !p.app.state.app.sign.form.sending
+}
+
+test "an email mended mends what the other field said of it" {
+    let p = page_of("signup")
+    p.fill("Email", "a@b.c")
+    p.fill("Email again", "a@b.d")
+    p.tab()
+    p.redraw()
+    assert probe.shows(p.scene, "The two emails differ.")
+    p.fill("Email", "a@b.d")
+    assert !probe.shows(p.scene, "The two emails differ.")
+}
+
+test "a name that rested is asked about, and an answer for an older name is dropped" {
+    let p = signing("ada")
+    p.advance(400)
+    p.redraw()
+    assert probe.shows(p.scene, "Asking whether it is free…")
+    p.advance(1300)
+    p.redraw()
+    assert probe.shows(p.scene, "ada is taken.")
+    // Typed in again: what was said of the old name goes, and only the new one is asked about.
+    p.fill("Name", "ada")
+    p.advance(400)
+    p.fill("Name", "mary")
+    p.advance(1300)
+    p.redraw()
+    assert !probe.shows(p.scene, "ada is taken.")
+}
+
+test "a sign-up is sent once, and the form starts over when it went through" {
+    let p = signing("mary")
+    p.key(.Enter)
+    assert p.app.state.app.sign.form.sending
+    p.key(.Enter)
+    p.advance(1300)
+    p.redraw()
+    assert probe.shows(p.scene, "Signed up") && p.app.state.app.sign.v == SignUp {} && !p.app.state.app.sign.form.dirty()
+}
+
+test "the server refuses a name under its field, or the whole form beside its button" {
+    let p = signing("grace")
+    p.click_on(.Button, "Sign up")
+    p.advance(1300)
+    p.redraw()
+    assert probe.shows(p.scene, "grace is taken.") && !p.app.state.app.sign.form.sending
+    let p = signing("alan")
+    p.click_on(.Button, "Sign up")
+    p.advance(1300)
+    p.redraw()
+    assert probe.shows(p.scene, "The server did not answer. Try again.")
+}
+
+test "a window with something typed in a form asks before it closes" {
+    let p = page_of("signup")
+    p.send(Msg.Kit { e: prim.RootMsg.CloseAsked })
+    assert p.app.state.app.leaving
+    let p = signing("mary")
+    turns(mut p)
+    p.send(Msg.Kit { e: prim.RootMsg.CloseAsked })
+    turns(mut p)
+    assert !p.app.state.app.leaving && probe.shows(p.scene, "Close without sending?")
+    p.click_on(.Button, "Close")
+    assert p.app.state.app.leaving
+}
+
+test "a list's errors stay with their rows when one goes" {
+    let p = page_of("server")
+    turns(mut p)
+    p.fill("Name", "files")
+    p.fill("Address", "https://example.com")
+    p.click_on(.Button, "Add a variable")
+    p.click_on(.Button, "Add a variable")
+    p.redraw()
+    let second = server_at(p.app.state.root, .Var { id: 2 })
+    p.send(Msg.Server { m: .Set { k: .Var { id: 1 }, s: "KEY" } })
+    p.send(Msg.Server { m: .Set { k: .Var { id: 2 }, s: "KEY" } })
+    p.focus(second)
+    p.tab()
+    p.redraw()
+    assert probe.shows(p.scene, "KEY is there twice.")
+    p.send(Msg.Server { m: .Less { id: 1 } })
+    p.redraw()
+    assert !probe.shows(p.scene, "KEY is there twice.")
+    p.click_on(.Button, "Add the server")
+    turns(mut p)
+    assert probe.shows(p.scene, "KEY needs a value.") && p.scene.focused() == server_at(p.app.state.root, .Value { id: 2 })
+    p.write("1")
+    p.key(.Enter)
+    p.redraw()
+    assert p.app.state.app.server.names == ["mail", "files"] && p.app.state.app.server.v == Server {}
+}

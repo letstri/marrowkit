@@ -40,17 +40,17 @@ pub const TAB_GAP: f32 = SPACE_1
 /// The width of a tab titled `title`: its title rounded to a whole point, at most `TAB_TITLE_MAX`,
 /// plus its slot. A tab's status never changes its width, so a strip does not shift while its
 /// content is busy.
-pub fn tab_width<Msg>(mut v: ui.View<Msg>, title: str) -> f32 {
-    TAB_PAD + std.f32.ceil(std.f32.min(v.measure_text(title, ui.Font.sized(TEXT_SM, SANS)) + 2.0, TAB_TITLE_MAX)) + SPACE_2 + TAB_SLOT + SPACE_1
+pub fn tab_width<Msg>(mut v: ui.View<Msg>, title: str, t: Theme) -> f32 {
+    TAB_PAD + std.f32.ceil(std.f32.min(v.measure_text(title, ui.Font.sized(TEXT_SM, t.faces.text)) + 2.0, TAB_TITLE_MAX)) + SPACE_2 + TAB_SLOT + SPACE_1
 }
 
 /// Draws a tab `w` wide.
 ///
-/// Its title is cut to fit. It is in `fg` when the tab is the one shown in the focused group, and
-/// in `muted` otherwise (`fg` under the pointer). At the end of the tab is the close button, which
+/// Its title is cut to fit. It is in `ink` when the tab is the one shown in the focused group, and
+/// in `muted` otherwise (`ink` under the pointer). At the end of the tab is the close button, which
 /// is visible while the tab is shown or under the pointer; otherwise the status mark is there, and
-/// the button covers it under the pointer. A shown tab lies on the `grain` checkerboard, like a
-/// selected row. Under the pointer a tab is flat `accent`.
+/// the button covers it under the pointer. A shown tab is filled, like a selected row, and one under
+/// the pointer less.
 ///
 /// A click sends `pick` and the close button sends `close`. A screen reader announces "<title>,
 /// tab, 2 of 5", and whether it is selected. Delete or Backspace while the tab has the keyboard
@@ -60,14 +60,14 @@ pub fn tab_width<Msg>(mut v: ui.View<Msg>, title: str) -> f32 {
 /// called after each tab. `key` must be the tab's own key among its group's tabs, so that it stays
 /// the same tab when its neighbours come and go.
 pub fn tab<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, tb: Tab, w: f32, move pick: Msg, move close: Msg, t: Theme) {
-    let font = ui.Font.sized(TEXT_SM, SANS)
+    let font = ui.Font.sized(TEXT_SM, t.faces.text)
     let look = ui.Style { opacity: if tb.away { 0.4 } else { 1.0 }, ..row_surface(t, true, tb.shown) }
-    let style = v.style(if tb.glide { glides(SWIFT, ui.Style { bg: .Some(t.surface), ..look }) } else { look })
+    let style = v.style(if tb.glide { glides(SWIFT, ui.Style { bg: .Some(t.paper), ..look }) } else { look })
     let words = v.style(ui.Style {
         font,
-        pad: level(font),
-        color: .Some(if tb.shown && tb.lit { t.fg } else { t.muted }),
-        hover_color: .Some(t.fg),
+        pad: level(t, font),
+        color: .Some(if tb.shown && tb.lit { t.ink } else { t.muted }),
+        hover_color: .Some(t.ink),
         inherit_hover: true,
         text_trim: .Cap,
     })
@@ -76,13 +76,11 @@ pub fn tab<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, tb: Tab, w: f32, move 
     v.stack(key, ui.Box { style, w: .Fixed { pt: w }, h: .Fixed { pt: TAB_H } }) { mut v =>
         let me = v.scope_id()
         let within = !tb.focus.is_none() && (tb.focus == me || tb.focus == me.child("line").child("slot").child("close").child("button"))
-        notch_marks(mut v, t.surface, ui.Color.clear())
         v.on_click(move pick)
         if tb.shown { prim.current(mut v) }
         v.on_key(.Delete, ui.Mods {}, close.clone())
         v.on_key(.Backspace, ui.Mods {}, close.clone())
         v.describe(if tb.shown { ui.SELECTED } else { 0u8 }, "${tb.title}, tab, ${tb.n} of ${tb.of}")
-        if tb.shown { row_fill(mut v, w, TAB_H, t.surface, t) }
         v.row("line", ui.Box {
             style: hover,
             w: .Fill,
@@ -144,8 +142,6 @@ pub fn tab_rename<Msg: std.Clone>(
     let style = v.style(row_surface(t, true, tb.shown))
     let room = w - TAB_PAD - SPACE_2 - TAB_SLOT - SPACE_1
     v.stack(key, ui.Box { style, w: .Fixed { pt: w }, h: .Fixed { pt: TAB_H } }) { mut v =>
-        notch_marks(mut v, t.surface, ui.Color.clear())
-        if tb.shown { row_fill(mut v, w, TAB_H, t.surface, t) }
         v.row("line", ui.Box {
             w: .Fill,
             h: .Fill,
@@ -153,7 +149,7 @@ pub fn tab_rename<Msg: std.Clone>(
             align: .Center,
             pad: ui.Insets { left: TAB_PAD, right: SPACE_1 },
         }) { mut v =>
-            title_field(mut v, "title", label, value, ui.Font.sized(TEXT_SM, SANS), .Cap, std.f32.max(0.0, room), LINE_FIELD_H, move keep, move cancel, t, { move s => send(move s) })
+            title_field(mut v, "title", label, value, ui.Font.sized(TEXT_SM, t.faces.text), .Cap, std.f32.max(0.0, room), LINE_FIELD_H, move keep, move cancel, t, { move s => send(move s) })
             v.stack("slot", ui.Box {
                 w: .Fixed { pt: TAB_SLOT },
                 h: .Fixed { pt: TAB_SLOT },
@@ -171,7 +167,7 @@ pub fn tab_rename<Msg: std.Clone>(
 
 /// Draws the tab strip of a group, `w` wide and `h` tall. `body` lays the tabs out on one line,
 /// calling `tab` for each. The line is scrolled sideways by `x` (see `strip_pan`) and clipped to
-/// the strip. There is a dithered fade at each edge that hides tabs. A horizontal or vertical wheel
+/// the strip. A horizontal or vertical wheel
 /// over the strip scrolls it; `pan` makes the message from the distance.
 @inline
 pub fn tab_strip<Msg: std.Clone>(
@@ -199,14 +195,6 @@ pub fn tab_strip<Msg: std.Clone>(
                 body(mut v)
             }
         }
-        if most > 0.0 {
-            let left = v.style(ui.Style { opacity: if x > 0.5 { 1.0 } else { 0.0 } })
-            let right = v.style(ui.Style { opacity: if x < most - 0.5 { 1.0 } else { 0.0 } })
-            v.row("edges", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.row("left", ui.Box { style: left, w: .Hug }) { mut v => fade_side(mut v, "dither", STRIP_FADE, TAB_H, t.surface, true) }
-                v.row("right", ui.Box { style: right, w: .Hug }) { mut v => fade_side(mut v, "dither", STRIP_FADE, TAB_H, t.surface, false) }
-            }
-        }
     }
     if most > 0.0 {
         prim.hears(mut v, { move e =>
@@ -218,76 +206,47 @@ pub fn tab_strip<Msg: std.Clone>(
     }
 }
 
-priv const STRIP_FADE: f32 = 24.0
-
-/// A fade at the side of a strip, `w` by `h`: `solid` dithered away from one edge (the left edge
-/// with `left`) to nothing.
-priv fn fade_side<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, solid: ui.Color, left: bool) {
-    v.canvas_static(key, ui.Size { w, h }, |mut c| { prim.dither_bands_x(mut c, 0.0, 0.0, w, h, FIELD_CELL, if left { 1.0 } else { 0.0 }, if left { 0.0 } else { 1.0 }, 12, solid) })
-    v.decorative()
-}
-
 /// Draws the divider between two groups, `w` by `h`. That is its hit area, which lies over the gap
 /// between the groups' cards. `look` chooses how it is drawn. 0: nothing, the normal state. 1:
 /// highlighted, because the pointer rested on it longer than the hover delay, it has the keyboard,
-/// or it is part of a crossing that is highlighted; it shows a dotted line along its middle in
-/// `muted`, the colour of secondary text. 2: held, while it is dragged; the same dots in `focus`.
+/// or it is part of a crossing that is highlighted; it shows a line along its middle in `muted`. 2: held, while it is dragged; the same in `focus`.
 /// With `across` the line runs horizontally, between rows. `prim.seams` attaches the drag and the
 /// keys.
 pub fn seam<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, across: bool, look: u8, t: Theme) {
-    let lw = if across { std.f32.floor(w) } else { CELL * 2.0 }
-    let lh = if across { CELL * 2.0 } else { std.f32.floor(h) }
+    let lw = if across { std.f32.floor(w) } else { 2.0 }
+    let lh = if across { 2.0 } else { std.f32.floor(h) }
     v.col(key, ui.Box {
         w: .Fixed { pt: w },
         h: .Fixed { pt: h },
         pad: ui.Insets { left: std.f32.floor((w - lw) / 2.0), top: std.f32.floor((h - lh) / 2.0) },
     }) { mut v =>
-        if look > 0u8 { dots(mut v, "line", lw, lh, if look == 2u8 { t.focus } else { t.muted }) }
+        if look > 0u8 { v.rect("line", ui.Box { style: v.style(ui.Style { bg: .Some(if look == 2u8 { t.focus } else { t.muted }), corners: .Sharp }), w: .Fixed { pt: lw }, h: .Fixed { pt: lh } }) }
     }
 }
 
-/// The tallest piece that `dots` draws at once. It stays below a canvas's limit on strokes, and it
-/// is even, so that the dither pattern continues across pieces.
-pub const SEAM_PIECE: f32 = 200.0
-
-/// A rectangle `w` by `h` with half of its cells painted in `ink`. It is drawn in pieces from top
-/// to bottom, because a canvas can only draw a limited number of strokes and each row of dots is
-/// one. Used for a divider's line and for the pattern of a drop shade.
-priv fn dots<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, ink: ui.Color) {
-    v.col(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
-        for i in 0..std.f32.ceil(h / SEAM_PIECE).to_u64() {
-            let ph = std.f32.min(SEAM_PIECE, h - i.to_f32() * SEAM_PIECE)
-            v.col_at("p", i, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: ph } }) { mut v =>
-                v.canvas_static("dots", ui.Size { w, h: ph }, |mut c| { prim.dither_box(mut c, 0.0, 0.0, w, ph, CELL, 0.5, ink) })
-            }
-        }
-        v.decorative()
-    }
-}
-
-/// Drawn over a group while a tab is dragged across it. It covers `at` (window points), the part
-/// the tab would take, with the same pattern a selected row lies on, inside the notched outline of
-/// the focus ring. It takes no input.
+/// Drawn over a group while a tab is dragged across it. It covers `at` (window points), the part the
+/// tab would take, in the colour of the focus ring. It takes no input.
 pub fn drop_shade<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, at: ui.Rect, t: Theme) {
     let x = std.f32.floor(at.x + 0.5)
     let y = std.f32.floor(at.y + 0.5)
     let w = std.f32.floor(at.w + 0.5)
     let h = std.f32.floor(at.h + 0.5)
-    if w < CELL * 6.0 || h < CELL * 6.0 { return }
-    let in_place = v.style(prim.placed(comes(.Some(0.0), t.still)))
+    if w < 6.0 || h < 6.0 { return }
+    let in_place = v.style(prim.placed(comes(.Some(0.0), t.now.still)))
     v.col(key, ui.Box { style: in_place, w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
         v.decorative()
-        v.stack("shade", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
-            dots(mut v, "grain", w, h, t.grain)
-            focus_ring(mut v, ui.Rect.new(0.0, 0.0, w, h), t)
-        }
+        v.rect("shade", ui.Box {
+            style: v.style(ui.Style { bg: .Some(t.focus.scale_alpha(0.15)), border: .Some(t.focus), border_w: 2.0, radius: t.radius }),
+            w: .Fixed { pt: w },
+            h: .Fixed { pt: h },
+        })
     }
 }
 
-/// Shows where a dragged tab would go in a strip: a bar two cells wide in `focus`, `h` tall, with
+/// Shows where a dragged tab would go in a strip: a bar two points wide in `focus`, `h` tall, with
 /// its left edge at `x`, `y` (window points). It takes no input.
 pub fn drop_bar<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, h: f32, t: Theme) {
-    let in_place = v.style(prim.placed(comes(.Some(0.0), t.still)))
+    let in_place = v.style(prim.placed(comes(.Some(0.0), t.now.still)))
     v.col(key, ui.Box {
         style: in_place,
         w: .Fill,
@@ -296,19 +255,18 @@ pub fn drop_bar<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, h: f32, t: T
     }) { mut v =>
         v.rect("bar", ui.Box {
             style: v.style(ui.Style { bg: .Some(t.focus), corners: .Sharp }),
-            w: .Fixed { pt: CELL * 2.0 },
+            w: .Fixed { pt: 2.0 },
             h: .Fixed { pt: h },
         })
         v.decorative()
     }
 }
 
-/// A dragged tab under the pointer: its title on raised paper (`input`) with a notched
-/// `hairline_hover` outline, above its dithered shadow. Its top left is at `x`, `y` (window
+/// A dragged tab under the pointer: its title on a raised box. Its top left is at `x`, `y` (window
 /// points). It is small (at most `TAB_GHOST_MAX` wide) so that what it is dragged over stays
 /// visible. It takes no input.
 pub fn tab_ghost<Msg>(mut v: ui.View<Msg>, key: str, title: str, x: f32, y: f32, t: Theme) {
-    let font = ui.Font.sized(TEXT_SM, SANS)
+    let font = ui.Font.sized(TEXT_SM, t.faces.text)
     let room = TAB_GHOST_MAX - TAB_PAD * 2.0
     let words = prim.ellipsize(mut v, title, font, room)
     let w = std.f32.ceil(v.measure_text(words, font)) + TAB_PAD * 2.0 + HAIRLINE * 2.0
@@ -316,9 +274,9 @@ pub fn tab_ghost<Msg>(mut v: ui.View<Msg>, key: str, title: str, x: f32, y: f32,
     let left = std.f32.max(0.0, std.f32.min(x, v.vp().w - w - SPACE_2))
     let top = std.f32.max(0.0, std.f32.min(y, v.vp().h - TAB_H - SPACE_4))
     let box = v.style(ui.Style {
-        border: .Some(t.hairline_hover),
+        border: .Some(t.line_hovered()),
         pad: ui.Insets { left: TAB_PAD, right: TAB_PAD },
-        ..card_surface(t)
+        ..raised_surface(t)
     })
     v.col(key, ui.Box {
         style: v.style(prim.placed()),
@@ -329,10 +287,8 @@ pub fn tab_ghost<Msg>(mut v: ui.View<Msg>, key: str, title: str, x: f32, y: f32,
         v.decorative()
         v.col("ghost", ui.Box { w: .Hug }) { mut v =>
             v.row("box", ui.Box { style: box, w: .Fixed { pt: w }, h: .Fixed { pt: TAB_H }, align: .Center }) { mut v =>
-                notch_marks(mut v, ui.Color.clear(), t.hairline_hover)
-                v.text("title", words, ink(mut v, TEXT_SM, SANS, t.fg))
+                v.text("title", words, text_style(mut v, t, TEXT_SM, t.faces.text, t.ink))
             }
-            drop_shadow(mut v, "shadow", w, t.shadow)
         }
     }
 }

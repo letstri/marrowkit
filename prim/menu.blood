@@ -37,8 +37,8 @@ pub enum EntryKind {
 pub struct Entry {
     label: str = "",
     kind: EntryKind = EntryKind.Action,
-    /// The shortcut shown at the row's end, as text ("⌘C"). The app binds the key itself.
-    shortcut: str = "",
+    /// The keys shown at the row's end. The app binds them itself (`keys.on`, `keys.bind`).
+    shortcut: Vec<keys.Chord> = [],
     /// The row cannot be chosen now.
     disabled: bool = false,
     /// The row does something destructive, and is drawn as a warning.
@@ -48,14 +48,14 @@ pub struct Entry {
 }
 
 /// Whether the highlight can land on the row: it is enabled, and not a separator or a heading.
-pub fn Entry.can_highlight(e: Entry) -> bool { !e.disabled && !(e.kind is EntryKind.Rule | EntryKind.Label) }
+fn Entry.can_highlight(e: Entry) -> bool { !e.disabled && !(e.kind is EntryKind.Rule | EntryKind.Label) }
 
 /// Type-to-select: the letters typed so far to jump to a row by the start of its label.
 ///
 /// One letter goes to the next row that starts with it. More letters go to a row that starts with
 /// all of them. The same letter again cycles through the rows that start with it.
 @derive(Eq, Show)
-pub struct Typeahead {
+struct Typeahead {
     /// The letters typed so far, lowercased.
     text: str = "",
     /// When the last letter was typed.
@@ -65,16 +65,16 @@ pub struct Typeahead {
 }
 
 /// How long after a letter the next one still continues the same search (500 ms).
-pub const TYPEAHEAD_RESET: u64 = 500_000_000
+const TYPEAHEAD_RESET: u64 = 500_000_000
 
 /// Whether a search is in progress at `now` (ns, from `InputEvent.time_ns`). While it is, Space is
 /// one more letter and not a press.
-pub fn Typeahead.active(t: Typeahead, now: u64) -> bool { !t.text.is_empty() && now < t.at + TYPEAHEAD_RESET }
+fn Typeahead.active(t: Typeahead, now: u64) -> bool { !t.text.is_empty() && now < t.at + TYPEAHEAD_RESET }
 
 /// The row that the newly typed `text` jumps to, or `.None` when no enabled row matches.
 ///
 /// `rows` are indices into `items`. `now` is when it was typed. `from` is the highlighted row.
-pub fn Typeahead.find(mut t: Typeahead, text: str, now: u64, items: [Entry], rows: [u64], from: Option<u64>) -> Option<u64> {
+fn Typeahead.find(mut t: Typeahead, text: str, now: u64, items: [Entry], rows: [u64], from: Option<u64>) -> Option<u64> {
     if !t.active(now) { t = Typeahead {} }
     let key = std.text.lower(text)
     if key.is_empty() || (key == " " && t.text.is_empty()) { return .None }
@@ -108,11 +108,11 @@ priv fn begins(f: Folded, by: Folded) -> bool { f.chars.len() >= by.chars.len() 
 
 /// Which row is highlighted when a menu opens.
 @derive(Copy, Eq, Show)
-pub enum Start { None, First, Last, At { i: u64 } }
+enum Start { None, First, Last, At { i: u64 } }
 
 /// The state of a menu. It is closed until its trigger or the app opens it.
 @derive(Eq, Show)
-pub struct Menu {
+struct Menu {
     popup: Popup = Popup {},
     /// The trigger: the control it opens from.
     from: ui.Id = ui.Id.none(),
@@ -145,16 +145,16 @@ priv enum Resting { Open, Go { x: f32, y: f32 } }
 ///
 /// It is also how long the pointer rests on a row it crosses on its way to a submenu before that
 /// row is highlighted after all.
-pub const SUB_REST: i64 = 100_000_000
+const SUB_REST: i64 = 100_000_000
 
 /// How long a press on the trigger must be held for its release to choose the row under it (200 ms).
-pub const HOLD_NS: u64 = 200_000_000
+const HOLD_NS: u64 = 200_000_000
 /// How far a press must travel for its release to choose the row under it, in points.
-pub const HOLD_PT: f32 = 4.0
+const HOLD_PT: f32 = 4.0
 
 /// What a menu's trigger, its rows and the root send. Pass each to `Menu.on`.
 @derive(Eq, Show)
-pub enum MenuMsg {
+enum MenuMsg {
     /// Open it from the trigger `from`. `down` is where and when the press that opens it is held.
     Open { why: Why, from: ui.Id, lit: Start, down: Option<(f32, f32, u64)> = .None }
     Close { why: Why }
@@ -178,7 +178,7 @@ pub enum MenuMsg {
 
 /// What `Menu.on` did.
 @derive(Copy, Eq, Show)
-pub enum MenuDid {
+enum MenuDid {
     Nothing,
     Opened { why: Why },
     Closed { why: Why },
@@ -191,7 +191,7 @@ pub enum MenuDid {
 /// The rows of the panel `level`, as indices into `items`.
 ///
 /// Level 0 is the menu's own panel. Level n is the submenu of the row highlighted in panel n - 1.
-pub fn Menu.rows(m: Menu, items: [Entry], level: u64) -> Vec<u64> {
+fn Menu.rows(m: Menu, items: [Entry], level: u64) -> Vec<u64> {
     if level == 0 { return [i for i in 0..items.len() if items[i].depth == 0] }
     if level > m.lit.len() { return [] }
     let .Some(from) = m.lit[level - 1] else { return [] }
@@ -205,10 +205,10 @@ pub fn Menu.rows(m: Menu, items: [Entry], level: u64) -> Vec<u64> {
 }
 
 /// Whether the menu is open.
-pub fn Menu.open(m: Menu) -> bool { m.popup.open }
+fn Menu.open(m: Menu) -> bool { m.popup.open }
 
 /// Applies a message and returns what happened. `items` are the entries the menu is drawn with.
-pub fn Menu.on(mut m: Menu, move e: MenuMsg, items: [Entry], mut r: Root) -> MenuDid {
+fn Menu.on(mut m: Menu, move e: MenuMsg, items: [Entry], mut r: Root) -> MenuDid {
     match move e {
         MenuMsg.Open { why, from, lit, down } => {
             if m.popup.open { return m.shut(why) }
@@ -429,7 +429,7 @@ fn toward(from: (f32, f32), was: (f32, f32), p: (f32, f32), to: ui.Rect) -> bool
 /// `panels` are the nodes of the menu's own panel and of each open submenu. `home` is the node of
 /// the first panel's rows, which holds focus. Escape, a press outside, Tab and another window
 /// coming to the front all close the whole menu.
-pub fn Menu.layer<Msg>(m: Menu, panels: Vec<ui.Id>, home: ui.Id, wrap: |move MenuMsg| -> Msg) -> Option<Layer<Msg>> {
+fn Menu.layer<Msg>(m: Menu, panels: Vec<ui.Id>, home: ui.Id, wrap: |move MenuMsg| -> Msg) -> Option<Layer<Msg>> {
     if !m.popup.open || panels.is_empty() { return .None }
     .Some(Layer {
         scope: Scope { root: panels[0], home },
@@ -451,7 +451,7 @@ pub fn Menu.layer<Msg>(m: Menu, panels: Vec<ui.Id>, home: ui.Id, wrap: |move Men
 ///
 /// For a select, pass `select` and the index of the chosen row in `chosen`: the list then opens on
 /// the chosen row, and typing letters chooses a row without opening it.
-pub fn menu_trigger<Msg>(
+fn menu_trigger<Msg>(
     mut v: ui.View<Msg>,
     m: Menu,
     id: ui.Id,
@@ -521,7 +521,7 @@ priv fn control_hears(
 ///
 /// The pointer highlights rows in it. In the first panel, which holds focus, the keys move the
 /// highlight.
-pub fn menu_rows<Msg>(mut v: ui.View<Msg>, m: Menu, level: u64, wrap: |move MenuMsg| -> Msg) {
+fn menu_rows<Msg>(mut v: ui.View<Msg>, m: Menu, level: u64, wrap: |move MenuMsg| -> Msg) {
     let (typed, rtl) = (m.typed.clone(), v.rtl())
     hears(mut v, { move e => said(rows_hear(e, level, typed, rtl), wrap) })
 }
@@ -584,7 +584,7 @@ priv fn rows_hear(e: ui.InputEvent, level: u64, typed: Typeahead, rtl: bool) -> 
 ///
 /// The mark is how the pointer finds the row, and how the row is scrolled into view when a key
 /// highlights it.
-pub fn menu_row<Msg>(mut v: ui.View<Msg>, m: Menu, i: u64) {
+fn menu_row<Msg>(mut v: ui.View<Msg>, m: Menu, i: u64) {
     mark(mut v, ROW, i.to_u32())
     if m.seek && !m.lit.is_empty() && m.lit[m.lit.len() - 1] == .Some(i) { mark(mut v, SOUGHT, 0u32) }
 }
@@ -619,7 +619,7 @@ fn Root.rows_box(r: Root, rows: [u64]) -> Option<ui.Rect> {
 }
 
 /// The visible part of the row at index `i` of the open menu. A submenu is placed beside it.
-pub fn Root.menu_row_box(r: Root, i: u64) -> Option<ui.Rect> {
+fn Root.menu_row_box(r: Root, i: u64) -> Option<ui.Rect> {
     for (stamp, b) in r.rows { if stamp.to_u64() == i { return .Some(b) } }
     .None
 }

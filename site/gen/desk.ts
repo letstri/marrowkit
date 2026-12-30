@@ -24,7 +24,7 @@ type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: S
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
-const PACKAGES = ["route", "flow", "edit", "prim", "probe", "snap"]
+const PACKAGES = ["route", "flow", "edit", "keys", "prim", "probe", "snap"]
 /** The steps of the path whose app its pages show. */
 const STEPS = ["3-components", "6-screens"]
 export const keys = JSON.parse(read("site/keys.json")) as Record<string, Key[]>
@@ -105,7 +105,7 @@ export function tokens(inks: Ink[]): string {
   const light = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
   const srgb = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
   const of = (theme: "light" | "dark") => {
-    const paper = channels(inks.find((i) => i.name === "body")![theme])
+    const paper = channels(inks.find((i) => i.name === "paper")![theme])
     return inks.map((i) => {
       const a = i[`${theme}_alpha`], ink = channels(i[theme])
       if (a === 1) return `--mk-color-${i.name}: ${i[theme]};`

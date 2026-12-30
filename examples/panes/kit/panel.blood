@@ -11,11 +11,11 @@ namespace panes
 // `select` with `select_menu`, `popover`, then `tooltip` with `tip_layer`.
 
 /// The gap between a panel and its trigger, and the padding inside a panel of rows.
-pub const POP_GAP: f32 = SPACE_3
-pub const PANEL_PAD: f32 = SPACE_2
+const POP_GAP: f32 = SPACE_3
+const PANEL_PAD: f32 = SPACE_2
 
-/// A raised panel at `at` (in window points, from `prim.place_at`): a bordered box with corners
-/// notched into `paper` (the colour behind it) and a dithered shadow under it. `body` lays out
+/// A raised panel at `at` (in window points, from `prim.place_at`): a bordered box with a soft shadow.
+/// `body` lays out
 /// its content.
 ///
 /// Its key is `key`. Its box, which is the root of its layer, is `panel_id(scope, key)`.
@@ -24,43 +24,40 @@ pub const PANEL_PAD: f32 = SPACE_2
 /// above the trigger, so it rises the other way). Opened with a key, it appears at once; `r`
 /// knows which it was. It takes input while it fades in, and it closes at once.
 @inline
-pub fn panel<Msg: std.Clone>(
+fn panel<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     at: ui.Rect,
     above: bool,
     r: prim.Root,
-    paper: ui.Color,
     t: Theme,
     body: |mut ui.View<Msg>| -> (),
 ) {
-    let come = v.style(prim.placed(comes(opens(r, panel_id(v.scope_id(), key), above), t.still)))
+    let come = v.style(prim.placed(comes(opens(r, panel_id(v.scope_id(), key), above), t.now.still)))
     let style = v.style(ui.Style {
         overlay: true,
         pad: ui.Insets.all(PANEL_PAD),
         direction: prim.content_direction(v.rtl()),
-        ..card_surface(t)
+        ..raised_surface(t)
     })
     v.col(key, ui.Box { style: come, w: .Fill, h: .Fill, pad: ui.Insets { left: at.x, top: at.y } }) { mut v =>
         v.col("panel", ui.Box { style, w: .Fixed { pt: at.w } }) { mut v =>
-            notch_marks(mut v, paper, t.hairline)
             body(mut v)
-            shadow_below(mut v, "shadow", at.w, PANEL_PAD + HAIRLINE, t.shadow)
         }
     }
 }
 
 /// The id of the panel `key` declared in scope `under`. It is the root of its layer.
-pub fn panel_id(under: ui.Id, key: str) -> ui.Id { under.child(key).child("panel") }
+fn panel_id(under: ui.Id, key: str) -> ui.Id { under.child(key).child("panel") }
 
 /// The padding around a popover's content.
-pub const POPOVER_PAD: f32 = SPACE_4
+const POPOVER_PAD: f32 = SPACE_4
 
 /// The height a separator takes in a menu.
-pub const MENU_RULE_H: f32 = SPACE_4 + CELL
+const MENU_RULE_H: f32 = SPACE_4 + HAIRLINE
 
 /// The height of a menu with these `items`, so it can be placed before it is drawn.
-pub fn menu_height(items: [prim.Entry]) -> f32 {
+fn menu_height(items: [prim.Entry]) -> f32 {
     let h: f32 = PANEL_PAD * 2.0
     for e in items { if e.depth == 0 { h += entry_h(e) } }
     h
@@ -93,7 +90,7 @@ priv const MENU_MARK_W: f32 = 12.0 + ROW_GAP
 ///
 /// Draw it in the window's root stack after the page, and add `menu_layer(m, scope, key, wrap)`
 /// to the app's layers. A menu taller than the window scrolls.
-pub fn menu_with<Msg: std.Clone>(
+fn menu_with<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     m: prim.Menu,
@@ -101,16 +98,15 @@ pub fn menu_with<Msg: std.Clone>(
     vp: ui.Rect,
     r: prim.Root,
     w: f32,
-    paper: ui.Color,
     t: Theme,
     wrap: |move prim.MenuMsg| -> Msg,
 ) {
-    if r.rect(m.from) is .Some(at) { menu_panels(mut v, key, m, items, .None, at, vp, r, w, paper, t, wrap) }
+    if r.rect(m.from) is .Some(at) { menu_panels(mut v, key, m, items, .None, at, vp, r, w, t, wrap) }
 }
 
 /// `menu` opened from the rectangle `anchor`, with the item `chosen` checked. A select's list and
 /// a context menu at a point both use it.
-fn menu_panels<Msg: std.Clone>(
+fn menu_panels<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     m: prim.Menu,
@@ -120,7 +116,6 @@ fn menu_panels<Msg: std.Clone>(
     vp: ui.Rect,
     r: prim.Root,
     w: f32,
-    paper: ui.Color,
     t: Theme,
     wrap: |move prim.MenuMsg| -> Msg,
 ) {
@@ -131,11 +126,11 @@ fn menu_panels<Msg: std.Clone>(
         for i in rows { tall += entry_h(items[i]) }
         let h = std.f32.min(tall, vp.h - prim.PLACE_EDGE * 2.0)
         if level == 0 {
-            menu_panel(mut v, key, key, m, 0, rows, items, chosen, prim.place_at(anchor, w, h, vp, .Below, .Start, POP_GAP, v.rtl()), anchor.y, r, paper, t, wrap)
+            menu_panel(mut v, key, key, m, 0, rows, items, chosen, prim.place_at(anchor, w, h, vp, .Below, .Start, POP_GAP, v.rtl()), anchor.y, r, t, wrap)
         } else if m.lit[level - 1] is .Some(i) && r.menu_row_box(i) is .Some(row) {
             // Its first row in line with the row it opens from.
             let from = ui.Rect.new(row.x, row.y - PANEL_PAD, row.w, row.h)
-            menu_panel(mut v, sub_key(key, level), key, m, level, rows, items, .None, prim.place_at(from, w, h, vp, .After, .Start, POP_GAP, v.rtl()), 0.0, r, paper, t, wrap)
+            menu_panel(mut v, sub_key(key, level), key, m, level, rows, items, .None, prim.place_at(from, w, h, vp, .After, .Start, POP_GAP, v.rtl()), 0.0, r, t, wrap)
         }
     }
 }
@@ -143,7 +138,7 @@ fn menu_panels<Msg: std.Clone>(
 priv fn sub_key(key: str, level: u64) -> str { if level == 0 { key.clone() } else { "$key-$level" } }
 
 /// One panel of a menu (the menu itself or a submenu) at `at`.
-priv fn menu_panel<Msg: std.Clone>(
+priv fn menu_panel<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -155,16 +150,15 @@ priv fn menu_panel<Msg: std.Clone>(
     at: ui.Rect,
     top: f32,
     r: prim.Root,
-    paper: ui.Color,
     t: Theme,
     wrap: |move prim.MenuMsg| -> Msg,
 ) {
     let inner = at.w - PANEL_PAD * 2.0 - HAIRLINE * 2.0
     let marks = chosen is .Some(_) || rows.any(|i| items[i].kind is prim.EntryKind.Check { .. } | prim.EntryKind.Radio { .. })
-    panel(mut v, key, at, at.y < top, r, paper, t) { mut v =>
+    panel(mut v, key, at, at.y < top, r, t) { mut v =>
         // By these marks the root finds the panels and the rows of a menu it holds (`menu`).
         prim.held_panel(mut v, name, prim.PopupKind.Menu, level)
-        faded_scroll(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - PANEL_PAD * 2.0 }, r.scrolls, inner, t) { mut v =>
+        scroll_area(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - PANEL_PAD * 2.0 }, r, t) { mut v =>
             v.col("rows", ui.Box { w: .Fill }) { mut v =>
                 if level == 0 { prim.held_home(mut v, name) }
                 if level == 0 {
@@ -200,7 +194,7 @@ priv fn menu_line<Msg: std.Clone>(
             w: .Fixed { pt: w },
             h: .Fixed { pt: h },
             align: .Center,
-        }) { mut v => separator(mut v, "rule", "", w, t) }
+        }) { mut v => rule(mut v, "rule", w, t) }
         v.decorative()
         return
     }
@@ -209,7 +203,7 @@ priv fn menu_line<Msg: std.Clone>(
             w: .Fixed { pt: w },
             h: .Fixed { pt: h },
             align: .Center,
-        }) { mut v => section_label(mut v, "label", e.label, t, pad: ui.Insets { left: pad }) }
+        }) { mut v => section_label(mut v, "label", e.label, t, ui.Insets { left: pad }) }
         return
     }
     let live = e.can_highlight()
@@ -220,9 +214,9 @@ priv fn menu_line<Msg: std.Clone>(
         prim.EntryKind.Radio { on } => .Some(on),
         _ => if chosen is .Some(c) { .Some(c == i) } else { .None },
     }
-    let said = if e.shortcut.is_empty() { e.label.clone() } else { "${e.label}, ${e.shortcut}" }
+    let said = if e.shortcut.is_empty() { e.label.clone() } else { "${e.label}, ${keys.label(e.shortcut)}" }
     v.row_ix(i, ui.Box {
-        style: v.style(row_surface(t, live, true)),
+        style: v.style(row_surface(t, live, lit)),
         w: .Fixed { pt: w },
         h: .Fixed { pt: h },
         align: .Center,
@@ -232,7 +226,6 @@ priv fn menu_line<Msg: std.Clone>(
         v.describe(state | ui.SELECTABLE, said)
         prim.menu_row(mut v, m, i)
         v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
-            if lit { row_fill(mut v, w, h, t.input, t) }
             v.row("words", ui.Box {
                 w: .Fixed { pt: w },
                 h: .Fixed { pt: h },
@@ -246,21 +239,21 @@ priv fn menu_line<Msg: std.Clone>(
                         h: .Fixed { pt: 12.0 },
                         align: .Center,
                         justify: .Center,
-                    }) { mut v => if on == .Some(true) { bitmap(mut v, "on", GLYPH_CHECK, t.fg) } }
+                    }) { mut v => if on == .Some(true) { icon(mut v, "on", "checkmark", t.ink, box: 12.0, pt: 11.0, weight: 2) } }
                 }
                 let end = if opens {
                     12.0 + ROW_GAP
                 } else if e.shortcut.is_empty() {
                     0.0
                 } else {
-                    kbd_width(mut v, e.shortcut) + ROW_GAP
+                    keys_width(mut v, e.shortcut, t) + ROW_GAP
                 }
-                v.text("name", prim.ellipsize(mut v, e.label, ui.Font.sized(TEXT_MD, SANS), w - pad - MENU_ROW_PAD - end), ink(mut v, TEXT_MD, SANS, if e.destructive { t.destructive } else { t.fg }))
+                v.text("name", prim.ellipsize(mut v, e.label, ui.Font.sized(TEXT_MD, t.faces.text), w - pad - MENU_ROW_PAD - end), text_style(mut v, t, TEXT_MD, t.faces.text, if e.destructive { t.danger } else { t.ink }))
                 v.spacer("gap", .Fill, .Fixed { pt: 0.0 })
                 if opens {
-                    bitmap(mut v, "more", if v.rtl() { GLYPH_LEFT } else { GLYPH_RIGHT }, t.muted)
+                    icon(mut v, "more", if v.rtl() { "chevron.left" } else { "chevron.right" }, t.muted, box: 12.0, pt: 10.0)
                 } else if !e.shortcut.is_empty() {
-                    kbd(mut v, "keys", e.shortcut, t)
+                    keys_label(mut v, "keys", e.shortcut, t)
                 }
             }
         }
@@ -269,15 +262,15 @@ priv fn menu_line<Msg: std.Clone>(
 }
 
 /// The layer of menu `key` (drawn in scope `under`) while `m` is open. Pass it to `prim.layers`.
-pub fn menu_layer<Msg>(m: prim.Menu, under: ui.Id, key: str, wrap: |move prim.MenuMsg| -> Msg) -> Option<prim.Layer<Msg>> {
+fn menu_layer<Msg>(m: prim.Menu, under: ui.Id, key: str, wrap: |move prim.MenuMsg| -> Msg) -> Option<prim.Layer<Msg>> {
     m.layer([panel_id(under, sub_key(key, level)) for level in 0..m.lit.len()], menu_home(under, key), wrap)
 }
 
 /// The node that has focus while menu `key` (declared in scope `under`) is open.
-pub fn menu_home(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("scroll").child("list").child("rows") }
+fn menu_home(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("scroll").child("list").child("rows") }
 
 /// The node that holds the rows of a submenu. `level` is 1 for the first submenu.
-pub fn submenu_rows(under: ui.Id, key: str, level: u64) -> ui.Id { menu_home(under, sub_key(key, level)) }
+fn submenu_rows(under: ui.Id, key: str, level: u64) -> ui.Id { menu_home(under, sub_key(key, level)) }
 
 /// The options of `menu_button`: what a call may leave out, given by name at its end (`name: value`).
 /// Each is described at `menu_button`.
@@ -292,7 +285,7 @@ pub struct MenuButtonOpts {
 ///
 /// The menu opens on pointer down, on Enter and Space, on Down (first item highlighted) and on
 /// Up (last item highlighted). `live` false disables the button.
-pub fn menu_button_with<Msg: std.Clone>(
+fn menu_button_with<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     label: str,
@@ -307,8 +300,6 @@ pub fn menu_button_with<Msg: std.Clone>(
         mut v,
         key,
         o.symbol,
-        "",
-        0,
         label,
         "",
         o.kind,
@@ -335,7 +326,7 @@ pub struct SelectOpts {
 /// With no items it is disabled. `name` is the accessible name, announced before the value.
 ///
 /// Draw the list with `select_menu`; its layer is `menu_layer`.
-pub fn select_with<Msg: std.Clone>(
+fn select_with<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -352,14 +343,14 @@ pub fn select_with<Msg: std.Clone>(
     let open = m.open() && m.from == id
     let value = if chosen is .Some(i) && i < items.len() { items[i].label.clone() } else { "" }
     let style = v.style(ui.Style {
-        bg: .Some(if open { t.selected } else { t.input }),
-        hover_bg: if live && !open { .Some(t.accent) } else { .None },
-        pressed_bg: if live { .Some(t.selected) } else { .None },
-        border: .Some(t.hairline),
-        hover_border: .Some(if live { t.hairline_hover } else { t.hairline }),
+        bg: .Some(if open { t.chosen() } else { t.surface }),
+        hover_bg: if live && !open { .Some(t.hovered()) } else { .None },
+        pressed_bg: if live { .Some(t.chosen()) } else { .None },
+        border: .Some(t.line),
+        hover_border: .Some(if live { t.line_hovered() } else { t.line }),
         border_w: HAIRLINE,
-        radius: NOTCH_RADIUS,
-        opacity: if live { 1.0 } else { t.dim },
+        radius: t.radius,
+        opacity: if live { 1.0 } else { t.dim() },
     })
     let shown = if value.is_empty() { o.placeholder.clone() } else { value.clone() }
     v.row(key, ui.Box {
@@ -380,10 +371,10 @@ pub fn select_with<Msg: std.Clone>(
             prim.disabled(mut v)
         }
         v.describe(if open { ui.EXPANDED } else { 0u8 }, "$name: $shown")
-        let room = w - FIELD_INSET - SPACE_4 - SPACE_3 - 8.0 - HAIRLINE * 2.0
-        v.text("value", prim.ellipsize(mut v, shown, ui.Font.sized(TEXT_MD, SANS), room), ink(mut v, TEXT_MD, SANS, if value.is_empty() { t.muted } else { t.fg }))
+        let room = w - FIELD_INSET - SPACE_4 - SPACE_3 - 12.0 - HAIRLINE * 2.0
+        v.text("value", prim.ellipsize(mut v, shown, ui.Font.sized(TEXT_MD, t.faces.text), room), text_style(mut v, t, TEXT_MD, t.faces.text, if value.is_empty() { t.muted } else { t.ink }))
         v.spacer("gap", .Fill, .Fixed { pt: 0.0 })
-        bitmap(mut v, "chevron", GLYPH_UPDOWN, t.muted)
+        icon(mut v, "chevron", "chevron.down", t.muted, box: 12.0, pt: 10.0)
     }
     prim.anchor(mut v)
     if live { prim.menu_trigger(mut v, m, id, chosen, true, wrap) }
@@ -392,7 +383,7 @@ pub fn select_with<Msg: std.Clone>(
 /// `select_menu` for a `prim.Menu` the app holds itself, drawn while `m` is open: a `menu` at least as wide as its trigger, with
 /// the `chosen` item checked. `m.on` returns `Took { at, .. }` both for an item that was
 /// activated and for one chosen by typing.
-pub fn select_menu_with<Msg: std.Clone>(
+fn select_menu_with<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     m: prim.Menu,
@@ -404,14 +395,14 @@ pub fn select_menu_with<Msg: std.Clone>(
     wrap: |move prim.MenuMsg| -> Msg,
 ) {
     let .Some(at) = r.rect(m.from) else { return }
-    menu_panels(mut v, key, m, items, .Some(chosen ?? items.len()), at, vp, r, fit_window(std.f32.max(at.w, SELECT_MIN_W), vp.w, prim.PLACE_EDGE), t.body, t, wrap)
+    menu_panels(mut v, key, m, items, .Some(chosen ?? items.len()), at, vp, r, fit_window(std.f32.max(at.w, SELECT_MIN_W), vp.w, prim.PLACE_EDGE), t, wrap)
 }
 
 /// The narrowest a select's list can be.
-pub const SELECT_MIN_W: f32 = 140.0
+const SELECT_MIN_W: f32 = 140.0
 
 /// The widest a tooltip can be. Longer text is truncated.
-pub const TIP_MAX_W: f32 = 240.0
+const TIP_MAX_W: f32 = 240.0
 
 /// Gives the control declared just before it a tooltip. It draws nothing: `tip_layer` draws the
 /// one tooltip that is showing.
@@ -424,15 +415,15 @@ pub fn tooltip<Msg: std.Clone>(mut v: ui.View<Msg>, text: str) { prim.tooltip(mu
 /// moving on to another control shows the next one at once. It takes no input and no layout
 /// space. A screen reader does not hear it: the control's accessible name has to say what the
 /// control does.
-pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect, t: Theme) {
+fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect, t: Theme) {
     let .Some((text, anchor)) = r.tip_shown() else { return }
-    let font = ui.Font.sized(TEXT_XS, SANS_MEDIUM)
+    let font = ui.Font.sized(TEXT_XS, t.faces.strong)
     // The words, and the slack `prim.ellipsize` leaves, or every one would be cut.
     let w = std.f32.min(TIP_MAX_W, std.f32.ceil(v.measure_text(text, font)) + SPACE_1 + SPACE_4 * 2.0)
     let at = prim.place_at(anchor, w, H_SM, vp, .Above, .Center, SPACE_2)
-    let style = v.style(ui.Style { bg: .Some(t.fg), radius: NOTCH_RADIUS, direction: prim.content_direction(v.rtl()) })
+    let style = v.style(ui.Style { bg: .Some(t.ink), radius: t.radius, direction: prim.content_direction(v.rtl()) })
     v.col("tip", ui.Box {
-        style: v.style(prim.placed(comes(if r.tip_warm { .None } else { .Some(0.0) }, t.still, ui.Style { overlay: true, blocks_input: false }))),
+        style: v.style(prim.placed(comes(if r.tip_warm { .None } else { .Some(0.0) }, t.now.still, ui.Style { overlay: true, blocks_input: false }))),
         w: .Fill,
         h: .Fill,
         pad: ui.Insets { left: at.x, top: at.y },
@@ -444,7 +435,7 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
             align: .Center,
             justify: .Center,
         }) { mut v =>
-            v.text("text", prim.ellipsize(mut v, text, font, w - SPACE_4 * 2.0), ink(mut v, TEXT_XS, SANS_MEDIUM, t.body))
+            v.text("text", prim.ellipsize(mut v, text, font, w - SPACE_4 * 2.0), text_style(mut v, t, TEXT_XS, t.faces.strong, t.paper))
         }
     }
     v.decorative()
@@ -465,7 +456,7 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
 /// trigger into the popover; Tab past its last control leaves and closes it. Focus goes to the
 /// control marked `prim.autofocus`, else to the first control. A screen reader hears a dialog
 /// named `name`. Ids of its content start at `popover_in(scope, key)`.
-pub fn popover_with<Msg: std.Clone>(
+fn popover_with<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -480,12 +471,12 @@ pub fn popover_with<Msg: std.Clone>(
     let edges = PANEL_PAD * 2.0 + HAIRLINE * 2.0
     let at = prim.place_at(anchor, fit_window(w, vp.w, prim.PLACE_EDGE), std.f32.min(h + POPOVER_PAD * 2.0 + edges, vp.h - prim.PLACE_EDGE * 2.0), vp, .Below, .Start, POP_GAP, v.rtl())
     let inner = at.w - edges
-    panel(mut v, key, at, at.y < anchor.y, r, t.body, t) { mut v =>
+    panel(mut v, key, at, at.y < anchor.y, r, t) { mut v =>
         v.describe_dialog()
         v.describe_pane_title(name)
         // A popup the root holds is found by this mark. For one the app holds it says nothing.
         prim.held_panel(mut v, key, prim.PopupKind.Popover)
-        faded_scroll(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - edges }, r.scrolls, inner, t) { mut v =>
+        scroll_area(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - edges }, r, t) { mut v =>
             v.col("body", ui.Box {
                 w: .Fixed { pt: inner },
                 gap: SPACE_4,
@@ -496,7 +487,7 @@ pub fn popover_with<Msg: std.Clone>(
 }
 
 /// The scope that the content of popover `key` (declared in scope `under`) is laid out in.
-pub fn popover_in(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("scroll").child("list").child("body") }
+fn popover_in(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("scroll").child("list").child("body") }
 
 /// The size of a `popover`: `w` wide, and `h` tall before it scrolls.
 pub struct PopoverOpts {
@@ -520,7 +511,7 @@ pub fn popover_button<Msg: prim.Rooted + std.Clone>(
     o: ButtonOpts = ButtonOpts { kind: ButtonKind.Outline },
 ) {
     let toggle = opens_msg<Msg>(v, key, key, .Popover)
-    button_as(mut v, key, o.symbol, "", 0, label, o.name, o.kind, o.size, State { open: r.is_open(key), ..o.state }, .Some(toggle), t)
+    button_as(mut v, key, o.symbol, label, o.name, o.kind, o.size, State { open: r.is_open(key), ..o.state }, .Some(toggle), t)
     prim.anchor(mut v)
 }
 
@@ -529,7 +520,7 @@ pub fn popover_button<Msg: prim.Rooted + std.Clone>(
 ///
 ///     button(mut v, "more", "More", .Some(opens_msg(v, "more", "details", .Popover)), t)
 ///     prim.anchor(mut v)
-pub fn opens_msg<Msg: prim.Rooted>(v: ui.View<Msg>, key: str, name: str, kind: prim.PopupKind) -> Msg {
+fn opens_msg<Msg: prim.Rooted>(v: ui.View<Msg>, key: str, name: str, kind: prim.PopupKind) -> Msg {
     prim.held_msg<Msg>(name, prim.PopupMsg.Toggle, kind, v.scope_id().child(key))
 }
 
@@ -596,7 +587,7 @@ pub struct MenuOpts { w: f32 = 180.0 }
 pub fn menu<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, items: [prim.Entry], r: prim.Root, t: Theme, o: MenuOpts = MenuOpts {}) {
     if !r.is_open(key) { return }
     let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
-    menu_with(mut v, prim.held_key(key), r.menu(key), items, vp, r, o.w, t.body, t, { move m => prim.menu_msg<Msg>(key, move m) })
+    menu_with(mut v, prim.held_key(key), r.menu(key), items, vp, r, o.w, t, { move m => prim.menu_msg<Msg>(key, move m) })
 }
 
 /// A select the root holds by the name `key`: a bordered box `w` wide showing the label of the

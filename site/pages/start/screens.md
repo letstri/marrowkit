@@ -40,7 +40,12 @@ The app keeps where it is:
 
 ## Draw the one it is on
 
-```blood file=examples/path/6-screens/app.blood line="page(mut v" until="// What opens over"
+```blood file=examples/path/6-screens/app.blood line="scroll_area(" until="// What opens over"
+```
+
+`prim.screen` tells the kit that another address is another screen: it starts at its top, and the keyboard goes to its title. The title is a text of your own, marked as a heading:
+
+```blood file=examples/path/6-screens/app.blood region=heading
 ```
 
 ## Copy and paste

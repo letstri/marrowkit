@@ -43,4 +43,4 @@ A tab is known by a text of your own. `show` goes to it if it is open, else open
 
 `text` writes a layout as a few lines and `prim.parse_tiles` reads it back. `prune` drops the tabs whose thing is gone.
 
-To draw the tabs yourself, use [`prim`](/packages/prim) alone: its README has such a program. A tab cannot be dropped on another window of the app.
+To draw the tabs yourself, use [`prim`](/packages/prim) alone: [its document](https://github.com/wannabespace/marrowkit/blob/main/docs/PRIM.md#tabs-and-splits) has such a program. A tab cannot be dropped on another window of the app.

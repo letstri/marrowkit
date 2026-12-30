@@ -8,12 +8,11 @@ namespace everything
 // its text colours.
 //
 // Like every component of the kit, a button is a plain function over `ui.View`, generic over
-// the app's message type. It is drawn only from the tokens in theme.blood and the pixel
-// primitives in pixel.blood.
+// the app's message type, and is drawn only from the theme.
 
 /// A button's variant.
 ///
-/// - `Primary`: the filled blue button, for the one main action of a view.
+/// - `Primary`: the filled button, for the one main action of a view.
 /// - `Outline`: an ordinary action among others (Retry, Cancel).
 /// - `Ghost`: no border, muted text; for toolbars and rows.
 /// - `Destructive`: an outline in the destructive colour, for an action that deletes something.
@@ -37,25 +36,12 @@ pub struct ButtonMetrics {
 
 pub fn ButtonSize.metrics(s: ButtonSize) -> ButtonMetrics {
     match s {
-        // Glyph boxes are even, so a bitmap mark (even sides) centred in one lands on whole points.
-        // A labelled size's mark box is its label's (`button_mark`), the same for both: both set `TEXT_SM`.
-        ButtonSize.Default => ButtonMetrics { h: H_CONTROL, pad: SPACE_5, glyph_box: button_mark(), glyph_pt: 12.0 },
-        ButtonSize.Sm => ButtonMetrics { h: H_SM, pad: SPACE_4, glyph_box: button_mark(), glyph_pt: 11.0 },
-        ButtonSize.Icon => ButtonMetrics { h: H_CONTROL, pad: 6.0, glyph_box: 16.0, glyph_pt: 14.0 },
+        ButtonSize.Default => ButtonMetrics { h: H_CONTROL, pad: SPACE_5, glyph_box: 14.0, glyph_pt: 12.0 },
+        ButtonSize.Sm => ButtonMetrics { h: H_SM, pad: SPACE_4, glyph_box: 14.0, glyph_pt: 11.0 },
+        ButtonSize.Icon => ButtonMetrics { h: H_CONTROL, pad: 6.0, glyph_box: 16.0, glyph_pt: 13.0 },
         ButtonSize.IconSm => ButtonMetrics { h: H_SM, pad: 5.0, glyph_box: 14.0, glyph_pt: 11.0 },
     }
 }
-
-/// The height of a labelled button's icon, as a multiple of the label's cap height.
-///
-/// The cap height of `TEXT_SM` is 8.5 points. Times 1.2 and rounded down to a whole cell, that
-/// is 10 points: an 8-cell icon then sits exactly on the capitals, and a 10-cell icon reaches
-/// one cell above and below, as the label's ascenders do.
-pub const MARK_CAP: f32 = 1.2
-
-/// The size of the icon box in a labelled button, derived from the label's cap height
-/// (`MARK_CAP`).
-pub fn button_mark() -> f32 { std.f32.floor(TEXT_SM * FACE_CAP * MARK_CAP / CELL) * CELL }
 
 /// Whether this size shows only the icon.
 pub fn ButtonSize.icon(s: ButtonSize) -> bool { s == ButtonSize.Icon || s == ButtonSize.IconSm }
@@ -104,51 +90,46 @@ pub struct State {
 /// pressed. `live` is false for a button that has no message, which makes it look disabled.
 ///
 /// A disabled button of any variant has muted text, a faint border (none for Ghost) and no
-/// fill, hover or press. All variants except Primary are also drawn at the theme's `dim`
-/// opacity. Primary is not, because its notched corners would show through; its text is dimmed
-/// instead (`button_ink`).
+/// fill, hover or press, and is drawn at the theme's `dim` opacity.
 pub fn button_surface_in(t: Theme, kind: ButtonKind, size: ButtonSize, live: bool, s: State) -> ui.Style {
     let m = size.metrics()
     let pad = ui.Insets { left: m.pad, top: 0.0, right: m.pad, bottom: 0.0 }
-    // The blue box is solid while it can be pressed or works; otherwise an outline.
+    // The filled box is solid while it can be pressed or works; otherwise an outline.
     let solid = kind == ButtonKind.Primary && (live || s.busy)
     let takes = live && !s.busy
     let held = s.open || s.chosen == .Some(true) || s.on == .Some(true)
     let (bg, hover, pressed): (Option<ui.Color>, ui.Color, ui.Color) = match kind {
-        ButtonKind.Primary => (if solid { Option.Some(t.button) } else { Option.None }, t.button_hover, t.button_press),
-        _ => (if held { Option.Some(t.selected) } else { Option.None }, if held { t.selected } else { t.accent }, t.selected),
+        ButtonKind.Primary => (if solid { Option.Some(t.accent) } else { Option.None }, t.deeper(t.accent, t.accent_ink, 1.0), t.deeper(t.accent, t.accent_ink, 2.0)),
+        _ => (if held { Option.Some(t.chosen()) } else { Option.None }, if held { t.chosen() } else { t.hovered() }, t.chosen()),
     }
     // Keyboard focus is the window's one ring (`focus_ring`), not the button's own.
     ui.Style {
         bg,
         hover_bg: if takes { .Some(hover) } else { .None },
         pressed_bg: if takes { .Some(pressed) } else { .None },
-        border: .Some(if kind == ButtonKind.Ghost || solid { t.accent_clear } else if live || s.busy { t.hairline_hover } else { t.hairline }),
+        border: .Some(if kind == ButtonKind.Ghost || solid { ui.Color.clear() } else if live || s.busy { t.line_hovered() } else { t.line }),
         border_w: HAIRLINE,
-        radius: NOTCH_RADIUS,
+        radius: t.radius,
         pad,
-        opacity: if live || s.busy || kind == ButtonKind.Primary { 1.0 } else { t.dim },
+        opacity: if live || s.busy { 1.0 } else { t.dim() },
     }
 }
 
 /// A button's text and icon colour: `(at rest, on hover)`. Both are muted when `live` is false.
 pub fn button_ink(t: Theme, kind: ButtonKind, live: bool) -> (ui.Color, ui.Color) {
-    // The Primary one is not dimmed as a whole (its notches would show through): its ink is, by
-    // the same `dim`, so a disabled Send reads as faint as any other disabled button.
-    if !live { let off = if kind == ButtonKind.Primary { t.dimmed(t.muted) } else { t.muted }; return (off, off) }
+    if !live { return (t.muted, t.muted) }
     match kind {
-        ButtonKind.Primary => (t.button_fg, t.button_fg),
-        ButtonKind.Outline => (t.fg, t.fg),
-        ButtonKind.Ghost => (t.muted, t.fg),
-        ButtonKind.Destructive => (t.destructive, t.destructive),
+        ButtonKind.Primary => (t.accent_ink, t.accent_ink),
+        ButtonKind.Outline => (t.ink, t.ink),
+        ButtonKind.Ghost => (t.muted, t.ink),
+        ButtonKind.Destructive => (t.danger, t.danger),
     }
 }
 
 /// What a `button` call may leave out. Fill it with labels at the end of the call:
 /// `button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)`.
 ///
-/// - `symbol`: an SF Symbol name for the icon, or "" for none. The kit draws its own pixel icon
-///   where it has one for that name.
+/// - `symbol`: the name of the icon before the label (`icon`), or "" for none.
 /// - `kind` and `size`: the variant and the size. An icon size (`Icon`, `IconSm`) draws only
 ///   the icon and uses the label as the accessible name.
 /// - `name`: an accessible name different from the label, for a short label whose meaning comes
@@ -166,7 +147,6 @@ pub struct ButtonOpts {
 ///
 /// `msg` is sent on click, and on Enter or Space when the button has focus. With `.None` the
 /// button is disabled: it looks dimmed, ignores the pointer and is announced as disabled.
-/// While pressed, the fill changes and the icon and label move down one cell.
 pub fn button<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -175,41 +155,14 @@ pub fn button<Msg: std.Clone>(
     t: Theme,
     o: ButtonOpts = ButtonOpts {},
 ) {
-    button_as(mut v, key, o.symbol, "", 0, label, o.name, o.kind, o.size, o.state, msg, t)
+    button_as(mut v, key, o.symbol, label, o.name, o.kind, o.size, o.state, msg, t)
 }
-
-/// The "Show all N lines" / "Show less" button under collapsed content.
-pub fn fold_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, lines: u64, open: bool, move toggle: Msg, t: Theme) {
-    button(mut v, key, if open { "Show less" } else { "Show all $lines lines" }, .Some(move toggle), t, symbol: if open { "chevron.up" } else { "chevron.down" }, kind: .Ghost, size: .Sm)
-}
-
-/// A `button` whose icon is morphing from `from` to `symbol`: step `k` of `MORPH_STEPS`.
-/// A send button turning into a stop button, for example. The box stays the same size.
-pub fn morph_button<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    from: str,
-    symbol: str,
-    k: u64,
-    label: str,
-    kind: ButtonKind,
-    size: ButtonSize,
-    move msg: Option<Msg>,
-    t: Theme,
-) {
-    button_as(mut v, key, symbol, from, k, label, "", kind, size, State {}, msg, t)
-}
-
 /// Draws every kind of button. The public functions above only fill in its arguments.
-///
-/// `from` and `k` are the morph (see `morph_button`); `name` is the accessible name, or "" to
-/// use `label`.
+/// `name` is the accessible name, or "" to use `label`.
 fn button_as<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     symbol: str,
-    from: str,
-    k: u64,
     label: str,
     name: str,
     kind: ButtonKind,
@@ -221,18 +174,14 @@ fn button_as<Msg: std.Clone>(
     let live = msg is .Some(_) && !s.busy && !s.dimmed
     let press: Option<Msg> = if live { msg.clone() } else { .None }
     let m = size.metrics()
-    let primary = kind == ButtonKind.Primary
-    // A button that cannot be pressed, of any kind, goes muted with its mark dithered at half (the
-    // blue box an outline, as it is all through a morph into it).
     let half = (msg is .None || s.dimmed) && !s.busy
     let (muted, lit) = button_ink(t, kind, !half)
     let rest = if s.chosen == .Some(true) || s.on == .Some(true) { lit } else { muted }
     let box = v.style(button_surface_in(t, kind, size, msg is .Some(_) && !s.dimmed, s))
     // Never narrower than its words: in a row too tight for it, it keeps its width, as a button in
     // a browser does, rather than have its mark and label run together.
-    let least = button_width(mut v, symbol, label, size)
+    let least = button_width(mut v, symbol, label, size, t)
     let w: ui.Sizing = if size.icon() { .Fixed { pt: least } } else { .Hug }
-    let morphing = !from.is_empty() && !pixel_mark(from).is_empty() && !pixel_mark(symbol).is_empty()
     v.row(key, ui.Box {
         style: box,
         w,
@@ -242,8 +191,6 @@ fn button_as<Msg: std.Clone>(
         align: .Center,
         justify: .Center,
     }) { mut v =>
-        // The one blue box steps its corners into the background of the field it sits on.
-        if primary { notch_marks(mut v, t.input, if half { t.hairline } else { ui.Color.clear() }) }
         if live { if move msg is .Some(go) { v.on_click(move go) } }
         if s.chosen is .Some(on) {
             v.describe_radio(on)
@@ -253,11 +200,11 @@ fn button_as<Msg: std.Clone>(
         if !live && !s.busy && !s.dimmed { prim.disabled(mut v) }
         let called = if name.is_empty() { label } else { name }
         v.describe(if s.open { ui.EXPANDED } else { 0u8 }, if s.dimmed { "$called, dimmed" } else { called })
-        let font = ui.Font.sized(TEXT_SM, SANS_MEDIUM)
-        button_icon(mut v, symbol, from, k, m, s, morphing, half, rest, lit, t)
-        if !size.icon() { press_label(mut v, "label", prim.ellipsize(mut v, label, font, BUTTON_LABEL_MAX), font, rest, lit) }
+        let font = ui.Font.sized(TEXT_SM, t.faces.strong)
+        button_icon(mut v, symbol, m, s, rest, lit, t)
+        if !size.icon() { v.text("label", prim.ellipsize(mut v, label, font, BUTTON_LABEL_MAX), v.style(lit_words(t, font, rest, lit))) }
     }
-    let at = t.at == v.scope_id().child(key)
+    let at = t.now.at == v.scope_id().child(key)
     if s.menu { return }
     if s.busy {
         prim.busy(mut v)
@@ -268,17 +215,12 @@ fn button_as<Msg: std.Clone>(
     }
 }
 
-/// A button's icon in a square box of `m.glyph_box`. A busy button shows a spinner in the same
-/// place; a disabled one shows its icon dithered at half strength.
+/// A button's icon in a square box of `m.glyph_box`. A busy button shows a spinner in its place.
 priv fn button_icon<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     symbol: str,
-    from: str,
-    k: u64,
     m: ButtonMetrics,
     s: State,
-    morphing: bool,
-    half: bool,
     rest: ui.Color,
     lit: ui.Color,
     t: Theme,
@@ -289,18 +231,14 @@ priv fn button_icon<Msg: std.Clone>(
             h: .Fixed { pt: m.glyph_box },
             align: .Center,
             justify: .Center,
-        }) { mut v => spinner(mut v, "spin", CELL * 2.0, rest, t.still) }
-    }
-    else if morphing { morph(mut v, "icon", pixel_mark(from), pixel_mark(symbol), m.glyph_box, morph_at(k), rest, rest, if half { 0.5 } else { 1.0 }) }
-    else if half && !pixel_mark(symbol).is_empty() { mark_dithered(mut v, "icon", symbol, m.glyph_box, 0.5, rest) }
-    else if !symbol.is_empty() { press_glyph(mut v, "icon", symbol, m.glyph_box, m.glyph_pt, 1u8, rest, lit) }
+        }) { mut v => spinner(mut v, "spin", 12.0, rest, t) }
+    } else if !symbol.is_empty() { icon(mut v, "icon", symbol, rest, box: m.glyph_box, pt: m.glyph_pt, hover: .Some(lit)) }
 }
 
 /// A small square icon button that floats over other content: the "x" on a thumbnail, a
 /// "jump to latest" button over a scrolling list.
 ///
-/// `side` is the button's size and `glyph` the icon's. Pass the colour behind the button as
-/// `paper` to have its corners notched into that colour; with `.None` the fill covers the corners.
+/// `side` is the button's size and `glyph` the icon's.
 pub fn float_button<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -308,25 +246,23 @@ pub fn float_button<Msg: std.Clone>(
     label: str,
     side: f32,
     glyph: f32,
-    paper: Option<ui.Color>,
     move msg: Msg,
     t: Theme,
 ) {
     let shade = v.style(ui.Style {
-        bg: .Some(t.input),
-        border: .Some(t.hairline_hover),
+        bg: .Some(t.surface),
+        border: .Some(t.line_hovered()),
         border_w: HAIRLINE,
-        radius: NOTCH_RADIUS,
+        radius: t.radius,
     })
     v.row(key, ui.Box {
         style: shade,
         w: .Fixed { pt: side },
         h: .Fixed { pt: side },
-        pad: if paper is .Some(_) { ui.Insets.all(HAIRLINE) } else { ui.Insets {} },
+        pad: ui.Insets.all(HAIRLINE),
     }) { mut v =>
-        if paper is .Some(p) { notch_marks(mut v, p, t.hairline_hover) }
         v.row("lit", ui.Box {
-            style: v.style(chip_surface(t, true, false)),
+            style: v.style(flat_surface(t, true, false)),
             w: .Fill,
             h: .Fill,
             align: .Center,
@@ -334,49 +270,16 @@ pub fn float_button<Msg: std.Clone>(
         }) { mut v =>
             v.on_click(msg.clone())
             v.describe(0u8, label)
-            mark_glyph(mut v, "icon", symbol, glyph, glyph, 2u8, t.muted, t.fg)
+            icon(mut v, "icon", symbol, t.muted, box: glyph, pt: glyph, weight: 2, hover: .Some(t.ink))
         }
-        prim.button_keys(mut v, t.at == v.scope_id().child("lit"), msg)
-    }
-}
-
-/// A one-line label that moves down one cell while its control is pressed, as the icon does
-/// (`press_glyph`).
-///
-/// It draws the text twice: once in place (`rest` colour, `lit` on hover) and once a cell lower,
-/// visible only while pressed.
-pub fn press_label<Msg>(mut v: ui.View<Msg>, key: str, label: str, font: ui.Font, rest: ui.Color, lit: ui.Color) {
-    let w = std.f32.ceil(v.measure_text(label, font))
-    let on = level(font)
-    // Both a cell taller on each side, so the label sits where it would alone: centered, it stays on whole points.
-    let up = v.style(ui.Style {
-        font,
-        color: .Some(rest),
-        hover_color: .Some(lit),
-        opacity: 1.0,
-        pressed_opacity: .Some(0.0),
-        inherit_hover: true,
-        pad: ui.Insets { top: CELL + on.top, bottom: CELL + on.bottom },
-    })
-    let down = v.style(ui.Style {
-        font,
-        color: .Some(lit),
-        opacity: 0.0,
-        hover_opacity: .Some(0.0),
-        pressed_opacity: .Some(1.0),
-        inherit_hover: true,
-        pad: ui.Insets { top: CELL * 2.0 + on.top, bottom: on.bottom },
-    })
-    v.stack(key, ui.Box { style: v.style(ui.Style { inherit_hover: true }), w: .Fixed { pt: w }, h: .Hug }) { mut v =>
-        v.text_box("up", label, .Fixed { pt: w }, .Hug, up)
-        v.text_box("down", label, .Fixed { pt: w }, .Hug, down)
+        prim.button_keys(mut v, t.now.at == v.scope_id().child("lit"), msg)
     }
 }
 
 /// The width `button` will have with this icon and label. For a row that has to share out its
 /// space before it draws its buttons.
-pub fn button_width<Msg: std.Clone>(mut v: ui.View<Msg>, symbol: str, label: str, size: ButtonSize) -> f32 {
+pub fn button_width<Msg: std.Clone>(mut v: ui.View<Msg>, symbol: str, label: str, size: ButtonSize, t: Theme) -> f32 {
     let m = size.metrics()
     if size.icon() { return m.glyph_box + m.pad * 2.0 }
-    m.pad * 2.0 + (if symbol.is_empty() { 0.0 } else { m.glyph_box + BUTTON_GAP }) + std.f32.min(BUTTON_LABEL_MAX, v.measure_text(label, ui.Font.sized(TEXT_SM, SANS_MEDIUM)))
+    m.pad * 2.0 + (if symbol.is_empty() { 0.0 } else { m.glyph_box + BUTTON_GAP }) + std.f32.min(BUTTON_LABEL_MAX, v.measure_text(label, ui.Font.sized(TEXT_SM, t.faces.strong)))
 }

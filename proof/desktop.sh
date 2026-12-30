@@ -1,5 +1,5 @@
 #!/bin/sh
-# Proves what `native` does on Linux, on a stand-in for a desktop in Docker: a bus for the person and one
+# Proves what `native` and `keys` do on Linux, on a stand-in for a desktop in Docker: a bus for the person and one
 # for the machine, the notifications, panels, tray, shortcuts and settings played by proof/desktop/desktop.py,
 # GNOME's own keyring for the secrets, with its own dialog, and a window manager; then `examples/everything`
 # in a window, whose title bar is dragged and pressed. Nothing of this computer is asked. Apart from the gate:
@@ -33,9 +33,9 @@ grep -q ready "$XDG_RUNTIME_DIR/ready"
 hands=$!
 blood test native --timeout=120
 kill "$hands"
+blood test keys
 # The example in a real window. It is handed a file as a second copy would, which only its own turn can answer.
 blood pkg fetch >/dev/null
-# It finds its fonts from the root of the repository.
 blood build examples/everything -o "$XDG_RUNTIME_DIR/everything" >/dev/null
 "$XDG_RUNTIME_DIR/everything" &
 app=$!

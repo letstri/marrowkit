@@ -1,7 +1,6 @@
 # edit
 
-The model of a text editor for Blood: its text, its caret and selection, and its undo history,
-over `ui.doc` alone. It has no view and opens no window, so a server can keep a draft in it.
+A text with its caret, selection and undo. The fields of MarrowKit Components stand on it; it is a part of them and may change without a word.
 
 ```blood
 test "the README's draft" {
@@ -9,16 +8,8 @@ test "the README's draft" {
     e.insert("make it bold")
     e.sel = ui.doc.Selection { anchor: 8, caret: 12 }
     e.toggle_wrap("**")
-    assert e.text == "make it **bold**" && e.selected() == "bold"
-    assert e.undo()
-    assert e.text == "make it bold"
+    assert e.text == "make it **bold**" && e.undo() && e.text == "make it bold"
 }
 ```
 
-- `set` replaces the text and clears the history; `replace` and `insert` edit; `undo` and `redo` step
-  through the history; `toggle_wrap` puts a mark on both sides of the selection, or removes it when
-  it is already there; `span` and `selected` read the selection.
-- Positions are byte offsets into `text`. Give them on a character's boundary.
-
-Not here: keys, the pointer, the clipboard, measuring and drawing, which are `prim`'s
-(`prim.edit_apply` and `prim.draw_editor`); rich text.
+[The rest of it](../docs/EDIT.md)

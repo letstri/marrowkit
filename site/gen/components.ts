@@ -5,7 +5,6 @@ import { used } from "./used.ts"
 import { h, type Block, type Cell, type Page } from "./page.ts"
 import { first, listed } from "./reference.ts"
 
-const kitFiles = sources("kit")
 const stem = (file: string) => file.split("/").at(-1)!.replace(/\.\w+$/, "")
 
 const RANK: Record<string, number> = { fn: 0, enum: 1, struct: 1, trait: 1, type: 1, const: 2 }
@@ -15,15 +14,20 @@ const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replac
 
 /** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
 const CALLED: Record<string, [string, string?]> = {
-  ask: ["Question card"], highlight: ["Search matches"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], "rich-text": ["Paragraph with links"], listbox: ["List to choose from"],
-  kbd: ["Keyboard shortcut"], motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], page: ["Page layout"], pixel: ["Icons and spinner"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], suspense: ["Suspense", "What stands in the place of something still coming, and what is shown when it fails."],
-  tabbed: ["Tabs with panels"], theme: ["Colours and themes", "Every colour, size and font the components use, in dark and light, and how to change one."], tile: ["Tiles"], title: ["Page title"], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
+  ask: ["Question card"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], listbox: ["List to choose from"],
+  motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], icon: ["Icons"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], shortcut: ["Shortcut field"], suspense: ["Suspense", "What stands in the place of something still coming, and what is shown when it fails."],
+  tabbed: ["Tabs with panels"], theme: ["Colours and themes", "Every colour, size and font the components use, in dark and light, and how to change one."], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
 }
 
 /** What is no component, and what every component is made with. */
-const FOUNDATIONS = ["theme", "motion", "pixel", "page"]
+const FOUNDATIONS = ["theme", "motion", "icon"]
 /** What every component stands on is no one's, whoever's example calls it first. */
 const UNDER = ["theme", "motion"]
+/** Which of a file's components what is of none of them stands with, where it is not the first. */
+const HOME: Record<string, string> = { "kit/panel.blood": "menu" }
+
+// A file with nothing public is only for the other components.
+const kitFiles = sources("kit").filter((f) => items(f).length)
 
 /** A page for every component site/desk/shown.blood draws, and one for every file of the kit that holds none of them. */
 export function components(frames: Frame[], keys: Record<string, Key[]>): Page[] {
@@ -36,7 +40,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
     UNDER.includes(stem(f.file)) ? stem(f.file) : (shown.filter((s) => f.name === s.own || f.name.startsWith(s.own + "_")).sort((a, b) => b.name.length - a.name.length)[0]
       ?? shown.find((s) => new RegExp(`\\b${f.name}\\(`).test(s.body)))?.name
   // What no component claims stands with the first component of its file, or with the file.
-  const home = new Map(kitFiles.map((f) => [f, shown.find((s) => s.name === stem(f))?.name ?? fns.filter((i) => i.file === f).map(ownerOf).find(Boolean) ?? stem(f)]))
+  const home = new Map(kitFiles.map((f) => [f, HOME[f] ?? shown.find((s) => s.name === stem(f))?.name ?? fns.filter((i) => i.file === f).map(ownerOf).find(Boolean) ?? stem(f)]))
   const of = Map.groupBy(kit, (i) => (i.kind === "fn" && !i.name.includes(".") && ownerOf(i)) || home.get(i.file)!)
 
   for (const n of Object.keys(CALLED)) if (!of.has(n) && !shown.some((s) => s.name === n)) throw new Error(`gen/components.ts: there is no ${n} to call "${CALLED[n][0]}"`)

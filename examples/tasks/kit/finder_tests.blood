@@ -4,6 +4,11 @@ namespace tasks
 
 @derive(Eq) priv enum Fm { Cmd { m: prim.CommandMsg }, One { m: prim.ComboMsg }, Some { m: prim.ComboMsg }, Root { e: prim.RootMsg }, Open, Other }
 
+impl prim.Rooted for Fm {
+    fn root(e: prim.RootMsg) -> Fm { Fm.Root { e: e.clone() } }
+    fn as_root(m: Fm) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
+}
+
 priv struct Fs {
     root: prim.Root = prim.Root {},
     cmd: prim.Command = prim.Command {},
@@ -20,7 +25,7 @@ priv fn one_fruit() -> prim.Combo { prim.Combo.of(fruit()) }
 priv fn some_fruit() -> prim.Combo { prim.Combo.of(fruit(), true) }
 
 priv fn some_commands() -> Vec<prim.Find> {
-    [prim.Find { key: "new", label: "New file", group: "File", chord: .Some((ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })) }, prim.Find { key: "open", label: "Open recent", group: "File", detail: "Three" }, prim.Find { key: "print", label: "Print", group: "File", off: true }, prim.Find { key: "theme", label: "Theme", words: ["dark"], group: "View" }]
+    [prim.Find { key: "new", label: "New file", group: "File", shortcut: [keys.ch('n', cmd: true)] }, prim.Find { key: "open", label: "Open recent", group: "File", detail: "Three" }, prim.Find { key: "print", label: "Print", group: "File", off: true }, prim.Find { key: "theme", label: "Theme", words: ["dark"], group: "View" }]
 }
 
 priv fn f_root() -> ui.Id { ui.key("root") }
@@ -41,15 +46,15 @@ impl ui.App<Fm> for Fs {
         let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
         let way = v.style(ui.Style { direction: if s.rtl { .RightToLeft } else { .Inherit } })
         v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, f_layers(s), { move e => Fm.Root { e } })
+            prim.root(mut v, s.root, f_layers(s), { move e => Fm.Root { e: e.clone() } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
                 button(mut v, "open", "Commands", .Some(Fm.Open), t, kind: .Outline)
                 combobox_with(mut v, "one", "Fruit", s.one, 200.0, t, { move m => Fm.One { m: move m } }, placeholder: "Pick a fruit")
                 combobox_with(mut v, "some", "Fruits", s.some, 200.0, t, { move m => Fm.Some { m: move m } }, placeholder: "Add a fruit")
                 button(mut v, "other", "Other", .Some(Fm.Other), t, kind: .Outline)
             }
-            if s.one.open { if s.root.rect(combobox_box(f_root().child("page"), "one")) is .Some(at) { combobox_list_with(mut v, "ones", s.one, at, vp, NoneFound {}, s.root, t.body, t, { move m => Fm.One { m: move m } }) } }
-            if s.some.open { if s.root.rect(combobox_box(f_root().child("page"), "some")) is .Some(at) { combobox_list_with(mut v, "somes", s.some, at, vp, NoneFound {}, s.root, t.body, t, { move m => Fm.Some { m: move m } }) } }
+            if s.one.open { if s.root.rect(combobox_box(f_root().child("page"), "one")) is .Some(at) { combobox_list_with(mut v, "ones", s.one, at, vp, NoneFound {}, s.root, t, { move m => Fm.One { m: move m } }) } }
+            if s.some.open { if s.root.rect(combobox_box(f_root().child("page"), "some")) is .Some(at) { combobox_list_with(mut v, "somes", s.some, at, vp, NoneFound {}, s.root, t, { move m => Fm.Some { m: move m } }) } }
             if s.cmd.open { command_dialog_with(mut v, "cmd", s.cmd, "Search commands", NoneFound { title: "No commands" }, s.root, t, { move m => Fm.Cmd { m: move m } }) }
         }
     }
@@ -81,7 +86,7 @@ priv fn looped(mut p: probe.Page<Fs, Fm>) {
     for _ in 0..8u64 {
         let layers = f_layers(p.app.state)
         let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        for m in out.sends(layers, { move e => Fm.Root { e } }) { p.send(m.clone()) }
+        for m in out.sends(layers, { move e => Fm.Root { e: e.clone() } }) { p.send(m.clone()) }
         p.redraw()
     }
 }
@@ -109,7 +114,7 @@ test "command: it opens with the keyboard in its field, finds as one types, and 
     hit_key(mut p, .Enter)
     let field = command_field(command_dialog_id(f_root(), "cmd"), "menu")
     assert p.app.state.cmd.open && p.scene.focused() == field
-    assert probe.shows(p.scene, "FILE") && probe.shows(p.scene, "Print") && probe.shows(p.scene, "⌘N")
+    assert probe.shows(p.scene, "File") && probe.shows(p.scene, "Print") && probe.shows(p.scene, keys.label([keys.ch('n', cmd: true)]))
     // Down goes round what can be taken; ⌘ goes to the ends; Home stays the caret's.
     hit_key(mut p, .Down)
     hit_key(mut p, .Down)
@@ -246,7 +251,7 @@ test "combobox: emptied it picks nothing, and Escape puts back what it was" {
 priv fn pressed(mut p: probe.Page<Fs, Fm>) {
     let layers = f_layers(p.app.state)
     let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), press: .Some((1, false)) }, layers, ui.Id.none())
-    for m in out.sends(layers, { move e => Fm.Root { e } }) { p.send(m.clone()) }
+    for m in out.sends(layers, { move e => Fm.Root { e: e.clone() } }) { p.send(m.clone()) }
     looped(mut p)
 }
 
@@ -279,7 +284,7 @@ test "combobox: the pointer opens it, picks and closes it; a press off it closes
     looped(mut p)
     let layers = f_layers(p.app.state)
     let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: 0, key: false }, layers, ui.Id.none())
-    for m in out.sends(layers, { move e => Fm.Root { e } }) { p.send(m.clone()) }
+    for m in out.sends(layers, { move e => Fm.Root { e: e.clone() } }) { p.send(m.clone()) }
     assert !p.app.state.one.open
 }
 

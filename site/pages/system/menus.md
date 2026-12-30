@@ -17,6 +17,8 @@ An item has a title, a shortcut and the message it sends. One with a `depth` bel
 
 Your menus stand between the ones every Mac app has: the app's own, Edit with Copy and Paste, Window. You do not write those. Call `menus` again when an item changes, as when it gets a check mark.
 
+Keys the window has too come from its one table: `keys.text(a.keys.of(action))` is the form a menu takes. See [Shortcuts](/packages/keys).
+
 ## Two menus under the pointer
 
 The components have [`context_menu`](/components/context-menu): it looks like your app and works on every system. It is the one to use.

@@ -34,11 +34,11 @@ Or say why it did not:
 | [`Resource`](/packages/flow/all#resource) | a value that is coming, here or failed |
 | [`Jobs`](/packages/flow/all#jobs) | other programs run while the window goes on |
 | [`Kept`](/packages/flow/all#kept) | small files, written only when they change |
-| [`Beats`](/packages/flow/all#beats) | a movement of a few steps |
-| [`Phase`](/packages/flow/all#phase), [`suspense_phase`](/packages/flow/all#suspense-phase) | what to show while it comes |
 
 ## Limits
 
 `flow` fetches nothing itself: your app does, and tells it what came. A `Kept` file that could not be written says nothing.
+
+{{include docs/FLOW.md#The three}}
 
 {{every flow}}

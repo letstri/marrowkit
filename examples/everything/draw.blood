@@ -1,14 +1,14 @@
 namespace everything
 
 // The screen: the sections' list at the side, and every section on one page that scrolls, the
-// kit's first and then the system's. What
+// kit's first, then the system's, then the keyboard's. What
 // opens over the page is declared last, after it.
 
 /// How wide a component is drawn where it takes a width.
 priv const W: f32 = 320.0
 
 pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
-    v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Msg.Commands)
+    keys.bind(mut v, actions(a), a.keys, { move m => Msg.Keys { m } })
     let look = a.system.look(WINDOW)
     let h = v.height() - look.top
     let at = key_of(a.only)
@@ -19,11 +19,16 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
             title_bar(mut v, "bar", "Everything", bar_sends(look), look.top, t, { mut _v => () }, left: look.left, right: look.right, buttons: look.buttons, key: look.key, zoomed: look.zoomed || look.full)
         }
         sidebar(mut v, "side", "Components", a.side, v.width(), h, r, t, { mut v, w =>
-            sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }], at, w, h, r, t) { k, i =>
-                if k == 0 { side_row(i) } else { SideRow { key: key_of(SECTIONS.len() + i + 1), row: Row { name: system[i].name.clone(), end: "${SECTIONS.len() + i + 1}" } } }
+            sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }, SideSection { key: "forms", label: "Forms", n: FORMS.len() }, SideSection { key: "later", label: "The keyboard", n: LATER.len() }], at, w, h, r, t) { k, i =>
+                if k == 0 { return side_row(i) }
+                let key = if k == 1 { "$SYSTEM_KEY${i + 1}" } else if k == 2 { FORMS[i].key.clone() } else { LATER[i].key.clone() }
+                let name = if k == 1 { system[i].name.clone() } else { section_of(key).name }
+                SideRow { key: key.clone(), row: Row { name, end: "${number_of(key)}" } }
             }
         }, { mut v, w =>
-            v.scroll("page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+            scroll_area(mut v, "page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }, r, t) { mut v =>
+                // The look of everything here (looks.blood).
+                segments(mut v, "look", "Look", LOOKS, a.look, W, t) { i => Msg.Look { i } }
                 choices(mut v, a, t)
                 fields(mut v, a, r, t)
                 openers(mut v, a, r, t)
@@ -31,7 +36,11 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
                 lists(mut v, a, r, t)
                 panes(mut v, a, r, t)
                 rest(mut v, a, r, t)
-                for i in 0..system.len() { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
+                for i in 0..SYSTEM_FIRST { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
+                section(mut v, "signup", a.only, t) { mut v => sign_draw(mut v, a.sign, W, t) }
+                section(mut v, "server", a.only, t) { mut v => server_draw(mut v, a.server, 420.0, t) }
+                for i in SYSTEM_FIRST..system.len() { system_section(mut v, a, system[i], number_of("$SYSTEM_KEY${i + 1}"), t) }
+                section(mut v, "shortcuts", a.only, t) { mut v => shortcuts_draw(mut v, a, 420.0, t) }
             }
         })
     }
@@ -50,6 +59,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
         dialog_actions(mut v) { mut v => button(mut v, "done", "Done", .Some(Msg.Done), t) }
     }
     confirm(mut v, "sure", "Delete the note?", r, t, ConfirmOpts { text: "It cannot be brought back.", yes: "Delete", destructive: true })
+    confirm(mut v, "unsent", "Close without sending?", r, t, ConfirmOpts { text: "What you typed in the forms will be lost.", yes: "Close", destructive: true })
     confirm(mut v, "leave", "Close without saving?", r, t, ConfirmOpts { text: "The changes that are not saved are lost.", yes: "Close", destructive: true })
     command_dialog(mut v, "find", a.find, "Type a command", r, t)
     menu(mut v, "path", crumb_entries(a.path), r, t)
@@ -84,12 +94,12 @@ priv fn viewer_said(_act: ViewerAct) -> Msg { Msg.Viewer }
 /// others draw nothing.
 @inline
 priv fn section(mut v: ui.View<Msg>, key: str, only: u64, t: Theme, body: |mut ui.View<Msg>| -> ()) {
-    let n = number_of(key)
+    let (n, s) = (number_of(key), section_of(key))
     if only == 0 || only == n {
         v.col(key, ui.Box { w: .Fill, gap: SPACE_3 }) { mut v =>
             prim.held_ids(mut v, key, .Parts, [("p", v.scope_id())])
-            v.text("head", "$n  ${SECTIONS[n - 1].name}", ink(mut v, TEXT_SM, SANS_MEDIUM, t.muted))
-            v.text_box("see", SECTIONS[n - 1].see, .Fill, .Hug, ink(mut v, TEXT_SM, SANS, t.muted))
+            v.text("head", "$n  ${s.name}", text_style(mut v, t, TEXT_SM, t.faces.strong, t.muted))
+            v.text_box("see", s.see, .Fill, .Hug, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted))
             body(mut v)
         }
     }
@@ -100,9 +110,9 @@ priv fn section(mut v: ui.View<Msg>, key: str, only: u64, t: Theme, body: |mut u
 priv fn system_section(mut v: ui.View<Msg>, a: App, s: SystemSection, n: u64, t: Theme) {
     if a.only != 0 && a.only != n { return }
     v.col(key_of(n), ui.Box { w: .Fill, gap: SPACE_3 }) { mut v =>
-        v.text("head", "$n  ${s.name}", ink(mut v, TEXT_SM, SANS_MEDIUM, t.muted))
-        v.text_box("see", s.see, .Fill, .Hug, ink(mut v, TEXT_SM, SANS, t.muted))
-        if !s.but.is_empty() { v.text_box("but", s.but, .Fill, .Hug, ink(mut v, TEXT_SM, SANS, t.muted)) }
+        v.text("head", "$n  ${s.name}", text_style(mut v, t, TEXT_SM, t.faces.strong, t.muted))
+        v.text_box("see", s.see, .Fill, .Hug, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted))
+        if !s.but.is_empty() { v.text_box("but", s.but, .Fill, .Hug, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted)) }
         // Four buttons to a line.
         for line in 0..(s.buttons.len() + 3) / 4 {
             v.row("line-$line", ui.Box { gap: SPACE_2 }) { mut v =>
@@ -110,13 +120,13 @@ priv fn system_section(mut v: ui.View<Msg>, a: App, s: SystemSection, n: u64, t:
             }
         }
         let now = now_of(a, s.part)
-        if !now.is_empty() { v.text_box("now", now, .Fill, .Hug, ink(mut v, TEXT_MD, SANS, t.muted)) }
+        if !now.is_empty() { v.text_box("now", now, .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.muted)) }
         let came = came(a, s.part)
-        for i in 0..came.len() { v.text_box("came-$i", came[i], .Fill, .Hug, ink(mut v, TEXT_MD, SANS, t.fg)) }
+        for i in 0..came.len() { v.text_box("came-$i", came[i], .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.ink)) }
     }
 }
 
-priv fn says(mut v: ui.View<Msg>, key: str, text: str, t: Theme) { v.text(key, text, ink(mut v, TEXT_MD, SANS, t.muted)) }
+priv fn says(mut v: ui.View<Msg>, key: str, text: str, t: Theme) { v.text(key, text, text_style(mut v, t, TEXT_MD, t.faces.text, t.muted)) }
 
 priv fn choices(mut v: ui.View<Msg>, a: App, t: Theme) {
     section(mut v, "button", a.only, t) { mut v =>
@@ -143,10 +153,11 @@ priv fn fields(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
         }
     }
     section(mut v, "labelled", a.only, t) { mut v =>
-        let bad = a.city.contains("1")
+        let error = a.town.error((), city_wrong(a.city))
+        let refused = !error.is_empty()
         v.col("room", ui.Box { w: .Fixed { pt: W } }) { mut v =>
-            labelled(mut v, "city", "City", t, hint: "Type a digit to see the error", error: if bad { "A city has no digits" } else { "" }) { mut v =>
-                text_field(mut v, "field", a.city, .None, t, { move s => Msg.City { s } }, name: "City", refused: bad) { mut _v => }
+            labelled(mut v, "city", "City", t, hint: "Type a digit, then leave the field", error: error) { mut v =>
+                text_field(mut v, "field", a.city, .None, t, { move s => Msg.City { s } }, name: "City", refused: refused) { mut v => prim.on_leave(mut v, Msg.CityLeft) }
             }
         }
     }
@@ -159,6 +170,15 @@ priv fn fields(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     section(mut v, "combobox", a.only, t) { mut v => combobox(mut v, "bird", "Bird", a.bird, 240.0, t, placeholder: "Pick a bird") }
     section(mut v, "date", a.only, t) { mut v => date_picker(mut v, "due", "Due", a.due, 240.0, t, placeholder: "8 October 2026") }
     section(mut v, "calendar", a.only, t) { mut v => calendar(mut v, "stay", a.stay, prim.DateWords {}, t, { m => Msg.Stay { m } }) }
+}
+
+/// What is wrong with a city, as a form reads it. One field and one rule of its own: `form.say` is enough.
+fn city_wrong(city: str) -> Vec<((), str)> {
+    let wrong: Vec<((), str)> = []
+    let digit = false
+    for n in 0..10u64 { if city.contains("$n") { digit = true } }
+    form.say(mut wrong, (), if digit { "A city has no digits." } else { "" })
+    wrong
 }
 
 priv fn openers(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
@@ -178,7 +198,7 @@ priv fn openers(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
         }
     }
     section(mut v, "command", a.only, t) { mut v =>
-        button(mut v, "find", "Commands ${prim.chord(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true })}", .Some(Msg.Commands), t, kind: .Outline)
+        button(mut v, "find", "Commands ${a.keys.hint(actions(a), "commands")}", .Some(Msg.Commands), t, kind: .Outline)
     }
     section(mut v, "toasts", a.only, t) { mut v => button(mut v, "save", "Save", .Some(Msg.Save), t) }
     section(mut v, "tooltip", a.only, t) { mut v =>
@@ -193,7 +213,7 @@ priv fn folds(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
             prim.group(mut v)
             let n = a.tabs.len()
             for i in 0..n {
-                tab(mut v, a.tabs[i], Tab { title: a.tabs[i].clone(), shown: i == a.tab, n: i + 1, of: n }, tab_width(mut v, a.tabs[i]), Msg.Tab { i }, Msg.CloseTab { i }, t)
+                tab(mut v, a.tabs[i], Tab { title: a.tabs[i].clone(), shown: i == a.tab, n: i + 1, of: n }, tab_width(mut v, a.tabs[i], t), Msg.Tab { i }, Msg.CloseTab { i }, t)
                 prim.select_on_arrows(mut v, i, n, .Across, { to => Msg.Tab { i: to } })
             }
         }
@@ -222,7 +242,7 @@ priv fn lists(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     let room = ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 130.0 } }
     section(mut v, "rows", a.only, t) { mut v =>
         v.col("rows", ui.Box { w: .Fixed { pt: W } }) { mut v =>
-            list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, keys: "⌘1" }, .Some(Msg.Pressed { name: "Row 1" }), W, t)
+            list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, shortcut: [keys.ch('1', cmd: true)] }, .Some(Msg.Pressed { name: "Row 1" }), W, t)
             list_row(mut v, 1, Row { name: "Another", detail: "a detail", end: "3 files" }, .Some(Msg.Pressed { name: "Row 2" }), W, t)
             list_row(mut v, 2, Row { name: "One that cannot be taken", live: false }, .None, W, t)
         }
@@ -243,14 +263,14 @@ priv fn lists(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
 priv fn panes(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     section(mut v, "divider", a.only, t) { mut v =>
         v.row("panes", ui.Box { w: .Fixed { pt: 480.0 }, h: .Fixed { pt: 120.0 } }) { mut v =>
-            v.col("list", ui.Box { w: .Fixed { pt: a.width.size }, h: .Fill, style: v.style(ui.Style { bg: .Some(t.surface) }) }) { mut _v => }
+            v.col("list", ui.Box { w: .Fixed { pt: a.width.size }, h: .Fill, style: v.style(ui.Style { bg: .Some(t.paper) }) }) { mut _v => }
             divider(mut v, "width", "Width of the list", a.width, .Across, 120.0, t, { e => Msg.Width { e } }, room: LIST_ROOM)
             v.col("rest", ui.Box { w: .Fill }) { mut _v => }
         }
     }
     section(mut v, "dock", a.only, t) { mut v =>
         dock(mut v, "dock", r, a.tiles, prim.Area { w: 560.0, h: 260.0 }, t, { move e => Msg.Dock { e } }, { key => key.clone() }) { mut v, move key, _w, _h =>
-            v.text("says", key, ink(mut v, TEXT_BODY, SANS, t.fg))
+            v.text("says", key, text_style(mut v, t, TEXT_LG, t.faces.text, t.ink))
         }
     }
 }
@@ -265,9 +285,9 @@ priv fn rest(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
         let names: Vec<str> = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Mary Shelley", "Katherine Johnson"]
         v.row("sides", ui.Box { gap: SPACE_4, align: .Center }) { mut v =>
             let sides = [AVATAR_SM, AVATAR, AVATAR_LG]
-            for i in 0..3u64 { avatar(mut v, "a$i", names[i], sides[i], t.body, t, said: names[i].clone()) }
+            for i in 0..3u64 { avatar(mut v, "a$i", names[i], sides[i], t, said: names[i].clone()) }
         }
-        avatar_group(mut v, "team", names, 3, AVATAR, t.body, t) { _i => ui.ImageId.none() }
+        avatar_group(mut v, "team", names, 3, AVATAR, t) { _i => ui.ImageId.none() }
     }
     section(mut v, "suspense", a.only, t) { mut v =>
         v.row("how", ui.Box { gap: SPACE_2 }) { mut v =>

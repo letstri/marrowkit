@@ -34,7 +34,7 @@ const cases: Record<string, [string, string]> = {
 for (const [name, [from, to]] of Object.entries(cases)) test("Blood is laid out: " + name, () => expect(format(from)).toBe(to))
 
 test("every Blood file of the repository is the same code laid out, and laid out again nothing moves", () => {
-  const all = files("kit", "examples", "prim", "route", "flow", "edit", "probe", "snap", "marrow", "update", "native", "site/desk").filter((f) => f.endsWith(".blood"))
+  const all = files("kit", "examples", "prim", "route", "flow", "form", "valid", "edit", "keys", "probe", "snap", "marrow", "update", "native", "site/desk").filter((f) => f.endsWith(".blood"))
   expect(all.length).toBeGreaterThan(200)
   const same = (t: string) => tokens(t).map((k) => k.s)
   let over = 0, lines = 0
@@ -60,7 +60,7 @@ test("every kind of word has its ink", () => {
 
 test("every ink is 4.5 to 1 on the paper of code, light and dark", () => {
   const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((n, c, i) => n + c * [0.2126, 0.7152, 0.0722][i], 0)
-  const papers = [...readFileSync(new URL("../.gen/tokens.css", import.meta.url), "utf8").matchAll(/--mk-color-input: (#\w{6})/g)].map((m) => light(m[1]))
+  const papers = [...readFileSync(new URL("../.gen/tokens.css", import.meta.url), "utf8").matchAll(/--mk-color-surface: (#\w{6})/g)].map((m) => light(m[1]))
   const inks = [...read("site/src/site.css").matchAll(/--(\w): light-dark\((#\w{6}), (#\w{6})\)/g)]
   expect(inks.map((m) => m[1]).sort().join("")).toBe("acfknst")
   for (const [, name, ...pair] of inks) pair.forEach((hex, dark) => { const [a, b] = [light(hex), papers[dark]].sort((x, y) => y - x); expect((a + 0.05) / (b + 0.05), name + " " + hex).toBeGreaterThan(4.5) })

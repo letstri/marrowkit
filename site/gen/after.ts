@@ -25,11 +25,11 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
-for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(name === "all" || name === "seal" || paths.has(name === "marrow" ? "/marrow" : "/packages/" + name), `${name} has no page`)
+for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap"].includes(name) || paths.has(name === "marrow" ? "/marrow" : "/packages/" + name), `${name} has no page`)
 
 // The list of all a package has goes by the name code calls it. Every other page is for a person who knows no name of ours:
 // words with a capital; and a package's says what code calls it.
-const names = new Set([...[...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]), ...[...read("marrow/README.md").matchAll(/\.\/marrow (\w+)/g)].map((m) => m[1])])
+const names = new Set([...[...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]), ...[...read("docs/MARROW.md").matchAll(/\.\/marrow (\w+)/g)].map((m) => m[1])])
 for (const { path, title } of pages) if (path.endsWith("/all")) must(title === path.split("/")[2] + " reference", `${path}: "${title}" is not its package's name`)
 else must(/^\p{Lu}/u.test(title) && !/[`_.]/.test(title.replace(/\.$/, "")) && !names.has(title.toLowerCase()), `${path}: "${title}" is a name of code, or begins with no capital`)
 for (const { path } of pages) if (/^\/packages\/\w+$/.test(path)) must(twin.get(path)!.includes(`In code this package is \`${path.split("/")[2]}\``), `${path} does not say what code calls it`)

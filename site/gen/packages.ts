@@ -1,10 +1,10 @@
 import { items, type Item } from "./blood.ts"
 import { sources } from "./files.ts"
-import { add, dep, PACKAGES, repo } from "./layers.ts"
+import { add, dep, OFFERED, repo } from "./layers.ts"
 import { h, type Block, type Page } from "./page.ts"
 import { listed, reference } from "./reference.ts"
 
-const every = new Map([...PACKAGES, "marrow"].map((name) => [name, sources(name).flatMap((f) => items(f))]))
+const every = new Map([...OFFERED, "marrow"].map((name) => [name, sources(name).flatMap((f) => items(f))]))
 
 /** A type of marrow's and those its declaration names: what a person writes in ship.blood, and nothing else of marrow. */
 function fields(name: string): Item[] {
@@ -15,16 +15,16 @@ function fields(name: string): Item[] {
 
 /** What a package's page takes: how an app gets the package, and the way to all it has. */
 export const parts: Record<string, () => Block[]> = {
-  ...Object.fromEntries(PACKAGES.flatMap((name) => [
+  ...Object.fromEntries(OFFERED.flatMap((name) => [
     [`add ${name}`, () => [h("Add it"), { prose: "In your app's folder, run:" }, { code: add(name), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" }]],
     [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],
-    [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.\n- [Its README on GitHub](${repo}/blob/main/${name}/README.md): how it is made, and more of how to use it.` }]],
+    [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.\n- [Its document on GitHub](${repo}/blob/main/docs/${name.toUpperCase()}.md): how it is made, and what an app with a loop of its own needs of it.` }]],
   ])),
   "every field": () => { const all = fields("App"); return [listed(all, [all[0]])] },
 }
 
 /** A page for every public item of a package, with what is written over it. */
-export const lists = (pages: Page[]): Page[] => PACKAGES.map((name) => {
+export const lists = (pages: Page[]): Page[] => OFFERED.map((name) => {
   const { section, from, title } = pages.find((p) => p.path === "/packages/" + name)!
   return {
     path: `/packages/${name}/all`, title: `${name} reference`, code: name, line: "Each function and type: how it is declared and what it does.", section, from, under: true,

@@ -1,11 +1,11 @@
 ---
-title: Make native desktop apps in Blood, and release them.
-line: Ready-made controls, the packages behind them, and a command that builds and signs the app.
+title: Everything around your Blood app, from the first line to the first release.
+line: Take one library, or take them all.
 section: Home
 order: 0
 ---
 
-[Blood](https://blood-lang.org) is a programming language that compiles to native programs.
+Buttons, menus, dialogs and tables that already know the keyboard, focus and screen readers, for [Blood](https://blood-lang.org), a language that compiles to native programs. And a command that builds and signs the app.
 
 ## Begin
 

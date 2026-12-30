@@ -1,6 +1,6 @@
 namespace marrow
 
-// marrow add: components of the kit, copied into the app with the files, the fonts and the packages they need, and packages of
+// marrow add: components of the kit, copied into the app with the files and the packages they need, and packages of
 // MarrowKit at the commit marrow is of. The components are the app's own from then on. kit/kit.lock keeps the sum of each file as it was given, by which a file a person changed is known from
 // one nobody did.
 
@@ -42,7 +42,7 @@ priv fn standing_of(there: Option<Vec<u8>>, ours: Vec<u8>, given: str) -> Standi
     if given == sum_of_bytes(ours) { .Kept } else { .Changed }
 }
 
-/// The kit's files `names` and the fonts, as an app whose files are in the namespace `space` has them.
+/// The kit's files `names`, as an app whose files are in the namespace `space` has them.
 priv fn kit_files(kit: Kit, names: Vec<str>, space: str) -> Vec<Put> {
     let out: Vec<Put> = []
     for n in names {
@@ -50,7 +50,6 @@ priv fn kit_files(kit: Kit, names: Vec<str>, space: str) -> Vec<Put> {
         let rest = text.find("\n") ?? 0
         out.push(Put { path: "kit/$n", bytes: std.bytes.of_str("namespace $space${text[rest..text.len()]}") })
     }
-    for f in kit.files { if f.path.starts_with("fonts/") { out.push(Put { path: f.path.clone(), bytes: f.bytes.clone() }) } }
     out
 }
 
@@ -58,14 +57,12 @@ priv fn kit_files(kit: Kit, names: Vec<str>, space: str) -> Vec<Put> {
 priv fn put_files(dir: str, files: Vec<Put>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     if files.is_empty() { return }
     let words: Vec<str> = ["chmod", "644"]
-    for folder in ["kit", "fonts"] {
-        let names = files.filter(|f| f.path.starts_with("$folder/")).map(|f| f.path[folder.len() + 1..f.path.len()].clone())
-        if !names.is_empty() { say("  + $folder/: ${std.text.join(names, ", ")}") }
-    }
+    let names = files.filter(|f| f.path.starts_with("kit/")).map(|f| f.path[4..f.path.len()].clone())
+    if !names.is_empty() { say("  + kit/: ${std.text.join(names, ", ")}") }
     for f in files {
         let to = "$dir/${f.path}"
         let _ = capture(["mkdir", "-p", to[0..to.rfind("/") ?? 0].clone()], "")
-        if !f.path.starts_with("kit/") && !f.path.starts_with("fonts/") { say("  + ${f.path}") }
+        if !f.path.starts_with("kit/") { say("  + ${f.path}") }
         try { std.sys.Fs.write_atomic(to, f.bytes)? } catch { std.sys.IoError { .. } => fail Stop { why: "$to cannot be written" } }
         words.push(to)
     }
@@ -123,7 +120,7 @@ priv fn asked_for(kit: Kit, args: Vec<str>) -> Vec<Offer> fails { Stop } {
 }
 
 /// The one of `names` that takes the fewest letters changed, put in or left out to become `word`; "" when none is near.
-pub fn nearest(word: str, names: Vec<str>) -> str {
+fn nearest(word: str, names: Vec<str>) -> str {
     let best = ""
     let least = word.len() / 3 + 1
     for name in names {
@@ -237,12 +234,9 @@ priv fn add(c: Ctx, boot: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
         if !a.file.is_empty() { say("${a.name} is in kit/${a.file}. How to call it: https://marrowkit.com/components/${a.name.replace("_", "-")}") }
     }
     if !by_kit {
-        say("Once, by hand: open the window with the kit's run, which loads the fonts and carries menus, dialogs and the keyboard:")
+        say("Once, by hand: open the window with the kit's run, which carries menus, dialogs and the keyboard:")
         say("    ${std.text.join(opens.slice(1, opens.len()), " ")}")
         say("Msg gets one variant for it. Both, to copy: $RUN_PAGE")
-    }
-    if exists("${c.dir}/ship.blood") && !strip_comments_and_spaces(read_or_empty("${c.dir}/ship.blood")).contains("from:\"fonts\"") {
-        say("For the application to carry the fonts, ship.blood says: resources: [marrow.Res { from: \"fonts\", to: \"fonts\" }]")
     }
 }
 
@@ -285,8 +279,11 @@ priv fn settle(c: Ctx, mut files: Vec<Put>) -> Vec<str> needs { std.sys.Fs, std.
 /// Adds the packages of `wanted` that the app does not have, with Blood's own command: MarrowKit's at the commit marrow is of.
 priv fn add_packages(c: Ctx, kit: Kit, wanted: Vec<str>, boot: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let added: Vec<str> = []
+    // One that stands on a package that calls C comes after it: Blood has the app itself allow that.
+    let all = wanted.clone()
+    for p in said_of(kit, "package") { if wanted.contains(p[0]) { for w in list_of(p[3]) { if w.starts_with("after:") { all.push(w[6..w.len()].clone()) } } } }
     for p in said_of(kit, "package") {
-        if !wanted.contains(p[0]) || depends_on(read("${c.dir}/package.blood")?, p[0]) { continue }
+        if !all.contains(p[0]) || depends_on(read("${c.dir}/package.blood")?, p[0]) { continue }
         let words: Vec<str> = ["blood", "pkg", "add"]
         let local = false
         if p[1] == "kit" {
