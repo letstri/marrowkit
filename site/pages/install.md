@@ -6,7 +6,7 @@ order: 2
 step: yes
 ---
 
-You need a Mac with Apple silicon. On Windows, which is early, no such line installs it yet: [what works there](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
+You need a Mac with Apple silicon. Windows is early: there the line of step 1 is `irm https://marrowkit.com/install.ps1 | iex`, in PowerShell, and [this is what works](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
 
 ## 1. Install
 

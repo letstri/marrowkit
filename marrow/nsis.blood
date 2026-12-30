@@ -10,8 +10,8 @@ priv const NSIS_SUM: str = "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156
 /// A text as NSIS has it between quotes.
 fn nsis_text(s: str) -> str { s.replace("$$", "$$$$").replace("\"", "$$\\\"").replace("\n", " ") }
 
-/// A path with the slashes NSIS reads.
-priv fn backslashes(path: str) -> str { path.replace("/", "\\") }
+/// A path with the slashes NSIS reads, which on Linux are Linux's.
+priv fn backslashes(path: str) -> str { if on_linux() { path.clone() } else { path.replace("/", "\\") } }
 
 /// Where a document's kind stands in the registry.
 priv fn kind_key(app: App, extension: str) -> str { "${app.id}.${extension}" }
@@ -116,7 +116,7 @@ FunctionEnd
 
 Section
 ${freed(name, "install", programs)}  SetOutPath \"$$INSTDIR\\current\"
-  File /r \"${backslashes(from)}\\*.*\"
+  File /r \"${backslashes("${from}/*.*")}\"
   SetOutPath \"$$INSTDIR\"
   RMDir /r \"$$INSTDIR\\previous\"
   WriteUninstaller \"$$INSTDIR\\uninstall.exe\"
@@ -197,8 +197,9 @@ SectionEnd
 "
 }
 
-/// NSIS, fetched once and kept in the person's cache. Returns its compiler.
+/// NSIS, fetched once and kept in the person's cache; on Linux, where only marrow-seal asks, the machine's own. Returns its compiler.
 priv fn nsis() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    if on_linux() { return "makensis" }
     let to = "${cache()}/nsis-${NSIS_SUM[0..16]}"
     let made = "$to/nsis-3.13/makensis.exe"
     if exists(made) { return made }
@@ -221,13 +222,16 @@ priv fn nsis() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sy
 /// A tool Windows itself brings: Git has programs of the same names.
 priv fn system_tool(name: str) -> str needs { std.sys.Env } { "${slashes(env("SystemRoot"))}/System32/$name" }
 
+/// Makes an installer: its script goes to `script`.
+priv fn make_installer(app: App, f: Facts, w: Nsis, script: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    write_file(script, nsis_script(app, f, w))?
+    let _ = sh([nsis()?, "-V2", "-INPUTCHARSET", "UTF8", script.clone()], "")?
+}
+
 /// Makes the installer in dist, and returns its name.
 priv fn installer(app: App, c: Ctx, f: Facts) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let name = artifact(app, f, "exe")
-    let icon = windows_ico(app, c)
-    let script = "${c.dist}/.marrow/installer.nsi"
-    write_file(script, nsis_script(app, f, Nsis { from: windows_home(app, c), icon, out: "${c.dist}/$name", signer: signer_of(c) }))?
-    let _ = sh([nsis()?, "/V2", "/INPUTCHARSET", "UTF8", script], "")?
+    make_installer(app, f, Nsis { from: windows_home(app, c), icon: windows_ico(app, c), out: "${c.dist}/$name", signer: signer_of(c) }, "${c.dist}/.marrow/installer.nsi")?
     certified(c, ["${c.dist}/$name"])?
     name
 }

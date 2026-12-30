@@ -32,7 +32,7 @@ order: 90
 | Macs with Apple silicon | Yes |
 | Linux | Yes |
 | Intel Macs | Not yet |
-| Windows | Not yet |
+| Windows | Early |
 | Programs without a window | Not yet |
 
 The app has to be written in Blood. It may be made without MarrowKit's components.

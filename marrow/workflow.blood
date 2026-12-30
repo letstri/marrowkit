@@ -148,6 +148,98 @@ priv const LINUX_JOBS: str = r#"
 {keep}          retention-days: 30
 "#
 
+/// Windows' own steps are bash's too: a machine of GitHub's has Git's, in which ./marrow runs as elsewhere.
+priv const WINDOWS_START: str = r#"      - name: Files as they are in the repository
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Blood, the pinned version, and what a window is built with
+        shell: bash
+        run: |
+          GITHUB_WORKSPACE=$(cygpath -u "$GITHUB_WORKSPACE")
+{pin}          [ -n "$version" ] || { echo "no Blood is pinned: blood toolchain use <version>, and commit it" >&2; exit 1; }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$GITHUB_WORKSPACE/.github/install-windows.ps1")" -Version "$version"
+"#
+
+priv const WINDOWS_JOBS: str = r#"
+  # Windows is early. With no certificate of a bought kind it warns whoever downloads these; ship.blood says how one is added.
+  windows:
+    name: Windows, x64
+    if: ${{ !inputs.targets || contains(inputs.targets, 'windows') }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+{within}    steps:
+{windows-start}      - name: Release, not signed yet
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.KIT_TOKEN }}
+          CHANNEL: ${{ inputs.channel }}
+          SIGNED: {signed}
+        run: |
+{fetch}          # The key is not here: another job seals the app's folder and packs it, in which nothing of the app is built.
+          if [ "$SIGNED" = true ]; then ./marrow build --app --channel "$CHANNEL"; else ./marrow build --channel "$CHANNEL" --key -; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ {signed-in} }}
+        with:
+          name: windows-x64-unsigned
+          path: |
+            {at}dist/*/current
+            {at}dist/.marrow/app.ico
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !({signed-in}) }}
+        with:
+          name: windows-x64
+{keep}          retention-days: 30
+
+  # Signed with the app's own key, which installed apps know its maker by.
+  windows-signed:
+    name: Windows, x64, signed
+    needs: windows
+    if: ${{ {signed-in} }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+{within}    environment: release
+    steps:
+{windows-start}      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64-unsigned
+          path: "{at}dist"
+      - name: Sign
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.KIT_TOKEN }}
+          MARROW_LINUX_KEY: ${{ secrets.MARROW_LINUX_KEY }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          [ -n "$MARROW_LINUX_KEY" ] || { echo "the environment "release" has no secret MARROW_LINUX_KEY: ./marrow key makes it and says how to give it (https://marrowkit.com/guides/github)" >&2; exit 1; }
+          key=$(cygpath -m "$RUNNER_TEMP")/release.pem
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$MARROW_LINUX_KEY" > "$key"
+          unset MARROW_LINUX_KEY
+{fetch}          ./marrow sign --channel "$CHANNEL" --key "$key"
+          ./marrow package --channel "$CHANNEL" --key "$key" --rollout steps
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+{keep}          retention-days: 30
+"#
+
+priv const KEEP_WINDOWS: str = r#"          path: |
+            {at}dist/*.zip
+            {at}dist/*.exe
+            {at}dist/*.json
+            {at}dist/*.json.sig
+            {at}dist/SHA256SUMS-*.txt
+          if-no-files-found: error
+"#
+
 /// Whether a run signs what it makes, as GitHub's own expression.
 priv const SIGNED: str = "inputs.sign || (github.event_name == 'push' && vars.MARROW_UNSIGNED != 'true')"
 
@@ -164,17 +256,17 @@ priv const MAC_RUNNER: str = r#"#   MARROW_RUNNER     the machine the Mac jobs r
 #                     linked with has it, and an older machine has an older one
 "#
 priv const TARGETS: str = r#"      targets:
-        description: "Of mac-arm64, linux-x64 and linux-arm64 those to build, with commas between; empty is all the app is for"
+        description: "Of mac-arm64, linux-x64, linux-arm64 and windows-x64 those to build, with commas between; empty is all the app is for"
         type: string
         default: ''
 "#
 priv const LINUX_SECRET: str = r#"#
-# Linux has no notary and no maker's certificate. Its signed files need one secret of the same environment:
+# {others} no notary. {theirs} signed files need one secret of the same environment:
 #   MARROW_LINUX_KEY   the private half of the app's own key, which ./marrow key makes, as its file is
 "#
 
 /// Every system's files, each target's in a folder of its name; none for one that did not build.
-priv const ALL_FILES: str = r#"          pattern: '{mac-arm64,linux-x64,linux-arm64}'
+priv const ALL_FILES: str = r#"          pattern: '{mac-arm64,linux-x64,linux-arm64,windows-x64}'
           path: files
       - name: What there is
         run: ls files/* || { echo "no system's build gave files" >&2; exit 1; }
@@ -195,29 +287,33 @@ fn workflow(path: str, systems: Vec<System>) -> str {
     }
     let mac = systems.contains(.Mac)
     let linux = systems.contains(.Linux)
-    let out = "${HEAD}${if mac { MAC_JOBS } else { "" }}${if linux { LINUX_JOBS.replace("{legs}", LINUX_LEGS).replace("{fetch}", FETCH_LINUX).replace("{keep}", KEEP_LINUX) } else { "" }}${LAST_JOBS}"
-    let jobs = if mac && linux {
-        "mac, mac-signed, linux, linux-signed"
-    } else if mac {
-        "mac, mac-signed"
-    } else {
-        "linux, linux-signed"
+    let windows = systems.contains(.Windows)
+    // By its own key: every system but the Mac.
+    let keyed = linux || windows
+    let out = "${HEAD}${if mac { MAC_JOBS } else { "" }}${if linux { LINUX_JOBS.replace("{legs}", LINUX_LEGS).replace("{fetch}", FETCH_LINUX).replace("{keep}", KEEP_LINUX) } else { "" }}${if windows { WINDOWS_JOBS.replace("{windows-start}", WINDOWS_START).replace("{fetch}", FETCH_LINUX).replace("{keep}", KEEP_WINDOWS) } else { "" }}${LAST_JOBS}"
+    let jobs: Vec<str> = []
+    let places: Vec<str> = []
+    for (there, name, place) in [(mac, "mac", "on a Mac"), (linux, "linux", "on Linux"), (windows, "windows", "on Windows")] {
+        if there {
+            jobs.push("$name, $name-signed")
+            places.push(place.clone())
+        }
     }
-    let done = if linux { "!cancelled() && {when}" } else { MAC_DONE }
-    out.replace("{where}", if !linux { "on a Mac" } else if mac { "on a Mac and on Linux" } else { "on Linux" })
+    let done = if keyed { "!cancelled() && {when}" } else { MAC_DONE }
+    out.replace("{where}", std.text.join(places, " and "))
         .replace("{secrets}", if mac { MAC_SECRETS } else { LINUX_SECRETS }).replace("{runner}", if mac { MAC_RUNNER } else { "" })
-        .replace("{sign-does}", if !linux { "Sign with Developer ID and notarize" } else if mac { "Sign: on a Mac with Developer ID and the notary, on Linux with the app's own key" } else { "Sign with the app's own key" })
-        .replace("{linux-secret}", if mac && linux { LINUX_SECRET } else { "" })
-        .replace("{targets}", if linux { TARGETS } else { "" })
-        .replace("{asked}", if linux { "(!inputs.targets || contains(inputs.targets, 'mac')) && " } else { "" })
-        .replace("{jobs}", jobs)
+        .replace("{sign-does}", if !keyed { "Sign with Developer ID and notarize" } else if mac { "Sign: on a Mac with Developer ID and the notary, elsewhere with the app's own key" } else { "Sign with the app's own key" })
+        .replace("{linux-secret}", if mac && keyed { LINUX_SECRET.replace("{others}", if linux && windows { "Linux and Windows have" } else if linux { "Linux has" } else { "Windows has" }).replace("{theirs}", if linux && windows { "Their" } else { "Its" }) } else { "" })
+        .replace("{targets}", if keyed { TARGETS } else { "" })
+        .replace("{asked}", if keyed { "(!inputs.targets || contains(inputs.targets, 'mac')) && " } else { "" })
+        .replace("{jobs}", std.text.join(jobs, ", "))
         .replace("{draft-when}", done.replace("{when}", "(inputs.publish || github.event_name == 'push')"))
-        .replace("{files}", if linux { ALL_FILES } else { MAC_FILES })
-        .replace("{all}", if linux { "files/*/*" } else { "files/*" })
-        .replace("{one-feed}", if linux { "files/*/*.json" } else { "files/*-mac-*.json" })
+        .replace("{files}", if keyed { ALL_FILES } else { MAC_FILES })
+        .replace("{all}", if keyed { "files/*/*" } else { "files/*" })
+        .replace("{one-feed}", if keyed { "files/*/*.json" } else { "files/*-mac-*.json" })
         .replace("{signed-in}", SIGNED)
         .replace("{signed}", "$${{ $SIGNED }}")
-        .replace("{start}", START.replace("{pin}", pin)).replace("{fetch}", FETCH).replace("{keep}", KEEP).replace("{within}", within).replace("{at}", path)
+        .replace("{start}", START).replace("{pin}", pin).replace("{fetch}", FETCH).replace("{keep}", KEEP).replace("{within}", within).replace("{at}", path)
 }
 
 priv const HEAD: str = r#"# Builds this app {where} in GitHub Actions and keeps the files with the run.

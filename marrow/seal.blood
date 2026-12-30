@@ -12,8 +12,9 @@ priv const SEAL_USAGE: str = "marrow-seal: signs what ./marrow pack left, a step
   marrow-seal image  --in <folder> --identity <file.p12> --password-file <file>
       <folder>/out/<Name>-<version>-<arch>.dmg, signed
   marrow-seal feeds  --in <folder> --identity <file.p12> --password-file <file>
-  marrow-seal feeds  --in <folder> --key <file>                for Linux, with the app's Ed25519 key
-      the checksums and the signed feeds, in <folder>/out
+  marrow-seal feeds  --in <folder> --key <file>                for Linux and Windows, with the app's Ed25519 key
+      the checksums and the signed feeds, in <folder>/out; for Windows, of <folder>/<Name>, unpacked there from app.tar:
+      the folder sealed, its zip and its installer before them
   marrow-seal public --key <file>
       the public half of that key, as ship.blood has it
 
@@ -74,7 +75,7 @@ priv fn seal_step(verb: str, args: Vec<str>) -> Vec<str> needs { std.sys.Fs, std
     let app = app_of(p)
     let f = facts_said(p)
     let mac = f.system == .Mac
-    if !mac && verb != "feeds" { fail Stop { why: "${verb} is for a Mac's build: a Linux one is signed by feeds", code: 2 } }
+    if !mac && verb != "feeds" { fail Stop { why: "${verb} is for a Mac's build: another is signed by feeds alone", code: 2 } }
     let who = if mac { flag_value(args, "--identity") } else { key }
     if verb != "zip" {
         if who.is_empty() { fail Stop { why: "${verb} needs ${if mac { "--identity" } else { "--key" }}", code: 2 } }
@@ -143,8 +144,10 @@ priv fn seal_step(verb: str, args: Vec<str>) -> Vec<str> needs { std.sys.Fs, std
     if !mac {
         app.linux.key = public_of(read(who)?) ?? fail Stop { why: "${who} is not an Ed25519 private key", code: 2 }
         usable(app, who)?
+        if f.system == .Windows { files = made_of_folder(app, c, who, f, p)? } else {
         for name in files { let _ = sh(["cp", "${folder}/${name}", "${out.dist}/${name}"], "")? }
         sealed(app, out, who, f, "${out.dist}/${files[0]}")?
+        }
     }
     for name in files {
         if !exists("${out.dist}/${name}") {
@@ -161,12 +164,43 @@ priv fn seal_step(verb: str, args: Vec<str>) -> Vec<str> needs { std.sys.Fs, std
     names
 }
 
-/// Stops unless the bundle at b is the one p speaks of, holds files and folders alone, and has each program that is to be signed.
-priv fn whole_bundle(p: Plan, b: str) needs { std.sys.Fs } fails { Stop } {
+/// Of a Windows app's folder: its list and seal in it, and then its zip and its installer in out, whose names these are.
+priv fn made_of_folder(app: App, c: Ctx, key: str, f: Facts, p: Plan) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let b = bundle(app, c)
+    plain_folder(b)?
+    let at = windows_home(app, c)
+    let programs = app.helpers.map(|h| h.name.clone())
+    programs.push(f.exe.clone())
+    for n in programs {
+        if !exists("$at/$n.exe") { fail Stop { why: "the folder has no current/$n.exe", code: 2 } }
+    }
+    // What an installed copy will ask, and whose word it will take.
+    if read_or_empty("$at/about.json") != about_linux(app, f, "folder") {
+        fail Stop { why: "current/about.json is not of this build, its channel, its address and its key: ship.blood has to name the key that signs, linux: marrow.Linux { key: \"${app.linux.key}\" }", code: 2 }
+    }
+    let icon = if p.windows is .Some(w) && w.icon { "${c.dist}/icon.ico" } else { "" }
+    if !icon.is_empty() && !exists(icon) { fail Stop { why: "there is no icon.ico beside plan.json", code: 2 } }
+    seal_folder(app, c, key, f)?
+    let zip = artifact(app, f, "zip")
+    let exe = artifact(app, f, "exe")
+    let _ = sh(["rm", "-f", "${c.dist}/out/$zip", "${c.dist}/out/$exe"], "")?
+    let _ = sh(["zip", "-qrXD", "-UN=UTF8", "${c.dist}/out/$zip", app.name.clone()], c.dist)?
+    make_installer(app, f, Nsis { from: at, icon, out: "${c.dist}/out/$exe", signer: "" }, "${c.dist}/.marrow/installer.nsi")?
+    let _ = sh(["chmod", "644", "${c.dist}/out/$zip", "${c.dist}/out/$exe"], "")?
+    [zip, exe]
+}
+
+/// Stops unless b is a folder that holds files and folders alone.
+priv fn plain_folder(b: str) needs { std.sys.Fs } fails { Stop } {
     // A link here would lead a step to files that are not the maker's.
     let real = try { std.sys.Fs.lstat(b)?.kind == .Dir } catch { std.sys.IoError { .. } => false }
     if !real { fail Stop { why: "there is no folder ${last_name(b)} beside plan.json: unpack app.tar first", code: 2 } }
     let _ = try { let all: Vec<Entry> = []; entries_of(b, "", mut all)?; true } catch { Stop { why, .. } => fail Stop { why, code: 2 } }
+}
+
+/// Stops unless the bundle at b is the one p speaks of, holds files and folders alone, and has each program that is to be signed.
+priv fn whole_bundle(p: Plan, b: str) needs { std.sys.Fs } fails { Stop } {
+    plain_folder(b)?
     let why = other_bundle(p, b)
     if !why.is_empty() { fail Stop { why, code: 2 } }
     for s in p.sign {

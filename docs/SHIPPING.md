@@ -74,7 +74,8 @@ Known gaps:
 ## Built here, signed elsewhere
 
 `./marrow pack` builds as `./marrow build --app` does and leaves in `dist/packed/<target>` what somebody else signs: `plan.json`, and for a Mac
-`app.tar`, the bundle unsigned, with `background.png` when the disk image has a picture; for Linux the AppImage and the .deb. Hooks at `after-sign` and
+`app.tar`, the bundle unsigned, with `background.png` when the disk image has a picture; for Linux the AppImage and the .deb; for Windows `app.tar`, the app's folder, with
+`icon.ico` when it has an icon. Hooks at `after-sign` and
 `after-package` are not run, and the pack says so. The symbols of a crash report stay with you, in `dist`.
 
 `marrow-seal` ([seal/README.md](../seal/README.md)) signs it on Linux, a step at a time, with nothing of the project there: no `ship.blood`, no hook, no
@@ -178,8 +179,12 @@ no release is made. To go back to none, take the word out.
 
 **Proved** by `.github/workflows/windows.yml` on GitHub's Windows Server 2025: every test of the packages, the kit and the examples; windows opened, pressed, typed in and scaled from 100 to 175 %;
 what a screen reader is told; the title bar, the tray, menus, notifications, file panels, shortcuts and sign-in; an app installed, updated, taken back and removed, each forgery refused, and
-the updates from no certificate to one, from one to one and back to none, with a certificate made for the test. **Not proved**: a person's own Windows 10 or 11, a real certificate, SmartScreen's warning itself, a
+the updates from no certificate to one, from one to one and back to none, with a certificate made for the test; an app packed there, signed on Linux, and then installed and updated on Windows;
+the steps of the workflow `marrow ci` writes; and `install.ps1`, against a host made for the test. **Not proved**: a person's own Windows 10 or 11, a real certificate, SmartScreen's warning itself, a
 graphics card, two displays, 200 %, an input method, Windows on ARM.
 
-**Not there yet**: `marrow ci` writes no Windows job, `marrow pack` and MarrowKit Cloud make no Windows release, and no line installs `marrow` itself there: `blood run <app>.ship.main -- build` in the
-app's folder is `./marrow build`. [What of the system is missing](NATIVE.md#limits).
+**Without a Windows machine of yours**: `./marrow ci` writes its job into the GitHub workflow, with `.github/install-windows.ps1`, which finds what a window is built with. A signed run takes the one
+secret Linux does, `MARROW_LINUX_KEY`. For a certificate there, give the job `windows-signed` `MARROW_WINDOWS_SIGNER` and what it reads: `./marrow ci` keeps your change.
+
+**The command**: `irm https://marrowkit.com/install.ps1 | iex` puts `marrow` in `%LOCALAPPDATA%\marrow\bin`, with no administrator. In an app begun on another system `sh marrow build`, in Git Bash,
+is what `marrow build` is. `./marrow pack` leaves an app [for another to sign](#built-here-signed-elsewhere); one whose releases have a certificate's signature is not packed yet. [What of the system is missing](NATIVE.md#limits).

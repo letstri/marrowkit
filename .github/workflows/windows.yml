@@ -1,10 +1,10 @@
 # MarrowKit on real Windows: every library's tests, the examples, a window drawn light and dark, and marrow.
-# It runs for the branch "windows" alone, with no secret and nothing it could write to.
+# It runs for a branch "windows" or "release-windows" alone, with no secret and nothing it could write to.
 # What Blood itself lacks there is left out by name, with the number of its issue (proof/windows.ps1).
 name: windows
 on:
   push:
-    branches: [windows]
+    branches: [windows, release-windows]
 permissions:
   contents: read
 concurrency:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [libraries, examples, window, titlebar, marrow, update, desk, use]
+        part: [libraries, examples, window, titlebar, marrow, update, desk, use, pack, install]
     name: ${{ matrix.part }}
     runs-on: windows-2025
     timeout-minutes: 50
@@ -46,6 +46,62 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.part }}
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # What the part "pack" left, signed on Linux with nothing of its project, as MarrowKit Cloud does.
+  seal:
+    needs: windows
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-pack
+          path: sealed
+      - run: sh proof/windows_seal.sh sealed/pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed
+          path: sealed/pack/*/out
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marrow-seal-linux-x64
+          path: sealed/pack/bin
+          retention-days: 14
+
+  # And what a person and an installed copy make of that.
+  sealed:
+    needs: seal
+    if: ${{ !cancelled() && needs.seal.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: sealed
+          path: sealed
+      - run: ./proof/windows.ps1 sealed
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-sealed
           path: out/
           if-no-files-found: ignore
           retention-days: 14

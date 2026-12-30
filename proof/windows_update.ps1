@@ -30,7 +30,8 @@ function Quit-App { Do-Word 'quit'; All-Gone }
 function Serve([string]$dist) { Get-ChildItem $dist -File | Where-Object Extension -In '.zip', '.json', '.sig' | Copy-Item -Destination $served -Force }
 function Settled { Until 'the trial is over and nothing of it is left' { -not (Test-Path "$up/trial") -and -not (Test-Path "$up/journal") -and -not (Test-Path "$up/new") -and -not (Test-Path "$up/away") } }
 
-function Update {
+# The stand-in app in a tree of its own, and its maker's key: for a part to begin with, by a dot, since what it sets is the part's.
+function Stand-Tree {
   $tree = Join-Path $env:RUNNER_TEMP 'stand-tree'
   $env:HOME = Join-Path $env:RUNNER_TEMP 'stand-home'
   $served = Join-Path $env:RUNNER_TEMP 'stand-served'
@@ -64,6 +65,10 @@ pub fn main() -> u8 {
   'well' | Set-Content (Join-Path $at 'behaviour') -NoNewline
   Step 'lock' { blood pkg lock } $tree
   Step 'a key' { blood run stand.ship.main -- key --key ($key -replace '\\', '/'); Get-Content ship.blood | Select-String 'key:' } $at
+}
+
+function Update {
+  . Stand-Tree
   $manifest = Get-Content -Raw (Join-Path $at 'package.blood')
   # Builds one release: its number, its version, and how it behaves once it is open.
   function Release([string]$number, [string]$version, [string]$how = 'well') {

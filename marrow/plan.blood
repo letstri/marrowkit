@@ -8,9 +8,9 @@ namespace marrow
 const PLAN: u64 = 2
 
 /// The targets a build is packed for.
-const PLAN_TARGETS: [str; 3] = ["mac-arm64", "linux-x64", "linux-arm64"]
+const PLAN_TARGETS: [str; 4] = ["mac-arm64", "linux-x64", "linux-arm64", "windows-x64"]
 
-/// A packed build. Every member is always there; app, dmg and commit may be null.
+/// A packed build. Every member is always there but windows, which is there for Windows alone; app, dmg and commit may be null.
 @derive(std.Json)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Plan {
@@ -18,7 +18,7 @@ struct Plan {
     target: str
     id: str
     name: str
-    /// The bundle's name, .None for Linux.
+    /// The bundle's name, for Windows the folder's, .None for Linux.
     app: Option<str>
     version: str
     build: str
@@ -37,12 +37,23 @@ struct Plan {
     /// Whether the checkout held nothing that commit does not.
     is_clean: bool
     made: PlanMade
+    /// What the installer of Windows says and does. Its icon is icon.ico beside the plan.
+    windows: Option<PlanWindows>
 }
 
 /// The disk image's window, as Dmg says it; its picture is background.png beside the plan.
 @derive(Copy, std.Json)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct PlanDmg { background: bool, width: u64, height: u64, icon_size: u64, app_x: u64, app_y: u64, apps_x: u64, apps_y: u64 }
+
+/// What an installer is made with that the folder does not tell; program and helpers are names with no .exe.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct PlanWindows { program: str, helpers: Vec<str>, maker: str, copyright: str, icon: bool, schemes: Vec<str>, documents: Vec<PlanDocument> }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct PlanDocument { name: str, extensions: Vec<str> }
 
 /// One thing to sign; its entitlements are an object of booleans, strings and lists of strings.
 @derive(std.Json)
@@ -57,6 +68,8 @@ struct PlanMade { system: str, arch: str, blood: str }
 /// A plan as its file holds it.
 fn plan_text(p: Plan) -> str {
     let text = std.json.encode(p)
+    // A signer older than Windows reads the others' plans as ever.
+    if p.windows is .None { text = text.replace(",\"windows\":null}", "}") }
     let pretty = try { std.json.format_pretty(text)? } catch { std.json.Bad { .. } => text }
     "${pretty}\n"
 }
@@ -84,9 +97,13 @@ priv fn plan_unsound(p: Plan) -> str {
     if p.plan != PLAN { return "it is of form ${p.plan}, and this reads ${PLAN}" }
     if !PLAN_TARGETS.any(|t| t == p.target) { return "target: there is no such target" }
     let mac = p.target == "mac-arm64"
+    let windows = p.target == "windows-x64"
     if mac && (p.app ?? "") != "${p.name}.app" { return "app: it is not the name with .app" }
-    if !mac && (p.app is .Some(_) || p.dmg is .Some(_) || !p.sign.is_empty()) { return "app, dmg and sign are a Mac's" }
-    if mac && !p.files.is_empty() { return "files: they are Linux's" }
+    if windows && (p.app ?? "") != p.name { return "app: it is not the name" }
+    if !mac && !windows && p.app is .Some(_) { return "app: Linux has none" }
+    if !mac && (p.dmg is .Some(_) || !p.sign.is_empty()) { return "dmg and sign are a Mac's" }
+    if (mac || windows) && !p.files.is_empty() { return "files: they are Linux's" }
+    if windows != (p.windows is .Some(_)) { return "windows: it is there for Windows, and for Windows alone" }
     if !valid.is_alphanumeric(p.version, ".-+") || !digit(p.version.byte(0)) || p.version.len() > 64 { return "version: it is not one" }
     if !is_version(p.build) || p.build.contains(".") { return "build: it is not a whole number of at most nine digits" }
     if !p.min_os.is_empty() && !is_version(p.min_os) { return "minOs: it is not a version" }
@@ -100,7 +117,7 @@ priv fn plan_unsound(p: Plan) -> str {
             return "files: a name is not a package's"
         }
     }
-    if !mac && (p.files.len() != 2 || !p.files[0].ends_with(".AppImage") || !p.files[1].ends_with(".deb")) {
+    if !mac && !windows && (p.files.len() != 2 || !p.files[0].ends_with(".AppImage") || !p.files[1].ends_with(".deb")) {
         return "files: they are an AppImage and a .deb"
     }
     for i in 0..p.sign.len() {
@@ -117,10 +134,23 @@ priv fn plan_unsound(p: Plan) -> str {
         if !wrongs.is_empty() { return "${wrongs[0].0}: ${told(wrongs[0].1)}" }
     }
     if mac && p.sign.is_empty() { return "sign: there is nothing to sign" }
+    if p.windows is .Some(w) {
+        let programs = w.helpers.clone()
+        programs.push(w.program.clone())
+        for n in programs { if !valid.is_alphanumeric(n, "-_.") || !starts_alnum(n) { return "windows: \"$n\" is no program's name" } }
+        // NSIS reads a dollar as a word of its own, the machine's environment among them, and a name is a folder's there.
+        let texts = w.documents.map(|d| d.name.clone())
+        for t in [p.name.clone(), w.maker.clone(), w.copyright.clone()] { texts.push(t.clone()) }
+        for t in texts { if t.contains("$$") || !one_line(t) { return "windows: a text has a dollar in it, or more than one line" } }
+        if p.name.contains("\\") { return "name: it has a backslash" }
+    }
     let wrongs = problems(app_of(p))
     if !wrongs.is_empty() { return "${wrongs[0].0}: ${told(wrongs[0].1)}" }
     ""
 }
+
+/// The system a plan is of.
+priv fn system_of(p: Plan) -> System { if p.target == "mac-arm64" { System.Mac } else if p.target == "windows-x64" { System.Windows } else { System.Linux } }
 
 /// The application a plan speaks of, as far as signing, the image and the feed need it.
 priv fn app_of(p: Plan) -> App {
@@ -128,12 +158,19 @@ priv fn app_of(p: Plan) -> App {
     let app = App {
         name: p.name.clone(),
         id: p.id.clone(),
-        systems: [if mac { System.Mac } else { System.Linux }],
+        systems: [system_of(p)],
         channel: p.channel.clone(),
         base_url: p.base_url.clone(),
     }
     // The key a Linux application is known by is the signer's to name.
     if !mac { app.linux.key = std.enc.base64_str(Vec.filled<u8>(32, 0), std.enc.Base64.Standard) }
+    if p.windows is .Some(w) {
+        app.linux.maker = w.maker.clone()
+        app.copyright = w.copyright.clone()
+        app.helpers = [Helper { name: n.clone(), file: n.clone() } for n in w.helpers]
+        app.schemes = w.schemes.clone()
+        app.documents = [Document { name: d.name.clone(), extensions: d.extensions.clone(), uti: "no.type" } for d in w.documents]
+    }
     if p.dmg is .Some(d) {
         app.dmg = Dmg {
             background: if d.background { "background.png" } else { "" },
@@ -151,14 +188,13 @@ priv fn app_of(p: Plan) -> App {
 
 /// What a plan's build is, as files and feeds say it.
 priv fn facts_said(p: Plan) -> Facts {
-    let mac = p.target == "mac-arm64"
     Facts {
-        exe: "",
+        exe: if p.windows is .Some(w) { w.program.clone() } else { "" },
         version: p.version.clone(),
         build: p.build.clone(),
         min_os: p.min_os.clone(),
         arch: if p.target.ends_with("x64") { "x64" } else { "arm64" },
-        system: if mac { System.Mac } else { System.Linux },
+        system: system_of(p),
     }
 }
 
