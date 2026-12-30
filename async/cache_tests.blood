@@ -1,0 +1,229 @@
+namespace async
+
+@derive(Eq, Hash, Show)
+enum Q { Weather(str), Page(u64), Save(str) }
+@derive(Eq, Show)
+enum A { Deg(i64), Rows(Vec<str>), Saved }
+
+const S: i64 = 1000000000
+fn kyiv() -> Q { Q.Weather("Kyiv") }
+fn offline() -> Result<A, Failed> { .Err(Failed { why: "offline", again: true }) }
+
+test "two views that want one question make one ask, and share the answer" {
+    let c = Cache<Q, A> {}
+    c.want(kyiv(), 10 * S)
+    // The loop turns at once for it, whatever it would have slept.
+    assert c.due == 10 * S
+    c.want(kyiv(), 10 * S)
+    c.tend(10 * S)
+    assert c.own.starts.len() == 1 && c.state(kyiv()).asking && c.state(kyiv()).pending
+    c.give(kyiv(), .Ok(A.Deg(7)), 11 * S)
+    c.want(kyiv(), 12 * S)
+    c.tend(12 * S)
+    assert c.own.starts.len() == 1 && c.get(kyiv()) == .Some(A.Deg(7)) && !c.state(kyiv()).asking
+    assert c.done == [kyiv()] && c.state(kyiv()).error == ""
+    // Nothing is due: the loop sleeps.
+    assert c.due == 0
+}
+
+test "an answer that is not fresh is asked again when wanted, and shows meanwhile" {
+    let c = Cache<Q, A> {}
+    c.want(kyiv(), 1 * S, fresh_s: 60)
+    c.tend(1 * S)
+    c.give(kyiv(), .Ok(A.Deg(7)), 2 * S)
+    c.want(kyiv(), 30 * S, fresh_s: 60)
+    c.tend(30 * S)
+    assert !c.state(kyiv()).asking && c.due == 62 * S
+    // Off the screen it is left alone, and wakes nobody.
+    c.tend(63 * S)
+    assert c.due == 0 && !c.state(kyiv()).asking
+    c.want(kyiv(), 64 * S, fresh_s: 60)
+    c.tend(64 * S)
+    let s = c.state(kyiv())
+    assert s.asking && s.has && !s.pending && c.get(kyiv()) == .Some(A.Deg(7))
+    c.give(kyiv(), .Ok(A.Deg(9)), 65 * S)
+    assert c.get(kyiv()) == .Some(A.Deg(9))
+}
+
+test "a rule of no time at all does not spin the loop" {
+    let c = Cache<Q, A> {}
+    c.want(kyiv(), 1 * S, fresh_s: 0)
+    c.tend(1 * S)
+    c.give(kyiv(), .Ok(A.Deg(7)), 1 * S)
+    c.want(kyiv(), 1 * S, fresh_s: 0)
+    c.tend(1 * S)
+    assert !c.state(kyiv()).asking && c.due == 2 * S
+}
+
+test "a failure keeps the last good answer beside its reason" {
+    let c = Cache<Q, A> {}
+    c.want(kyiv(), 1 * S)
+    c.give(kyiv(), .Ok(A.Deg(7)), 2 * S)
+    assert c.ask(kyiv(), 3 * S)
+    c.give(kyiv(), .Err(Failed { why: "No such city." }), 4 * S)
+    let s = c.state(kyiv())
+    assert s.has && s.error == "No such city." && !s.asking && !s.pending && c.get(kyiv()) == .Some(A.Deg(7))
+    // A failure is not asked again by being shown.
+    c.want(kyiv(), 5 * S)
+    assert !c.state(kyiv()).asking
+    // Retry: the reason goes as it is pressed.
+    assert c.ask(kyiv(), 6 * S)
+    assert c.state(kyiv()).error == "" && c.state(kyiv()).has
+    // One that says nothing is a failure all the same.
+    c.give(kyiv(), .Err(Failed { why: "" }), 7 * S)
+    assert c.state(kyiv()).error == "It did not work."
+}
+
+test "a failure that may pass is tried again, 1 s then 2 s later, and shows after the third" {
+    let c = Cache<Q, A> {}
+    c.want(kyiv(), 10 * S)
+    c.tend(10 * S)
+    c.give(kyiv(), offline(), 10 * S)
+    c.tend(10 * S)
+    assert c.state(kyiv()).pending && c.state(kyiv()).asking && c.due == 11 * S && c.done.is_empty()
+    c.tend(11 * S)
+    assert c.own.starts.len() == 2
+    c.give(kyiv(), offline(), 11 * S)
+    c.tend(12 * S)
+    assert c.due == 13 * S && c.own.starts.len() == 2
+    c.tend(13 * S)
+    // A placeholder is as old as the first try: it does not begin again with each.
+    assert c.state(kyiv()).asked_at == 10 * S
+    c.give(kyiv(), offline(), 13 * S)
+    c.tend(13 * S)
+    assert c.state(kyiv()).error == "offline" && !c.state(kyiv()).asking && c.due == 0 && c.done == [kyiv()]
+    assert backoff(1) == S && backoff(2) == 2 * S && backoff(9) == 30 * S
+}
+
+test "a late answer to an old ask is dropped" {
+    let c = Cache<Q, A> {}
+    c.want(kyiv(), 1 * S)
+    c.tend(1 * S)
+    let old = c.own.starts[0].ticket
+    // It was changed by hand meanwhile: the ask is stopped, and its answer not taken.
+    c.set(kyiv(), A.Deg(1), 2 * S)
+    assert c.own.stops == [old] && c.due == 1
+    c.settle(kyiv(), old, .Ok(A.Deg(99)), 3 * S)
+    assert c.get(kyiv()) == .Some(A.Deg(1))
+    // Asked again, the old ticket still loses to the new one.
+    assert c.ask(kyiv(), 4 * S)
+    c.settle(kyiv(), old, .Ok(A.Deg(98)), 5 * S)
+    assert c.get(kyiv()) == .Some(A.Deg(1)) && c.state(kyiv()).asking
+    c.forget { k => k is .Weather(_) }
+    assert c.own.meta.len() == 0 && c.own.stops.len() == 2 && c.get(kyiv()) is .None && c.state(kyiv()) == State {}
+}
+
+test "an ask out past its limit is stopped and fails" {
+    let c = Cache<Q, A> {}
+    c.want(kyiv(), 1 * S, limit_s: 5, tries: 1)
+    c.tend(1 * S)
+    assert c.due == 6 * S
+    c.tend(6 * S)
+    assert c.own.stops.len() == 1 && c.state(kyiv()).error == "No answer in 5 s."
+}
+
+test "so many asks run at once, and the next waits its turn" {
+    let c = Cache<Q, A> { at_once: 4 }
+    for i in 0..6 { c.want(Q.Page(i), 1 * S) }
+    c.tend(1 * S)
+    assert c.own.starts.len() == 4 && c.own.starts[3].key == Q.Page(3)
+    c.give(Q.Page(0), .Ok(A.Rows([])), 2 * S)
+    c.tend(2 * S)
+    assert c.own.starts.len() == 5 && c.own.starts[4].key == Q.Page(4)
+}
+
+test "a second press of a save does nothing while the first is out" {
+    let c = Cache<Q, A> {}
+    assert c.ask(Q.Save("a"), 1 * S)
+    assert !c.ask(Q.Save("a"), 1 * S)
+    c.give(Q.Save("a"), .Ok(A.Saved), 2 * S)
+    assert c.ask(Q.Save("a"), 3 * S)
+}
+
+test "stale asks again what is wanted, and what is out is asked once more after it answers" {
+    let c = Cache<Q, A> {}
+    c.want(Q.Page(0), 1 * S)
+    c.want(kyiv(), 1 * S)
+    c.give(Q.Page(0), .Ok(A.Rows(["a"])), 2 * S)
+    c.give(kyiv(), .Ok(A.Deg(1)), 2 * S)
+    c.tend(2 * S)
+    assert c.due == 0
+    c.stale { k => k is .Page(_) }
+    assert c.due == 1
+    c.want(Q.Page(0), 3 * S)
+    c.want(kyiv(), 3 * S)
+    assert c.state(Q.Page(0)).asking && !c.state(kyiv()).asking && c.get(Q.Page(0)) == .Some(A.Rows(["a"]))
+    c.stale { _ => true }
+    c.give(Q.Page(0), .Ok(A.Rows(["b"])), 4 * S)
+    assert !c.state(Q.Page(0)).asking
+    c.want(Q.Page(0), 5 * S)
+    assert c.state(Q.Page(0)).asking
+    // It is asked once more, not for ever.
+    c.give(Q.Page(0), .Ok(A.Rows(["c"])), 6 * S)
+    c.want(Q.Page(0), 7 * S)
+    assert !c.state(Q.Page(0)).asking
+}
+
+test "what nobody wants leaves after its time, and the longest unwanted past the most" {
+    let c = Cache<Q, A> { most: 3 }
+    for i in 0..5 {
+        c.want(Q.Page(i), (1 + i.to_i64()) * S)
+        c.give(Q.Page(i), .Ok(A.Rows([])), (1 + i.to_i64()) * S)
+    }
+    // All five are on screen: more than the most, and none goes.
+    c.tend(6 * S)
+    assert c.own.meta.len() == 5
+    // The next turn wants only two of them: of the three others, two go.
+    c.want(Q.Page(3), 7 * S)
+    c.want(Q.Page(4), 7 * S)
+    c.tend(7 * S)
+    assert c.own.meta.len() == 3 && c.get(Q.Page(0)) is .None && c.get(Q.Page(1)) is .None && c.get(Q.Page(2)) is .Some(_)
+    c.want(Q.Page(4), 306 * S)
+    c.tend(306 * S)
+    assert c.own.meta.len() == 2
+    c.tend(310 * S)
+    assert c.own.meta.len() == 1 && c.get(Q.Page(4)) is .Some(_)
+}
+
+test "a part shows before the whole, and a kept value is as old as it says" {
+    let c = Cache<Q, A> {}
+    c.want(Q.Page(0), 1 * S)
+    c.tend(1 * S)
+    let t = c.own.starts[0].ticket
+    c.part(Q.Page(0), t, A.Rows(["a"]), 2 * S)
+    assert c.get(Q.Page(0)) == .Some(A.Rows(["a"])) && c.state(Q.Page(0)).asking
+    c.settle(Q.Page(0), t, .Ok(A.Rows(["a", "b"])), 3 * S)
+    assert c.get(Q.Page(0)) == .Some(A.Rows(["a", "b"])) && !c.state(Q.Page(0)).asking
+    // Read from a file an hour old, under a rule of a day and of a minute. The loop's clock may have begun since.
+    c.set(kyiv(), A.Deg(3), 100 * S - 3600 * S)
+    c.want(kyiv(), 100 * S, fresh_s: 86400)
+    assert !c.state(kyiv()).asking
+    c.want(kyiv(), 100 * S, fresh_s: 60)
+    assert c.state(kyiv()).asking && c.get(kyiv()) == .Some(A.Deg(3))
+}
+
+test "one put in by hand and never wanted stays its time too" {
+    let c = Cache<Q, A> {}
+    c.set(kyiv(), A.Deg(3), 1 * S)
+    c.tend(1 * S)
+    c.tend(2 * S)
+    c.tend(301 * S)
+    assert c.get(kyiv()) is .Some(_)
+    c.tend(302 * S)
+    assert c.get(kyiv()) is .None
+}
+
+test "a thousand answers cost a turn little" {
+    let c = Cache<Q, A> {}
+    for i in 0..1000 {
+        c.want(Q.Page(i), 1 * S)
+        c.give(Q.Page(i), .Ok(A.Rows(["row"])), 1 * S)
+    }
+    let began = std.perf.now_ns()
+    for n in 0..100 {
+        let now = (2 + n.to_i64()) * S
+        for i in 0..40 { c.want(Q.Page(i), now) }
+        c.tend(now)
+    }
+    assert c.own.meta.len() == 1000 && (std.perf.now_ns() - began) / 100 < 5000000
+}

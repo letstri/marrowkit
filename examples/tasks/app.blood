@@ -7,8 +7,10 @@ pub struct App {
     core: Core,
     /// Where the app is, and where Back goes (route).
     nav: route.History<Screen>,
-    /// Whether the file has been read (flow): how many tasks came, or why none did.
-    file: flow.Resource<u64>,
+    /// The folder its tasks are kept in.
+    store: str = STORE,
+    /// What is asked of the world outside, and what came back (async): the tasks as the file has them.
+    data: async.Cache<Want, Vec<Task>> = async.Cache {},
     /// Tasks to write; the window loop does it.
     unsaved: Option<Vec<Task>> = .None,
     /// Which day it is, which the window loop says.
@@ -23,15 +25,14 @@ pub struct App {
 @derive(Eq)
 pub struct News { words: str = "", ready: bool = false }
 
-pub fn App.new() -> App { App { core: Core.new(), nav: route.History.new(HOME), file: flow.Resource<u64> {} } }
+pub fn App.new() -> App { App { core: Core.new(), nav: route.History.new(HOME) } }
 
 /// What can happen in the window: what the core knows, and what only a window has.
 @derive(Eq)
 pub enum Msg {
     Core { act: Act }
-    /// The file was read, or could not be.
-    Read { list: Vec<Task> }
-    Unread { why: str }
+    /// The file was read.
+    Read
     /// Read it again, asked with the failure's Retry.
     Reread
     /// It could not be written.
@@ -58,12 +59,8 @@ impl prim.Rooted for Msg {
 pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
     match move msg {
         Msg.Core { act } => a.act(move act, mut r),
-        Msg.Read { list } => {
-            a.file.resolve(list.len(), r.now())
-            a.act(Act.Loaded { tasks: move list }, mut r)
-        }
-        Msg.Unread { why } => a.file.fail("The tasks could not be read: $why", r.now()),
-        Msg.Reread => a.file = flow.Resource<u64> {},
+        Msg.Read => if a.data.get(Want.Tasks(a.store.clone())) is .Some(list) { a.act(Act.Loaded { tasks: list.to_owned() }, mut r) },
+        Msg.Reread => { let _ = a.data.ask(Want.Tasks(a.store.clone()), r.now()) }
         Msg.Unsaved => {
             r.toast("Not saved", kind: .Error, detail: "The tasks could not be written.")
         }
@@ -144,7 +141,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
 /// moment, then bars, or why it could not be, with Retry. `w` is the room beside the lists.
 @inline
 priv fn screen(mut v: ui.View<Msg>, a: App, w: f32, r: prim.Root, t: Theme) {
-    suspense(mut v, "wait", a.file, Msg.Reread, r, t, SuspenseOpts { w: std.f32.min(PAGE_W, w - SPACE_8 * 2.0) }) { mut v =>
+    suspense(mut v, "wait", a.data.state(Want.Tasks(a.store.clone())), Msg.Reread, r, t, SuspenseOpts { w: std.f32.min(PAGE_W, w - SPACE_8 * 2.0) }) { mut v =>
         match a.nav.now() {
             // The lists are the filter wherever they show.
             Screen.List { show } => list_screen(mut v, a.core.list(show), w >= v.width(), r, t),

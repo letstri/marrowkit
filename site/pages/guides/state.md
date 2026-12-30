@@ -29,4 +29,4 @@ fn App.keep(mut a: App, move tasks: Vec<Task>) {
 
 `update` calls `keep`, and `draw` reads `a.left`. [The tasks example](https://github.com/wannabespace/marrowkit/tree/main/examples/tasks) is written this way.
 
-What comes from outside the program, and has to be waited for, is a [`flow.Resource`](/packages/flow).
+What comes from outside the program, and has to be waited for, is in a [cache of `async`](/packages/async), a field of `App` too.

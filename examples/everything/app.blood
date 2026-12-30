@@ -22,8 +22,8 @@ pub enum Msg {
     Row { i: u64 }
     Dock { e: prim.DockMsg }
     Text { m: MarkdownMsg }
-    /// The price is asked for, comes, fails, or is asked for again.
-    Price { how: u64 }
+    /// What is loaded from elsewhere (loads.blood).
+    Load { m: LoadMsg }
     Answer { i: u64 }
     Viewer
     /// The two forms (forms.blood).
@@ -103,7 +103,7 @@ pub struct App {
     seen: Vec<Vec<str>> = [["Heron", "12"], ["Wren", "4"], ["Kite", "7"]],
     tiles: prim.Tiles = prim.Tiles { groups: [prim.Group { id: 1, tabs: ["Notes", "Plan", "Later"] }] },
     text: Markdown = Markdown.of("A text with **strong** words, `code`, and [a link](https://marrowkit.com).\n\n- one\n- two"),
-    price: flow.Resource<u64> = no_price(),
+    loads: async.Cache<Want, Got> = async.Cache {},
     answer: Option<u64> = .None,
     viewing: bool = false,
     sign: Signing = Signing {},
@@ -138,7 +138,6 @@ pub const LIST_ROOM: prim.Room = prim.Room { least: 120.0, most: 320.0, start: 2
 pub const WEEK: Vec<str> = ["Monday", "Tuesday", "Wednesday", "Thursday"]
 
 fn today() -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(8) } }
-priv fn no_price() -> flow.Resource<u64> { flow.Resource {} }
 
 /// `r` is the kit's root: what is open over the page, the toasts, and where each section is.
 pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) {
@@ -169,13 +168,7 @@ pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) 
             _ => {},
         },
         Msg.Text { m } => { let _ = a.text.on(m, mut r, mut c, { m => Msg.Text { m: m.clone() } }) }
-        // 0 asks, 1 answers, 2 fails: what a loop would do with a file or a server.
-        Msg.Price { how } => {
-            if how == 0 {
-                a.price = no_price()
-                a.price.ask(r.now())
-            } else if how == 1 { a.price.resolve(450, r.now()) } else { a.price.fail("The server did not answer.", r.now()) }
-        }
+        Msg.Load { m } => loads_update(mut a.loads, move m, mut r),
         Msg.Answer { i } => a.answer = .Some(i),
         Msg.Viewer => a.viewing = !a.viewing,
         Msg.Sign { m } => sign_update(mut a.sign, move m, mut r, mut c),

@@ -1,0 +1,208 @@
+namespace small
+
+// What an app loads from elsewhere, with the package `async`: the questions, the answers, the one function that answers, and what
+// each part of a window or a command asks. No test here opens a network.
+
+// sample: questions
+/// What the app asks. A question holds all that its answer depends on.
+@derive(Eq, Hash)
+pub enum Want {
+    Weather(str)
+    Page(u64)
+    Log(str)
+    Notes
+    Save(Vec<str>)
+}
+
+/// What comes back.
+pub enum Got {
+    Degrees(i64)
+    Page { rows: Vec<str>, more: bool }
+    Log(str)
+    Notes(Vec<str>)
+    Saved
+}
+// end
+
+// sample: work
+/// Answers a question. It runs on a thread of its own, so it may wait as long as it likes.
+pub fn work(job: async.Job<Want, Got>) -> Result<Got, async.Failed> needs { std.sys.Process, std.sys.Net } {
+    match job.key {
+        .Weather(city) => degrees(job.command(["sh", "-c", STATION, "sh", city.clone()])?),
+        .Page(n) => .Ok(Got.Page { rows: ["Row ${n * 3 + i}" for i in 1..4], more: n < 2 }),
+        .Log(script) => job.lines(["sh", "-c", script.clone()], "") { so_far => Got.Log(so_far.clone()) },
+        .Notes => .Ok(Got.Notes(["Buy milk"])),
+        .Save(notes) => if notes.len() > 2 { .Err(async.Failed { why: "The list is full." }) } else { .Ok(Got.Saved) },
+    }
+}
+// end
+
+/// In place of a program that asks a weather station, as `curl -fsS https://…` would.
+priv const STATION: str = "case $1 in Kyiv) echo 7;; Lviv) echo 5;; *) echo \"There is no $1.\" >&2; exit 1;; esac"
+
+// sample: degrees
+priv fn degrees(printed: str) -> Result<Got, async.Failed> {
+    let n = printed.trim().parse_i64() ?? return .Err(async.Failed { why: "The station did not say a number." })
+    .Ok(Got.Degrees(n))
+}
+// end
+
+// sample: read
+/// What a view shows for a city. It only reads: nothing is asked here.
+pub fn weather_line(data: async.Cache<Want, Got>, city: str) -> str {
+    let s = data.state(Want.Weather(city.clone()))
+    if data.get(Want.Weather(city.clone())) is .Some(Got.Degrees(n)) {
+        return if s.asking { "$n°, looking again" } else { "$n°" }
+    }
+    if s.pending { "Loading" } else { s.error.clone() }
+}
+// end
+
+// sample: command
+/// `weather Kyiv Lviv`: a program with no window asks all, waits once, and prints.
+pub fn weather_of(cities: Vec<str>) -> Vec<str> needs { std.sys.Threads, std.sys.Process, std.sys.Net } {
+    let data = async.Cache<Want, Got> {}
+    let pool = async.Pool<Want, Got> {}
+    let now = std.perf.now_ns().to_i64()
+
+    for city in cities { data.want(Want.Weather(city.clone()), now) }
+    pool.wait(mut data, now) { move job => job.run(work) }
+
+    pool.close()
+    ["$city: ${weather_line(data, city)}" for city in cities]
+}
+// end
+
+test "a command asks its cities at once, and says what each answered" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        assert weather_of(["Kyiv", "Lviv", "Oz"]) == ["Kyiv: 7°", "Lviv: 5°", "Oz: There is no Oz."]
+    }
+}
+
+// sample: save
+pub struct NotesPage {
+    data: async.Cache<Want, Got> = async.Cache {},
+    /// The notes as they were before the save that is out.
+    before: Vec<str> = [],
+    said: str = "",
+}
+
+pub fn NotesPage.notes(a: NotesPage) -> Vec<str> {
+    if a.data.get(Want.Notes) is .Some(Got.Notes(all)) { all.clone() } else { [] }
+}
+
+/// Adds a note: it shows at once, and the save goes out.
+pub fn NotesPage.add(mut a: NotesPage, note: str, now: i64) {
+    a.before = a.notes()
+    let after = a.before.clone()
+    after.push(note.clone())
+    a.data.set(Want.Notes, Got.Notes(after.clone()), now)
+    let _ = a.data.ask(Want.Save(after), now)
+}
+
+/// What `update` does as a save ends: refused, the notes are as they were.
+pub fn NotesPage.saved(mut a: NotesPage, save: Want, now: i64) {
+    a.said = a.data.state(save).error
+    if a.said.is_empty() { a.data.stale { q => q is .Notes } } else { a.data.set(Want.Notes, Got.Notes(a.before.clone()), now) }
+    a.data.forget { q => q is .Save(_) }
+}
+// end
+
+test "a save shows at once, and is taken back when it is refused" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let a = NotesPage {}
+        let pool = async.Pool<Want, Got> {}
+        a.data.want(Want.Notes, 1)
+        pool.wait(mut a.data, 1) { move job => job.run(work) }
+        a.add("Call Ada", 2)
+        assert a.notes() == ["Buy milk", "Call Ada"]
+        pool.wait(mut a.data, 2) { move job => job.run(work) }
+        for q in a.data.done.clone() { a.saved(q, 3) }
+        assert a.notes().len() == 2 && a.said == ""
+        a.add("Read", 4)
+        assert a.notes().len() == 3
+        pool.wait(mut a.data, 4) { move job => job.run(work) }
+        for q in a.data.done.clone() { a.saved(q, 5) }
+        assert a.notes() == ["Buy milk", "Call Ada"] && a.said == "The list is full."
+        pool.close()
+    }
+}
+
+// sample: pages
+/// The rows of the pages read so far, and whether there are more. `pages` is how many are wanted: a button adds one.
+pub fn rows_of(mut data: async.Cache<Want, Got>, pages: u64, now: i64) -> (Vec<str>, bool) {
+    let rows: Vec<str> = []
+    let more = false
+    for n in 0..pages {
+        data.want(Want.Page(n), now)
+        if data.get(Want.Page(n)) is .Some(Got.Page { rows: some, more: rest }) {
+            for r in some { rows.push(r.clone()) }
+            more = rest
+        }
+    }
+    (rows, more)
+}
+// end
+
+test "a page more is a question more" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let data = async.Cache<Want, Got> {}
+        let pool = async.Pool<Want, Got> {}
+        for pages in 1..4 {
+            let _ = rows_of(mut data, pages, 1)
+            pool.wait(mut data, 1) { move job => job.run(work) }
+        }
+        let (rows, more) = rows_of(mut data, 3, 1)
+        assert rows.len() == 9 && rows[8] == "Row 9" && !more
+        pool.close()
+    }
+}
+
+test "a program is heard as it prints" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let data = async.Cache<Want, Got> {}
+        let pool = async.Pool<Want, Got> {}
+        data.want(Want.Log("echo one; echo two"), 1)
+        pool.wait(mut data, 1) { move job => job.run(work) }
+        assert data.get(Want.Log("echo one; echo two")) is .Some(Got.Log(text)) && text == "one\ntwo\n"
+        pool.close()
+    }
+}
+
+// sample: rules
+/// What is on the screen, said once a turn. Weather is good for ten minutes.
+pub fn on_screen(mut data: async.Cache<Want, Got>, city: str, now: i64) {
+    data.want(Want.Weather(city.clone()), now, fresh_s: 600)
+    data.want(Want.Notes, now)
+}
+// end
+
+// sample: test
+/// The tests' own answers, in place of `work`.
+fn no_network(job: async.Job<Want, Got>) -> Result<Got, async.Failed> {
+    if job.key is .Weather("Kyiv") { .Ok(Got.Degrees(20)) } else { .Err(async.Failed { why: "Offline." }) }
+}
+
+test "the weather shows, and what went wrong" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let data = async.Cache<Want, Got> {}
+        let pool = async.Pool<Want, Got> {}
+        on_screen(mut data, "Kyiv", 1)
+        assert weather_line(data, "Kyiv") == "Loading"
+
+        pool.wait(mut data, 1) { move job => job.run(no_network) }
+
+        assert weather_line(data, "Kyiv") == "20°" && data.state(Want.Notes).error == "Offline."
+        pool.close()
+    }
+}
+// end
+
+test "ten minutes later it is asked again, and shows meanwhile" {
+    let data = async.Cache<Want, Got> {}
+    data.set(Want.Weather("Kyiv"), Got.Degrees(7), 1)
+    on_screen(mut data, "Kyiv", 599000000000)
+    assert weather_line(data, "Kyiv") == "7°"
+    on_screen(mut data, "Kyiv", 601000000000)
+    assert weather_line(data, "Kyiv") == "7°, looking again"
+}
