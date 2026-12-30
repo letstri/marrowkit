@@ -5,7 +5,7 @@ Your screens are an enum of your own. Each has an address, so it can be gone bac
 ```blood
 namespace notes
 
-@derive(Eq, Show) pub enum Screen { All, Note { id: u64 } }
+@derive(Copy, Eq, Show) pub enum Screen { All, Note { id: u64 } }
 
 impl route.Route for Screen {
     fn path(s: Screen) -> str { if s is .Note { id } { "/notes/$id" } else { "/" } }

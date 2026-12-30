@@ -5,7 +5,7 @@ Press, type and read a window in a test, with no window open.
 ```blood
 namespace counter
 
-@derive(Eq, Show) pub enum Msg { Add }
+@derive(Copy, Eq, Show) pub enum Msg { Add }
 @derive(Copy, Eq) pub struct Counter { n: u64 = 0 }
 
 impl ui.App<Msg> for Counter {

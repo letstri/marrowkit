@@ -6,7 +6,7 @@ you can too.
 ```blood
 namespace myapp
 
-pub enum Msg { Pick { i: u64 } }
+@derive(Copy) pub enum Msg { Pick { i: u64 } }
 
 // One Tab stop for the three, and the arrows choose.
 pub fn sizes(chosen: u64, mut v: ui.View<Msg>) {
