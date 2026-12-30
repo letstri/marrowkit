@@ -15,7 +15,7 @@ priv const FLAGS: str = "  --app                   build: the application alone,
   --profile <name>        a keychain profile Apple is asked with, made once with: xcrun notarytool store-credentials <name>
   --keychain <path>       the keychain that holds them, when not the login keychain
   --ad-hoc                sign for this Mac alone, whatever certificate there is
-  --key <file>            Linux: the key that signs, else MARROW_KEY, else the one ./marrow key made here
+  --key <file>            Linux, Windows: the key that signs, else MARROW_KEY, else the one ./marrow key made here
   --for macos             Linux: make the macOS app here
   --parts <file>          with it, once: the archive of what only a Mac may make, else MARROW_PARTS
   --build-number <n>      else the count of commits
@@ -137,12 +137,12 @@ priv fn run_command(
                 say("made ${bundle(app, c)}${if c.makes != .Mac { "" } else { ", signed ad hoc: it opens on this Mac only" }}")
             } else {
                 build_all(app, c, who, profile)?
-                let signed = if who == "-" { "none" } else if linux { "key" } else if plan.certificate { "variables" } else { "keychain" }
+                let signed = if who == "-" { "none" } else if by_key(c) { "key" } else if plan.certificate { "variables" } else { "keychain" }
                 tell("{\"built\":\"${c.makes.name()}-${facts(app, c).arch}\",\"signed\":\"$signed\",\"notarized\":${!profile.is_empty()}}")
             }
         },
         "pack" => pack(app, c)?,
-        "sign" => if linux { sign_linux(app, c, who)? } else { sign_mac(app, c, who)? },
+        "sign" => if c.makes == .Windows { sign_windows(app, c, who)? } else if linux { sign_linux(app, c, who)? } else { sign_mac(app, c, who)? },
         "notarize" => {
             if linux {
                 fail Stop { why: "Linux has no notary: ./marrow sign with the app's key is all there is", code: 2 }
@@ -151,8 +151,8 @@ priv fn run_command(
         },
         "package" => {
             if c.makes == .Windows {
-                package_windows(app, c)?
-                return summary_windows(app, c)?
+                package_windows(app, c, who)?
+                return summary_windows(app, c, who)?
             }
             if linux { package_linux(app, c)? } else { package_mac(app, c, who, profile)? }
             summary(app, c, if linux { "-" } else { who }, profile)?
@@ -206,16 +206,18 @@ priv fn require_buildable(c: Ctx) needs { std.sys.Fs } fails { Stop } {
     }
 }
 
+/// Whether the maker's own key signs here, and no certificate.
+priv fn by_key(c: Ctx) -> bool { c.makes != .Mac }
+
 /// How a command signs. A Linux app is signed with its own key, whose file `who` then is; `build --app` leaves the application ad
 /// hoc, as what signs nothing is.
 ///
 /// What people install by, `rollback`'s feed, is believed from a Developer ID alone.
 priv fn plan_for(app: App, c: Ctx, verb: str) -> Signing needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
     if c.makes == .Windows {
-        if verb is "pack" | "sign" | "notarize" | "rollback" { fail Stop { why: "marrow $verb is not made for Windows yet", code: 2 } }
-        return Signing {}
+        if verb is "pack" | "notarize" { fail Stop { why: "marrow $verb is not made for Windows", code: 2 } }
     }
-    if c.makes == .Linux { return Signing { who: key_path(app, c) } }
+    if by_key(c) { return Signing { who: key_path(app, c) } }
     if !(verb is "build" | "sign" | "notarize" | "package" | "rollback" | "config") || c.args.contains("--app") { return Signing {} }
     if verb == "notarize" { return plan_check(c)? }
     let plan = plan_signing(c)?
@@ -244,14 +246,18 @@ priv fn build_all(
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let linux = c.makes == .Linux
     // A key that cannot sign is told before the minutes a build takes.
-    if linux && who != "-" { usable(app, who)? }
+    if by_key(c) && who != "-" { usable(app, who)? }
     if c.makes == .Mac && on_linux() && who != "-" { let _ = maker(c, who)? }
     say("== build")
     build(app, c)?
     if c.makes == .Windows {
+        if who != "-" {
+            say("== sign")
+            sign_windows(app, c, who)?
+        }
         say("== package")
-        package_windows(app, c)?
-        return summary_windows(app, c)?
+        package_windows(app, c, who)?
+        return summary_windows(app, c, who)?
     }
     if linux {
         say("== package")
@@ -316,7 +322,7 @@ priv fn in_ship(s: System) -> str { match s { .Mac => ".Mac", .Linux => ".Linux"
 
 /// What a release is made of, the feed's signature apart.
 priv fn release_files(app: App, f: Facts) -> Vec<str> {
-    let (one, two) = if f.system == .Linux { ("AppImage", "deb") } else { ("zip", "dmg") }
+    let (one, two) = match f.system { .Linux => ("AppImage", "deb"), .Windows => ("zip", "exe"), .Mac => ("zip", "dmg") }
     [artifact(app, f, one), artifact(app, f, two), sums_name(f), feed_name(app, f)]
 }
 
@@ -361,10 +367,6 @@ priv fn config(app: App, c: Ctx, plan: Signing) needs { std.sys.Fs, std.sys.Proc
     say("version    ${f.version} (${f.build})")
     say("program    ${c.exe}, from ${c.entry}")
     say("bundle     ${bundle(app, c)}")
-    if f.system == .Windows {
-        say("files      ${artifact(app, f, "zip")}, ${sums_name(f)}")
-        return say("signs with nothing yet, and the program's icon is package.blood's: windows: Windows { icon: \"app.ico\" }")
-    }
     let files = release_files(app, f)
     say("files      ${files[0]}, ${files[1]}")
     say("feed       ${feed_name(app, f)}")
@@ -382,6 +384,7 @@ priv fn config(app: App, c: Ctx, plan: Signing) needs { std.sys.Fs, std.sys.Proc
         say("control:")
         return say(deb_control(app, f, 0))
     }
+    if f.system == .Windows { return say("icon       ${if quoted(read("${c.dir}/package.blood")?, "icon").is_empty() { "none: package.blood names it, windows: Windows { icon: \"app.ico\" }" } else { "package.blood's" }}") }
     say("Info.plist:")
     say(info_plist(app, f))
 }

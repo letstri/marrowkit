@@ -37,17 +37,24 @@ pub fn win_bar(at: u64, bar: WinBar) -> bool needs { Desk } {
         if Desk.win_titlebar(at, 0.0, if bar is .Own { 0 } else { 1 }, 0, 0) == 0 { return false }
         let how: u64 = match bar { .System => 1, .Own => 2, .Bare => 3 }
         if Desk.win_before(at, Desk.win_frame_body(), 1, how) == 0 { return false }
-        if bar is .System { win_caption(at) }
+        win_caption(at, bar is .System)
         // The frame is measured anew (0x20), and the window's place, size and order are left as they are.
         let _ = Desk.win_place(at, 0, 0, 0, 0, 0, 0x37)
         true
     } else { false }
 }
 
-/// `ui` has Windows paint no bar behind its own. 35 is the bar's colour, and all ones the system's.
-priv fn win_caption(at: u64) needs { Desk } {
+/// How far Windows' own frame reaches into a window from each side. Less than nothing is all of it.
+@repr(C)
+priv struct WinEdges { left: i32, right: i32, top: i32, bottom: i32 }
+
+/// `ui` has Windows paint no bar and no buttons in such a window. For the system's bar both are given back, and `ui`'s way again for the others.
+priv fn win_caption(at: u64, system: bool) needs { Desk } {
     if std.os.target() is .Windows {
-        let colour: u32 = 0xFFFF_FFFF
+        let edges = if system { WinEdges { left: -1, right: -1, top: -1, bottom: -1 } } else { WinEdges { left: 0, right: 0, top: 0, bottom: 1 } }
+        let _ = Desk.win_edges(at, mut edges)
+        // 35 is the bar's colour: the system's own, or none.
+        let colour: u32 = if system { 0xFFFF_FFFF } else { 0xFFFF_FFFE }
         let _ = Desk.win_attribute(at, 35, mut colour, 4)
     }
 }
@@ -68,7 +75,7 @@ priv fn win_frame(at: u64, what: u32, a: u64, b: u64, id: u64, how: u64) -> u64 
             // The window has the keyboard, or no longer: `ui` notes it, and Windows draws it.
             if what == 0x86 {
                 let _ = Desk.win_next(at, what, a, b)
-                win_caption(at)
+                win_caption(at, true)
                 return Desk.win_default(at, what, a, b)
             }
         }
@@ -105,7 +112,11 @@ priv fn win_command(at: u64, what: u64) needs { Desk } { if std.os.target() is .
 pub fn win_minimise(at: u64) needs { Desk } { win_command(at, 0xF020) }
 
 /// It fills the screen beside the taskbar, or goes back to the size it had.
-pub fn win_zoom(at: u64) needs { Desk } { win_command(at, if win_look(at).zoomed { 0xF120 } else { 0xF030 }) }
+pub fn win_zoom(at: u64) needs { Desk } {
+    // The first press of two began a drag. If that is still on (0x1F ends it), it would put the window back.
+    if std.os.target() is .Windows { let _ = Desk.win_post(at, 0x1F, 0, 0) }
+    win_command(at, if win_look(at).zoomed { 0xF120 } else { 0xF030 })
+}
 
 /// As its close button does, so an app that asks first is asked.
 pub fn win_close(at: u64) needs { Desk } { if std.os.target() is .Windows { let _ = Desk.win_post(at, 0x10, 0, 0) } }

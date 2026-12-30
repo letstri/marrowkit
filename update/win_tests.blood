@@ -1,0 +1,40 @@
+namespace update
+
+test "what Windows says is read: its version, the room on a disk, and what a zip holds" {
+    assert version_in("\r\nMicrosoft Windows [Version 10.0.26100.1742]\r\n") == "10.0.26100" && version_in("nothing") == "" && version_in("[Version 10.0]") == ""
+    assert room_in(" Volume in drive C\r\n               5 Dir(s)  98765432100 bytes free\r\n") == 98765432100 && room_in("") == 0
+    let two = "drwxrwxr-x  0 0      0           0 Dec 30 12:00 My App/current/\r\n-rw-rw-r--  0 0      0        1234 Dec 30 12:00 My App/current/a b.txt\r\n"
+    assert weight_of(two) == .Some(1234) && weight_of("lrwxrwxrwx  0 0 0 0 Dec 30 12:00 a -> b\n") is .None && weight_of("") == .Some(0)
+}
+
+test "a checksum of Blood's own is the one the tools print" {
+    assert own_sum("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" && own_sum("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+
+test "a folder is its maker's only as it was signed" {
+    provide { std.sys.Host } {
+        let dir = "${slashes(std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp")}/marrow-folder-${std.sys.Process.pid()}"
+        gone(dir)
+        defer gone(dir)
+        assert try { std.sys.Fs.make_dir_all("${dir}/app/resources/ü")?; std.sys.Fs.make_dir_all("${dir}/work")?; true } catch { std.sys.IoError { .. } => false }
+        assert put("${dir}/app/b.exe", "program") && put("${dir}/app/a.dll", "library") && put("${dir}/app/resources/ü/見本 1.txt", "words")
+        let list = folder_list("${dir}/app") ?? ""
+        assert list.lines().map(|l| l[66..l.len()].clone()) == ["a.dll", "b.exe", "resources/ü/見本 1.txt"]
+        let seed: [u8; 32] = [7; 32]
+        let key = std.enc.base64_str(std.crypto.ed25519_public(seed), std.enc.Base64.Standard)
+        let s = Seal { id: "com.example.a", version: "1.0.0", build: "7" }
+        s.signature = std.enc.base64_str(std.crypto.ed25519_sign_bytes(seed, std.bytes.of_str(folder_words(s, own_sum(list)))), std.enc.Base64.Standard)
+        assert put("${dir}/app/${LIST}", list) && put("${dir}/app/${SEALED}", seal_text(s))
+        if !windows() { return }
+        // Elsewhere the system's OpenSSL is asked too, and a Mac's does not know such keys.
+        assert folder_sealed_by(key, "${dir}/app", "${dir}/work") == .Some(s.clone())
+        let other = std.enc.base64_str(std.crypto.ed25519_public([8; 32]), std.enc.Base64.Standard)
+        assert folder_sealed_by(other, "${dir}/app", "${dir}/work") is .None
+        assert put("${dir}/app/more.dll", "x") && folder_sealed_by(key, "${dir}/app", "${dir}/work") is .None
+        gone("${dir}/app/more.dll")
+        assert put("${dir}/app/b.exe", "Program") && folder_sealed_by(key, "${dir}/app", "${dir}/work") is .None
+        assert put("${dir}/app/b.exe", "program") && folder_sealed_by(key, "${dir}/app", "${dir}/work") == .Some(s.clone())
+        gone("${dir}/app/a.dll")
+        assert folder_sealed_by(key, "${dir}/app", "${dir}/work") is .None
+    }
+}

@@ -1,7 +1,8 @@
 namespace marrow
 
-// A Windows application: a folder that runs where it is put, and a zip of it. Nothing of it is signed yet, it has no
-// installer and no feed, so an app made so does not update itself.
+// A Windows application: a folder that runs where it is put, a zip of it, which updates are made of, and an installer (nsis.blood).
+// The maker's key, the one that signs for Linux, seals the folder (update's win.blood) and signs the feed, so an installed app
+// takes updates from its maker alone. Windows itself does not know that key: it warns of what no bought certificate signed.
 //
 // The steps are the words the other systems' are (mkdir, cp, rm): Git for Windows brings those, and Blood fetches
 // packages with git, so whoever can build here has them. They stand on the PATH of Git Bash; marrow.cmd finds them for the rest.
@@ -52,6 +53,7 @@ priv fn build_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std
         if h.file.is_empty() { compile_helper(app, c, i, "${at}/${h.name}.exe")? } else { let _ = sh(["cp", "${c.dir}/${h.file}", "${at}/${h.name}.exe"], "")? }
     }
     copy_resources(app, c, "${at}/resources")?
+    write_file("${at}/about.json", about_linux(app, facts(app, c), "folder"))?
     let from = slashes(env("VCToolsRedistDir"))
     if from.is_empty() { fail Stop { why: "VCToolsRedistDir is not set, so Visual Studio's C runtime, which the app needs beside it, is not found", code: 2, next: "run it in a Developer PowerShell for Visual Studio" } }
     let found = files_matching(from, "x64/Microsoft.VC*.CRT/vcruntime140*.dll")
@@ -61,23 +63,48 @@ priv fn build_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std
     run_hooks(app, c, Step.AfterBundle)?
 }
 
-/// package, on Windows: the zip and its checksum. Windows' own tar writes a zip.
-priv fn package_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+/// sign, on Windows: the list of the folder's files and the key's signature over it, in the folder. What changes a file of it, as
+/// a certificate's signature does, comes before.
+priv fn sign_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    usable(app, key)?
+    let at = windows_home(app, c)
+    let f = facts(app, c)
+    if !exists("${at}/${c.exe}.exe") { fail Stop { why: "there is no ${bundle(app, c)}: build first", code: 2 } }
+    write_file("${at}/about.json", about_linux(app, f, "folder"))?
+    let list = update.folder_list(at) ?? fail Stop { why: "$at holds something that is no file, or cannot be read" }
+    let seal = update.Seal { id: app.id.clone(), version: f.version.clone(), build: f.build.clone() }
+    seal.signature = signature(app, c, key, update.folder_words(seal, update.own_sum(list)))?
+    let text = update.seal_text(seal)
+    if text.is_empty() { fail Stop { why: "the id and the version are too long to be signed", code: 2 } }
+    write_file("${at}/${update.LIST}", list)?
+    write_file("${at}/${update.SEALED}", text)?
+    if update.folder_sealed_by(app.linux.key, at, "${c.dist}/.marrow/sign") is .None { fail Stop { why: "$at does not prove as it was signed" } }
+    run_hooks(app, c, Step.AfterSign)?
+}
+
+/// package, on Windows: the zip, the installer, their checksums and the feed. Windows' own tar writes a zip.
+priv fn package_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = facts(app, c)
     if !exists("${windows_home(app, c)}/${c.exe}.exe") { fail Stop { why: "there is no ${bundle(app, c)}: build first", code: 2 } }
+    if key != "-" && !exists("${windows_home(app, c)}/${update.SEALED}") { fail Stop { why: "${bundle(app, c)} is not signed yet", code: 2, next: "./marrow sign" } }
     let zip = artifact(app, f, "zip")
     let _ = sh(["rm", "-f", "${c.dist}/$zip"], "")?
-    let _ = sh(["${slashes(env("SystemRoot"))}/System32/tar.exe", "-a", "-c", "-f", zip.clone(), app.name.clone()], c.dist)?
-    let _ = summed_files(c, f, [zip])?
+    let _ = sh([system_tool("tar.exe"), "-a", "-c", "-f", zip.clone(), app.name.clone()], c.dist)?
+    feeds(app, c, f, key, summed_files(c, f, [zip, installer(app, c, f)?])?)?
     run_hooks(app, c, Step.AfterPackage)?
 }
 
 /// What a person is told once the zip is made.
-priv fn summary_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn summary_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let f = facts(app, c)
     say("== made, in ${c.dist}")
     say(read("${c.dist}/${sums_name(f)}")?.trim())
-    say("NOT SIGNED: Windows warns of it when it is downloaded, and Smart App Control may refuse it. It opens from current/${c.exe}.exe on Windows 10 or 11, x86-64. It does not update itself.")
+    say("They are for Windows 10 version 22H2 or newer, on x86-64. No certificate signed them: Windows warns of them when they are downloaded, and Smart App Control may refuse them.")
+    if key == "-" { return say("NOT SIGNED: people can open these, but no installed app takes them as an update. ./marrow key makes a key, once; then ./marrow build.") }
+    say("Signed with ${key}: installed apps take it from nobody else.")
+    if app.base_url.is_empty() { return say("It will not update itself: ship.blood gives no base_url, the https folder of any host of yours.") }
+    let feed = feed_name(app, f)
+    say("For apps already installed: put the zip, $feed and $feed.sig where ${app.base_url} serves them, the last two last.")
 }
 
 /// Prints what a build on Windows needs, and whether it is there.

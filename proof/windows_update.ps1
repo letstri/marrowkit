@@ -1,0 +1,154 @@
+# An app that is installed, updates itself, goes back and is removed, on real Windows: proof/windows.ps1 reads this file for its
+# part "update". The app is proof/stand, which has no window; its maker is a key made here. A runner only: it installs for its user.
+
+$port = 8317
+$id = 'com.example.stand-in'
+$place = Join-Path $env:LOCALAPPDATA 'Programs\Stand In'
+$current = Join-Path $place 'current'
+$list = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$id"
+$link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Stand In.lnk'
+$up = Join-Path $env:LOCALAPPDATA "$id\update"
+
+function Stood { Get-Content (Join-Path $env:HOME 'stand/log') -Raw -Encoding utf8 -ErrorAction Ignore }
+function Do-Word([string]$word) {
+  Set-Content (Join-Path $env:HOME 'stand/word') $word -NoNewline
+  Move-Item (Join-Path $env:HOME 'stand/word') (Join-Path $env:HOME 'stand/do') -Force
+}
+# Waits for something to be so, and throws with what the app said when it is not.
+function Until([string]$what, [scriptblock]$is, [int]$seconds = 60) {
+  foreach ($i in 1..($seconds * 5)) { if (& $is) { "$what"; return }; Start-Sleep -Milliseconds 200 }
+  throw "not: $what`nthe app said:`n$(Stood)`nin update: $((Get-ChildItem $up -ErrorAction Ignore).Name -join ', ')`nruns: $((Get-CimInstance Win32_Process -Filter "Name='stand.exe'").CommandLine -join ' | ')"
+}
+function Says([string]$words, [int]$seconds = 60) { Until "it says: $words" { (Stood) -like "*$words*" } $seconds }
+function Build-Of { (Get-Content (Join-Path $current 'about.json') -Raw | ConvertFrom-Json).build }
+function Is([string]$what, $is, $wants) { if ("$is" -ne "$wants") { throw "${what}: $is, and it should be $wants" }; "${what}: $is" }
+function Afresh { Remove-Item (Join-Path $env:HOME 'stand/log') -ErrorAction Ignore }
+function Open-App { Start-Process (Join-Path $current 'stand.exe') -WorkingDirectory $env:HOME }
+function All-Gone { Until 'all that ran is gone' { -not (Get-Process stand -ErrorAction Ignore) } 40 }
+function Quit-App { Do-Word 'quit'; All-Gone }
+function Serve([string]$dist) { Get-ChildItem $dist -File | Where-Object Extension -In '.zip', '.json', '.sig' | Copy-Item -Destination $served -Force }
+function Settled { Until 'the trial is over and nothing of it is left' { -not (Test-Path "$up/trial") -and -not (Test-Path "$up/journal") -and -not (Test-Path "$up/new") -and -not (Test-Path "$up/away") } }
+
+function Update {
+  $tree = Join-Path $env:RUNNER_TEMP 'stand-tree'
+  $env:HOME = Join-Path $env:RUNNER_TEMP 'stand-home'
+  $served = Join-Path $env:RUNNER_TEMP 'stand-served'
+  $key = Join-Path $env:RUNNER_TEMP 'stand.pem'
+  New-Item -ItemType Directory -Force $tree, (Join-Path $env:HOME 'stand'), $served | Out-Null
+  foreach ($p in 'native', 'update', 'marrow') { Copy-Item (Join-Path $root $p) $tree -Recurse }
+  Copy-Item (Join-Path $root 'proof/stand') $tree -Recurse
+  $at = Join-Path $tree 'stand'
+  Get-ChildItem $tree -Recurse -Filter '*_tests.blood' | Remove-Item
+  "Workspace {`n    members: [`"native`", `"update`", `"marrow`", `"stand`"]`n    toolchain: `"$pinned`"`n}`n" | Set-Content (Join-Path $tree 'workspace.blood') -NoNewline
+  New-Item -ItemType Directory -Force (Join-Path $at 'art/ü') | Out-Null
+  'a name that is not ASCII' | Set-Content (Join-Path $at 'art/ü/Größe 見本.txt')
+  @"
+namespace stand.ship
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        marrow.run(marrow.App {
+            name: "Stand In",
+            id: "$id",
+            systems: [.Windows],
+            copyright: "Copyright 2026 A & B",
+            resources: [marrow.Res { from: "art", to: "art" }, marrow.Res { from: "behaviour" }],
+            schemes: ["stand-in"],
+            documents: [marrow.Document { name: "Stand", extensions: ["stand"], uti: "$id.stand" }],
+            base_url: "http://127.0.0.1:$port/",
+        })
+    }
+}
+"@ | Set-Content (Join-Path $at 'ship.blood')
+  'well' | Set-Content (Join-Path $at 'behaviour') -NoNewline
+  Step 'lock' { blood pkg lock } $tree
+  Step 'a key' { blood run stand.ship.main -- key --key ($key -replace '\\', '/'); Get-Content ship.blood | Select-String 'key:' } $at
+  $manifest = Get-Content -Raw (Join-Path $at 'package.blood')
+  # Builds one release: its number, its version, and how it behaves once it is open.
+  function Release([string]$number, [string]$version, [string]$how = 'well') {
+    $dist = Join-Path $env:RUNNER_TEMP "stand-$number"
+    $manifest -replace 'version: "0.1.0"', "version: `"$version`"" | Set-Content (Join-Path $at 'package.blood') -NoNewline
+    $how | Set-Content (Join-Path $at 'behaviour') -NoNewline
+    Step "release $version, build $number, which is $how" { blood run stand.ship.main -- build --build-number $number --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/'); Get-ChildItem $dist | ForEach-Object { '{0,9} {1}' -f $_.Length, $_.Name } } $at 15
+  }
+  Release '41' '0.1.0'; Release '42' '0.1.1'; Release '43' '0.1.2' 'crash'; Release '44' '0.1.3'
+  $of = @{}; foreach ($n in 41..44) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
+  $feed = 'latest-windows-x64.json'
+  $net = Start-Process node -ArgumentList (Join-Path $root 'proof/windows_host.ts'), $served, $port -PassThru -WindowStyle Hidden
+  $setup = { param($n) (Get-ChildItem $of[$n] -Filter *.exe | Select-Object -First 1).FullName }
+  $mine = Join-Path $env:APPDATA "$id\mine.txt"; New-Item -ItemType Directory -Force (Split-Path $mine) | Out-Null; 'mine' | Set-Content $mine
+
+  Step 'it installs for the person alone' {
+    $r = Start-Process (& $setup '41') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0
+    Is 'build' (Build-Of) 41
+    $l = Get-ItemProperty $list; Is 'in the list of installed apps' "$($l.DisplayName) $($l.DisplayVersion)" 'Stand In 0.1.0'; "$($l.EstimatedSize) KB"
+    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link); Is 'the shortcut' $s.TargetPath (Join-Path $current 'stand.exe')
+    $f = (New-Object -ComObject Shell.Application).Namespace((Split-Path $link)).ParseName('Stand In.lnk'); Is 'it says which app it is' $f.ExtendedProperty('System.AppUserModel.ID') $id
+    Is 'its links' (Get-ItemProperty 'HKCU:\Software\Classes\stand-in\shell\open\command').'(default)' "`"$current\stand.exe`" `"%1`""
+    Is 'a file whose name is not ASCII' (Test-Path (Join-Path $current 'resources/art/ü/Größe 見本.txt')) 'True'
+    Is 'the uninstaller' (Test-Path (Join-Path $place 'uninstall.exe')) 'True'
+  }
+  Step 'over an app that is open it changes nothing' {
+    Afresh; Open-App; Says '0.1.0 starts'
+    $r = Start-Process (& $setup '42') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 2
+    Is 'build' (Build-Of) 41; Quit-App
+  }
+  Step 'a running app updates itself' {
+    Serve $of['42']; Afresh; Open-App; Says '0.1.0 starts'; Do-Word 'check'; Says 'Version 0.1.1 is ready'
+    Is 'until then it is as it was' (Build-Of) 41
+    Do-Word 'restart'; Says '0.1.1 starts'; Is 'build' (Build-Of) 42; Settled
+    Until 'the list says so' { (Get-ItemProperty $list).DisplayVersion -eq '0.1.1' }
+    Is 'nothing waits for the next sign-in' (@((Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -ErrorAction Ignore).Property | Where-Object { $_ -like 'marrow*' }).Count) 0
+    Quit-App; "in update: $((Get-ChildItem $up).Name -join ', ')"
+  }
+  Step 'a build that does not start well goes back by itself' {
+    Serve $of['43']; Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.2 is ready'; Do-Word 'restart'; Says '0.1.2 starts'
+    Until 'the one before is there again' { (Build-Of) -eq 42 }; Says 'Version 0.1.2 did not start well'; Settled
+    Do-Word 'check'; Says 'did not start well here, so it is not tried again'; Quit-App
+  }
+  Step 'a file that is held changes nothing' {
+    Serve $of['44']; Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.3 is ready'
+    $hold = [IO.File]::Open((Join-Path $current 'resources/behaviour'), 'Open', 'Read', 'Read')
+    try { Do-Word 'restart'; Until 'the same build is started again' { ([regex]::Matches((Stood), '0\.1\.1 starts')).Count -eq 2 }; Is 'build' (Build-Of) 42 } finally { $hold.Close() }
+    Says 'Version 0.1.3 is ready'; Do-Word 'restart'; Says '0.1.3 starts'; Is 'let go, it is taken' (Build-Of) 44; Settled; Quit-App
+  }
+  Step 'the maker goes back' {
+    $back = Join-Path $env:RUNNER_TEMP 'stand-back'
+    blood run stand.ship.main -- rollback 44 --to "$($of['42'] -replace '\\', '/')/$feed" --from "$($of['44'] -replace '\\', '/')/$feed" --dist ($back -replace '\\', '/') --key ($key -replace '\\', '/') --build-number 44
+    if ($LASTEXITCODE) { throw 'no feed' }
+    Copy-Item "$back/$feed", "$back/$feed.sig" $served -Force
+    Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.1 is back in place of this one'; Do-Word 'restart'; Says '0.1.1 starts'; Is 'build' (Build-Of) 42; Settled; Quit-App
+  } $at
+  Step 'a feed and a file that are not the maker''s are refused' {
+    Serve $of['44']
+    $text = [IO.File]::ReadAllText("$($of['44'])/$feed")
+    # Newer than the feed of the way back, so that only its signature speaks against it.
+    [IO.File]::WriteAllText("$served/$feed", ($text -replace '"date": "\d{4}', '"date": "2999'))
+    Afresh; Open-App; Do-Word 'check'; Says 'is not signed by this app''s maker'; Quit-App; Is 'build' (Build-Of) 42
+  }
+  Step 'a copy that was changed does not update itself, and one more file is a change' {
+    'x' | Set-Content (Join-Path $current 'more.dll'); Afresh; Open-App; Do-Word 'check'; Says 'This copy was changed after its maker signed it'; Quit-App
+    Remove-Item (Join-Path $current 'more.dll')
+  }
+  Step 'a swap that was cut short is put right at the next sign-in' {
+    $aside = Join-Path $up 'aside-1'; New-Item -ItemType Directory -Force $aside | Out-Null
+    Copy-Item (Join-Path $current 'stand.exe'), (Join-Path $current '*.dll') $aside
+    Move-Item $current (Join-Path $up 'away')
+    Start-Process "$aside/stand.exe" -ArgumentList '--marrow-update', 'mend', '0', '-', 'program', "`"$($current -replace '\\', '/')`"" -Wait
+    Is 'the app is back' (Build-Of) 42; Afresh; Open-App; Says '0.1.1 starts'; Start-Sleep 2; Quit-App
+    Is 'the copy is swept away' (Test-Path $aside) 'False'
+  }
+  Step 'the installer over an older build' {
+    $r = Start-Process (& $setup '44') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0; Is 'build' (Build-Of) 44
+    Is 'nothing of the old one is left' (Test-Path (Join-Path $place 'previous')) 'False'
+    Is 'the list' (Get-ItemProperty $list).DisplayVersion '0.1.3'
+  }
+  Step 'it is removed, and what is the person''s stays' {
+    Start-Process (Join-Path $place 'uninstall.exe') -ArgumentList '/S' -Wait
+    Until 'its folder is gone' { -not (Test-Path $place) } 30
+    foreach ($p in $list, $link, $up, 'HKCU:\Software\Classes\stand-in', "HKCU:\Software\Classes\$id.stand", "HKCU:\Software\Classes\AppUserModelId\$id") { Is $p (Test-Path $p) 'False' }
+    Is 'the person''s file' (Get-Content $mine) 'mine'
+  }
+  $net | Stop-Process -Force
+  Copy-Item (& $setup '44') $out
+}
