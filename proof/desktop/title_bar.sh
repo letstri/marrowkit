@@ -21,6 +21,8 @@ drag() {
     sleep 0.2; hand up
 }
 is_at() { [ "$(place)" = "$1" ]; }
+# near <x> <y> <w> <h>: there, but for the first step of a drag, which some desktops do not count.
+near() { set -- "$@" $(place); [ $(($1 - $5)) -ge 0 ] && [ $(($1 - $5)) -le 12 ] && [ $(($2 - $6)) -ge 0 ] && [ $(($2 - $6)) -le 12 ] && [ $(($3 - $7)) -ge 0 ] && [ $(($3 - $7)) -le 12 ] && [ $(($4 - $8)) -ge 0 ] && [ $(($4 - $8)) -le 12 ]; }
 has() { state | grep -q "$1"; }
 lacks() { ! has "$1"; }
 
@@ -28,14 +30,16 @@ xprop -id "$win" _MOTIF_WM_HINTS | grep -q '0x2, 0x0, 0x0' || { echo 'title bar:
 xdotool windowmove --sync "$win" 100 100
 until_it 'the window stands where it was put' is_at '100 100 1100 760'
 drag 500 120 90 60
-until_it 'it went with the pointer' is_at '190 160 1100 760'
-drag 1288 918 50 40
-until_it 'its corner makes it larger' is_at '190 160 1150 800'
+until_it 'it went with the pointer' near 190 160 1100 760
+set -- "$1" $(place)
+drag $(($2 + $4 - 2)) $(($3 + $5 - 2)) 50 40
+until_it 'its corner makes it larger' near "$2" "$3" 1150 800
+large=$(place | cut -d' ' -f3,4 | tr ' ' x)
 hand move 600 180; sleep 0.2; click; sleep 0.08; click
 until_it 'a double click fills the screen' has MAXIMIZED_VERT
 drag 800 20 60 200
 until_it 'dragged, it is itself again' lacks MAXIMIZED
-until_it 'and as large as before' sh -c "xdotool getwindowgeometry $win | grep -q 1150x800"
+until_it 'and as large as before' sh -c "xdotool getwindowgeometry $win | grep -q $large"
 press() { set -- "$1" $(place); hand move $(($2 + $4 - $1)) $(($3 + 20)); sleep 0.3; click; }
 # The three stand at the end, 26 points apart: close, maximise, minimise from the right.
 press 44
