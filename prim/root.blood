@@ -135,6 +135,14 @@ pub struct Root {
     clip_ask: bool = false,
     /// The earliest time something drawn asked for another frame (`wake_at`), or 0.
     wake: i64 = 0,
+    /// The values the root keeps for components, and those it saw the app give (`value.blood`).
+    values: Vec<Kept> = [],
+    /// The items of components, as the last frame drew them.
+    items: Vec<Member> = [],
+    /// The change the message being applied made (`Root.changed`).
+    change: Option<Change> = .None,
+    /// How many frames `frame_values` has read.
+    frames: u64 = 0,
     /// What the root's message being applied did (`Root.on`'s answer), for `Root.date`.
     did: RootDid = RootDid.Nothing,
     /// What a layer waits for the pointer to rest for (`Rest`): its number, and since when (-1 once sent).
@@ -425,6 +433,7 @@ fn Root.context_at(r: Root, x: f32, y: f32) -> Option<str> {
 fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: Vec<Layer<Msg>>, home: ui.Id) -> FrameOut {
     let out = FrameOut {}
     let layers = all[0..open_count(all)]
+    if r.frame_values(scene) { out.again = true }
     reduce_motion(mut scene, f.still)
 
     // 1. Scroll views.
@@ -611,6 +620,7 @@ priv fn Root.frame_focus<Msg>(
     mut out: FrameOut,
 ) -> bool {
     let layers = all[0..open_count(all)]
+    if r.frame_values(scene) { out.again = true }
     let leaves_enter_to_window = marked(scene, focused).0 & TURNS != 0u32
     if leaves_enter_to_window != r.turns {
         r.turns = leaves_enter_to_window
@@ -984,6 +994,11 @@ pub enum RootMsg {
     Untip,
     /// A control opens or closes the popup `name`, which the root holds (`held.blood`).
     Popup { name: str, m: PopupMsg, kind: PopupKind, trigger: ui.Id },
+    /// The component `key` at the node `id` asks for another value (`value.blood`). `given`: the
+    /// app gives it its value, so the root keeps none.
+    Change { id: ui.Id, key: str, value: Val, why: Why, given: bool },
+    /// An arrow key in the component at the node `id`, on its item `from` (`walks`).
+    Walk { id: ui.Id, from: str, key: ui.KeyIn, given: bool },
     /// For the menu or the select the root holds by `name`. `Root.took` applies it, in `update`,
     /// since only the app knows the menu's entries.
     Menu { name: str, m: MenuMsg },
@@ -1022,6 +1037,7 @@ enum RootDid {
 fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid {
     r.shut = .None
     r.did = RootDid.Nothing
+    r.change = .None
     match move e {
         RootMsg.Focus { update } => {
             r.did = r.apply_focus(update, mut cmds)
@@ -1035,6 +1051,8 @@ fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid
         RootMsg.ToastAct { id, .. } => r.drop_toast(id),
         RootMsg.Untip => r.tip.reset(),
         RootMsg.Popup { name, m, kind, trigger } => { let _ = r.hold(name, m, kind, trigger) },
+        RootMsg.Change { id, key, value, why, given } => r.changes(id, key, value, why, given),
+        RootMsg.Walk { id, from, key, given } => r.walk(id, from, key, given),
         RootMsg.Menu { name, .. } => r.asked = .Some(name),
         RootMsg.Context { .. } => r.asked = .Some(HELD_CONTEXT),
         RootMsg.Combo { name, .. } => r.asked = .Some(name),

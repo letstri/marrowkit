@@ -1,0 +1,553 @@
+namespace prim
+
+// Values a component keeps itself, and how the parts of a component find it.
+//
+// A checkbox is on or off, an accordion has some items open, a slider stands somewhere. The app
+// need not know. A component that is given no value starts from its starting one, and the root keeps
+// what the person makes of it:
+//
+//     switch(mut v, "wide", "Wide page", r, t)                       // the root keeps it
+//     switch(mut v, "wide", "Wide page", r, t, value: .Some(a.wide)) // the app does
+//
+// Either way a change comes to `update` in the root's message, by the component's key, with why:
+//
+//     Msg.Kit { e } => if r.changed<bool>(e, "wide") is .Some(on) { a.wide = on }
+//
+// How it works: the component marks its outermost node with its key and its value (`holds`). A part
+// declared inside it looks up through the nodes that are open for that mark (`piece_of`), so it needs
+// no id. After a frame the root reads the marks (`Root.frame_values`), and drops what it kept for a
+// place that is gone.
+//
+// Read `Val`, `holds`, `piece_of`, `Root.change`, then `Root.frame_values`.
+
+/// A value as the root keeps it.
+@derive(Eq, Show)
+pub enum Val {
+    On { on: bool },
+    /// The key of one item, or "" for none.
+    Key { key: str },
+    /// The keys of several items.
+    Keys { keys: Vec<str> },
+    Num { n: f64 },
+    /// The two ends of a range.
+    Range { from: f64, to: f64 },
+}
+
+/// A type a component's value can be: `bool`, `str`, `Vec<str>`, `f64`, `f32`, `(f64, f64)`.
+pub trait Value {
+    fn of(v: Val) -> Option<Self>
+    fn val(v: Self) -> Val
+}
+
+impl Value for bool {
+    fn of(v: Val) -> Option<bool> { if v is Val.On { on } { .Some(on) } else { .None } }
+    fn val(v: bool) -> Val { Val.On { on: v } }
+}
+
+impl Value for str {
+    fn of(v: Val) -> Option<str> { if v is Val.Key { key } { .Some(key.clone()) } else { .None } }
+    fn val(v: str) -> Val { Val.Key { key: v.clone() } }
+}
+
+impl Value for Vec<str> {
+    fn of(v: Val) -> Option<Vec<str>> { if v is Val.Keys { keys } { .Some(keys.clone()) } else { .None } }
+    fn val(v: Vec<str>) -> Val { Val.Keys { keys: v.clone() } }
+}
+
+impl Value for f64 {
+    fn of(v: Val) -> Option<f64> { if v is Val.Num { n } { .Some(n) } else { .None } }
+    fn val(v: f64) -> Val { Val.Num { n: v } }
+}
+
+impl Value for (f64, f64) {
+    fn of(v: Val) -> Option<(f64, f64)> { if v is Val.Range { from, to } { .Some((from, to)) } else { .None } }
+    fn val(v: (f64, f64)) -> Val { Val.Range { from: v.0, to: v.1 } }
+}
+
+impl Value for f32 {
+    fn of(v: Val) -> Option<f32> { if v is Val.Num { n } { .Some(n.to_f32()) } else { .None } }
+    fn val(v: f32) -> Val { Val.Num { n: v.to_f64() } }
+}
+
+/// The payload kind of the marks this file leaves on nodes (`ui.engine.Mark.extra`).
+priv const MARK_VALUE: u8 = 227u8
+
+/// What a marked node is: a component, or an item of one (`Item`, whatever the component). A part
+/// looks for the nearest of a kind.
+@derive(Copy, Eq, Show)
+enum Piece {
+    /// A component of one node, which has no parts to look for it.
+    Alone,
+    Fold,
+    Accordion,
+    Item,
+    Tabs,
+    Segments,
+    Radios,
+    Toggles,
+    Select,
+    Menu,
+    MenuSub,
+    Popover,
+    Dialog,
+    Listbox,
+    Tree,
+    Command,
+    Combobox,
+    Field,
+    Slider,
+    Number,
+    Resizable,
+}
+
+/// The parts in the order of the number their mark has.
+priv const PIECES: [Piece; 21] = [
+    Piece.Alone, Piece.Fold, Piece.Accordion, Piece.Item, Piece.Tabs, Piece.Segments, Piece.Radios, Piece.Toggles,
+    Piece.Select, Piece.Menu, Piece.MenuSub, Piece.Popover, Piece.Dialog, Piece.Listbox, Piece.Tree, Piece.Command,
+    Piece.Combobox, Piece.Field, Piece.Slider, Piece.Number, Piece.Resizable,
+]
+
+/// What a component says of itself besides its value, as bits.
+const VALUE_GIVEN: u32 = 256u32
+/// It cannot be used now.
+const VALUE_OFF: u32 = 512u32
+/// Several of its items can be on at once.
+const VALUE_MANY: u32 = 1024u32
+/// One of its items stays on: a press on the last one does nothing.
+const VALUE_FIRM: u32 = 2048u32
+/// It shows its value and takes no change.
+const VALUE_FIXED: u32 = 4096u32
+/// A mark that says a place is kept though nothing of it is drawn (`keeps`).
+priv const VALUE_KEEPS: u32 = 8192u32
+
+/// A component as its parts find it.
+@derive(Eq, Show)
+struct Whole {
+    /// Its outermost node, or none when a part is in no component of the kind it looks for.
+    id: ui.Id = ui.Id.none(),
+    key: str = "",
+    value: Val = Val.On { on: false },
+    bits: u32 = 0u32,
+}
+
+fn Whole.live(w: Whole) -> bool { w.bits & (VALUE_OFF | VALUE_FIXED) == 0u32 }
+
+/// The value of a component of this kind of value, or what stands for none.
+fn Whole.on(w: Whole) -> bool { if w.value is Val.On { on } { on } else { false } }
+fn Whole.key_on(w: Whole) -> str { if w.value is Val.Key { key } { key.clone() } else { "" } }
+
+/// Whether the item `key` is on: the one, or one of several.
+fn Whole.has(w: Whole, key: str) -> bool {
+    match w.value {
+        Val.Key { key: k } => k == key,
+        Val.Keys { keys } => keys.contains(key),
+        _ => false,
+    }
+}
+
+/// The value once the item `key` is pressed. One of several is turned on or off. Of one, it takes
+/// the place of the one before; pressed again it goes off, unless one stays on (`VALUE_FIRM`).
+fn Whole.pressed(w: Whole, key: str) -> Val {
+    let firm = w.bits & VALUE_FIRM != 0u32
+    match w.value {
+        Val.Keys { keys } => {
+            let was = keys.contains(key)
+            if was && firm && keys.len() == 1 { return Val.Keys { keys: keys.clone() } }
+            if was { return Val.Keys { keys: [k.clone() for k in keys if k != key] } }
+            if w.bits & VALUE_MANY == 0u32 { return Val.Keys { keys: [key.clone()] } }
+            let to = keys.clone()
+            to.push(key.clone())
+            Val.Keys { keys: to }
+        }
+        Val.Key { key: k } => Val.Key { key: if k == key && !firm { "" } else { key.clone() } },
+        _ => w.value.clone(),
+    }
+}
+
+/// The message that asks for the component `w` to have the value `to`.
+fn Whole.change<Msg: Rooted>(w: Whole, to: Val, why: Why) -> Msg {
+    Rooted.root<Msg>(RootMsg.Change { id: w.id, key: w.key.clone(), value: to.clone(), why, given: w.bits & VALUE_GIVEN != 0u32 })
+}
+
+/// Lets the arrow keys choose among the items of `w` (radios, segments, tabs) from the item `key`,
+/// just declared: each goes to the next item that can be used, round at both ends, and gives `w` that
+/// one. The keyboard follows once it is chosen (`current`). In a right-to-left layout Left goes on.
+fn walks<Msg: Rooted>(mut v: ui.View<Msg>, w: Whole, key: str, arrows: Arrows) {
+    let rtl = v.rtl()
+    for k in GROUP_KEYS {
+        if (k is ui.KeyIn.Up | ui.KeyIn.Down) && arrows == Arrows.Across { continue }
+        if (k is ui.KeyIn.Left | ui.KeyIn.Right) && arrows == Arrows.Down { continue }
+        v.on_key(k, ui.Mods {}, Rooted.root<Msg>(RootMsg.Walk { id: w.id, from: key.clone(), key: rtl_key(k, rtl), given: w.bits & VALUE_GIVEN != 0u32 }))
+    }
+}
+
+/// Makes the node just declared, or the open one, a control whose press gives `w` the value `to`. One
+/// that is not `live` is disabled.
+fn presses_to<Msg: Rooted + std.Clone>(mut v: ui.View<Msg>, w: Whole, live: bool, to: Val, why: Why = Why.TriggerPress) {
+    if live { v.on_click(w.change<Msg>(to, why)) } else { disabled(mut v) }
+}
+
+/// Enter and Space on it do the same (`button_keys`), once a press, while it has the keyboard.
+fn keys_to<Msg: Rooted + std.Clone>(mut v: ui.View<Msg>, w: Whole, focused: bool, to: Val, why: Why = Why.TriggerPress) {
+    if focused { button_keys(mut v, true, w.change<Msg>(to, why)) }
+}
+
+/// Makes the open node the item `key` of `w`, chosen by a press (radios, segments, tabs): marked, the
+/// current one of its group while it is on, and with its place said once a frame has shown it. Its keys
+/// are `chosen_by_keys`.
+fn chooses<Msg: Rooted + std.Clone>(mut v: ui.View<Msg>, r: Root, w: Whole, key: str, live: bool, does: str = "") {
+    holds_item(mut v, .Item, key, if live { 0u32 } else { VALUE_OFF })
+    presses_to(mut v, w, live && w.bits & VALUE_FIXED == 0u32, w.pressed(key))
+    if w.has(key) { current(mut v) }
+    let said = r.item_said(w, key, does)
+    v.describe(if live { 0u8 } else { ui.DISABLED }, said)
+}
+
+/// The keys of the item just declared: the arrows go to the next one and choose it, and Space chooses
+/// this one.
+fn chosen_by_keys<Msg: Rooted + std.Clone>(mut v: ui.View<Msg>, w: Whole, key: str, focused: bool, arrows: Arrows = Arrows.Both) {
+    if w.bits & VALUE_FIXED != 0u32 { return }
+    walks(mut v, w, key, arrows)
+    if focused { toggle_keys(mut v, true, w.change<Msg>(w.pressed(key), .TriggerPress)) }
+}
+
+/// The bits of a component's options.
+fn value_bits(many: bool, firm: bool, live: bool, read_only: bool = false) -> u32 {
+    (if many { VALUE_MANY } else { 0u32 }) | (if firm { VALUE_FIRM } else { 0u32 }) | (if live { 0u32 } else { VALUE_OFF }) | (if read_only { VALUE_FIXED } else { 0u32 })
+}
+
+/// Marks the open node as the outermost of the component `key`, and returns it with its value:
+/// `given` when the app gives one, else what the root keeps, else `start`. Call it first in the node.
+fn holds<Msg, T: Value>(mut v: ui.View<Msg>, r: Root, key: str, part: Piece, given: Option<T>, start: T, bits: u32 = 0u32) -> Whole {
+    let id = v.scope_id()
+    let (value, own) = if given is .Some(x) { (Value.val<T>(x), VALUE_GIVEN) } else { (r.kept(id, key) ?? Value.val<T>(start), 0u32) }
+    let w = Whole { id, key: key.clone(), value, bits: bits | own }
+    marks_part(mut v, part, w.bits, key, w.value)
+    w
+}
+
+/// Marks the open node as an item of a component, for the parts inside it.
+fn holds_item<Msg>(mut v: ui.View<Msg>, part: Piece, key: str, bits: u32 = 0u32) { marks_part(mut v, part, bits, key, Val.On { on: false }) }
+
+/// The words are the key, a zero byte, then the value: a letter for its type and what it is.
+priv fn marks_part<Msg>(mut v: ui.View<Msg>, part: Piece, bits: u32, key: str, value: Val) {
+    if v.open.is_empty() { return }
+    let at = v.decl.bytes.len()
+    v.decl.bytes.push_bytes(key)
+    v.decl.bytes.push_bytes("\0")
+    match value {
+        Val.On { on } => v.decl.bytes.push_bytes(if on { "b1" } else { "b0" }),
+        Val.Key { key: k } => {
+            v.decl.bytes.push_bytes("k")
+            v.decl.bytes.push_bytes(k)
+        }
+        Val.Keys { keys } => {
+            v.decl.bytes.push_bytes("s")
+            for k in keys {
+                v.decl.bytes.push_bytes(k)
+                v.decl.bytes.push_bytes("\0")
+            }
+        }
+        Val.Num { n } => v.decl.bytes.push_bytes("n${hex16(n.to_bits())}"),
+        Val.Range { from, to } => v.decl.bytes.push_bytes("r${hex16(from.to_bits())}${hex16(to.to_bits())}"),
+    }
+    let kind = (PIECES.find_index(|p| p == part) ?? 0).to_u32()
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark {
+        node: v.open[v.open.len() - 1],
+        extra: MARK_VALUE,
+        flags: 0u8,
+        value_at: at.to_u32(),
+        value_len: (v.decl.bytes.len() - at).to_u32(),
+        aux0: kind | bits,
+    })
+}
+
+/// Reads the value that `marks_part` wrote.
+priv fn val_of(words: [u8]) -> Val {
+    if words.len() == 0 { return Val.On { on: false } }
+    let rest = words[1..]
+    if words[0] == 107u8 { return Val.Key { key: std.text.from_utf8_lossy(rest).clone() } }
+    if words[0] == 115u8 {
+        let keys: Vec<str> = []
+        let from = 0u64
+        for i in 0..rest.len() {
+            if rest[i] != 0u8 { continue }
+            keys.push(std.text.from_utf8_lossy(rest[from..i]).clone())
+            from = i + 1
+        }
+        return Val.Keys { keys }
+    }
+    if words[0] == 110u8 && rest.len() == 16 { return Val.Num { n: f64.from_bits(hex_of(rest)) } }
+    if words[0] == 114u8 && rest.len() == 32 { return Val.Range { from: f64.from_bits(hex_of(rest[0..16])), to: f64.from_bits(hex_of(rest[16..])) } }
+    Val.On { on: rest.len() == 1 && rest[0] == 49u8 }
+}
+
+/// The nearest component or item of the kind `part` that is open round what is declared now, or a
+/// `Whole` with no id. A part of a component asks for its root with it.
+fn piece_of<Msg>(v: ui.View<Msg>, part: Piece) -> Whole {
+    let kind = (PIECES.find_index(|p| p == part) ?? 0).to_u32()
+    let marks = v.decl.marks
+    let k = v.open.len()
+    let m = marks.len()
+    // Both are in the order of the nodes: one walk back over the marks meets every open node.
+    while k > 0 {
+        k -= 1
+        let node = v.open[k]
+        while m > 0 && marks[m - 1].node > node { m -= 1 }
+        let i = m
+        while i > 0 && marks[i - 1].node == node {
+            i -= 1
+            if marks[i].extra != MARK_VALUE || marks[i].aux0 & 255u32 != kind || marks[i].aux0 & VALUE_KEEPS != 0u32 { continue }
+            let bytes: [u8] = v.decl.bytes.view_of()
+            let words = bytes[marks[i].value_at.to_u64()..marks[i].value_at.to_u64() + marks[i].value_len.to_u64()]
+            let cut = words.find_index(|b| b == 0u8) ?? words.len()
+            return Whole {
+                id: v.decl.id[node.to_u64()],
+                key: std.text.from_utf8_lossy(words[0..cut]).clone(),
+                value: val_of(words[std.num.min(cut + 1, words.len())..]),
+                bits: marks[i].aux0,
+            }
+        }
+    }
+    Whole {}
+}
+
+/// Says that the place `id` is kept though nothing of it is drawn now: a closed panel, the tab that
+/// is not shown, the rows of a virtual list that are out of sight. The values in it stay.
+fn keeps<Msg>(mut v: ui.View<Msg>, id: ui.Id) {
+    if v.open.is_empty() { return }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark {
+        node: v.open[v.open.len() - 1],
+        extra: MARK_VALUE,
+        flags: 0u8,
+        value_at: (id.bits & 4294967295).to_u32(),
+        value_len: (id.bits >> 32).to_u32(),
+        aux0: VALUE_KEEPS,
+    })
+}
+
+/// A value the root keeps, or that it last saw the app give.
+@derive(Eq, Show)
+struct Kept {
+    /// The component's outermost node, or none for a value set before the component is drawn.
+    id: ui.Id,
+    key: str,
+    value: Val,
+    given: bool = false,
+    /// The nodes round it, the innermost first. An id says where a node is, so they never change.
+    round: Vec<ui.Id> = [],
+    /// The number of the last frame that drew it.
+    seen: u64 = 0,
+}
+
+/// An item of a component, as the last frame drew it.
+@derive(Eq, Show)
+struct Member {
+    /// The component's node, and the item's.
+    of: ui.Id,
+    id: ui.Id,
+    key: str,
+    /// It cannot be used now.
+    off: bool,
+    /// The words in it, for its place among the others to be told with, and for typing to find.
+    words: str,
+}
+
+/// The items of the component at the node `of` in the last frame, in order.
+fn Root.items_of(r: Root, of: ui.Id) -> Vec<Member> { [x.clone() for x in r.items if x.of == of] }
+
+/// What a screen reader is told of the item `key` of `w`: its words and its place ("Weekly, 2 of 3").
+/// Empty until a frame has drawn it: its own words are then said.
+///
+/// `does` is what it is when no role says it ("tab").
+fn Root.item_said(r: Root, w: Whole, key: str, does: str = "") -> str {
+    let its = r.items_of(w.id)
+    let .Some(i) = its.find_index(|x| x.key == key) else { return "" }
+    if its[i].words.is_empty() { return "" }
+    if does.is_empty() { "${its[i].words}, ${i + 1} of ${its.len()}" } else { "${its[i].words}, $does, ${i + 1} of ${its.len()}" }
+}
+
+/// Applies an arrow key in a component whose items the keys choose (`walks`).
+fn Root.walk(mut r: Root, id: ui.Id, from: str, key: ui.KeyIn, given: bool) {
+    let its: Vec<Member> = [x.clone() for x in r.items if x.of == id && (!x.off || x.key == from)]
+    let .Some(i) = its.find_index(|x| x.key == from) else { return }
+    // Round at both ends, as in a group of radios.
+    let .Some(to) = roving_index(key, i, its.len(), true) else { return }
+    let next = its[to].key.clone()
+    let of = if r.values.find_index(|c| c.id == id) is .Some(k) { r.values[k].key.clone() } else { "" }
+    r.changes(id, of, Val.Key { key: next }, .ListNavigation, given)
+}
+
+/// A change the root's message being applied made or asked for.
+@derive(Eq, Show)
+struct Change { id: ui.Id, key: str, value: Val, was: Option<Val>, why: Why, given: bool }
+
+/// The value kept for the component `key` at the node `id`.
+fn Root.kept(r: Root, id: ui.Id, key: str) -> Option<Val> {
+    let waiting: Option<Val> = .None
+    for c in r.values {
+        if c.id == id { return if c.given { .None } else { .Some(c.value.clone()) } }
+        if c.id.is_none() && c.key == key { waiting = .Some(c.value.clone()) }
+    }
+    waiting
+}
+
+/// Applies a change: the root keeps the new value, unless the app gives this component's value.
+fn Root.changes(mut r: Root, id: ui.Id, key: str, move value: Val, why: Why, given: bool) {
+    let at = r.values.find_index(|c| c.id == id)
+    let was: Option<Val> = if at is .Some(i) { .Some(r.values[i].value.clone()) } else { .None }
+    if was == .Some(value.clone()) { return }
+    if !given {
+        if at is .Some(i) { r.values[i].value = value.clone() } else { r.values.push(Kept { id, key: key.clone(), value: value.clone() }) }
+    }
+    r.change = .Some(Change { id, key: key.clone(), value, was, why, given })
+}
+
+/// What the component `key` changed to, when `e` is the message that changed it. Ask in `update`:
+///
+///     Msg.Kit { e } => if r.changed<bool>(e, "wide") is .Some(on) { save(on) }
+///
+/// An app that gives the component its value takes the new one here, or leaves it and so refuses.
+/// `T` is the component's own type (each component says which). `.None` for any other.
+pub fn Root.changed<T: Value>(r: Root, _e: RootMsg, key: str) -> Option<T> {
+    let c = r.change?
+    if c.key != key { return .None }
+    Value.of<T>(c.value)
+}
+
+/// Why the change that `changed` tells of was asked for.
+pub fn Root.why(r: Root) -> Option<Why> { .Some((r.change?).why) }
+
+/// Takes back the change that `changed` tells of, of a value the root keeps. Nothing was drawn yet,
+/// so the person sees nothing move.
+pub fn Root.refuse(mut r: Root) {
+    let .Some(c) = r.change.clone() else { return }
+    r.change = .None
+    if c.given { return }
+    if c.was is .Some(was) {
+        if r.values.find_index(|x| x.id == c.id) is .Some(i) { r.values[i].value = was.clone() }
+    } else {
+        r.values = [x.clone() for x in r.values if x.id != c.id]
+    }
+}
+
+/// The value the component `key` has: what the root keeps, or what the app last gave it. `.None`
+/// for one that no frame has drawn yet, and for another type than its own. With several of one key
+/// it is the first drawn, so give each its own.
+pub fn Root.value<T: Value>(r: Root, key: str) -> Option<T> {
+    for c in r.values { if c.key == key { return Value.of<T>(c.value) } }
+    .None
+}
+
+/// Gives the component `key`, whose value the root keeps, the value `to`. Before it is first drawn
+/// it is what the component then starts from, so an app can put back what it saved.
+pub fn Root.set<T: Value>(mut r: Root, key: str, to: T) {
+    let found = false
+    for i in 0..r.values.len() {
+        if r.values[i].key != key { continue }
+        found = true
+        if !r.values[i].given { r.values[i].value = Value.val<T>(to) }
+    }
+    if !found { r.values.push(Kept { id: ui.Id.none(), key: key.clone(), value: Value.val<T>(to) }) }
+}
+
+/// Has the component `key` start over: the value the root keeps for it is dropped.
+pub fn Root.forget(mut r: Root, key: str) { r.values = [c.clone() for c in r.values if c.key != key || c.given] }
+
+/// Reads the values the frame just drawn shows, and drops those whose place is gone.
+///
+/// A value stays while its component is drawn, and while a place round it says it is kept (`keeps`):
+/// a panel that is closed, a tab that is not shown, a virtual list whose row is out of sight. It is
+/// dropped by the first frame that draws neither: another screen, or an `if` of the app's.
+///
+/// Returns whether the next frame has something new to draw: the items' places.
+fn Root.frame_values<Msg>(mut r: Root, scene: ui.Scene<Msg>) -> bool {
+    let d = scene.slab.v.decl
+    let bytes: [u8] = d.bytes.view_of()
+    r.frames += 1
+    let seen: u64 = 0
+    // The components that are open at the mark being read, by their nodes, the innermost last.
+    let round: Vec<u64> = []
+    let items: Vec<Member> = []
+    for mk in d.marks {
+        if mk.extra != MARK_VALUE || mk.aux0 & VALUE_KEEPS != 0u32 { continue }
+        let part = mk.aux0 & 255u32
+        let id = d.id[mk.node.to_u64()]
+        let node = mk.node.to_u64()
+        while !round.is_empty() && d.end[round[round.len() - 1]].to_u64() <= node { round.truncate(round.len() - 1) }
+        if PIECES[part.to_u64()] is Piece.Item {
+            if round.is_empty() { continue }
+            let words = bytes[mk.value_at.to_u64()..mk.value_at.to_u64() + mk.value_len.to_u64()]
+            let cut = words.find_index(|b| b == 0u8) ?? words.len()
+            items.push(Member { of: d.id[round[round.len() - 1]], id, key: std.text.from_utf8_lossy(words[0..cut]).clone(), off: mk.aux0 & VALUE_OFF != 0u32, words: words_in(d, node) })
+            continue
+        }
+        // A control in an item (a checkbox in a tab's words) is not what the items are of.
+        if !(PIECES[part.to_u64()] is Piece.Alone) { round.push(node) }
+        let given = mk.aux0 & VALUE_GIVEN != 0u32
+        let at = r.values.find_index(|c| c.id == id)
+        // One that is the root's own is as the root has it: only a given one is read again.
+        if at is .Some(i) && !given && !r.values[i].round.is_empty() {
+            r.values[i].seen = r.frames
+            seen += 1
+            continue
+        }
+        let words = bytes[mk.value_at.to_u64()..mk.value_at.to_u64() + mk.value_len.to_u64()]
+        let cut = words.find_index(|b| b == 0u8) ?? words.len()
+        let value = val_of(words[std.num.min(cut + 1, words.len())..])
+        if at is .Some(i) {
+            if given || r.values[i].given { r.values[i].value = move value }
+            r.values[i].given = given
+            r.values[i].seen = r.frames
+            if r.values[i].round.is_empty() { r.values[i].round = round_of(d, mk.node) }
+        } else {
+            let key = std.text.from_utf8_lossy(words[0..cut]).clone()
+            // One that was set before it was drawn is this one from now on.
+            r.values = [c.clone() for c in r.values if !(c.id.is_none() && c.key == key)]
+            r.values.push(Kept { id, key, value, given, round: round_of(d, mk.node), seen: r.frames })
+        }
+        seen += 1
+    }
+    let again = items != r.items
+    r.items = move items
+    if seen == r.values.len() { return again }
+    let kept: Vec<ui.Id> = [ui.Id { bits: mk.value_at.to_u64() | (mk.value_len.to_u64() << 32) } for mk in d.marks if mk.extra == MARK_VALUE && mk.aux0 & VALUE_KEEPS != 0u32]
+    r.values = [c.clone() for c in r.values if c.seen == r.frames || c.id.is_none() || c.round.any(|id| kept.contains(id))]
+    again
+}
+
+/// The words drawn in `node`, in order.
+priv fn words_in(d: ui.engine.Decl, node: u64) -> str {
+    let out = ""
+    let bytes: [u8] = d.bytes.view_of()
+    for i in node..d.end[node].to_u64() {
+        if !(d.kind[i] is ui.engine.Kind.Text) || d.text_len[i] == 0u32 { continue }
+        let (lo, n) = (d.text_at[i].to_u64(), d.text_len[i].to_u64())
+        if !out.is_empty() { out.push(" ") }
+        out.push(std.text.from_utf8_lossy(bytes[lo..lo + n]))
+    }
+    out
+}
+
+/// The nodes round `node`, the innermost first.
+priv fn round_of(d: ui.engine.Decl, node: u32) -> Vec<ui.Id> {
+    let out: Vec<ui.Id> = []
+    let at = d.parent[node.to_u64()]
+    while at != ui.NO_NODE {
+        out.push(d.id[at.to_u64()])
+        at = d.parent[at.to_u64()]
+    }
+    out
+}
+
+test "a value is read as what it was written as, and as nothing else" {
+    let two: Vec<str> = ["a", "b"]
+    assert Value.of<bool>(Value.val(true)) == .Some(true)
+    assert Value.of<str>(Value.val("one")) == .Some("one")
+    assert Value.of<Vec<str>>(Value.val(two)) == .Some(["a", "b"])
+    assert Value.of<f64>(Value.val(2.5f64)) == .Some(2.5f64)
+    assert Value.of<bool>(Value.val("one")) is .None
+}
+
+/// Whether nothing is declared yet in the open node: what comes is its first child.
+fn is_first<Msg>(v: ui.View<Msg>) -> bool { !v.open.is_empty() && v.open[v.open.len() - 1].to_u64() + 1 == v.decl.len() }
