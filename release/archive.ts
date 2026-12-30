@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { draws, layers, PACKAGES as LAYERED } from "../site/gen/layers.ts"
+import { draws, layers, line as depOf, PACKAGES as LAYERED } from "../site/gen/layers.ts"
 
 // What `marrow new` and `marrow add` copy into an app, in one archive: the kit, its fonts, the starter and an index of
 // them. marrow carries the archive's SHA-256 (marrow/kit_sum.blood) and takes no other bytes, so the two go together: after
@@ -22,7 +22,7 @@ const caps = (name: string) => new RegExp(`name: "${name}"[^\\n]*caps: \\[([^\\]
 
 /** The C it may call, and the names it may be called back by: each a word of the index. */
 const allows = (name: string) => {
-  const dep = new RegExp(`Dep \\{ name: "${name}".*`).exec(read("all/package.blood"))?.[0] ?? ""
+  const dep = depOf(name)
   return [dep.includes("allow_ffi: true") && "ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(dep)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => "callback:" + m[1])]
 }
 
@@ -53,8 +53,7 @@ function manifest(sources: string[], kit: string[]): string {
     .filter(({ name }) => name === "ui.app" || name === "update" || new RegExp(`(?<![\\w.])${name}\\.`).test(all))
     .map(({ name, dep }) => {
       if (dep.includes(".Blood")) return { name, dep }
-      const said = new RegExp(`Dep \\{ name: "${name}".*?\\}`).exec(read("all/package.blood"))![0]
-      return { name, dep: said.replace(`"${name}"`, `"${name}", source: .Git { url: "@@url@@", rev: "@@rev@@", path: "@@path@@${name}" }`) }
+      return { name, dep: depOf(name).replace(`"${name}"`, `"${name}", source: .Git { url: "@@url@@", rev: "@@rev@@", path: "@@path@@${name}" }`) }
     })
   const lines = (test: boolean) => deps.filter((d) => (d.name === "probe") === test).map((d) => `\n        ${d.dep}`).join("")
   return `Package {

@@ -1,0 +1,333 @@
+namespace native
+
+// What an app has of the system, as one value in its state. `update` asks it for things and it only
+// writes them down. Once a turn `turn` (entry.blood) does what was asked and answers with the app's messages.
+
+/// The system as the app has it. `open` makes it. `idle` makes one for a test.
+pub struct System<Msg> {
+    /// The application's identifier, as `com.example.notes`.
+    id: str = "",
+    /// What the system is, as of the last turn.
+    facts: Facts = Facts {},
+    /// What the person chose in a panel, or the files that were on the clipboard, while the message
+    /// that `open_files`, `save_file` or `paste_files` was given is in `update`. None when it was cancelled.
+    files: Vec<str> = [],
+    /// The picture that was on the clipboard, while the message of `paste_picture` is in `update`.
+    picture: Vec<u8> = [],
+    /// What came of a secret, while the message it was asked with is in `update`.
+    secret_answer: Secret = Secret.Absent,
+    /// What was asked and is not done yet, oldest first.
+    priv asked: Vec<Asked<Msg>> = [],
+    priv own: Own<Msg>,
+}
+
+/// Something asked for. It stays while its answer is still to come.
+priv struct Asked<Msg> {
+    wish: Wish<Msg>,
+    /// What the answer is known by, 0 before it was asked of the system.
+    number: u64 = 0,
+}
+
+/// Something that was answered, which `update` hears of in its turn.
+priv struct Answer<Msg> {
+    send: Msg,
+    files: Vec<str> = [],
+    picture: Vec<u8> = [],
+    secret: Secret = Secret.Absent,
+}
+
+/// What the turn remembers for itself.
+priv struct Own<Msg> {
+    /// What was said to be Unavailable, which is said once.
+    said: Vec<str> = [],
+    windows: Vec<Known> = [],
+    /// The text of the file of frames, as it was last read or written.
+    frames: str = "",
+    bar: Vec<Menu<Msg>> = [],
+    tray: Option<Tray<Msg>> = .None,
+    /// The notifications shown, so that a press finds its message.
+    notes: Vec<Note<Msg>> = [],
+    keys: Vec<Key<Msg>> = [],
+    /// What this copy of the app was opened with and has not heard yet.
+    given: Given = Given {},
+    next: u64 = 1,
+    /// One is handed over a turn, so that each finds its own in the fields of `System`.
+    answers: Vec<Answer<Msg>> = [],
+    linux: Linux = Linux {},
+}
+
+/// Something the app asked for.
+priv enum Wish<Msg> {
+    Popup { p: Popup<Msg> }
+    /// The menus of the menu bar changed.
+    Bar
+    /// The tray icon changed.
+    Tray
+    /// Something done to a window, by the name macOS has for it.
+    Act { id: u64, name: str }
+    Notify { n: Note<Msg> }
+    TakeBack { id: str }
+    Badge { text: str }
+    Progress { done: Option<f32> }
+    Attention
+    KeepSecret { name: str, text: str, send: Msg }
+    ReadSecret { name: str, send: Msg }
+    DropSecret { name: str, send: Msg }
+    OpenFiles { pick: Pick, send: Msg }
+    SaveFile { save: Save, send: Msg }
+    File { act: FileAct, path: str }
+    CopyFiles { paths: Vec<str> }
+    CopyPicture { png: Vec<u8> }
+    PasteFiles { send: Msg }
+    PastePicture { send: Msg }
+    AtLogin { on: bool }
+    Awake { why: Option<str> }
+    /// `.None` gives the shortcut back.
+    Shortcut { keys: str, send: Option<Msg> }
+}
+
+/// What the system tells an app that did not ask.
+@derive(Eq, Show)
+pub enum Event {
+    /// This system has no such thing, and what was asked was not done. Each is said once.
+    Unavailable { what: str }
+    /// The app was opened with files or links, as it started or while it runs.
+    Opened { files: Vec<str>, links: Vec<str> }
+    /// Files were let go over a window that takes them (`Window.drops`), at a point from its top left.
+    Dropped { window: u64, files: Vec<str>, x: f32, y: f32 }
+    /// Something in `System.facts` changed.
+    Changed
+    /// The machine is about to sleep, and has woken.
+    Slept
+    Woke
+    /// A notification was not shown.
+    NotShown { id: str, why: str }
+    /// Something else was not done: `what` as "trash" or "shortcut", `with` the file or the keys.
+    Failed { what: str, with: str }
+}
+
+/// The system for the app `id`, which is the identifier `ship.blood` gives it too. Call it before
+/// the first window opens: it reads where the windows were left.
+pub fn open<Msg>(id: str) -> System<Msg> needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let s = idle<Msg>(id)
+    s.own.frames = read_or_empty(frames_file(id))
+    s.own.windows = frames_of(s.own.frames)
+    s.own.given = given(std.os.args(), std.sys.Env.var("PWD") ?? "")
+    if !(std.os.target() is .MacOs) {
+        s.own.linux = linux_open(id)
+        s.facts = linux_facts_on(mut s.own.linux)
+        return s
+    }
+    pooled() { mac_open() }
+    s.facts = pooled() { mac_facts() }
+    let areas = pooled() { mac_areas() }
+    for i in 0..s.own.windows.len() {
+        if s.own.windows[i].frame is .Some(was) && !reachable(was, areas) {
+            let f = was
+            f.x = .None
+            f.y = .None
+            s.own.windows[i].frame = .Some(f)
+        }
+    }
+    s
+}
+
+/// A system that reads nothing and does nothing, for a test of `update`.
+pub fn idle<Msg>(id: str) -> System<Msg> { System<Msg> { id: id.clone(), own: Own<Msg> {} } }
+
+priv fn frames_file(id: str) -> str needs { std.sys.Env } {
+    let dir = support(id)
+    if dir.is_empty() { "" } else { "$dir/windows" }
+}
+
+priv fn read_or_empty(path: str) -> str needs { std.sys.Fs } {
+    if path.is_empty() { return "" }
+    try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" }
+}
+
+/// Writes `text` to `path`, making its folder. Answers whether it could.
+priv fn write_file(path: str, text: str) -> bool needs { std.sys.Fs } {
+    if path.is_empty() { return false }
+    try {
+        std.sys.Fs.make_dir_all(path[0..path.rfind("/") ?? 0].clone())?
+        std.sys.write_text(path, text)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// The messages of one turn.
+priv struct Turn<Msg> {
+    msgs: Vec<Msg> = [],
+    hear: fn(move Event) -> Option<Msg>,
+}
+
+priv fn send<Msg>(mut t: Turn<Msg>, move said: Option<Msg>) { if move said is .Some(m) { t.msgs.push(move m) } }
+/// What the app was opened with, as it hears of it.
+priv fn told_opened(move g: Given) -> Event { let to = g; .Opened { files: to.files.clone(), links: to.links.clone() } }
+priv fn event<Msg>(mut t: Turn<Msg>, move e: Event) { let f = t.hear; send(mut t, f(move e)) }
+
+/// Says once that this system has no `what`.
+priv fn lacks<Msg>(mut o: Own<Msg>, what: str, mut out: Turn<Msg>) {
+    if o.said.any(|x| x == what) { return }
+    o.said.push(what.clone())
+    event(mut out, .Unavailable { what: what.clone() })
+}
+
+priv fn keep_frames<Msg>(mut o: Own<Msg>, id: str) needs { std.sys.Env, std.sys.Fs } {
+    let text = frames_text(o.windows)
+    if text == o.frames { return }
+    let _ = write_file(frames_file(id), text)
+    o.frames = text
+}
+
+/// Keeps the size of a window where only `ui` knows it.
+priv fn sized(mut known: Vec<Known>, w: Shown) {
+    if w.w < 1.0 || w.h < 1.0 { return }
+    let f = Frame { w: w.w, h: w.h }
+    for i in 0..known.len() { if known[i].id == w.id { known[i].frame = .Some(f); return } }
+    known.push(Known { id: w.id, frame: .Some(f) })
+}
+
+/// Takes new facts, and says so when they differ.
+priv fn changed<Msg>(mut facts: Facts, move now: Facts, mut out: Turn<Msg>) {
+    if now == facts { return }
+    facts = move now
+    event(mut out, .Changed)
+}
+
+/// What is set up once, before the first window.
+priv fn mac_open() needs { Desk } {
+    let _ = target()
+    load("AppKit")
+    listen(msg(class("NSNotificationCenter"), "defaultCenter"), "NSApplicationDidFinishLaunchingNotification", "launched:")
+    mac_hear_opened()
+    mac_hear_news()
+}
+
+/// Does one wish. Answers the number its answer will be known by, or 0 when it is done.
+priv fn mac_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, mut o: Own<Msg>, id: str, windows: [Shown], mut out: Turn<Msg>) -> u64 needs { Desk } {
+    let number = o.next
+    match w {
+        .Popup { p } => {
+            mac_popup(p, mac_window(windows, p.window))
+            let picked = chosen(p.items, "popup")
+            send(mut out, if picked is .Some(_) { move picked } else { p.closed.clone() })
+        }
+        .Bar => mac_bar(o.bar)
+        .Tray => mac_tray(o.tray)
+        .Act { id: at, name } => {
+            if name == "hide:" { tell(app(), name); return 0 }
+            tell(mac_window(windows, at), name)
+            if name == "makeKeyAndOrderFront:" { tell(app(), "activateIgnoringOtherApps:", 1) }
+        }
+        .Notify { n } => {
+            if mac_ask_note(number) { o.next += 1; return number }
+            event(mut out, .NotShown { id: n.id.clone(), why: "only a packaged app can show notifications" })
+        }
+        .TakeBack { id: note } => { mac_take_back(note); forget(mut o.notes, note) }
+        .Badge { text } => tell(msg(app(), "dockTile"), "setBadgeLabel:", if text.is_empty() { 0 } else { ns(text) })
+        .Progress { done } => mac_progress(done)
+        // 10 is NSInformationalRequest: one bounce.
+        .Attention => tell(app(), "requestUserAttention:", 10)
+        .KeepSecret { name, text, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: mac_keep(id, name, text) })
+        .ReadSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: mac_secret(id, name) })
+        .DropSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: mac_drop(id, name) })
+        .OpenFiles { pick, send: _ } => { mac_show_panel(mac_open_panel(pick), mac_window(windows, pick.window), number); o.next += 1; return number }
+        .SaveFile { save, send: _ } => { mac_show_panel(mac_save_panel(save), mac_window(windows, save.window), number); o.next += 1; return number }
+        .File { act, path } => if !mac_file(act, path) { event(mut out, .Failed { what: file_word(act).clone(), with: path.clone() }) }
+        .CopyFiles { paths } => mac_copy_files(paths)
+        .CopyPicture { png } => mac_copy_picture(png)
+        .PasteFiles { send: m } => o.answers.push(Answer<Msg> { send: m.clone(), files: paths_of(urls_on(board())) })
+        .PastePicture { send: m } => o.answers.push(Answer<Msg> { send: m.clone(), picture: mac_picture() })
+        .AtLogin { on } => {
+            if mac_at_login(.Some(on)) is .None { lacks(mut o, "at login", mut out) }
+            write_down("news", 0, 0)
+        }
+        .Awake { why } => mac_awake(why)
+        .Shortcut { keys, send: message } => {
+            let i: u64 = 0
+            while i < o.keys.len() { if o.keys[i].keys == keys { let _ = Desk.hotkey_remove(o.keys[i].ref); drop_at(mut o.keys, i) } else { i += 1 } }
+            if message is .Some(m) {
+                if mac_shortcut(keys, number) is .Some(ref) { o.next += 1; o.keys.push(Key { keys: keys.clone(), number, ref, send: m.clone() }) } else { event(mut out, .Failed { what: "shortcut", with: keys.clone() }) }
+            }
+        }
+    }
+    0
+}
+
+/// Makes messages of one thing macOS told.
+priv fn mac_told<Msg: std.Clone + std.Storable>(mut o: Own<Msg>, row: u64, mut news: bool, mut out: Turn<Msg>) needs { Desk } {
+    let name = text_of(nth(row, 0))
+    match name {
+        "picked" => {
+            let of = text_of(nth(row, 1))
+            // The mark of an item in one of macOS's own menus is not part of its number.
+            let i = number_of(nth(row, 2)) & 0xFFFF_FFFF
+            if of == "tray" { if o.tray is .Some(t) { send(mut out, sent(t.items, i)) } }
+            if of.starts_with("bar ") && whole(of["bar ".len()..of.len()].clone()) is .Some(m) && m.to_u64() < o.bar.len() { send(mut out, sent(o.bar[m.to_u64()].items, i)) }
+        }
+        "news" => match text_of(nth(row, 1)) {
+            "NSWorkspaceWillSleepNotification" => event(mut out, .Slept)
+            "NSWorkspaceDidWakeNotification" => event(mut out, .Woke)
+            _ => news = true
+        }
+        "key" => { let n = number_of(nth(row, 1)); for k in o.keys { if k.number == n { send(mut out, .Some(k.send.clone())) } } }
+        "opened" => {
+            let all = nth(row, 1)
+            event(mut out, told_opened(given([text_of(nth(all, i)) for i in 0..count(all)], "")))
+        }
+        "note" => {
+            let id = text_of(nth(row, 1))
+            send(mut out, pressed(o.notes, id, whole(text_of(nth(row, 2)))))
+            // Nothing here brings the app forward: macOS does, for a press on a notification and on its buttons.
+        }
+        "drop" => {
+            let by = nth(row, 2)
+            let at = rect_of(nth(by, 1), "pointValue")
+            let window = o.windows.find(|k| k.handle == number_of(nth(by, 0)))
+            if window is .Some(k) { event(mut out, .Dropped { window: k.id, files: paths_of(nth(row, 1)), x: at.x.to_f32(), y: at.y.to_f32() }) }
+        }
+        "tray" => if o.tray is .Some(t) { send(mut out, t.press.clone()) }
+        _ => {}
+    }
+}
+
+/// The message of the item `i`.
+priv fn sent<Msg: std.Clone + std.Storable>(items: [Item<Msg>], i: u64) -> Option<Msg> { if i < items.len() { items[i].send.clone() } else { .None } }
+
+/// The message of the item chosen in the menu `of`, if one was. What else was told stays for later.
+priv fn chosen<Msg: std.Clone + std.Storable>(items: [Item<Msg>], of: str) -> Option<Msg> needs { Desk } {
+    let all = told_list()
+    for i in 0..count(all) {
+        let row = nth(all, i)
+        if text_of(nth(row, 0)) != "picked" || text_of(nth(row, 1)) != of { continue }
+        let at = number_of(nth(row, 2))
+        tell(all, "removeObjectAtIndex:", i)
+        return sent(items, at)
+    }
+    .None
+}
+
+/// Reads a whole number.
+priv fn whole(text: str) -> Option<i64> { try { .Some(std.num.parse_i64(text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None } }
+
+/// Notes a wish.
+priv fn ask_for<Msg>(mut s: System<Msg>, move wish: Wish<Msg>) { s.asked.push(Asked<Msg> { wish: move wish }) }
+
+priv fn drop_at<T>(mut v: Vec<T>, i: u64) { let _ = try { v.remove(i)?; true } catch { std.NotFound => false } }
+
+/// macOS answered what was asked as `number`: yes or no.
+priv fn mac_answered<Msg: std.Clone + std.Storable>(mut s: System<Msg>, number: u64, well: bool, mut out: Turn<Msg>) needs { Desk } {
+    let panel = kept("panel $number")
+    let i: u64 = 0
+    while i < s.asked.len() && s.asked[i].number != number { i += 1 }
+    if i == s.asked.len() { return }
+    match s.asked[i].wish {
+        .OpenFiles { pick: _, send: m } => s.own.answers.push(Answer<Msg> { send: m.clone(), files: if well { paths_of(msg(panel, "URLs")) } else { [] } })
+        .SaveFile { save: _, send: m } => s.own.answers.push(Answer<Msg> { send: m.clone(), files: if well { [text_of(msg(msg(panel, "URL"), "path"))] } else { [] } })
+        .Notify { n } => if well { mac_note(n); remember(mut s.own.notes, n) } else { event(mut out, .NotShown { id: n.id.clone(), why: "notifications are turned off for this app" }) }
+        _ => {}
+    }
+    drop_at(mut s.asked, i)
+    if panel != 0 { keep("panel $number", 0) }
+}

@@ -1,0 +1,193 @@
+namespace native
+
+// Files: the system's own panels, what other apps do with a file, and files on the clipboard and
+// dropped on a window. Text on the clipboard is `ui`'s (`Cmds.copy`, `Cmds.paste`).
+
+/// What a panel for opening files asks for.
+@derive(Eq, Show)
+pub struct Pick {
+    /// The id of the window it belongs to.
+    window: u64 = 0,
+    /// The kinds of file that can be chosen, by the end of their name: `["md", "txt"]`. None means any.
+    kinds: Vec<str> = [],
+    several: bool = false,
+    /// Folders are chosen, and not files.
+    folders: bool = false,
+}
+
+/// What a panel for saving a file asks for.
+@derive(Eq, Show)
+pub struct Save {
+    /// The id of the window it belongs to.
+    window: u64 = 0,
+    /// The name it suggests.
+    name: str = "",
+    kinds: Vec<str> = [],
+}
+
+/// Shows the system's panel for opening files. When it closes `send` comes to `update`, with
+/// their paths in `System.files`: none when it was cancelled.
+pub fn System.open_files<Msg>(mut s: System<Msg>, move pick: Pick, move send: Msg) { ask_for(mut s, .OpenFiles { pick: move pick, send: move send }) }
+
+/// Shows the system's panel for saving a file. When it closes `send` comes to `update`, with
+/// its path in `System.files`, or none when it was cancelled.
+/// The panel asks before a file is replaced; writing it is the app's.
+pub fn System.save_file<Msg>(mut s: System<Msg>, move save: Save, move send: Msg) { ask_for(mut s, .SaveFile { save: move save, send: move send }) }
+
+/// Shows a file in Finder, or in the desktop's own file manager.
+pub fn System.reveal<Msg>(mut s: System<Msg>, path: str) { ask_for(mut s, .File { act: .Reveal, path: path.clone() }) }
+
+/// Moves a file or a folder to the Trash.
+pub fn System.trash<Msg>(mut s: System<Msg>, path: str) { ask_for(mut s, .File { act: .Trash, path: path.clone() }) }
+
+/// Opens a file in the app it opens in by default.
+pub fn System.open_file<Msg>(mut s: System<Msg>, path: str) { ask_for(mut s, .File { act: .Open, path: path.clone() }) }
+
+/// Opens a web address in the browser. Only `http`, `https` and `mailto` are opened.
+pub fn System.browse<Msg>(mut s: System<Msg>, url: str) { ask_for(mut s, .File { act: .Browse, path: url.clone() }) }
+
+/// Puts a file in the list of recent documents, which a Mac shows on the app's icon in the Dock.
+pub fn System.recent<Msg>(mut s: System<Msg>, path: str) { ask_for(mut s, .File { act: .Recent, path: path.clone() }) }
+
+/// Puts files on the clipboard, as Finder's Copy does.
+pub fn System.copy_files<Msg>(mut s: System<Msg>, move paths: Vec<str>) { ask_for(mut s, .CopyFiles { paths: move paths }) }
+
+/// Puts a picture on the clipboard. `png` is a PNG file's bytes.
+pub fn System.copy_picture<Msg>(mut s: System<Msg>, move png: Vec<u8>) { ask_for(mut s, .CopyPicture { png: move png }) }
+
+/// Reads the files on the clipboard, as copied in Finder, into `System.files`, where they are when `send` comes to `update`.
+pub fn System.paste_files<Msg>(mut s: System<Msg>, move send: Msg) { ask_for(mut s, .PasteFiles { send: move send }) }
+
+/// Reads the picture on the clipboard into `System.picture`, a PNG file's bytes or none, where it is when `send` comes to `update`.
+pub fn System.paste_picture<Msg>(mut s: System<Msg>, move send: Msg) { ask_for(mut s, .PastePicture { send: move send }) }
+
+/// What `System.reveal` and the calls beside it do.
+@derive(Copy, Eq, Show)
+priv enum FileAct { Reveal, Trash, Open, Browse, Recent }
+
+priv fn file_word(a: FileAct) -> str {
+    match a { .Reveal => "reveal", .Trash => "trash", .Open => "open", .Browse => "browse", .Recent => "recent" }
+}
+
+/// Whether an address is one that a browser or a mail app opens. Any other could start any app.
+priv fn browsable(url: str) -> bool {
+    let u = std.text.lower(url)
+    (u.starts_with("https://") || u.starts_with("http://") || u.starts_with("mailto:")) && !u.contains(" ") && !u.contains("\n")
+}
+
+/// An `NSURL` of the file at `path`.
+priv fn file_url(path: str) -> u64 needs { Desk } { msg(class("NSURL"), "fileURLWithPath:", ns(path)) }
+
+/// The paths of a list of `NSURL`s, those that are files.
+priv fn paths_of(urls: u64) -> Vec<str> needs { Desk } {
+    [text_of(msg(nth(urls, i), "path")) for i in 0..count(urls) if yes(nth(urls, i), "isFileURL")]
+}
+
+/// The kinds of a panel as macOS knows them.
+priv fn mac_kinds(panel: u64, kinds: [str]) needs { Desk } {
+    let all = list()
+    for k in kinds {
+        let t = msg(class("UTType"), "typeWithFilenameExtension:", ns(k))
+        if t != 0 { tell(all, "addObject:", t) }
+    }
+    if count(all) > 0 { tell(panel, "setAllowedContentTypes:", all) }
+}
+
+priv fn mac_open_panel(pick: Pick) -> u64 needs { Desk } {
+    let p = msg(class("NSOpenPanel"), "openPanel")
+    tell(p, "setCanChooseFiles:", if pick.folders { 0 } else { 1 })
+    tell(p, "setCanChooseDirectories:", if pick.folders { 1 } else { 0 })
+    tell(p, "setAllowsMultipleSelection:", if pick.several { 1 } else { 0 })
+    mac_kinds(p, pick.kinds)
+    p
+}
+
+priv fn mac_save_panel(save: Save) -> u64 needs { Desk } {
+    let p = msg(class("NSSavePanel"), "savePanel")
+    tell(p, "setNameFieldStringValue:", ns(save.name))
+    mac_kinds(p, save.kinds)
+    p
+}
+
+/// Shows a panel on its window. It is answered as `number`.
+priv fn mac_show_panel(p: u64, window: u64, number: u64) needs { Desk } {
+    keep("panel $number", p)
+    if window == 0 { tell(p, "beginWithCompletionHandler:", block(number)) } else { tell(p, "beginSheetModalForWindow:completionHandler:", window, block(number)) }
+}
+
+/// Does one of `FileAct`. Answers whether macOS did it.
+priv fn mac_file(act: FileAct, path: str) -> bool needs { Desk } {
+    let space = msg(class("NSWorkspace"), "sharedWorkspace")
+    let files = msg(class("NSFileManager"), "defaultManager")
+    if act is .Browse { return browsable(path) && yes(space, "openURL:", msg(class("NSURL"), "URLWithString:", ns(path))) }
+    if !yes(files, "fileExistsAtPath:", ns(path)) { return false }
+    match act {
+        .Reveal => { tell(space, "activateFileViewerSelectingURLs:", msg(class("NSArray"), "arrayWithObject:", file_url(path))); true }
+        .Trash => ask(files, "trashItemAtURL:resultingItemURL:error:", With { a: file_url(path) }) & 0xFF != 0
+        .Recent => { tell(msg(class("NSDocumentController"), "sharedDocumentController"), "noteNewRecentDocumentURL:", file_url(path)); true }
+        _ => yes(space, "openURL:", file_url(path))
+    }
+}
+
+/// The clipboard. A test has one of its own.
+priv fn board() -> u64 needs { Desk } {
+    let own = kept("board")
+    if own != 0 { own } else { msg(class("NSPasteboard"), "generalPasteboard") }
+}
+
+priv fn mac_copy_files(paths: [str]) needs { Desk } {
+    let urls = list()
+    for p in paths { tell(urls, "addObject:", file_url(p)) }
+    tell(board(), "clearContents")
+    tell(board(), "writeObjects:", urls)
+}
+
+priv fn mac_copy_picture(png: [u8]) needs { Desk } {
+    tell(board(), "clearContents")
+    tell(board(), "setData:forType:", data_of(png), ns("public.png"))
+}
+
+/// The files on `from`, a clipboard or what is dragged, as `NSURL`s. A web address is not one.
+priv fn urls_on(from: u64) -> u64 needs { Desk } {
+    let only = ask(class("NSDictionary"), "dictionaryWithObject:forKey:", With { a: msg(class("NSNumber"), "numberWithBool:", 1), b: ns("NSPasteboardURLReadingFileURLsOnlyKey") })
+    ask(from, "readObjectsForClasses:options:", With { a: msg(class("NSArray"), "arrayWithObject:", class("NSURL")), b: only })
+}
+
+/// The picture on the clipboard as PNG. Another kind of picture is made one.
+priv fn mac_picture() -> Vec<u8> needs { Desk } {
+    let png = msg(board(), "dataForType:", ns("public.png"))
+    if png != 0 { return bytes_of(png) }
+    let any = msg(class("NSBitmapImageRep"), "imageRepWithData:", msg(board(), "dataForType:", ns("public.tiff")))
+    // 4 is NSBitmapImageFileTypePNG.
+    bytes_of(ask(any, "representationUsingType:properties:", With { a: 4, b: msg(class("NSDictionary"), "dictionary") }))
+}
+
+/// Lets a window take files. macOS asks the window's delegate about what its views do not take, and
+/// the delegate is `ui`'s, so its class learns to answer.
+priv fn mac_take_drops(window: u64) needs { Desk } {
+    let cls = Desk.class_of(msg(window, "delegate"))
+    if cls == 0 { return }
+    learn(cls, "draggingEntered:", "Q@:@")
+    learn(cls, "draggingUpdated:", "Q@:@")
+    learn(cls, "performDragOperation:", "c@:@")
+    tell(window, "registerForDraggedTypes:", msg(class("NSArray"), "arrayWithObject:", ns("public.file-url")))
+}
+
+/// The files being dragged, 0 for none.
+priv fn dragged_files(info: u64) -> u64 needs { Desk } {
+    let urls = urls_on(msg(info, "draggingPasteboard"))
+    if count(urls) == 0 { 0 } else { urls }
+}
+
+/// Files were let go over the window whose delegate is `by`.
+priv fn dropped(by: u64, info: u64) -> u64 needs { Desk } {
+    let urls = dragged_files(info)
+    if urls == 0 { return 0 }
+    let to = msg(info, "draggingDestinationWindow")
+    let at = rect_of(info, "draggingLocation")
+    let where = list()
+    tell(where, "addObject:", number(msg(by, "shellHandle")))
+    tell(where, "addObject:", ask(class("NSValue"), "valueWithPoint:", With { r: NsRect { x: at.x, y: rect_of(msg(to, "contentView"), "bounds").h - at.y } }))
+    write_down("drop", urls, where)
+    1
+}

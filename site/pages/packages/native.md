@@ -10,6 +10,8 @@ In code this package is `native`. You need it when your app brings a file along 
 
 {{add native}}
 
+The same package has menus, notifications, passwords and files: [The Mac or Linux around your app](/system).
+
 ## A small example
 
 Where a font of yours is, both when you run the app from its source and when it is built:
@@ -27,6 +29,6 @@ Where a font of yours is, both when you run the app from its source and when it 
 
 ## Limits
 
-{{include native/README.md#Limits}}
+{{include native/README.md#Its own files}}
 
 {{every native}}

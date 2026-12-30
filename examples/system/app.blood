@@ -1,0 +1,157 @@
+namespace system
+
+// The state, the messages and `update`. The calls are in calls.blood, and what is on the screen in
+// sections.blood: a part for each thing `native` does, with what came back from the system under it.
+
+// sample: state
+pub struct App {
+    system: native.System<Msg>,
+    /// There are changes that are not saved.
+    edited: bool = false,
+    /// What came back in each part, the newest last.
+    said: Vec<(Part, str)> = [],
+    /// Where the last button pressed is, which is where a refusal is said.
+    last: Part = Part.Facts,
+    /// A file made to be tried on: shown, opened, copied and thrown away.
+    file: str = "",
+}
+// end
+
+/// What `native` does, a part of the screen each.
+@derive(Copy, Eq, Show)
+pub enum Part { Windows, Menus, Tray, Notifications, Icon, Secrets, Files, Dropping, Clipboard, Copies, Login, Awake, Shortcut, Facts }
+
+@derive(Copy, Eq, Show)
+pub enum Do {
+    Top, Back, Edited, Lights, Minimise, Hide, Full, Front
+    Popup
+    Tray, PressTray, NoTray
+    Notify, TakeBack
+    Badge, NoBadge, Attention
+    Keep, Read, Drop
+    Open, Folder, Save, Reveal, Trash, Browse
+    CopyFile, CopyPicture, Paste
+    Login
+    Awake, Sleep
+    Shortcut, NoShortcut
+    Facts
+}
+
+pub enum Msg {
+    Press { what: Do }
+    Close
+    /// The system has something to say: the turn that follows reads it.
+    Nothing
+    // sample: messages
+    New
+    NoneChosen
+    TrayPressed
+    Lunch
+    Reply
+    Opened
+    Saved
+    Pasted
+    Picture
+    Token
+    Anywhere
+    // end
+    Heard { event: native.Event }
+}
+
+pub fn heard(move e: native.Event) -> Option<Msg> { .Some(Msg.Heard { event: move e }) }
+
+fn say(mut a: App, part: Part, text: str) { a.said.push((part, text.clone())) }
+
+pub fn update(mut a: App, move m: Msg, mut c: ui.Cmds<Msg>) {
+    match m {
+        .Press { what: .Full } => c.fullscreen()
+        .Press { what } => {
+            for s in sections() { for b in s.buttons { if b.1 == what { a.last = s.part } } }
+            press(mut a, what)
+        }
+        .Nothing => {}
+        // sample: close
+        .Close => if a.edited { say(mut a, .Windows, "There are changes that are not saved") } else { c.quit() }
+        // end
+        .New => say(mut a, .Menus, "New was chosen")
+        .NoneChosen => say(mut a, .Menus, "Nothing was chosen")
+        .TrayPressed => say(mut a, .Tray, "The icon was pressed")
+        .Lunch => say(mut a, .Notifications, "The notification was pressed")
+        .Reply => say(mut a, .Notifications, "Reply was pressed")
+        .Anywhere => say(mut a, .Shortcut, "The shortcut was pressed")
+        // sample: answers
+        // `system.files` has them while this message is here. None means it was cancelled.
+        .Opened => { for path in a.system.files.clone() { say(mut a, .Files, "Open $path") } }
+        .Saved => { for path in a.system.files.clone() { say(mut a, .Files, "Save to $path") } }
+        // end
+        .Pasted => { let files = "${a.system.files}"; say(mut a, .Clipboard, "Files: $files") }
+        .Picture => { let n = a.system.picture.len(); say(mut a, .Clipboard, "A picture of $n bytes") }
+        // sample: secret
+        .Token => match a.system.secret_answer.clone() {
+            .Is { text } => say(mut a, .Secrets, "The token has ${text.len()} letters")
+            .Kept => say(mut a, .Secrets, "Kept")
+            .Dropped => say(mut a, .Secrets, "Dropped")
+            .Absent => say(mut a, .Secrets, "No token yet")
+            .Locked => say(mut a, .Secrets, "Unlock the keychain first")
+            .Refused | .Unavailable => say(mut a, .Secrets, "The token cannot be kept here")
+        }
+        // end
+        // sample: heard
+        .Heard { event } => match event {
+            .Opened { files, links } => { say(mut a, .Copies, "Opened with $files $links"); to_the_front(mut a) }
+            .Dropped { files, .. } => say(mut a, .Dropping, "Dropped $files")
+            .Changed => { let words = greeting(a); say(mut a, .Facts, "Changed: $words") }
+            .Slept => say(mut a, .Awake, "The computer went to sleep")
+            .Woke => say(mut a, .Awake, "The computer woke up")
+            .NotShown { id: _, why } => say(mut a, .Notifications, "Not shown: $why")
+            .Failed { what, with } => say(mut a, a.last, "Could not $what $with")
+            .Unavailable { what } => say(mut a, a.last, "This system has no $what")
+        }
+        // end
+    }
+}
+
+fn press(mut a: App, what: Do) {
+    let file = a.file.clone()
+    match what {
+        .Top => keep_on_top(mut a)
+        .Back => as_it_was(mut a)
+        .Lights => move_lights(mut a)
+        .Edited => { mark_edited(mut a); menu_bar(mut a) }
+        .Minimise => a.system.minimise(WINDOW)
+        .Hide => a.system.hide()
+        .Front => to_the_front(mut a)
+        // Only `ui` can do this one, in `update`.
+        .Full => {}
+        .Popup => context_menu(mut a)
+        .Tray => show_tray(mut a)
+        .PressTray => press_tray(mut a)
+        .NoTray => hide_tray(mut a)
+        .Notify => lunch(mut a)
+        .TakeBack => never_mind(mut a)
+        .Badge => on_the_icon(mut a)
+        .NoBadge => off_the_icon(mut a)
+        .Attention => look_here(mut a)
+        .Keep => keep_token(mut a, "not a real one")
+        .Read => read_token(mut a)
+        .Drop => drop_token(mut a)
+        .Open => ask_for_notes(mut a)
+        .Folder => ask_for_a_folder(mut a)
+        .Save => ask_where(mut a)
+        .Reveal => with_a_file(mut a, file)
+        .Trash => throw_away(mut a, file)
+        .Browse => read_more(mut a)
+        .CopyFile => copy_it(mut a, file)
+        .CopyPicture => copy_picture(mut a, std.enc.hex_decode_vec(SQUARE) ?? [])
+        .Paste => paste_it(mut a)
+        .Login => start_with_the_computer(mut a)
+        .Awake => export_film(mut a)
+        .Sleep => film_is_done(mut a)
+        .Shortcut => from_anywhere(mut a)
+        .NoShortcut => from_here_only(mut a)
+        .Facts => { let words = greeting(a); say(mut a, .Facts, words) }
+    }
+}
+
+/// A PNG file: an orange square, 16 by 16.
+priv const SQUARE: str = "89504e470d0a1a0a0000000d494844520000001000000010080200000090916836000000164944415478da6378106040126218d530aa61f86a0000d2a56010f83856c10000000049454e44ae426082"

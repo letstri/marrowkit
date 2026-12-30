@@ -1,7 +1,27 @@
 # native
 
-What a Blood app needs of the Mac or the Linux it runs on when it is an application: where its own files are and where it may write.
-Depends on nothing but `std`.
+What an app has of the Mac or the Linux it runs on: windows kept where they were, the menu bar, the tray, notifications,
+secrets, files, links, start at login, shortcuts, and facts about the system. Depends on nothing but `std`.
+
+The app's state holds a `native.System`. `update` asks it for things and names the message to send when there is an answer;
+once a turn `native.turn` does what was asked and gives back the messages that came. Answers with something in them leave it
+in `system.files`, `system.picture` or `system.secret_answer` while their message is in `update`. Nothing waits, and an app
+that calls nothing loads nothing.
+
+| | |
+|---|---|
+| windows | `frame`, `window`, `front`, `minimise`, `hide` |
+| menus, tray | `menus`, `popup`, `tray`, `no_tray`, made of `item`, `check`, `rule` |
+| notifications, Dock | `notify`, `take_back`, `badge`, `progress`, `attention` |
+| secrets | `secret`, `keep_secret`, `drop_secret` |
+| files | `open_files`, `save_file`, `reveal`, `open_file`, `trash`, `browse`, `recent` |
+| clipboard | `copy_files`, `copy_picture`, `paste_files`, `paste_picture` |
+| the app | `first`, `at_login`, `awake`, `shortcut`, `no_shortcut` |
+| facts | `System.facts` |
+
+[examples/system](../examples/system) calls each of them, with the whole loop in its `main.blood`.
+
+## Its own files
 
 A program run from its source finds its fonts in the folder it was started in. In a Mac's bundle its files are in
 `Contents/Resources`, in a Linux package beside it in `resources`, and it may write in neither. A path that begins with
@@ -24,10 +44,25 @@ pub fn main() -> u8 {
 - `support(id)` is `Library/Application Support/<id>` in the person's home folder on a Mac, and `<id>` in `XDG_DATA_HOME` or
   `~/.local/share` on Linux. It names the folder and does not make it: `std.sys.Fs.make_dir_all` does. With no home folder,
   and on any other system, it is empty.
-- `resources_of(path)` and `support_of(system, …)` are the same rules for any path and any system, for a test.
+
+It knows an application by its shape, as `marrow` packs it: a program in `Contents/MacOS`, or in a folder of its own name in
+`lib`. A helper beside the program finds the same `Resources`.
 
 ## Limits
 
-It knows an application by its shape, as `marrow` packs it: a program in `Contents/MacOS`, or in a folder of its own name in
-`lib`. It reads nothing of it. A helper beside the program finds the
-same `Resources`. Panels, the Keychain and what the app was opened with are not here yet.
+- What the system lacks is said once, as `Event.Unavailable`, and the app goes on. On Linux that is the menu bar, context
+  menus, `attention`, `recent`, files and pictures on the clipboard, and what a window is besides its size.
+- On a Mac notifications, links, files that open the app and starting at login need the packaged app.
+- Its tests stand in for the system, and on Linux for the desktop. How a menu, a panel or a notification looks is for your eye.
+- Windows is not supported.
+- Not made, and not planned: the Touch Bar, screen capture, crash reports, printing, Bluetooth, media keys, a spell checker,
+  control of other people's pages, and web pages inside a window, which could not be the same on Linux.
+
+## What it would take from Blood
+
+On a Mac it calls AppKit through C declarations of its own. It would stop doing so with these:
+
+- `objc`: a class with methods, and a block, made in Blood. `objc` calls but cannot be called.
+- `ui.app`: a file dropped on a window, as a message, on both systems.
+- `ui`: files and a picture on the clipboard beside its text.
+- `ui.app.Runner.window_handle` on Linux, with which kind of window it is.

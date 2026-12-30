@@ -1,0 +1,155 @@
+namespace native
+
+// What the system is, and how the person has set it up. `System.facts` is always as it is now, and a
+// change of any of it is `Event.Changed`.
+
+/// What there is to know. Nothing in it needs permission.
+@derive(Eq, Show)
+pub struct Facts {
+    /// "macOS" or the distribution's own name, as "Ubuntu".
+    name: str = "",
+    /// As "15.6" or "24.04".
+    version: str = "",
+    /// "arm64" or "x86_64".
+    processor: str = "",
+    /// The language the person reads, as "en" or "uk".
+    language: str = "",
+    /// The country their formats are from, as "US". "" when none is set.
+    country: str = "",
+    dark: bool = false,
+    /// Red, green and blue of the colour the person chose for what is selected. `.None` when the system has none.
+    accent: Option<(u8, u8, u8)> = .None,
+    /// Reduced motion.
+    still: bool = false,
+    /// Increased contrast.
+    contrast: bool = false,
+    /// Empty on Linux, where only `ui` knows them.
+    displays: Vec<Display> = [],
+    battery: bool = false,
+    online: bool = true,
+    /// The app starts when the person logs in (`System.at_login`).
+    at_login: bool = false,
+    /// The app's name and version, from its package. "" when it runs from source.
+    app_name: str = "",
+    app_version: str = "",
+}
+
+/// A display, in points. The first is the one with the menu bar, and `x` and `y` count from its bottom left, as `ui.app` counts them.
+@derive(Copy, Eq, Show)
+pub struct Display {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    w: f32 = 0.0,
+    h: f32 = 0.0,
+    /// How many pixels a point has.
+    scale: f32 = 1.0,
+    /// What is left of it by the menu bar and the Dock: its corner and size.
+    usable_x: f32 = 0.0,
+    usable_y: f32 = 0.0,
+    usable_w: f32 = 0.0,
+    usable_h: f32 = 0.0,
+}
+
+/// What the system is now. An app with a window reads `System.facts` instead.
+priv fn facts() -> Facts needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    if std.os.target() is .MacOs { return pooled() { mac_facts() } }
+    linux_facts()
+}
+
+/// "uk-UA" as a language and a country. A script between them, as in "zh-Hans-CN", is left out.
+priv fn language_of(tag: str) -> (str, str) {
+    let p = tag.replace("_", "-").split("-")
+    let last = p[p.len() - 1].clone()
+    (std.text.lower(p[0]), if p.len() > 1 && last.len() == 2 { std.text.upper(last) } else { "" })
+}
+
+priv const NEWS_OF_POWER: str = "com.apple.system.powersources.source"
+priv const NEWS_OF_NETWORK: str = "com.apple.system.config.network_change"
+
+/// Has macOS tell of every change of the facts, and of sleep.
+priv fn mac_hear_news() needs { Desk } {
+    let here = msg(class("NSNotificationCenter"), "defaultCenter")
+    listen(here, "NSApplicationDidChangeScreenParametersNotification", "news:")
+    listen(here, "NSCurrentLocaleDidChangeNotification", "news:")
+    listen(here, "NSSystemColorsDidChangeNotification", "news:")
+    let space = msg(msg(class("NSWorkspace"), "sharedWorkspace"), "notificationCenter")
+    listen(space, "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification", "news:")
+    listen(space, "NSWorkspaceWillSleepNotification", "news:")
+    listen(space, "NSWorkspaceDidWakeNotification", "news:")
+    listen(msg(class("NSDistributedNotificationCenter"), "defaultCenter"), "AppleInterfaceThemeChangedNotification", "news:")
+    // 4 delivers them at once.
+    for n in [NEWS_OF_POWER, NEWS_OF_NETWORK] { Desk.darwin_listen(Desk.darwin(), target(), Desk.news_body(), retained(ns(n)), 0, 4) }
+}
+
+priv fn mac_facts() -> Facts needs { Desk } {
+    load("AppKit")
+    let info = msg(class("NSProcessInfo"), "processInfo")
+    let chosen = msg(class("NSUserDefaults"), "standardUserDefaults")
+    let tag = language_of(text_of(nth(msg(class("NSLocale"), "preferredLanguages"), 0)))
+    let place = text_of(msg(msg(class("NSLocale"), "currentLocale"), "objectForKey:", ns("kCFLocaleCountryCodeKey")))
+    let space = msg(class("NSWorkspace"), "sharedWorkspace")
+    let bundle = msg(msg(class("NSBundle"), "mainBundle"), "infoDictionary")
+    let title = text_of(msg(bundle, "objectForKey:", ns("CFBundleDisplayName")))
+    Facts {
+        name: "macOS",
+        // "Version 15.6 (Build 24G84)".
+        version: (text_of(msg(info, "operatingSystemVersionString")).split(" ").get(1) ?? "").clone(),
+        processor: "arm64",
+        language: tag.0,
+        country: if place.is_empty() { tag.1 } else { place },
+        dark: text_of(msg(chosen, "stringForKey:", ns("AppleInterfaceStyle"))) == "Dark",
+        accent: mac_accent(),
+        still: yes(space, "accessibilityDisplayShouldReduceMotion"),
+        contrast: yes(space, "accessibilityDisplayShouldIncreaseContrast"),
+        displays: mac_displays(),
+        battery: mac_battery(),
+        online: mac_online(),
+        at_login: mac_at_login(.None) == .Some(true),
+        app_name: if title.is_empty() { text_of(msg(bundle, "objectForKey:", ns("CFBundleName"))) } else { title },
+        app_version: text_of(msg(bundle, "objectForKey:", ns("CFBundleShortVersionString"))),
+    }
+}
+
+priv fn mac_accent() -> Option<(u8, u8, u8)> needs { Desk } {
+    let c = msg(msg(class("NSColor"), "controlAccentColor"), "colorUsingColorSpace:", msg(class("NSColorSpace"), "sRGBColorSpace"))
+    if c == 0 { return .None }
+    let part = [Desk.send_f64(c, sel(n), 0) for n in ["redComponent", "greenComponent", "blueComponent"]]
+    let b = [(std.num.clamp(p, 0.0, 1.0) * 255.0 + 0.5).to_u8() for p in part]
+    .Some((b[0], b[1], b[2]))
+}
+
+priv fn mac_displays() -> Vec<Display> needs { Desk } {
+    let all = msg(class("NSScreen"), "screens")
+    let out: Vec<Display> = []
+    for i in 0..count(all) {
+        let one = nth(all, i)
+        let r = rect_of(one, "frame")
+        let u = rect_of(one, "visibleFrame")
+        out.push(Display {
+            x: r.x.to_f32(), y: r.y.to_f32(), w: r.w.to_f32(), h: r.h.to_f32(),
+            scale: Desk.send_f64(one, sel("backingScaleFactor"), 0).to_f32(),
+            usable_x: u.x.to_f32(), usable_y: u.y.to_f32(), usable_w: u.w.to_f32(), usable_h: u.h.to_f32(),
+        })
+    }
+    out
+}
+
+priv fn mac_battery() -> bool needs { Desk } {
+    let info = Desk.power()
+    if info == 0 { return false }
+    let on = text_of(Desk.power_from(info)) == "Battery Power"
+    tell(info, "release")
+    on
+}
+
+/// Whether there is a way out to the network. It asks this Mac alone, and sends nothing.
+priv fn mac_online() -> bool needs { Desk } {
+    // The address 0.0.0.0: its length 16, its family 2, and zeros.
+    let r = Desk.network(0, msg(words([0x0210, 0]), "bytes"))
+    if r == 0 { return true }
+    let flags: u32 = 0
+    let got = Desk.network_flags(r, mut flags)
+    tell(r, "release")
+    // It can be reached (2), and no connection has to be made first (4).
+    got != 0 && flags & 2 != 0 && flags & 4 == 0
+}

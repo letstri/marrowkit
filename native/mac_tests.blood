@@ -1,0 +1,272 @@
+namespace native
+
+// macOS itself, asked and read back in a process that shows nothing: no window is ordered in, the
+// menu bar is that of an app that is never in front, and nothing is kept.
+
+/// An app with no Dock icon and nothing on the screen.
+fn unseen() needs { Desk } {
+    tell(msg(class("NSBundle"), "bundleWithPath:", ns("/System/Library/Frameworks/AppKit.framework")), "load")
+    // 2 is NSApplicationActivationPolicyProhibited: the app can never come to the front.
+    tell(app(), "setActivationPolicy:", 2)
+}
+
+/// A window as `ui` makes one, never shown.
+fn a_window(w: f64, h: f64) -> u64 needs { Desk } {
+    let raw = msg(class("NSWindow"), "alloc")
+    // Titled, closable, minimised, resized, its content under the title: ui's own.
+    msg(ask(raw, "initWithContentRect:styleMask:backing:defer:", With { a: 1 | 2 | 4 | 8 | 1 << 15, b: 2, c: 1, r: NsRect { x: 100.0, y: 200.0, w, h } }), "autorelease")
+}
+
+test "a window is what was said of it, and its buttons stay where they were put" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            let w = a_window(700.0, 500.0)
+            let want = Window { top: true, edited: true, lights: .Some((30.0, 26.0)) }
+            mac_look(w, want, Window {})
+            assert msg(w, "level") == 3 && yes(w, "isDocumentEdited")
+            let f = rect_of(msg(w, "standardWindowButton:", 0), "frame")
+            let bar = rect_of(msg(msg(w, "standardWindowButton:", 0), "superview"), "frame")
+            assert std.f64.abs(f.x + f.w / 2.0 - 30.0) < 1.0 && std.f64.abs(bar.h - f.y - f.h / 2.0 - 26.0) < 1.0
+            let gap = rect_of(msg(w, "standardWindowButton:", 1), "frame").x - f.x
+            assert gap > 10.0 && gap < 40.0
+            let at = mac_frame(w, .None)
+            assert at == Frame { x: .Some(100.0), y: .Some(200.0), w: 700.0, h: 500.0 }
+            mac_look(w, Window {}, want)
+            assert msg(w, "level") == 0 && !yes(w, "isDocumentEdited") && kept("lights ${msg(w, "windowNumber")}") == 0
+        }
+    }
+}
+
+fn titles(menu: u64) -> str needs { Desk } {
+    let out = ""
+    for i in 0..count(msg(menu, "itemArray")) { out.push("${if i == 0 { "" } else { " " }}${text_of(msg(msg(menu, "itemAtIndex:", i), "title"))}") }
+    out
+}
+
+test "the menu bar has the app's menus among its own, and again after a change" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            let bar = mac_menu("")
+            for t in ["Notes", "Edit", "View", "Window"] {
+                let it = ask(bar, "addItemWithTitle:action:keyEquivalent:", With { a: ns(t), c: ns("") })
+                tell(it, "setSubmenu:", mac_menu(t))
+            }
+            tell(app(), "setMainMenu:", bar)
+            let s = idle<u64>("com.example.notes")
+            s.menus([Menu<u64> { title: "File", items: [item("New", "cmd+n", 1u64)] }, Menu<u64> { title: "Edit", items: [item("Find", "cmd+f", 2u64)] }, Menu<u64> { title: "Go", items: [item("Back", "", 3u64)] }, Menu<u64> { title: "App", items: [item("Settings…", "cmd+,", 4u64)] }])
+            mac_bar(s.own.bar)
+            assert titles(bar) == "Notes File Edit View Go Window Help"
+            let own = msg(msg(bar, "itemAtIndex:", 0), "submenu")
+            assert text_of(msg(msg(own, "itemAtIndex:", 0), "title")) == "About Notes" && text_of(msg(msg(own, "itemAtIndex:", 2), "title")) == "Settings…"
+            let edit = msg(msg(bar, "itemWithTitle:", ns("Edit")), "submenu")
+            assert count(msg(edit, "itemArray")) == 2
+            tell(edit, "performActionForItemAtIndex:", 1)
+            tell(own, "performActionForItemAtIndex:", 2)
+            let out = Turn<u64> { hear: |move _e| Option<u64>.None }
+            let news = false
+            for row in take_told() { mac_told(mut s.own, row, mut news, mut out) }
+            assert out.msgs == [2, 4]
+
+            s.menus([Menu<u64> { title: "File", items: [item("Open", "", 5u64)] }])
+            mac_bar(s.own.bar)
+            assert titles(bar) == "Notes File Edit View Window Help"
+            assert count(msg(edit, "itemArray")) == 0 && text_of(msg(msg(own, "itemAtIndex:", 0), "title")) == "About Notes"
+        }
+    }
+}
+
+test "a notification is handed to macOS with its buttons, and a press on one is its message" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    let n = Note<u64> { id: "mail 3", title: "Anna", text: "Lunch?", sound: true, press: .Some(1u64), buttons: [Button<u64> { title: "Reply", send: 2u64 }, Button<u64> { title: "Later", send: 3u64 }] }
+    assert pressed([n.clone()], "mail 3", .Some(1)) == .Some(3u64) && pressed([n.clone()], "mail 3", .None) == .Some(1u64)
+    assert pressed([n.clone()], "mail 3", .Some(2)) == .None && pressed([n.clone()], "mail 4", .None) == .None
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            // The centre itself is not asked: this program is no packaged app, and the person is never prompted here.
+            assert note_center() == 0
+            load("UserNotifications")
+            let r = mac_request(n)
+            let c = msg(r, "content")
+            assert text_of(msg(r, "identifier")) == "mail 3" && text_of(msg(c, "title")) == "Anna" && text_of(msg(c, "body")) == "Lunch?" && msg(c, "sound") != 0
+            let kind = mac_buttons(n)
+            assert text_of(msg(kind, "identifier")) == text_of(msg(c, "categoryIdentifier"))
+            let two = msg(kind, "actions")
+            assert count(two) == 2 && text_of(msg(nth(two, 1), "title")) == "Later" && text_of(msg(nth(two, 1), "identifier")) == "1"
+        }
+    }
+}
+
+test "a block given to macOS is answered once, on whatever thread" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            // macOS calls a block for each number of a set, with the number first.
+            tell(msg(class("NSIndexSet"), "indexSetWithIndex:", 1), "enumerateIndexesUsingBlock:", block(7))
+            tell(msg(class("NSIndexSet"), "indexSetWithIndex:", 0), "enumerateIndexesUsingBlock:", block(8))
+            let rows = take_told()
+            assert rows.len() == 2
+            for i in 0..2 { assert text_of(nth(rows[i], 0)) == "answer" && number_of(nth(rows[i], 1)) == 7 + i && number_of(nth(rows[i], 2)) == 1 - i }
+
+            // From another thread it comes with the main thread's next round.
+            let line = msg(msg(class("NSOperationQueue"), "new"), "autorelease")
+            tell(line, "addOperation:", msg(class("NSBlockOperation"), "blockOperationWithBlock:", block(9)))
+            tell(line, "waitUntilAllOperationsAreFinished")
+            tell(msg(class("NSRunLoop"), "currentRunLoop"), "runUntilDate:", soon())
+            let later = take_told()
+            assert later.len() == 1 && number_of(nth(later[0], 1)) == 9
+        }
+    }
+}
+
+fn soon() -> u64 needs { Desk } { ask(class("NSDate"), "dateWithTimeIntervalSinceNow:", With { r: NsRect { x: 0.05 } }) }
+
+test "files and pictures go through a clipboard of the test's own and come back" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            let own = msg(class("NSPasteboard"), "pasteboardWithUniqueName")
+            keep("board", own)
+            mac_copy_files(["/usr/bin/true", "/tmp/a b.txt"])
+            assert paths_of(urls_on(board())) == ["/usr/bin/true", "/tmp/a b.txt"]
+            assert mac_picture().is_empty()
+            // What another app copies as a TIFF is given as a PNG.
+            let dot = msg(ask(msg(class("NSImage"), "alloc"), "initWithSize:", With { r: NsRect { x: 2.0, y: 2.0 } }), "autorelease")
+            tell(dot, "lockFocus")
+            tell(dot, "unlockFocus")
+            tell(board(), "clearContents")
+            tell(board(), "setData:forType:", msg(dot, "TIFFRepresentation"), ns("public.tiff"))
+            let png = mac_picture()
+            assert png.len() > 60 && png[0] == 137 && png[1] == 80
+            mac_copy_picture(png)
+            assert mac_picture() == png && count(urls_on(board())) == 0
+            tell(own, "releaseGlobally")
+        }
+    }
+}
+
+test "the panels ask for what was said" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            let p = mac_open_panel(Pick { kinds: ["md", "txt"], several: true })
+            assert yes(p, "canChooseFiles") && !yes(p, "canChooseDirectories") && yes(p, "allowsMultipleSelection") && count(msg(p, "allowedContentTypes")) == 2
+            let f = mac_open_panel(Pick { folders: true })
+            assert !yes(f, "canChooseFiles") && yes(f, "canChooseDirectories") && !yes(f, "allowsMultipleSelection")
+            let s = mac_save_panel(Save { name: "Notes.md", kinds: ["md"] })
+            assert text_of(msg(s, "nameFieldStringValue")) == "Notes.md"
+        }
+    }
+}
+
+test "what macOS says of itself" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        let f = pooled() { mac_facts() }
+        assert f.name == "macOS" && f.version.contains(".") && !f.language.is_empty() && f.accent is .Some(_)
+        for d in f.displays { assert d.w > 0.0 && d.scale >= 1.0 && d.usable_h <= d.h }
+        assert f == pooled() { mac_facts() }
+    }
+}
+
+test "an event that opens the app is its files and links" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            let one = class("NSAppleEventDescriptor")
+            for link in [true, false] {
+                let kind: (u64, u64) = if link { (0x4755_524C, 0x4755_524C) } else { (0x6165_7674, 0x6F64_6F63) }
+                let e = ask(one, "appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:", With { a: kind.0, b: kind.1 })
+                let all = msg(one, "listDescriptor")
+                tell(all, "insertDescriptor:atIndex:", if link { msg(one, "descriptorWithString:", ns("notes://open/3")) } else { msg(one, "descriptorWithFileURL:", file_url("/tmp/a b.txt")) }, 1)
+                tell(e, "setParamDescriptor:forKeyword:", if link { msg(all, "descriptorAtIndex:", 1) } else { all }, 0x2D2D_2D2D)
+                opened(e)
+            }
+            let s = idle<Event>("com.example.notes")
+            let out = Turn<Event> { hear: |move e| .Some(move e) }
+            let news = false
+            for row in take_told() { mac_told(mut s.own, row, mut news, mut out) }
+            assert out.msgs == [Event.Opened { files: [], links: ["notes://open/3"] }, Event.Opened { files: ["/tmp/a b.txt"], links: [] }]
+        }
+    }
+}
+
+test "secrets are kept in a keychain, which a test makes for itself" {
+    // Without a keychain of its own nothing is asked: the person's is never touched.
+    let file = provide { std.sys.Host } { std.sys.Env.var("NATIVE_KEYCHAIN") ?? "" }
+    assert file.is_empty() || file.contains("/tmp/") || file.starts_with("/var/folders/")
+    if !(std.os.target() is .MacOs) || file.is_empty() { return }
+    provide { Desk } {
+        pooled() {
+            let chain: u64 = 0
+            provide { std.mem.Arena } { assert Desk.keychain_file(std.ffi.CStr.from_str(file) ?? c"", mut chain) == 0 }
+            keep("keychain", chain)
+            let id = "com.marrowkit.native.test"
+            assert mac_secret(id, "token") == .Absent && mac_drop(id, "token") == .Dropped
+            assert mac_keep(id, "token", "päss word") == .Kept
+            let got = mac_secret(id, "token")
+            assert got == .Is { text: "päss word" } && "$got" == "Is"
+            assert mac_keep(id, "token", "two") == .Kept && mac_secret(id, "token") == .Is { text: "two" }
+            assert mac_secret(id, "other") == .Absent && mac_secret("com.example.other", "token") == .Absent
+            assert Desk.keychain_lock(chain) == 0
+            assert mac_secret(id, "token") == .Locked
+            keep("keychain", 0)
+        }
+    }
+}
+
+test "a turn does what was asked and tells what macOS told, one answer at a time" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { std.sys.Host, Desk } {
+        let s = open<str>("com.marrowkit.native.test")
+        pooled() {
+            unseen()
+            s.own.given = Given {}
+            keep("board", msg(class("NSPasteboard"), "pasteboardWithUniqueName"))
+            assert s.facts.name == "macOS" && !s.facts.at_login && s.fds().is_empty()
+
+            s.copy_files(["/tmp/a", "/tmp/b"])
+            s.paste_files("files")
+            s.paste_picture("picture")
+            s.notify(Note<str> { id: "n", title: "Hello" })
+            s.at_login(true)
+            s.at_login(true)
+            s.browse("file:///etc/hosts")
+            let hear: fn(move Event) -> Option<str> = |move e| .Some("$e")
+            // The displays may say other sizes once the application is there, which is a change too.
+            let first: fn(move Event) -> Option<str> = |move e| if e is .Changed { .None } else { .Some("$e") }
+            assert turn(mut s, [], first) == ["Event.NotShown { id: n, why: only a packaged app can show notifications }", "Event.Unavailable { what: at login }", "Event.Failed { what: browse, with: file:///etc/hosts }", "files"]
+            assert s.files == ["/tmp/a", "/tmp/b"] && s.asked.is_empty()
+            assert turn(mut s, [], first) == ["picture"] && s.files.is_empty() && s.picture.is_empty()
+            assert turn(mut s, [], first).is_empty()
+
+            // The workspace's own centre is this program's alone, so nothing else hears of a sleep.
+            let space = msg(msg(class("NSWorkspace"), "sharedWorkspace"), "notificationCenter")
+            for name in ["NSWorkspaceWillSleepNotification", "NSWorkspaceDidWakeNotification"] { tell(space, "postNotificationName:object:", ns(name), 0) }
+            assert turn(mut s, [], first) == ["Event.Slept", "Event.Woke"]
+            // A fact that was otherwise a moment ago is a change.
+            s.facts.battery = !s.facts.battery
+            tell(msg(class("NSNotificationCenter"), "defaultCenter"), "postNotificationName:object:", ns("NSCurrentLocaleDidChangeNotification"), 0)
+            assert turn(mut s, [], hear) == ["Event.Changed"]
+            tell(board(), "releaseGlobally")
+        }
+        s.close()
+    }
+}

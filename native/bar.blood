@@ -1,0 +1,167 @@
+namespace native
+
+// The menu bar at the top of a Mac's screen, and the icon an app can have at its right end.
+
+/// A menu of the menu bar.
+///
+/// The menus App, Edit, View, Window and Help are there already. A `Menu` with one of those titles
+/// adds its items to it, and "App" is the menu named after the app. Any other title is a menu of its own:
+/// "File" stands after the app's, the rest before Window.
+pub struct Menu<Msg> {
+    title: str = "",
+    items: Vec<Item<Msg>> = [],
+}
+
+/// An icon in the menu bar of a Mac, or in the tray of a Linux desktop.
+pub struct Tray<Msg> {
+    /// The path of a picture, 18 points high. On a Mac only its shape counts: macOS draws it in the menu bar's colour.
+    icon: str = "",
+    /// Words beside the icon, or in place of it.
+    title: str = "",
+    /// What it says when the pointer rests on it.
+    tip: str = "",
+    items: Vec<Item<Msg>> = [],
+    /// The message sent by a press on it. The menu then opens with the right button.
+    press: Option<Msg> = .None,
+}
+
+/// Sets the app's menus in the menu bar. Say all of them again when one item changes.
+pub fn System.menus<Msg>(mut s: System<Msg>, move menus: Vec<Menu<Msg>>) { s.own.bar = move menus; ask_for(mut s, .Bar) }
+
+/// Shows the app's icon in the menu bar or the tray, or changes it.
+pub fn System.tray<Msg>(mut s: System<Msg>, move t: Tray<Msg>) { s.own.tray = .Some(move t); ask_for(mut s, .Tray) }
+
+/// Takes that icon away.
+pub fn System.no_tray<Msg>(mut s: System<Msg>) { s.own.tray = .None; ask_for(mut s, .Tray) }
+
+/// What marks the items and menus this package put in the menu bar, so that they can be taken out again.
+priv const OURS: u64 = 1 << 40
+
+/// Puts `menus` in the menu bar in place of those put there before.
+priv fn mac_bar<Msg>(menus: [Menu<Msg>]) needs { Desk } {
+    let bar = msg(app(), "mainMenu")
+    if bar == 0 { return }
+    mac_standard(bar)
+    for i in 0..count(msg(bar, "itemArray")) { unown(msg(msg(bar, "itemAtIndex:", i), "submenu")) }
+    unown(bar)
+    for m in 0..menus.len() {
+        let title = menus[m].title.clone()
+        let of = "bar $m"
+        let had = if title == "App" { msg(bar, "itemAtIndex:", 0) } else { msg(bar, "itemWithTitle:", ns(title)) }
+        if had == 0 || title == "File" {
+            let made = msg(ask(msg(class("NSMenuItem"), "alloc"), "initWithTitle:action:keyEquivalent:", With { a: ns(title), c: ns("") }), "autorelease")
+            let sub = mac_menu(title)
+            let _ = mac_fill(sub, menus[m].items, 0, 0, of)
+            tell(made, "setSubmenu:", sub)
+            tell(made, "setTag:", OURS)
+            // Where there is no Window menu its place is -1, which is past the end.
+            let last = std.num.min(msg(bar, "indexOfItemWithTitle:", ns("Window")), count(msg(bar, "itemArray")))
+            tell(bar, "insertItem:atIndex:", made, if title == "File" { 1 } else { last })
+            continue
+        }
+        // The items go into a menu that is there: the app's after About, the others at the end.
+        let sub = msg(had, "submenu")
+        let draft = mac_menu("")
+        let _ = mac_fill(draft, menus[m].items, 0, 0, of)
+        let at = if title == "App" { 2 } else { count(msg(sub, "itemArray")) }
+        let line = msg(class("NSMenuItem"), "separatorItem")
+        if title == "App" { put(sub, line, at) } else { put(sub, line, at); at += 1 }
+        while count(msg(draft, "itemArray")) > 0 {
+            let it = retained(msg(draft, "itemAtIndex:", 0))
+            tell(draft, "removeItemAtIndex:", 0)
+            put(sub, it, at)
+            tell(it, "release")
+            at += 1
+        }
+    }
+}
+
+/// Puts an item of the app's in a menu of macOS's. Its number stays in the lower half of its tag.
+priv fn put(menu: u64, it: u64, at: u64) needs { Desk } {
+    tell(it, "setTag:", msg(it, "tag") | OURS)
+    tell(menu, "insertItem:atIndex:", it, at)
+}
+
+/// Takes out of `menu` what `put` put there.
+priv fn unown(menu: u64) needs { Desk } {
+    let i = count(msg(menu, "itemArray"))
+    while i > 0 {
+        i -= 1
+        if msg(msg(menu, "itemAtIndex:", i), "tag") & OURS != 0 { tell(menu, "removeItemAtIndex:", i) }
+    }
+}
+
+/// What a Mac's menu bar has and `ui`'s has not: About and Services in the app's menu, and Help.
+priv fn mac_standard(bar: u64) needs { Desk } {
+    if kept("standard") == bar { return }
+    keep("standard", bar)
+    let sub = msg(msg(bar, "itemAtIndex:", 0), "submenu")
+    let name = text_of(msg(sub, "title"))
+    let about = ask(sub, "insertItemWithTitle:action:keyEquivalent:atIndex:", With { a: ns("About $name"), b: sel("orderFrontStandardAboutPanel:"), c: ns(""), d: 0 })
+    tell(about, "setTarget:", app())
+    tell(sub, "insertItem:atIndex:", msg(class("NSMenuItem"), "separatorItem"), 1)
+    let services = mac_menu("Services")
+    let holder = ask(sub, "insertItemWithTitle:action:keyEquivalent:atIndex:", With { a: ns("Services"), c: ns(""), d: 2 })
+    tell(holder, "setSubmenu:", services)
+    tell(app(), "setServicesMenu:", services)
+    tell(sub, "insertItem:atIndex:", msg(class("NSMenuItem"), "separatorItem"), 3)
+    let help = ask(bar, "addItemWithTitle:action:keyEquivalent:", With { a: ns("Help"), c: ns("") })
+    let menu = mac_menu("Help")
+    tell(help, "setSubmenu:", menu)
+    tell(app(), "setHelpMenu:", menu)
+}
+
+/// Shows, changes or takes away the icon in the menu bar.
+priv fn mac_tray<Msg>(tray: Option<Tray<Msg>>) needs { Desk } {
+    let all = msg(class("NSStatusBar"), "systemStatusBar")
+    let had = kept("tray")
+    if tray is .None {
+        if had != 0 { tell(all, "removeStatusItem:", had) }
+        keep("tray", 0)
+        return
+    }
+    // -1.0 is NSVariableStatusItemLength.
+    let it = if had != 0 { had } else { ask(all, "statusItemWithLength:", With { r: NsRect { x: -1.0 } }) }
+    keep("tray", it)
+    if tray is .Some(t) { mac_tray_button(it, t) }
+}
+
+/// What the icon shows and does. `it` is its `NSStatusItem`.
+priv fn mac_tray_button<Msg>(it: u64, t: Tray<Msg>) needs { Desk } {
+    let b = msg(it, "button")
+    tell(b, "setTitle:", ns(t.title))
+    tell(b, "setToolTip:", ns(t.tip))
+    let image = if t.icon.is_empty() { 0 } else { msg(msg(msg(class("NSImage"), "alloc"), "initWithContentsOfFile:", ns(t.icon)), "autorelease") }
+    if image != 0 {
+        let _ = ask(image, "setSize:", With { r: NsRect { x: 18.0, y: 18.0 } })
+        tell(image, "setTemplate:", 1)
+    }
+    tell(b, "setImage:", image)
+    // 2 is NSImageLeft, 1 the image alone.
+    tell(b, "setImagePosition:", if t.title.is_empty() && image != 0 { 1 } else { 2 })
+    let menu = mac_menu("")
+    let _ = mac_fill(menu, t.items, 0, 0, "tray")
+    keep("tray menu", menu)
+    let own = t.press is .Some(_)
+    tell(it, "setMenu:", if own { 0 } else { menu })
+    tell(b, "setTarget:", if own { target() } else { 0 })
+    tell(b, "setAction:", if own { sel("pressed:") } else { 0 })
+    // The left and the right button, each as it is let go.
+    if own { tell(b, "sendActionOn:", 1 << 2 | 1 << 4) }
+}
+
+/// The icon was pressed, and the app takes the press itself: the right button, or Control with the left, opens the menu.
+priv fn tray_pressed() needs { Desk } {
+    let e = msg(app(), "currentEvent")
+    let menu = kept("tray menu")
+    // 4 is NSEventTypeRightMouseUp.
+    if (msg(e, "type") == 4 || msg(e, "modifierFlags") & (1 << 18) != 0) && count(msg(menu, "itemArray")) > 0 {
+        // The item opens its menu on a press only while it has one.
+        let it = kept("tray")
+        tell(it, "setMenu:", menu)
+        tell(msg(it, "button"), "performClick:")
+        tell(it, "setMenu:")
+        return
+    }
+    write_down("tray")
+}

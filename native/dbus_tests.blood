@@ -1,0 +1,65 @@
+namespace native
+
+fn there_and_back(m: Mail) -> Mail fails { std.Malformed } {
+    let b = mail_bytes(m)
+    assert mail_length(b)? == .Some(b.len()) && b.len() >= 16
+    mail_of(b)?
+}
+
+test "a message with every kind of value comes back as it was" {
+    let m = Mail {
+        serial: 7, path: "/a/b", face: "org.example.A", member: "Do", to: "org.example",
+        body: [
+            Var.Byte { n: 3 }, .Bool { on: true }, .I32 { n: -5 }, .U32 { n: 9 }, .I64 { n: -7 }, .U64 { n: 1 << 40 }, .F64 { bits: 0.5f64.to_bits() },
+            text_var("привіт"), .Path { s: "/x" }, .Bytes { b: [1, 2, 3] },
+            dict([pair("a", .Bool { on: false }), pair("list", texts_var(["x", "yy"]))]),
+            .List { of: "(sa(us))", items: [Var.Struct { items: [text_var("Text"), .List { of: "(us)", items: [Var.Struct { items: [Var.U32 { n: 0 }, text_var("*.md")] }] }] }] },
+            .List { of: "t", items: [] },
+        ],
+    }
+    assert there_and_back(m)? == m
+    assert there_and_back(Mail { kind: .Signal, serial: 1, path: "/", face: "a.b", member: "C" })? == Mail { kind: .Signal, serial: 1, path: "/", face: "a.b", member: "C" }
+    let e = Mail { kind: .Error, serial: 2, reply: 40, error: "org.example.No", to: ":1.3", body: [text_var("no")] }
+    assert there_and_back(e)? == e
+}
+
+test "the bytes are those the protocol's own description gives" {
+    // The Hello every connection begins with, as dbus-monitor shows it.
+    let b = mail_bytes(Mail { serial: 1, path: "/org/freedesktop/DBus", face: "org.freedesktop.DBus", member: "Hello", to: "org.freedesktop.DBus" }).into_vec()
+    assert b[0] == 108 && b[1] == 1 && b[3] == 1 && std.bytes.load_u32_le(b, 4) == 0 && std.bytes.load_u32_le(b, 8) == 1
+    assert b.len() % 8 == 0 && std.bytes.load_u32_le(b, 12) == 109
+    assert b[16] == 1 && b[17] == 1 && b[18] == 111 && b[19] == 0 && std.bytes.load_u32_le(b, 20) == 21
+}
+
+test "half a message is waited for, and one that lies is refused" {
+    let b = mail_bytes(Mail { serial: 1, path: "/a", member: "M", body: [text_var("hello")] }).into_vec()
+    for n in 0..b.len() { assert mail_length(b[0..n])? == .None }
+    for i in 0..b.len() {
+        let bad = b[0..b.len()].to_vec()
+        // Whatever it says, reading it ends, with a message or a refusal.
+        for wrong in [0u8, 40, 97, 125, 200, 255] {
+            bad[i] = wrong
+            let _ = try { if mail_length(bad)? is .Some(n) { let _ = mail_of(bad[0..n])? }; true } catch { std.Malformed { .. } => false }
+        }
+    }
+    let big = b[0..16].to_vec()
+    big[7] = 200
+    assert try { let _ = mail_length(big)?; false } catch { std.Malformed { .. } => true }
+}
+
+test "the socket of a bus is read from its address" {
+    assert socket_of("unix:path=/run/user/1000/bus,guid=1") == "/run/user/1000/bus" && socket_of("unix:abstract=/tmp/x;unix:path=/tmp/a%20b") == "/tmp/a b"
+    assert socket_of("unix:abstract=/tmp/dbus-1") == "" && socket_of("tcp:host=localhost") == "" && socket_of("") == ""
+}
+
+test "what a value holds is read whatever stands around it" {
+    let d = any(dict([pair("results", texts_var(["file:///a"])), pair("on", .Bool { on: true })]))
+    assert words_of(value_of(d, "results") ?? .Bool { on: false }) == ["file:///a"] && count_of(value_of(d, "on") ?? .Byte { n: 0 }) == 1 && value_of(d, "no") == .None
+}
+
+test "a type that never ends or is no type is refused" {
+    for bad in ["a()", "()", "{s}", "a{}", "(s", "a", "z", "é"] {
+        let r = Taker { b: [8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        assert try { let _ = take_vars(mut r, bad, 0)?; false } catch { std.Malformed { .. } => true }
+    }
+}

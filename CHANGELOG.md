@@ -21,7 +21,10 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow `./marrow ci` writes runs itself.
 - **Updates**: a look that reaches nobody is tried again after 5, 15 and 30 minutes, and the six hours between looks count
   the time a computer slept. `Updates.open`, `check`, `tick` and `wait_ms` now need `std.sys.Clock` beside what they needed.
-- **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
+- **The system around an app**: `native` has windows kept where they were, the menu bar, context menus, the tray, notifications, the
+  Dock's badge, secrets, files, links, start at login, shortcuts from anywhere and facts about the system, on a Mac and on Linux:
+  [how](https://marrowkit.com/system). It now needs `.Fs`, `.Net`, `.Clock` and C beside what it needed: `marrow add native` writes them.
+- **Examples**: `tasks`, an app to start from, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
 ### If you fetched it before 31 December 2026: names
 

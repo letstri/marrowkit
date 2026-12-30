@@ -1,0 +1,485 @@
+namespace native
+
+// How this package speaks to a Linux desktop: D-Bus, the line every desktop has its services on.
+// The protocol is spoken here itself, over the socket the desktop names, so an app needs no library.
+//
+// A message is a header and a body of typed values. Every value stands at a multiple of its own size.
+
+/// A value of a message.
+@derive(Eq, Show)
+priv enum Var {
+    Byte { n: u8 }
+    Bool { on: bool }
+    I32 { n: i32 }
+    U32 { n: u32 }
+    I64 { n: i64 }
+    U64 { n: u64 }
+    F64 { bits: u64 }
+    Str { s: str }
+    /// The name of an object, as `/org/freedesktop/portal/desktop`.
+    Path { s: str }
+    /// Values of one type. `of` is that type, since the list can be empty.
+    List { of: str, items: Vec<Var> }
+    Bytes { b: Vec<u8> }
+    /// A key and its value: what a dictionary is a list of.
+    Pair { kv: Vec<Var> }
+    Struct { items: Vec<Var> }
+    /// A value that brings its type with it. There is always one.
+    Any { v: Vec<Var> }
+}
+
+priv fn text_var(s: str) -> Var { .Str { s: s.clone() } }
+priv fn any(move v: Var) -> Var { .Any { v: [move v] } }
+priv fn texts_var(all: [str]) -> Var { .List { of: "s", items: [text_var(s) for s in all] } }
+/// A dictionary of names and values of any type, `a{sv}`.
+priv fn dict(move pairs: Vec<Var>) -> Var { .List { of: "{sv}", items: move pairs } }
+priv fn pair(key: str, move v: Var) -> Var { .Pair { kv: [text_var(key), any(move v)] } }
+
+/// The type of a value, as D-Bus writes it.
+priv fn type_of(v: Var) -> str {
+    match v {
+        .Byte { .. } => "y"
+        .Bool { .. } => "b"
+        .I32 { .. } => "i"
+        .U32 { .. } => "u"
+        .I64 { .. } => "x"
+        .U64 { .. } => "t"
+        .F64 { .. } => "d"
+        .Str { .. } => "s"
+        .Path { .. } => "o"
+        .Bytes { .. } => "ay"
+        .List { of, items: _ } => "a$of"
+        .Pair { kv } => "{${types_of(kv)}}"
+        .Struct { items } => "(${types_of(items)})"
+        .Any { .. } => "v"
+    }
+}
+priv fn types_of(all: [Var]) -> str {
+    let out = ""
+    for v in all { out.push(type_of(v)) }
+    out
+}
+
+/// Where values of the type that begins with `c` stand.
+priv fn step_of(c: u8) -> u64 {
+    match c {
+        121 | 103 | 118 => 1
+        110 | 113 => 2
+        98 | 105 | 117 | 115 | 111 | 97 | 104 => 4
+        _ => 8
+    }
+}
+
+priv fn pad(mut out: std.bytes.Bytes, step: u64) { while out.len() % step != 0 { out.push_byte(0) } }
+
+priv fn put_text(mut out: std.bytes.Bytes, s: str) {
+    pad(mut out, 4)
+    out.push_u32_le(s.len().to_u32())
+    out.push_str(s)
+    out.push_byte(0)
+}
+priv fn put_type(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(s.len().to_u8())
+    out.push_str(s)
+    out.push_byte(0)
+}
+
+/// Writes a value after what `out` holds.
+priv fn put_var(mut out: std.bytes.Bytes, v: Var) {
+    match v {
+        .Byte { n } => out.push_byte(n)
+        .Bool { on } => { pad(mut out, 4); out.push_u32_le(if on { 1 } else { 0 }) }
+        .I32 { n } => { pad(mut out, 4); out.push_u32_le(n.cast_unsigned()) }
+        .U32 { n } => { pad(mut out, 4); out.push_u32_le(n) }
+        .I64 { n } => { pad(mut out, 8); out.push_u64_le(n.cast_unsigned()) }
+        .U64 { n } => { pad(mut out, 8); out.push_u64_le(n) }
+        .F64 { bits } => { pad(mut out, 8); out.push_u64_le(bits) }
+        .Str { s } => put_text(mut out, s)
+        .Path { s } => put_text(mut out, s)
+        .Bytes { b } => { pad(mut out, 4); out.push_u32_le(b.len().to_u32()); out.push_bytes(b) }
+        .List { of, items } => {
+            pad(mut out, 4)
+            let at = out.len()
+            out.push_u32_le(0)
+            pad(mut out, step_of(std.bytes.of_str(of)[0]))
+            let from = out.len()
+            for i in items { put_var(mut out, i) }
+            // The length is of the items alone, without the room before the first.
+            out.put_u32_le(at, (out.len() - from).to_u32())
+        }
+        .Pair { kv } => { pad(mut out, 8); for i in kv { put_var(mut out, i) } }
+        .Struct { items } => { pad(mut out, 8); for i in items { put_var(mut out, i) } }
+        .Any { v: one } => { put_type(mut out, type_of(one[0])); put_var(mut out, one[0]) }
+    }
+}
+
+/// Reads values out of `b`, never past its end.
+priv struct Taker {
+    b: Vec<u8>,
+    at: u64 = 0,
+}
+priv fn take_to(mut r: Taker, step: u64) fails { std.Malformed } {
+    while r.at % step != 0 { r.at += 1 }
+    if r.at > r.b.len() { fail std.Malformed { at: r.at } }
+}
+priv fn take_word(mut r: Taker, size: u64) -> u64 fails { std.Malformed } {
+    take_to(mut r, size)?
+    if r.at + size > r.b.len() { fail std.Malformed { at: r.at } }
+    let n: u64 = 0
+    for i in 0..size { n |= r.b[r.at + i].to_u64() << (8 * i) }
+    r.at += size
+    n
+}
+priv fn take_bytes(mut r: Taker, n: u64) -> Vec<u8> fails { std.Malformed } {
+    if n > r.b.len() - r.at { fail std.Malformed { at: r.at } }
+    let out = r.b[r.at..r.at + n].to_vec()
+    r.at += n
+    out
+}
+priv fn take_text(mut r: Taker, short: bool) -> str fails { std.Malformed } {
+    let n = take_word(mut r, if short { 1 } else { 4 })?
+    let b = take_bytes(mut r, n)?
+    let _ = take_bytes(mut r, 1)?
+    std.text.from_utf8_lossy(b)
+}
+
+/// The end of the one type that begins at `from` in `types`.
+priv fn type_end(types: str, from: u64) -> u64 fails { std.Malformed } {
+    let b = std.bytes.of_str(types)
+    let at = from
+    while at < b.len() && b[at] == 97 { at += 1 }
+    if at >= b.len() { fail std.Malformed { at } }
+    if b[at] != 40 && b[at] != 123 { return at + 1 }
+    let deep: u64 = 0
+    while at < b.len() {
+        if b[at] == 40 || b[at] == 123 { deep += 1 }
+        if b[at] == 41 || b[at] == 125 { deep -= 1; if deep == 0 { return at + 1 } }
+        at += 1
+    }
+    fail std.Malformed { at }
+}
+
+/// Reads one value of each type in `types`. `deep` keeps a hostile message from nesting without end.
+priv fn take_vars(mut r: Taker, types: str, deep: u64) -> Vec<Var> fails { std.Malformed } {
+    if deep > 32 || std.bytes.of_str(types).any(|c| c > 127) { fail std.Malformed { at: r.at } }
+    let out: Vec<Var> = []
+    let at: u64 = 0
+    while at < types.len() {
+        let end = type_end(types, at)?
+        out.push(take_var(mut r, types[at..end].clone(), deep)?)
+        at = end
+    }
+    out
+}
+
+priv fn take_var(mut r: Taker, kind: str, deep: u64) -> Var fails { std.Malformed } {
+    let c = std.bytes.of_str(kind)[0]
+    match c {
+        121 => .Byte { n: take_word(mut r, 1)?.to_u8() }
+        98 => .Bool { on: take_word(mut r, 4)? != 0 }
+        105 => .I32 { n: take_word(mut r, 4)?.to_u32().cast_signed() }
+        // A descriptor is not taken: only its number comes, which nothing here uses.
+        117 | 104 => .U32 { n: take_word(mut r, 4)?.to_u32() }
+        110 | 113 => .U32 { n: take_word(mut r, 2)?.to_u32() }
+        120 => .I64 { n: take_word(mut r, 8)?.cast_signed() }
+        116 => .U64 { n: take_word(mut r, 8)? }
+        100 => .F64 { bits: take_word(mut r, 8)? }
+        115 => .Str { s: take_text(mut r, false)? }
+        111 => .Path { s: take_text(mut r, false)? }
+        103 => .Str { s: take_text(mut r, true)? }
+        118 => {
+            let of = take_text(mut r, true)?
+            if of.is_empty() || std.bytes.of_str(of).any(|c| c > 127) || type_end(of, 0)? != of.len() { fail std.Malformed { at: r.at } }
+            .Any { v: [take_var(mut r, of, deep + 1)?] }
+        }
+        97 => {
+            let n = take_word(mut r, 4)?
+            if kind == "ay" { return .Bytes { b: take_bytes(mut r, n)? } }
+            let of = kind[1..kind.len()].clone()
+            take_to(mut r, step_of(std.bytes.of_str(of)[0]))?
+            let end = r.at + n
+            if end > r.b.len() { fail std.Malformed { at: r.at } }
+            let items: Vec<Var> = []
+            while r.at < end { items.push(take_var(mut r, of, deep + 1)?) }
+            .List { of: move of, items: move items }
+        }
+        40 | 123 => {
+            take_to(mut r, 8)?
+            let all = take_vars(mut r, kind[1..kind.len() - 1].clone(), deep + 1)?
+            // A list of nothing would never end, and a pair is always two.
+            if all.is_empty() || c == 123 && all.len() != 2 { fail std.Malformed { at: r.at } }
+            if c == 40 { .Struct { items: move all } } else { .Pair { kv: move all } }
+        }
+        _ => fail std.Malformed { at: r.at }
+    }
+}
+
+/// What a message is.
+@derive(Copy, Eq, Show)
+priv enum MailKind { Call, Answer, Error, Signal }
+
+/// A message.
+@derive(Eq, Show)
+priv struct Mail {
+    kind: MailKind = MailKind.Call,
+    serial: u32 = 0,
+    /// The call it answers.
+    reply: u32 = 0,
+    path: str = "",
+    face: str = "",
+    member: str = "",
+    error: str = "",
+    to: str = "",
+    from: str = "",
+    body: Vec<Var> = [],
+}
+
+priv fn mail_bytes(m: Mail) -> std.bytes.Bytes {
+    let body = std.bytes.Bytes.new()
+    for v in m.body { put_var(mut body, v) }
+    let out = std.bytes.Bytes.new()
+    // "l" for the byte order, the kind, no flags, and the protocol's version.
+    for b in [108u8, match m.kind { .Call => 1u8, .Answer => 2, .Error => 3, .Signal => 4 }, 0, 1] { out.push_byte(b) }
+    out.push_u32_le(body.len().to_u32())
+    out.push_u32_le(m.serial)
+    let fields: Vec<Var> = []
+    for f in [(1u8, m.path.clone()), (2, m.face.clone()), (3, m.member.clone()), (4, m.error.clone()), (6, m.to.clone())] {
+        if !f.1.is_empty() { fields.push(.Struct { items: [Var.Byte { n: f.0 }, any(if f.0 == 1 { .Path { s: f.1.clone() } } else { text_var(f.1) })] }) }
+    }
+    if m.reply != 0 { fields.push(.Struct { items: [Var.Byte { n: 5 }, any(.U32 { n: m.reply })] }) }
+    put_var(mut out, .List { of: "(yv)", items: move fields })
+    let types = types_of(m.body)
+    if !types.is_empty() {
+        // The body's own type, written by hand: its type is a type.
+        pad(mut out, 8)
+        out.push_byte(8)
+        put_type(mut out, "g")
+        put_type(mut out, types)
+        out.put_u32_le(12, (out.len() - 16).to_u32())
+    }
+    pad(mut out, 8)
+    out.push_bytes(body)
+    out
+}
+
+/// How long the message at the start of `b` is, or `.None` while too little of it has come. A
+/// message past 32 MB, or one of the other byte order, is refused.
+priv fn mail_length(b: [u8]) -> Option<u64> fails { std.Malformed } {
+    if b.len() < 16 { return .None }
+    if b[0] != 108 { fail std.Malformed { at: 0 } }
+    let body = std.bytes.load_u32_le(b, 4).to_u64()
+    let fields = std.bytes.load_u32_le(b, 12).to_u64()
+    let n = (16 + fields + 7) / 8 * 8 + body
+    if n > 32 * 1024 * 1024 { fail std.Malformed { at: 4 } }
+    if b.len() < n { .None } else { .Some(n) }
+}
+
+/// Reads one whole message.
+priv fn mail_of(b: [u8]) -> Mail fails { std.Malformed } {
+    let kind: MailKind = match b[1] { 1 => .Call, 2 => .Answer, 3 => .Error, 4 => .Signal, _ => fail std.Malformed { at: 1 } }
+    let m = Mail { kind, serial: std.bytes.load_u32_le(b, 8) }
+    let r = Taker { b: b.to_vec(), at: 12 }
+    let types = ""
+    if take_var(mut r, "a(yv)", 0)? is .List { of: _, items } {
+        for f in items {
+            if f is .Struct { items: two } && two[0] is .Byte { n } && two[1] is .Any { v } {
+                let s = word_of(v[0])
+                match n { 1 => m.path = s, 2 => m.face = s, 3 => m.member = s, 4 => m.error = s, 5 => m.reply = count_of(v[0]).to_u32(), 6 => m.to = s, 7 => m.from = s, 8 => types = s, _ => {} }
+            }
+        }
+    }
+    take_to(mut r, 8)?
+    m.body = take_vars(mut r, types, 0)?
+    m
+}
+
+// What a value holds, whatever stands around it.
+
+/// Its text, or "".
+priv fn word_of(v: Var) -> str {
+    match v { .Str { s } => s.clone(), .Path { s } => s.clone(), .Any { v: one } => word_of(one[0]), _ => "" }
+}
+/// Its number, or 0. A yes is 1.
+priv fn count_of(v: Var) -> i64 {
+    match v {
+        .Byte { n } => n.to_i64()
+        .Bool { on } => if on { 1 } else { 0 }
+        .I32 { n } => n.to_i64()
+        .U32 { n } => n.to_i64()
+        .I64 { n } => n
+        .U64 { n } => std.num.min(n, std.i64.MAX.to_u64()).to_i64()
+        .Any { v: one } => count_of(one[0])
+        _ => 0
+    }
+}
+/// The texts of a list.
+priv fn words_of(v: Var) -> Vec<str> {
+    match v { .List { of: _, items } => [word_of(i) for i in items], .Any { v: one } => words_of(one[0]), _ => [] }
+}
+/// The value of `key` in a dictionary.
+priv fn value_of(v: Var, key: str) -> Option<Var> {
+    match v {
+        .List { of: _, items } => {
+            for i in items { if i is .Pair { kv } && word_of(kv[0]) == key { return .Some(kv[1].clone()) } }
+            .None
+        }
+        .Any { v: one } => value_of(one[0], key)
+        _ => .None
+    }
+}
+priv fn nth_var(m: Mail, i: u64) -> Var { if i < m.body.len() { m.body[i].clone() } else { .Str { s: "" } } }
+
+/// A connection to a bus. One that is not open has -1 for its socket, and every call on it answers `.None`.
+priv struct Bus {
+    raw: i32 = -1,
+    serial: u32 = 0,
+    /// What came and is no whole message yet.
+    part: Vec<u8> = [],
+    /// What came while an answer was waited for.
+    mail: Vec<Mail> = [],
+    /// Its own name there, as ":1.42".
+    name: str = "",
+}
+
+/// The socket of an address such as `unix:path=/run/user/1000/bus,guid=…`. "" for one that is not a path.
+priv fn socket_of(address: str) -> str {
+    for one in address.split(";") {
+        if !one.starts_with("unix:") { continue }
+        let rest = one["unix:".len()..one.len()].clone()
+        for part in rest.split(",") { if part.starts_with("path=") { return unescaped(part["path=".len()..part.len()].clone()) } }
+    }
+    ""
+}
+
+/// Opens a connection to the bus at `path` and says hello.
+priv fn bus_open(path: str) -> Bus needs { std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let b = Bus {}
+    if path.is_empty() { return b }
+    b.raw = try { std.os.into_raw(std.sys.Unix.connect(path)?) } catch { std.sys.IoError { .. } => return b }
+    // The socket itself says who this is, so nothing is told: the daemon asks, and is answered with nothing.
+    if !bus_write(mut b, std.bytes.of_str("\0AUTH EXTERNAL\r\nDATA\r\nBEGIN\r\n")) { return b }
+    let until = std.sys.Clock.now() + SOON
+    while true {
+        // Its words end with the line that says OK; what follows is mail.
+        if find_line(b.part, "OK ") is .Some(end) { b.part = b.part[end..b.part.len()].to_vec(); break }
+        if find_line(b.part, "REJECTED") is .Some(_) || std.sys.Clock.now() > until || !bus_read(mut b) { bus_close(mut b); return b }
+    }
+    if bus_ask(mut b, bus_call("Hello", [])) is .Some(m) { b.name = word_of(nth_var(m, 0)) } else { bus_close(mut b) }
+    b
+}
+
+/// The end of the line that begins with `start`.
+priv fn find_line(b: [u8], start: str) -> Option<u64> {
+    let from: u64 = 0
+    for i in 0..b.len() {
+        if b[i] != 10 { continue }
+        if std.text.from_utf8_lossy(b[from..i]).starts_with(start) { return .Some(i + 1) }
+        from = i + 1
+    }
+    .None
+}
+
+/// How long an answer is waited for: a desktop that is there answers in a few milliseconds.
+priv const SOON: u64 = 2_000_000_000
+
+priv fn bus_close(mut b: Bus) needs { std.sys.Net } {
+    if b.raw < 0 { return }
+    std.sys.Net.close_quiet(std.os.from_raw(b.raw))
+    b.raw = -1
+}
+
+priv fn bus_write(mut b: Bus, bytes: [u8]) -> bool needs { std.sys.Net } {
+    if b.raw < 0 { return false }
+    let fd = std.os.from_raw(b.raw)
+    let well = try { std.sys.Net.set_nonblocking(fd, false)?; std.sys.Net.send(fd, bytes)?; std.sys.Net.set_nonblocking(fd, true)?; true } catch { std.sys.IoError { .. } => false }
+    b.raw = std.os.into_raw(move fd)
+    if !well { bus_close(mut b) }
+    well
+}
+
+/// Takes what has come, waiting a millisecond when nothing has. False when the connection is gone.
+priv fn bus_read(mut b: Bus, wait: bool = true) -> bool needs { std.sys.Net, std.sys.Clock } {
+    if b.raw < 0 { return false }
+    let fd = std.os.from_raw(b.raw)
+    let got = std.bytes.Bytes.new()
+    let n: Option<u64> = try { .Some(std.sys.Net.recv_upto(fd, mut got, 65536)?) } catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { .None } else { .Some(0) } }
+    b.raw = std.os.into_raw(move fd)
+    match n {
+        .None => { if wait { std.sys.Clock.sleep(std.time.millis(1)) } }
+        .Some(0) => { bus_close(mut b); return false }
+        .Some(_) => b.part.append_move(got.into_vec())
+    }
+    true
+}
+
+/// Takes the whole messages out of what has come.
+priv fn bus_sort(mut b: Bus) needs { std.sys.Net } {
+    while true {
+        let well = try {
+            if mail_length(b.part)? is .Some(n) {
+                // A message that cannot be read is left out, and the next one is read.
+                let one = try { Option<Mail>.Some(mail_of(b.part[0..n])?) } catch { std.Malformed { .. } => Option<Mail>.None }
+                if move one is .Some(m) { b.mail.push(move m) }
+                b.part = b.part[n..b.part.len()].to_vec()
+                true
+            } else { return }
+        } catch { std.Malformed { .. } => false }
+        if !well { bus_close(mut b); return }
+    }
+}
+
+/// Sends a message, and answers its number.
+priv fn bus_send(mut b: Bus, move m: Mail) -> u32 needs { std.sys.Net } {
+    b.serial += 1
+    m.serial = b.serial
+    let _ = bus_write(mut b, mail_bytes(m))
+    b.serial
+}
+
+/// Sends a call and waits for its answer. `.None` when none came; an error is an answer of the kind `Error`.
+priv fn bus_ask(mut b: Bus, move m: Mail) -> Option<Mail> needs { std.sys.Net, std.sys.Clock } {
+    if b.raw < 0 { return .None }
+    let serial = bus_send(mut b, move m)
+    let until = std.sys.Clock.now() + SOON
+    let from: u64 = 0
+    while true {
+        bus_sort(mut b)
+        for i in from..b.mail.len() {
+            if (b.mail[i].kind is .Answer | .Error) && b.mail[i].reply == serial {
+                let got = b.mail[i].clone()
+                drop_at(mut b.mail, i)
+                return .Some(move got)
+            }
+        }
+        from = b.mail.len()
+        if std.sys.Clock.now() > until || !bus_read(mut b) { return .None }
+    }
+    .None
+}
+
+/// Everything that came and was not asked for.
+priv fn bus_take(mut b: Bus) -> Vec<Mail> needs { std.sys.Net, std.sys.Clock } {
+    while b.raw >= 0 {
+        let had = b.part.len()
+        if !bus_read(mut b, false) || b.part.len() == had { break }
+    }
+    bus_sort(mut b)
+    std.mem.replace(mut b.mail, [])
+}
+
+/// Where a call goes: the service, its object and which of the object's faces.
+priv struct Far {
+    to: str,
+    path: str,
+    face: str,
+}
+priv fn far(to: str, path: str, face: str) -> Far { Far { to: to.clone(), path: path.clone(), face: face.clone() } }
+
+/// A call to a service.
+priv fn call(move there: Far, member: str, move body: Vec<Var>) -> Mail {
+    Mail { to: there.to.clone(), path: there.path.clone(), face: there.face.clone(), member: member.clone(), body: move body }
+}
+/// A call to the bus itself.
+priv fn bus_call(member: str, move body: Vec<Var>) -> Mail { call(far("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus"), member, move body) }
+/// Asks to be told of a kind of signal.
+priv fn bus_hear(mut b: Bus, rule: str) needs { std.sys.Net } { let _ = bus_send(mut b, bus_call("AddMatch", [text_var("type='signal',$rule")])) }

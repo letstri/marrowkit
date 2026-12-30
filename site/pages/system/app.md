@@ -1,0 +1,56 @@
+---
+title: Your app among others
+line: One copy at a time, links that open it, start at login, and shortcuts from anywhere.
+section: The system
+order: 56
+---
+
+## One copy
+
+`native.first(ID)`, first in `main`, is false when the app runs already. What this copy was opened with has then been handed over, and it ends:
+
+```blood file=examples/system/main.blood line="if !native.first"
+```
+
+The one that runs hears `Opened`.
+
+## Files and links that open it
+
+Say in `ship.blood` which the app opens. `marrow` tells the system:
+
+```blood file=examples/system/ship.blood region=opens
+```
+
+Each comes as `Opened`, with `files` and `links`, whether the app ran before or not. Anyone can write a link, so check what is in it before you do anything.
+
+## Start at login
+
+```blood file=examples/system/calls.blood region=start_with_the_computer
+```
+
+`system.facts.at_login` says whether it does. Ask the person first: put a switch in your settings.
+
+## Keep the computer awake
+
+```blood file=examples/system/calls.blood region=export_film
+```
+
+```blood file=examples/system/calls.blood region=film_is_done
+```
+
+The reason is shown to a person who asks what keeps it awake. `update` hears `Slept` and `Woke` when it sleeps all the same.
+
+## A shortcut from anywhere
+
+```blood file=examples/system/calls.blood region=from_anywhere
+```
+
+It works while another app is in front. `update` hears `Failed` when another app has it already.
+
+## On a Mac
+
+Links, files and starting at login need the packaged app: [make it an application](/start/app).
+
+## On Linux
+
+All of it works. Shortcuts need a desktop that has them for apps, as recent GNOME and KDE do, and there the person agrees to each one first. `cmd` is the Ctrl key.

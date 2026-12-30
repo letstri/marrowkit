@@ -1,0 +1,349 @@
+namespace native
+
+// How this package speaks to macOS. Every call is a message to an Objective-C object, sent with the
+// C functions of the Objective-C runtime. There is no Objective-C file, so an app can still be built
+// for macOS on Linux, and nothing here reads raw memory.
+//
+// What macOS tells comes back through one C function, `native_told`. It is the body of every method
+// of the one class made here, and of every block. It writes down what it was told in a list, which
+// `turn` empties.
+
+/// A rectangle as macOS passes it. `y` counts from the bottom.
+@repr(C)
+@derive(Copy, Eq, Show)
+priv struct NsRect {
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+    w: f64 = 0.0,
+    h: f64 = 0.0,
+}
+
+/// The system calls of this package. An app gives them once, in `main`: `provide { native.Desk }`.
+@target(os: "macos")
+pub extern service Desk {
+    priv fn get_class(name: std.ffi.CStr) -> u64 = "objc_getClass"
+    priv fn get_sel(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    priv fn sel_name(sel: u64) -> Option<str> = "sel_getName"
+    priv fn class_of(obj: u64) -> u64 = "object_getClass"
+    priv fn new_class(parent: u64, name: std.ffi.CStr, extra: u64) -> u64 = "objc_allocateClassPair"
+    priv fn add_class(cls: u64) = "objc_registerClassPair"
+    priv fn add_method(cls: u64, sel: u64, body: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64) -> u64>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    priv fn symbol(handle: i64, name: std.ffi.CStr) -> u64 = "dlsym"
+    // One C function, declared once for each kind of answer. Whole numbers and objects travel in one
+    // set of registers and floating numbers in another, so one declaration serves any mix of them.
+    priv fn send(obj: u64, sel: u64, a: u64, b: u64, c: u64, d: u64, x: f64, y: f64, w: f64, h: f64) -> u64 = "objc_msgSend"
+    priv fn send_f64(obj: u64, sel: u64, a: u64) -> f64 = "objc_msgSend"
+    priv fn send_rect(obj: u64, sel: u64, a: u64, x: f64, y: f64, w: f64, h: f64) -> NsRect = "objc_msgSend"
+    priv fn send_text(obj: u64, sel: u64) -> Option<str> = "objc_msgSend"
+    priv fn send_into(obj: u64, sel: u64, mut into: [u8]) = "objc_msgSend"
+    priv fn send_bytes(obj: u64, sel: u64, bytes: [u8], a: u64) -> u64 = "objc_msgSend"
+    priv fn secret_add(q: u64, out: u64) -> i32 = "SecItemAdd"
+    priv fn secret_find(q: u64, mut out: u64) -> i32 = "SecItemCopyMatching"
+    priv fn secret_update(q: u64, set: u64) -> i32 = "SecItemUpdate"
+    priv fn secret_delete(q: u64) -> i32 = "SecItemDelete"
+    priv fn keychain_ask(may: u8) -> i32 = "SecKeychainSetUserInteractionAllowed"
+    priv fn keychain_may_ask(mut may: u8) -> i32 = "SecKeychainGetUserInteractionAllowed"
+    priv fn keychain_file(path: std.ffi.CStr, mut out: u64) -> i32 = "SecKeychainOpen"
+    priv fn keychain_lock(chain: u64) -> i32 = "SecKeychainLock"
+    priv fn keychain_state(chain: u64, mut state: u32) -> i32 = "SecKeychainGetStatus"
+    // A shortcut that works in front of any app is Carbon's to give.
+    priv fn hotkey_target() -> u64 = "GetApplicationEventTarget"
+    priv fn hotkey_listen(target: u64, body: std.ffi.CFn<fn(u64, u64, u64) -> i32>, n: u64, kinds: u64, about: u64, out: u64) -> i32 = "InstallEventHandler"
+    priv fn hotkey_which(event: u64, name: u32, kind: u32, got: u64, size: u64, wrote: u64, mut out: u64) -> i32 = "GetEventParameter"
+    priv fn hotkey_add(code: u32, held: u32, id: u64, target: u64, options: u32, mut out: u64) -> i32 = "RegisterEventHotKey"
+    priv fn hotkey_remove(key: u64) -> i32 = "UnregisterEventHotKey"
+    priv fn power() -> u64 = "IOPSCopyPowerSourcesInfo"
+    priv fn power_from(info: u64) -> u64 = "IOPSGetProvidingPowerSourceType"
+    priv fn network(allocator: u64, address: u64) -> u64 = "SCNetworkReachabilityCreateWithAddress"
+    priv fn network_flags(of: u64, mut out: u32) -> u8 = "SCNetworkReachabilityGetFlags"
+    // The news the parts of macOS tell each other, for power and network.
+    priv fn darwin() -> u64 = "CFNotificationCenterGetDarwinNotifyCenter"
+    priv fn darwin_listen(center: u64, about: u64, body: std.ffi.CFn<fn(u64, u64, u64, u64, u64)>, name: u64, of: u64, how: u64) = "CFNotificationCenterAddObserver"
+    @c_symbol("native_news")
+    priv fn news_body() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64)>
+    @c_symbol("native_hotkey")
+    priv fn hotkey_body() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("native_told")
+    priv fn told_body() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64) -> u64>
+    @c_symbol("native_answered")
+    priv fn answered_body() -> std.ffi.CFn<fn(u64, u64) -> u64>
+}
+
+// Each way in asks `std.os.target() is .MacOs` in its own `if`. Blood reads that while it builds, and
+// leaves these calls out of a program for Linux.
+
+/// The class called `name`, or 0.
+priv fn class(name: str) -> u64 needs { Desk } {
+    provide { std.mem.Arena } { Desk.get_class(std.ffi.CStr.from_str(name) ?? c"NSObject") }
+}
+
+priv fn sel(name: str) -> u64 needs { Desk } {
+    provide { std.mem.Arena } { Desk.get_sel(std.ffi.CStr.from_str(name) ?? c"self") }
+}
+
+/// Up to four whole numbers or objects, and a point, a size or a rectangle.
+@derive(Copy)
+priv struct With {
+    a: u64 = 0,
+    b: u64 = 0,
+    c: u64 = 0,
+    d: u64 = 0,
+    r: NsRect = NsRect {},
+}
+
+/// Sends `name` to `obj` and answers what it answered. Nothing (0) answers 0.
+priv fn ask(obj: u64, name: str, w: With = With {}) -> u64 needs { Desk } {
+    if obj == 0 { return 0 }
+    Desk.send(obj, sel(name), w.a, w.b, w.c, w.d, w.r.x, w.r.y, w.r.w, w.r.h)
+}
+
+/// `ask` with one argument or none, which is most of them.
+priv fn msg(obj: u64, name: str, a: u64 = 0) -> u64 needs { Desk } { ask(obj, name, With { a }) }
+
+/// `msg` for a method whose answer is not wanted.
+priv fn tell(obj: u64, name: str, a: u64 = 0, b: u64 = 0) needs { Desk } { let _ = ask(obj, name, With { a, b }) }
+
+/// `msg` for a method that answers yes or no: only the lowest byte of the answer counts.
+priv fn yes(obj: u64, name: str, a: u64 = 0) -> bool needs { Desk } { msg(obj, name, a) & 0xFF != 0 }
+
+priv fn rect_of(obj: u64, name: str) -> NsRect needs { Desk } {
+    if obj == 0 { return NsRect {} }
+    Desk.send_rect(obj, sel(name), 0, 0.0, 0.0, 0.0, 0.0)
+}
+
+/// An `NSString` of `text`. It is released with the pool it was made in.
+priv fn ns(text: str) -> u64 needs { Desk } {
+    let raw = msg(class("NSString"), "alloc")
+    // 4 is NSUTF8StringEncoding.
+    msg(Desk.send_bytes(raw, sel("initWithBytes:length:encoding:"), std.bytes.of_str(text), 4), "autorelease")
+}
+
+/// The text of an `NSString`, "" for nothing.
+priv fn text_of(obj: u64) -> str needs { Desk } {
+    if obj == 0 { return "" }
+    Desk.send_text(obj, sel("UTF8String")) ?? ""
+}
+
+priv fn number(n: u64) -> u64 needs { Desk } { msg(class("NSNumber"), "numberWithUnsignedLongLong:", n) }
+priv fn number_of(obj: u64) -> u64 needs { Desk } { msg(obj, "unsignedLongLongValue") }
+
+priv fn list() -> u64 needs { Desk } { msg(class("NSMutableArray"), "array") }
+priv fn count(obj: u64) -> u64 needs { Desk } { msg(obj, "count") }
+priv fn nth(all: u64, i: u64) -> u64 needs { Desk } {
+    if i >= count(all) { return 0 }
+    let one = msg(all, "objectAtIndex:", i)
+    // A list cannot hold nothing, so nothing is written there as this.
+    if one == msg(class("NSNull"), "null") { 0 } else { one }
+}
+
+/// Runs `body` with a pool of its own, which releases what macOS made meanwhile.
+@inline
+priv fn pooled<R>(body: () -> R from { body }) -> R needs { Desk } {
+    let pool = msg(class("NSAutoreleasePool"), "new")
+    defer tell(pool, "drain")
+    body()
+}
+
+/// Loads one of macOS's own frameworks, which gives it its classes.
+priv fn load(name: str) needs { Desk } { tell(msg(class("NSBundle"), "bundleWithPath:", ns("/System/Library/Frameworks/$name.framework")), "load") }
+
+/// The app itself, `NSApp`, or 0 where AppKit is not loaded. `ui` makes it with its first window.
+priv fn app() -> u64 needs { Desk } { msg(class("NSApplication"), "sharedApplication") }
+
+/// What is kept from one turn to the next, by name: the target of the menus, the list of what was
+/// told. It lies in the main thread's own dictionary, since a Blood package has no globals.
+priv fn kept(name: str) -> u64 needs { Desk } { msg(store(), "objectForKey:", ns("native.$name")) }
+priv fn keep(name: str, obj: u64) needs { Desk } {
+    if obj == 0 { tell(store(), "removeObjectForKey:", ns("native.$name")) } else { tell(store(), "setObject:forKey:", obj, ns("native.$name")) }
+}
+priv fn store() -> u64 needs { Desk } { msg(msg(class("NSThread"), "mainThread"), "threadDictionary") }
+
+/// What macOS told and `turn` has not read yet. Each is an array: a name, then two objects.
+priv fn told_list() -> u64 needs { Desk } {
+    let had = kept("told")
+    if had != 0 { return had }
+    let made = list()
+    keep("told", made)
+    made
+}
+
+/// What macOS told since the last call, oldest first. The objects live as long as the pool around the call.
+priv fn take_told() -> Vec<u64> needs { Desk } {
+    let all = told_list()
+    let n = count(all)
+    if n == 0 { return [] }
+    let copy = msg(class("NSArray"), "arrayWithArray:", all)
+    // The whole list: a range is two whole numbers.
+    tell(all, "removeObjectsInRange:", 0, n)
+    [msg(copy, "objectAtIndex:", i) for i in 0..n]
+}
+
+/// Writes down something that was told, and wakes the window's loop.
+priv fn write_down(name: str, a: u64 = 0, b: u64 = 0) needs { Desk } { write_row(target(), ns(name), a, b) }
+
+/// `write_down` on any thread. `to` is `target()`, which only the main thread may look up.
+priv fn write_row(to: u64, name: u64, a: u64, b: u64) needs { Desk } {
+    let row = list()
+    let nothing = msg(class("NSNull"), "null")
+    for x in [name, a, b] { tell(row, "addObject:", if x == 0 { nothing } else { x }) }
+    if yes(class("NSThread"), "isMainThread") { written(row) } else {
+        let _ = ask(to, "performSelectorOnMainThread:withObject:waitUntilDone:", With { a: sel("written:"), b: row })
+    }
+}
+
+priv fn written(row: u64) needs { Desk } {
+    tell(told_list(), "addObject:", row)
+    wake()
+}
+
+/// Ends the wait of the window's loop, with an event that means nothing.
+priv fn wake() needs { Desk } {
+    // 15 is NSEventTypeApplicationDefined.
+    let e = ask(class("NSEvent"), "otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:", With { a: 15 })
+    if e != 0 { tell(app(), "postEvent:atStart:", e) }
+}
+
+/// What macOS calls: each method of the class below.
+@c_fn("native_told")
+priv fn told(this: u64, cmd: u64, a: u64, b: u64, c: u64, d: u64) -> u64 needs { Desk } {
+    if !(std.os.target() is .MacOs) { return 0 }
+    let _ = d
+    pooled() { method(this, Desk.sel_name(cmd) ?? "", a, b, c) }
+}
+
+/// The object macOS sends its messages to, made once: the target of the menus and the delegate of the rest.
+priv fn target() -> u64 needs { Desk } {
+    let had = kept("target")
+    if had != 0 { return had }
+    if class("MarrowNative") == 0 {
+        let cls = Desk.new_class(class("NSObject"), c"MarrowNative", 0)
+        for m in METHODS { learn(cls, m.0, m.1) }
+        Desk.add_class(cls)
+    }
+    let made = msg(class("MarrowNative"), "new")
+    keep("target", made)
+    tell(made, "release")
+    made
+}
+
+/// Gives the class `cls` the method `name`, whose body is `told`. `types` are its Objective-C types:
+/// the answer, the object, the name, the arguments.
+priv fn learn(cls: u64, name: str, types: str) needs { Desk } {
+    provide { std.mem.Arena } { let _ = Desk.add_method(cls, sel(name), Desk.told_body(), std.ffi.CStr.from_str(types) ?? c"v@:") }
+}
+
+priv const METHODS: [(str, str); 10] = [
+    ("written:", "v@:@"),
+    ("picked:", "v@:@"),
+    ("validateMenuItem:", "B@:@"),
+    ("pressed:", "v@:@"),
+    ("windowChanged:", "v@:@"),
+    ("news:", "v@:@"),
+    ("launched:", "v@:@"),
+    ("opened:with:", "v@:@@"),
+    ("userNotificationCenter:willPresentNotification:withCompletionHandler:", "v@:@@@?"),
+    ("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", "v@:@@@?"),
+]
+
+/// One of those methods, called by macOS.
+priv fn method(this: u64, name: str, a: u64, b: u64, c: u64) -> u64 needs { Desk } {
+    match name {
+        "written:" => written(a)
+        "picked:" => write_down("picked", msg(a, "representedObject"), number(msg(a, "tag")))
+        // An item of the app's in one of macOS's own menus is asked about as the menu opens.
+        "validateMenuItem:" => return if text_of(msg(a, "representedObject")).ends_with(OFF) { 0 } else { 1 }
+        "pressed:" => tray_pressed()
+        "windowChanged:" => place_lights(msg(a, "object"))
+        "news:" => write_down("news", msg(a, "name"))
+        "launched:" => mac_hear_opened()
+        "opened:with:" => opened(a)
+        // The app is in front, and the notification is shown all the same: a banner (16), the list (8), the sound (2).
+        "userNotificationCenter:willPresentNotification:withCompletionHandler:" => {
+            tell(msg(class("NSIndexSet"), "indexSetWithIndex:", 26), "enumerateIndexesUsingBlock:", c)
+        }
+        "userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:" => {
+            write_row(this, ns("note"), msg(msg(msg(b, "notification"), "request"), "identifier"), msg(b, "actionIdentifier"))
+            tell(msg(class("NSBlockOperation"), "blockOperationWithBlock:", c), "start")
+        }
+        // What a window's delegate was taught (files.blood).
+        "draggingEntered:" => return if dragged_files(a) == 0 { 0 } else { 1 }
+        "draggingUpdated:" => return if dragged_files(a) == 0 { 0 } else { 1 }
+        "performDragOperation:" => return dropped(this, a)
+        _ => {}
+    }
+    0
+}
+
+/// Has `name` of `center` sent to one of the methods above. `of` is the object it is about, 0 for any.
+priv fn listen(center: u64, name: str, to: str, of: u64 = 0) needs { Desk } {
+    let _ = ask(center, "addObserver:selector:name:object:", With { a: target(), b: sel(to), c: ns(name), d: of })
+}
+
+/// The whole number at `address`, for the few things macOS gives only as an address. The bytes are
+/// read through a data object made over it.
+priv fn word_at(address: u64) -> u64 needs { Desk } {
+    if address == 0 { return 0 }
+    let out: [u8; 8] = [0; 8]
+    Desk.send_into(ask(class("NSData"), "dataWithBytes:length:", With { a: address, b: 8 }), sel("getBytes:length:"), mut out)
+    std.bytes.load_u64_le(out, 0)
+}
+
+/// A data object of `words`, eight bytes each.
+priv fn words(xs: [u64]) -> u64 needs { Desk } {
+    let raw = std.bytes.Bytes.new()
+    for x in xs { raw.push_u64_le(x) }
+    data_of(raw)
+}
+priv fn data_of(bytes: [u8]) -> u64 needs { Desk } { Desk.send_bytes(class("NSData"), sel("dataWithBytes:length:"), bytes, 0) }
+
+/// The bytes of a data object.
+priv fn bytes_of(data: u64) -> Vec<u8> needs { Desk } {
+    let n = msg(data, "length")
+    if n == 0 { return [] }
+    let out: Vec<u8> = Vec.filled(n, 0u8)
+    Desk.send_into(data, sel("getBytes:length:"), mut out)
+    out
+}
+
+/// A block for macOS to call with a yes or a no, which comes to `answered`. `number` is what the
+/// answer is known by.
+///
+/// A block is four words and what it carries: here the number and the target. This one belongs to no
+/// function's stack, so macOS copies only its address. It is never freed: an app asks for few.
+priv fn block(number: u64) -> u64 needs { Desk } {
+    let about = retained(words([0, 48]))
+    // 1 << 28 is BLOCK_IS_GLOBAL.
+    msg(retained(words([Desk.symbol(-2, c"_NSConcreteGlobalBlock"), 1 << 28, Desk.answered_body().raw(), msg(about, "bytes"), number, target()])), "bytes")
+}
+priv fn retained(obj: u64) -> u64 needs { Desk } { msg(obj, "retain") }
+
+/// What macOS calls when a block of `block` is answered. It can be on any thread.
+@c_fn("native_answered")
+priv fn answered(this: u64, well: u64) -> u64 needs { Desk } {
+    if !(std.os.target() is .MacOs) { return 0 }
+    pooled() { write_row(word_at(this + 40), ns("answer"), number(word_at(this + 32)), number(well & 0xFF)) }
+    0
+}
+
+/// What one part of macOS tells another, on the main thread.
+@c_fn("native_news")
+priv fn news(center: u64, about: u64, name: u64, of: u64, info: u64) needs { Desk } {
+    if !(std.os.target() is .MacOs) { return }
+    let _ = (center, about, of, info)
+    pooled() { write_down("news", name) }
+}
+
+/// What marks this package's shortcuts among Carbon's: "MrwN".
+priv const KEYS_SIGN: u64 = 0x4D72_774E
+
+/// A shortcut was pressed, in front of any app.
+@c_fn("native_hotkey")
+priv fn hotkey(next: u64, event: u64, about: u64) -> i32 needs { Desk } {
+    if !(std.os.target() is .MacOs) { return 0 }
+    let _ = (next, about)
+    let id: u64 = 0
+    // "----" and "hkid". -9874 is eventNotHandledErr: another's key.
+    if Desk.hotkey_which(event, 0x2D2D_2D2D, 0x686B_6964, 0, 8, 0, mut id) != 0 || id & 0xFFFF_FFFF != KEYS_SIGN { return -9874 }
+    pooled() { write_down("key", number(id >> 32)) }
+    0
+}
