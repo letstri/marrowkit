@@ -34,7 +34,6 @@ function follow(name: string) {
       if (line.startsWith("cd ")) at = join(at, line.slice(3))
       else if (line.startsWith("blood new ")) run(["sh", "-c", line], (at = tmp), env)
       else if (line.startsWith("marrow ")) { if (line.startsWith("marrow new ")) at = tmp; marrow(line.split(" ").slice(1)) }
-      else if (line === "blood run" && read(join(at, "main.blood")).includes("--where")) holds("the app starts", run(["blood", "run", "--", "--where"], at, env).includes("fonts=true"))
       else if (line === "blood run" && read(join(at, "main.blood")).includes("ui.WindowHost")) { run(["blood", "check"], at, env); run(["blood", "build", "-o", join(tmp, "window")], at, env) }
       else {
         const said = run(["sh", "-c", line], at, env)
@@ -56,7 +55,6 @@ same("the path shows every step of examples/path, in order", path.flatMap((f) =>
 same("the path's commands were run", commands >= 16, true)
 const app = join(tmp, "notes/dist/Notes.app")
 run(["codesign", "--verify", "--strict", "--deep", app])
-holds("the application carries its fonts", existsSync(join(app, "Contents/Resources/fonts")))
 
 const beside = pages.filter((f) => !path.includes(f) && read(join(root, "site/pages", f)).includes(" typed=step"))
 for (const f of beside) follow(f)

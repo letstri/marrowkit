@@ -1,7 +1,7 @@
 ---
 title: The app's own files
 code: native
-line: Where a built app finds its fonts and pictures, and where it may write.
+line: Where a built app finds its pictures, sounds and fonts, and where it may write.
 section: For your app
 order: 43
 ---
@@ -14,9 +14,9 @@ The same package has menus, notifications, passwords and files: [The Mac or Linu
 
 ## A small example
 
-Where a font of yours is, both when you run the app from its source and when it is built:
+Where a sound of yours is, both when you run the app from its source and when it is built:
 
-```blood file=examples/small/files.blood region=font
+```blood file=examples/small/files.blood region=file
 ```
 
 ## Main parts
@@ -29,6 +29,6 @@ Where a font of yours is, both when you run the app from its source and when it 
 
 ## Limits
 
-{{include native/README.md#Its own files}}
+{{include docs/NATIVE.md#Its own files}}
 
 {{every native}}

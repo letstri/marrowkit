@@ -13,21 +13,20 @@ priv const SKELETON_GAP: f32 = 14.0
 /// resource.
 ///
 /// At first it is blank, so that content which arrives quickly never flashes a fallback. Then it
-/// shows a skeleton: as many dithered bars as fit, in the muted colour. Their widths vary in turn,
-/// like the ragged right edge of a paragraph, and they pulse one step every `SKELETON_STEP_NS`
-/// (under Reduce Motion they stay at the middle step). The skeleton only says that something is
+/// shows a skeleton: as many bars as fit. Their widths vary in turn,
+/// like the ragged right edge of a paragraph, and they pulse slowly (not under Reduce Motion). The
+/// skeleton only says that something is
 /// coming. Or it shows `failed`, which is an alert with Retry.
 ///
 /// The area has the same size in every phase, so nothing around it moves when the phase changes.
 /// The bars and the failure fade in. The real content replaces them at once, because it is what the
 /// person was waiting for.
-pub fn suspense_with<Msg>(
+fn suspense_with<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     phase: flow.Phase,
     w: f32,
     h: f32,
-    still: bool,
     t: Theme,
     failed: |mut ui.View<Msg>| -> (),
 ) {
@@ -38,18 +37,21 @@ pub fn suspense_with<Msg>(
                 let bw = w * [1.0f32, 0.9, 0.96, 0.62][k % 4]
                 v.row_at("bar", k, ui.Box { style: appear(mut v), w: .Fill, h: .Fixed { pt: SKELETON_BAR } }) { mut v =>
                     // Under Reduce Motion nothing depends on the clock, so no frames are requested.
-                    if still {
-                        v.canvas_static("ink", ui.Size { w: bw, h: SKELETON_BAR }, |mut c| { prim.dither_box(mut c, 0.0, 0.0, bw, SKELETON_BAR, CELL, 0.25, t.muted) })
-                    } else {
-                        v.canvas("ink", ui.Size { w: bw, h: SKELETON_BAR }, |mut c, _| { prim.dither_box(mut c, 0.0, 0.0, bw, SKELETON_BAR, CELL, [0.125f32, 0.25, 0.375, 0.25][(c.t_ns / SKELETON_STEP_NS % 4)], t.muted) })
-                    }
+                    if t.now.still { v.canvas_static("bar", ui.Size { w: bw, h: SKELETON_BAR }, |mut c| { skeleton_bar(mut c, bw, t, 0.5) }) }
+                    else { v.canvas("bar", ui.Size { w: bw, h: SKELETON_BAR }, |mut c, _| { skeleton_bar(mut c, bw, t, (c.t_ns % SKELETON_NS).to_f32() / SKELETON_NS.to_f32()) }) }
                     v.decorative()
                 }
             }
         }
     }
 }
-priv const SKELETON_STEP_NS: u64 = 240000000
+/// How long a bar takes to grow stronger and weaker again.
+priv const SKELETON_NS: u64 = 1600000000
+
+priv fn skeleton_bar(mut c: ui.canvas.Ctx, w: f32, t: Theme, at: f32) {
+    let ink = t.wash(0.08 + 0.06 * std.f32.abs(at * 2.0 - 1.0))
+    c.line(ui.canvas.Pt.new(0.0, SKELETON_BAR / 2.0), ui.canvas.Pt.new(w, SKELETON_BAR / 2.0), ui.canvas.StrokeStyle { width: SKELETON_BAR, ink })
+}
 
 /// What a `suspense` call may leave out: the room it keeps while there is nothing to show.
 @derive(Copy)
@@ -115,13 +117,13 @@ priv fn suspense_until<Msg: std.Clone, T: std.Clone>(mut v: ui.View<Msg>, key: s
     if phase == .Fallback && !res.is_pending() { prim.wake_at(mut v, res.asked_at + flow.SUSPENSE_DELAY + flow.SUSPENSE_HOLD) }
     if phase == .Shown { return }
     if phase != .Failed {
-        suspense_with(mut v, key, phase, o.w, o.h, t.still, t) { mut _v => }
+        suspense_with(mut v, key, phase, o.w, o.h, t) { mut _v => }
         return
     }
     // The failure, in the room `suspense_with` keeps.
     v.col(key, ui.Box { w: .Fixed { pt: o.w }, h: .Fixed { pt: o.h }, gap: SKELETON_GAP }) { mut v =>
         v.col("failed", ui.Box { style: appear(mut v), w: .Fill }) { mut v =>
-            v.text_box("why", res.error(), .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_MD, SANS), color: .Some(t.muted) }))
+            v.text_box("why", res.error(), .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_MD, t.faces.text), color: .Some(t.muted) }))
             button(mut v, "retry", "Retry", .Some(retry.clone()), t, kind: .Outline, size: .Sm)
         }
     }

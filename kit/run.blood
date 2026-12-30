@@ -6,7 +6,7 @@ namespace app
 //         provide { ui.WindowHost } { run("Notes", 480.0, 520.0, App {}, draw, update) }
 //     }
 //
-// `run` opens the window with the kit's fonts, keeps the `prim.Root` (focus, the ring, the
+// `run` opens the window, keeps the `prim.Root` (focus, the ring, the
 // caret, tooltips, toasts, what is open over the page), draws the root's own parts around the
 // app's `draw`, takes the root's messages before `update`, reads each frame, and sleeps until
 // something is due. An app with a loop of its own does the same by hand: read `run_each`, which
@@ -16,10 +16,11 @@ namespace app
 
 /// What `run` can be told besides the app.
 pub struct RunOpts {
-    /// The light theme, not the dark one.
-    light: bool = false
-    /// The folder the kit's fonts are in, with its last slash.
-    fonts: str = "fonts/"
+    /// The look (theme.blood).
+    theme: Theme = Theme.dark()
+    /// Fonts of the app's own, each a slot from `ui.FACE_USER` (16) up and its file. A theme names the
+    /// slot in its `faces`. With none, text is in the system's.
+    fonts: Vec<(u8, str)> = []
     /// Where the keyboard goes when nothing has it.
     home: ui.Id = ui.Id.none()
     /// How long the loop sleeps when nothing is due, in ms.
@@ -33,7 +34,7 @@ pub struct RunOpts {
 }
 
 /// The app's state with what the entry keeps beside it.
-pub struct Hosted<S, Msg> {
+struct Hosted<S, Msg> {
     app: S,
     root: prim.Root = prim.Root {},
     /// The theme as the root's state makes it now (`Theme.rooted`): the caret's phase, which
@@ -48,8 +49,6 @@ pub struct Hosted<S, Msg> {
     batch: u64 = 0,
     /// File descriptors the loop also wakes for (`Turn.fds`).
     fds: Vec<i32> = [],
-    /// Whether the light theme is on (`Turn.light`).
-    light: bool = false,
 }
 
 /// What the app's own code does once a turn (`run_each`), and what it asks of the loop.
@@ -75,9 +74,13 @@ pub struct Turn<Msg> {
     h: f32 = 0.0,
     /// File descriptors the loop also wakes for, until a later turn says otherwise.
     fds: Vec<i32> = [],
-    /// The light theme, not the dark one. It starts as `RunOpts.light`; an app that follows the
-    /// system's setting writes it here.
-    light: bool = false,
+    /// How the person has set the system up: reduced motion, and scrollbars that are always visible.
+    /// `native` knows both (`System.facts.still` and `.scroll_bars`); what is written here holds until
+    /// a later turn says otherwise.
+    still: bool = false,
+    bars: bool = false,
+    /// The look. It starts as `RunOpts.theme`; write another here to change it while the app runs.
+    theme: Theme,
 }
 
 /// The one window's id.
@@ -86,7 +89,7 @@ priv const RUN_WINDOW: u64 = 0
 /// Runs an app in one window until it is closed. Returns 0, or 2 when the window did not open.
 ///
 /// `draw` lays out the page: it gets the theme of this frame and the root, which some
-/// components read (`page`, `popover`). `on` is the app's `update`. The app's message type
+/// components read (`popover`, `sidebar`). `on` is the app's `update`. The app's message type
 /// carries the root's messages (`prim.Rooted`); they are applied before `on` sees them, so `on`
 /// has nothing to do for them.
 @inline
@@ -117,15 +120,15 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
 ) -> u8 needs { ui.WindowHost } {
     let r = ui.app.Runner.open<u64, Msg>()
     defer r.close()
-    for f in FACES { r.font(f.0, "${o.fonts}${f.1}") }
-    let host = Hosted<S, Msg> { app: move state, light: o.light, theme: if o.light { Theme.light() } else { Theme.dark() }, base: if o.light { Theme.light() } else { Theme.dark() } }
+    for f in o.fonts { r.font(f.0, f.1) }
+    let host = Hosted<S, Msg> { app: move state, theme: o.theme, base: o.theme }
     let pasted: Option<str> = .None
     // Each turn: `next` draws, and hands what the person did to `host_on`. Messages found after
     // the last frame come in by a timer that is due at once, so `on` is called in one place.
     while r.next(mut host, { hh, mut sh =>
         let origin: Option<ui.app.Point> = if o.x is .Some(x) && o.y is .Some(y) { .Some(ui.app.Point { x, y }) } else { .None }
         let kind = ui.app.WindowKind.Standard { initial_size: ui.Size { w, h }, initial_origin: origin, close: if o.ask_close { .Ask } else { .Close } }
-        sh.window_with(RUN_WINDOW, title, ui.app.WindowSpec { kind, theme: if hh.light { .Light } else { .Dark } })
+        sh.window_with(RUN_WINDOW, title, ui.app.WindowSpec { kind, theme: if hh.base.is_dark() { .Dark } else { .Light } })
         if o.ask_close { sh.on_close(prim.Rooted.root<Msg>(prim.RootMsg.CloseAsked)) }
         if !hh.pending.is_empty() { sh.at("kit", hh.batch, prim.Rooted.root<Msg>(prim.RootMsg.Deliver { batch: hh.batch })) }
         // A descriptor that can be read only wakes the loop: `each` then does the reading.
@@ -140,14 +143,12 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         let now = std.perf.now_ns().to_i64()
         // The app's own work.
         let size = r.window(RUN_WINDOW) ?? ui.WindowInfo {}
-        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(RUN_WINDOW), w: size.w, h: size.h, fds: host.fds.clone(), light: host.light }
+        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(RUN_WINDOW), w: size.w, h: size.h, fds: host.fds.clone(), theme: host.base, still: host.root.still, bars: host.root.scrolls.always }
         pasted = .None
         each(mut host.app, mut turn)
         host.fds = turn.fds.clone()
-        if turn.light != host.light {
-            host.light = turn.light
-            host.base = if turn.light { Theme.light() } else { Theme.dark() }
-        }
+        host.base = turn.theme
+        host.root.scrolls.always = turn.bars
 
         // The root reads the frame: where the keyboard is, what closes, what a screen reader is told.
         let .Some(ix) = r.find_slot(RUN_WINDOW) else { continue }
@@ -155,7 +156,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         let layers: Vec<prim.Layer<Msg>> = []
         if move r.take_slot(ix) is .Some(lw) {
             layers = host.root.held_layers(lw.session.scene)
-            out = host.root.frame(mut lw.session.scene, prim.FrameIn { now }, layers, o.home)
+            out = host.root.frame(mut lw.session.scene, prim.FrameIn { now, still: turn.still }, layers, o.home)
             if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
             if turn.copy is .Some(text) { let _ = lw.sh.clipboard_write(text) }
             if turn.paste { pasted = lw.sh.clipboard_read() }
@@ -208,15 +209,13 @@ pub fn Turn.wake_at<Msg>(mut turn: Turn<Msg>, at: i64) {
 ///     }
 ///     let p = probe.open(hosted(App {}), 480.0, 520.0)
 ///
-/// `light` is the theme it is drawn in.
-pub fn hosted<S, Msg>(move app: S, light: bool = false) -> Hosted<S, Msg> {
-    let base = if light { Theme.light() } else { Theme.dark() }
-    Hosted { app, theme: base.clone(), base, light }
+fn hosted<S, Msg>(move app: S, theme: Theme = Theme.dark()) -> Hosted<S, Msg> {
+    Hosted { app, theme, base: theme }
 }
 
 /// One frame of a hosted app, as `run` draws it: the root's parts around the app's `draw`.
 @inline
-pub fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, Msg>, mut v: ui.View<Msg>, draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> ()) {
+fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, Msg>, mut v: ui.View<Msg>, draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> ()) {
     let root = host_under(mut v, h.root, h.theme)
     draw(h.app, mut v, h.theme, h.root)
     host_over(mut v, h.root, h.theme)
@@ -226,7 +225,7 @@ pub fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, 
 /// What `run` does after a frame: the root reads it (where the keyboard is, what Escape and a
 /// press outside close, what is said). Returns the messages it found, for the test to send.
 /// A test calls it where that matters: before Escape, before a press outside, after Tab.
-pub fn hosted_frame<S, Msg: prim.Rooted + std.Clone>(mut h: Hosted<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> Vec<Msg> {
+fn hosted_frame<S, Msg: prim.Rooted + std.Clone>(mut h: Hosted<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> Vec<Msg> {
     let layers: Vec<prim.Layer<Msg>> = h.root.held_layers(scene)
     let out = h.root.frame(mut scene, prim.FrameIn { now }, layers, ui.Id.none())
     h.theme = h.base.rooted(h.root)
@@ -236,7 +235,7 @@ pub fn hosted_frame<S, Msg: prim.Rooted + std.Clone>(mut h: Hosted<S, Msg>, mut 
 /// One message: the root takes its own first, then the app's `on` gets every message, the
 /// root's too, so an app can hear that a popup closed and why.
 @inline
-pub fn host_on<S, Msg: prim.Rooted + std.Clone>(
+fn host_on<S, Msg: prim.Rooted + std.Clone>(
     mut h: Hosted<S, Msg>,
     move m: Msg,
     mut c: ui.Cmds<Msg>,
@@ -263,15 +262,15 @@ pub fn host_on<S, Msg: prim.Rooted + std.Clone>(
 /// Opens the window's root node and declares what comes before the page: the root's keys, and
 /// the backdrop that catches a press outside what is open. `host_over` and `View.end` follow
 /// the page.
-pub fn host_under<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) -> ui.Group {
-    let node = v.open_stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) })
+fn host_under<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) -> ui.Group {
+    let node = v.open_stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.paper) }) })
     let layers: Vec<prim.Layer<Msg>> = r.layers_held()
     prim.root(mut v, r, layers, { move e => prim.Rooted.root<Msg>(e) })
     node
 }
 
 /// What the root draws over the page: the toasts, the tooltip, the focus ring.
-pub fn host_over<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) {
+fn host_over<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) {
     let window = ui.Rect.new(0.0, 0.0, v.width(), v.height())
     toasts(mut v, "toasts", r, t, { move e => prim.Rooted.root<Msg>(e) })
     tip_layer(mut v, r, window, t)
@@ -284,12 +283,12 @@ pub fn host_over<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, r: prim.Root
 priv fn faults_bar<Msg>(mut v: ui.View<Msg>, faults: Vec<str>, t: Theme) {
     if faults.is_empty() { return }
     v.col("faults", ui.Box {
-        style: v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(t.destructive), pad: ui.Insets.all(SPACE_2) }),
+        style: v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(t.danger), pad: ui.Insets.all(SPACE_2) }),
         w: .Fill,
         gap: SPACE_1,
     }) { mut v =>
         for i in 0..faults.len() {
-            v.text_box("fault-$i", "MarrowKit: ${faults[i]}.", .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_SM, SANS_MEDIUM), color: .Some(t.body) }))
+            v.text_box("fault-$i", "MarrowKit: ${faults[i]}.", .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TEXT_SM, t.faces.strong), color: .Some(t.paper) }))
         }
     }
     v.decorative()

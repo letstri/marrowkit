@@ -56,9 +56,9 @@ private() {
     apps='(^|[^A-Za-z])Fina[l]([^A-Za-z]|$)|fina[l]-ui|Fina[l]Marks|~/\.fina[l]|^namespace fina[l]$|[b]loomkit|[-]-bk-'
     makers='claud[e]|code[x]|opena[i]|antigravit[y]|gro[k]|anthropi[c]|postho[g]'
     person='/Users/[A-Za-z]|[/]private/tmp|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z]+'
-    # Every file Git has or would take. The installer and the font licence are others' texts.
+    # Every file Git has or would take. The installer is another's text.
     git ls-files -co --exclude-standard | while IFS= read -r f; do [ ! -f "$f" ] || printf '%s\n' "$f"; done > "$tmp/files"
-    grep -vxE 'install\.sh|fonts/OFL\.txt' "$tmp/files" > "$tmp/ours"
+    grep -vxE 'install\.sh' "$tmp/files" > "$tmp/ours"
     found() { # <list> <what> <grep flags...>
         list=$1; what=$2; shift 2
         if tr '\n' '\0' < "$list" | xargs -0 grep -n "$@" /dev/null >&2; then die "$what (above)"; fi
@@ -73,6 +73,19 @@ private() {
     # Fonts and pictures too: a build can leave its folder in them.
     found "$tmp/ours" "a person's folder in a binary file" -aE -e '/Users/[A-Za-z]'
     if grep -iE "$makers" "$tmp/files" >&2 || grep -E 'Marks|(^|/)marks\.(json|py)$' "$tmp/files" >&2; then die "a file named as a maker's logo (above)"; fi
+
+    # A look is the theme's: elsewhere in the kit a colour, a face or a corner in numbers is a constant with a name.
+    ls kit/*.blood | grep -vE '_tests\.blood$|/theme\.blood$' > "$tmp/looks"
+    if tr '\n' '\0' < "$tmp/looks" | xargs -0 grep -nE 'from_rgb\((0x|[0-9])[^)]*\)|Color \{ *r:|ui\.FACE_[A-Z]|radius: *[0-9.]*[1-9]' | grep -vE '^[^:]*:[0-9]+: *//|(priv|pub) const ' >&2; then die "a component has a look of its own (above): take it from the theme, or give it a name"; fi
+
+    # What an app's author calls is marked pub, and is what the documentation lists. All else can be named by the kit, by a test
+    # or by an app with a loop of its own, and may change without a word. A number that moves here is meant.
+    say "private: the names each library offers"
+    for said in prim:112 route:28 flow:16 form:15 update:13 probe:28 native:60 marrow:17 edit:0 snap:0 kit:375; do
+        p=${said%:*}
+        n=$(ls "$p"/*.blood | grep -v '_tests\.blood$' | xargs cat | grep -cE '^pub (linear )?(fn|struct|enum|const|trait|type) ' || true)
+        [ "$n" = "${said#*:}" ] || die "$p offers $n names, and ${said#*:} are meant: take pub off what only the others need, or change the number in check.sh"
+    done
 
     say "private: one version ($version)"
     for m in */package.blood examples/*/package.blood; do
@@ -111,11 +124,11 @@ consumer() {
         git -c user.name=check -c user.email=check@localhost commit -qm tree
     )
     rev=$(cd "$tmp/repo" && git rev-parse HEAD)
-    awk '/^```blood$/ { on = 1; next } /^```$/ { on = 0 } on && /^Package \{/ { it = 1 } on && it' README.md > "$tmp/consumer.blood"
-    [ -s "$tmp/consumer.blood" ] || die "README.md has no blood block that is the consumer's manifest"
+    awk '/^```blood$/ { on = 1; next } /^```$/ { on = 0 } on && /^Package \{/ { it = 1 } on && it' docs/PACKAGES.md > "$tmp/consumer.blood"
+    [ -s "$tmp/consumer.blood" ] || die "docs/PACKAGES.md has no blood block that is the consumer's manifest"
     sed "s|source: \.Git { url: \"[^\"]*\", [a-z]*: \"[^\"]*\", path: \"\([a-z]*\)\" }|source: .Git { url: \"file://$tmp/repo\", rev: \"$rev\", path: \"\1\" }|" "$tmp/consumer.blood" > "$tmp/app/package.blood"
-    grep -q "file://$tmp/repo" "$tmp/app/package.blood" || die "the README's manifest has no .Git source to point at this tree"
-    grep -q "toolchain: \"$toolchain\"" "$tmp/app/package.blood" || die "the README's manifest does not pin Blood $toolchain"
+    grep -q "file://$tmp/repo" "$tmp/app/package.blood" || die "that manifest has no .Git source to point at this tree"
+    grep -q "toolchain: \"$toolchain\"" "$tmp/app/package.blood" || die "that manifest does not pin Blood $toolchain"
     app=$(name_of "$tmp/app")
     # The package cache is a copy, so the person's own is not written. Its hidden files, and those that
     # end in .blood-tmp-, are what a fetch running beside this has half made.
@@ -127,12 +140,12 @@ consumer() {
 as_app() { (export BLOOD_PKG_CACHE="$tmp/cache" BLOOD_PKG_ALLOW_LOCAL=1; run "$@"); }
 
 desktop() {
-    # Docking's model is for any platform, as prim/README.md says: only dock_ui.blood is of a window.
+    # Docking's model is for any platform, as docs/PRIM.md says: only dock_ui.blood is of a window.
     if grep -nE '(^|[^A-Za-z_."])ui\.[A-Za-z]' prim/tiles.blood prim/strip.blood prim/pan.blood prim/dock.blood prim/flight.blood | grep -vE '^[^:]*:[0-9]+: *//' >&2; then die "docking's model names ui (above)"; fi
     # The tree: every package, and a package for each README block that is an app of its own.
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;
-    #   anything else  a test file of that README's own package, in place of its readme_tests.blood.
+    #   anything else  a test file of that README's own package, in place of its readme_tests.blood; docs/PRIM.md is prim's too.
     deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "form" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
     tree=$tmp/tree
     mkdir "$tree" "$tree/docs" "$tmp/blocks"
@@ -146,10 +159,13 @@ desktop() {
     cp blood-lint.json "$tree/"
     n=0
     runs=""
-    for readme in README.md */README.md; do
+    for readme in */README.md docs/*.md; do
         rm -f "$tmp"/blocks/*
         awk -v dir="$tmp/blocks" '/^```blood$/ { k++; on = 1; next } /^```$/ { on = 0 } on { print > (dir "/" k ".blood") }' "$readme"
-        [ -f "$tmp/blocks/1.blood" ] || die "$readme has no blood block: each README shows its package in use"
+        case $readme in
+            docs/*) p=$(basename "$readme" .md | tr '[:upper:]' '[:lower:]') says=docs_tests ;;
+            *) p=$(dirname "$readme") says=readme_tests; [ -f "$tmp/blocks/1.blood" ] || die "$readme has no blood block: each README shows its package in use" ;;
+        esac
         for b in "$tmp"/blocks/*.blood; do
             [ -f "$b" ] || continue
             case $(sed -n 1p "$b") in
@@ -158,7 +174,7 @@ desktop() {
                     d=$tree/docs/d$n
                     mkdir "$d"
                     sed "1s/.*/namespace d$n/" "$b" > "$d/main.blood"
-                    [ "$readme" != kit/README.md ] || kit_into "$d/kit" "d$n"
+                    [ "$p" != kit ] || kit_into "$d/kit" "d$n"
                     entry=""
                     if grep -q '^pub fn main()' "$b"; then
                         entry="entry: \"d$n.main\", "
@@ -168,9 +184,8 @@ desktop() {
                     ;;
                 "Package {"*) ;;
                 *)
-                    p=$(dirname "$readme")
                     [ -f "$tree/$p/package.blood" ] || die "$readme: a blood block that is not a package's test must begin with a namespace line or Package {"
-                    { printf 'namespace %s\n\n' "$p"; cat "$b"; } > "$tree/$p/readme_tests.blood"
+                    { printf 'namespace %s\n\n' "$p"; cat "$b"; } > "$tree/$p/$says.blood"
                     ;;
             esac
         done
@@ -178,7 +193,7 @@ desktop() {
     [ "$n" -gt 0 ] || die "no README block was found"
     printf 'Workspace { members: [%s"docs/*"], toolchain: "%s" }\n' "$members" "$toolchain" > "$tree/workspace.blood"
 
-    say "desktop: the packages, the kit and $n README programs: lock, check, test, lint"
+    say "desktop: the packages, the kit and $n programs of the READMEs and docs: lock, check, test, lint"
     (
         cd "$tree"
         run blood pkg lock
@@ -251,7 +266,7 @@ example() {
         lint "$e"
         if [ -f "$e/specimens_tests.blood" ]; then
             # A signature may run over several lines: each is read as one.
-            for c in $(awk '/^pub fn /{s=$0; while (s ~ /[(,]$/ && (getline l) > 0) s = s " " l; print s}' kit/*.blood | sed -nE 's/^pub fn ([a-z_]+)<.*(: Msg[,)]|Option<Msg>|Ask<Msg>|-> Msg[,)]).*/\1/p'); do
+            for c in $(awk '/^(pub )?fn /{s=$0; while (s ~ /[(,]$/ && (getline l) > 0) s = s " " l; print s}' kit/*.blood | sed -nE 's/^(pub )?fn ([a-z_]+)<.*(: Msg[,)]|Option<Msg>|Ask<Msg>|-> Msg[,)]).*/\2/p'); do
                 grep -qE "(^|[^a-z_])$c([^a-z_]|$)" "$e/specimens_tests.blood" || die "kit/: $c takes a message and does not stand on the bench of $e/specimens_tests.blood"
             done
         fi
@@ -287,11 +302,10 @@ ship() {
     run codesign --verify --strict --deep "$made"
     codesign --display --verbose=4 "$made" 2>&1 | grep -q 'flags=.*runtime' || die "the bundle is not under the hardened runtime"
     [ "$(plutil -extract CFBundleShortVersionString raw "$made/Contents/Info.plist")" = "$version" ] || die "the bundle is not version $version"
-    # Out of its folder it still finds what it carries.
-    (cd / && "$made/Contents/MacOS/tasks" --where) | grep -q "^bundled=true resources=$made/Contents/Resources/ fonts=true$" || die "the bundle does not find its fonts"
     # The screen of everything, which shows what only an application can do, is one too.
     run examples/everything/marrow build --app --dist "$tmp/dist-everything"
-    (cd / && "$tmp/dist-everything/Everything.app/Contents/MacOS/everything" --where) | grep -q "^bundled=true fonts=$tmp/dist-everything/Everything.app/Contents/Resources/fonts/ found=true$" || die "the bundle of examples/everything does not find its fonts"
+    # Out of its folder it still knows where what it carries is.
+    (cd / && "$tmp/dist-everything/Everything.app/Contents/MacOS/everything" --where) | grep -q "^bundled=true resources=$tmp/dist-everything/Everything.app/Contents/Resources/$" || die "the bundle of examples/everything does not find its resources"
     # What people download holds that same bundle: the zip, and the disk image with its layout.
     (cd "$dist" && run shasum -a 256 -c SHA256SUMS.txt)
     mkdir "$tmp/unzipped"

@@ -12,7 +12,7 @@ In code this package is `update`. [Update it](/start/updates) puts it in an app.
 
 ## A small example
 
-{{include update/README.md#Two places}}
+{{include docs/UPDATE.md#Two places}}
 
 ## Main parts
 
@@ -26,8 +26,16 @@ In code this package is `update`. [Update it](/start/updates) puts it in an app.
 | [`State`](/packages/update/all#state), [`State.words`](/packages/update/all#state-words) | what there is to tell, in a sentence |
 | [`Settings`](/packages/update/all#settings) | when it looks |
 
+## What it needs of the app
+
+{{include docs/UPDATE.md#What it needs of the app}}
+
+## On Linux
+
+{{include docs/UPDATE.md#On Linux}}
+
 ## Limits
 
-{{include update/README.md#Limits}}
+{{include docs/UPDATE.md#Limits}}
 
 {{every update}}

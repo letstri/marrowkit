@@ -10,11 +10,11 @@ order: 74
 
 ## Commands
 
-{{include marrow/README.md#The command}}
+{{include docs/MARROW.md#The command}}
 
 ## ship.blood
 
-{{include marrow/README.md#The description}}
+{{include docs/MARROW.md#The description}}
 
 ## Every field
 
@@ -22,4 +22,4 @@ order: 74
 
 ## Limits
 
-{{include marrow/README.md#Limits}}
+{{include docs/MARROW.md#Limits}}

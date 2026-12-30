@@ -1,14 +1,18 @@
 import { files, read, there } from "./files.ts"
 
-// What MarrowKit is made of, a layer over another. What each needs is README.md's table, and how a
+// What MarrowKit is made of, a layer over another. What each needs is the table of docs/PACKAGES.md, and how a
 // package is taken alone is all/package.blood: a package in no layer, or in two, stops the build.
 
 export type Layer = { id: string; name: string; line: string; only?: string; on: string[]; parts: { name: string; code?: string; to: string; line: string }[] }
 
 /** The packages are the members of the workspace that have a README of their own; seal is a program of a signer's, which no app takes. */
 const all = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`) && n !== "seal")
-/** Those an app calls. marrow is a command, with a page of its own. */
+/** Those an app may fetch. marrow is a command, with a page of its own. */
 export const PACKAGES = all.filter((n) => n !== "marrow")
+/** Those only MarrowKit itself stands on: they have no page. */
+const INNER = ["edit", "snap"]
+/** Those an app's author calls. */
+export const OFFERED = PACKAGES.filter((n) => !INNER.includes(n))
 const pkg = (code: string, line: string) => ({ name: code, code, to: "/packages/" + code, line })
 const LAYERS: Omit<Layer, "on">[] = [
   { id: "release", name: "Release", line: "Turns the app into one people download.", only: "your app exists and has to be shipped", parts: [
@@ -17,26 +21,26 @@ const LAYERS: Omit<Layer, "on">[] = [
   ] },
   { id: "app", name: "Your app", line: "Your state and your screens.", parts: [{ name: "Notes", to: "/start", line: "the app the path builds" }] },
   { id: "components", name: "Components", line: "Buttons, menus, tables, drawn. You copy the files and own them.", only: "you want controls that are finished", parts: [{ name: "All components", code: "kit", to: "/components", line: "a folder in your app" }] },
-  { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging"), pkg("edit", "a text with a caret and undo")] },
+  { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging")] },
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [
     pkg("flow", "what has to be waited for"), pkg("route", "screens, and the way back"), pkg("form", "when an error shows"),
   ] },
-  { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("probe", "presses, types and reads"), pkg("snap", "draws a screen to a file")] },
+  { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("probe", "presses, types and reads")] },
   { id: "blood", name: "Blood", line: "The language, its windows and its drawing. Not ours.", parts: [{ name: "Windows and drawing", code: "ui", to: "https://github.com/anomalyco/blood", line: "a package of Blood" }] },
 ]
 
-/** What README.md's table says a package needs. */
-const needs = (name: string) => [...(new RegExp(`^\\| \\[${name}\\]\\(.* \\| ([^|]+) \\|$`, "m").exec(read("README.md"))?.[1] ?? "").matchAll(/`([\w.]+)`/g)].map((m) => m[1])
+/** What the table of docs/PACKAGES.md says a package needs. */
+const needs = (name: string) => [...(new RegExp(`^\\| \\[${name}\\]\\(.* \\| ([^|]+) \\|$`, "m").exec(read("docs/PACKAGES.md"))?.[1] ?? "").matchAll(/`([\w.]+)`/g)].map((m) => m[1])
 
 export const layers: Layer[] = LAYERS.map((l) => {
   const mine = l.parts.map((p) => p.code ?? p.name)
   const on = [...new Set(mine.flatMap(needs).filter((n) => !mine.includes(n)).map((n) => LAYERS.find((l) => l.parts.some((p) => p.code === n && p.to.startsWith("/packages/")))?.name ?? "Blood"))].filter((n) => n !== l.name)
   return { ...l, on: on.sort((a, b) => Number(b === "Blood") - Number(a === "Blood")) }
 })
-for (const n of all) if (layers.flatMap((l) => l.parts).filter((p) => p.code === n).length !== 1) throw new Error(`gen/layers.ts: ${n} is not in one layer`)
+for (const n of all) if (!INNER.includes(n)) if (layers.flatMap((l) => l.parts).filter((p) => p.code === n).length !== 1) throw new Error(`gen/layers.ts: ${n} is not in one layer`)
 
-/** The address packages are fetched from, as README.md's manifest has it. */
-const url = /source: \.Git \{ url: "(https:[^"]+)"/.exec(read("README.md"))![1]
+/** The address packages are fetched from, as the manifest of docs/PACKAGES.md has it. */
+const url = /source: \.Git \{ url: "(https:[^"]+)"/.exec(read("docs/PACKAGES.md"))![1]
 /** The repository's page. */
 export const repo = url.replace(/\.git$/, "")
 const lines = read("all/package.blood").split("\n").map((l) => l.trim())
