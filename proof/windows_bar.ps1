@@ -107,7 +107,7 @@ function TitleBar {
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
     Pull ($n.L + 400) ($n.T + 20) 200 60
   }
-  Step 'own: over the middle button, where Windows 11 opens the snap layouts (a picture; the runner's Windows opens none)' {
+  Step 'own: over the middle button, where Windows 11 opens the snap layouts (a picture; a Windows Server opens none)' {
     $o = [Win]::Outer($h); [Win]::SetCursorPos($o.R - 72, $o.T + 14) | Out-Null; Start-Sleep -Milliseconds 100; [Win]::SetCursorPos($o.R - 69, $o.T + 15) | Out-Null
     Start-Sleep 2; Shot (Join-Path $out 'own-snap.png'); [Win]::SetCursorPos($o.L + 300, $o.T + 200) | Out-Null; Start-Sleep 1
   }
