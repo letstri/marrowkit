@@ -46,16 +46,14 @@ press 44
 until_it 'its middle button fills the screen' has MAXIMIZED_VERT
 press 44
 until_it 'and gives its size back' lacks MAXIMIZED
-# The desktop fills it, as by its own key: the app has to see that, and its button to end it. An older xdotool has no word for it.
-if xdotool help 2>&1 | grep -q windowstate; then
-    sleep 0.5
-    xdotool windowstate --add FULLSCREEN "$win"
-    until_it 'the desktop gives it the full screen' has FULLSCREEN
-    sleep 0.5
-    press 44
-    until_it 'its middle button ends that' lacks FULLSCREEN
-    sleep 0.5
-fi
+# The desktop gives it the full screen, as by its own key: the app has to see that, and its button to end it.
+sleep 0.5
+python3 "$(dirname "$0")/full.py" "$win"
+until_it 'the desktop gives it the full screen' has FULLSCREEN
+sleep 0.5
+press 44
+until_it 'its middle button ends that' lacks FULLSCREEN
+sleep 0.5
 press 70
 until_it 'its first button minimises it' has Iconic
 gdbus call --session -d com.example.marrowkit-everything -o /com/example/marrowkit_everything -m org.freedesktop.Application.Activate "{}" >/dev/null
