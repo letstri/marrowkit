@@ -27,12 +27,12 @@ Then once before the loop, and in each turn of it:
 ```blood file=examples/path/9-updates/main.blood line="let updates"
 ```
 
-```blood file=examples/path/9-updates/main.blood line="if updates.tick" until="// Then the root"
+```blood file=examples/path/9-updates/main.blood line="if updates.tick" until="turn.wait_ms = updates"
 ```
 
 It looks 20 seconds after the app starts and every six hours (sooner again after a look that reached nobody, and soon after the computer wakes), and proves that you made what it found. The window only shows what it says:
 
-```blood file=examples/path/9-updates/app.blood line="if !a.news" until='v.row("add"'
+```blood file=examples/path/9-updates/app.blood line="if !a.news" until='v.row("tools"'
 ```
 
 ## Build it

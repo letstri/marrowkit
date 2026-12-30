@@ -55,7 +55,8 @@ const marked = new Marked({
       const row = (cells: typeof t.header, tag: string) => `<tr>${cells.map((c, i) => (tag === "td" && i === 0 ? `<th scope="row">${this.parser.parseInline(c.tokens)}</th>` : `<${tag}${tag === "th" ? ' scope="col"' : ""}>${this.parser.parseInline(c.tokens)}</${tag}>`)).join("")}</tr>`
       return `<div class="scroll" role="region" aria-label="Table" tabindex="0"><table><thead>${row(t.header, "th")}</thead><tbody>${t.rows.map((r) => row(r, "td")).join("")}</tbody></table></div>`
     },
-    code({ text, lang }) { const [of = "text"] = (lang ?? "").split(" ").filter(Boolean); return `<pre class="scroll" tabindex="0"><code data-lang="${of}">${coloured(text, of).join("\n")}</code></pre>` },
+    // Lines set in by four spaces, as a doc comment shows a call, are Blood; a fence says its own language.
+    code({ text, lang, codeBlockStyle }) { const [of = codeBlockStyle === "indented" ? "blood" : "text"] = (lang ?? "").split(" ").filter(Boolean); return `<pre class="scroll" tabindex="0"><code data-lang="${of}">${coloured(text, of).join("\n")}</code></pre>` },
   },
 })
 export const html = (text: string) => marked.parse(text, { async: false }).trim()

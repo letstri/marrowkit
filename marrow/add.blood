@@ -8,7 +8,7 @@ priv const KIT_LOCK: str = "kit/kit.lock"
 
 /// What gives a Blood program a window.
 priv const ADD_UI: str = "blood pkg add ui --allow-ffi --allow-callback=blood_ui_live_relayout_cb && blood pkg add ui.app --allow-ffi"
-priv const LOOP_PAGE: str = "https://marrowkit.com/start/components#the-window-s-loop"
+priv const RUN_PAGE: str = "https://marrowkit.com/start/components#run-it-with-the-kit"
 
 /// A file to be put in the app: its path there, what it would hold, and how that compares with what is there.
 priv struct Put { path: str, bytes: Vec<u8>, standing: Standing = Standing.Absent }
@@ -73,13 +73,13 @@ priv fn put_files(dir: str, files: Vec<Put>) needs { std.sys.Fs, std.sys.Process
 }
 
 /// Something `add` can bring: a component and the kit's file it is in, or a package, whose `file` is "".
-priv struct Offer { name: str, file: str = "", does: str }
+priv struct Offer { name: str, file: str = "", does: str, listed: bool = true }
 
 priv fn offers(kit: Kit) -> Vec<Offer> {
     let out = said_of(kit, "component").map(|l| Offer { name: l[0].clone(), file: l[1].clone(), does: std.text.join(l.slice(2, l.len()), " ") })
     out.sort_by_key(|o| o.name.clone())
     for l in said_of(kit, "package") {
-        if l[1] == "kit" { out.push(Offer { name: l[0].clone(), does: std.text.join(l.slice(4, l.len()), " ") }) }
+        if l[1] == "kit" { out.push(Offer { name: l[0].clone(), does: std.text.join(l.slice(4, l.len()), " "), listed: !list_of(l[3]).contains("unlisted") }) }
     }
     out
 }
@@ -87,7 +87,7 @@ priv fn offers(kit: Kit) -> Vec<Offer> {
 /// What can be added, a line each; what the app has is marked.
 priv fn list_offers(kit: Kit, dir: str, json: bool) needs { std.sys.Fs, std.sys.Stdio } {
     let manifest = read_or_empty("$dir/package.blood")
-    let all = offers(kit)
+    let all = offers(kit).filter(|o| o.listed)
     let here = all.map(|o| if o.file.is_empty() { depends_on(manifest, o.name) } else { exists("$dir/kit/${o.file}") })
     if json {
         let items: Vec<str> = []
@@ -114,7 +114,7 @@ priv fn asked_for(kit: Kit, args: Vec<str>) -> Vec<Offer> fails { Stop } {
         if a.starts_with("--") { continue }
         let name = a.lower().replace("-", "_")
         let at = known.find_index(|o| o.name == name) ?? {
-            let near = nearest(name, known.map(|o| o.name.clone()))
+            let near = nearest(name, known.filter(|o| o.listed).map(|o| o.name.clone()))
             fail Stop { why: "there is no component or package $a", code: 2, next: if near.is_empty() { "marrow add, which lists them" } else { "marrow add $near, if that is what you mean; marrow add lists them all" } }
         }
         out.push(known[at].clone())
@@ -207,6 +207,10 @@ priv fn add(c: Ctx, boot: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     if !lock_text.is_empty() && !lock_text.contains("\nkit $KIT_SUM\n") {
         for f in given { if f.0.starts_with("kit/") && !kit_bytes(kit, f.0).is_empty() { wanted.push(f.0[4..f.0.len()].clone()) } }
     }
+    // The kit's `run` comes with the first component, for the window that has yet to be opened by it.
+    let opens = said_of(kit, "run")[0].clone()
+    let by_kit = wired(c.dir)
+    if !by_kit { wanted.push(opens[0].clone()) }
     let names = with_needs(kit, wanted)
     let files = kit_files(kit, names, c.entry[0..c.entry.rfind(".") ?? c.entry.len()].clone())
     for i in 0..files.len() {
@@ -219,7 +223,6 @@ priv fn add(c: Ctx, boot: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     let kept = settle(c, mut files)?
 
     for l in said_of(kit, "file") { if names.contains(l[0]) { packages.append_cloned(list_of(l[2])) } }
-    let space = c.entry[0..c.entry.rfind(".") ?? c.entry.len()].clone()
     add_packages(c, kit, packages, boot)?
     put_files(c.dir, files.filter(|f| f.standing == .Absent || f.standing == .Older || f.standing == .Changed))?
     let sums = given.filter(|g| !files.any(|f| f.path == g.0))
@@ -233,41 +236,19 @@ priv fn add(c: Ctx, boot: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     for a in asked {
         if !a.file.is_empty() { say("${a.name} is in kit/${a.file}. How to call it: https://marrowkit.com/components/${a.name.replace("_", "-")}") }
     }
-    wire(c.dir, space, kit, packages.contains("prim"))?
+    if !by_kit {
+        say("Once, by hand: open the window with the kit's run, which loads the fonts and carries menus, dialogs and the keyboard:")
+        say("    ${std.text.join(opens.slice(1, opens.len()), " ")}")
+        say("Msg gets one variant for it. Both, to copy: $RUN_PAGE")
+    }
     if exists("${c.dir}/ship.blood") && !strip_comments_and_spaces(read_or_empty("${c.dir}/ship.blood")).contains("from:\"fonts\"") {
         say("For the application to carry the fonts, ship.blood says: resources: [marrow.Res { from: \"fonts\", to: \"fonts\" }]")
     }
 }
 
-/// The app's own sources that hold `text`, a line each as grep gives them: the path in the app, the line's number, the line.
-priv fn lines_with(dir: str, text: str) -> Vec<str> needs { std.sys.Process } {
-    capture(["grep", "-rnF", "--include=*.blood", "--exclude-dir=kit", "--exclude-dir=.blood", "--exclude-dir=.git", "-e", text.clone(), "."], dir).split("\n").filter(|l| !l.is_empty())
-}
-
-/// What a window with components needs once: the fonts, put in after the one line that opens it, where that is plain, and the loop
-/// that follows the keyboard, which only a person can write and is pointed to.
-priv fn wire(dir: str, space: str, kit: Kit, moves: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let fonts = said_of(kit, "fonts").map(|l| std.text.join(l, " "))
-    let has_fonts = fonts.is_empty() || !lines_with(dir, "FACES").is_empty()
-    let opens = lines_with(dir, "ui.app.Runner.open")
-    if !has_fonts && opens.len() == 1 {
-        let parts = opens[0].split(":")
-        let file = "$dir/${parts[0]}"
-        let line = opens[0][parts[0].len() + parts[1].len() + 2..opens[0].len()].clone()
-        let name = line.trim().split(" ")
-        let text = read(file)?
-        if name.len() > 3 && name[0] == "let" && name[2] == "=" && line.trim().ends_with("()") && text.starts_with("namespace $space\n") && text.split(line).len() == 2 {
-            let indent = line[0..line.find("let") ?? 0].clone()
-            let put_in = fonts[0].replace(" r.font(", " ${name[1]}.font(")
-            put_text(file, text.replace(line, "$line\n$indent$put_in"))?
-            say("  + ${parts[0][2..parts[0].len()]}: $put_in")
-            has_fonts = true
-        }
-    }
-    let loops = said_of(kit, "loop")
-    let has_loop = !moves || loops.is_empty() || !lines_with(dir, loops[0][0]).is_empty()
-    if has_fonts && has_loop { return }
-    say("Once, by hand: ${if has_fonts { "the keyboard needs" } else if has_loop { "the fonts need" } else { "the fonts and the keyboard need" }} a few lines where the window opens: $LOOP_PAGE")
+/// Whether the app's own sources carry the messages of the kit, as an app does that opens its window with the kit's `run`.
+priv fn wired(dir: str) -> bool needs { std.sys.Process } {
+    !capture(["grep", "-rlF", "--include=*.blood", "--exclude-dir=kit", "--exclude-dir=.blood", "--exclude-dir=.git", "-e", "prim.Rooted for", "."], dir).is_empty()
 }
 
 priv fn tell_added(asked: Vec<Offer>) needs { std.sys.Fs, std.sys.Env } { tell("{\"added\":${std.json.encode(asked.map(|a| a.name.clone()))}}") }

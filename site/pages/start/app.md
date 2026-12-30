@@ -18,9 +18,12 @@ marrow add native
 
 ## Find its files
 
-`main.blood` asks where the fonts are, and where the notes go:
+`main.blood` asks where the notes go, and where the fonts are:
 
-```blood file=examples/path/8-pack/main.blood line="let files" to="let kept"
+```blood file=examples/path/8-pack/main.blood line="let kept = flow.Kept"
+```
+
+```blood file=examples/path/8-pack/main.blood line="}, RunOpts"
 ```
 
 `ID` is what macOS knows the app by. Use an address of yours turned around, and never change it once people have the app:

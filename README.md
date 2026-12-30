@@ -38,7 +38,6 @@ Package {
     entry: "myapp.main"
     toolchain: "0.0.26"
     deps: [
-        Dep { name: "rx", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "rx" } }
         Dep { name: "route", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "route" } }
         Dep { name: "flow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "flow" }, caps: [.Fs, .Process] }
         Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
@@ -68,7 +67,6 @@ go. `caps` is what the app lets a package touch.
 
 | Package | What it gives | Depends on |
 | --- | --- | --- |
-| [rx](rx) | signals, memos and effects by revision | `std` |
 | [route](route) | typed routes, params, guards, history | `std` |
 | [flow](flow) | fetched values, child processes, small kept files, stepped motion | `std` |
 | [edit](edit) | the model of a text editor | `ui.doc` |
@@ -80,20 +78,20 @@ go. `caps` is what the app lets a package touch.
 | [marrow](marrow) | an app built, signed, notarized and packaged | `std`, `update` |
 | [kit](kit), copied | the components, in two themes | `ui`, `motion`, `md`, `flow`, `prim`, `edit` |
 
-A package names only what its row lists. `rx`, `route` and `flow` run on a server or in a terminal program as they are.
+A package names only what its row lists. `route` and `flow` run on a server or in a terminal program as they are.
 
 ## Known limits
 
 - **Young.** Blood changes quickly and MarrowKit changes with it: until both reach 1.0, any release may break an API. An app keeps the versions it pins until you update them; [CHANGELOG.md](CHANGELOG.md) says what to edit.
-- **What has been used for real.** One application runs on `flow`, `edit`, `prim`, part of the kit, one-entry `route.History` and
-  `rx.Stamp`, and is released and updated with `marrow` and `update`. Signals, memos, route patterns, guards, `snap` and the
+- **What has been used for real.** One application runs on `flow`, `edit`, `prim`, part of the kit and one-entry `route.History`, and
+  is released and updated with `marrow` and `update`. Route patterns, guards, `snap` and the
   kit's newer components have been used by tests and the examples only.
 - **Looks are not tested.** Tests open no window: how a component looks on a screen is for your eye.
-- **`rx` runs nothing on a write.** You call your derive function after each update. [Why](rx/README.md).
 - **`prim`, `probe` and `snap` read parts of `ui` that it does not promise.** An upgrade of Blood can break them; each README says
   what is read.
-- **`prim` is connected by hand**: a value, a call in `draw`, one after each frame, one in `update`. [How](prim/README.md).
-- **Package names are short.** An app cannot also depend on another package called `rx`, `route`, `flow`, `edit`, `prim`, `probe`,
+- **The kit's `run` owns the window's loop.** An app with a loop of its own connects `prim` by hand: a value, a call in `draw`, one
+  after each frame, one in `update`. [How](prim/README.md).
+- **Package names are short.** An app cannot also depend on another package called `route`, `flow`, `edit`, `prim`, `probe`,
   `snap`, `native`, `update` or `marrow`.
 - **`snap`'s frame is a picture**: nothing on it presses. [What it cannot show](snap/README.md).
 

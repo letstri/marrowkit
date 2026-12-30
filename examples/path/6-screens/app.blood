@@ -3,25 +3,18 @@ namespace notes
 @derive(Eq, std.Json)
 pub struct Note { id: u64, title: str, text: str = "" }
 
-/// What the app holds: its notes, what is typed, and a value for each thing that opens.
+/// What the app holds: its notes, what is typed, how the list is ordered (one of `ORDERS`), and
+/// the note it asks about.
 pub struct App {
     notes: Vec<Note> = [],
     draft: str = "",
-    /// How the list is ordered, one of `ORDERS`, and the menu that picks it.
     order: u64 = 0,
-    sort: prim.Menu = prim.Menu {},
-    /// The note asked about, and the dialog that asks.
     asked: u64 = 0,
-    delete: prim.Popup = prim.Popup {},
     backup: Backup = Backup.No,
     /// Where the app is, and where Back goes.
     nav: route.History<Screen> = route.History.new(Screen.All),
-    /// The text of the note on screen, what of it goes to the clipboard, and whether what is there is asked for.
+    /// The text of the note on screen.
     text: prim.Lines = prim.Lines {},
-    copied: Option<str> = .None,
-    paste: bool = false,
-    /// Focus, tooltips and toasts.
-    root: prim.Root = prim.Root {},
 }
 
 /// A backup: asked for with the button, then running until its command ends.
@@ -34,20 +27,25 @@ pub enum Msg {
     Write
     Draft { text: str }
     Add
-    Sort { e: prim.MenuMsg }
-    /// Ask whether to delete this note; and what the dialog answers.
+    /// Ask whether to delete this note.
     Ask { id: u64 }
-    Delete { e: prim.PopupMsg }
     Go { to: Screen }
     Back
     Text { m: prim.LinesMsg }
-    /// What was on the clipboard.
-    Pasted { text: str }
     Backup
     /// The backup's command ended, and whether it made the file.
     BackedUp { ok: bool }
-    Root { e: prim.RootMsg }
+    /// What the kit's own parts say: a menu's row chosen, a dialog answered, where the keyboard went.
+    Kit { e: prim.RootMsg }
 }
+
+// region kit
+/// The kit's components send their messages as `Msg.Kit`.
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Kit { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+// endregion kit
 
 priv const ORDERS: [str; 2] = ["Newest first", "By name"]
 
@@ -63,38 +61,23 @@ pub fn App.sorted(a: App) -> Vec<Note> {
 /// The field a note is written in, by the names of what it is drawn in.
 pub fn new_note() -> ui.Id { page_column(ui.key("root"), "/").child("add").child("title").child("field") }
 
-/// What is open over the page. Escape and a press outside close the last.
-pub fn layers(a: App) -> Vec<prim.Layer<Msg>> {
-    prim.layers([
-        menu_layer(a.sort, ui.key("root"), "orders", { move e => Msg.Sort { e } }),
-        a.delete.layer(.Dialog, dialog_id(ui.key("root"), "sure"), ui.Id.none(), { e => Msg.Delete { e } }),
-    ])
-}
-
-pub fn draw(_w: u64, a: App, mut v: ui.View<Msg>) {
-    let t = Theme.dark().rooted(a.root)
-    let window = ui.Rect.new(0.0, 0.0, v.width(), v.height())
-    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.body) }) }) { mut v =>
-        prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
-        v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, Msg.Write)
-        v.key(ui.KeyIn.Char { ch: '[' }, ui.Mods { cmd: true }, Msg.Back)
-        // A page's key is its address: another address starts at its top, with the keyboard on its title.
-        page(mut v, route.Route.path<Screen>(a.nav.now()), a.root.scrolls, t) { mut v =>
-            match a.nav.now() {
-                Screen.All => notes_screen(mut v, a, t),
-                Screen.One { id } => note_screen(mut v, a, id, t),
-            }
+/// The window. `t` is the theme and `r` the kit's root, which some components read.
+pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+    v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, Msg.Write)
+    v.key(ui.KeyIn.Char { ch: '[' }, ui.Mods { cmd: true }, Msg.Back)
+    // A page's key is its address: another address starts at its top, with the keyboard on its title.
+    page(mut v, route.Route.path<Screen>(a.nav.now()), r.scrolls, t) { mut v =>
+        match a.nav.now() {
+            Screen.All => notes_screen(mut v, a, r, t),
+            Screen.One { id } => note_screen(mut v, a, id, r, t),
         }
-        // What opens over the page comes after it.
-        menu(mut v, "orders", a.sort, orders(a), window, a.root, 160.0, t.body, t, { move e => Msg.Sort { e } })
-        confirm(mut v, "sure", "Delete this note?", a.delete, t, { e => Msg.Delete { e } }, text: "It cannot be brought back.", yes: "Delete", destructive: true)
-        toasts(mut v, "toasts", a.root, t, { move e => Msg.Root { e } })
-        tip_layer(mut v, a.root, window, t)
-        if a.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
     }
+    // What opens over the page comes after it.
+    menu(mut v, "sort", orders(a), r, t, MenuOpts { w: 160.0 })
+    confirm(mut v, "sure", "Delete this note?", r, t, ConfirmOpts { text: "It cannot be brought back.", yes: "Delete", destructive: true })
 }
 
-priv fn notes_screen(mut v: ui.View<Msg>, a: App, t: Theme) {
+priv fn notes_screen(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     title(mut v, "heading", "Notes", t)
     v.row("add", ui.Box { w: .Fill, gap: SPACE_2, align: .Center }) { mut v =>
         text_field(mut v, "title", a.draft, .None, t, { move text => Msg.Draft { text } }, placeholder: "A new note") { mut v =>
@@ -104,7 +87,7 @@ priv fn notes_screen(mut v: ui.View<Msg>, a: App, t: Theme) {
         tooltip(mut v, "Enter adds it. ${prim.chord(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })} begins another.")
     }
     v.row("tools", ui.Box { w: .Fill, gap: SPACE_2, align: .Center }) { mut v =>
-        menu_button(mut v, "sort", ORDERS[a.order], a.sort, t, { move e => Msg.Sort { e } }, kind: .Ghost, size: .Sm, live: a.notes.len() > 1)
+        menu_button(mut v, "sort", ORDERS[a.order], r, t, MenuButtonOpts { kind: .Ghost, size: .Sm, live: a.notes.len() > 1 })
         v.spacer("gap", .Fill, .Hug)
         let busy = a.backup != Backup.No
         button(mut v, "backup", if busy { "Backing up" } else { "Back up" }, .Some(Msg.Backup), t, kind: .Ghost, size: .Sm, state: State { busy })
@@ -120,11 +103,11 @@ priv fn notes_screen(mut v: ui.View<Msg>, a: App, t: Theme) {
     }
 }
 
-pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
+pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
     match move msg {
         Msg.Write => {
             let _ = a.nav.reset()
-            a.root.give(new_note())
+            r.give(new_note())
         }
         Msg.Go { to } => {
             let _ = a.nav.push(to)
@@ -133,18 +116,14 @@ pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
         Msg.Back => {
             let _ = a.nav.back()
         }
-        Msg.Text { m } => match textarea_on(mut a.text, m, mut a.root, page_column(ui.key("root"), route.Route.path<Screen>(a.nav.now())), "text") {
+        Msg.Text { m } => match textarea_on(mut a.text, m, mut r, page_column(ui.key("root"), route.Route.path<Screen>(a.nav.now())), "text") {
             .Changed => a.keep(),
             .Copy { text, .. } => {
-                a.copied = .Some(text)
+                r.clipboard(text)
                 a.keep()
             }
-            .Paste => a.paste = true,
+            .Paste => r.paste(),
             _ => (),
-        }
-        Msg.Pasted { text } => {
-            a.text.paste(text)
-            a.keep()
         }
         Msg.Draft { text } => a.draft = move text,
         Msg.Add => {
@@ -154,22 +133,25 @@ pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
             a.notes.push(Note { id, title: name })
             a.draft = ""
         }
-        Msg.Sort { e } => if a.sort.on(move e, orders(a), mut a.root) is prim.MenuDid.Took { at, .. } { a.order = at },
         Msg.Ask { id } => {
             a.asked = id
-            let _ = a.delete.on(prim.PopupMsg.Toggle)
-        }
-        Msg.Delete { e } => if a.delete.on(e) is prim.PopupDid.Closed { value: 1, .. } {
-            a.notes = [n.clone() for n in a.notes if n.id != a.asked]
-            let _ = a.root.toast(.Success, "Deleted", "")
+            r.open("sure")
         }
         Msg.Backup => if a.backup == Backup.No { a.backup = Backup.Asked },
         Msg.BackedUp { ok } => {
             a.backup = Backup.No
-            let _ = if ok { a.root.toast(.Success, "Backed up", "$BACKUP is in your home folder.") } else { a.root.toast(.Error, "Not backed up", "$BACKUP could not be written.") }
+            let _ = if ok { r.toast(.Success, "Backed up", "$BACKUP is in your home folder.") } else { r.toast(.Error, "Not backed up", "$BACKUP could not be written.") }
         }
-        Msg.Root { e } => {
-            let _ = a.root.on(move e, mut c)
+        Msg.Kit { e } => {
+            if e is prim.RootMsg.Pasted { text } {
+                a.text.paste(text)
+                a.keep()
+            }
+            if r.took(e, "sort", orders(a)) is .Some(at) { a.order = at }
+            if r.answer(e, "sure") == .Some(1) {
+                a.notes = [n.clone() for n in a.notes if n.id != a.asked]
+                let _ = r.toast(.Success, "Deleted", "")
+            }
         }
     }
 }

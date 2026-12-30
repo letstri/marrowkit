@@ -21,7 +21,10 @@ marrow add probe
 ```blood file=examples/path/7-tests/app_tests.blood region="a note is added by typing and Enter"
 ```
 
-`page_of` opens the app with the notes a test needs:
+The test draws the app as `run` holds it, and `page_of` opens it with the notes a test needs:
+
+```blood file=examples/path/7-tests/app_tests.blood line="impl ui.App<Msg> for Hosted" to="}"
+```
 
 ```blood file=examples/path/7-tests/app_tests.blood line="priv fn page_of" until='test "a note is added'
 ```

@@ -73,7 +73,8 @@ priv fn entry_h(e: prim.Entry) -> f32 {
 /// The room before a row's words for the mark of one that is on, in a panel that has such rows.
 priv const MENU_MARK_W: f32 = 12.0 + ROW_GAP
 
-/// A menu `w` wide, drawn while `m` is open. It appears under its trigger, or above it when
+/// A menu whose `prim.Menu` the app holds itself: what `menu` draws, for an app that lists its
+/// own layers. It is `w` wide and drawn while `m` is open. It appears under its trigger, or above it when
 /// there is more room there; `vp` is the window's rectangle.
 ///
 /// `items` are its rows: an action with its shortcut at the end, a destructive action in the
@@ -92,7 +93,7 @@ priv const MENU_MARK_W: f32 = 12.0 + ROW_GAP
 ///
 /// Draw it in the window's root stack after the page, and add `menu_layer(m, scope, key, wrap)`
 /// to the app's layers. A menu taller than the window scrolls.
-pub fn menu<Msg: std.Clone>(
+pub fn menu_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     m: prim.Menu,
@@ -130,11 +131,11 @@ fn menu_panels<Msg: std.Clone>(
         for i in rows { tall += entry_h(items[i]) }
         let h = std.f32.min(tall, vp.h - prim.PLACE_EDGE * 2.0)
         if level == 0 {
-            menu_panel(mut v, key, m, 0, rows, items, chosen, prim.place_at(anchor, w, h, vp, .Below, .Start, POP_GAP, v.rtl()), anchor.y, r, paper, t, wrap)
+            menu_panel(mut v, key, key, m, 0, rows, items, chosen, prim.place_at(anchor, w, h, vp, .Below, .Start, POP_GAP, v.rtl()), anchor.y, r, paper, t, wrap)
         } else if m.lit[level - 1] is .Some(i) && r.menu_row_box(i) is .Some(row) {
             // Its first row in line with the row it opens from.
             let from = ui.Rect.new(row.x, row.y - PANEL_PAD, row.w, row.h)
-            menu_panel(mut v, sub_key(key, level), m, level, rows, items, .None, prim.place_at(from, w, h, vp, .After, .Start, POP_GAP, v.rtl()), 0.0, r, paper, t, wrap)
+            menu_panel(mut v, sub_key(key, level), key, m, level, rows, items, .None, prim.place_at(from, w, h, vp, .After, .Start, POP_GAP, v.rtl()), 0.0, r, paper, t, wrap)
         }
     }
 }
@@ -145,6 +146,7 @@ priv fn sub_key(key: str, level: u64) -> str { if level == 0 { key.clone() } els
 priv fn menu_panel<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
+    name: str,
     m: prim.Menu,
     level: u64,
     rows: Vec<u64>,
@@ -160,8 +162,11 @@ priv fn menu_panel<Msg: std.Clone>(
     let inner = at.w - PANEL_PAD * 2.0 - HAIRLINE * 2.0
     let marks = chosen is .Some(_) || rows.any(|i| items[i].kind is prim.EntryKind.Check { .. } | prim.EntryKind.Radio { .. })
     panel(mut v, key, at, at.y < top, r, paper, t) { mut v =>
+        // By these marks the root finds the panels and the rows of a menu it holds (`menu`).
+        prim.held_panel(mut v, name, prim.PopupKind.Menu, level)
         faded_scroll(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - PANEL_PAD * 2.0 }, r.scrolls, inner, t) { mut v =>
             v.col("rows", ui.Box { w: .Fill }) { mut v =>
+                if level == 0 { prim.held_home(mut v, name) }
                 if level == 0 {
                     // The rows' box holds the keyboard, unringed: the highlight says where it is.
                     v.on_click(wrap(prim.MenuMsg.Stay))
@@ -283,11 +288,11 @@ pub struct MenuButtonOpts {
     live: bool = true
 }
 
-/// A button that opens the menu `m`. It keeps its pressed look while the menu is open.
+/// `menu_button` for a `prim.Menu` the app holds itself. It keeps its pressed look while the menu is open.
 ///
 /// The menu opens on pointer down, on Enter and Space, on Down (first item highlighted) and on
 /// Up (last item highlighted). `live` false disables the button.
-pub fn menu_button<Msg: std.Clone>(
+pub fn menu_button_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     label: str,
@@ -322,7 +327,7 @@ pub struct SelectOpts {
     placeholder: str = ""
 }
 
-/// The trigger of a select: a bordered box `w` wide showing the label of the `chosen` item of
+/// `select` for a `prim.Menu` the app holds itself: a bordered box `w` wide showing the label of the `chosen` item of
 /// `items`, or `placeholder` in muted text, and a chevron.
 ///
 /// Pointer down, Enter, Space, Up and Down open the list on the chosen item; Home and End open
@@ -330,7 +335,7 @@ pub struct SelectOpts {
 /// With no items it is disabled. `name` is the accessible name, announced before the value.
 ///
 /// Draw the list with `select_menu`; its layer is `menu_layer`.
-pub fn select<Msg: std.Clone>(
+pub fn select_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -384,10 +389,10 @@ pub fn select<Msg: std.Clone>(
     if live { prim.menu_trigger(mut v, m, id, chosen, true, wrap) }
 }
 
-/// The list of a select, drawn while `m` is open: a `menu` at least as wide as its trigger, with
+/// `select_menu` for a `prim.Menu` the app holds itself, drawn while `m` is open: a `menu` at least as wide as its trigger, with
 /// the `chosen` item checked. `m.on` returns `Took { at, .. }` both for an item that was
 /// activated and for one chosen by typing.
-pub fn select_menu<Msg: std.Clone>(
+pub fn select_menu_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     m: prim.Menu,
@@ -424,7 +429,7 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
     let font = ui.Font.sized(TEXT_XS, SANS_MEDIUM)
     // The words, and the slack `prim.ellipsize` leaves, or every one would be cut.
     let w = std.f32.min(TIP_MAX_W, std.f32.ceil(v.measure_text(text, font)) + SPACE_1 + SPACE_4 * 2.0)
-    let at = prim.place_at(anchor, w, H_ICON_SM, vp, .Above, .Center, SPACE_2)
+    let at = prim.place_at(anchor, w, H_SM, vp, .Above, .Center, SPACE_2)
     let style = v.style(ui.Style { bg: .Some(t.fg), radius: NOTCH_RADIUS, direction: prim.content_direction(v.rtl()) })
     v.col("tip", ui.Box {
         style: v.style(prim.placed(comes(if r.tip_warm { .None } else { .Some(0.0) }, t.still, ui.Style { overlay: true, blocks_input: false }))),
@@ -435,7 +440,7 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
         v.row("box", ui.Box {
             style,
             w: .Fixed { pt: w },
-            h: .Fixed { pt: H_ICON_SM },
+            h: .Fixed { pt: H_SM },
             align: .Center,
             justify: .Center,
         }) { mut v =>
@@ -445,7 +450,10 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
     v.decorative()
 }
 
-/// A popover: a panel `w` wide and `h` tall, opened from the trigger whose rectangle is `anchor`.
+/// A popover placed by hand: a panel `w` wide and `h` tall, opened from the trigger whose
+/// rectangle is `anchor`. For an app that holds the `prim.Popup` itself; `popover` is the one
+/// most apps call.
+///
 /// `body` lays out its content in a column. It appears under the trigger, or above it when there
 /// is more room there (`vp` is the window's rectangle). Content taller than the window scrolls.
 ///
@@ -457,7 +465,7 @@ pub fn tip_layer<Msg: std.Clone>(mut v: ui.View<Msg>, r: prim.Root, vp: ui.Rect,
 /// trigger into the popover; Tab past its last control leaves and closes it. Focus goes to the
 /// control marked `prim.autofocus`, else to the first control. A screen reader hears a dialog
 /// named `name`. Ids of its content start at `popover_in(scope, key)`.
-pub fn popover<Msg: std.Clone>(
+pub fn popover_with<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -475,6 +483,8 @@ pub fn popover<Msg: std.Clone>(
     panel(mut v, key, at, at.y < anchor.y, r, t.body, t) { mut v =>
         v.describe_dialog()
         v.describe_pane_title(name)
+        // A popup the root holds is found by this mark. For one the app holds it says nothing.
+        prim.held_panel(mut v, key, prim.PopupKind.Popover)
         faded_scroll(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - edges }, r.scrolls, inner, t) { mut v =>
             v.col("body", ui.Box {
                 w: .Fixed { pt: inner },
@@ -487,3 +497,137 @@ pub fn popover<Msg: std.Clone>(
 
 /// The scope that the content of popover `key` (declared in scope `under`) is laid out in.
 pub fn popover_in(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("scroll").child("list").child("body") }
+
+/// The size of a `popover`: `w` wide, and `h` tall before it scrolls.
+pub struct PopoverOpts {
+    w: f32 = 220.0
+    h: f32 = 120.0
+}
+
+/// A button that opens the popover `key`, and closes it again. It shows as pressed while the
+/// popover is open.
+///
+///     popover_button(mut v, "page", "Page", r, t)
+///
+/// The popover itself is `popover(mut v, "page", ...)`, declared outside any scroll view. In a
+/// list, give each row its own name: `"menu $i"`.
+pub fn popover_button<Msg: prim.Rooted + std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    r: prim.Root,
+    t: Theme,
+    o: ButtonOpts = ButtonOpts { kind: ButtonKind.Outline },
+) {
+    let toggle = opens_msg<Msg>(v, key, key, .Popover)
+    button_as(mut v, key, o.symbol, "", 0, label, o.name, o.kind, o.size, State { open: r.is_open(key), ..o.state }, .Some(toggle), t)
+    prim.anchor(mut v)
+}
+
+/// The message that makes the control `key`, in the scope being drawn, open or close the popup
+/// `name`. For a control of the app's own that opens one:
+///
+///     button(mut v, "more", "More", .Some(opens_msg(v, "more", "details", .Popover)), t)
+///     prim.anchor(mut v)
+pub fn opens_msg<Msg: prim.Rooted>(v: ui.View<Msg>, key: str, name: str, kind: prim.PopupKind) -> Msg {
+    prim.held_msg<Msg>(name, prim.PopupMsg.Toggle, kind, v.scope_id().child(key))
+}
+
+/// A popover: a panel that opens from the button of the same name (`popover_button`). `body`
+/// lays out its content in a column.
+///
+///     popover(mut v, "page", "Size of the page", r, t) { mut v =>
+///         switch(mut v, "wide", "Wide", a.wide, .Some(Msg.Wide), t)
+///     }
+///
+/// The root keeps whether it is open: the app holds no state for it and gets no message. While
+/// it is shut this declares nothing. Open, it stands under its button, or above it where there
+/// is more room. A press outside closes it and still does what it would do where it landed.
+/// Escape closes it and gives the keyboard back to the button. Tab goes from the button into it,
+/// and past its last control out of it, which closes it. Focus goes to the control marked
+/// `prim.autofocus`, else to the first control. A screen reader hears a dialog named `name`.
+///
+/// Declare it outside every scroll view and every parent that clips, such as beside the page
+/// in the window's root: `ui` cuts a panel declared inside one. The root says so by name when
+/// it finds one there (`prim.Root.faults`).
+///
+/// An app that needs to hold the popup itself (to refuse to close an unsaved form, or to open it
+/// from `update`) uses `popover_with` with its own `prim.Popup`.
+@inline
+pub fn popover<Msg: prim.Rooted + std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    name: str,
+    r: prim.Root,
+    t: Theme,
+    o: PopoverOpts = PopoverOpts {},
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let .Some(anchor) = r.held_anchor(key) else { return }
+    let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
+    popover_with(mut v, prim.held_key(key), name, anchor, vp, r, o.w, o.h, t) { mut v => body(mut v) }
+}
+
+/// A button that opens the menu the root holds by the name `key`. It keeps its pressed look
+/// while the menu is open.
+///
+///     menu_button(mut v, "sort", "Sort", r, t)        // where the button stands
+///     menu(mut v, "sort", orders(a), r, t)            // after the page, outside any scroll view
+///     if r.took(e, "sort", orders(a)) is .Some(at) …  // in update, where the root's messages come
+///
+/// The menu opens on pointer down, on Enter and Space, on Down (first item highlighted) and on
+/// Up (last item highlighted). `live: false` disables the button.
+pub fn menu_button<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, label: str, r: prim.Root, t: Theme, o: MenuButtonOpts = MenuButtonOpts {}) {
+    menu_button_with(mut v, key, label, r.menu(key), t, { move m => prim.menu_msg<Msg>(key, move m) }, o)
+}
+
+/// What a `menu` call may leave out: `w`, the panel's width.
+@derive(Copy)
+pub struct MenuOpts { w: f32 = 180.0 }
+
+/// The menu the root holds by the name `key`, drawn while it is open, under the control that
+/// opened it or above it when there is more room there.
+///
+/// `items` are its rows: an action with its shortcut at the end, a destructive action in the
+/// destructive colour, a disabled item dimmed, a check mark before an item that is on, and a
+/// chevron after an item that opens a submenu. The keys and the pointer are those of
+/// `menu_with`. Declare it after the page, outside any scroll view; `r.took` in `update` says
+/// which row was chosen.
+pub fn menu<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, items: [prim.Entry], r: prim.Root, t: Theme, o: MenuOpts = MenuOpts {}) {
+    if !r.is_open(key) { return }
+    let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
+    menu_with(mut v, prim.held_key(key), r.menu(key), items, vp, r, o.w, t.body, t, { move m => prim.menu_msg<Msg>(key, move m) })
+}
+
+/// A select the root holds by the name `key`: a bordered box `w` wide showing the label of the
+/// `chosen` item of `items`, or `placeholder:` in muted text, and a chevron.
+///
+///     select(mut v, "colour", "Colour", colours(), a.colour, 160.0, r, t)   // where the box stands
+///     select_menu(mut v, "colour", colours(), a.colour, r, t)               // after the page
+///     if r.took(e, "colour", colours()) is .Some(at) { a.colour = .Some(at) }   // in update
+///
+/// Pointer down, Enter, Space, Up and Down open the list on the chosen item; Home and End open
+/// it on its first and last item. Typing letters changes the choice without opening the list.
+/// With no items it is disabled. `name` is the accessible name, announced before the value.
+pub fn select<Msg: prim.Rooted + std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    name: str,
+    items: [prim.Entry],
+    chosen: Option<u64>,
+    w: f32,
+    r: prim.Root,
+    t: Theme,
+    o: SelectOpts = SelectOpts {},
+) {
+    select_with(mut v, key, name, r.menu(key), items, chosen, w, t, { move m => prim.menu_msg<Msg>(key, move m) }, o)
+}
+
+/// The list of the select the root holds by the name `key`, drawn while it is open: a menu at
+/// least as wide as its box, with the `chosen` item checked. Declare it after the page, outside
+/// any scroll view.
+pub fn select_menu<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, items: [prim.Entry], chosen: Option<u64>, r: prim.Root, t: Theme) {
+    if !r.is_open(key) { return }
+    let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
+    select_menu_with(mut v, prim.held_key(key), r.menu(key), items, chosen, vp, r, t, { move m => prim.menu_msg<Msg>(key, move m) })
+}

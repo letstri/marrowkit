@@ -29,9 +29,23 @@ Run it again whenever you want one more. A file you have changed is never writte
 
 A button takes a message, or `.None` when it cannot be pressed. `t` is the theme, `Theme.dark()` or `Theme.light()`.
 
+## Run it with the kit
+
+`main.blood` becomes one call. `run` opens the window, loads the kit's fonts and runs the loop:
+
+```blood file=examples/path/3-components/main.blood line="pub fn main" to="}"
+```
+
+`draw` now gets the theme, `t`, and the kit's root, `r`, which holds what is open over the page. `update` gets `r` too.
+
+The components send their own messages. Give them one variant of `Msg` to travel in; you write this once:
+
+```blood file=examples/path/3-components/app.blood line="impl prim.Rooted for Msg" to="}"
+```
+
 ## A menu
 
-Whatever opens has three parts: a value in `App` that knows whether it is open, a button, and the menu itself.
+A button where it stands, and the menu after the page, both by one name:
 
 ```blood file=examples/path/3-components/app.blood line="menu_button("
 ```
@@ -39,29 +53,25 @@ Whatever opens has three parts: a value in `App` that knows whether it is open, 
 ```blood file=examples/path/3-components/app.blood line="menu(mut v"
 ```
 
-`update` hands it what happened, and learns what was picked:
+`update` asks whether a row was picked:
 
-```blood file=examples/path/3-components/app.blood line="Msg.Sort { e } =>"
+```blood file=examples/path/3-components/app.blood line="if r.took("
 ```
 
 ## A dialog
 
-`confirm` is a dialog with two buttons. `value: 1` is a yes.
+`confirm` is a dialog with two buttons. It is declared after the page, opened by its name, and answers 1 for yes:
 
 ```blood file=examples/path/3-components/app.blood line="confirm(mut v"
 ```
 
-```blood file=examples/path/3-components/app.blood line="Msg.Ask { id } =>" until="Msg.Root { e }"
+```blood file=examples/path/3-components/app.blood line="Msg.Ask { id } =>" until="Msg.Kit { e }"
 ```
 
-What is open is told in one place, so that Escape and a press outside close the right one:
-
-```blood file=examples/path/3-components/app.blood region=layers
+```blood file=examples/path/3-components/app.blood line="if r.answer(" to="}"
 ```
 
-## The window's loop
-
-`main.blood` now runs the loop itself, because components need one thing after each drawing: `a.root.frame`, which follows the keyboard. You write this once.
+Escape and a press outside close whichever is open; nothing lists them.
 
 {{files 3-components}}
 

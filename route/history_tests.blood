@@ -137,48 +137,82 @@ test "open goes to the route an address names" {
     assert h.open("/nowhere") && h.now() == Page.Missing
 }
 
-test "a held route lands when asked, and any other navigation lets go of it" {
+// A route that waits for its data, on a clock the test holds. `S` is a second.
+priv const S: i64 = 1000000000
+
+test "a route that waits: data already here goes at once" {
     let h = History.new(Page.Home)
-    assert h.held() == .None && !h.land()
-    h.hold(Page.Chat { id: 1 })
-    assert h.held() == .Some(Page.Chat { id: 1 }) && h.now() == Page.Home
-    assert h.land() && h.now() == Page.Chat { id: 1 } && h.held() == .None && !h.land()
-    // The later of two wins: the first one's data coming late lands nothing.
-    h.hold(Page.Chat { id: 2 })
-    h.hold(Page.Chat { id: 3 })
-    assert h.land() && h.now() == Page.Chat { id: 3 }
-    h.hold(Page.Chat { id: 4 })
-    h.push(Page.Home)
-    assert h.held() == .None && !h.land() && h.now() == Page.Home
-    h.hold(Page.Chat { id: 5 })
-    h.back()
-    assert !h.land()
-    h.hold(Page.Chat { id: 3 })
-    assert !h.land() && h.held() == .None
-    h.hold(Page.Chat { id: 6 })
-    h.reset()
-    assert !h.land()
+    assert h.wait(Page.Chat { id: 1 }, false, 5 * S) && h.now() == Page.Chat { id: 1 }
+    assert h.waiting() == .None && h.wait_due() == 0 && h.early_at() == 0
 }
 
-// How a guard and data that is still coming meet, with no package for the data named here: the
-// guard is the app's closure, so it reads the app's own state (a resource's phase in an app
-// that has one). A route whose data is not in is held; the app lands it when the data comes.
-@derive(Eq, Copy)
-priv enum Data { Pending, Ready, Failed }
-
-test "a guard reads the app's own state, and a held route waits for its data" {
+test "a route that waits: the old screen stays while the data comes, then the new one shows whole" {
     let h = History.new(Page.Home)
-    let data = Data.Pending
-    let to = Page.Chat { id: 7 }
-    // The click: admitted, but its data is not in, so it is held rather than gone to.
-    let admitted = h.admit(to.clone()) { (_from: Page, _to: Page) -> Guard<Page> => if data == Data.Failed { Guard.Refuse } else { Guard.Pass } }
-    if admitted is .Some(r) {
-        if data == Data.Ready { h.push(r) } else { h.hold(r) }
-    }
-    assert h.now() == Page.Home && h.held() == .Some(Page.Chat { id: 7 })
-    // The data comes: the app lands what is held.
-    data = Data.Ready
-    assert h.land() && h.now() == Page.Chat { id: 7 }
+    assert !h.wait(Page.Chat { id: 1 }, true, 5 * S)
+    assert h.now() == Page.Home && h.waiting() == .Some(Page.Chat { id: 1 }) && h.wait_due() == 6 * S
+    assert !h.settle(true, 5 * S + S / 2) && h.now() == Page.Home
+    assert h.settle(false, 5 * S + S / 2 + 1) && h.now() == Page.Chat { id: 1 }
+    assert h.waiting() == .None && h.early_at() == 0
+    assert !h.settle(false, 9 * S)
+}
+
+test "a route that waits: past the delay the new screen shows without its data, and says since when" {
+    let h = History.new(Page.Home)
+    h.wait(Page.Chat { id: 1 }, true, 5 * S)
+    assert !h.settle(true, 6 * S - 1)
+    assert h.settle(true, 6 * S) && h.now() == Page.Chat { id: 1 } && h.early_at() == 6 * S
+    // Leaving that screen forgets it.
+    h.back()
+    assert h.early_at() == 0
+}
+
+test "a route that waits: a failure shows the new screen, never a stuck click" {
+    let h = History.new(Page.Home)
+    h.wait(Page.Chat { id: 1 }, true, 5 * S)
+    // The app says a failed answer is not coming.
+    assert h.settle(false, 5 * S + 10) && h.now() == Page.Chat { id: 1 }
+}
+
+test "a route that waits: two quick clicks, the answers in the wrong order, and the later click wins" {
+    let h = History.new(Page.Home)
+    // What the app knows: which chats' data is in.
+    let here: Vec<u64> = []
+    h.wait(Page.Chat { id: 1 }, true, 5 * S)
+    h.wait(Page.Chat { id: 2 }, true, 5 * S + 100)
+    // The second click's answer first?  No: the first one's comes first, and moves nothing.
+    here.push(1)
+    assert !h.settle(!(h.waiting() is .Some(Page.Chat { id }) && here.any(|x| x == id)), 5 * S + 200)
+    assert h.now() == Page.Home && h.waiting() == .Some(Page.Chat { id: 2 })
+    here.push(2)
+    assert h.settle(!(h.waiting() is .Some(Page.Chat { id }) && here.any(|x| x == id)), 5 * S + 300)
+    assert h.now() == Page.Chat { id: 2 }
+    // Nothing is left to land, however late an answer is.
+    assert !h.settle(false, 9 * S) && h.len() == 2
+}
+
+test "a route that waits: Back, Escape or another navigation meanwhile lets go of it" {
+    let h = History.new(Page.Home)
+    h.push(Page.Chat { id: 9 })
+    h.wait(Page.Chat { id: 1 }, true, 5 * S)
+    h.back()
+    assert h.waiting() == .None && !h.settle(false, 5 * S + 1) && h.now() == Page.Home
+    h.wait(Page.Chat { id: 2 }, true, 6 * S)
+    h.push(Page.Chat { id: 3 })
+    assert !h.settle(false, 6 * S + 1) && h.now() == Page.Chat { id: 3 }
+    h.wait(Page.Chat { id: 4 }, true, 7 * S)
+    h.reset()
+    assert !h.settle(false, 7 * S + 1) && h.now() == Page.Home
+}
+
+test "a route that waits: a guard still decides first" {
+    let h = History.new(Page.Home)
+    let signed_in = false
+    let admitted = h.admit(Page.Chat { id: 7 }) { (_from: Page, _to: Page) -> Guard<Page> => if signed_in { Guard.Pass } else { Guard.Refuse } }
+    assert admitted == .None
+    signed_in = true
+    let admitted = h.admit(Page.Chat { id: 7 }) { (_from: Page, _to: Page) -> Guard<Page> => if signed_in { Guard.Pass } else { Guard.Refuse } }
+    if admitted is .Some(r) { h.wait(r, true, 5 * S) }
+    assert h.waiting() == .Some(Page.Chat { id: 7 })
 }
 
 // The app's panels as a history: home is "nothing open", a

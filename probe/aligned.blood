@@ -1,0 +1,308 @@
+namespace probe
+
+// Whether what stands on one line stands on one line: words of any size on one baseline, icons and
+// boxes on the middle of the capitals, and controls beside each other with equal tops and bottoms.
+//
+// `misaligned` is what a test calls, on a scene drawn with `FaceText` (a face's real measures;
+// `ui.OutlineText` has none). Everything is worked out in device pixels, at 1x and at 2x, because
+// the window rounds a baseline to a whole pixel: two texts whose baselines are half a point apart
+// in the layout can end up on the same pixel or on different ones.
+
+/// A face's vertical measures, as fractions of its size: how far it rises above the baseline and
+/// falls below it, how tall its capitals are, and how wide a letter is taken to be.
+@derive(Copy)
+pub struct Face { ascent: f32, descent: f32, cap: f32, advance: f32 = 0.55 }
+
+/// Text measured as a window measures it: `own` for the faces an app registers, `icons` for the
+/// one face (`icon_face`) whose letters are icons, and San Francisco for the system's.
+@derive(Copy)
+pub struct FaceText { own: Face, icons: Face = Face { ascent: 0.8, descent: 0.2, cap: 0.0, advance: 1.0 }, icon_face: u8 = 255u8 }
+
+priv const SYSTEM: Face = Face { ascent: 0.967, descent: 0.211, cap: 0.705 }
+
+/// The measures `font` is set with.
+pub fn FaceText.face(t: FaceText, font: ui.Font) -> Face {
+    if font.face == t.icon_face { t.icons } else if font.face < ui.FACE_USER { SYSTEM } else { t.own }
+}
+
+/// `t`'s face as `ui.OutlineText` takes one: at a size of 13 points.
+priv fn FaceText.outline(t: FaceText, font: ui.Font) -> ui.OutlineText {
+    let f = t.face(font)
+    ui.OutlineText { advance: f.advance * 13.0, line: (f.ascent + f.descent) * 13.0, ascent: f.ascent * 13.0, cap: f.cap * 13.0 }
+}
+
+impl ui.engine.TextSystem for FaceText {
+    fn line(t: FaceText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics { t.outline(font).line(font, bytes, at, len) }
+    fn wrap(t: FaceText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics { t.outline(font).wrap(font, bytes, at, len, width) }
+    fn empty(t: FaceText, font: ui.Font) -> ui.engine.GlyphMetrics { t.outline(font).empty(font) }
+}
+
+/// What is wrong between two things of one row.
+@derive(Copy, Eq)
+pub enum Off {
+    /// Two texts whose baselines are not on one pixel.
+    Words
+    /// An icon or a box whose middle is higher than the capitals' middle, or lower by more than half a point.
+    Mark
+    /// An icon drawn from cells that lie between two pixels.
+    Blurred
+    /// Two controls whose tops or bottoms differ.
+    Heights
+}
+
+/// The kind of fault in a word.
+pub fn Off.word(o: Off) -> str {
+    match o {
+        .Words => "words",
+        .Mark => "mark",
+        .Blurred => "blurred",
+        .Heights => "heights",
+    }
+}
+
+/// One fault: between `a` and `b`, `by` device pixels at the scale `scale` (positive: `a` is lower).
+pub struct Misaligned { off: Off, a: str, b: str, scale: f32, by: f32, at: ui.Rect }
+
+/// The fault as a line of a table.
+pub fn Misaligned.text(m: Misaligned) -> str {
+    "${m.off.word()} @${m.scale.to_i64()}x: ${m.a} | ${m.b}: ${std.f32.round(m.by * 100.0) / 100.0} px"
+}
+
+/// `off` as a table, a line each, the same fault of an inner and an outer row said once.
+pub fn table(off: Vec<Misaligned>) -> str {
+    let lines = ""
+    for m in off {
+        let line = "${m.text()}\n"
+        if !lines.contains(line) { lines = "$lines$line" }
+    }
+    lines
+}
+
+/// Controls that differ in height on purpose: one named `name`, and the reason.
+pub struct Meant { name: str, why: str }
+
+/// One thing standing in a row.
+priv struct Stands {
+    name: str,
+    /// Which child of the row it is in.
+    part: u64,
+    /// For words: the baseline's distance from the top of the window, and the size. For anything
+    /// else `size` is 0 and `base` is its middle.
+    base: f32,
+    size: f32,
+    cap: f32,
+    /// Its middle, in points: what tells one line of a row from another.
+    mid: f32,
+    top: f32,
+    cells: bool = false,
+}
+
+/// The device pixel a baseline at `y` points is drawn on.
+priv fn snapped(y: f32, scale: f32) -> f32 { std.f32.round(y * scale) }
+
+/// Everything in the frame's rows that does not stand as it should. The outermost row of each line
+/// is judged as if it began on a whole point: where it begins is its page's or its scroll's to say.
+/// `meant` names the controls whose height differs from their neighbours' on purpose.
+pub fn misaligned<Msg>(scene: ui.Scene<Msg>, t: FaceText, meant: [Meant]) -> Vec<Misaligned> {
+    let d = scene.slab.v.decl
+    let shown = scene.slab.shown
+    let n = std.num.min(d.id.len(), shown.presented.len())
+    let out: Vec<Misaligned> = []
+    // How far each node is moved to bring the outermost row it is in onto a whole point, and
+    // whether it is in one.
+    // Inside a scrolled page each line of a column is judged by itself, wherever the page brought it.
+    let moved: Vec<(f32, bool, bool)> = []
+    for i in 0..n {
+        let up = d.parent[i]
+        let r = shown.presented[i]
+        let row = d.kind[i] is .Row { align: _ }
+        let (by, inside, rolls) = if up == ui.NO_NODE { (0.0f32, false, false) } else { moved[up.to_u64()] }
+        let dy = if row && !inside { std.f32.round(r.y) - r.y } else { by }
+        let page = rolls || d.kind[i] is .Scroll
+        moved.push((dy, (inside || row) && !(page && d.kind[i] is .Col { align: _ }), page))
+        if !row || r.w <= 0.0 || r.h <= 0.0 { continue }
+        let found: Vec<Stands> = []
+        let controls: Vec<(str, ui.Rect, u64)> = []
+        let part: u64 = 0
+        let c = i + 1
+        while c < d.end[i].to_u64() {
+            stand(scene, t, c, part, dy, mut found)
+            control(scene, c, part, mut controls)
+            part += 1
+            c = std.num.max(d.end[c].to_u64(), c + 1)
+        }
+        // On a page a row that lines its parts up by their feet holds lines, and is none itself.
+        if rolls && d.kind[i] is .Row { align: .End } {
+            moved[i] = (dy, false, true)
+            continue
+        }
+        judge(found, r, mut out)
+        for a in 0..controls.len() {
+            for b in a + 1..controls.len() {
+                let (an, ar, ap) = controls[a]
+                let (bn, br, bp) = controls[b]
+                if ap == bp || meant.any(|m| m.name == an || m.name == bn) { continue }
+                if ar.y + ar.h <= br.y || br.y + br.h <= ar.y { continue }
+                for scale in [1.0f32, 2.0] {
+                    let top = snapped(ar.y + dy, scale) - snapped(br.y + dy, scale)
+                    let foot = snapped(ar.y + ar.h + dy, scale) - snapped(br.y + br.h + dy, scale)
+                    if top != 0.0 || foot != 0.0 { out.push(Misaligned { off: .Heights, a: "$an (${ar.h})", b: "$bn (${br.h})", scale, by: if top != 0.0 { top } else { foot }, at: r }) }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The faults among what stands in one row.
+priv fn judge(found: Vec<Stands>, r: ui.Rect, mut out: Vec<Misaligned>) {
+    for scale in [1.0f32, 2.0] {
+        for a in found {
+            if a.cells && scale == 1.0 && std.f32.abs(a.top - std.f32.round(a.top)) > 0.05 { out.push(Misaligned { off: .Blurred, a: a.name.clone(), b: "", scale, by: a.top - std.f32.floor(a.top), at: r }) }
+            // The words a thing goes by: the largest on its line.
+            let lead: Option<u64> = .None
+            for k in 0..found.len() {
+                let w = found[k]
+                if w.size <= 0.0 || w.cap <= 0.0 || std.f32.abs(w.mid - a.mid) > 7.0 { continue }
+                if lead is .None || found[lead ?? 0].size < w.size { lead = .Some(k) }
+            }
+            let b = found[lead ?? continue].clone()
+            if a.part == b.part && a.name == b.name { continue }
+            let line = snapped(b.base, scale)
+            if a.size > 0.0 && a.cap > 0.0 {
+                let by = snapped(a.base, scale) - line
+                if by != 0.0 { out.push(Misaligned { off: .Words, a: "\"${a.name}\" ${a.size}", b: "\"${b.name}\" ${b.size}", scale, by, at: r }) }
+                continue
+            }
+            // Capitals as they are seen: whole pixels up from the baseline.
+            let caps = line - std.f32.round(b.cap * scale) / 2.0
+            let mid = if a.size > 0.0 { snapped(a.base, scale) - (a.base - a.mid) * scale } else { a.base * scale }
+            let by = caps - mid
+            // An odd number of rows has no pixel in the middle: at 1x the words are then the higher.
+            // A letter that is an icon goes by whole pixels of its own, so it may be as far over them.
+            let over = if a.size > 0.0 { 0.5 * scale } else { scale - 1.0 }
+            if by < -0.5 * scale - 0.02 || by > over + 0.02 { out.push(Misaligned { off: .Mark, a: a.name.clone(), b: "\"${b.name}\" ${b.size}", scale, by: 0.0 - by, at: r }) }
+        }
+    }
+}
+
+/// Whether node `i` is there for another state only (under the pointer, pressed): it is clear.
+priv fn unseen<Msg>(scene: ui.Scene<Msg>, i: u64) -> bool { scene.slab.shown.style[i].opacity <= 0.0 }
+
+/// What node `i` shows on its line, into `out`: words, icons, and small boxes with no words. A
+/// column has lines of its own, so it is not looked into.
+priv fn stand<Msg>(scene: ui.Scene<Msg>, t: FaceText, i: u64, part: u64, dy: f32, mut out: Vec<Stands>) {
+    let d = scene.slab.v.decl
+    let shown = scene.slab.shown
+    let r = shown.presented[i]
+    if r.w <= 0.0 || r.h <= 0.0 || unseen(scene, i) { return }
+    match d.kind[i] {
+        .Text | .Button => {
+            let at = d.text_at[i].to_u64()
+            let text = std.text.from_utf8_lossy(d.bytes[at..at + d.text_len[i].to_u64()])
+            if text.trim().is_empty() { return }
+            let font = d.font[i]
+            let f = t.face(font)
+            let size = font.effective_pt()
+            let pad = d.pad_of(i)
+            let top = r.y + std.f32.max(pad.top, 0.0)
+            let h = r.h - std.f32.max(pad.top, 0.0) - std.f32.max(pad.bottom, 0.0)
+            let one = d.styles[d.style[i].to_u64()].text_trim is .Cap || h <= size * 2.2
+            let base = dy + if one { top + (h + (f.ascent - f.descent) * size) / 2.0 } else { top + f.ascent * size }
+            let icon = f.cap <= 0.0
+            out.push(Stands { name: if icon { "logo $text" } else { text }, part, base, size, cap: f.cap * size, mid: base - (if icon { (f.ascent - f.descent) / 2.0 } else { f.cap / 2.0 }) * size, top: 0.0 })
+        }
+        .Icon => {
+            let at = d.text_at[i].to_u64()
+            let mid = r.y + r.h / 2.0 + dy
+            if r.h <= MARK_MOST { out.push(Stands { name: "symbol ${std.text.from_utf8_lossy(d.bytes[at..at + d.text_len[i].to_u64()])}", part, base: mid, size: 0.0, cap: 0.0, mid, top: r.y + dy }) }
+        }
+        .Row { align: _ } | .Stack | .Col { align: _ } => {
+            let st = shown.style[i]
+            let boxed = st.bg is .Some(_) || (st.border is .Some(_) && st.border_w > 0.0)
+            let end = d.end[i].to_u64()
+            let worded = false
+            let kids: u64 = 0
+            for k in i + 1..end { if d.kind[k] is .Text | .Button { worded = true } }
+            let c = i + 1
+            while c < end {
+                kids += 1
+                c = std.num.max(d.end[c].to_u64(), c + 1)
+            }
+            if boxed && !worded && r.h <= BOX_MOST && r.h > 2.0 {
+                let mid = r.y + r.h / 2.0 + dy
+                out.push(Stands { name: "box ${r.w}x${r.h}", part, base: mid, size: 0.0, cap: 0.0, mid, top: r.y + dy, cells: true })
+                return
+            }
+            if d.kind[i] is .Col { align: _ } { if kids != 1 { return } }
+            // A digit in a badge stands in the middle of its badge, which is a row of its own; so does
+            // one whose badge has no edge.
+            if (boxed || alone(scene, i)) && worded && std.f32.abs(r.w - r.h) <= 1.0 && r.h <= MARK_MOST {
+                let mid = r.y + r.h / 2.0 + dy
+                out.push(Stands { name: "badge ${r.w}x${r.h}", part, base: mid, size: 0.0, cap: 0.0, mid, top: r.y + dy, cells: true })
+                return
+            }
+            c = i + 1
+            while c < end {
+                stand(scene, t, c, part, dy, mut out)
+                c = std.num.max(d.end[c].to_u64(), c + 1)
+            }
+        }
+        .Spacer => {
+            for rec in d.canvases {
+                if rec.node.to_u64() != i || r.h > MARK_MOST { continue }
+                let lo: f32 = 1.0e9
+                let hi: f32 = -1.0e9
+                for s in rec.from.to_u64()..rec.to.to_u64() {
+                    let p = std.simd.f32x4.to_array(d.strokes[s].ctrl)
+                    let q = std.simd.f32x4.to_array(d.strokes[s].end_w)
+                    lo = std.f32.min(lo, std.f32.min(p[1], q[1]) - q[2])
+                    hi = std.f32.max(hi, std.f32.max(p[1], q[1]) + q[2])
+                }
+                if hi <= lo { return }
+                // The strokes keep the place the canvas was laid out in.
+                let mid = if rec.live { r.y + r.h / 2.0 } else { (lo + hi) / 2.0 } + dy
+                out.push(Stands { name: "cells ${r.w}x${r.h}", part, base: mid, size: 0.0, cap: 0.0, mid, top: r.y + dy, cells: true })
+                return
+            }
+        }
+        _ => ()
+    }
+}
+
+/// Whether node `i` is a row that puts one text in the middle of a square.
+priv fn alone<Msg>(scene: ui.Scene<Msg>, i: u64) -> bool {
+    let d = scene.slab.v.decl
+    d.end[i].to_u64() == i + 2 && d.kind[i + 1] is .Text && scene.slab.shown.presented[i + 1].w < scene.slab.shown.presented[i].w - 4.0
+}
+
+/// The tallest icon, and the tallest box without words, that is taken for a mark of its line.
+priv const MARK_MOST: f32 = 26.0
+priv const BOX_MOST: f32 = 20.0
+
+/// The outermost controls of node `i`, into `out`: each with its name and its box. A field's box is
+/// the outlined one around it. A text that takes a press has no box to compare, nor has a mark with
+/// no name.
+priv fn control<Msg>(scene: ui.Scene<Msg>, i: u64, part: u64, mut out: Vec<(str, ui.Rect, u64)>) {
+    let d = scene.slab.v.decl
+    let r = scene.slab.shown.presented[i]
+    if r.w <= 0.0 || r.h <= 0.0 || unseen(scene, i) || d.kind[i] is .Text { return }
+    let end = d.end[i].to_u64()
+    if !d.id[i].is_none() {
+        if node(scene, d.id[i]) is .Some(n) { if CONTROLS.any(|c| c == n.role) && !n.name.is_empty() { out.push((n.name.clone(), r, part)); return } }
+    }
+    let st = scene.slab.shown.style[i]
+    if st.bg is .Some(_) || (st.border is .Some(_) && st.border_w > 0.0) {
+        for k in i + 1..end {
+            if d.id[k].is_none() { continue }
+            if node(scene, d.id[k]) is .Some(n) { if n.role == .TextField { out.push((n.name.clone(), r, part)); return } }
+        }
+    }
+    if d.kind[i] is .Row { align: _ } | .Stack {
+        let c = i + 1
+        while c < end {
+            control(scene, c, part, mut out)
+            c = std.num.max(d.end[c].to_u64(), c + 1)
+        }
+    }
+}

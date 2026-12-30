@@ -20,10 +20,10 @@ marrow add flow
 
 `flow.Kept` is a folder of small files. The notes are read once, before the window opens:
 
-```blood file=examples/path/5-files/main.blood line="let kept" to="a.notes = found"
+```blood file=examples/path/5-files/main.blood line="let kept" until="let jobs"
 ```
 
-Then, after each turn of the loop, `save` writes them if they changed:
+`run_each` is `run` with your own work once a turn. There `save` writes them if they changed:
 
 ```blood file=examples/path/5-files/main.blood line="if mine"
 ```

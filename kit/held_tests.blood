@@ -1,0 +1,521 @@
+namespace app
+
+// Popups the root holds: a page with a popover, one nested in it, one in each row of a list, one
+// declared where it is cut, and one with no panel.
+
+priv enum Hm { Kit { e: prim.RootMsg }, Tap { n: u64 }, Ask, Edit, Find }
+
+impl prim.Rooted for Hm {
+    fn root(e: prim.RootMsg) -> Hm { Hm.Kit { e: e.clone() } }
+    fn as_root(m: Hm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+priv struct Hs { root: prim.Root = prim.Root {}, did: Vec<str> = [], cut: bool = false, ghost: bool = false, colour: Option<u64> = .None, bird: prim.Combo = h_birds(), due: prim.DatePicker = h_due(), find: prim.Command = prim.Command {} }
+
+priv fn h_birds() -> prim.Combo { prim.Combo.of([prim.Find { key: "heron", label: "Heron" }, prim.Find { key: "wren", label: "Wren" }]) }
+priv fn h_due() -> prim.DatePicker { prim.DatePicker.new(prim.Calendar.on_day(std.time.Date { year: 2026, month: 10, day: 1 }), .None, prim.DateWords {}) }
+
+priv fn h_orders() -> Vec<prim.Entry> { [prim.Entry { label: "Newest" }, prim.Entry { label: "Oldest", disabled: true }, prim.Entry { label: "By name" }] }
+/// The entries of the context menu of `thing`.
+priv fn h_context(thing: str) -> Vec<prim.Entry> { if thing == "other" { h_orders() } else { [] } }
+priv fn h_colours() -> Vec<prim.Entry> { [prim.Entry { label: "Red" }, prim.Entry { label: "Green" }, prim.Entry { label: "Blue" }] }
+
+impl ui.App<Hm> for Hs {
+    fn draw(s: Hs, mut v: ui.View<Hm>) {
+        let t = Theme.dark().rooted(s.root)
+        let node = host_under(mut v, s.root, t)
+        // In a row, so that a panel, which hangs under its button, covers none of the others.
+        v.row("page", ui.Box { w: .Fill, gap: SPACE_2, pad: ui.Insets.all(SPACE_4) }) { mut v =>
+            popover_button(mut v, "page", "Page", s.root, t)
+            button(mut v, "other", "Other", .Some(Hm.Tap { n: 9 }), t)
+            context_area(mut v, "other", s.root)
+            button(mut v, "ask", "Ask", .Some(Hm.Ask), t)
+            button(mut v, "edit", "Edit", .Some(Hm.Edit), t)
+            menu_button(mut v, "sort", "Sort", s.root, t)
+            menu_button(mut v, "lost", "Lost", s.root, t)
+            select(mut v, "colour", "Colour", h_colours(), s.colour, 120.0, s.root, t)
+            button(mut v, "find", "Find", .Some(Hm.Find), t)
+            for i in 0..2u64 { popover_button(mut v, "menu $i", "Row $i", s.root, t) }
+            if s.ghost { popover_button(mut v, "ghost", "Ghost", s.root, t) }
+            if s.cut {
+                popover_button(mut v, "cut", "Cut", s.root, t)
+                v.scroll("scroll", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 40.0 } }) { mut v =>
+                    popover(mut v, "cut", "Cut off", s.root, t) { mut v => button(mut v, "in", "In", .Some(Hm.Tap { n: 3 }), t) }
+                }
+            }
+        }
+        v.row("fields", ui.Box { w: .Fill, gap: SPACE_2, pad: ui.Insets { left: SPACE_4, top: 200.0 } }) { mut v =>
+            combobox(mut v, "bird", "Bird", s.bird, 200.0, t)
+            date_picker(mut v, "due", "Due", s.due, 200.0, t)
+        }
+        popover(mut v, "page", "Size of the page", s.root, t) { mut v =>
+            button(mut v, "wide", "Wide", .Some(Hm.Tap { n: 1 }), t)
+            popover_button(mut v, "inner", "More", s.root, t)
+        }
+        popover(mut v, "inner", "More of it", s.root, t) { mut v => button(mut v, "deep", "Deep", .Some(Hm.Tap { n: 2 }), t) }
+        for i in 0..2u64 {
+            popover(mut v, "menu $i", "Row $i", s.root, t) { mut v => button(mut v, "act", "Act $i", .Some(Hm.Tap { n: 10 + i }), t) }
+        }
+        menu(mut v, "sort", h_orders(), s.root, t)
+        menu(mut v, "lost", h_orders(), s.root, t)
+        select_menu(mut v, "colour", h_colours(), s.colour, s.root, t)
+        context_menu(mut v, h_context(s.root.context.target), s.root, t)
+        combobox_list(mut v, "bird", s.bird, s.root, t)
+        date_picker_panel(mut v, "due", s.due, s.root, t)
+        command_dialog(mut v, "find", s.find, "Type a command", s.root, t)
+        confirm(mut v, "sure", "Delete this note?", s.root, t, yes: "Delete", destructive: true)
+        dialog(mut v, "edit", "Edit the note", s.root, t) { mut v =>
+            popover_button(mut v, "colour", "Colour", s.root, t)
+            dialog_actions(mut v) { mut v => button(mut v, "done", "Done", .Some(Hm.Tap { n: 5 }), t) }
+        }
+        popover(mut v, "colour", "Colour of the note", s.root, t) { mut v => button(mut v, "red", "Red", .Some(Hm.Tap { n: 6 }), t) }
+        host_over(mut v, s.root, t)
+        v.end(move node)
+    }
+    fn on(mut s: Hs, m: Hm, mut c: ui.Cmds<Hm>) {
+        if m is .Tap { n } { s.did.push("tap $n") }
+        if m is .Ask { s.root.open("sure") }
+        if m is .Edit { s.root.open("edit") }
+        if m is .Find { s.find.show([prim.Find { key: "new", label: "New note" }, prim.Find { key: "open", label: "Open recent" }]) }
+        let .Some(e) = prim.Rooted.as_root<Hm>(m) else { return }
+        if e is prim.RootMsg.Popup { name, m: prim.PopupMsg.Close { why, .. }, .. } { s.did.push("close $name $why") }
+        let _ = s.root.on(e.clone(), mut c)
+        if s.root.answer(e, "sure") is .Some(n) { s.did.push("answer $n") }
+        if s.root.took(e, "sort", h_orders()) is .Some(at) { s.did.push("sort $at") }
+        if s.root.took(e, "colour", h_colours()) is .Some(at) { s.colour = .Some(at) }
+        if s.root.context_for(e) is .Some(thing) {
+            if s.root.context_took(e, h_context(thing)) is .Some(at) { s.did.push("context $thing $at") }
+        }
+        let _ = s.root.combo(e, "bird", mut s.bird)
+        let _ = s.root.date(e, "due", mut s.due)
+        if s.root.command(e, "find", mut s.find) is prim.CommandDid.Took { key } { s.did.push("ran $key") }
+        s.root.unasked()
+    }
+}
+
+/// What the entry does after each frame, a few times over, until the page rests.
+priv fn h_looped(mut p: probe.Page<Hs, Hm>) {
+    for _ in 0..8u64 {
+        p.now_ns += 16000000
+        let layers: Vec<prim.Layer<Hm>> = p.app.state.root.held_layers(p.scene)
+        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
+        for m in out.sends(layers, { move e => Hm.Kit { e } }) { p.send(m.clone()) }
+        p.redraw()
+    }
+}
+
+priv fn h_open(move s: Hs) -> probe.Page<Hs, Hm> {
+    let p = probe.open(move s, 1200.0, 600.0)
+    h_looped(mut p)
+    p
+}
+
+priv fn h_page() -> ui.Id { ui.key("root").child("page") }
+priv fn h_click(mut p: probe.Page<Hs, Hm>, id: ui.Id) {
+    assert p.click(id)
+    h_looped(mut p)
+}
+priv fn h_key(mut p: probe.Page<Hs, Hm>, key: ui.KeyIn) {
+    p.key(key)
+    h_looped(mut p)
+}
+
+test "held popover: its button opens it, the keyboard goes in, Escape closes it and gives the keyboard back" {
+    let p = h_open(Hs {})
+    assert !probe.shows(p.scene, "Wide")
+    p.focus(h_page().child("page"))
+    h_key(mut p, .Enter)
+    assert probe.shows(p.scene, "Wide")
+    assert p.app.state.root.is_open("page")
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Wide\"")
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Wide")
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Page\"")
+    assert p.app.state.did == ["close page Why.EscapeKey"]
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held popover: a second press on its button closes it" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("page"))
+    h_click(mut p, h_page().child("page"))
+    assert !probe.shows(p.scene, "Wide")
+    assert !p.app.state.root.is_open("page")
+}
+
+test "held popover: a press outside closes it and still presses what it lands on" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("page"))
+    h_click(mut p, h_page().child("other"))
+    assert !probe.shows(p.scene, "Wide")
+    assert p.app.state.did.contains("tap 9")
+    assert p.app.state.did.contains("close page Why.OutsidePress")
+}
+
+test "held popover: one inside another closes first, and Escape again closes the outer one" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("page"))
+    h_click(mut p, popover_in(ui.key("root"), "page panel").child("inner"))
+    assert probe.shows(p.scene, "Deep") && probe.shows(p.scene, "Wide")
+    h_click(mut p, popover_in(ui.key("root"), "inner panel").child("deep"))
+    assert p.app.state.did == ["tap 2"]
+    assert probe.shows(p.scene, "Deep") && probe.shows(p.scene, "Wide")
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Deep") && probe.shows(p.scene, "Wide")
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Wide")
+    assert p.app.state.root.held.is_empty()
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held popover: each row of a list has its own by its own name, under its own button" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("menu 1"))
+    assert probe.shows(p.scene, "Act 1") && !probe.shows(p.scene, "Act 0")
+    let button = p.scene.rect_of(h_page().child("menu 1")) ?? ui.Rect.zero()
+    let panel = p.scene.rect_of(panel_id(ui.key("root"), "menu 1 panel")) ?? ui.Rect.zero()
+    assert panel.y >= button.y + button.h && (panel.x - button.x).abs() < 1.0
+    h_click(mut p, h_page().child("menu 0"))
+    assert probe.shows(p.scene, "Act 0") && !probe.shows(p.scene, "Act 1")
+}
+
+test "held popover: one declared inside a scroll view is named as a fault, not only missing" {
+    let p = h_open(Hs { cut: true })
+    h_click(mut p, h_page().child("cut"))
+    assert p.app.state.root.faults == ["the popup \"cut\" is declared inside a scroll view, which cuts it: declare its panel outside"]
+    assert probe.shows(p.scene, "MarrowKit: the popup \"cut\" is declared inside a scroll view, which cuts it: declare its panel outside.")
+}
+
+test "held popover: one opened with no panel is named as a fault and forgotten" {
+    let p = h_open(Hs { ghost: true })
+    h_click(mut p, h_page().child("ghost"))
+    assert p.app.state.root.faults == ["the popup \"ghost\" was opened, and no panel with that name is drawn"]
+    assert p.app.state.root.held.is_empty()
+}
+
+test "held confirm: update opens it, the keyboard starts on No, each button answers once and the keyboard goes back" {
+    let p = h_open(Hs {})
+    // Tab comes to it, so the root has seen where the keyboard is before the dialog covers it.
+    p.focus(h_page().child("ask"))
+    h_looped(mut p)
+    h_key(mut p, .Enter)
+    assert probe.shows(p.scene, "Delete this note?")
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Cancel\"")
+    h_key(mut p, .Tab)
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Delete\"")
+    // Tab stays inside it.
+    h_key(mut p, .Tab)
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Cancel\"")
+    h_key(mut p, .Tab)
+    h_key(mut p, .Enter)
+    assert !probe.shows(p.scene, "Delete this note?")
+    assert p.app.state.did == ["close sure Why.ClosePress", "answer 1"]
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Ask\"")
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held confirm: Escape answers no, and a press on the page behind it reaches nothing" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("ask"))
+    h_click(mut p, h_page().child("other"))
+    assert probe.shows(p.scene, "Delete this note?") && p.app.state.did.is_empty()
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Delete this note?")
+    assert p.app.state.did == ["close sure Why.EscapeKey", "answer 0"]
+}
+
+test "held dialog: a popover inside it opens over it, Escape closes the popover first and then the dialog" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("edit"))
+    assert probe.shows(p.scene, "Edit the note")
+    p.focus(dialog_id(ui.key("root"), "edit panel").child("colour"))
+    h_key(mut p, .Enter)
+    assert probe.shows(p.scene, "Red")
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Red\"")
+    h_key(mut p, .Enter)
+    assert p.app.state.did == ["tap 6"]
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Red") && probe.shows(p.scene, "Edit the note")
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Colour\"")
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Edit the note")
+    assert p.app.state.root.held.is_empty()
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held menu: its button opens it on the first row, Down skips a disabled row, Enter takes the row and the keyboard goes back" {
+    let p = h_open(Hs {})
+    p.focus(h_page().child("sort"))
+    h_looped(mut p)
+    h_key(mut p, .Enter)
+    assert probe.shows(p.scene, "By name") && p.app.state.root.is_open("sort")
+    assert p.app.state.root.menu("sort").lit == [.Some(0)]
+    h_key(mut p, .Down)
+    assert p.app.state.root.menu("sort").lit == [.Some(2)]
+    h_key(mut p, .Enter)
+    assert !probe.shows(p.scene, "By name")
+    assert p.app.state.did == ["sort 2"]
+    assert probe.describe(p.scene, p.scene.focused()).starts_with("button \"Sort\"")
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held menu: Escape and a press outside close it, and the press reaches nothing else" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("sort"))
+    assert probe.shows(p.scene, "By name")
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "By name")
+    h_click(mut p, h_page().child("sort"))
+    h_click(mut p, h_page().child("other"))
+    assert !probe.shows(p.scene, "By name")
+    assert p.app.state.did.is_empty()
+    assert p.app.state.root.held.is_empty()
+}
+
+test "held menu: one whose row update never asks for is named as a fault" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("lost"))
+    assert !probe.shows(p.scene, "By name")
+    assert p.app.state.root.faults.len() == 1 && p.app.state.root.faults[0].starts_with("\"lost\" was used, and update never passed its message on")
+}
+
+test "held select: its list opens on the chosen row, a row chosen shows in the box, and letters choose while it is shut" {
+    let p = h_open(Hs { colour: .Some(1) })
+    p.focus(h_page().child("colour"))
+    h_looped(mut p)
+    h_key(mut p, .Enter)
+    assert p.app.state.root.menu("colour").lit == [.Some(1)]
+    h_key(mut p, .Down)
+    h_key(mut p, .Enter)
+    assert p.app.state.colour == .Some(2) && !p.app.state.root.is_open("colour")
+    assert probe.shows(p.scene, "Blue")
+    p.write("r")
+    h_looped(mut p)
+    assert p.app.state.colour == .Some(0) && !p.app.state.root.is_open("colour")
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held context menu: a secondary click opens it at the pointer for the thing under it, a row is taken once, Escape closes it" {
+    let p = h_open(Hs {})
+    let at = p.scene.rect_of(h_page().child("other")) ?? ui.Rect.zero()
+    p.press_with(at.x + 5.0, at.y + 5.0, .Right, ui.Mods {})
+    h_looped(mut p)
+    assert probe.shows(p.scene, "By name") && p.app.state.root.context.target == "other"
+    assert p.app.state.did.is_empty()
+    h_key(mut p, .Down)
+    h_key(mut p, .Enter)
+    assert !probe.shows(p.scene, "By name")
+    assert p.app.state.did == ["context other 0"]
+    p.press_with(at.x + 5.0, at.y + 5.0, .Right, ui.Mods {})
+    h_looped(mut p)
+    h_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "By name") && p.app.state.root.held.is_empty()
+    assert p.app.state.did == ["context other 0"]
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held combobox: typing opens its list against the field, Enter picks the row lit, Escape closes it and the keyboard stays in the field" {
+    let p = h_open(Hs {})
+    let field = p.app.state.root.part("bird", "f")
+    assert !field.is_none()
+    p.focus(field)
+    h_looped(mut p)
+    p.write("w")
+    h_looped(mut p)
+    assert p.app.state.bird.open && probe.shows(p.scene, "Wren") && !probe.shows(p.scene, "Heron")
+    let (box, list) = (p.scene.rect_of(p.app.state.root.part("bird", "b")) ?? ui.Rect.zero(), p.scene.rect_of(p.app.state.root.part("bird", "p")) ?? ui.Rect.zero())
+    assert list.y >= box.y + box.h && list.w == box.w
+    h_key(mut p, .Enter)
+    assert !p.app.state.bird.open && p.app.state.bird.value() == .Some("wren")
+    h_key(mut p, .Down)
+    assert p.app.state.bird.open
+    h_key(mut p, .Escape)
+    assert !p.app.state.bird.open && p.scene.focused() == field
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held date picker: its button opens the calendar under the field, Escape closes it" {
+    let p = h_open(Hs {})
+    let box = p.app.state.root.part("due", "b")
+    h_click(mut p, box.child("open"))
+    assert p.app.state.due.open && !p.app.state.root.part("due", "p").is_none()
+    h_key(mut p, .Escape)
+    assert !p.app.state.due.open
+    assert p.app.state.root.faults.is_empty()
+}
+
+test "held command menu: it opens over the window with the keyboard in its field, Enter runs the row lit, Escape closes it" {
+    let p = h_open(Hs {})
+    h_click(mut p, h_page().child("find"))
+    assert probe.shows(p.scene, "New note")
+    p.write("open")
+    h_looped(mut p)
+    assert !probe.shows(p.scene, "New note")
+    h_key(mut p, .Enter)
+    assert p.app.state.did == ["ran open"]
+    h_click(mut p, h_page().child("find"))
+    h_key(mut p, .Escape)
+    assert !p.app.state.find.open
+    assert p.app.state.root.faults.is_empty()
+}
+
+// A page with a sidebar, as an app that uses the entry writes it.
+
+priv enum Sdm { Kit { e: prim.RootMsg } }
+
+impl prim.Rooted for Sdm {
+    fn root(e: prim.RootMsg) -> Sdm { Sdm.Kit { e: e.clone() } }
+    fn as_root(m: Sdm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+priv struct Sds { root: prim.Root = prim.Root {}, side: prim.Sidebar = prim.Sidebar {}, at: str = "a0", w: f32 = 800.0 }
+
+impl ui.App<Sdm> for Sds {
+    fn draw(s: Sds, mut v: ui.View<Sdm>) {
+        let t = Theme.dark().rooted(s.root)
+        let node = host_under(mut v, s.root, t)
+        sidebar(mut v, "side", "Notes", s.side, s.w, 300.0, s.root, t, { mut v, w =>
+            sidebar_list(mut v, "list", "side", s.side, [SideSection { key: "all", label: "All", n: 3 }], s.at, w, 300.0, s.root, t, { _k, i => SideRow { key: "a$i", row: Row { name: "Note $i" } } })
+        }, { mut v, _w =>
+            sidebar_button(mut v, "toggle", "side", "Sidebar", s.side, s.w, t)
+        })
+        host_over(mut v, s.root, t)
+        v.end(move node)
+    }
+    fn on(mut s: Sds, m: Sdm, mut c: ui.Cmds<Sdm>) {
+        let .Some(e) = prim.Rooted.as_root<Sdm>(m) else { return }
+        let _ = s.root.on(e.clone(), mut c)
+        if s.root.side(e, "side", mut s.side, ROW_H) is prim.SidebarDid.Took { key } { s.at = key }
+        s.root.unasked()
+    }
+}
+
+priv fn sd_looped(mut p: probe.Page<Sds, Sdm>) {
+    for _ in 0..8u64 {
+        p.now_ns += 16000000
+        let layers: Vec<prim.Layer<Sdm>> = p.app.state.root.held_layers(p.scene)
+        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
+        for m in out.sends(layers, { move e => Sdm.Kit { e } }) { p.send(m.clone()) }
+        p.redraw()
+    }
+}
+
+test "held sidebar: a row pressed is taken; over a narrow page its button opens it as a layer and Escape hides it" {
+    let p = probe.open(Sds {}, 800.0, 300.0)
+    sd_looped(mut p)
+    assert p.click(sidebar_row(sidebar_side(ui.key("root"), "side"), "list", "a2"))
+    sd_looped(mut p)
+    assert p.app.state.at == "a2"
+    assert p.app.state.root.faults.is_empty()
+
+    let q = probe.open(Sds { w: 400.0 }, 400.0, 300.0)
+    sd_looped(mut q)
+    assert !probe.shows(q.scene, "Note 1")
+    assert q.click(sidebar_main(ui.key("root"), "side").child("toggle"))
+    sd_looped(mut q)
+    assert probe.shows(q.scene, "Note 1") && q.app.state.side.over
+    q.key(.Escape)
+    sd_looped(mut q)
+    assert !q.app.state.side.over
+    assert q.app.state.root.faults.is_empty()
+}
+
+// A suspense boundary on a clock the test holds.
+
+priv enum Wm { Kit { e: prim.RootMsg }, Retry }
+
+impl prim.Rooted for Wm {
+    fn root(e: prim.RootMsg) -> Wm { Wm.Kit { e: e.clone() } }
+    fn as_root(m: Wm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+priv struct Ws { root: prim.Root = prim.Root {}, price: flow.Resource<u64> = w_none(), retried: u64 = 0, since: i64 = 0 }
+
+priv fn w_none() -> flow.Resource<u64> { flow.Resource {} }
+
+impl ui.App<Wm> for Ws {
+    fn draw(s: Ws, mut v: ui.View<Wm>) {
+        let t = Theme.dark().rooted(s.root)
+        let node = host_under(mut v, s.root, t)
+        suspense(mut v, "price", s.price, Wm.Retry, s.root, t, SuspenseOpts { since: s.since }) { mut v =>
+            if s.price.value() is .Some(price) { v.text("p", "Price $price", ink(mut v, TEXT_MD, SANS, t.fg)) }
+        }
+        host_over(mut v, s.root, t)
+        v.end(move node)
+    }
+    fn on(mut s: Ws, m: Wm, mut c: ui.Cmds<Wm>) {
+        if m is .Retry { s.retried += 1 }
+        if prim.Rooted.as_root<Wm>(m) is .Some(e) { let _ = s.root.on(e.clone(), mut c) }
+    }
+}
+
+priv const MS: i64 = 1000000
+
+/// A frame at the time `at`, as the entry runs one.
+priv fn w_at(mut p: probe.Page<Ws, Wm>, at: i64) {
+    p.app.state.root.last = at
+    p.redraw()
+    let layers: Vec<prim.Layer<Wm>> = p.app.state.root.held_layers(p.scene)
+    let _ = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: at }, layers, ui.Id.none())
+}
+
+priv fn w_bars(p: probe.Page<Ws, Wm>) -> bool { p.scene.rect_of(ui.key("root").child("price").child("bar").index(0)) is .Some(_) }
+
+test "suspense: blank for a moment, then bars that stay their least time, then the value; and it asks for the frame of each change" {
+    let t0 = 5000 * MS
+    let p = probe.open(Ws {}, 400.0, 300.0)
+    p.app.state.price.ask(t0)
+    w_at(mut p, t0 + 50 * MS)
+    assert !w_bars(p) && !probe.shows(p.scene, "Price 42")
+    assert p.app.state.root.wake == t0 + flow.SUSPENSE_DELAY
+    w_at(mut p, t0 + 200 * MS)
+    assert w_bars(p)
+    p.app.state.price.resolve(42, t0 + 250 * MS)
+    w_at(mut p, t0 + 300 * MS)
+    assert w_bars(p) && !probe.shows(p.scene, "Price 42")
+    assert p.app.state.root.wake == t0 + flow.SUSPENSE_DELAY + flow.SUSPENSE_HOLD
+    w_at(mut p, t0 + 600 * MS)
+    assert !w_bars(p) && probe.shows(p.scene, "Price 42")
+    assert p.app.state.root.wake == 0
+}
+
+test "suspense: an answer that comes fast shows at once, with no bars before it" {
+    let t0 = 5000 * MS
+    let p = probe.open(Ws {}, 400.0, 300.0)
+    p.app.state.price.ask(t0)
+    p.app.state.price.resolve(7, t0 + 30 * MS)
+    w_at(mut p, t0 + 40 * MS)
+    assert !w_bars(p) && probe.shows(p.scene, "Price 7")
+}
+
+test "suspense: a failure says why with Retry, and a value asked for again stays on screen" {
+    let t0 = 5000 * MS
+    let p = probe.open(Ws {}, 400.0, 300.0)
+    p.app.state.price.ask(t0)
+    p.app.state.price.fail("The server did not answer", t0 + 30 * MS)
+    w_at(mut p, t0 + 40 * MS)
+    assert probe.shows(p.scene, "The server did not answer")
+    assert p.click(ui.key("root").child("price").child("failed").child("retry"))
+    assert p.app.state.retried == 1
+    p.app.state.price.ask(t0 + 100 * MS)
+    p.app.state.price.resolve(9, t0 + 110 * MS)
+    w_at(mut p, t0 + 120 * MS)
+    assert probe.shows(p.scene, "Price 9")
+    p.app.state.price.ask(t0 + 2000 * MS)
+    w_at(mut p, t0 + 2500 * MS)
+    assert probe.shows(p.scene, "Price 9") && !w_bars(p)
+}
+
+test "suspense: on a screen shown before its data, bars at once and for their least time from then" {
+    let t0 = 5000 * MS
+    // The route waited a second, then showed the screen.
+    let p = probe.open(Ws { since: t0 + 1000 * MS }, 400.0, 300.0)
+    p.app.state.price.ask(t0)
+    w_at(mut p, t0 + 1000 * MS)
+    assert w_bars(p)
+    p.app.state.price.resolve(3, t0 + 1050 * MS)
+    w_at(mut p, t0 + 1100 * MS)
+    assert w_bars(p) && !probe.shows(p.scene, "Price 3")
+    w_at(mut p, t0 + 1000 * MS + flow.SUSPENSE_HOLD)
+    assert !w_bars(p) && probe.shows(p.scene, "Price 3")
+}

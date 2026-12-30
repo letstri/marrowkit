@@ -50,25 +50,19 @@ impl route.Route for Screen {
 
 // What it holds
 
-/// The tasks and what is being typed are signals; how many tasks are left is a memo, counted
-/// again only when the tasks change. Where the app is is not here: the window's history has it, and
-/// says it when it asks for a screen (`Core.list(show)`, `Core.one(id)`).
+/// The tasks, what is being typed, and how many tasks are left, counted again after each
+/// change. Where the app is is not here: the window's history has it, and says it when it asks
+/// for a screen (`Core.list(show)`, `Core.one(id)`).
 pub struct Core {
-    r: rx.Reactor,
-    tasks: rx.Signal<Vec<Task>>,
-    draft: rx.Signal<str>,
-    left: rx.Memo<u64>,
+    tasks: Vec<Task> = [],
+    draft: str = "",
+    left: u64 = 0,
     next_id: u64 = 1,
     /// Whether the tasks have come. Until then there is nothing to say of them, not even that there are none.
     ready: bool = false,
 }
 
-pub fn Core.new() -> Core {
-    let r = rx.Reactor.new()
-    let c = Core { tasks: r.signal([]), draft: r.signal(""), left: r.memo(0), r }
-    c.settle()
-    c
-}
+pub fn Core.new() -> Core { Core {} }
 
 // What can happen, and what it does
 
@@ -102,55 +96,38 @@ pub fn Core.take(mut c: Core, move act: Act) -> Vec<Effect> {
     match move act {
         Act.Loaded { tasks } => {
             for t in tasks { if t.id >= c.next_id { c.next_id = t.id + 1 } }
-            let _ = c.tasks.set(mut c.r, tasks)
+            c.tasks = tasks
             c.ready = true
         }
-        Act.Draft { text } => {
-            let _ = c.draft.set(mut c.r, text)
-        }
+        Act.Draft { text } => c.draft = text,
         Act.Add => {
-            let title = c.draft.peek().trim()
+            let title = c.draft.trim()
             if !title.is_empty() {
-                let task = Task { id: c.next_id, title }
+                c.tasks.push(Task { id: c.next_id, title })
                 c.next_id += 1
-                c.tasks.update(mut c.r) { mut l => l.push(task.clone()) }
-                let _ = c.draft.set(mut c.r, "")
-                out.push(Effect.Save { tasks: c.tasks.peek().to_owned() })
+                c.draft = ""
+                out.push(Effect.Save { tasks: c.tasks.clone() })
                 out.push(Effect.Toast { title: "Added" })
             }
         }
         Act.Toggle { id } => {
-            c.tasks.update(mut c.r) { mut l =>
-                for i in 0..l.len() { if l[i].id == id { l[i].done = !l[i].done } }
-            }
-            out.push(Effect.Save { tasks: c.tasks.peek().to_owned() })
+            for i in 0..c.tasks.len() { if c.tasks[i].id == id { c.tasks[i].done = !c.tasks[i].done } }
+            out.push(Effect.Save { tasks: c.tasks.clone() })
         }
         Act.Due { id, day } => {
-            c.tasks.update(mut c.r) { mut l =>
-                for i in 0..l.len() { if l[i].id == id { l[i].due = day.clone() } }
-            }
-            out.push(Effect.Save { tasks: c.tasks.peek().to_owned() })
+            for i in 0..c.tasks.len() { if c.tasks[i].id == id { c.tasks[i].due = day.clone() } }
+            out.push(Effect.Save { tasks: c.tasks.clone() })
         }
         Act.Remove { id } => {
-            c.tasks.update(mut c.r) { mut l => l = l.filter(|t| t.id != id) }
-            out.push(Effect.Save { tasks: c.tasks.peek().to_owned() })
+            c.tasks = c.tasks.filter(|t| t.id != id)
+            out.push(Effect.Save { tasks: c.tasks.clone() })
             out.push(Effect.Toast { title: "Deleted" })
         }
         Act.Go { .. } | Act.Back => {}
     }
-    c.settle()
+    // What is worked out from the tasks, once after each change.
+    c.left = [t.id for t in c.tasks if !t.done].len()
     out
-}
-
-/// Brings the memo up to date. A signal that is written runs nothing by itself, so `take` ends
-/// with this call.
-priv fn Core.settle(mut c: Core) { count(c.tasks, mut c.left, mut c.r) }
-
-priv fn count(tasks: rx.Signal<Vec<Task>>, mut left: rx.Memo<u64>, mut r: rx.Reactor) {
-    let _ = left.get(mut r) { mut r =>
-        let open = [t.id for t in tasks.get_view(mut r) if !t.done]
-        open.len()
-    }
 }
 
 // What each screen shows. A screen computes nothing, so whatever it needs is a field here.
@@ -172,10 +149,10 @@ pub fn Core.list(c: Core, show: Filter) -> ListVm {
     ListVm {
         ready: c.ready,
         show,
-        draft: c.draft.peek().to_owned(),
-        can_add: !c.draft.peek().trim().is_empty(),
-        left: c.left.peek().to_owned(),
-        rows: [t.clone() for t in c.tasks.peek() if show == Filter.All || t.done == (show == Filter.Done)],
+        draft: c.draft.clone(),
+        can_add: !c.draft.trim().is_empty(),
+        left: c.left,
+        rows: [t.clone() for t in c.tasks if show == Filter.All || t.done == (show == Filter.Done)],
         empty: if show == Filter.All { "Add the first task above." } else { "No task matches this filter." },
     }
 }
@@ -185,7 +162,7 @@ pub fn Core.list(c: Core, show: Filter) -> ListVm {
 pub struct OneVm { ready: bool, found: bool, id: u64, title: str, done: bool, due: str = "" }
 
 pub fn Core.one(c: Core, id: u64) -> OneVm {
-    for t in c.tasks.peek() {
+    for t in c.tasks {
         if t.id == id { return OneVm { ready: true, found: true, id, title: t.title.clone(), done: t.done, due: t.due.clone() } }
     }
     OneVm { ready: c.ready, found: false, id, title: "", done: false }
