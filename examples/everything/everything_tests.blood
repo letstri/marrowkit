@@ -63,14 +63,32 @@ test "a dialog opens from its button and closes by its own" {
     assert !p.app.state.root.is_open("settings")
 }
 
-test "the price waits, comes and fails as it is told" {
+test "a price loads, stays while it is looked up again, and one that fails says why with Retry" {
     let p = page_of("suspense")
-    p.click_on(.Button, "Ask")
-    p.click_on(.Button, "It comes")
-    assert probe.shows(p.scene, "The price is 450.")
-    p.click_on(.Button, "Ask")
-    p.click_on(.Button, "It fails")
-    assert probe.shows(p.scene, "The server did not answer.")
+    loads_want(mut p.app.state.app.loads, 1)
+    p.redraw()
+    assert !probe.shows(p.scene, "The price is 450.")
+    p.app.state.app.loads.give(Want.Price, .Ok(Got.Price(450)), 2)
+    p.app.state.app.loads.give(Want.Lost, .Err(async.Failed { why: "The server did not answer." }), 2)
+    p.redraw()
+    assert probe.shows(p.scene, "The price is 450.") && probe.shows(p.scene, "The server did not answer.")
+    p.click_on(.Button, "Refresh")
+    assert probe.shows(p.scene, "The price is 450.") && p.app.state.app.loads.state(Want.Price).asking
+    p.click_on(.Button, "Retry")
+    assert !probe.shows(p.scene, "The server did not answer.") && p.app.state.app.loads.state(Want.Lost).asking
+    p.click_on(.Button, "Load as at first")
+    assert !probe.shows(p.scene, "The price is 450.")
+}
+
+test "a star turns before its save is answered, and goes back when it is refused" {
+    let p = page_of("suspense")
+    p.click_on(.Button, "Star")
+    assert probe.shows(p.scene, "Starred")
+    let save = Want.SaveStar { on: true }
+    p.app.state.app.loads.give(save, .Err(async.Failed { why: "You are signed out." }), 2)
+    p.send(Msg.Load { m: .Came { what: save } })
+    p.redraw()
+    assert !probe.shows(p.scene, "Starred") && probe.shows(p.scene, "Not saved") && probe.shows(p.scene, "You are signed out.")
 }
 
 test "a menu opens from its button, and its row is told to the app" {

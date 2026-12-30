@@ -40,8 +40,8 @@ pub enum Msg {
     Width { e: prim.DividerMsg }
     Dock { e: prim.DockMsg }
     Text { m: MarkdownMsg }
-    /// The price is asked for, comes, fails, or is asked for again.
-    Price { how: u64 }
+    /// What is loaded from elsewhere (loads.blood).
+    Load { m: LoadMsg }
     Answer { i: u64 }
     Viewer
     /// What the kit's own parts say.
@@ -123,7 +123,7 @@ pub struct App {
     width: prim.Divider = prim.Divider { size: 200.0 },
     tiles: prim.Tiles = prim.Tiles { groups: [prim.Group { id: 1, tabs: ["Notes", "Plan", "Later"] }] },
     text: Markdown = Markdown.of("A text with **strong** words, `code`, and [a link](https://marrowkit.com).\n\n- one\n- two"),
-    price: flow.Resource<u64> = no_price(),
+    loads: async.Cache<Want, Got> = async.Cache {},
     answer: Option<u64> = .None,
     viewing: bool = false,
 }
@@ -154,7 +154,6 @@ priv fn birds() -> prim.Combo { prim.Combo.of([prim.Find { key: "heron", label: 
 priv fn today() -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(8) } }
 priv fn due_from() -> prim.DatePicker { prim.DatePicker.new(prim.Calendar { least: today(), ..prim.Calendar.on_day(today()) }, .None, prim.DateWords {}) }
 priv fn stay_from() -> prim.Calendar { prim.Calendar { range: true, ..prim.Calendar.on_day(today()) } }
-priv fn no_price() -> flow.Resource<u64> { flow.Resource {} }
 
 /// `r` is the kit's root: what is open over the page, the toasts, and where each section is.
 pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) {
@@ -204,13 +203,7 @@ pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) 
             _ => {},
         },
         Msg.Text { m } => { let _ = a.text.on(m, mut r, mut c, { m => Msg.Text { m: m.clone() } }) }
-        // 0 asks, 1 answers, 2 fails: what a loop would do with a file or a server.
-        Msg.Price { how } => {
-            if how == 0 {
-                a.price = no_price()
-                a.price.ask(r.now())
-            } else if how == 1 { a.price.resolve(450, r.now()) } else { a.price.fail("The server did not answer.", r.now()) }
-        }
+        Msg.Load { m } => loads_update(mut a.loads, move m, mut r),
         Msg.Answer { i } => a.answer = .Some(i),
         Msg.Viewer => a.viewing = !a.viewing,
         Msg.Kit { e } => a.kit(e, mut r),

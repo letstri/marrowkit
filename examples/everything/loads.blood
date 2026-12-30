@@ -1,0 +1,89 @@
+namespace everything
+
+// The section of what is loaded from elsewhere (`async` and the kit's `suspense`): a price that loads and is looked up again, one
+// that fails, and a star that shows before its save is answered, and goes back. The server is a stand-in: nothing asks a network.
+
+// sample: ask
+@derive(Eq, Hash)
+pub enum Want {
+    Price
+    /// A price the server never tells.
+    Lost
+    Star
+    SaveStar { on: bool }
+}
+
+pub enum Got { Price(u64), Star(bool), Saved }
+
+/// The server's part, on a thread beside the window: it takes a second, whatever is asked.
+pub fn server(job: async.Job<Want, Got>) -> Result<Got, async.Failed> needs { std.sys.Process } {
+    let _ = job.command(["sleep", "1"])?
+    match job.key {
+        .Price => .Ok(Got.Price(400 + std.perf.now_ns() / 1000000000 % 90)),
+        .Lost => .Err(async.Failed { why: "The server did not answer." }),
+        .Star => .Ok(Got.Star(false)),
+        .SaveStar { .. } => .Err(async.Failed { why: "You are signed out." }),
+    }
+}
+// end
+
+@derive(Eq)
+pub enum LoadMsg {
+    /// Asked again, by a button or a failure's Retry.
+    Again { what: Want }
+    /// Forgotten, so it loads as at first.
+    Forget
+    Star
+    /// An answer came, or a failure.
+    Came { what: Want }
+}
+
+/// Once a turn, while the section shows: what is on the screen.
+pub fn loads_want(mut data: async.Cache<Want, Got>, now: i64) {
+    data.want(Want.Price, now)
+    data.want(Want.Lost, now)
+    data.want(Want.Star, now)
+}
+
+fn starred(data: async.Cache<Want, Got>) -> bool { data.get(Want.Star) is .Some(Got.Star(true)) }
+
+pub fn loads_update(mut data: async.Cache<Want, Got>, move m: LoadMsg, mut r: prim.Root) {
+    match move m {
+        LoadMsg.Again { what } => { let _ = data.ask(what, r.now()) }
+        LoadMsg.Forget => data.forget { q => q is .Price },
+        // sample: star
+        // The star turns at once, and its save goes out.
+        LoadMsg.Star => {
+            let on = !starred(data)
+            data.set(Want.Star, Got.Star(on), r.now())
+            let _ = data.ask(Want.SaveStar { on }, r.now())
+        }
+        // Refused, it goes back, and the person is told why.
+        LoadMsg.Came { what } => if what is .SaveStar { on } {
+            let why = data.state(what).error
+            if !why.is_empty() {
+                data.set(Want.Star, Got.Star(!on), r.now())
+                let _ = r.toast(.Error, "Not saved", why)
+            }
+            data.forget { q => q is .SaveStar { .. } }
+        },
+        // end
+    }
+}
+
+pub fn loads_draw(mut v: ui.View<Msg>, data: async.Cache<Want, Got>, r: prim.Root, t: Theme) {
+    // sample: price
+    let price = data.state(Want.Price)
+    v.row("price", ui.Box { gap: SPACE_2, align: .Center }) { mut v =>
+        // Asked again, the last price stays, and only the button says that a newer one is coming.
+        suspense(mut v, "wait", price, Msg.Load { m: .Again { what: .Price } }, r, t, w: 160.0, h: H_CONTROL) { mut v =>
+            if data.get(Want.Price) is .Some(Got.Price(n)) { says(mut v, "says", "The price is $n.", t) }
+        }
+        button(mut v, "again", "Refresh", .Some(Msg.Load { m: .Again { what: .Price } }), t, kind: .Outline, size: .Sm, state: State { busy: price.asking })
+        button(mut v, "forget", "Load as at first", .Some(Msg.Load { m: .Forget }), t, kind: .Outline, size: .Sm)
+    }
+    // end
+    suspense(mut v, "lost", data.state(Want.Lost), Msg.Load { m: .Again { what: .Lost } }, r, t, w: 240.0, h: 64.0) { mut _v => }
+    let saving = data.state(Want.SaveStar { on: starred(data) }).asking
+    button(mut v, "star", if starred(data) { "Starred" } else { "Star" }, if saving { .None } else { .Some(Msg.Load { m: .Star }) }, t, kind: .Outline, size: .Sm)
+}

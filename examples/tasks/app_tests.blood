@@ -12,9 +12,16 @@ impl ui.App<Msg> for Hosted<App, Msg> {
 /// A page on the app with these tasks read from the file.
 priv fn page_of(list: Vec<Task>, w: f32 = 760.0) -> probe.Page<Hosted<App, Msg>, Msg> {
     let p = probe.open(hosted(App.new()), w, 640.0)
-    p.send(Msg.Read { list: list.clone() })
-    p.redraw()
+    p.reads(.Ok(list.clone()))
     p
+}
+
+/// The file is asked for, and this is what was read.
+priv fn probe.Page.reads(mut p: probe.Page<Hosted<App, Msg>, Msg>, said: Result<Vec<Task>, async.Failed>) {
+    let _ = p.app.state.app.data.ask(Want.Tasks(STORE), 1)
+    p.app.state.app.data.give(Want.Tasks(STORE), said.clone(), 1)
+    p.send(Msg.Read)
+    p.redraw()
 }
 
 priv fn three() -> Vec<Task> { [Task { id: 1, title: "Read the README", done: true }, Task { id: 2, title: "Copy the kit" }, Task { id: 3, title: "Write a view" }] }
@@ -104,7 +111,7 @@ priv struct Held { list: Vec<Task>, draft: str = "", at: Screen = HOME, dark: bo
 
 priv fn Held.app(h: Held) -> Hosted<App, Msg> {
     let hh: Hosted<App, Msg> = hosted(App { dark: h.dark, ..App.new() })
-    hh.app.file.resolve(h.list.len(), 1)
+    hh.app.data.set(Want.Tasks(STORE), h.list.clone(), 1)
     hh.app.act(Act.Loaded { tasks: h.list.clone() }, mut hh.root)
     hh.app.act(Act.Draft { text: h.draft.clone() }, mut hh.root)
     hh.app.act(Act.Go { to: h.at }, mut hh.root)
@@ -136,11 +143,10 @@ test "every screen answers the keyboard and the pointer as people expect" {
 test "until the file is read the window waits, and a failure is said" {
     let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App.new()), 560.0, 640.0)
     assert !probe.shows(p.scene, "Tasks")
-    p.send(Msg.Unread { why: "the disk is full" })
+    p.reads(.Err(async.Failed { why: "The tasks could not be read: the disk is full" }))
     assert probe.shows(p.scene, "The tasks could not be read: the disk is full") && !probe.shows(p.scene, "Tasks")
     // Read again later, it goes on as if nothing had happened.
-    p.send(Msg.Read { list: three() })
-    p.redraw()
+    p.reads(.Ok(three()))
     assert probe.shows(p.scene, "2 left")
 }
 
@@ -156,7 +162,7 @@ test "the tasks are given to the file at each change, and only then" {
 test "the tasks written are read back the same, whatever is in a title" {
     provide { std.sys.MemFs } {
         let list: Vec<Task> = [Task { id: 1, title: "a\tb\n\"c\" é", done: true }, Task { id: 2, title: "" }]
-        assert write_tasks("d", list) && read_tasks("d") == Msg.Read { list }
+        assert write_tasks("d", list) && read_tasks("d") == .Ok(list)
     }
 }
 
@@ -164,17 +170,17 @@ test "tasks written before they had a day are read" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("d")?
         std.sys.write_text("d/tasks.json", "[{\"id\":1,\"title\":\"Old\",\"done\":true}]")?
-        assert read_tasks("d") == Msg.Read { list: [Task { id: 1, title: "Old", done: true }] }
+        assert read_tasks("d") == .Ok([Task { id: 1, title: "Old", done: true }])
     }
 }
 
 test "no file is no tasks; one that holds something else is a failure, not an empty list" {
     provide { std.sys.MemFs } {
-        assert read_tasks("d") == Msg.Read { list: [] }
+        assert read_tasks("d") == .Ok([])
         std.sys.Fs.make_dir_all("d")?
         for text in ["", "[{\"id\":1", "{}", "1\t0\tAn old line"] {
             std.sys.write_text("d/tasks.json", text)?
-            assert read_tasks("d") == Msg.Unread { why: "d/tasks.json is not a list of tasks" }
+            assert read_tasks("d") == .Err(async.Failed { why: "The tasks could not be read: d/tasks.json is not a list of tasks" })
         }
     }
     provide { std.sys.Fs.Empty } { assert !write_tasks("d", []) }

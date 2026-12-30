@@ -7,27 +7,25 @@ namespace notes
 pub const ID: str = "com.example.notes"
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host } {
+    provide { ui.WindowHost, std.sys.Host, std.sys.Threads.Live } {
         // The notes, read once. A file that holds something else is left as it is.
         // In an app that is packed, the notes are in the person's own folder for it.
         let kept = flow.Kept { dir: if native.bundled() { native.support(ID) } else { FOLDER } }
         let found = notes_of(kept.read(FILE))
         let mine = found is .Some(_)
-        let jobs = flow.Jobs.new()
+        let pool = async.Pool<Want, str> {}
         // `run_each` is `run` with the app's own work once a turn, after the frame is drawn.
-        let code = run_each("Notes", 480.0, 520.0, App { notes: found ?? [] }, draw, update, { mut a, mut turn =>
+        let code = run_each("Notes", 480.0, 520.0, App { notes: found ?? [], folder: kept.dir.clone() }, draw, update, { mut a, mut turn =>
             // Written only when it is not what the file holds.
             if mine { let _ = kept.save(FILE, std.json.encode(a.notes)) }
-            // A command runs beside the window, which goes on; each turn asks whether it has ended.
-            if a.backup == Backup.Asked {
-                a.backup = Backup.Running
-                if !jobs.start_sh("backup", BACK_UP, [BACKUP, kept.dir.clone()], "", turn.now) { turn.sends.push(Msg.BackedUp { ok: false }) }
-            }
-            if jobs.poll("backup") is .Some(said) { turn.sends.push(Msg.BackedUp { ok: said.0 == "done\n" }) }
-            // While it runs, look again soon.
-            if a.backup != Backup.No { turn.wait_ms = 50 }
+            // The command runs on a thread, and the window goes on. When it has ended, the app is told.
+            turn.redraw = pool.turn(mut a.data, turn.now) { move job => job.run(work) }
+            for _ in a.data.done { turn.sends.push(Msg.BackedUp) }
+            // Turn again when something came, or is due.
+            turn.fds = pool.fds.clone()
+            turn.wake_at(a.data.due)
         }, RunOpts { home: new_note() })
-        jobs.close()
+        pool.close()
         code
     }
 }
