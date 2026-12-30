@@ -21,7 +21,7 @@ pub enum NumberMsg {
     Press { up: bool },
     /// A step button is held down, and `field` gets the keyboard. The messages after it: the
     /// pointer left the button, came back to it, and the button was released.
-    Hold { up: bool, field: ui.Id },
+    Hold { to: StepTo, field: ui.Id },
     Over { on: bool },
     Let,
     /// It is time to repeat the step, for hold number `n`.
@@ -44,9 +44,9 @@ pub struct Number {
     /// going on.
     began: Option<Option<f64>> = .None,
     keyed: bool = false,
-    /// The step button that is held (true for up), whether the pointer is on it, and the number of
+    /// What the step button that is held does, whether the pointer is on it, and the number of
     /// this hold.
-    held: Option<bool> = .None,
+    held: Option<StepTo> = .None,
     over: bool = false,
     n: u64 = 0,
 }
@@ -127,7 +127,7 @@ pub fn Number.on<Msg>(
     let did = n.take(m, g, mut r)
     // A held button keeps repeating until the value can go no further.
     let wait = match m { .Hold { .. } => HOLD_AFTER, .Again { n: k } => if k + 1 == n.n { HOLD_EVERY } else { 0i64 }, _ => 0i64 }
-    let more = if n.held is .Some(up) { !n.ended(up, g) } else { false }
+    let more = if n.held is .Some(to) { !n.ended(to.up(), g) } else { false }
     if wait > 0 && more { c.after(std.time.Duration { ns: wait }, wrap(NumberMsg.Again { n: n.n })) }
     did
 }
@@ -163,8 +163,8 @@ fn Number.take(mut n: Number, m: NumberMsg, g: Steps, mut r: Root) -> NumberDid 
             let _ = n.step(if up { .Up } else { .Down }, g)
             n.commit()
         }
-        .Hold { up, field } => {
-            n.held = .Some(up)
+        .Hold { to, field } => {
+            n.held = .Some(to)
             n.over = true
             r.give(field)
             n.go_on(g)
@@ -189,8 +189,8 @@ fn Number.take(mut n: Number, m: NumberMsg, g: Steps, mut r: Root) -> NumberDid 
 /// an earlier hold is ignored.
 priv fn Number.go_on(mut n: Number, g: Steps) -> NumberDid {
     n.n += 1
-    let .Some(up) = n.held else { return .Nothing }
-    if n.over { n.step(if up { .Up } else { .Down }, g) } else { .Nothing }
+    let .Some(to) = n.held else { return .Nothing }
+    if n.over { n.step(to, g) } else { .Nothing }
 }
 
 /// The message for an input event on the field. `.None` leaves the event to the field and the
@@ -214,19 +214,24 @@ fn Number.input(n: Number, g: Steps, e: ui.InputEvent) -> Option<NumberMsg> {
 }
 
 /// Makes the button that was just closed step the number `n` up or down for as long as it is held.
-/// `field` gets the keyboard.
+/// `field` gets the keyboard. A press with Shift takes large steps, one with Option small ones.
 @inline
 fn number_holds<Msg>(mut v: ui.View<Msg>, n: Number, up: bool, field: ui.Id, wrap: |move NumberMsg| -> Msg) {
-    v.on_drag({ e => if hold_of(e, n, up, field) is .Some(m) { .Some(wrap(m)) } else { .None } })
+    hears(mut v, { move e => if hold_of(e, n, up, field) is .Some(m) { ui.Reply.Send(wrap(m)) } else { ui.Reply.Pass } })
 }
 
-fn hold_of(e: ui.DragEvent, n: Number, up: bool, field: ui.Id) -> Option<NumberMsg> {
+fn hold_of(e: ui.InputEvent, n: Number, up: bool, field: ui.Id) -> Option<NumberMsg> {
     match e.kind {
-        .Start => .Some(NumberMsg.Hold { up, field }),
-        .Move => {
-            let on = e.rect.contains(e.x, e.y)
-            if on == n.over { .None } else { .Some(NumberMsg.Over { on }) }
+        .Down { button, .. } => {
+            if !(button is .Left) || e.mods.ctrl || e.mods.cmd { return .None }
+            let to: StepTo = if e.mods.shift { if up { .LargeUp } else { .LargeDown } } else if e.mods.opt { if up { .SmallUp } else { .SmallDown } } else if up { .Up } else { .Down }
+            .Some(NumberMsg.Hold { to, field })
         }
-        .End | .Cancel => .Some(NumberMsg.Let),
+        .Move => {
+            let on = e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h
+            if n.held is .None || on == n.over { .None } else { .Some(NumberMsg.Over { on }) }
+        }
+        .Up { .. } | .Cancel => if n.held is .None { .None } else { .Some(NumberMsg.Let) },
+        _ => .None,
     }
 }

@@ -177,7 +177,35 @@ pub fn main() -> u8 {
   $trusted = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine'); $trusted.Open('ReadWrite'); $trusted.Add($cert); $trusted.Close()
   $signer = Join-Path $env:RUNNER_TEMP 'a signer.ps1'
   "param(`$file)`n`$s = Set-AuthenticodeSignature -LiteralPath `$file -HashAlgorithm SHA256 -Certificate (Get-Item Cert:\CurrentUser\My\$($cert.Thumbprint))`nif (`$s.Status -ne 'Valid') { `$s.StatusMessage; exit 1 }" | Set-Content $signer
-  $env:MARROW_WINDOWS_SIGNER = $signer -replace '\\', '/'; Release '45' '0.1.4'; $env:MARROW_WINDOWS_SIGNER = ''; $of['45'] = Join-Path $env:RUNNER_TEMP 'stand-45'
+  $by = $signer -replace '\\', '/'; $ship = Join-Path $at 'ship.blood'; $plain = Get-Content -Raw $ship; $certain = $plain.Replace('copyright: "Copy', "windows: marrow.Windows { certificate: true },`n            copyright: `"Copy")
+  foreach ($n in 45..47) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
+  # A build that has to be refused, by what it says, with nothing made.
+  function Refused([string]$with, [string]$wants) {
+    $env:MARROW_WINDOWS_SIGNER = $with; $dist = Join-Path $env:RUNNER_TEMP 'stand-refused'
+    $said = (blood run stand.ship.main -- build --build-number 48 --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/') 2>&1 | Out-String) -replace '\s+', ' '; $code = $LASTEXITCODE
+    $env:MARROW_WINDOWS_SIGNER = ''; $global:LASTEXITCODE = 0; $said
+    if ($code -eq 0 -or $said -notlike "*$wants*") { throw "exit $code, and it should say: $wants" }
+    Is 'an installer or a feed was made' (@(Get-ChildItem $dist -File -ErrorAction Ignore | Where-Object Extension -In '.exe', '.json').Count) 0
+  }
+  Step 'a certificate that ship.blood does not know of is asked about' { Refused $by 'ship.blood does not say' } $at 15
+  $certain | Set-Content $ship -NoNewline
+  Step 'a certificate that is gone is asked about, and no unsigned release is made' { Refused '' 'MARROW_WINDOWS_SIGNER is not set' } $at 15
+  $idle = Join-Path $env:RUNNER_TEMP 'idle.ps1'; 'param($file) exit 0' | Set-Content $idle
+  Step 'a signer that signs nothing is refused' { Refused ($idle -replace '\\', '/') 'left no signature' } $at 15
+  $past = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=A maker of the past' -CertStoreLocation Cert:\CurrentUser\My -NotBefore (Get-Date).AddDays(-9) -NotAfter (Get-Date).AddDays(-2)
+  $late = Join-Path $env:RUNNER_TEMP 'late.ps1'; (Get-Content -Raw $signer).Replace($cert.Thumbprint, $past.Thumbprint).Replace("if (`$s.Status -ne 'Valid') { `$s.StatusMessage; exit 1 }", '') | Set-Content $late
+  Step 'a certificate that has ended is refused' { Refused ($late -replace '\\', '/') 'MARROW_WINDOWS_SIGNER' } $at 15
+  $env:MARROW_WINDOWS_SIGNER = $by; Release '45' '0.1.4'; Release '46' '0.1.5'; $env:MARROW_WINDOWS_SIGNER = ''
+  $plain | Set-Content $ship -NoNewline; Release '47' '0.1.6'
+  function Whose { $s = Get-AuthenticodeSignature (Join-Path $current 'stand.exe'); if ($s.SignerCertificate) { "$($s.Status) $($s.SignerCertificate.Subject)" } else { "$($s.Status)" } }
+  Step 'an unsigned copy updates to a signed one, that to the next, and to an unsigned one only when ship.blood was changed' {
+    $r = Start-Process (& $setup '44') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0; Is 'installed' (Whose) 'NotSigned'
+    foreach ($to in @('45', '0.1.4', 'Valid CN=A maker for a test'), @('46', '0.1.5', 'Valid CN=A maker for a test'), @('47', '0.1.6', 'NotSigned')) {
+      Serve $of[$to[0]]; Afresh; Open-App; Do-Word 'check'; Says "Version $($to[1]) is ready"; Do-Word 'restart'; Says "$($to[1]) starts"
+      Is 'build' (Build-Of) $to[0]; Is 'its program' (Whose) $to[2]; Settled; Quit-App
+    }
+    Start-Process (Join-Path $place 'uninstall.exe') -ArgumentList '/S' -Wait; Until 'its folder is gone' { -not (Test-Path $place) } 30
+  }
   Step 'with a signer, the app, its installer and its uninstaller have the certificate''s signature' {
     $r = Start-Process (& $setup '45') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0
     foreach ($p in (& $setup '45'), (Join-Path $current 'stand.exe'), (Join-Path $place 'uninstall.exe')) { $s = Get-AuthenticodeSignature $p; Is $p "$($s.Status) $($s.SignerCertificate.Subject)" 'Valid CN=A maker for a test' }

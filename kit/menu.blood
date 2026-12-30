@@ -1,0 +1,523 @@
+namespace app
+
+// A menu, a select's list, submenus and the menu of a secondary click.
+//
+// Each is two calls with one key: the control where it stands, and its content after the page,
+// outside any scroll view (`ui` cuts a panel declared inside one).
+//
+//     menu_trigger_of(mut v, "file", "File", r, t)
+//     …
+//     menu_content(mut v, "file", r, t) { mut v =>
+//         menu_item_of(mut v, "new", "New", r, t, shortcut: [keys.ch('n', cmd: true)])
+//         menu_checkbox_item(mut v, "wrap", "Wrap lines", r, t, start: true)
+//         menu_separator(mut v, t)
+//         menu_sub(mut v, "share", "Share", r, t) { mut v => menu_item_of(mut v, "mail", "Mail", r, t) }
+//     }
+//
+// `r.took(e, "file")` in `update` says which row was chosen, by its key. A short form is one call
+// (`menu_of`, `select_of`), and the root draws its panel.
+//
+// How a row knows its place, and why a submenu's rows can lie in the menu's block: prim/entries.blood.
+
+/// The height a separator takes in a menu, and the room before a row's words for the mark of one that
+/// is on, in a panel that has such rows.
+const MENU_RULE_H: f32 = SPACE_4 + HAIRLINE
+priv const MENU_MARK_W: f32 = 12.0 + ROW_GAP
+priv const MENU_ICON_W: f32 = 14.0
+
+/// Whether a select's list opens over its control (a Mac) or under it (elsewhere).
+const SELECT_OVER: bool = std.os.target() == .MacOs
+
+/// The narrowest a select's list can be.
+const SELECT_MIN_W: f32 = 140.0
+
+priv fn entry_h(e: prim.Entry) -> f32 {
+    if e.h > 0.0 { e.h } else if e.kind is prim.EntryKind.Rule { MENU_RULE_H } else if e.kind is prim.EntryKind.Label { H_XS } else { ROW_H }
+}
+
+/// The node that has the keyboard while the menu `key` (whose content is declared in `under`) is open.
+fn menu_home(under: ui.Id, key: str) -> ui.Id { panel_id(under, prim.held_key(key)).child("scroll").child("list").child("rows") }
+
+/// The node of the rows of the submenu of the menu `key` that is `level` deep: 1 for the first.
+fn submenu_rows(under: ui.Id, key: str, level: u64) -> ui.Id { panel_id(under, sub_key(key, level)).child("scroll").child("list").child("rows") }
+
+priv fn sub_key(key: str, level: u64) -> str { if level == 0 { prim.held_key(key) } else { "${prim.held_key(key)}-$level" } }
+
+/// The state of the menu `key`.
+priv fn menu_state(r: prim.Root, key: str) -> prim.Menu { if key == prim.HELD_CONTEXT { r.context.menu.clone() } else { r.menu(key) } }
+
+// ---- The control ----
+
+/// What a `menu_trigger_of` call may leave out.
+pub struct MenuTriggerOpts {
+    /// The icon before its words, by name; "" for none.
+    symbol: str = ""
+    /// How it looks.
+    kind: ButtonKind = ButtonKind.Outline
+    /// How large it is.
+    size: ButtonSize = ButtonSize.Default
+    /// Off, it is dimmed and takes no input.
+    live: bool = true
+}
+
+/// The control that opens the menu `key`: whatever `body` draws, in a box that fills under the pointer
+/// and stays filled while the menu is open. `name` is for a screen reader.
+///
+/// The menu opens as the press goes down, on Enter and Space, on Down with its first row lit and on Up
+/// with its last.
+@inline
+pub fn menu_trigger<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: ItemOpts = ItemOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    let open = menu_state(r, key).open()
+    v.row(key, ui.Box { style: v.style(flat_surface(t, o.live, open)), w: .Hug, align: .Center }) { mut v =>
+        v.describe(if open { ui.EXPANDED } else { 0u8 }, name)
+        body(mut v)
+    }
+    menu_opens(mut v, key, r, o.live, .None, false)
+}
+
+/// A `menu_trigger` that is a button with the words `label`.
+pub fn menu_trigger_of<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, label: str, r: prim.Root, t: Theme, o: MenuTriggerOpts = MenuTriggerOpts {}) {
+    let m = menu_state(r, key)
+    let id = v.scope_id().child(key)
+    let press: Msg = prim.menu_msg(key, prim.MenuMsg.Open { why: .TriggerPress, from: id, lit: .First })
+    button_as(mut v, key, o.symbol, label, "", o.kind, o.size, State { open: m.open() && m.from == id, menu: true }, if o.live { .Some(press) } else { .None }, t)
+    prim.anchor(mut v)
+    if o.live { prim.menu_trigger(mut v, key, m, id, .None, false) }
+}
+
+/// Makes the box just declared, `key` in this scope, open the menu `key`.
+priv fn menu_opens<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, r: prim.Root, live: bool, chosen: Option<u64>, select: bool) {
+    let id = v.scope_id().child(key)
+    prim.anchor(mut v)
+    if !live {
+        prim.disabled(mut v)
+        return
+    }
+    v.on_click(prim.menu_msg<Msg>(key, prim.MenuMsg.Open { why: .TriggerPress, from: id, lit: if chosen is .Some(i) { .At { i } } else { .First } }))
+    prim.menu_trigger(mut v, key, menu_state(r, key), id, chosen, select)
+}
+
+// ---- The panels ----
+
+/// What a `menu_content` call may leave out: `w`, the panel's width.
+@derive(Copy)
+pub struct MenuOpts {
+    /// How wide it is, in points.
+    w: f32 = 180.0
+}
+
+/// The menu `key`: `body` is its rows (`menu_item`, `menu_checkbox_item`, `menu_radio_group`,
+/// `menu_group`, `menu_separator`, `menu_sub`), drawn while it is open. It stands under its control, or
+/// above it when there is more room there.
+///
+/// Up and Down move the highlight, pass over rows that cannot be used and stop at the ends. Home, End,
+/// Page Up, Page Down, and Cmd or Option with an arrow go to an end. Letters go to the row that starts
+/// with them. Enter and Space choose; Space on a check keeps the menu open. Right opens a submenu and
+/// Left closes it. Escape, Tab and a press outside close everything. The pointer lights the row it
+/// moves to and opens its submenu after a short rest. A press on the control can be held and let go on
+/// a row. A row's shortcut runs it while the menu is shut.
+///
+/// `body` runs more than once a frame, so it must only declare: it has no effect of its own.
+pub fn menu_content<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: MenuOpts = MenuOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    menu_reads(mut v, key, false, body)
+    let m = menu_state(r, key)
+    if !m.open() { return }
+    let .Some(anchor) = r.rect(m.from) else { return }
+    menu_panels(mut v, key, m, anchor, o.w, false, r, t, body)
+}
+
+/// Runs the rows of the menu `key` with nothing drawn, for the root to read (`prim.says_entry`).
+/// The box is a child like any other and has a gap round it: a short form puts it in a stack with its control.
+@inline
+fn menu_reads<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, own: bool, body: |mut ui.View<Msg>| -> ()) {
+    v.col("$key rows", ui.Box { w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v =>
+        prim.rows_of(mut v, key, own)
+        body(mut v)
+    }
+}
+
+/// The open panels of the menu `key`, from the rectangle `anchor`, the menu's own first. With `over` it
+/// lies over its anchor (`over_box`).
+@inline
+priv fn menu_panels<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, m: prim.Menu, anchor: ui.Rect, w: f32, over: bool, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
+    let items = prim.rows_now(v, r, key)
+    for level in 0..m.lit.len() {
+        let rows = m.rows(items, level)
+        let tall: f32 = PANEL_PAD * 2.0
+        for i in rows { tall += entry_h(items[i]) }
+        let h = std.f32.min(tall, vp.h - prim.PLACE_EDGE * 2.0)
+        let at = if level == 0 {
+            if over { over_box(items, rows, anchor, w, h, vp, v.rtl()) } else { prim.place_at(anchor, w, h, vp, .Below, .Start, POP_GAP, v.rtl()) }
+        } else {
+            let .Some(i) = m.lit[level - 1] else { continue }
+            let .Some(row) = r.menu_row_box(i) else { continue }
+            // Its first row in line with the row it opens from.
+            prim.place_at(ui.Rect.new(row.x, row.y - PANEL_PAD, row.w, row.h), w, h, vp, .After, .Start, POP_GAP, v.rtl())
+        }
+        let rise = if level > 0 { -RISE } else if over { 0.0 } else { rise_from(at, anchor) }
+        menu_panel(mut v, key, level, rows, items, at, rise, r, t, body)
+    }
+}
+
+/// One panel of a menu at `at`: the menu itself, or a submenu.
+@inline
+priv fn menu_panel<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, level: u64, rows: Vec<u64>, items: Vec<prim.Entry>, at: ui.Rect, rise: f32, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    let marks = rows.any(|i| items[i].kind is prim.EntryKind.Check { .. } | prim.EntryKind.Radio { .. })
+    panel(mut v, sub_key(key, level), at, rise, r, t) { mut v =>
+        // By these marks the root finds the panels and the rows of the menu.
+        prim.held_panel(mut v, key, prim.PopupKind.Menu, level)
+        scroll_area(mut v, "scroll", ui.Box { w: .Fill, max_h: at.h - PANEL_PAD * 2.0 }, r, t) { mut v =>
+            v.col("rows", ui.Box { w: .Fill }) { mut v =>
+                prim.holds_item(mut v, .Menu, key)
+                if level == 0 {
+                    // The rows' box holds the keyboard, unringed: the highlight says where it is.
+                    prim.held_home(mut v, key)
+                    v.on_click(prim.menu_msg<Msg>(key, prim.MenuMsg.Stay))
+                    prim.no_ring(mut v, .None)
+                    v.describe(ui.EXPANDED, "menu")
+                }
+                prim.passes(mut v, prim.Pass { level: .Some(level), marks, w: at.w - PANEL_PAD * 2.0 - HAIRLINE * 2.0 })
+                body(mut v)
+            }
+            prim.menu_rows(mut v, key, menu_state(r, key), level)
+        }
+    }
+}
+
+/// The box of a select's list that lies over its control `anchor`, as a Mac's does: the row that is on
+/// is where the control is and its words are where the control's are, so nothing the person reads moves.
+/// Near an edge of the window `vp` the list moves inside it.
+priv fn over_box(items: Vec<prim.Entry>, rows: Vec<u64>, anchor: ui.Rect, w: f32, h: f32, vp: ui.Rect, rtl: bool) -> ui.Rect {
+    let y = anchor.y + (anchor.h - ROW_H) / 2.0 - PANEL_PAD
+    // With none on it is the first row that can be.
+    let first = items.find_index(|e| e.kind is prim.EntryKind.Radio { on } && on) ?? items.find_index(|e| e.can_highlight()) ?? 0
+    for i in rows { if i < first { y -= entry_h(items[i]) } }
+    let x = if rtl { anchor.x + anchor.w + PANEL_PAD + MENU_MARK_W - w } else { anchor.x - PANEL_PAD - MENU_MARK_W }
+    let edge = prim.PLACE_EDGE
+    ui.Rect.new(std.f32.max(vp.x + edge, std.f32.min(x, vp.x + vp.w - edge - w)), std.f32.max(vp.y + edge, std.f32.min(y, vp.y + vp.h - edge - h)), w, h)
+}
+
+// ---- The rows ----
+
+/// What a row of a menu may leave out.
+pub struct MenuItemOpts {
+    /// The keys shown at its end, which run it while the menu is shut.
+    shortcut: Vec<keys.Chord> = []
+    /// An icon before its words.
+    symbol: str = ""
+    /// It destroys something, and is drawn as a warning.
+    destructive: bool = false
+    /// Off, it is dimmed and takes no input.
+    live: bool = true
+    /// Its height, for one that draws more than a line.
+    h: f32 = 0.0
+}
+
+/// A row of a menu that does something, known by `key`: whatever `body` draws. `name` is what letters
+/// find it by and what a screen reader hears.
+@inline
+pub fn menu_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: MenuItemOpts = MenuItemOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    menu_line(mut v, prim.Entry { key: key.clone(), label: name.clone(), shortcut: o.shortcut.clone(), destructive: o.destructive, disabled: !o.live, h: o.h }, ui.Id.none(), r, t, body)
+}
+
+/// A `menu_item` with the words `name`.
+pub fn menu_item_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: MenuItemOpts = MenuItemOpts {}) {
+    let (symbol, ink) = (o.symbol.clone(), if o.destructive { t.danger } else { t.ink })
+    let end = keys_room(mut v, o.shortcut, t)
+    menu_item(mut v, key, name, r, t, o) { mut v => menu_words(mut v, symbol, name, ink, end, t) }
+}
+
+/// A row that is on or off, with a check mark while it is on. Its value is a `bool`, by its own `key`.
+pub fn menu_checkbox_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: CheckOpts = CheckOpts {}) {
+    let e = prim.Entry { key: key.clone(), label: name.clone(), disabled: !o.live || o.read_only }
+    if prim.pass_now(v).level is .None {
+        v.row(key, ui.Box {}) { mut v =>
+            let w = prim.holds<Msg, bool>(mut v, r, key, .Alone, o.value, o.start)
+            e.kind = .Check { on: w.on() }
+            prim.says_entry(mut v, r.typing(), e, w.id)
+        }
+        let _ = prim.row_turn(mut v)
+        return
+    }
+    menu_line(mut v, e, ui.Id.none(), r, t) { mut v => menu_words(mut v, "", name, t.ink, 0.0, t) }
+}
+
+/// Rows of which one is on, a `menu_radio_item` each. The value is a `str`, the key of that one.
+pub fn menu_radio_group<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, o: OneOpts = OneOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    if prim.pass_now(v).level is .Some(_) {
+        body(mut v)
+        return
+    }
+    v.col(key, ui.Box { w: .Hug }) { mut v =>
+        let _ = prim.holds<Msg, str>(mut v, r, key, .Radios, o.value, o.start, (prim.Rules { firm: true, live: o.live, read_only: o.read_only }).bits())
+        body(mut v)
+    }
+}
+
+/// One of a `menu_radio_group`, known by `key`.
+pub fn menu_radio_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: MenuItemOpts = MenuItemOpts {}) {
+    let w = prim.piece_of(v, .Radios)
+    menu_line(mut v, prim.Entry { key: key.clone(), label: name.clone(), shortcut: o.shortcut.clone(), kind: .Radio { on: w.has(key) }, disabled: !o.live || !w.live(), h: o.h }, w.id, r, t) { mut v => menu_words(mut v, o.symbol, name, t.ink, keys_room(mut v, o.shortcut, t), t) }
+}
+
+/// Rows under the heading `name`.
+@inline
+pub fn menu_group<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, name: str, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    menu_still(mut v, prim.Entry { label: name.clone(), kind: .Label }, t)
+    body(mut v)
+}
+
+/// A line between two sets of rows.
+pub fn menu_separator<Msg: prim.Rooted>(mut v: ui.View<Msg>, t: Theme) { menu_still(mut v, prim.Entry { kind: .Rule }, t) }
+
+/// A row that opens a menu of its own beside it: `body` is that menu's rows.
+@inline
+pub fn menu_sub<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: MenuItemOpts = MenuItemOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    let was = prim.pass_now(v)
+    menu_line(mut v, prim.Entry { key: key.clone(), label: name.clone(), kind: .Submenu, disabled: !o.live, h: o.h }, ui.Id.none(), r, t) { mut v => menu_words(mut v, o.symbol, name, t.ink, 12.0 + ROW_GAP, t) }
+    // The rows of a submenu are numbered with the others, whichever panel is being drawn. They are only
+    // run where one of them can be: to be read, or in a deeper panel.
+    prim.sub_turn(mut v, true)
+    if was.level is .Some(l) && l == was.depth {
+        prim.skips(mut v, r, prim.piece_of(v, .Menu).key, was.next)
+    } else {
+        // Its rows can have the keys of others.
+        v.col("$key in", ui.Box { w: .Hug }) { mut v => body(mut v) }
+    }
+    prim.sub_turn(mut v, false)
+}
+
+/// The words of a row, after its icon if it has one. What stands at the row's end is `end` wide.
+priv fn menu_words<Msg>(mut v: ui.View<Msg>, symbol: str, name: str, ink: ui.Color, end: f32, t: Theme) {
+    let p = prim.pass_now(v)
+    if !symbol.is_empty() { icon(mut v, "icon", symbol, if ink == t.ink { t.muted } else { ink }, box: MENU_ICON_W, pt: 13.0) }
+    let room = p.w - MENU_ROW_PAD * 2.0 - end - (if p.marks { MENU_MARK_W } else { 0.0 }) - (if symbol.is_empty() { 0.0 } else { MENU_ICON_W + ROW_GAP })
+    v.text("name", prim.ellipsize(mut v, name, ui.Font.sized(TEXT_MD, t.faces.text), room), text_style(mut v, t, TEXT_MD, t.faces.text, ink))
+}
+
+/// The room the words of a shortcut take at a row's end.
+fn keys_room<Msg>(mut v: ui.View<Msg>, shortcut: Vec<keys.Chord>, t: Theme) -> f32 { if shortcut.is_empty() { 0.0 } else { keys_width(mut v, shortcut, t) + ROW_GAP } }
+
+/// A row the highlight never lands on: a heading or a line.
+priv fn menu_still<Msg: prim.Rooted>(mut v: ui.View<Msg>, e: prim.Entry, t: Theme) {
+    let what = prim.row_turn(mut v)
+    if what is prim.Turned.Read {
+        prim.says_entry(mut v, false, e)
+        return
+    }
+    let prim.Turned.Draw { at, p } = what else { return }
+    let box = ui.Box { w: .Fixed { pt: p.w }, h: .Fixed { pt: entry_h(e) }, align: .Center }
+    if e.kind is prim.EntryKind.Rule {
+        v.row_ix(at, box) { mut v => rule(mut v, "rule", p.w, t) }
+        v.decorative()
+    } else {
+        v.row_ix(at, box) { mut v => section_label(mut v, "label", e.label, t, ui.Insets { left: MENU_ROW_PAD + (if p.marks { MENU_MARK_W } else { 0.0 }) }) }
+    }
+}
+
+/// The row `e` of a menu, which changes the value of the component at the node `of`: read, or drawn with
+/// `body` between its mark and what stands at its end.
+@inline
+priv fn menu_line<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, said: prim.Entry, of: ui.Id, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    let what = prim.row_turn(mut v)
+    if what is prim.Turned.Read {
+        prim.says_entry(mut v, r.typing(), said, of)
+        return
+    }
+    let prim.Turned.Draw { at, p } = what else { return }
+    let key = prim.piece_of(v, .Menu).key
+    let m = menu_state(r, key)
+    let e = prim.as_read(v, r, key, at, said)
+    let kind = e.kind
+    let (level, opens) = (p.depth, kind is prim.EntryKind.Submenu)
+    let live = e.can_highlight()
+    let lit = level < m.lit.len() && m.lit[level] == .Some(at)
+    let on = kind is prim.EntryKind.Check { on: true } | prim.EntryKind.Radio { on: true }
+    let h = entry_h(e)
+    v.row_ix(at, ui.Box { style: v.style(row_surface(t, live, lit)), w: .Fixed { pt: p.w }, h: .Fixed { pt: h }, align: .Center }) { mut v =>
+        v.stack("in", ui.Box { w: .Fixed { pt: p.w }, h: .Fixed { pt: h } }) { mut v =>
+            v.row("words", ui.Box {
+                w: .Fixed { pt: p.w },
+                h: .Fixed { pt: h },
+                align: .Center,
+                gap: ROW_GAP,
+                pad: ui.Insets { left: MENU_ROW_PAD, right: MENU_ROW_PAD },
+            }) { mut v =>
+                if p.marks {
+                    v.row("mark", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, align: .Center, justify: .Center }) { mut v => if on { icon(mut v, "on", "checkmark", t.ink, box: 12.0, pt: 11.0, weight: 2) } }
+                }
+                v.row("body", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: ROW_GAP }) { mut v => body(mut v) }
+                if opens {
+                    icon(mut v, "more", if v.rtl() { "chevron.left" } else { "chevron.right" }, t.muted, box: 12.0, pt: 10.0)
+                } else if !e.shortcut.is_empty() {
+                    keys_label(mut v, "keys", e.shortcut, t)
+                }
+            }
+        }
+        v.decorative()
+    }
+    if live { v.on_click(prim.menu_msg<Msg>(key, prim.MenuMsg.Take { i: at })) } else { prim.disabled(mut v) }
+    let state = (if lit { ui.SELECTED } else { 0u8 }) | (if on { ui.CHECKED } else { 0u8 }) | (if opens && lit && m.lit.len() > level + 1 { ui.EXPANDED } else { 0u8 })
+    v.describe(state | ui.SELECTABLE, if e.shortcut.is_empty() { e.label.clone() } else { "${e.label}, ${keys.label(e.shortcut)}" })
+    prim.menu_row(mut v, m, at)
+}
+
+// ---- In one call ----
+
+/// A menu in one call, for one that is only words: a button with the words `label`, and the rows
+/// `items`. The root draws its panel. A check or a radio among them shows what the app says (`on`).
+pub fn menu_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, label: str, items: [prim.Entry], r: prim.Root, t: Theme, o: MenuTriggerOpts = MenuTriggerOpts {}) {
+    v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        menu_trigger_of(mut v, key, label, r, t, o)
+        menu_reads(mut v, key, true) { mut v => menu_entries(mut v, items, r, t) }
+    }
+}
+
+/// The rows `items`, a submenu's after its own row and one deeper.
+priv fn menu_entries<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, items: [prim.Entry], r: prim.Root, t: Theme) {
+    let depth = 0u64
+    for e in items {
+        while depth < e.depth {
+            prim.sub_turn(mut v, true)
+            depth += 1
+        }
+        while depth > e.depth {
+            prim.sub_turn(mut v, false)
+            depth -= 1
+        }
+        let e = if e.key.is_empty() { prim.Entry { key: e.label.clone(), ..e.clone() } } else { e.clone() }
+        if e.kind is prim.EntryKind.Rule | prim.EntryKind.Label { menu_still(mut v, e, t) } else { menu_line(mut v, e, ui.Id.none(), r, t) { mut v => menu_words(mut v, "", e.label, if e.destructive { t.danger } else { t.ink }, if e.kind is prim.EntryKind.Submenu { 12.0 + ROW_GAP } else { keys_room(mut v, e.shortcut, t) }, t) } }
+    }
+}
+
+/// Draws the open menus and selects that are one call (`menu_of`, `select_of`). The kit's host calls it,
+/// over the page.
+fn menus_own<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) {
+    for s in r.menus {
+        let m = r.menu(s.name)
+        if !s.own || !m.open() { continue }
+        let .Some(anchor) = r.rect(m.from) else { continue }
+        let list = prim.is_select(r, s.name)
+        let items = [x.entry.clone() for x in s.rows]
+        menu_panels(mut v, s.name, m, anchor, if list { select_width(mut v, anchor) } else { 180.0 }, list && SELECT_OVER, r, t) { mut v => menu_entries(mut v, items, r, t) }
+    }
+}
+
+// ---- A select ----
+
+/// What a select's control may leave out. The value is a `str`, the key of the chosen row; with `many`
+/// it is a `Vec<str>`, and the list stays open while rows are chosen.
+pub struct SelectOpts {
+    /// The chosen row, when the app keeps it. With none the root does, from `start`.
+    value: Option<str> = .None
+    /// What it is at first, while the root keeps it.
+    start: str = ""
+    /// Several can be chosen: then it is `values` and `starts` that count.
+    many: bool = false
+    /// The same for several.
+    values: Option<Vec<str>> = .None
+    /// Those chosen at first, while the root keeps them.
+    starts: Vec<str> = []
+    /// The words shown, muted, while none is chosen.
+    placeholder: str = ""
+    /// Off, it is dimmed and takes no input.
+    live: bool = true
+    /// It can be reached, read and copied, and not changed.
+    read_only: bool = false
+}
+
+/// The control of the select `key`: a bordered box `w` wide with the words of the chosen row and a
+/// chevron. `name` is what a screen reader hears before the value.
+///
+///     select_trigger(mut v, "sort", "Sort by", 160.0, r, t, start: "new")
+///     …
+///     select_content(mut v, "sort", r, t) { mut v =>
+///         select_item(mut v, "new", "Newest", r, t)
+///         select_item(mut v, "old", "Oldest", r, t)
+///     }
+///
+/// The press going down, Enter, Space, Up and Down open the list on the chosen row; Home and End open
+/// it on its first and last. Letters change the choice without opening it.
+pub fn select_trigger<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, w: f32, r: prim.Root, t: Theme, o: SelectOpts = SelectOpts {}) { select_box(mut v, key, name, w, r.entries_of(key), r, t, o) }
+
+priv fn select_box<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, w: f32, items: Vec<prim.Entry>, r: prim.Root, t: Theme, o: SelectOpts) {
+    let live = o.live && !o.read_only
+    let m = r.menu(key)
+    let id = v.scope_id().child(key)
+    let open = m.open() && m.from == id
+    // Read out here: while a key is heard the box's own body may not run.
+    let now = if o.many { r.whole<Vec<str>>(id, key, o.values, o.starts) } else { r.whole<str>(id, key, o.value, o.start) }
+    let chosen = items.find_index(|e| now.has(e.key))
+    v.row(key, ui.Box {
+        style: v.style(ui.Style {
+            bg: .Some(if open { t.chosen() } else { t.surface }),
+            hover_bg: if live && !open { .Some(t.hovered()) } else { .None },
+            pressed_bg: if live { .Some(t.chosen()) } else { .None },
+            border: .Some(t.line),
+            hover_border: .Some(if live { t.line_hovered() } else { t.line }),
+            border_w: HAIRLINE,
+            radius: t.radius,
+            opacity: if o.live { 1.0 } else { t.dim() },
+        }),
+        w: .Fixed { pt: w },
+        h: .Fixed { pt: t.size.h() },
+        align: .Center,
+        gap: SPACE_3,
+        pad: ui.Insets { left: FIELD_INSET, right: SPACE_4 },
+    }) { mut v =>
+        let bits = (prim.Rules { many: o.many, firm: !o.many, live: o.live, read_only: o.read_only }).bits()
+        let one = if o.many { prim.holds<Msg, Vec<str>>(mut v, r, key, .Select, o.values, o.starts.clone(), bits) } else { prim.holds<Msg, str>(mut v, r, key, .Select, o.value, o.start, bits) }
+        let value = std.text.join([e.label.clone() for e in items if one.has(e.key)], ", ")
+        let shown = if value.is_empty() { o.placeholder.clone() } else { value.clone() }
+        v.describe(if open { ui.EXPANDED } else { 0u8 }, "$name: $shown")
+        v.text("value", prim.ellipsize(mut v, shown, ui.Font.sized(TEXT_MD, t.faces.text), w - FIELD_INSET - SPACE_4 - SPACE_3 - 12.0 - HAIRLINE * 2.0), text_style(mut v, t, TEXT_MD, t.faces.text, if value.is_empty() { t.muted } else { t.ink }))
+        v.spacer("gap", .Fill, .Fixed { pt: 0.0 })
+        icon(mut v, "chevron", "chevron.down", t.muted, box: 12.0, pt: 10.0)
+    }
+    if o.live && o.read_only {
+        prim.anchor(mut v)
+        prim.focusable_disabled(mut v)
+    } else {
+        menu_opens(mut v, key, r, live, chosen, !o.many)
+    }
+}
+
+/// The list of the select `key`: `select_item`s, in `select_group`s if there are kinds of them, drawn
+/// while it is open. On a Mac it lies over its control, the chosen row where it was read; elsewhere it
+/// is under it. It is a menu, and its keys are a menu's.
+pub fn select_content<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    menu_reads(mut v, key, false, body)
+    let m = r.menu(key)
+    if !m.open() { return }
+    let .Some(anchor) = r.rect(m.from) else { return }
+    menu_panels(mut v, key, m, anchor, select_width(mut v, anchor), SELECT_OVER, r, t, body)
+}
+
+priv fn select_width<Msg>(mut v: ui.View<Msg>, anchor: ui.Rect) -> f32 { fit_window(std.f32.max(anchor.w + (if SELECT_OVER { MENU_MARK_W + PANEL_PAD * 2.0 } else { 0.0 }), SELECT_MIN_W), v.width(), prim.PLACE_EDGE) }
+
+/// A row of a select, known by `key`, with a check mark while it is chosen. Its words are what the
+/// control shows.
+pub fn select_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: MenuItemOpts = MenuItemOpts {}) {
+    let (on, many) = prim.select_has(v, r, key)
+    menu_line(mut v, prim.Entry { key: key.clone(), label: name.clone(), kind: if many { .Check { on } } else { .Radio { on } }, disabled: !o.live, h: o.h }, ui.Id.none(), r, t) { mut v => menu_words(mut v, o.symbol, name, t.ink, 0.0, t) }
+}
+
+/// Rows of a select under the heading `name`.
+@inline
+pub fn select_group<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, name: str, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) { menu_group(mut v, name, r, t, body) }
+
+/// A line between two sets of a select's rows.
+pub fn select_separator<Msg: prim.Rooted>(mut v: ui.View<Msg>, t: Theme) { menu_separator(mut v, t) }
+
+/// A select in one call, of the words `options`; the key of each is its words. The root draws its list.
+/// With no options it is disabled.
+pub fn select_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, options: Vec<str>, w: f32, r: prim.Root, t: Theme, o: SelectOpts = SelectOpts {}) {
+    let items = [prim.Entry { key: x.clone(), label: x.clone() } for x in options]
+    let some = !options.is_empty()
+    v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        select_box(mut v, key, name, w, items, r, t, SelectOpts { live: o.live && some, value: o.value.clone(), start: o.start.clone(), many: o.many, values: o.values.clone(), starts: o.starts.clone(), placeholder: o.placeholder.clone(), read_only: o.read_only })
+        menu_reads(mut v, key, true) { mut v => for x in options { select_item(mut v, x, x, r, t) } }
+    }
+}
+

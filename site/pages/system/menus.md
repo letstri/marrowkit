@@ -21,7 +21,7 @@ Keys the window has too come from its one table: `keys.text(a.keys.of(action))` 
 
 ## Two menus under the pointer
 
-The components have [`context_menu`](/components/context-menu): it looks like your app and works on every system. It is the one to use.
+The components have a [context menu](/components/context-menu): it looks like your app and works on every system. It is the one to use.
 
 `popup` is the Mac's own menu. Take it only where it has to be that: it may be larger than your window, and it looks like the menus of other Mac apps.
 
@@ -46,4 +46,4 @@ A Mac hides an icon that has no room beside the camera, and one the person turne
 
 ## On Linux
 
-There is no menu bar and no `popup`: use the components [`menu`](/components/menu) and [`context_menu`](/components/context-menu). The tray works where the desktop has one, as KDE and Ubuntu do. GNOME alone has none: `update` hears `Unavailable` with `tray`, and the icon comes by itself once the person turns on an extension for tray icons (AppIndicator). Until then keep your window open rather than hide it, and offer the same items in it.
+There is no menu bar and no `popup`: use the components [menu](/components/menu) and [context menu](/components/context-menu). The tray works where the desktop has one, as KDE and Ubuntu do. GNOME alone has none: `update` hears `Unavailable` with `tray`, and the icon comes by itself once the person turns on an extension for tray icons (AppIndicator). Until then keep your window open rather than hide it, and offer the same items in it.

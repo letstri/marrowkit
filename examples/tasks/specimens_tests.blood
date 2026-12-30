@@ -4,30 +4,29 @@ namespace tasks
 // two buttons, wired as an app wires it. A component added to the kit is added here, and is then held
 // to every scenario of its pattern: check.sh fails while one that takes a message is not named here.
 //
+// Each keeps its own state, so the bench has no field for it: it hears what changed, as an app does.
+//
 // Not on the bench, and why:
+//   button_as, field_as, calendar_in, dialog_with, confirm_with: what the components draw with, each on
+//   the bench under those it draws;
 //   fold_button, morph_button, float_button: button in another dress;
-//   button_as, field_as, calendar_in, menu_panels, stop_box: what several files draw with, each on the
-//   bench as the component that calls it (button, combobox, calendar, menu, segments);
 //   aside_row, toggle_row: list_row with a button of its own;
-//   text_field, search_field, title_field, title_edit, tab_rename: a field's keys are ui's;
+//   search_field, title_field, title_edit, tab_rename: a field's keys are ui's;
 //   flow, flow_lines, flow_said, flow_tinted, flow_fading,
 //   markdown, markdown_with: words, links and Copy, held by markdown_tests and by probe's walk;
 //   notice_bar, table_sheet, sheet_head, text_preview, file_chip, file_card, ask_card: buttons laid out;
 //   dock, dock_over, tab_strip: held by dock_tests, their tabs and dividers by "tabs" and "seam";
-//   image_viewer's own keys: held by viewer_tests.
-//   command, command_with, combobox_list, date_picker_panel, date_picker_panel_with, context_menu:
-//   drawn by what is here;
+//   image_viewer's own keys: held by viewer_tests;
 //   textarea: an editor's keys, held by textarea_tests; table: held by table_tests;
 //   shortcut_field, shortcut_on: it takes every key, held by shortcut_tests;
-//   sidebar_list, sidebar_button, sidebar_list_with, sidebar_button_with: held by sidebar_tests, as
-//   what closes it (sidebar_layer); date_picker, date_picker_with: held by calendar_tests, and so is
-//   date_picker_layer; suspense: a fallback and Retry, held by held_tests; host_on: the entry's
-//   own `update`, which every test of this app goes through (app_tests);
-//   breadcrumb, breadcrumb_with: links laid out; matched_text, matched_cut: words, held by matched_tests;
+//   sidebar_list, sidebar_button: held by sidebar_tests; date_picker: held by calendar_tests;
+//   date_input, time_input, trigger_menu_content: held by moment_tests; suspense: a fallback and Retry,
+//   held by held_tests; host_on: the entry's own `update`, which every test of this app goes through
+//   (app_tests); breadcrumb: links laid out; matched_text, matched_cut: words, held by matched_tests;
 //   window_grip: the pointer's alone, held by title_bar_tests.
 
 @derive(Eq)
-priv enum Bmsg { Said { what: str }, Toggle, Pick { i: u64 }, Show, Menu { e: prim.MenuMsg }, Form { e: prim.PopupMsg }, Pop { e: prim.PopupMsg }, Child { e: prim.PopupMsg }, Slide { m: prim.SliderMsg }, Find { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Day { m: prim.CalendarMsg }, Fold { i: u64 }, Context { m: prim.ContextMsg }, Raise, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, List { e: prim.ListMsg }, Write { text: str }, Root { e: prim.RootMsg } }
+priv enum Bmsg { Said { what: str }, Raise, Root { e: prim.RootMsg } }
 
 impl prim.Rooted for Bmsg {
     fn root(e: prim.RootMsg) -> Bmsg { Bmsg.Root { e: e.clone() } }
@@ -42,136 +41,75 @@ priv struct Bench {
     whys: Vec<prim.Why> = [],
     /// What a screen reader was told, "!" before what broke in.
     said: Vec<str> = [],
-    on: bool = false,
+    /// The tab shown and where the sound is: these two the app keeps.
     at: u64 = 1,
-    menu: prim.Menu = prim.Menu {},
-    form: prim.Popup = prim.Popup {},
-    /// The popover, and the one opened from inside it.
-    pop: prim.Popup = prim.Popup {},
-    child: prim.Popup = prim.Popup {},
+    sound: f64 = 30.0,
     raised: u64 = 0,
-    count: prim.Number = prim.Number { value: .Some(30.0), text: "30" },
-    width: prim.Divider = prim.Divider { size: 240.0 },
-    list: prim.Listing = prim.Listing { chosen: [1] },
-    /// The rows of the tree that are open, by their places in `NODES`; and a field's words.
-    unfolded: Vec<u64> = [0],
-    words: str = "ab",
-    slide: prim.Slider = prim.Slider.of(30.0),
-    find: prim.Command = prim.Command {},
-    combo: prim.Combo = seven_combo(),
-    days: prim.Calendar = december(),
-    parts: ui.kit.AccordionState = two_parts(),
-    context: prim.Context = prim.Context {},
+    /// What was on among the toggles.
+    was: Vec<str> = ["Medium"],
 }
 
 /// The tree whole: each row's words, how far in it is, and whether it holds others.
 priv const NODES: [(str, u64, bool); 7] = [("src", 0, true), ("main", 1, false), ("lib", 1, true), ("deep", 2, false), ("docs", 0, true), ("guide", 1, false), ("readme", 0, false)]
 
-/// The rows of the list on the bench.
-fn Bench.rows(b: Bench) -> Vec<prim.Item> {
-    if b.name == "long list" { return [prim.Item { key: i, label: "Row $i" } for i in 0..1000u64] }
-    if b.name != "tree" { return [prim.Item { key: i, label: SEVEN[i].clone(), disabled: i == 3 } for i in 0..7u64] }
-    let out: Vec<prim.Item> = []
-    let shut: Option<u64> = .None
-    for i in 0..7u64 {
-        let (label, level, holds) = NODES[i]
-        if shut is .Some(l) { if level > l { continue } }
-        let open = b.unfolded.contains(i)
-        shut = if holds && !open { .Some(level) } else { .None }
-        out.push(prim.Item { key: i, label: label.clone(), level, open: if holds { .Some(open) } else { .None } })
-    }
-    out
-}
-
-fn Bench.list_kind(b: Bench) -> prim.ListKind { prim.ListKind { several: b.from == "several" || b.from == "checks", manual: b.from == "checks", opens: b.from == "opens", tree: b.name == "tree" } }
-
 priv const COUNTED: prim.Steps = prim.Steps { least: 0.0, most: 100.0 }
-priv const WIDE: prim.Room = prim.Room { least: 160.0, most: 400.0, folds: true }
+priv const WIDE: prim.Room = prim.Room { least: 160.0, most: 400.0, start: 240.0, folds: true }
 
 priv const SEVEN: [str; 7] = ["New Tab", "New File", "Save", "Print", "Share", "Duplicate", "Delete"]
 priv const THREE: [str; 3] = ["Small", "Medium", "Large"]
 
 priv const FURTHER: [str; 4] = ["New Tab", "More", "Save", "Wrap Lines"]
 
-priv fn seven() -> Vec<prim.Entry> { [prim.Entry { label: s.clone(), disabled: s == "Print" } for s in SEVEN] }
+priv fn three_names() -> Vec<str> { [s.clone() for s in THREE] }
 
-/// What its menu holds: the seven, or a few with a menu inside one and one that turns on.
-priv fn Bench.entries(b: Bench) -> Vec<prim.Entry> {
-    if b.name != "submenu" { return seven() }
-    [prim.Entry { label: "New Tab" }, prim.Entry { label: "More", kind: .Submenu }, prim.Entry { label: "Inner one", depth: 1 }, prim.Entry { label: "Inner two", depth: 1 }, prim.Entry { label: "Save" }, prim.Entry { label: "Wrap Lines", kind: .Check { on: b.on } }]
-}
-
-priv fn december() -> prim.Calendar { prim.Calendar.on_day(std.time.Date { year: 2026, month: std.time.Month(12), day: std.time.Day(15) }) }
-
-priv fn two_parts() -> ui.kit.AccordionState { ui.kit.AccordionState.new(2, .Single, true) }
-
-priv fn seven_found() -> Vec<prim.Find> { [prim.Find { key: s.clone(), label: s.clone(), off: s == "Print" } for s in SEVEN] }
-
-priv fn seven_combo() -> prim.Combo {
-    let c = prim.Combo.of(seven_found())
-    c.picks = [prim.Find { key: SEVEN[1].clone(), label: SEVEN[1].clone() }]
-    c
-}
+/// The seven rows, each by its place: of a menu, a select, a list, a command menu and a combobox.
+@inline
+priv fn seven(row: |u64, str, bool| -> ()) { for i in 0..7u64 { row(i, SEVEN[i], SEVEN[i] != "Print") } }
 
 priv fn top() -> ui.Id { ui.key("root") }
 priv fn bench_id() -> ui.Id { top().child("page").child("bench") }
-priv fn form_id() -> ui.Id { dialog_id(top(), "form") }
+priv fn form_id() -> ui.Id { dialog_id(top(), prim.held_key("form")) }
 
-/// Where what opens a list is: in the page, or in a dialog over it.
-priv fn Bench.trigger(b: Bench) -> ui.Id { if b.from == "dialog" { form_id().child("one") } else if b.name == "tool popover" { bench_id().child("one").child("size") } else { bench_id().child("one") } }
-
-priv fn Bench.layers(b: Bench) -> Vec<prim.Layer<Bmsg>> {
-    let inner = popover_in(top(), "pop").child("more")
-    prim.layers([
-        b.form.layer(if b.name == "beside" { .Beside } else { .Dialog }, if b.name == "beside" { beside_id(top(), "form") } else if b.name == "viewer" { top().child("viewer") } else { form_id() }, ui.Id.none(), { e => Bmsg.Form { e } }),
-        b.pop.layer(if b.name == "peek" { .Peek } else { .Popover }, panel_id(top(), "pop"), b.trigger(), { e => Bmsg.Pop { e } }),
-        command_layer(top(), "find", b.find, { move m => Bmsg.Find { m: move m } }),
-        combobox_layer(top(), "combo-list", b.combo, combobox_box(bench_id(), "one"), { move m => Bmsg.Combo { m: move m } }),
-        context_layer(top(), "context", b.context, { move m => Bmsg.Context { m: move m } }),
-        b.child.layer(.Popover, panel_id(top(), "child"), inner, { e => Bmsg.Child { e } }),
-        menu_layer(b.menu, top(), "menu", { move e => Bmsg.Menu { e } }),
-    ])
-}
+priv const DECEMBER: std.time.Date = std.time.Date { year: 2026, month: std.time.Month(12), day: std.time.Day(15) }
 
 /// The component itself, as it stands on the bench or in a dialog.
 priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
-    let say: Option<Bmsg> = if b.from == "off" { .None } else { .Some(Bmsg.Toggle) }
+    let r = b.root.clone()
+    let (live, press) = (b.from != "off", b.from == "press")
     match b.name {
-        "button" => button(mut v, "one", "Press", if b.from == "off" { .None } else { .Some(Bmsg.Said { what: "press" }) }, t, kind: .Outline, state: State { busy: b.from == "busy" }),
-        "row" => list_row(mut v, 0, Row { name: "Press", live: b.from != "off" }, if b.from == "off" { .None } else { .Some(Bmsg.Said { what: "press" }) }, 200.0, t),
-        "checkbox" => checkbox(mut v, "one", "Remember", if b.on { .Checked } else { .Unchecked }, say, t),
-        "switch" => switch(mut v, "one", "Remember", b.on, say, t),
-        "radio" => radio_group(mut v, "one", "Size", [s.clone() for s in THREE], b.at, t, { i => Bmsg.Pick { i } }),
-        "segments" => segments(mut v, "one", "Size", [s.clone() for s in THREE], b.at, 240.0, t, { i => Bmsg.Pick { i } }),
-        "toggles" => toggles(mut v, "one", "Style", [s.clone() for s in THREE], [false, true, false], 240.0, t, { i => Bmsg.Said { what: "toggle $i" } }),
+        "button" => button(mut v, "one", "Press", if live { .Some(Bmsg.Said { what: "press" }) } else { .None }, t, kind: .Outline, state: State { busy: b.from == "busy" }),
+        "row" => list_row(mut v, 0, Row { name: "Press", live }, if live { .Some(Bmsg.Said { what: "press" }) } else { .None }, 200.0, t),
+        "checkbox" => checkbox_of(mut v, "one", "Remember", r, t, live: live, read_only: b.from == "read"),
+        "switch" => switch_of(mut v, "one", "Remember", r, t, live: live, read_only: b.from == "read"),
+        "radio" => radio_group_of(mut v, "one", "Size", three_names(), r, t, start: "Medium"),
+        "segmented" => segmented_of(mut v, "one", "Size", three_names(), 240.0, r, t, start: "Medium"),
+        "toggles" => toggle_group_of(mut v, "one", "Style", three_names(), 240.0, r, t, start: ["Medium"], firm: b.from == "firm"),
         "tabs" => v.row("one", ui.Box { gap: TAB_GAP }) { mut v =>
             prim.group(mut v)
             for i in 0..3u64 {
-                tab(mut v, "$i", Tab { title: THREE[i].clone(), shown: i == b.at, n: i + 1, of: 3 }, tab_width(mut v, THREE[i], t), Bmsg.Pick { i }, Bmsg.Said { what: "close $i" }, t)
-                prim.select_on_arrows(mut v, i, 3, .Across, { j => Bmsg.Pick { i: j } })
+                tab(mut v, "$i", Tab { title: THREE[i].clone(), shown: i == b.at, n: i + 1, of: 3 }, tab_width(mut v, THREE[i], t), Bmsg.Said { what: "pick $i" }, Bmsg.Said { what: "close $i" }, t)
+                prim.select_on_arrows(mut v, i, 3, .Across, { j => Bmsg.Said { what: "pick $j" } })
             }
         },
         "choice" => v.row("one", ui.Box { gap: SPACE_1 }) { mut v =>
             prim.group(mut v)
             for i in 0..3u64 {
-                button(mut v, "$i", THREE[i], .Some(Bmsg.Pick { i }), t, kind: .Ghost, size: .Sm, state: State { chosen: .Some(i == b.at) })
-                prim.select_on_arrows(mut v, i, 3, .Both, { j => Bmsg.Pick { i: j } })
+                button(mut v, "$i", THREE[i], .Some(Bmsg.Said { what: "pick $i" }), t, kind: .Ghost, size: .Sm, state: State { chosen: .Some(i == b.at) })
+                prim.select_on_arrows(mut v, i, 3, .Both, { j => Bmsg.Said { what: "pick $j" } })
             }
         },
-        "menu" | "submenu" => menu_button_with(mut v, "one", "File", b.menu, t, { move e => Bmsg.Menu { e } }),
-        "select" => select_with(mut v, "one", "Action", b.menu, seven(), .Some(b.at), 160.0, t, { move e => Bmsg.Menu { e } }),
-        "popover" | "peek" => {
-            button(mut v, "one", "Size", .Some(Bmsg.Pop { e: .Toggle }), t, kind: .Outline, state: State { open: b.pop.open })
-            prim.anchor(mut v)
-        }
+        "menu" | "submenu" => menu_trigger_of(mut v, "one", "File", r, t),
+        "select" => select_trigger(mut v, "one", "Action", 160.0, r, t, start: "1", many: b.from == "many", starts: ["1"]),
+        "popover" => popover_trigger_of(mut v, "pop", "Size", r, t),
+        "peek" => hover_card_trigger(mut v, "pop", "Size", r, t) { mut v => body_text(mut v, "words", "Size", t) },
         // Hung from one of a group, not its last.
-        "tool popover" => toolbar(mut v, "one", "Tools") { mut v =>
+        "tool popover" => toolbar(mut v, "one", "Tools", t) { mut v, move t =>
             button(mut v, "cut", "Cut", .Some(Bmsg.Said { what: "cut" }), t, kind: .Outline)
-            button(mut v, "size", "Size", .Some(Bmsg.Pop { e: .Toggle }), t, kind: .Outline, state: State { open: b.pop.open })
-            prim.anchor(mut v)
+            popover_trigger_of(mut v, "pop", "Size", r, t)
             button(mut v, "paste", "Paste", .Some(Bmsg.Said { what: "paste" }), t, kind: .Outline)
         },
-        "dialog" | "alert" | "beside" | "viewer" => button(mut v, "one", "Ask", .Some(Bmsg.Form { e: .Toggle }), t, kind: .Outline),
+        "dialog" | "alert" | "viewer" => dialog_trigger_of(mut v, "form", "Ask", r, t),
+        "beside" => dialog_trigger_of(mut v, "form", "Ask", r, t),
         "tooltip" => {
             button(mut v, "one", "Save", .Some(Bmsg.Said { what: "save" }), t, kind: .Outline)
             tooltip(mut v, "A tip")
@@ -179,208 +117,214 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
             tooltip(mut v, "Another tip")
         }
         "toast" => button(mut v, "one", "Raise", .Some(Bmsg.Raise), t, kind: .Outline),
-        "listbox" | "long list" => listbox(mut v, "one", "Rows", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 130.0 } }, b.list, b.rows(), b.list_kind(), b.root, 200.0, t, { move e => Bmsg.List { e } }),
-        "tree" => tree(mut v, "one", "Files", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 200.0 } }, b.list, b.rows(), b.list_kind(), b.root, 200.0, t, { move e => Bmsg.List { e } }),
-        "toolbar" => toolbar(mut v, "one", "Tools") { mut v =>
+        "long list" => listbox(mut v, "one", "Rows", 200.0, r, t, h: .Some(130.0)) { mut v => for i in 0..1000u64 { listbox_item(mut v, "$i", r, t) { mut v => body_text(mut v, "words", "Row $i", t) } } },
+        "listbox" => listbox(mut v, "one", "Rows", 200.0, r, t, start: ["1"], h: .Some(130.0), several: b.from == "several" || b.from == "checks", manual: b.from == "checks", opens: b.from == "opens") { mut v =>
+            seven({ i, name, live => listbox_item(mut v, "$i", r, t, live: live) { mut v => body_text(mut v, "words", name, t) } })
+        },
+        "tree" => tree(mut v, "one", "Files", 200.0, r, t, start: ["1"], h: .Some(200.0), opens: b.from == "opens") { mut v =>
+            tree_branch(mut v, "0", "src", r, t, start: true) { mut v =>
+                tree_item(mut v, "1", "main", r, t)
+                tree_branch(mut v, "2", "lib", r, t) { mut v => tree_item(mut v, "3", "deep", r, t) }
+            }
+            tree_branch(mut v, "4", "docs", r, t) { mut v => tree_item(mut v, "5", "guide", r, t) }
+            tree_item(mut v, "6", "readme", r, t)
+        },
+        "toolbar" => toolbar(mut v, "one", "Tools", t) { mut v, move t =>
             for i in 0..3u64 {
                 if b.from.ends_with("field") && i == 1 {
                     v.col("room", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v =>
-                        text_field(mut v, "find", b.words, .None, t, { move text => Bmsg.Write { text } }, name: "Find") { mut v => prim.arrows_leave_field(mut v, b.root, { move e => Bmsg.Root { e } }) }
+                        text_field(mut v, "find", "Find", r, t, start: "ab") { mut v => prim.arrows_leave_field(mut v, r, { move e => Bmsg.Root { e } }) }
                     }
                     continue
                 }
                 button(mut v, "$i", THREE[i], .Some(Bmsg.Said { what: "toggle $i" }), t, kind: .Ghost, size: .Sm)
             }
         },
-        "panels" => tabbed(mut v, "one", "Settings", [s.clone() for s in THREE], b.at, 240.0, t, { i => Bmsg.Pick { i } }, by_press: b.from == "press") { mut v =>
-            button(mut v, "in", "Panel ${THREE[b.at]}", .Some(Bmsg.Said { what: "panel" }), t, kind: .Outline)
-        },
-        "number" => number_field(mut v, "one", "Count", b.count, COUNTED, t, { move e => Bmsg.Count { e } }),
-        "divider" => divider(mut v, "one", "Width of the list", b.width, .Across, 60.0, t, { e => Bmsg.Width { e } }, room: WIDE),
-        "scrubber" => audio_bar(mut v, "one", "Interview", "${b.slide.value().to_i64()} seconds", 280.0, false, b.slide, prim.PERCENT, Bmsg.Said { what: "body" }, Bmsg.Said { what: "play" }, t, { move m => Bmsg.Slide { m: move m } }),
-        "slider" => slider(mut v, "one", ["Volume"], b.slide, prim.PERCENT, 200.0, t, { x => "${x.to_i64()} percent" }, { move m => Bmsg.Slide { m: move m } }),
-        "command" => button(mut v, "one", "Find", .Some(Bmsg.Show), t, kind: .Outline),
-        "combobox" => combobox_with(mut v, "one", "Action", b.combo, 200.0, t, { move m => Bmsg.Combo { m: move m } }),
-        "calendar" => calendar(mut v, "one", b.days, prim.DateWords {}, t, { m => Bmsg.Day { m } }),
-        "accordion" => accordion(mut v, "one", ["Paying", "Sending"], b.parts, 240.0, t, { i => Bmsg.Fold { i } }) { mut v, _i, _w => button(mut v, "in", "Inside", .Some(Bmsg.Said { what: "inside" }), t, kind: .Outline) },
-        "collapsible" => collapsible(mut v, "one", "Paying", b.parts.is_open(0), 240.0, t, .Some(Bmsg.Fold { i: 0 })) { mut v, _w => button(mut v, "in", "Inside", .Some(Bmsg.Said { what: "inside" }), t, kind: .Outline) },
+        "panels" => panels_on(mut v, press, r, t),
+        "number" => number_field(mut v, "one", "Count", r, t, start: .Some(30.0), steps: COUNTED, read_only: b.from == "read"),
+        "divider" => divider(mut v, "one", "Width of the list", .Across, 60.0, r, t, room: WIDE),
+        "scrubber" => audio_bar(mut v, "one", "Interview", "${b.sound.to_i64()} seconds", 280.0, false, b.sound, 100.0, Bmsg.Said { what: "body" }, Bmsg.Said { what: "play" }, r, t),
+        "slider" => slider(mut v, "one", "Volume", 200.0, r, t, start: 30.0, read_only: b.from == "read"),
+        "command" => dialog_trigger_of(mut v, "one", "Find", r, t),
+        "combobox" => combobox_input(mut v, "one", "Action", 200.0, r, t, start: "1"),
+        "search" => search_field(mut v, "one", "Find", r, t) { mut _v => },
+        "autocomplete" => autocomplete_input(mut v, "one", "Action", 200.0, r, t),
+        "trigger menu" => textarea(mut v, "one", "Note", 240.0, r, t),
+        "date input" => date_input(mut v, "one", "Birthday", prim.Days { today: DECEMBER }, r, t, start: .Some(DECEMBER)),
+        "calendar" => calendar(mut v, "one", prim.Days { today: std.time.Date { year: 2026, month: std.time.Month(12), day: std.time.Day(15) } }, r, t),
+        "accordion" => v.col("room", ui.Box { w: .Fixed { pt: 240.0 } }) { mut v => accordion_of(mut v, "one", ["Paying", "Sending"], r, t) { mut v, _i => button(mut v, "in", "Inside", .Some(Bmsg.Said { what: "inside" }), t, kind: .Outline) } },
+        "collapsible" => v.col("room", ui.Box { w: .Fixed { pt: 240.0 } }) { mut v => collapsible_of(mut v, "one", "Paying", r, t) { mut v => button(mut v, "in", "Inside", .Some(Bmsg.Said { what: "inside" }), t, kind: .Outline) } },
         "context" => {
             button(mut v, "one", "Notes", .Some(Bmsg.Said { what: "press" }), t, kind: .Outline)
-            prim.context(mut v, "notes", b.context, { move m => Bmsg.Context { m: move m } })
+            context_menu_trigger(mut v, "notes", r)
         }
-        "sidebar" => sidebar_with(mut v, "one", "the list", prim.Sidebar { edge: b.width, room: WIDE }, 800.0, 60.0, b.root, t, { move m => if m is .Edge { m, .. } { Bmsg.Width { e: m } } else { Bmsg.Said { what: "side" } } }, { mut v, _w => v.text("in", "In it", ui.StyleId.none()) }, { mut v, _w => v.text("page", "The page", ui.StyleId.none()) }),
+        "sidebar" => sidebar(mut v, "one", "the list", 800.0, 60.0, r, t, { mut v, _w => v.text("in", "In it", ui.StyleId.none()) }, { mut v, _w => v.text("page", "The page", ui.StyleId.none()) }, room: WIDE),
         "seam" => v.stack("one", ui.Box { style: v.style(prim.placed()), w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 60.0 } }) { mut v =>
             let ts = prim.Tiles { groups: [prim.Group { id: 1, tabs: ["Notes"] }] }
             let _ = ts.split(1, prim.Zone.Right, "Plan")
-            prim.seams(mut v, b.root, ts, prim.Area { w: 200.0, h: 60.0 }, { move _e => Bmsg.Said { what: "seam" } })
+            prim.seams(mut v, r, ts, prim.Area { w: 200.0, h: 60.0 }, { move _e => Bmsg.Said { what: "seam" } })
         },
         _ => {},
     }
 }
 
+priv fn panels_on(mut v: ui.View<Bmsg>, by_press: bool, r: prim.Root, t: Theme) {
+    tabs_of(mut v, "one", "Settings", three_names(), 240.0, r, t, start: "Medium", by_press: by_press) { mut v, i =>
+        button(mut v, "in", "Panel ${THREE[i]}", .Some(Bmsg.Said { what: "panel" }), t, kind: .Outline)
+    }
+}
+
+/// What opens over the page, by the key of what is on the bench.
+priv fn Bench.over(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
+    let r = b.root.clone()
+    match b.name {
+        "menu" => menu_content(mut v, "one", r, t) { mut v => seven({ i, name, live => menu_item_of(mut v, "$i", name, r, t, live: live, shortcut: if b.from == "shortcut" && i == 2 { [keys.ch('s', cmd: true)] } else { [] }) }) },
+        "submenu" => menu_content(mut v, "one", r, t) { mut v =>
+            menu_item_of(mut v, "0", "New Tab", r, t)
+            menu_sub(mut v, "1", "More", r, t) { mut v =>
+                menu_item_of(mut v, "2", "Inner one", r, t)
+                menu_item_of(mut v, "3", "Inner two", r, t)
+            }
+            menu_item_of(mut v, "4", "Save", r, t)
+            menu_checkbox_item(mut v, "wrap", "Wrap Lines", r, t)
+        },
+        "select" => select_content(mut v, "one", r, t) { mut v => seven({ i, name, live => select_item(mut v, "$i", name, r, t, live: live) }) },
+        "combobox" => combobox_content(mut v, "one", r, t) { mut v => seven({ i, name, live => combobox_item_of(mut v, "$i", name, r, t, live: live) }) },
+        "autocomplete" => combobox_content(mut v, "one", r, t) { mut v => seven({ i, name, live => combobox_item_of(mut v, "$i", name, r, t, live: live) }) },
+        "trigger menu" => trigger_menu_content(mut v, "people", "one", "@", r, t) { mut v =>
+            trigger_menu_item_of(mut v, "a", "Ada", r, t)
+            trigger_menu_item_of(mut v, "b", "Boris", r, t)
+        },
+        "command" => command_content(mut v, "one", "Search", r, t) { mut v => seven({ i, name, live => command_item_of(mut v, "$i", name, r, t, live: live) }) },
+        "context" => context_menu_content(mut v, r, t) { mut v => seven({ i, name, live => menu_item_of(mut v, "$i", name, r, t, live: live) }) },
+        "beside" => dialog_beside(mut v, "form", "Find in the page", (220.0, 120.0), 220.0, r, t) { mut v => button(mut v, "next", "Next", .Some(Bmsg.Said { what: "next" }), t, kind: .Outline) },
+        "alert" => confirm(mut v, "form", "Delete it?", r, t, text: "It cannot be brought back.", yes: "Delete", destructive: true),
+        "popover" | "tool popover" => popover_content(mut v, "pop", "Size of the page", r, t, w: 200.0, h: H_CONTROL * 2.0 + SPACE_4) { mut v => b.in_pop(mut v, t) },
+        "peek" => hover_card_content(mut v, "pop", "Size of the page", r, t, w: 200.0, h: H_CONTROL * 2.0 + SPACE_4) { mut v => b.in_pop(mut v, t) },
+        "viewer" => if r.is_open("form") {
+            // Over the whole window, on no overlay of `ui`'s; modal, so it has its own Escape.
+            v.stack(prim.held_key("form"), ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                prim.held_panel(mut v, "form", .Dialog)
+                v.key(ui.KeyIn.Escape, ui.Mods {}, closes("form", .EscapeKey))
+                image_viewer(mut v, "viewer", Viewing { caption: "Chart", shown: true }, v.width(), v.height(), 0.0, |_a| closes("form", .ClosePress), t)
+            }
+        },
+        _ => {},
+    }
+    popover_content(mut v, "child", "More of it", r, t, w: 160.0, h: H_CONTROL) { mut v => dialog_close(mut v, "ok", "Child", "child", r, t) }
+}
+
+priv fn Bench.in_pop(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
+    popover_trigger_of(mut v, "child", "More", b.root, t)
+    dialog_close(mut v, "done", "Done", "pop", b.root, t)
+}
+
+priv fn closes(name: str, why: prim.Why) -> Bmsg { prim.held_msg(name, prim.PopupMsg.Close { why }, prim.PopupKind.Dialog, ui.Id.none()) }
+
 impl ui.App<Bmsg> for Bench {
     fn draw(b: Bench, mut v: ui.View<Bmsg>) {
-        let t = Theme.dark().rooted(b.root)
-        let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
-        v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { direction: if b.from.starts_with("rtl") { .RightToLeft } else { .Inherit } }) }) { mut v =>
+        let (t, r) = ((Theme { rtl: b.from.starts_with("rtl"), ..Theme.dark() }).rooted(b.root), b.root.clone())
+        let node = host_under(mut v, r, t)
+        v.col("page", ui.Box {
+            w: .Fill,
+            h: .Fill,
+            gap: SPACE_4,
+            pad: ui.Insets.all(SPACE_4),
+            justify: if b.from == "low" { .End } else { .Start },
+        }) { mut v =>
             if b.from == "enter" { v.key(ui.KeyIn.Enter, ui.Mods {}, Bmsg.Said { what: "enter" }) }
-            prim.root(mut v, b.root, b.layers(), { move e => Bmsg.Root { e } })
-            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_4), justify: if b.from == "low" { .End } else { .Start } }) { mut v =>
-                button(mut v, "before", "Before", .Some(Bmsg.Said { what: "before" }), t, kind: .Outline, size: .Sm)
-                v.col("bench", ui.Box { w: .Hug, gap: SPACE_2 }) { mut v => if b.from == "dialog" { button(mut v, "form", "Form", .Some(Bmsg.Form { e: .Toggle }), t, kind: .Outline) } else { b.one(mut v, t) } }
-                button(mut v, "after", "After", .Some(Bmsg.Said { what: "after" }), t, kind: .Outline, size: .Sm)
-                if b.from == "typing" { v.col("typing", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v => text_field(mut v, "draft", b.words, .None, t, { move text => Bmsg.Write { text } }, name: "Draft") { mut _v => } } }
-            }
-            if b.name == "beside" {
-                dialog_beside(mut v, "form", "Find in the page", (220.0, 120.0), 220.0, b.form, vp, b.root, t, { e => Bmsg.Form { e } }) { mut v => button(mut v, "next", "Next", .Some(Bmsg.Said { what: "next" }), t, kind: .Outline) }
-            } else if b.name == "viewer" {
-                // Over the whole window, on no overlay of `ui`'s; modal, so it has its own Escape.
-                if b.form.open {
-                    v.key(ui.KeyIn.Escape, ui.Mods {}, Bmsg.Form { e: .Close { why: .EscapeKey } })
-                    image_viewer(mut v, "viewer", Viewing { caption: "Chart", shown: true }, vp.w, vp.h, 0.0, |_a| Bmsg.Form { e: .Close { why: .ClosePress } }, t)
-                }
-            } else if b.form.open {
-                if b.name == "alert" { confirm_with(mut v, "form", "Delete it?", b.form, t, { e => Bmsg.Form { e } }, text: "It cannot be brought back.", yes: "Delete", destructive: true) } else {
-                    dialog_with(mut v, "form", "Settings", b.form, .Some(Bmsg.Said { what: "save" }), t, { e => Bmsg.Form { e } }) { mut v =>
-                        if b.from == "dialog" { b.one(mut v, t) } else {
-                            checkbox(mut v, "remember", "Remember", if b.on { .Checked } else { .Unchecked }, .Some(Bmsg.Toggle), t)
-                            dialog_actions(mut v) { mut v =>
-                                button(mut v, "cancel", "Cancel", .Some(Bmsg.Form { e: .Close { why: .ClosePress } }), t, kind: .Outline)
-                                button(mut v, "save", "Save", .Some(Bmsg.Said { what: "save" }), t)
-                                if b.from == "marked" { prim.autofocus(mut v) }
-                            }
-                        }
+            button(mut v, "before", "Before", .Some(Bmsg.Said { what: "before" }), t, kind: .Outline, size: .Sm)
+            v.col("bench", ui.Box { w: .Hug, gap: SPACE_2 }) { mut v => if b.from == "dialog" { dialog_trigger_of(mut v, "form", "Form", r, t) } else { b.one(mut v, t) } }
+            button(mut v, "after", "After", .Some(Bmsg.Said { what: "after" }), t, kind: .Outline, size: .Sm)
+            if b.from == "typing" { v.col("typing", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v => text_field(mut v, "draft", "Draft", r, t, start: "ab") { mut _v => } } }
+        }
+        if b.name == "dialog" || b.from == "dialog" {
+            dialog_content(mut v, "form", "Settings", r, t, .Some(Bmsg.Said { what: "save" })) { mut v =>
+                if b.from == "dialog" { b.one(mut v, t) } else {
+                    checkbox_of(mut v, "remember", "Remember", r, t)
+                    dialog_footer(mut v) { mut v =>
+                        dialog_close(mut v, "cancel", "Cancel", "form", r, t)
+                        button(mut v, "save", "Save", .Some(Bmsg.Said { what: "save" }), t)
+                        if b.from == "marked" { prim.autofocus(mut v) }
                     }
                 }
             }
-            prim.over(mut v, b.root, b.layers(), { move e => Bmsg.Root { e } })
-            if b.name == "select" { select_menu_with(mut v, "menu", b.menu, seven(), .Some(b.at), vp, b.root, t, { move e => Bmsg.Menu { e } }) } else { menu_with(mut v, "menu", b.menu, b.entries(), vp, b.root, 180.0, t, { move e => Bmsg.Menu { e } }) }
-            if b.pop.open && b.root.rect(b.trigger()) is .Some(anchor) {
-                popover_with(mut v, "pop", "Size of the page", anchor, vp, b.root, 200.0, H_CONTROL * 2.0 + SPACE_4, t) { mut v =>
-                    button(mut v, "more", "More", .Some(Bmsg.Child { e: .Toggle }), t, kind: .Outline, state: State { open: b.child.open })
-                    prim.anchor(mut v)
-                    button(mut v, "done", "Done", .Some(Bmsg.Pop { e: .Close { why: .ClosePress } }), t, kind: .Outline)
-                }
-            }
-            if b.child.open && b.root.rect(popover_in(top(), "pop").child("more")) is .Some(anchor) {
-                popover_with(mut v, "child", "More of it", anchor, vp, b.root, 160.0, H_CONTROL, t) { mut v => button(mut v, "ok", "Child", .Some(Bmsg.Child { e: .Close { why: .ClosePress } }), t, kind: .Outline) }
-            }
-            if b.find.open { command_dialog_with(mut v, "find", b.find, "Search", NoneFound {}, b.root, t, { move m => Bmsg.Find { m: move m } }) }
-            if b.combo.open && b.root.rect(combobox_box(bench_id(), "one")) is .Some(anchor) { combobox_list_with(mut v, "combo-list", b.combo, anchor, vp, NoneFound {}, b.root, t, { move m => Bmsg.Combo { m: move m } }) }
-            if b.context.open() { context_menu_with(mut v, "context", b.context, seven(), vp, b.root, t, { move m => Bmsg.Context { m: move m } }) }
-            toasts(mut v, "toasts", b.root, t, { move e => Bmsg.Root { e } })
-            tip_layer(mut v, b.root, vp, t)
-            if b.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
         }
+        b.over(mut v, t)
+        host_over(mut v, r, t)
+        v.end(move node)
     }
 
     fn on(mut b: Bench, msg: Bmsg, mut c: ui.Cmds<Bmsg>) {
         match msg {
             Bmsg.Root { e } => {
                 let _ = b.root.on(e.clone(), mut c)
-                if b.name == "combobox" { combobox_heard(mut b.combo, e, bench_id(), "one") }
+                b.heard(e)
             }
             Bmsg.Said { what } => {
                 b.log.push(what.clone())
-                if what == "save" { b.form.open = false }
-            }
-            Bmsg.Count { e } => {
-                let did = b.count.on(e, COUNTED, mut b.root, mut c, { e => Bmsg.Count { e: e.clone() } })
-                if did != .Nothing { b.log.push("${if did == .Change { "n" } else { "kept" }} ${b.count.text}") }
-            }
-            Bmsg.Width { e } => {
-                let did = b.width.on(e, WIDE, false)
-                if did != .Nothing { b.log.push("${if did == .Change { "w" } else { "kept" }} ${b.width.size.to_f64().to_i64()}") }
-            }
-            Bmsg.Write { text } => b.words = text.clone(),
-            Bmsg.List { e } => match b.list.on(e, b.rows(), b.list_kind()) {
-                .Nothing | .Moved => (),
-                .Chose => b.log.push("chosen ${std.text.join(["$k" for k in b.list.chosen], " ")}"),
-                .Took { key } => b.log.push("took $key"),
-                .Fold { keys, open, .. } => {
-                    b.log.push("${if open { "open" } else { "shut" }} ${std.text.join(["$k" for k in keys], " ")}")
-                    b.unfolded = [k for k in b.unfolded if !keys.contains(k)]
-                    if open { for k in keys { b.unfolded.push(k) } }
-                }
-            },
-            Bmsg.Toggle => {
-                b.on = !b.on
-                b.log.push("toggle")
-            }
-            Bmsg.Pick { i } => {
-                b.at = i
-                b.log.push("pick $i")
-            }
-            Bmsg.Show => b.find.show(seven_found()),
-            Bmsg.Menu { e } => match b.menu.on(e.clone(), b.entries(), mut b.root) {
-                prim.MenuDid.Took { at, why } => {
-                    if b.name == "submenu" && at == 5 {
-                        b.on = !b.on
-                        b.log.push("check")
-                    } else {
-                        b.at = at
-                        b.log.push("take $at")
-                    }
-                    b.whys.push(why)
-                }
-                prim.MenuDid.Closed { why } => b.whys.push(why),
-                _ => (),
-            },
-            // What takes a while: it stays open and waits.
-            Bmsg.Form { e: .Close { value: 1, .. } } if b.from == "slow" => b.form.busy = true,
-            Bmsg.Form { e } => if b.form.on(e) is prim.PopupDid.Closed { why, value } {
-                b.whys.push(why)
-                if b.name == "alert" { b.log.push(if value == 1 { "yes" } else { "no" }) }
-            },
-            Bmsg.Pop { e } => if b.pop.on(e) != prim.PopupDid.Nothing { b.whys.push(e.why()) },
-            Bmsg.Child { e } => {
-                let _ = b.child.on(e)
-            }
-            Bmsg.Slide { m } => {
-                let was = b.slide.value()
-                if b.name == "slider" { let _ = slider_on(mut b.slide, m, prim.PERCENT, mut b.root, bench_id(), "one") } else { let _ = audio_on(mut b.slide, m, prim.PERCENT, mut b.root, bench_id(), "one") }
-                if m is .Step { .. } { b.whys.push(.StepKey) }
-                if b.slide.held is .None && b.slide.value() != was && !(m is .Undo) { b.log.push("slide") }
-            }
-            Bmsg.Find { m } => match b.find.on(m, mut b.root, command_dialog_rows(top(), "find")) {
-                .Took { key } => {
-                    b.log.push("take $key")
-                    b.find.hide()
-                }
-                .Closed { why } => b.whys.push(why),
-                _ => (),
-            },
-            Bmsg.Combo { m } => {
-                if m is .Close { why } { b.whys.push(why) }
-                if b.combo.on(m, mut b.root, combobox_field(bench_id(), "one"), combobox_rows(top(), "combo-list")) == .Picked { b.log.push("pick") }
-            }
-            Bmsg.Day { m } => { let _ = b.days.on(m, prim.DateWords {}, mut b.root) }
-            Bmsg.Fold { i } => {
-                b.parts.toggle(i)
-                b.log.push("fold $i")
-                // What closes under the keyboard gives it to its line.
-                if !b.parts.is_open(i) { b.root.give(if b.name == "accordion" { accordion_line(bench_id(), "one", i) } else { fold_line(bench_id(), "one") }) }
-            }
-            Bmsg.Context { m } => {
-                let did = context_on(mut b.context, m.clone(), seven(), mut b.root, top(), "context")
-                match did {
-                    .Took { at, .. } => b.log.push("take $at"),
-                    .Closed { why } => b.whys.push(why),
-                    _ => (),
-                }
+                if what.starts_with("pick ") { b.at = what[5..].parse_u64() ?? 0 }
+                if what == "save" { b.root.close("form") }
             }
             Bmsg.Raise => {
                 b.raised += 1
-                let _ = b.root.toast(.Error, "Toast ${b.raised}", "")
+                b.root.toast("Toast ${b.raised}", kind: .Error)
             }
         }
     }
 }
 
+priv fn whole(x: f64) -> str { if x == std.f64.floor(x) { "${x.to_i64()}" } else { "$x" } }
+
+/// What a component told, in the bench's words.
+priv fn Bench.heard(mut b: Bench, e: prim.RootMsg) {
+    if b.root.why() is .Some(why) { b.whys.push(why) }
+    let (r, one) = (b.root.clone(), "one")
+    let turned = r.changed<bool>(e, one) is .Some(_)
+    let key = r.changed<str>(e, one)
+    let keys = r.changed<Vec<str>>(e, one)
+    match b.name {
+        "checkbox" | "switch" => if turned { b.log.push("toggle") }
+        "radio" | "segmented" | "panels" => if key is .Some(k) { b.log.push("pick ${THREE.find_index(|s| s == k) ?? 9}") }
+        "toggles" => if keys is .Some(now) {
+            for i in 0..3u64 { if now.contains(THREE[i]) != b.was.contains(THREE[i]) { b.log.push("toggle $i") } }
+            b.was = now
+        }
+        "menu" | "select" | "command" => if b.from == "many" && keys is .Some(now) { b.log.push("chosen ${std.text.join(now, " ")}") } else if r.took(e, one) is .Some(k) { b.log.push("take $k") }
+        "date input" => if r.changed<Option<std.time.Date>>(e, one) is .Some(d) { b.log.push("date ${if d is .Some(x) { "$x" } else { "none" }}") }
+        "trigger menu" => if r.took(e, "people") is .Some(k) { b.log.push("take $k") }
+        "submenu" => if r.changed<bool>(e, "wrap") is .Some(_) { b.log.push("check") } else if r.took(e, one) is .Some(k) { b.log.push("take $k") }
+        "context" => if r.took_context(e) is .Some((_, k)) { b.log.push("take $k") }
+        "combobox" => if key is .Some(_) { b.log.push("pick") }
+        "listbox" | "long list" | "tree" => {
+            if keys is .Some(now) { b.log.push("chosen ${std.text.join(now, " ")}") }
+            if r.took(e, one) is .Some(k) { b.log.push("took $k") }
+            for i in 0..7u64 { if r.changed<bool>(e, "$i") is .Some(open) { b.log.push("${if open { "open" } else { "shut" }} $i") } }
+        }
+        "number" => if r.settled<Option<f64>>(e, one) is .Some(to) { b.log.push("kept ${whole(to ?? 0.0)}") } else if r.changed<Option<f64>>(e, one) is .Some(to) { b.log.push("n ${whole(to ?? 0.0)}") }
+        "divider" | "sidebar" => if r.settled<f32>(e, one) is .Some(w) { b.log.push("kept ${std.f32.max(0.0, w).to_f64().to_i64()}") } else if r.changed<f32>(e, one) is .Some(w) { b.log.push("w ${std.f32.max(0.0, w).to_f64().to_i64()}") }
+        "slider" => if r.settled<f64>(e, one) is .Some(_) { b.log.push("slide") }
+        "scrubber" => if r.settled<f64>(e, one) is .Some(to) {
+            b.sound = to
+            b.log.push("slide")
+        } else if r.changed<f64>(e, one) is .Some(to) { b.sound = to }
+        "accordion" => if keys is .Some(_) { b.log.push("fold") }
+        "collapsible" => if turned { b.log.push("fold") }
+        // What takes a while: it stays open and waits.
+        "alert" => if r.answer(e, "form") is .Some(value) {
+            if b.from == "slow" && value == 1 {
+                b.root.refuse()
+                b.root.set_busy("form", true)
+            } else { b.log.push(if value == 1 { "yes" } else { "no" }) }
+        }
+        _ => {}
+    }
+}
+
 impl probe.Bench<Bmsg> for Bench {
     fn turn(mut b: Bench, mut scene: ui.Scene<Bmsg>, f: prim.FrameIn) -> (Vec<Bmsg>, bool) {
-        let layers = b.layers()
-        let out = b.root.frame(mut scene, f, layers, if b.from == "typing" { top().child("page").child("typing").child("draft").child("field") } else { ui.Id.none() })
+        let layers = b.root.held_layers<Bmsg>(scene)
+        let out = b.root.frame(mut scene, f, layers, if b.from == "typing" { text_field_id(top().child("page").child("typing"), "draft") } else { ui.Id.none() })
         for s in out.announcements { b.said.push(if s.assertive { "!${s.text}" } else { s.text.clone() }) }
         (out.sends(layers, { move e => Bmsg.Root { e } }), out.again)
     }
@@ -392,34 +336,36 @@ impl probe.Bench<Bmsg> for Bench {
 
 priv fn bench(name: str, from: str) -> probe.Page<Bench, Bmsg> {
     let (w, h): (f32, f32) = if from == "small" { (280.0, 240.0) } else { (480.0, 420.0) }
-    let b = Bench { name: name.clone(), from: from.clone(), form: prim.Popup { open: from == "dialog" } }
+    let b = Bench { name: name.clone(), from: from.clone() }
+    if from == "dialog" { b.root.open("form") }
     probe.open(b, w, h)
 }
 
 priv fn specimens() -> Vec<probe.Specimen> {
-    let three = [s.clone() for s in THREE]
+    let three = three_names()
     let seven = [s.clone() for s in SEVEN]
-    let list = panel_id(top(), "menu")
+    let list = panel_id(top(), prim.held_key("one"))
+    let pop = panel_id(top(), prim.held_key("pop"))
     [
         probe.Specimen { name: "button", of: [.Button], items: ["Press"] },
         probe.Specimen { name: "row", of: [.Button], items: ["Press"] },
         probe.Specimen { name: "checkbox", of: [.Checkbox], items: ["Remember"] },
         probe.Specimen { name: "switch", of: [.Switch], items: ["Remember"] },
         probe.Specimen { name: "radio", of: [.Radio], items: three.clone() },
-        probe.Specimen { name: "segments", of: [.Segments], items: three.clone(), across: true },
+        probe.Specimen { name: "segmented", of: [.Segments], items: three.clone(), across: true },
         probe.Specimen { name: "choice", of: [.Segments], items: three.clone(), across: true },
         probe.Specimen { name: "toggles", of: [.Toggles], items: three.clone(), across: true },
         probe.Specimen { name: "tabs", of: [.Tabs], items: three.clone(), across: true },
         probe.Specimen { name: "menu", of: [.Menu], trigger: "File", items: seven.clone(), panel: list },
         probe.Specimen { name: "submenu", of: [.Submenu], trigger: "File", items: [s.clone() for s in FURTHER], panel: list },
-        probe.Specimen { name: "select", of: [.Select], trigger: "Action", items: seven.clone(), panel: list },
+        probe.Specimen { name: "select", of: [.Select], over: SELECT_OVER, trigger: "Action", items: seven.clone(), panel: list },
         probe.Specimen { name: "dialog", of: [.Dialog], trigger: "Ask", items: ["Remember"], panel: form_id() },
         probe.Specimen { name: "alert", of: [.Alert], trigger: "Ask", items: ["Cancel", "Delete"], panel: form_id() },
-        probe.Specimen { name: "viewer", of: [.Viewer], trigger: "Ask", panel: top().child("viewer") },
-        probe.Specimen { name: "popover", of: [.Popover], trigger: "Size", panel: panel_id(top(), "pop") },
-        probe.Specimen { name: "tool popover", of: [.Popover], trigger: "Size", panel: panel_id(top(), "pop") },
-        probe.Specimen { name: "peek", of: [.Popover, .Peek], trigger: "Size", panel: panel_id(top(), "pop") },
-        probe.Specimen { name: "beside", of: [.Beside], trigger: "Ask", panel: beside_id(top(), "form") },
+        probe.Specimen { name: "viewer", of: [.Viewer], trigger: "Ask", panel: top().child(prim.held_key("form")) },
+        probe.Specimen { name: "popover", of: [.Popover], trigger: "Size", panel: pop },
+        probe.Specimen { name: "tool popover", of: [.Popover], trigger: "Size", panel: pop },
+        probe.Specimen { name: "peek", of: [.Popover, .Peek], trigger: "Size", panel: pop },
+        probe.Specimen { name: "beside", of: [.Beside], trigger: "Ask", panel: beside_id(top(), prim.held_key("form")) },
         probe.Specimen { name: "tooltip", of: [.Tooltip], trigger: "Save", items: ["Send"] },
         probe.Specimen { name: "toast", of: [.Toast], trigger: "Raise", items: ["Dismiss"] },
         probe.Specimen { name: "number", of: [.Number], items: ["Decrease Count", "Increase Count"], field: "Count" },
@@ -432,26 +378,57 @@ priv fn specimens() -> Vec<probe.Specimen> {
         probe.Specimen { name: "panels", of: [.Panels], items: three.clone(), trigger: "Panel Medium", across: true },
         probe.Specimen { name: "scrubber", of: [.Scrubber], thumb: audio_scrub(bench_id(), "one") },
         probe.Specimen { name: "slider", of: [.Slider], thumb: slider_thumb(bench_id(), "one", 0) },
-        probe.Specimen { name: "command", of: [.Command], trigger: "Find", items: seven.clone(), field: "Search", panel: command_dialog_id(top(), "find") },
-        probe.Specimen { name: "combobox", of: [.Combobox], trigger: "Action", items: seven.clone(), field: "Action", panel: panel_id(top(), "combo-list") },
+        probe.Specimen { name: "command", of: [.Command], trigger: "Find", items: seven.clone(), field: "Search", panel: command_card(top(), "one") },
+        probe.Specimen { name: "combobox", of: [.Combobox], trigger: "Action", items: seven.clone(), field: "Action", panel: list },
+        probe.Specimen { name: "search", of: [.Search], field: "Find" },
+        probe.Specimen { name: "autocomplete", of: [.Autocomplete], items: seven.clone(), field: "Action", panel: list },
+        probe.Specimen { name: "trigger menu", of: [.TriggerMenu], items: ["Ada", "Boris"], field: "Note" },
+        probe.Specimen { name: "date input", of: [.DateInput], items: ["Birthday, day", "Birthday, month", "Birthday, year"], across: true },
         probe.Specimen { name: "calendar", of: [.Calendar], thumb: calendar_days(bench_id(), "one") },
-        probe.Specimen { name: "accordion", of: [.Accordion], trigger: "Paying", panel: bench_id().child("one").child("part0").child("body") },
-        probe.Specimen { name: "collapsible", of: [.Collapsible], trigger: "Paying", panel: bench_id().child("one").child("body") },
-        probe.Specimen { name: "context", of: [.ContextMenu], trigger: "Notes", items: seven.clone(), panel: panel_id(top(), "context") },
+        probe.Specimen { name: "accordion", of: [.Accordion], trigger: "Paying", panel: bench_id().child("room").child("one").child("Paying").child("body") },
+        probe.Specimen { name: "collapsible", of: [.Collapsible], trigger: "Paying", panel: bench_id().child("room").child("one").child("body") },
+        probe.Specimen { name: "context", of: [.ContextMenu], trigger: "Notes", items: seven.clone(), panel: panel_id(top(), prim.held_key(prim.HELD_CONTEXT)) },
         probe.Specimen { name: "seam", of: [.Seam], trigger: "Divider", across: true },
     ]
 }
 
-test "parity: radios, segments, tabs and toggles are one Tab stop, and their arrows move" { probe.assert_parity([.Radio, .Tabs, .Toggles, .Toolbar, .Panels], specimens(), bench) }
-test "parity: buttons, checkboxes and switches" { probe.assert_parity([.Button, .Checkbox, .Switch], specimens(), bench) }
-test "parity: menus and selects" { probe.assert_parity([.Menu, .Select, .Submenu, .ContextMenu], specimens(), bench) }
-test "parity: dialogs, popovers and what closes them" { probe.assert_parity([.Dialog, .Alert, .Beside, .Viewer, .Popover, .Peek], specimens(), bench) }
-test "parity: tooltips and toasts" { probe.assert_parity([.Tooltip, .Toast], specimens(), bench) }
-test "parity: values, lists and dates" { probe.assert_parity([.Slider, .Scrubber, .Collapsible, .Number, .Divider, .Seam, .Listbox, .Tree, .LongList, .Command, .Combobox, .Accordion, .Calendar], specimens(), bench) }
+/// The patterns, a test's worth each.
+priv const PARITY: Vec<Vec<probe.Pattern>> = [
+    [.Radio, .Segments, .Tabs, .Toggles, .Toolbar, .Panels],
+    [.Button, .Checkbox, .Switch],
+    [.Menu, .Select, .Submenu, .ContextMenu],
+    [.Dialog, .Alert, .Beside, .Viewer, .Popover, .Peek],
+    [.Tooltip, .Toast, .Accordion, .Collapsible],
+    [.Slider, .Scrubber, .Number],
+    [.Divider, .Seam],
+    [.Listbox],
+    [.Tree],
+    [.LongList],
+    [.Command, .Combobox, .Search, .TriggerMenu, .Autocomplete],
+    [.DateInput, .Calendar],
+]
 
-test "parity: with motion reduced nothing of it changes, and no scenario is left out of these tests" {
-    probe.assert_parity([s.of[0] for s in probe.scenarios()], specimens(), bench, true)
+/// Holds the patterns of `PARITY` at `i`, and again with motion reduced, which changes nothing of it.
+priv fn parity(i: u64) needs { std.test.Asserts } {
+    for still in [false, true] { probe.assert_parity(PARITY[i], specimens(), bench, still) }
 }
+
+test "parity: no scenario is left out" {
+    for s in probe.scenarios() { for of in s.of { assert PARITY.any(|g| g.contains(of)) } }
+}
+
+test "parity: radios, segments, tabs and toggles are one Tab stop, and their arrows move" { parity(0) }
+test "parity: buttons, checkboxes and switches" { parity(1) }
+test "parity: menus and selects" { parity(2) }
+test "parity: dialogs, popovers and what closes them" { parity(3) }
+test "parity: tooltips, toasts and what folds" { parity(4) }
+test "parity: values" { parity(5) }
+test "parity: dividers" { parity(6) }
+test "parity: a listbox" { parity(7) }
+test "parity: a tree" { parity(8) }
+test "parity: a long list" { parity(9) }
+test "parity: fields and what they find" { parity(10) }
+test "parity: dates" { parity(11) }
 
 test "right to left: a menu, the one beside it and the ring stand at their control, not in a mirror" {
     let p = bench("submenu", "rtl")
@@ -467,13 +444,13 @@ test "right to left: a menu, the one beside it and the ring stand at their contr
     assert at.x > 240.0
     p.key(.Enter)
     bench_rests(mut p)
-    let one = p.scene.rect_of(panel_id(top(), "menu")) ?? at
+    let one = p.scene.rect_of(panel_id(top(), prim.held_key("one"))) ?? at
     assert std.f32.abs(one.x + one.w - at.x - at.w) < 1.0
     p.key(.Down)
     bench_rests(mut p)
     p.key(.Left)
     bench_rests(mut p)
-    let two = p.scene.rect_of(panel_id(top(), "menu-1")) ?? at
+    let two = p.scene.rect_of(panel_id(top(), sub_key("one", 1))) ?? at
     assert two.w > 0.0 && two.x + two.w <= one.x + 1.0
 }
 

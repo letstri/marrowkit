@@ -1,40 +1,41 @@
 namespace tasks
 
-// A context menu: a `menu` that opens at the pointer, for the thing under it, on a secondary click
-// or from the keyboard. The areas that have one are marked with `prim.context`. Which menu is open
-// is held in one `prim.Context`.
+// The menu of a secondary click: a `menu_content` that opens at the pointer, for the thing under it.
+//
+//     item(…) { … }
+//     context_menu_trigger(mut v, "note 3", r)              // right after what the thing is drawn as
+//     …
+//     context_menu_content(mut v, r, t) { mut v => rows_for(mut v, r.context.target) }   // once, after the page
+//     if r.took_context(e) is .Some((thing, key)) { … }     // in update
+//
+// On a Mac the system's own menu is the better choice in three cases: where people expect the items
+// the system adds (Services, Look Up, sharing), where a menu has to extend past the edge of the window,
+// and in an app that is native throughout. `ui` opens no system menu. This one is for items that should
+// have the kit's look, and for apps that also run on other systems.
 
 /// The width of a context menu.
 pub const CONTEXT_W: f32 = 200.0
 
-/// The context menu for a `prim.Context` the app holds itself: what `context_menu` draws, for an
-/// app that lists its own layers. It draws the menu of `c.target`. Call it last in the window's root stack; it draws only
-/// while `c.open()`. `entries` are the same as for `menu`. A corner of the menu is at the pointer,
-/// on whichever side has room, and the menu is always inside the window `vp`.
+/// Gives the node just declared a context menu. `thing` is the app's key for what the node shows:
+/// "note 3".
 ///
-/// Opened with the pointer, nothing is highlighted. Opened with the keyboard (Control-Return,
-/// Shift-F10), the menu appears below the thing and its first item is highlighted. A press outside
-/// it closes it and does nothing else, and so do Tab and another app coming to the front. A
-/// secondary click on another marked thing opens that thing's menu. Its `prim.Layer` comes from
-/// `context_layer`.
+/// A secondary click (the right button, or Control with the left) opens it at the pointer; so do
+/// Control-Return and Shift-F10 while the node has the keyboard. The node does not become a Tab
+/// stop, and an area inside another has its own menu.
+pub fn context_menu_trigger<Msg: prim.Rooted>(mut v: ui.View<Msg>, thing: str, r: prim.Root) {
+    prim.context(mut v, thing, r.context, { move m => prim.context_msg<Msg>(move m) })
+}
+
+/// The context menu, drawn while it is open: `body` is the rows for the thing it is open for,
+/// `r.context.target`, by the parts of a menu. Declare it once, after the page, outside any scroll view.
 ///
-/// On a Mac the system's own menu is the better choice in three cases: where people expect the
-/// items the system adds (Services, Look Up, sharing), where a menu has to extend past the edge of
-/// the window, and in an app that is native throughout. `ui` opens no system menu. Such an app
-/// handles `ContextMsg.Open` in its `update` (the message has the thing and the point), shows an
-/// `NSMenu` there with a few lines of its own Objective-C, and draws none of this. This menu is for
-/// items that should have the kit's look, and for apps that also run on other systems.
-fn context_menu_with<Msg: prim.Rooted + std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    c: prim.Context,
-    entries: [prim.Entry],
-    vp: ui.Rect,
-    r: prim.Root,
-    t: Theme,
-    send: |move prim.ContextMsg| -> Msg,
-) {
-    v.rect("$key off", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill })
+/// A corner of it is at the pointer, on whichever side has room, and it is always inside the window.
+/// Opened with the pointer nothing is lit; with the keyboard its first row is. A press outside closes
+/// it and does nothing else. A secondary click on another thing opens that thing's menu.
+pub fn context_menu_content<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    let c = r.context.clone()
+    if !c.open() { return }
+    v.rect("context off", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill })
     let held = c.menu.down is .Some(_)
     prim.hears(mut v, { move e =>
         let m: Option<prim.ContextMsg> = if held {
@@ -44,58 +45,15 @@ fn context_menu_with<Msg: prim.Rooted + std.Clone>(
         } else {
             .None
         }
-        if move m is .Some(m) { ui.Reply.Send(send(m)) } else { ui.Reply.Pass }
+        if move m is .Some(m) { ui.Reply.Send(prim.context_msg<Msg>(m)) } else { ui.Reply.Pass }
     })
     v.decorative()
-    // `menu` leaves a gap between itself and the control it opens from. Here there is no such
-    // control, so the point is shifted by that gap.
-    let below = c.y + menu_height(entries) + prim.PLACE_EDGE <= vp.y + vp.h
+    menu_reads(mut v, prim.HELD_CONTEXT, false, body)
+    // A menu leaves a gap between itself and the control it opens from. Here there is no such control,
+    // so the point is shifted by that gap.
+    let tall: f32 = PANEL_PAD * 2.0
+    for e in prim.rows_now(v, r, prim.HELD_CONTEXT) { if e.depth == 0 { tall += entry_h(e) } }
+    let below = c.y + tall + prim.PLACE_EDGE <= v.height()
     let at = ui.Rect.new(c.x, if below { c.y - POP_GAP } else { c.y + POP_GAP }, 0.0, 0.0)
-    menu_panels(mut v, key, c.menu, entries, .None, at, vp, r, CONTEXT_W, t, { move e => send(prim.ContextMsg.Menu { e }) })
-}
-
-/// The menu's layer while it is open, to pass to `prim.layers`. It is a menu's layer.
-fn context_layer<Msg>(
-    under: ui.Id,
-    key: str,
-    c: prim.Context,
-    send: |move prim.ContextMsg| -> Msg,
-) -> Option<prim.Layer<Msg>> {
-    menu_layer(c.menu, under, key, { move e => send(prim.ContextMsg.Menu { e }) })
-}
-
-/// Handles the message `m` for the context menu `key`, declared in the scope `under`. `items` are
-/// the entries of the menu for the thing the message is about, which is `c.target_of(m, r)`.
-pub fn context_on(
-    mut c: prim.Context,
-    move m: prim.ContextMsg,
-    items: [prim.Entry],
-    mut r: prim.Root,
-    under: ui.Id,
-    key: str,
-) -> prim.ContextDid {
-    c.on(move m, items, mut r, panel_id(under, key))
-}
-
-/// Gives the node just declared a context menu, which the root holds. `thing` is the app's key
-/// for what the node shows: "note 3".
-///
-///     item(…) { … }
-///     context_area(mut v, "note 3", r)                      // right after the node
-///     context_menu(mut v, entries_of(r.context.target), r, t)   // once, after the page
-///     if r.context_for(e) is .Some(thing) { if r.context_took(e, entries_of(thing)) is .Some(at) … }   // in update
-///
-/// A secondary click (the right button, or Control with the left) opens it at the pointer; so do
-/// Control-Return and Shift-F10 while the node has the keyboard. The node does not become a Tab
-/// stop, and an area inside another has its own menu.
-pub fn context_area<Msg: prim.Rooted>(mut v: ui.View<Msg>, thing: str, r: prim.Root) {
-    prim.context(mut v, thing, r.context, { move m => prim.context_msg<Msg>(move m) })
-}
-
-/// The context menu the root holds, drawn while it is open. `entries` are those of the thing it
-/// is open for, `r.context.target`. Declare it once, after the page, outside any scroll view.
-pub fn context_menu<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, entries: [prim.Entry], r: prim.Root, t: Theme) {
-    if !r.context.open() { return }
-    let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
-    context_menu_with(mut v, prim.HELD_CONTEXT, r.context, entries, vp, r, t, { move m => prim.context_msg<Msg>(move m) })
+    menu_panels(mut v, prim.HELD_CONTEXT, c.menu, at, CONTEXT_W, false, r, t, body)
 }

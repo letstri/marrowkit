@@ -69,8 +69,45 @@ system's own. Nothing of a pixel look, a brand or a font comes with it any more.
 | `separator`, `alert`, `chip`, `tile` | gone: `rule`; a `notice` or your own box; `button` or `badge`; `segments` or `radio_group` |
 | `kbd` | gone: the option `keys` of a row and of a menu's entry |
 | a `paper` argument of `card`, `avatar`, `popover`, `menu_with` and others | gone |
+| `let id = r.toast(.Success, "Saved", "…")`, `r.untoast(id)` | `r.toast("Saved", kind: .Success, detail: "…")`, with `action:` and `key:`; `r.untoast("key")` |
+| `tooltip(v, text)` | the same, with `arrow:` |
+| `collapsible(…, w, t, …)`, `accordion(…, w, t, …)` | the same with the root before the theme: they open by their height |
+| `divider` beside a box of your own | the same, or `pane(v, key, a.width, room, axis, t) { … }`, which moves with it |
 | files `tile.blood`, `pixel.blood` | `segments.blood`; `icon.blood` and `spinner.blood` |
 | file `form.blood` | gone: `labelled` is in `field.blood`, `progress` and `meter` in `progress.blood`, and `badge`, `empty_state` and `rule` each in a file of its name |
+
+### If you fetched it before 31 December 2026: parts
+
+A component is composed of its parts, each of which holds whatever you draw, and keeps its own value until you give it one
+([the kit](docs/KIT.md)). Its kinds and sizes are shadcn's.
+
+| Old | New | Why |
+|---|---|---|
+| a value in your state, a message for it, an arm in `update` (`checkbox(…, a.on, .Some(Msg.On), t)`) | `checkbox_of(mut v, "on", "Label", r, t)`: it keeps its own; `value: .Some(a.on)` hands it to you, and `r.changed<bool>(e, "on")` in the arm of `Msg.Kit` says what was asked | as UI SDK: uncontrolled until given a value |
+| `checkbox`, `switch`, `radio_group`, `accordion`, `collapsible`, `tabbed`, `select`, `menu`, `command`, `combobox`, `listbox`, `tree` with ready strings | the parts: `accordion_item`, `_trigger`, `_content`…, each with what you draw in it; with strings alone `checkbox_of`, `switch_of`, `radio_group_of`, `accordion_of`, `collapsible_of`, `tabs_of`, `select_of`, `menu_of`, `combobox_of`, `listbox_of` | one scheme: `<component>`, `<component>_<part>`, `<component>_of` |
+| `segments`, `toggles`, `tabbed` | `segmented_of` (`segmented`, `segmented_item`), `toggle_group_of` (`toggle_group`, `toggle_group_item`), `tabs_of` (`tabs`, `tabs_list`, `tabs_tab`, `tabs_panel`); `toggle` is one alone | the usual names |
+| `dialog(…) { … }`, `dialog_text`, `dialog_actions` | `dialog_content` with `dialog_description`, `dialog_footer`, `dialog_close`; `dialog_trigger_of` opens it | parts |
+| `popover_button`, `popover` | `popover_trigger_of` or `popover_trigger`, `popover_content`; `hover_card_trigger`, `hover_card_content` | parts |
+| `menu_button`, `menu(v, key, entries, …)` | `menu_trigger_of`, `menu_content` with `menu_item_of`, `menu_checkbox_item`, `menu_radio_group`, `menu_sub`, `menu_group`, `menu_separator` | parts; a checkbox and a radio item keep their own |
+| `context_area`, `context_menu(entries)`, `r.context_for(e)`, `r.context_took(e, rows)` | `context_menu_trigger(mut v, thing, r)`, `context_menu_content` with the menu's items; `r.took_context(e)` gives the thing and the item's key | the same |
+| `r.took(e, name, rows)`: a number | `r.took(e, name)`: the item's key | an item is known by its key |
+| `select`, `select_menu` | `select_trigger` and `select_content` with `select_item`, `select_group`, `select_separator`; both halves at once: `select_of` | parts; `many` picks several |
+| `combobox`, `combobox_list`, `Combobox.on`, `r.combo` | `combobox_input` or `combobox_chips`, `combobox_content` with `combobox_item_of`, `_group`, `_empty`; `combobox_of`; `autocomplete_input` leaves the text free | parts |
+| `command`, `command_dialog`, `r.command`, `NoneFound` | `command` in the page, `command_content` over it, with `command_item_of`, `_group`, `_page`, `_empty`; `r.took(e, name)` | parts |
+| `listbox`, `tree` with `prim.Item`s | `listbox_item`, `listbox_group`; `tree_item`, `tree_branch`, whose branches keep whether they are open | parts |
+| `text_field(v, key, value, clear, t, send, …)`, `search_field`, `textarea`, `textarea_on` | `text_field(mut v, key, name, r, t, …) { … }` and the like; `r.changed<str>(e, key)`, `r.left(e, key)` | the root keeps the text; `keys` holds what stands inside the field |
+| `number_field(…, n, steps, t, wrap)` | `number_field(mut v, key, name, r, t, …)` with `start:`, `value:`, `steps:` | the same |
+| `slider`, `slider_on` | `slider`, `slider_range` with `start:`, `value:`; `r.changed<f64>`, `r.settled<f64>` | the same |
+| `calendar`, `date_picker`, `date_picker_panel`, `r.date` | `calendar`, `calendar_range`, `date_picker` (its panel comes with it, or `date_picker_content`), new `date_input`, `time_input` | the same |
+| `table`, `table_on`, `sidebar`, `sidebar_on`, `r.side` | the same without a value of yours: `r.sort_of(key)`, `r.sorted(e, key)`, `r.took(e, key)`, `r.took_aside(e, key)` | the same |
+| `divider` with a `prim.Divider` | the same, whose width the root keeps by its key | the same |
+| `ButtonKind.Primary`, `ButtonSize.Default`, `Sm`, `Icon`, `IconSm` | `.Default`, `.Outline`, `.Secondary`, `.Ghost`, `.Destructive`, `.Link`; `.Default`, `.Xs`, `.Sm`, `.Lg`, `.Icon`, `.IconXs`, `.IconSm`, `.IconLg` | shadcn's kinds and sizes; `.Destructive` is red words on a faint red ground within a red line |
+| `badge(…, kind, t)`: `.Plain`, `.Strong`, `.Failed` | `badge(…, t, kind: …)`: `.Default`, `.Secondary`, `.Destructive`, `.Outline`, `.Ghost` | shadcn's kinds |
+| `toolbar(v, key, name) { v => }` | `toolbar(mut v, key, name, t, size: .Sm) { mut v, move t => }`; `button_group` the same, joined | a row says its size once; a control in it takes it from `t` |
+| `H_CONTROL` 28, `H_SM` 24 | `H_XS` 24, `H_SM` 28, `H_CONTROL` 32, `H_LG` 36 | shadcn's heights: **every control is 4 points taller** |
+| `BUTTON_GAP`, `FIELD_H`, `STOPS_H`, `fold_line`, `beside_in`, `crumb_more` and other places of nodes | gone: the root finds them, `r.give_to(key)` puts the keyboard there |  |
+| `r.toast(.Success, title, detail)`: an id | `r.toast(title, kind: .Success, detail: …, action: …, key: …)`, `r.untoast(key)` | a toast can have an action |
+| `prim.tooltip(v, text)`, `prim.group(v, moves)` | the same, with `arrow:` and `loops:` |  |
 
 ### If you fetched it before 31 December 2026: names
 

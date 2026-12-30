@@ -49,14 +49,12 @@ function Parts($from, [string]$kind) {
   $c = if ($kind) { [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::$kind) } else { [Windows.Automation.Condition]::TrueCondition }
   $from.FindAll([Windows.Automation.TreeScope]::Descendants, $c)
 }
-# By its own name, by the words the kit gives it as a value, which Windows has as its help text, or by the words drawn within it.
 function Named([string]$kind, [string]$name) {
   foreach ($i in 1..10) {
-    $all = @(Parts $script:page $kind); $words = @(Parts $script:page 'Text' | Where-Object { $_.Current.Name -eq $name } | ForEach-Object { $_.Current.BoundingRectangle })
-    foreach ($e in $all) { $b = $e.Current.BoundingRectangle; if ($e.Current.Name -eq $name -or $e.Current.HelpText -eq $name -or @($words | Where-Object { $b.Contains($_) }).Count) { return $e } }
+    $all = @(Parts $script:page $kind); foreach ($e in $all) { if ($e.Current.Name -eq $name) { return $e } }
     Start-Sleep -Milliseconds 300
   }
-  throw "nothing of the kind $kind is named $name; there are: $(@($all | ForEach-Object { "'$($_.Current.Name)' '$($_.Current.HelpText)' $($_.Current.BoundingRectangle)" }) -join '; '); its words: $($words -join '; ')"
+  throw "nothing of the kind $kind is named $name; there are: $(@($all | ForEach-Object { "'$($_.Current.Name)'" }) -join '; ')"
 }
 function Value-Of($e) { $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
 function Toggled($e) { "$($e.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }
@@ -82,9 +80,8 @@ function Use-Part {
     Open-It; $all = @(Parts $script:page); "$($all.Count) parts"
     $all | Group-Object { $_.Current.ControlType.ProgrammaticName } | Sort-Object Count -Descending | ForEach-Object { "{0,5} {1}" -f $_.Count, $_.Name }
     $bare = @($all | Where-Object { $_.Current.IsKeyboardFocusable -and -not $_.Current.Name }); $bare | ForEach-Object { "no name: $($_.Current.ControlType.ProgrammaticName) at $($_.Current.BoundingRectangle)" }
-    if ($all.Count -lt 20) { throw 'it is told of hardly anything' }; $script:nameless = $bare.Count
+    if ($all.Count -lt 20) { throw 'it is told of hardly anything' }; Is 'with no name' $bare.Count 0
   }
-  if ($script:nameless) { Skip 'every control has a name' "$($script:nameless) are given their words as a value (View.describe) and not as a name (View.describe_label): the kit is to name them, on every system" }
   Step 'a screen reader presses' {
     $c = Named 'CheckBox' 'Remember me'; $was = Toggled $c; $c.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep 1
     $is = Toggled (Named 'CheckBox' 'Remember me'); "$was, then $is"; if ($is -eq $was) { throw 'nothing came of it' }

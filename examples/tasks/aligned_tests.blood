@@ -4,16 +4,6 @@ namespace tasks
 // sheet of what the gallery does not show (rows of every kind, open panels, notices, tabs).
 // The rule is `level`'s in theme.blood.
 
-/// The system's face, as the Mac measures it.
-priv const SYSTEM: probe.FaceText = probe.FaceText { own: probe.Face { ascent: 0.967, descent: 0.211, cap: 0.705 } }
-
-/// Controls whose height differs from their neighbours' on purpose, and why.
-priv const MEANT: [probe.Meant; 3] = [
-    probe.Meant { name: "Clear", why: "a small button inside its field, which has an edge round it" },
-    probe.Meant { name: "Choose Due", why: "a small button inside the date's field" },
-    probe.Meant { name: "Show all", why: "a small button inside the combobox's field" },
-]
-
 priv const SHEET_W: f32 = 360.0
 
 @derive(Copy)
@@ -25,11 +15,15 @@ priv fn draw_sheet(s: Sheet, mut v: ui.View<Tap>) {
         0 => rows_page(mut v, t),
         1 => bars_page(mut v, t),
         2 => menu_page(mut v, t),
-        3 => confirm_with(mut v, "sure", "Delete the note?", prim.Popup { open: true }, t, { _e => Tap.Tap }, text: "It cannot be brought back.", yes: "Delete", destructive: true),
+        3 => {
+            let r = prim.Root {}
+            r.open("sure")
+            confirm(mut v, "sure", "Delete the note?", r, t, text: "It cannot be brought back.", yes: "Delete", destructive: true)
+        },
         4 => {
             let r = prim.Root {}
-            let _ = r.toast(.Success, "Saved", "A moment ago")
-            let _ = r.toast(.Error, "Not sent", "The network is away.")
+            r.toast("Saved", kind: .Success, detail: "A moment ago")
+            r.toast("Not sent", kind: .Error, detail: "The network is away.")
             toasts(mut v, "toasts", r, t, { move _e => Tap.Tap })
         }
         _ => cards_page(mut v, t),
@@ -68,9 +62,9 @@ priv fn bars_page(mut v: ui.View<Tap>, t: Theme) {
         button(mut v, "icon", "Dismiss", .Some(Tap.Tap), t, symbol: "xmark", kind: .Ghost, size: .IconSm)
     }
     v.row("form", ui.Box { gap: SPACE_2, w: .Fixed { pt: SHEET_W }, align: .Center }) { mut v =>
-        search_field(mut v, "find", "notes", .Some(Tap.Tap), t, { move _s => Tap.Tap }) { mut _v => }
+        search_field(mut v, "find", "Find", prim.Root {}, t, start: "notes") { mut _v => }
         button(mut v, "go", "All", .Some(Tap.Tap), t, symbol: "chevron.right", kind: .Ghost, size: .Icon)
-        number_field(mut v, "n", "Copies", prim.Number.of(12.0), prim.Steps { least: 1.0, most: 99.0 }, t, { move _e => Tap.Tap })
+        number_field(mut v, "n", "Copies", prim.Root {}, t, start: .Some(12.0), steps: prim.Steps { least: 1.0, most: 99.0 })
     }
     v.row("strip", ui.Box { gap: TAB_GAP, align: .Center }) { mut v =>
         for i in 0..2u64 { tab(mut v, "$i", Tab { title: ["Overview", "Activity"][i].clone(), shown: i == 0, n: i + 1, of: 2 }, 120.0, Tap.Tap, Tap.Tap, t) }
@@ -82,28 +76,34 @@ priv fn bars_page(mut v: ui.View<Tap>, t: Theme) {
 
 priv fn menu_page(mut v: ui.View<Tap>, t: Theme) {
     let open = prim.Menu { popup: prim.Popup { open: true }, from: ui.key("from"), lit: [.Some(0)] }
-    let entries = [prim.Entry { label: "Edit", shortcut: [keys.ch('e', cmd: true)] }, prim.Entry { label: "Duplicate" }, prim.Entry { label: "Pinned", kind: .Check { on: true } }, prim.Entry { label: "Share", kind: .Submenu }, prim.Entry { label: "By Mail", depth: 1 }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
-    let at = prim.Root { rects: [(open.from.bits, ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0))] }
-    menu_with(mut v, "menu", open, entries, ui.Rect.new(0.0, 0.0, v.width(), v.height()), at, 200.0, t, { move _e => Tap.Tap })
+    let r = prim.Root { context: prim.Context { menu: open, x: SPACE_4 } }
+    context_menu_content(mut v, r, t) { mut v =>
+        menu_item_of(mut v, "edit", "Edit", r, t, shortcut: [keys.ch('e', cmd: true)])
+        menu_item_of(mut v, "again", "Duplicate", r, t)
+        menu_checkbox_item(mut v, "pinned", "Pinned", r, t, start: true)
+        menu_sub(mut v, "share", "Share", r, t) { mut v => menu_item_of(mut v, "mail", "By Mail", r, t) }
+        menu_separator(mut v, t)
+        menu_item_of(mut v, "delete", "Delete", r, t, destructive: true)
+    }
 }
 
 priv fn cards_page(mut v: ui.View<Tap>, t: Theme) {
     ask_card(mut v, "ask", Ask<Tap> { pages: [AskPage { question: "Which file should go first?", choices: ["The core", "The screens"] }], other: .Some(Tap.Tap), other_label: "Type your own answer" }, SHEET_W, t) { _page, _i => Tap.Tap }
     list_notice(mut v, "none", Notice { symbol: "folder", title: "No machines yet", text: "One you add stands here." }, SHEET_W, t)
-    audio_bar(mut v, "sound", "Interview", "0:46 / 3:04", SHEET_W, true, prim.Slider.of(46.0), prim.Steps { least: 0.0, most: 184.0 }, Tap.Tap, Tap.Tap, t, { move _m => Tap.Tap })
-    text_field(mut v, "head", "", .None, t, { move _s => Tap.Tap }, symbol: "magnifyingglass", placeholder: "Type a command", kind: .Head) { mut _v => }
-    text_field(mut v, "name", "A name", .None, t, { move _s => Tap.Tap }, kind: .Title) { mut _v => }
+    audio_bar(mut v, "sound", "Interview", "0:46 / 3:04", SHEET_W, true, 46.0, 184.0, Tap.Tap, Tap.Tap, prim.Root {}, t)
+    text_field(mut v, "head", "Command", prim.Root {}, t, symbol: "magnifyingglass", placeholder: "Type a command", kind: .Head) { mut _v => }
+    text_field(mut v, "name", "Name", prim.Root {}, t, start: "A name", kind: .Title) { mut _v => }
 }
 
 priv fn off_line<S>(s: S, h: f32, draw: |S, mut ui.View<Tap>| -> ()) -> str {
     let scene = ui.Scene.new<Tap>(640.0, h)
     let shell = ui.Window.headless(.Dark)
-    for _ in 0..2u64 { let _ = scene.step_with(s, mut shell, SYSTEM, draw) }
-    probe.table(probe.misaligned(scene, SYSTEM, MEANT))
+    for _ in 0..2u64 { let _ = scene.step_with(s, mut shell, probe.FaceText {}, draw) }
+    probe.table(probe.misaligned(scene, probe.FaceText {}, MEANT))
 }
 
 test "words share a baseline, marks stand on the capitals' middle, and controls side by side are one height" {
-    let table = off_line(Shelf {}, 3200.0, draw_shelf)
+    let table = off_line(Shelf {}, 3700.0, draw_shelf)
     for page in 0..6u64 { table = "$table${off_line(Sheet { page }, 600.0, draw_sheet)}" }
     if !table.is_empty() { let _ = dbg(table.clone()) }
     assert table.is_empty()

@@ -36,16 +36,18 @@ const GROUP_RTL: u32 = 1073741824u32
 ///
 /// With `moves`, those arrow keys (and Home and End) move focus from item to item and press
 /// nothing, as in a toolbar. Without it, the items select as the arrows move
-/// (`select_on_arrows`) and focus follows the current item, as in a radio group.
+/// (`select_on_arrows`) and focus follows the current item, as in a radio group. They go round at the
+/// ends, unless `loops` is false.
 ///
 /// A control inside an item (a tab's close button) is not a Tab stop: give its action a key.
-pub fn group<Msg>(mut v: ui.View<Msg>, moves: Option<Arrows> = .None) {
+pub fn group<Msg>(mut v: ui.View<Msg>, moves: Option<Arrows> = .None, loops: bool = true) {
     let move_bits = match moves {
         .None => 0u32,
         .Some(a) => (if a == Arrows.Down { 0u32 } else { GROUP_ACROSS }) | (if a == Arrows.Across { 0u32 } else { GROUP_DOWN }),
     }
     let rtl_bit = if v.rtl() { GROUP_RTL } else { 0u32 }
-    mark(mut v, GROUP | move_bits | rtl_bit, 0u32)
+    // The stamp says that the arrows stop at the ends.
+    mark(mut v, GROUP | move_bits | rtl_bit, if loops { 0u32 } else { 1u32 })
 }
 
 /// Marks the node, an item of a group, as the chosen one. Tab arrives on it.
@@ -115,6 +117,8 @@ struct Stop {
     moves: Option<Arrows> = .None,
     /// The group is laid out right to left.
     rtl: bool = false,
+    /// The arrows stop at its ends.
+    ends: bool = false,
 }
 
 /// The arrows a group's mark bits say move focus in it.
@@ -185,7 +189,11 @@ fn Root.step_to(r: Root, key: ui.KeyIn) -> ui.Id {
     let .Some(arrows) = s.moves else { return ui.Id.none() }
     let items = [x.id for x in r.stops if x.group == s.group && !x.deep]
     let .Some(at) = items.find_index(|x| x == s.id) else { return ui.Id.none() }
-    if arrow_target(rtl_key(key, s.rtl), at, items.len(), arrows) is .Some(to) { items[to] } else { ui.Id.none() }
+    let .Some(to) = arrow_target(rtl_key(key, s.rtl), at, items.len(), arrows) else { return ui.Id.none() }
+    // Going on, it came out before where it was: it went round.
+    let step = rtl_key(key, s.rtl)
+    let round = ((step is ui.KeyIn.Right | ui.KeyIn.Down) && to < at) || ((step is ui.KeyIn.Left | ui.KeyIn.Up) && to > at)
+    if s.ends && round { s.id } else { items[to] }
 }
 
 /// Rebuilds the Tab stops after a frame, before focus is read. Returns whether they changed.
@@ -212,19 +220,21 @@ fn Root.regroup<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id, layers: 
     // Is the top layer a non-modal panel next to the page (a popover, a menu)?
     let top_is_panel = !layers.is_empty() && !layers[layers.len() - 1].scope.modal && !layers[layers.len() - 1].scope.apart
     if !top_is_panel { r.page_stops = all.clone() }
-    // `ui`'s own Tab stops at a surface that only takes the pointer.
-    let catches = scene.slab.v.decl.marks.any(|m| m.extra == MARK_PRIM && m.aux0 & CATCHES != 0u32)
-    r.stops = if !layers.is_empty() || catches || all.any(|s| s.group != 0) { all } else { [] }
+    // `ui` stops at everything that hears a press; what only the pointer uses is passed over here.
+    r.passes = !first_marked(scene, CATCHES, ui.Id.none()).is_none()
+    r.stops = if !layers.is_empty() || r.passes || all.any(|s| s.group != 0) { all } else { [] }
     if top_is_panel { r.uncover(scene) }
     r.hung = ui.Id.none()
     r.backs = []
 
     // A panel is drawn after the page, but in Tab order its controls come right after its trigger.
+    // One beside the page keeps its place in the order: the page's controls, then its own.
     for l in layers {
+        if l.scope.apart { continue }
         // A panel with no trigger (a context menu) counts as opened from what had focus then.
         let from = if !l.trigger.is_none() {
             l.trigger
-        } else if l.scope.modal || l.scope.apart {
+        } else if l.scope.modal {
             ui.Id.none()
         } else if r.focus.open.find_index(|o| o.scope.root == l.scope.root) is .Some(i) {
             r.focus.open[i].opener

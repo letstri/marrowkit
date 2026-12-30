@@ -14,6 +14,11 @@ priv struct Worst {
 @derive(Eq)
 priv enum Probe { Tap, Text { text: str } }
 
+impl prim.Rooted for Probe {
+    fn root(_e: prim.RootMsg) -> Probe { Probe.Tap }
+    fn as_root(_m: Probe) -> Option<prim.RootMsg> { .None }
+}
+
 /// A raw error with no break in it, as a stack's path or a token prints.
 pub const UNBROKEN: str = "ENOENT:/Volumes/a-name-nobody-would-call-a-user/Library/Application_Support/Alpha/alpha-one/versions/2.1.0/node_modules/@alpha-ai/sdk/dist/index.mjs"
 
@@ -37,11 +42,11 @@ priv fn worst(c: Worst, mut v: ui.View<Probe>) {
         v.col("tworow", ui.Box { w: .Fixed { pt: c.w } }) { mut v => list_row(mut v, 0, Row { symbol: "square", name: "a-very-long-worktree-name-from-elsewhere", under: "Outside · feature/a-very-long-branch-name-that-goes-on · 2w · 3 chats" }, .Some(Probe.Tap), c.w, t) }
         list_notice(mut v, "notice", Notice { symbol: "sailboat", title: "Sign in to Boat, bartholomew-fitzgerald-macbook-pro", text: "Boat lists your sandboxes once this Mac is signed in. ${UNBROKEN} Спробуйте ще 🔁" }, c.w, t)
         list_notice(mut v, "bare", Notice { symbol: "terminal", title: "No hosts" }, c.w, t)
-        search_field(mut v, "find", "a very long query someone pasted into the search field by mistake", .Some(Probe.Tap), t, { move s => Probe.Text { text: s } }, placeholder: "Знайти чат") { mut _v => }
+        search_field(mut v, "find", "Знайти чат", prim.Root {}, t, start: "a very long query someone pasted into the search field by mistake") { mut _v => }
         section_label(mut v, "section", "Chats", t)
         keys_label(mut v, "keys", [keys.ch('o', cmd: true, shift: true)], t)
-        text_field(mut v, "outline", "", .None, t, { move s => Probe.Text { text: s } }, placeholder: "Name it") { mut _v => }
-        text_field(mut v, "title", "Basil the very long name a person may give a bot", .None, t, { move s => Probe.Text { text: s } }, placeholder: "Basil", kind: .Title) { mut _v => }
+        text_field(mut v, "outline", "Name it", prim.Root {}, t, placeholder: "Name it") { mut _v => }
+        text_field(mut v, "title", "Name", prim.Root {}, t, start: "Basil the very long name a person may give a bot", placeholder: "Basil", kind: .Title) { mut _v => }
         title_edit(mut v, "named", "Chat title", UNBROKEN, "Rename it", UNBROKEN, ui.Font.sized(TEXT_MD, t.faces.strong), 300.0, false, Probe.Tap, Probe.Tap, Probe.Tap, t, { move s => Probe.Text { text: s } })
         title_edit(mut v, "renamed", "Chat title", "Спробувати ще 🔁", "Rename it", UNBROKEN, ui.Font.sized(TEXT_MD, t.faces.strong), 800.0, true, Probe.Tap, Probe.Tap, Probe.Tap, t, { move s => Probe.Text { text: s } })
         title_field(mut v, "row", "Agent name", UNBROKEN, ui.Font.sized(TEXT_MD, t.faces.strong), .None, 200.0, 22.0, Probe.Tap, Probe.Tap, t, { move s => Probe.Text { text: s } })
@@ -79,11 +84,11 @@ test "a button's label stays on one line, long or short, and a long one is cut" 
         let (scene, _) = kit_drawn(Worst { w })
         let long = scene.rect_of(root().child("long")) ?? { assert false; return }
         let label = scene.rect_of(root().child("long").child("label")) ?? { assert false; return }
-        assert long.h == 24.0 && label.h < 20.0 && label.w <= BUTTON_LABEL_MAX + 1.0
+        assert long.h == H_SM && label.h < 20.0 && label.w <= BUTTON_LABEL_MAX + 1.0
         let one = scene.rect_of(root().child("one")) ?? { assert false; return }
-        assert one.h == 28.0 && one.w >= 20.0
+        assert one.h == H_CONTROL && one.w >= 20.0
         let off = scene.rect_of(root().child("off")) ?? { assert false; return }
-        assert off.w == 28.0 && off.h == 28.0
+        assert off.w == H_CONTROL && off.h == H_CONTROL
         let uk = scene.rect_of(root().child("uk").child("label")) ?? { assert false; return }
         assert uk.h < 20.0
     }
@@ -91,21 +96,39 @@ test "a button's label stays on one line, long or short, and a long one is cut" 
 
 test "a button owns its states: hover, press and open, and dim when it cannot be pressed" {
     for t in [Theme.dark(), Theme.light()] {
-        for kind in [ButtonKind.Primary, ButtonKind.Outline, ButtonKind.Ghost, ButtonKind.Destructive] {
+        for kind in [ButtonKind.Default, ButtonKind.Outline, ButtonKind.Secondary, ButtonKind.Ghost, ButtonKind.Destructive] {
             let on = button_surface(t, kind, .Default, true)
             assert on.hover_bg is .Some(_) && on.pressed_bg is .Some(_) && on.opacity == 1.0 && on.radius == t.radius
             // The keyboard's ring is the window's one (`focus_ring`): a button draws none.
             assert on.pressed_border is .None
             let off = button_surface(t, kind, .Default, false)
-            assert off.hover_bg is .None && off.pressed_bg is .None && off.opacity == t.dim() && button_ink(t, kind, false).0 == t.muted
+            assert off.hover_bg is .None && off.pressed_bg is .None && off.opacity == t.dim() && off.bg == on.bg
         }
+        // What deletes is red all through, and what is wrong has its edge.
+        let red = button_surface(t, .Destructive, .Default, true)
+        assert red.border == .Some(t.danger_line()) && red.bg == .Some(t.danger_wash(0.0)) && button_ink(t, .Destructive) == t.danger
+        assert button_surface_in(t, .Outline, .Default, true, State { invalid: true }).border == .Some(t.danger_line())
+    }
+}
+
+test "a button of an icon is square, and as tall as one with words of its size" {
+    let d = probe.drawn(0u64, 600.0, 60.0, probe.WARM, |_a, mut v| {
+        let sizes = [(ButtonSize.Xs, ButtonSize.IconXs), (ButtonSize.Sm, ButtonSize.IconSm), (ButtonSize.Default, ButtonSize.Icon), (ButtonSize.Lg, ButtonSize.IconLg)]
+        v.row("row", ui.Box {}) { mut v => for i in 0..sizes.len() {
+            button(mut v, "w$i", "Fork", .Some(Probe.Tap), Theme.dark(), after: "arrow.up.right", size: sizes[i].0)
+            button(mut v, "i$i", "Fork", .Some(Probe.Tap), Theme.dark(), symbol: "arrow.up.right", size: sizes[i].1)
+        } }
+    })
+    for (i, h) in [(0u64, 24.0f32), (1u64, 28.0f32), (2u64, 32.0f32), (3u64, 36.0f32)] {
+        let (words, icon) = (d.rect_of(ui.key("row").child("w$i")) ?? ui.Rect.zero(), d.rect_of(ui.key("row").child("i$i")) ?? ui.Rect.zero())
+        assert words.h == h && icon.h == h && icon.w == h
     }
 }
 
 test "every surface has the theme's corner, whatever it is" {
     for radius in [0.0f32, 6.0, 10.0] {
         let t = Theme { radius, ..Theme.light() }
-        for kind in [ButtonKind.Primary, ButtonKind.Outline, ButtonKind.Ghost, ButtonKind.Destructive] {
+        for kind in [ButtonKind.Default, ButtonKind.Outline, ButtonKind.Secondary, ButtonKind.Ghost, ButtonKind.Destructive] {
             for s in [State {}, State { open: true }, State { busy: true }] {
                 for live in [true, false] { assert button_surface_in(t, kind, .Default, live, s).radius == radius }
             }
@@ -121,9 +144,9 @@ test "a notice keeps its words, its chevron and its dismiss inside it, and a two
         let (scene, _) = kit_drawn(Worst { w })
         let bar = scene.rect_of(root().child("noticebar")) ?? { assert false; return }
         assert bar.h == NOTICE_BAR_H && bar.w <= w + 0.5
-        let text = scene.rect_of(root().child("noticebar").child("text")) ?? { assert false; return }
-        let chevron = scene.rect_of(root().child("noticebar").child("chevron")) ?? { assert false; return }
-        let dismiss = scene.rect_of(root().child("noticebar").child("actions").child("dismiss")) ?? { assert false; return }
+        let text = scene.rect_of(root().child("noticebar").child("in").child("text")) ?? { assert false; return }
+        let chevron = scene.rect_of(root().child("noticebar").child("in").child("chevron")) ?? { assert false; return }
+        let dismiss = scene.rect_of(root().child("noticebar").child("in").child("actions").child("dismiss")) ?? { assert false; return }
         assert text.x + text.w <= chevron.x && chevron.x + chevron.w <= dismiss.x && dismiss.x + dismiss.w <= bar.x + bar.w + 0.5
         let row = scene.rect_of(root().child("tworow")) ?? { assert false; return }
         assert row.h == ROW_TALL_H
@@ -156,24 +179,24 @@ test "a field's caret and placeholder share its inset and its one line" {
         let (scene, _) = kit_drawn(Worst { w })
         for key in ["outline", "title", "find"] {
             let box = scene.rect_of(root().child(key)) ?? { assert false; return }
-            let line = scene.rect_of(root().child(key).child("field")) ?? { assert false; return }
+            let line = scene.rect_of(root().child(key).child("box").child("field")) ?? { assert false; return }
             // The field is the box's inside, so a press anywhere in it is the field's.
             assert line.h == box.h - HAIRLINE * 2.0 && line.y == box.y + HAIRLINE
             assert line.x >= box.x + HAIRLINE + SPACE_4 && line.x + line.w <= box.x + box.w
         }
         let outline = scene.rect_of(root().child("outline")) ?? { assert false; return }
-        let line = scene.rect_of(root().child("outline").child("field")) ?? { assert false; return }
-        assert line.x == outline.x + FIELD_INSET && outline.h == FIELD_H
+        let line = scene.rect_of(root().child("outline").child("box").child("field")) ?? { assert false; return }
+        assert line.x == outline.x + FIELD_INSET && outline.h == H_CONTROL
         // A find field's words start where a list row's do, its glyph's box and `ROW_GAP` in
         // (the field's text keeps no inset of its own there).
         let find = scene.rect_of(root().child("find")) ?? { assert false; return }
-        let words = scene.rect_of(root().child("find").child("field")) ?? { assert false; return }
+        let words = scene.rect_of(root().child("find").child("box").child("field")) ?? { assert false; return }
         assert words.x == find.x + MENU_ROW_PAD + 16.0 + ROW_GAP
     }
 }
 
 test "a field's caret and selection are as tall as its words, not as the field" {
-    for (size, h) in [(TEXT_MD, FIELD_H - HAIRLINE * 2.0), (TEXT_XL, H_BAR - HAIRLINE * 2.0), (TEXT_MD, LINE_FIELD_H), (TEXT_SM, LINE_FIELD_H)] {
+    for (size, h) in [(TEXT_MD, H_CONTROL - HAIRLINE * 2.0), (TEXT_XL, H_BAR - HAIRLINE * 2.0), (TEXT_MD, LINE_FIELD_H), (TEXT_SM, LINE_FIELD_H)] {
         let p = line_pad(Theme.dark(), size, h)
         let line = h - p.top - p.bottom
         assert line >= size * 1.2 && line <= size * 1.45 && p.left == 0.0 && p.right == 0.0 && p.top >= 0.0
@@ -183,7 +206,7 @@ test "a field's caret and selection are as tall as its words, not as the field" 
 test "a field knows where each of its characters starts" {
     let (scene, _) = kit_drawn(Worst { w: 320.0 })
     let long = "a very long query someone pasted into the search field by mistake"
-    let find = root().child("find").child("field")
+    let find = root().child("find").child("box").child("field")
     assert scene.slab.v.fields.any(|f| f.id == find && f.stop_count.to_u64() == long.len() + 1)
 }
 
@@ -193,14 +216,14 @@ test "a title renames where it is read: the field alone in the title's place and
         // At rest: one line, cut to its room, its words inside its box, and a press asks to rename.
         let rest = scene.rect_of(root().child("named")) ?? { assert false; return }
         let words = scene.rect_of(root().child("named").child("words")) ?? { assert false; return }
-        assert rest.h == H_SM && rest.w <= 300.0 + 0.5 && words.x == rest.x + TITLE_INSET && words.h < 20.0
+        assert rest.h == H_XS && rest.w <= 300.0 + 0.5 && words.x == rest.x + TITLE_INSET && words.h < 20.0
         assert scene.a11y.node(root().child("named")) is .Some(_)
         assert scene.rect_of(root().child("named").child("words").child("field")) is .None
         // Renamed: the field where the words were, as far in, as tall as their line, no wider than
         // its room, in a box with no edge.
         let box = scene.rect_of(root().child("renamed")) ?? { assert false; return }
         let field = scene.rect_of(root().child("renamed").child("words").child("field")) ?? { assert false; return }
-        assert box.h == H_SM && field.x == box.x + TITLE_INSET && field.h == LINE_FIELD_H && field.w <= 800.0 - TITLE_INSET * 2.0
+        assert box.h == H_XS && field.x == box.x + TITLE_INSET && field.h == LINE_FIELD_H && field.w <= 800.0 - TITLE_INSET * 2.0
         // A row's: the field is exactly its room, with nothing of its own but the hairline at its foot.
         let row = scene.rect_of(root().child("row")) ?? { assert false; return }
         let in_row = scene.rect_of(root().child("row").child("field")) ?? { assert false; return }
@@ -223,10 +246,10 @@ test "a field shows the keyboard by its edge, and a busy button takes no click" 
         let bad = field_surface(t, .Outline, focused, true)
         assert bad.border == .Some(t.danger) && bad.hover_border == .Some(t.danger) && bad.bg == .Some(t.surface)
     }
-    for kind in [ButtonKind.Primary, ButtonKind.Outline, ButtonKind.Ghost, ButtonKind.Destructive] {
+    for kind in [ButtonKind.Default, ButtonKind.Outline, ButtonKind.Secondary, ButtonKind.Ghost, ButtonKind.Destructive] {
         let busy = button_surface_in(t, kind, .Default, true, State { busy: true })
         assert busy.hover_bg is .None && busy.pressed_bg is .None && busy.opacity == 1.0
-        if kind != ButtonKind.Primary { assert button_surface_in(t, kind, .Default, true, State { open: true }).bg == .Some(t.chosen()) }
+        if kind == .Outline || kind == .Ghost { assert button_surface_in(t, kind, .Default, true, State { open: true }).bg == .Some(t.hovered()) }
     }
     assert flat_surface(t, false, false).hover_bg is .None && flat_surface(t, true, true).bg == .Some(t.chosen())
     // A row the highlight has left shows nothing, the keyboard on it or not (`ui` fills one focused as pressed).

@@ -6,13 +6,15 @@ order: 33
 ---
 
 What a person does often (typing, a hover, a list, the keyboard's moves) does not move at all. A box that
-makes room moves on a spring with no bounce, and what opens from the pointer fades in from its control.
+makes room moves on a spring with no bounce, and what opens from the pointer fades in from its control. Only a pane
+let go past its limit, or folded, goes a little too far and comes back.
 
-The times and springs, none of which bounces, are in `kit/motion.blood`, and under [Reference](/components/motion#reference).
+The times and springs are in `kit/motion.blood`, and under [Reference](/components/motion#reference).
 
 A component that moves does so by itself: a menu the pointer opened rises from its control, a switch's
-knob slides, toasts make room for one another, and a tab or a pane glides to where the pointer put it. For
-a box of your own, `glides` and `comes` give its style one of these springs. A press or a key never waits for any
+knob slides, an accordion opens by its height, toasts slip behind one another, and a tab or a pane glides to where the pointer put it. For
+a box of your own, `glides` and `comes` give its style one of these springs, and `goes` moves any number: a
+width, an angle. Each turns round where it is when you change your mind. A press or a key never waits for any
 of it: where things will be is known at once, and only the picture travels.
 
 ## Reduce Motion

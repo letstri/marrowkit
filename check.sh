@@ -84,7 +84,7 @@ private() {
     # What an app's author calls is marked pub, and is what the documentation lists. All else can be named by the kit, by a test
     # or by an app with a loop of its own, and may change without a word. A number that moves here is meant.
     say "private: the names each library offers"
-    for said in keys:18 prim:111 route:28 flow:16 form:15 valid:11 update:13 probe:28 native:62 marrow:17 edit:0 snap:0 kit:381; do
+    for said in keys:18 prim:130 route:28 flow:16 form:15 valid:11 update:13 probe:29 native:62 marrow:18 edit:0 snap:0 kit:471; do
         p=${said%:*}
         n=$(ls "$p"/*.blood | grep -v '_tests\.blood$' | xargs cat | grep -cE '^pub (linear )?(fn|struct|enum|const|trait|type) ' || true)
         [ "$n" = "${said#*:}" ] || die "$p offers $n names, and ${said#*:} are meant: take pub off what only the others need, or change the number in check.sh"
@@ -280,13 +280,20 @@ example() {
             for f in kit/*.blood; do
                 c=$(basename "$f" .blood)
                 case $c in *_tests) continue ;; esac
-                grep -qE "(file: \"$c\"|^    \(\"$c\",)" "$e/sections.blood" || die "kit/$c.blood has no section in $e/sections.blood, and no line in its NOT_SHOWN saying why"
+                grep -qE "(file: \"$c\"|^    \(\"$c\",)" "$e"/*.blood || die "kit/$c.blood has no section in $e, and no line in its NOT_SHOWN saying why"
             done
         fi
         run blood build "$e" -o "$tmp/$name"
         run blood run "$name.main" -- --site "$tmp/site-$name"
         [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"
         if grep -q '<script' "$tmp/site-$name/index.html"; then die "a static page holds a script"; fi
+    done
+    say "kit: every public thing says what it is, and every control's height is held"
+    run node release/said.ts
+    for f in $(grep -lE 'H_(XS|SM|CONTROL|LG)([^A-Z_]|$)|size\.h\(\)|\.metrics\(|toggle_h\(' kit/*.blood); do
+        c=$(basename "$f" .blood)
+        case $c in *_tests | theme) continue ;; esac
+        grep -qE "(file: \"$c\"|^    \(\"$c\",)" kit/level_tests.blood || die "kit/$c.blood names a control's height, and kit/level_tests.blood neither draws it in its row nor says why not"
     done
     say "example: an app made by marrow new, and components copied into it by marrow add"
     run node release/archive.ts --check

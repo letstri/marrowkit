@@ -1,0 +1,92 @@
+namespace tasks
+
+// The page the tests of the kit's parts are drawn on: one app, whose drawing is the test's own.
+
+@derive(Eq)
+enum Km { Kit { e: prim.RootMsg }, Do { what: str } }
+
+impl prim.Rooted for Km {
+    fn root(e: prim.RootMsg) -> Km { Km.Kit { e: e.clone() } }
+    fn as_root(m: Km) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+struct Kt {
+    draw: fn(Kt, mut ui.View<Km>, Theme) -> (),
+    /// What the app does with a message of the root's.
+    on: Option<fn(mut Kt, prim.RootMsg) -> ()> = .None,
+    /// What comes after the page: its popups.
+    over: Option<fn(Kt, mut ui.View<Km>, Theme) -> ()> = .None,
+    root: prim.Root = prim.Root {},
+    did: Vec<str> = [],
+    w: f32 = 300.0,
+    n: u64 = 0,
+    way: str = "",
+    rtl: bool = false,
+    light: bool = false,
+    /// With no room round it.
+    bare: bool = false,
+}
+
+impl ui.App<Km> for Kt {
+    fn draw(s: Kt, mut v: ui.View<Km>) {
+        let t = (Theme { rtl: s.rtl, ..if s.light { Theme.light() } else { Theme.dark() } }).rooted(s.root)
+        let node = host_under(mut v, s.root, t)
+        v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(if s.bare { 0.0 } else { SPACE_8 }) }) { mut v => (s.draw)(s, mut v, t) }
+        if s.over is .Some(over) { over(s, mut v, t) }
+        host_over(mut v, s.root, t)
+        v.end(move node)
+    }
+    fn on(mut s: Kt, m: Km, mut c: ui.Cmds<Km>) {
+        match m {
+            .Do { what } => s.did.push(what.clone()),
+            .Kit { e } => {
+                let _ = s.root.on(e.clone(), mut c)
+                if s.on is .Some(on) { on(mut s, e) }
+            }
+        }
+    }
+}
+
+fn k_root() -> ui.Id { ui.key("root") }
+fn k_page() -> ui.Id { ui.key("root").child("page") }
+
+/// The window's loop, over a few frames.
+fn k_rest(mut p: probe.Page<Kt, Km>) {
+    for _ in 0..8u64 { k_frame(mut p, prim.FrameIn { now: p.now_ns.to_i64() + 16000000 }) }
+}
+
+fn k_frame(mut p: probe.Page<Kt, Km>, f: prim.FrameIn) {
+    p.now_ns = f.now.to_u64()
+    let layers = p.app.state.root.held_layers<Km>(p.scene)
+    let out = p.app.state.root.frame(mut p.scene, f, layers, ui.Id.none())
+    for m in out.sends(layers, { move e => Km.Kit { e: e.clone() } }) { p.send(m.clone()) }
+    p.redraw()
+}
+
+fn k_open(move s: Kt, w: f32 = 340.0, h: f32 = 480.0) -> probe.Page<Kt, Km> {
+    let p = probe.open(move s, w, h)
+    k_rest(mut p)
+    p
+}
+
+fn k_key(mut p: probe.Page<Kt, Km>, k: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    p.chord(k, mods)
+    k_rest(mut p)
+}
+
+fn k_focus(mut p: probe.Page<Kt, Km>, id: ui.Id) {
+    p.focus(id)
+    k_rest(mut p)
+}
+
+fn k_write(mut p: probe.Page<Kt, Km>, text: str) {
+    p.write(text)
+    k_rest(mut p)
+}
+
+fn k_click(mut p: probe.Page<Kt, Km>, id: ui.Id) {
+    p.click(id)
+    k_rest(mut p)
+}
+
+fn k_value<T: prim.Value>(p: probe.Page<Kt, Km>, key: str) -> Option<T> { p.app.state.root.value<T>(key) }

@@ -23,14 +23,9 @@ A key sends a message, as a button does. This one works anywhere in the window, 
 ```blood file=examples/path/4-keyboard/app.blood line="keys.on("
 ```
 
-`update` then gives the keyboard to the field:
+`update` then gives the keyboard to the field, by its key:
 
 ```blood file=examples/path/4-keyboard/app.blood line="Msg.Write =>"
-```
-
-A control is found by the keys it is drawn under, from the outside in:
-
-```blood file=examples/path/4-keyboard/app.blood region=new_note
 ```
 
 ## Where the keyboard goes back to

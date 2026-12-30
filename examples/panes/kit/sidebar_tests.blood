@@ -1,91 +1,57 @@
 namespace panes
 
-// A page with a sidebar as an app has it: a button over the list, two sections, the second long.
-
-priv enum Sm { Side { m: prim.SidebarMsg }, Root { e: prim.RootMsg }, Main }
-
-impl prim.Rooted for Sm {
-    fn root(e: prim.RootMsg) -> Sm { Sm.Root { e: e.clone() } }
-    fn as_root(m: Sm) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
-}
-
-priv struct Ss { root: prim.Root = prim.Root {}, side: prim.Sidebar = prim.Sidebar {}, at: str = "p1", w: f32 = 800.0, long: u64 = 1000, did: Vec<str> = [], rtl: bool = false, light: bool = false, words: str = "Plan" }
+// A page with a sidebar: a button over the list, two sections, the second long.
 
 priv const S_H: f32 = 300.0
 
-priv fn s_under() -> ui.Id { sidebar_side(ui.key("root"), "side") }
+priv fn k_side() -> ui.Id { k_page().child("side") }
+priv fn s_under() -> ui.Id { sidebar_side(k_page(), "side") }
 priv fn s_row(key: str) -> ui.Id { sidebar_row(s_under(), "list", key) }
 priv fn s_head(key: str) -> ui.Id { s_row("section $key") }
-priv fn s_seam() -> ui.Id { sidebar_edge(ui.key("root"), "side") }
+priv fn s_seam() -> ui.Id { sidebar_edge(k_page(), "side") }
 
-priv fn s_layers(s: Ss) -> Vec<prim.Layer<Sm>> {
-    prim.layers([sidebar_layer(ui.key("root"), "side", s.side, s.w, { move m => Sm.Side { m: move m } })])
-}
-
-impl ui.App<Sm> for Ss {
-    fn draw(s: Ss, mut v: ui.View<Sm>) {
-        let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
-        let way = v.style(ui.Style { bg: .Some(t.paper), direction: if s.rtl { .RightToLeft } else { .Inherit } })
-        v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, s_layers(s), { move e => Sm.Root { e: e.clone() } })
-            sidebar_with(mut v, "side", "Tasks", s.side, s.w, S_H, s.root, t, { move m => Sm.Side { m: move m } }, { mut v, w =>
-                sidebar_list_with(mut v, "list", s.side, [SideSection { key: "pinned", label: "Pinned", n: 3, end: "3" }, SideSection { key: "all", label: "All", n: s.long, end: "${s.long}" }], s.at, w, S_H, s.root, t, { move m => Sm.Side { m: move m } }) { k, i =>
-                    if k == 0 { SideRow { key: "p$i", row: Row { name: "${s.words} $i", symbol: "doc" } } } else { SideRow { key: "a$i", row: Row { name: "Task $i", end: "$i" }, aside: "Archive task $i" } }
-                }
-            }, { mut v, _w =>
-                sidebar_button_with(mut v, "toggle", "Sidebar", s.side, s.w, t, { move m => Sm.Side { m: move m } })
-                button(mut v, "main", "Main", .Some(Sm.Main), t, kind: .Outline)
-            })
-            if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
+priv fn s_draw(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    let at = "p1"
+    for x in s.did { if x.starts_with("take ") { at = x.replace("take ", "") } }
+    let words = if s.way.is_empty() { "Plan" } else { s.way }
+    sidebar(mut v, "side", "Tasks", s.w, S_H, s.root, t, { mut v, w =>
+        sidebar_list(mut v, "list", "side", [SideSection { key: "pinned", label: "Pinned", n: 3, end: "3" }, SideSection { key: "all", label: "All", n: s.n, end: "${s.n}" }], at, w, S_H, s.root, t) { k, i =>
+            if k == 0 { SideRow { key: "p$i", row: Row { name: "$words $i", symbol: "doc" } } } else { SideRow { key: "a$i", row: Row { name: "Task $i", end: "$i" }, aside: "Archive task $i" } }
         }
-    }
-    fn on(mut s: Ss, m: Sm, mut c: ui.Cmds<Sm>) {
-        match m {
-            .Side { m } => match sidebar_on(mut s.side, m, mut s.root, s_under(), "list") {
-                .Took { key } => {
-                    s.did.push("take $key")
-                    s.at = key
-                }
-                .Aside { key } => s.did.push("aside $key"),
-                .Changed => s.did.push("keep"),
-                .Nothing => (),
-            },
-            .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
-            .Main => s.did.push("main"),
-        }
-    }
+    }, { mut v, _w =>
+        sidebar_button(mut v, "toggle", "side", "Sidebar", s.w, s.root, t)
+        button(mut v, "main", "Main", .Some(Km.Do { what: "main" }), t, kind: .Outline)
+    })
 }
 
-priv fn s_looped(mut p: probe.Page<Ss, Sm>) {
-    for _ in 0..8u64 {
-        p.now_ns += 16000000
-        let layers = s_layers(p.app.state)
-        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        for m in out.sends(layers, { move e => Sm.Root { e: e.clone() } }) { p.send(m.clone()) }
-        p.redraw()
-    }
+priv fn s_on(mut s: Kt, e: prim.RootMsg) {
+    if s.root.took(e, "side") is .Some(key) { s.did.push("take $key") }
+    if s.root.took_aside(e, "side") is .Some(key) { s.did.push("aside $key") }
+    if s.root.settled<f32>(e, "side") is .Some(_) { s.did.push("keep") }
 }
 
-priv fn s_open(move s: Ss) -> probe.Page<Ss, Sm> {
-    let w = s.w
-    let p = probe.open(move s, w, S_H)
-    s_looped(mut p)
-    p
-}
+/// The page with no room round it, as a window has it.
+priv fn s_open(w: f32 = 800.0, long: u64 = 1000, rtl: bool = false, light: bool = false, words: str = "") -> probe.Page<Kt, Km> { k_open(Kt { draw: s_draw, on: .Some(s_on), w, n: long, rtl, light, way: words.clone(), bare: true }, w, S_H) }
 
-priv fn s_keys(mut p: probe.Page<Ss, Sm>, keys: Vec<ui.KeyIn>) { for k in keys { p.key(k); s_looped(mut p) } }
+priv fn s_now(p: probe.Page<Kt, Km>) -> prim.Sidebar { p.app.state.root.side_named("side") }
+priv fn s_w(p: probe.Page<Kt, Km>) -> f32 { s_now(p).w() }
+priv fn s_shows(p: probe.Page<Kt, Km>) -> bool { s_now(p).open() }
+priv fn s_over(p: probe.Page<Kt, Km>) -> bool { s_now(p).over }
+priv fn s_shut(p: probe.Page<Kt, Km>) -> Vec<str> { s_now(p).shut.clone() }
+
+priv fn s_keys(mut p: probe.Page<Kt, Km>, keys: Vec<ui.KeyIn>) { for k in keys { k_key(mut p, k) } }
 
 /// Whether the row with the keyboard is whole in the list's view.
-priv fn s_seen(p: probe.Page<Ss, Sm>, id: ui.Id) -> bool {
+priv fn s_seen(p: probe.Page<Kt, Km>, id: ui.Id) -> bool {
     let at = p.scene.rect_of(id) ?? return false
     p.scene.focused() == id && at.y >= 0.0 && at.y + at.h <= S_H
 }
 
 test "sidebar: arrows go from row to row past the heads, and to the ends of a thousand" {
-    let p = s_open(Ss {})
+    let p = s_open()
     // One Tab stop, on the row shown.
     p.tab()
-    s_looped(mut p)
+    k_rest(mut p)
     assert p.scene.focused() == s_row("p1")
     s_keys(mut p, [.Up, .Up])
     assert p.scene.focused() == s_head("pinned")
@@ -105,7 +71,7 @@ test "sidebar: arrows go from row to row past the heads, and to the ends of a th
     assert s_seen(p, s_row("a15"))
     // Scrolled out of sight by a hand, the row with the keyboard keeps it.
     p.wheel(100.0, 150.0, 6000.0)
-    s_looped(mut p)
+    k_rest(mut p)
     assert p.scene.focused() == s_row("a15") && !s_seen(p, s_row("a15"))
     s_keys(mut p, [.Down])
     assert s_seen(p, s_row("a16"))
@@ -114,153 +80,165 @@ test "sidebar: arrows go from row to row past the heads, and to the ends of a th
 }
 
 test "sidebar: Left folds a section or goes to its head, Right opens it, and what is folded is kept" {
-    let p = s_open(Ss {})
+    let p = s_open()
     p.focus(s_row("p2"))
-    s_looped(mut p)
+    k_rest(mut p)
     s_keys(mut p, [.Left])
     assert p.scene.focused() == s_head("pinned")
     s_keys(mut p, [.Left])
-    assert p.app.state.side.shut == ["pinned"] && p.app.state.did == ["keep"] && p.scene.rect_of(s_row("p0")) is .None && p.scene.focused() == s_head("pinned")
+    assert s_shut(p) == ["pinned"] && p.scene.rect_of(s_row("p0")) is .None && p.scene.focused() == s_head("pinned")
     s_keys(mut p, [.Down])
     assert p.scene.focused() == s_head("all")
     s_keys(mut p, [.Up, .Right])
-    assert p.app.state.side.shut.is_empty()
+    assert s_shut(p).is_empty()
     s_keys(mut p, [.Right])
     assert p.scene.focused() == s_row("p0")
     // The row shown, folded as the keyboard came, takes it from nobody when its section opens.
-    let f = s_open(Ss { side: prim.Sidebar { shut: ["pinned"] } })
+    let f = s_open()
     f.focus(s_head("pinned"))
-    s_looped(mut f)
+    s_keys(mut f, [.Left])
+    f.focus(s_head("pinned"))
+    k_rest(mut f)
     s_keys(mut f, [.Right])
-    assert f.app.state.side.shut.is_empty() && f.scene.focused() == s_head("pinned")
+    assert s_shut(f).is_empty() && f.scene.focused() == s_head("pinned")
     // Right to left, the arrows change about.
-    let q = s_open(Ss { rtl: true })
+    let q = s_open(800.0, 1000, true)
     q.focus(s_row("p2"))
-    s_looped(mut q)
+    k_rest(mut q)
     s_keys(mut q, [.Right, .Right])
-    assert q.app.state.side.shut == ["pinned"]
+    assert s_shut(q) == ["pinned"]
 }
 
 test "sidebar: its edge drags, holds at its least, goes past half of it, and Escape's cancel puts it back" {
-    let p = s_open(Ss {})
+    let p = s_open()
     let seam = p.scene.rect_of(s_seam()) ?? ui.Rect.zero()
     assert seam.x + seam.w == 240.0
     let (x, y) = (seam.x + 4.0, 100.0f32)
     p.drag(x, y, x + 60.0, y)
-    assert p.app.state.side.w() == 300.0 && p.app.state.did == ["keep"]
-    s_looped(mut p)
-    let main = p.scene.rect_of(ui.key("root").child("side").child("beside").child("main")) ?? ui.Rect.zero()
+    assert s_w(p) == 300.0 && p.app.state.did == ["keep"]
+    k_rest(mut p)
+    let main = p.scene.rect_of(k_side().child("beside").child("main")) ?? ui.Rect.zero()
     assert main.x == 300.0 && main.w == 500.0
     let x = 296.0f32
     p.give(.Move { x, y })
     p.give(.Down { x, y })
     p.give(.Move { x: x - 180.0, y })
-    assert p.app.state.side.w() == 180.0 && p.app.state.side.open()
+    assert s_w(p) == 180.0 && s_shows(p)
     p.give(.Move { x: x - 220.0, y })
-    assert !p.app.state.side.open() && p.scene.rect_of(s_row("p0")) is .None
+    assert !s_shows(p) && p.scene.rect_of(s_row("p0")) is .None
     p.give(.Move { x: x - 100.0, y })
-    assert p.app.state.side.open() && p.app.state.side.w() == 200.0
+    assert s_shows(p) && s_w(p) == 200.0
     p.give(.Move { x: x - 220.0, y })
     p.key(.Escape)
     p.give(.Up { x: x - 220.0, y })
-    assert p.app.state.side.open() && p.app.state.side.w() == 300.0
+    assert s_shows(p) && s_w(p) == 300.0
     // Let go hidden, it opens again as wide as it was.
     p.drag(x, y, 10.0, y)
-    assert !p.app.state.side.open() && p.app.state.side.w() == 300.0
-    s_looped(mut p)
+    assert !s_shows(p) && s_w(p) == 300.0
+    k_rest(mut p)
     p.click_on(.Button, "Show Sidebar")
-    assert p.app.state.side.open()
+    assert s_shows(p)
 }
 
 test "sidebar: the keyboard moves its edge and Enter hides it, and nothing of it is left to Tab" {
-    let p = s_open(Ss {})
+    let p = s_open()
     p.focus(s_seam())
-    s_looped(mut p)
+    k_rest(mut p)
     p.key(.Right)
     p.key(.Right)
-    assert p.app.state.side.w() == 272.0
+    assert s_w(p) == 272.0
     p.chord(.Left, ui.Mods { shift: true })
-    assert p.app.state.side.w() == 192.0
+    assert s_w(p) == 192.0
     p.key(.End)
-    assert p.app.state.side.w() == 400.0
+    assert s_w(p) == 400.0
     p.key(.Enter)
-    s_looped(mut p)
+    k_rest(mut p)
     // Hidden, its edge is left for as long as the keyboard is on it, which brings it back.
-    assert !p.app.state.side.open() && p.scene.focused() == s_seam()
+    assert !s_shows(p) && p.scene.focused() == s_seam()
     p.key(.Enter)
-    s_looped(mut p)
-    assert p.app.state.side.w() == 400.0 && p.app.state.side.open()
+    k_rest(mut p)
+    assert s_w(p) == 400.0 && s_shows(p)
     p.key(.Enter)
-    s_looped(mut p)
+    k_rest(mut p)
     p.tab()
-    s_looped(mut p)
+    k_rest(mut p)
     p.tab()
-    s_looped(mut p)
-    assert !p.app.state.side.open() && probe.stops(p.scene).len() == 2
-    let main = p.scene.rect_of(ui.key("root").child("side").child("beside").child("main")) ?? ui.Rect.zero()
+    k_rest(mut p)
+    assert !s_shows(p) && probe.stops(p.scene).len() == 2
+    let main = p.scene.rect_of(k_side().child("beside").child("main")) ?? ui.Rect.zero()
     assert main.x == 0.0 && main.w == 800.0
 }
 
 test "sidebar: its edge stops where the page has its least, so it never drags itself out of a window" {
-    let p = s_open(Ss { w: 640.0 })
+    let p = s_open(640.0)
     let seam = p.scene.rect_of(s_seam()) ?? ui.Rect.zero()
     p.give(.Move { x: seam.x + 4.0, y: 100.0 })
     p.give(.Down { x: seam.x + 4.0, y: 100.0 })
     p.give(.Move { x: 600.0, y: 100.0 })
     p.give(.Up { x: 600.0, y: 100.0 })
-    s_looped(mut p)
-    assert p.app.state.side.w() == 320.0 && p.scene.rect_of(s_row("p0")) is .Some(_)
+    k_rest(mut p)
+    assert s_w(p) == 320.0 && p.scene.rect_of(s_row("p0")) is .Some(_)
 }
 
 test "sidebar: in a narrow window it stands over the page until a row is taken, Escape or a press beside it" {
-    let p = s_open(Ss { w: 420.0, long: 1 })
-    assert p.scene.rect_of(s_row("p0")) is .None && p.app.state.side.open()
-    let main = p.scene.rect_of(ui.key("root").child("side").child("beside").child("main")) ?? ui.Rect.zero()
+    let p = s_open(420.0, 1)
+    assert p.scene.rect_of(s_row("p0")) is .None && s_shows(p)
+    let main = p.scene.rect_of(k_side().child("beside").child("main")) ?? ui.Rect.zero()
     assert main.w == 420.0
     let toggle = p.get(.Button, "Show Sidebar").id
     p.focus(toggle)
-    s_looped(mut p)
+    k_rest(mut p)
     p.key(.Enter)
-    s_looped(mut p)
-    assert p.app.state.side.over && p.scene.focused() == s_row("p1")
-    for _ in 0..30u64 { p.tab(); s_looped(mut p); assert p.scene.focused() != toggle }
+    k_rest(mut p)
+    assert s_over(p) && p.scene.focused() == s_row("p1")
+    for _ in 0..30u64 { p.tab(); k_rest(mut p); assert p.scene.focused() != toggle }
     p.key(.Escape)
-    s_looped(mut p)
-    assert !p.app.state.side.over && p.scene.focused() == toggle
+    k_rest(mut p)
+    assert !s_over(p) && p.scene.focused() == toggle
     p.key(.Enter)
-    s_looped(mut p)
+    k_rest(mut p)
     p.click_at(200.0, 296.0)
-    assert p.app.state.side.over
+    assert s_over(p)
     p.click_at(400.0, 200.0)
-    s_looped(mut p)
-    assert !p.app.state.side.over && !p.app.state.did.contains("main")
+    k_rest(mut p)
+    assert !s_over(p) && !p.app.state.did.contains("main")
     p.click_on(.Button, "Show Sidebar")
-    s_looped(mut p)
+    k_rest(mut p)
     p.click(s_row("p2"))
-    s_looped(mut p)
-    assert p.app.state.at == "p2" && !p.app.state.side.over && p.app.state.side.open()
+    k_rest(mut p)
+    assert p.app.state.did.contains("take p2") && !s_over(p) && s_shows(p)
 }
 
 test "sidebar: a row says it is the one shown, a head whether it is open, and a row's button is its own" {
-    let p = s_open(Ss {})
+    let p = s_open()
     assert probe.node(p.scene, s_row("p1")) is .Some(n) && n.flags & ui.SELECTED != 0u8 && n.role == .Button
     assert probe.node(p.scene, s_row("p0")) is .Some(n) && n.flags & ui.SELECTED == 0u8
     assert probe.node(p.scene, s_head("all")) is .Some(n) && n.flags & ui.EXPANDED != 0u8
     // The keyboard has it with the row's own key; it is no stop of its own.
     p.focus(s_row("a0"))
-    s_looped(mut p)
+    k_rest(mut p)
     s_keys(mut p, [.Delete, .Backspace])
     assert p.app.state.did == ["aside a0", "aside a0"]
     p.tab()
-    s_looped(mut p)
+    k_rest(mut p)
     assert p.scene.focused() == s_seam()
 }
 
 test "sidebar: long words, no rows and right to left stay in their room, in both themes" {
     for light in [false, true] { for rtl in [false, true] { for long in [0u64, 3u64] {
-        let p = s_open(Ss { light, rtl, long, words: "An uncommonly long name for a plan that nobody could shorten" })
-        let pane = p.scene.rect_of(ui.key("root").child("side").child("hold").child("pane")) ?? ui.Rect.zero()
+        let p = s_open(800.0, long, rtl, light, "An uncommonly long name for a plan that nobody could shorten")
+        let pane = p.scene.rect_of(k_side().child("hold").child("pane")) ?? ui.Rect.zero()
         for i in 0..3u64 { assert probe.within(p.scene.rect_of(s_row("p$i").child("line")) ?? ui.Rect.zero(), pane) }
         assert pane.x == if rtl { 560.0 } else { 0.0 }
     } } }
+}
+
+test "sidebar: an app opens and hides it by its value, and brings back how wide it was" {
+    let p = s_open()
+    p.app.state.root.set("side", false)
+    k_rest(mut p)
+    assert !s_shows(p) && k_value<bool>(p, "side") == .Some(false)
+    p.app.state.root.set("side", 300.0f32)
+    k_rest(mut p)
+    assert s_shows(p) && s_w(p) == 300.0 && k_value<f32>(p, "side") == .Some(300.0)
 }

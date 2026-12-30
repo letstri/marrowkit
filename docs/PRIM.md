@@ -12,6 +12,12 @@ namespace myapp
 // Tab goes to the size that is chosen, the arrows choose another, and a second Tab leaves all three.
 pub enum Msg { Pick { i: u64 }, Root { e: prim.RootMsg } }
 
+// How the root makes messages of its own, and knows them again.
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Root { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
+}
+
 pub struct App { root: prim.Root = prim.Root {}, size: u64 = 0 }
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
@@ -49,7 +55,7 @@ root: prim.Root = prim.Root {}
 // 2. In draw, first in the window's root stack.
 prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
 
-// 3. In update.
+// 3. In update; `Msg` has `prim.Rooted`, as above.
 Msg.Root { e } => { let _ = a.root.on(move e, mut c) }
 
 // 4. After each frame, with the window's scene; the last three outside its borrow.
@@ -120,16 +126,16 @@ Leave a filter or a tab out of the key, or each is a new screen.
 | `ring_target` | the part of a control the ring goes around |
 | `autofocus` | gets focus when its panel opens |
 | `editor_mark(editor)` | an editor the app draws |
-| `on_leave(msg)` | the keyboard left this field. `root.left(id)` asks the same in `update`, for a control you only call |
+| `on_leave(msg)` | the keyboard left this field of `ui`'s own. `root.left(e, key)` tells it of a component |
 | `anchor` | a panel opens from here: `root.rect(id)` |
-| `tooltip(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
+| `tooltip(text, arrow)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
 | `button_keys`, `toggle_keys` | a button of your own (Enter and Space), a switch of your own (Space alone) |
 | `focusable_disabled`, `busy` | can do nothing for now; is at work. Both keep their Tab stop |
 | `listed`, `pointer_only` | a list to a screen reader; hears the pointer and is no Tab stop |
 
 ## Right to left
 
-`direction: .RightToLeft` on the window's root turns the arrows in groups, trees and menus, and `place_at` takes `v.rtl()`. A box placed in
+`Theme { rtl: true }` in the kit, or `direction: .RightToLeft` on the window's root without it, turns the arrows in groups, trees and menus, and `place_at` takes `v.rtl()`. A box placed in
 window points needs the style `prim.placed()`. A dock's panes are not mirrored.
 
 ## The parts alone
@@ -144,7 +150,8 @@ window points needs the style `prim.placed()`. A dock's panes are not mirrored.
 | motion | `Sprung`: a value on a spring, a closed form of the time, so a test reads it at any moment |
 
 `Root` is these, called in the one order that is right. `Root.reveal`, `give`, `toast` and `announce` scroll to a row, move the keyboard, raise a
-toast and tell a screen reader.
+toast and tell a screen reader. A toast has a `kind`, a `detail`, an `action` (heard by `root.acted`) and a `key`: another with the
+same key takes its place, so what was loading becomes its result.
 
 ## Lists
 
@@ -174,7 +181,8 @@ and End the ends. `Number` is a field on it: hand it what `on_input` hears (`num
 its two buttons, and take its message with `number.on(m, steps, mut a.root, mut c, wrap)`, which says `Change` at every step
 and `Commit` once, as the key or the button comes up, on Enter or as the keyboard leaves. `Divider` is the line between two
 panes: `divides` draws its hit box, `divider.on(m, room, far)` takes its message, and `Room` says how small and large
-the pane goes and whether it folds. `divider.size` is the pane's, 0 folded.
+the pane goes and whether it folds. `divider.size` is the pane's, 0 folded, and `divider.over` how far past its limits the
+pointer pulls, for what is drawn to give a little.
 
 ## Tabs and splits
 

@@ -61,13 +61,11 @@ fn hears<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.Reply<Msg>) 
     }
 }
 
-/// Sends `left` when the keyboard leaves the field just declared. Other events go on to the field.
+/// Sends `left` when the keyboard leaves the field just declared: a field of `ui`'s own. Of a component of
+/// the kit `Root.left` tells. Other events go on to the field.
 ///
-/// Call it in a field's `keys` block. A form shows a field's error from then on:
-///
-///     text_field(mut v, "name", a.name, .None, t, send) { mut v => prim.on_leave(mut v, Msg.Left { k: .Name }) }
-///
-/// For a control that has no such block, ask `Root.left` in `update`.
+///     v.field("name", "Name", a.name, ui.FieldSpec {}, { move s => Msg.Name { s } })
+///     prim.on_leave(mut v, Msg.Left)
 @inline
 pub fn on_leave<Msg: std.Clone>(mut v: ui.View<Msg>, left: Msg) {
     hears(mut v, { move e => if e.kind is .Blur { ui.Reply.Send(left.clone()) } else { ui.Reply.Pass } })
@@ -89,6 +87,47 @@ fn disabled<Msg>(mut v: ui.View<Msg>) {
 fn named<Msg>(mut v: ui.View<Msg>, name: str) {
     if !name.is_empty() { v.describe_label(name) }
 }
+
+/// Makes a name of what each node was called with `View.describe`, once the whole window is declared.
+///
+/// `describe` gives a node a value. A Mac reads the value of what has no name; Windows says nothing then, and leaves a box out
+/// that has only a value. A field keeps its own, which is what is typed in it. A switch or a radio that was given no words
+/// takes those drawn in it, as `ui` does for a button. The kit's `run` calls it; a loop of your own calls it last in `draw`.
+pub fn names<Msg>(mut v: ui.View<Msg>) {
+    let all: Vec<ui.engine.Mark> = Vec.with_capacity(v.decl.marks.len() + 64)
+    let i: u64 = 0
+    while i < v.decl.marks.len() {
+        let node = v.decl.marks[i].node
+        let (named, words, picks) = (false, (0u32, 0u32), false)
+        while i < v.decl.marks.len() && v.decl.marks[i].node == node {
+            let m = v.decl.marks[i]
+            named = named || m.field_label is .Some(_) || (m.extra == ui.engine.MARK_LABEL && m.value_len > 0)
+            picks = picks || m.is_switch || m.extra == ui.engine.MARK_RADIO
+            if m.extra == 0 && m.value_len > 0 { words = (m.value_at, m.value_len) }
+            all.push(m)
+            i += 1
+        }
+        if named { continue }
+        // "mixed" is how a checkbox is, and `ui` reads it so.
+        if picks && (words.1 == 0 || value_is(v.decl, words, "mixed")) { words = drawn_in(mut v, node) }
+        // The value stays: both systems leave out the one of the two that says the same.
+        if words.1 > 0 { all.push(ui.engine.Mark { node, extra: ui.engine.MARK_LABEL, flags: 0, value_at: words.0, value_len: words.1 }) }
+    }
+    v.decl.marks = move all
+}
+/// Where in the frame's bytes the words drawn in `node` are, put together.
+priv fn drawn_in<Msg>(mut v: ui.View<Msg>, node: u32) -> (u32, u32) {
+    let at = v.decl.bytes.len()
+    for k in node.to_u64() + 1..v.decl.end[node.to_u64()].to_u64() {
+        if !(v.decl.kind[k] is ui.engine.Kind.Text) || v.decl.text_len[k] == 0 { continue }
+        let word = text_in(v.decl, (v.decl.text_at[k], v.decl.text_len[k]))
+        if v.decl.bytes.len() > at { v.decl.bytes.push_bytes(" ") }
+        v.decl.bytes.push_bytes(word)
+    }
+    (at.to_u32(), (v.decl.bytes.len() - at).to_u32())
+}
+priv fn text_in(d: ui.engine.Decl, at: (u32, u32)) -> str { std.text.from_utf8_lossy(d.bytes[at.0.to_u64()..(at.0 + at.1).to_u64()]) }
+priv fn value_is(d: ui.engine.Decl, at: (u32, u32), word: str) -> bool { at.1.to_u64() == word.len() && text_in(d, at) == word }
 
 /// Marks the target node, which must take input, as a text field for a screen reader, with the name
 /// `name` and the content `value`. It is for an editor drawn by this package, which `ui` does not
@@ -185,18 +224,19 @@ priv fn end_words(w: Vec<str>, i: u64) -> Option<(u64, u64, u64)> {
     .Some((w[i].parse_u64() ?? 0, w[i + 1].parse_u64() ?? 0, w[i + 2].parse_u64() ?? 0))
 }
 
-/// The words of the tooltip left on node `id` (`tips`), as the last frame declared it.
-fn tip_text<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
+/// The words of the tooltip left on node `id` (`tooltip`), as the last frame declared it, and
+/// whether it has an arrow.
+fn tip_text<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> (str, bool) {
     let d = scene.slab.v.decl
-    let .Some(node) = d.find(id) else { return "" }
+    let .Some(node) = d.find(id) else { return ("", false) }
     for mk in d.marks {
         if mk.node == node && mk.extra == MARK_PRIM && mk.aux0 & TIP != 0u32 {
             let bytes: [u8] = d.bytes.view_of()
             let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
-            if hi <= bytes.len() { return std.text.from_utf8_lossy(bytes[lo..hi]) }
+            if hi <= bytes.len() { return (std.text.from_utf8_lossy(bytes[lo..hi]), mk.aux1 == 1u32) }
         }
     }
-    ""
+    ("", false)
 }
 
 /// The primitives' mark on node `id` as the last frame declared it: its bits and its stamp.
@@ -287,6 +327,13 @@ fn first_marked<Msg>(scene: ui.Scene<Msg>, bits: u32, root: ui.Id) -> ui.Id {
     ui.Id.none()
 }
 
+/// The stamp of the mark `bits` on node `id`; 0 when it has none.
+fn stamp_of<Msg>(scene: ui.Scene<Msg>, id: ui.Id, bits: u32) -> u32 {
+    let d = scene.slab.v.decl
+    for mk in d.marks { if mk.extra == MARK_PRIM && mk.aux0 == bits && d.id[mk.node.to_u64()] == id { return mk.aux1 } }
+    0u32
+}
+
 /// Whether `id` is `root` or is declared inside it, wherever their rectangles are.
 fn nested<Msg>(scene: ui.Scene<Msg>, id: ui.Id, root: ui.Id) -> bool {
     let d = scene.slab.v.decl
@@ -352,7 +399,7 @@ fn tab_stops<Msg>(scene: ui.Scene<Msg>, skip: ui.Id) -> Vec<(ui.Id, ui.Rect)> {
 /// catches presses under a panel (`catcher`) is left out.
 fn group_stops<Msg>(scene: ui.Scene<Msg>) -> Vec<Stop> {
     let d = scene.slab.v.decl
-    let groups: Vec<(u32, u32)> = [(mk.node, mk.aux0) for mk in d.marks if mk.extra == MARK_PRIM && mk.aux0 & GROUP != 0u32]
+    let groups: Vec<(u32, u32, u32)> = [(mk.node, mk.aux0, mk.aux1) for mk in d.marks if mk.extra == MARK_PRIM && mk.aux0 & GROUP != 0u32]
     let ids = [s.0 for s in tab_stops(scene, ui.Id.none()) if marked(scene, s.0).0 & CATCHES == 0u32]
     let out: Vec<Stop> = []
     for id in ids {
@@ -369,6 +416,7 @@ fn group_stops<Msg>(scene: ui.Scene<Msg>) -> Vec<Stop> {
                         current: marked(scene, id).0 & CURRENT != 0u32,
                         moves: if inner { .None } else { moves_of(groups[k].1) },
                         rtl: groups[k].1 & GROUP_RTL != 0u32,
+                        ends: groups[k].2 == 1u32,
                     }
                     break
                 }

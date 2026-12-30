@@ -7,46 +7,22 @@ namespace tasks
 /// How wide the lists are.
 priv const LISTS_W: f32 = 200.0
 
-pub struct Panels {
-    side: prim.Sidebar = prim.Sidebar { edge: prim.Divider { size: LISTS_W }, room: prim.Room {
-        least: 160.0,
-        most: 280.0,
-        start: LISTS_W,
-        folds: true,
-    } },
-    find: prim.Command = prim.Command {},
-    /// The day of the task on screen. Which day it is today, the window loop says.
-    due: prim.DatePicker = prim.DatePicker.new(prim.Calendar.on_day(std.time.civil_from_days(0)), .None, prim.DateWords {}),
-}
-
 /// What the kit's parts said (`Msg.Kit`): each is asked whether it was for it.
 pub fn App.kit(mut a: App, e: prim.RootMsg, mut r: prim.Root) {
-    // A row of the lists.
-    if r.side(e, "side", mut a.panels.side, ROW_H) is prim.SidebarDid.Took { key } { a.run(key, mut r) }
-    // What the command menu found.
-    if r.command(e, "find", mut a.panels.find) is prim.CommandDid.Took { key } {
-        a.panels.find.hide()
-        a.run(key, mut r)
-    }
+    if r.changed<str>(e, "title") is .Some(text) { a.act(Act.Draft { text }, mut r) }
+    // A row of the lists, and what the command menu found.
+    for from in ["side", "find"] { if r.took(e, from) is .Some(key) { a.run(key, mut r) } }
     // A task's own menu: the thing it was opened on is the task's id.
-    if r.context_for(e) is .Some(thing) {
+    if r.took_context(e) is .Some((thing, key)) {
         let id = thing.parse_u64() ?? 0
-        if r.context_took(e, task_entries(a.core.one(id))) is .Some(at) {
-            a.act(if at == 0 { Act.Go { to: Screen.One { id } } } else if at == 1 { Act.Toggle { id } } else { Act.Remove { id } }, mut r)
-        }
+        a.act(if key == "open" { Act.Go { to: Screen.One { id } } } else if key == "done" { Act.Toggle { id } } else { Act.Remove { id } }, mut r)
     }
     // The day: typed and left, or picked.
-    if r.date(e, "due", mut a.panels.due) == .Changed && a.nav.now() is Screen.One { id } {
-        a.act(Act.Due { id, day: if a.panels.due.value is .Some(d) { "$d" } else { "" } }, mut r)
+    if r.changed<Option<std.time.Date>>(e, "due") is .Some(to) && a.nav.now() is Screen.One { id } {
+        a.act(Act.Due { id, day: if to is .Some(d) { "$d" } else { "" } }, mut r)
     }
-}
-
-/// The day of the task a screen came for, in its field.
-pub fn App.show_due(mut a: App) {
-    if a.nav.now() is Screen.One { id } {
-        let day = a.core.one(id).due
-        a.panels.due.set(try { .Some(std.time.parse_date(day)?) } catch { std.Malformed { .. } => .None })
-    }
+    // A task is done or not: a checkbox of the list, or the switch on its page.
+    for task in a.core.list(.All).rows { if r.changed<bool>(e, "done ${task.id}") is .Some(_) { a.act(Act.Toggle { id: task.id }, mut r) } }
 }
 
 /// What the lists and the command menu ask for, by its key: an address, or one of the window's own.
@@ -54,34 +30,11 @@ priv fn App.run(mut a: App, key: str, mut r: prim.Root) {
     if key == "theme" { a.dark = !a.dark } else if route.resolve<Screen>(key) is .Some(to) { a.act(Act.Go { to }, mut r) }
 }
 
-/// Everything the command menu finds: the lists, the tasks, and what the window can do.
-priv fn commands(a: App) -> Vec<prim.Find> {
-    let all = [prim.Find {
-        key: "/",
-        label: "All tasks",
-        group: "Go to",
-    }, prim.Find { key: "/open", label: "Open tasks", group: "Go to" }, prim.Find { key: "/done", label: "Done tasks", group: "Go to" }]
-    for task in a.core.list(.All).rows {
-        all.push(prim.Find {
-            key: route.Route.path<Screen>(Screen.One { id: task.id }),
-            label: task.title.clone(),
-            group: "Tasks",
-            detail: task.due.clone(),
-        })
-    }
-    all.push(prim.Find { key: "theme", label: if a.dark { "Light theme" } else { "Dark theme" }, group: "Window" })
-    all
-}
-
-priv fn task_entries(m: OneVm) -> Vec<prim.Entry> {
-    [prim.Entry { label: "Open" }, prim.Entry { label: if m.done { "Mark as open" } else { "Mark as done" } }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
-}
-
 /// The page with the lists at its side, in a window with room for both.
 @inline
 pub fn beside(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme, main: |mut ui.View<Msg>, f32| -> ()) {
     let h = v.vp().h
-    sidebar(mut v, "side", "Lists", a.panels.side, v.width(), h, r, t, { mut v, w =>
+    sidebar(mut v, "side", "Lists", v.width(), h, r, t, { mut v, w =>
         v.col("top", ui.Box {
             w: .Fill,
             h: .Fixed { pt: H_BAR },
@@ -90,17 +43,32 @@ pub fn beside(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme, main: |mut ui
         }) { mut v =>
             button(mut v, "find", "Find ${keys.label([keys.ch('k', cmd: true)])}", .Some(Msg.Find), t, kind: .Ghost, size: .Sm)
         }
-        sidebar_list(mut v, "lists", "side", a.panels.side, [SideSection { key: "lists", n: 3 }], route.Route.path<Screen>(a.nav.now()), w, h - H_BAR, r, t) { _k, i =>
+        sidebar_list(mut v, "lists", "side", [SideSection { key: "lists", n: 3 }], route.Route.path<Screen>(a.nav.now()), w, h - H_BAR, r, t) { _k, i =>
             let show = [Filter.All, Filter.Open, Filter.Done][i]
             let n = a.core.list(show).rows.len()
             SideRow { key: route.Route.path<Screen>(Screen.List { show }), row: Row { name: ["All", "Open", "Done"][i].clone(), end: "$n" } }
         }
-    }, { mut v, w => main(mut v, w) })
+    }, { mut v, w => main(mut v, w) }, room: prim.Room { least: 160.0, most: 280.0, start: LISTS_W, folds: true })
 }
 
 /// The panels over the window, drawn after the page. Each draws nothing while it is shut.
 pub fn panels_over(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
-    date_picker_panel(mut v, "due", a.panels.due, r, t)
-    context_menu(mut v, task_entries(a.core.one(r.context.target.parse_u64() ?? 0)), r, t)
-    command_dialog(mut v, "find", a.panels.find, "Find a task or a command", r, t)
+    date_picker_content(mut v, "due", r, t)
+    context_menu_content(mut v, r, t) { mut v =>
+        menu_item_of(mut v, "open", "Open", r, t)
+        menu_item_of(mut v, "done", if a.core.one(r.context.target.parse_u64() ?? 0).done { "Mark as open" } else { "Mark as done" }, r, t)
+        menu_separator(mut v, t)
+        menu_item_of(mut v, "delete", "Delete", r, t, destructive: true)
+    }
+    // The lists, the tasks, and what the window can do.
+    command_content(mut v, "find", "Find a task or a command", r, t) { mut v =>
+        command_group(mut v, "Go to") { mut v =>
+            for (path, name) in [("/", "All tasks"), ("/open", "Open tasks"), ("/done", "Done tasks")] { command_item_of(mut v, path, name, r, t) }
+        }
+        command_group(mut v, "Tasks") { mut v =>
+            for task in a.core.list(.All).rows { command_item_of(mut v, route.Route.path<Screen>(Screen.One { id: task.id }), task.title, r, t, detail: task.due.clone()) }
+        }
+        command_group(mut v, "Window") { mut v => command_item_of(mut v, "theme", if a.dark { "Light theme" } else { "Dark theme" }, r, t) }
+        command_empty(mut v) { mut v => body_text(mut v, "words", "Nothing is called so", t) }
+    }
 }

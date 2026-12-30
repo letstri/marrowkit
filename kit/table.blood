@@ -6,16 +6,39 @@ namespace app
 /// A column: its `name`, its preferred width `w`, and whether it is right-aligned, as columns of
 /// numbers are.
 @derive(Eq)
-pub struct TableColumn { name: str, w: f32, right: bool = false }
+pub struct TableColumn {
+    /// Its heading.
+    name: str
+    /// How wide it is.
+    w: f32
+    /// Its cells are set to the right: numbers.
+    right: bool = false
+}
 
 /// The narrowest a column becomes when the table is too narrow for all of them.
 pub const TABLE_LEAST: f32 = 48.0
 
-/// Draws rows below a header, in `w` by `h`, announced as `name`. Each row is `SHEET_ROW_H` tall.
+/// What a `table` may leave out.
+pub struct TableOpts {
+    /// The rows selected, when the app keeps them. With none the root does, from `start`.
+    value: Option<Vec<u64>> = .None
+    /// What it is at first, while the root keeps it.
+    start: Vec<u64> = []
+    /// How many can be.
+    picks: prim.Picks = .One
+}
+
+/// Draws the rows `order` below a header, in `w` by `h`, announced as `name`. Each row is `SHEET_ROW_H` tall.
 /// Rows out of view are not built, so there can be thousands. The first column takes any spare
 /// width, and all columns shrink together when there is too little.
 ///
-/// A press on a column's name sorts by it: ascending, then descending, then the original order.
+/// A press on a column's name asks for the rows sorted by it: ascending, then descending, then in their
+/// own order. The app sorts them, by `r.sort_of(key)`:
+///
+///     table(mut v, "files", "Files", columns, a.sorted_by(r.sort_of("files")), w, h, r, t, { i => a.said(i) }) { mut v, i, k, w => … }
+///
+/// The value is the rows selected, a `Vec<u64>`. A row that is opened is told by `r.took(e, key)`, its
+/// number as words.
 ///
 /// The rows are a single Tab stop. Up and Down move to the next row and select it. Page Up and Page
 /// Down move by as many rows as are visible. Home and End (or ⌘ with an arrow) go to the first and
@@ -25,21 +48,23 @@ pub const TABLE_LEAST: f32 = 48.0
 ///
 /// `cell` draws the content of column `k` of row `i` in the space it is given (use `table_words`
 /// for text). `said` returns the row as text for a screen reader.
+/// `columns`: its columns.
 pub fn table<Msg: prim.Rooted + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
     columns: Vec<TableColumn>,
-    s: prim.Table,
+    order: Vec<u64>,
     w: f32,
     h: f32,
     r: prim.Root,
     t: Theme,
-    send: |prim.TableMsg| -> Msg,
     said: |u64| -> str,
+    o: TableOpts = TableOpts {},
     cell: |mut ui.View<Msg>, u64, u64, f32| -> (),
 ) {
-    let list = table_list(v.scope_id(), key)
+    let (id, list) = (v.scope_id().child(key), table_list(v.scope_id(), key))
+    let picks = o.picks
     let widths = fit_widths([c.w for c in columns], w, TABLE_LEAST)
     if widths.is_empty() { return }
     let (all, _) = sheet_size(widths, 0, false)
@@ -56,12 +81,14 @@ pub fn table<Msg: prim.Rooted + std.Storable>(
     let at = r.scrolls.of(list)
     let view = h - SHEET_ROW_H - HAIRLINE * 3.0
     v.col(key, ui.Box { style: box, w: .Fixed { pt: w }, h: .Fixed { pt: h }, pad: ui.Insets.all(HAIRLINE) }) { mut v =>
+        let whole = prim.holds<Msg, Vec<u64>>(mut v, r, key, .Table, o.value, o.start)
+        let s = r.table_at(id, whole.value, order.view_of(), picks)
         v.row("top", ui.Box {
             w: .Fill,
             h: .Fixed { pt: SHEET_ROW_H },
             pad: ui.Insets { left: SHEET_X, right: SHEET_X },
         }) { mut v =>
-            sheet_head(mut v, "head", [c.name.clone() for c in columns], widths, right, s.sort, { k => send(prim.TableMsg.Sort { col: k }) }, t)
+            sheet_head(mut v, "head", [c.name.clone() for c in columns], widths, right, s.sort, { k => table_msg<Msg>(id, prim.TableMsg.Sort { col: k }, [], picks) }, t)
         }
         v.rect("rule", ui.Box { style: rule, w: .Fill, h: .Fixed { pt: HAIRLINE } })
         v.col("rows", ui.Box { w: .Fill, h: .Fixed { pt: view } }) { mut v =>
@@ -70,11 +97,14 @@ pub fn table<Msg: prim.Rooted + std.Storable>(
             }
         }
         if s.row() is .Some(row) {
-            prim.hears(mut v, { move e => if s.input(e, at.y, view, SHEET_ROW_H) is .Some(m) { ui.Reply.Send(send(m)) } else { ui.Reply.Pass } })
+            prim.hears(mut v, { move e => if s.input(e, at.y, view, SHEET_ROW_H) is .Some(m) { ui.Reply.Send(table_msg<Msg>(id, m, order, picks)) } else { ui.Reply.Pass } })
             v.describe(0u8, "$name, ${said(row)}, row ${s.at + 1} of ${s.order.len()}${if s.has(row) { ", chosen" } else { "" }}")
         } else { v.describe(0u8, "$name, no rows") }
     }
+    prim.held_ids(mut v, key, .Parts, [("r", list)])
 }
+
+priv fn table_msg<Msg: prim.Rooted>(id: ui.Id, m: prim.TableMsg, order: Vec<u64>, picks: prim.Picks) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Table { id, m, order: order.clone(), picks, row_h: SHEET_ROW_H }) }
 
 /// Draws row `i` of the visible rows.
 priv fn table_row<Msg>(
@@ -112,6 +142,7 @@ priv fn table_row<Msg>(
 }
 
 /// Draws the text of a cell, cut to its width. `quiet` is for less important text.
+/// `text`: the cell's words.
 pub fn table_words<Msg>(mut v: ui.View<Msg>, text: str, w: f32, quiet: bool, t: Theme) {
     v.text("t", prim.ellipsize(mut v, text, ui.Font.sized(TEXT_LG, t.faces.digits), w), text_style(mut v, t, TEXT_LG, t.faces.digits, if quiet { t.muted } else { t.ink }))
 }
@@ -119,9 +150,5 @@ pub fn table_words<Msg>(mut v: ui.View<Msg>, text: str, w: f32, quiet: bool, t: 
 /// The id of the node that has the keyboard while the rows of the table `key` under `under` are
 /// used. It is also the scroll view that holds them.
 pub fn table_body(under: ui.Id, key: str) -> ui.Id { under.child(key).child("rows") }
+/// The id of the rows of the table `key`, declared in the scope `under`: what has the keyboard.
 pub fn table_list(under: ui.Id, key: str) -> ui.Id { table_body(under, key).child("body").child("list") }
-
-/// Handles the message `m` for the table `key` under `under`. Call it in `update`.
-pub fn table_on(mut s: prim.Table, m: prim.TableMsg, mut r: prim.Root, under: ui.Id, key: str) -> prim.TableDid {
-    s.on(m, mut r, table_list(under, key), SHEET_ROW_H)
-}
