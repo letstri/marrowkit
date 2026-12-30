@@ -5,6 +5,8 @@ section: Advanced
 order: 22
 ---
 
+What only a component cares about, a choice, a typed text, an open panel, is no field of yours: the component keeps it, `r.value` reads it. Take it into `App` when something else depends on it.
+
 There is no store and there are no signals. `App` is a struct, `update` changes it, and `draw` reads it again after every message.
 
 Most of what is worked out needs no place at all: Notes sorts its list at every drawing, and nobody can tell.

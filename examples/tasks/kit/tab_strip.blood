@@ -1,0 +1,298 @@
+namespace tasks
+
+// Tabs and the groups that hold them. This file draws: a tab; the strip that holds a group's tabs
+// and scrolls sideways when they do not fit; the seam between two groups, which is dragged to
+// change how they share the space; the shade over the part of a group that a dragged tab would
+// take; the bar that shows where a dragged tab would go in a strip; and the ghost of a tab under
+// the pointer. Everything is generic over the message type, and the view supplies what a press and
+// a drag do.
+
+/// One tab: its title and status (a `RowMark`); whether it is the tab its group shows (`shown`) and
+/// whether that group has the focus (`lit`); its position among the group's tabs, for a screen
+/// reader; and whether it is being dragged away (`away`: it keeps its place and is drawn faint).
+@derive(Eq, Show)
+pub struct Tab {
+    title: str,
+    mark: RowMark = RowMark.None,
+    shown: bool = false,
+    lit: bool = true,
+    n: u64 = 1,
+    of: u64 = 1,
+    away: bool = false,
+    /// The control that has the keyboard in the window. When it is this tab or its close button,
+    /// the close button is shown as it is under the pointer (like CSS focus-within).
+    focus: ui.Id = ui.Id.none(),
+    /// Whether the tabs beside it changed because of the pointer, so that it glides to its new
+    /// position (`Dock.gliding`). It is then drawn on a background of its own, because on the way
+    /// it may pass over another tab.
+    glide: bool = false,
+}
+
+/// The height of a tab, the padding on each side of its title, the widest its title can be, the
+/// size of the slot at its end (which holds the status mark, or the close button on top of it), and
+/// the gap between two tabs.
+pub const TAB_H: f32 = H_CONTROL
+pub const TAB_PAD: f32 = SPACE_5
+pub const TAB_TITLE_MAX: f32 = 200.0
+pub const TAB_SLOT: f32 = H_XS
+pub const TAB_GAP: f32 = SPACE_1
+
+/// The width of a tab titled `title`: its title rounded to a whole point, at most `TAB_TITLE_MAX`,
+/// plus its slot. A tab's status never changes its width, so a strip does not shift while its
+/// content is busy.
+pub fn tab_width<Msg>(mut v: ui.View<Msg>, title: str, t: Theme) -> f32 {
+    TAB_PAD + std.f32.ceil(std.f32.min(v.measure_text(title, ui.Font.sized(TEXT_SM, t.faces.text)) + 2.0, TAB_TITLE_MAX)) + SPACE_2 + TAB_SLOT + SPACE_1
+}
+
+/// Draws a tab `w` wide.
+///
+/// Its title is cut to fit. It is in `ink` when the tab is the one shown in the focused group, and
+/// in `muted` otherwise (`ink` under the pointer). At the end of the tab is the close button, which
+/// is visible while the tab is shown or under the pointer; otherwise the status mark is there, and
+/// the button covers it under the pointer. A shown tab is filled, like a selected row, and one under
+/// the pointer less.
+///
+/// A click sends `pick` and the close button sends `close`. A screen reader announces "<title>,
+/// tab, 2 of 5", and whether it is selected. Delete or Backspace while the tab has the keyboard
+/// also sends `close`: the tabs of a strip are a single Tab stop (see `tab_strip`), so the close
+/// button itself can only be reached with the pointer. Left, Right, Home and End move along the
+/// strip and show the tab they reach, provided `prim.select_on_arrows(mut v, i, n, .Across, …)` is
+/// called after each tab. `key` must be the tab's own key among its group's tabs, so that it stays
+/// the same tab when its neighbours come and go.
+pub fn tab<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, tb: Tab, w: f32, move pick: Msg, move close: Msg, t: Theme) {
+    let font = ui.Font.sized(TEXT_SM, t.faces.text)
+    let look = ui.Style { opacity: if tb.away { 0.4 } else { 1.0 }, ..row_surface(t, true, tb.shown) }
+    let box = unfilled(look)
+    let style = v.style(if tb.glide { glides(SWIFT, ui.Style { bg: .Some(t.paper), ..box }) } else { box })
+    let words = v.style(ui.Style {
+        font,
+        pad: level(t, font),
+        color: .Some(if tb.shown && tb.lit { t.ink } else { t.muted }),
+        hover_color: .Some(t.ink),
+        inherit_hover: true,
+        text_trim: .Cap,
+    })
+    let room = w - TAB_PAD - SPACE_2 - TAB_SLOT - SPACE_1
+    let hover = v.style(ui.Style { inherit_hover: true })
+    v.stack(key, ui.Box { style, w: .Fixed { pt: w }, h: .Fixed { pt: TAB_H } }) { mut v =>
+        let me = v.scope_id()
+        let within = !tb.focus.is_none() && (tb.focus == me || tb.focus == me.child("line").child("slot").child("close").child("button"))
+        v.on_click(move pick)
+        if tb.shown { prim.current(mut v) }
+        v.on_key(.Delete, ui.Mods {}, close.clone())
+        v.on_key(.Backspace, ui.Mods {}, close.clone())
+        v.describe(if tb.shown { ui.SELECTED } else { 0u8 }, "${tb.title}, tab, ${tb.n} of ${tb.of}")
+        hover_fill(mut v, look)
+        v.row("line", ui.Box {
+            style: hover,
+            w: .Fill,
+            h: .Fill,
+            gap: SPACE_2,
+            align: .Center,
+            pad: ui.Insets { left: TAB_PAD, right: SPACE_1 },
+        }) { mut v =>
+            v.text_box("title", prim.ellipsize(mut v, tb.title, font, room), .Fixed { pt: std.f32.max(0.0, room) }, .Hug, words)
+            v.stack("slot", ui.Box {
+                style: hover,
+                w: .Fixed { pt: TAB_SLOT },
+                h: .Fixed { pt: TAB_SLOT },
+                align: .Center,
+                justify: .Center,
+            }) { mut v =>
+                if !tb.shown && !within && tb.mark != RowMark.None {
+                    let calm = v.style(ui.Style { opacity: 1.0, hover_opacity: .Some(0.0), inherit_hover: true })
+                    v.row("mark", ui.Box {
+                        style: calm,
+                        w: .Fill,
+                        h: .Fill,
+                        align: .Center,
+                        justify: .Center,
+                    }) { mut v => row_mark(mut v, tb.mark, t) }
+                }
+                let shows = if tb.shown || within { hover } else { v.style(shown_on_hover(ui.Style {})) }
+                v.row("close", ui.Box {
+                    style: shows,
+                    w: .Fill,
+                    h: .Fill,
+                    align: .Center,
+                    justify: .Center,
+                }) { mut v => button(mut v, "button", "Close ${tb.title}", .Some(move close), t, symbol: "xmark", kind: .Ghost, size: .IconXs) }
+            }
+        }
+    }
+}
+
+/// Draws the tab `tb`, `w` wide, while its title is being renamed in place. The tab looks as
+/// before: its box, fill and slot stay where they were, including the close button (`close`) while
+/// the tab is shown. In place of the title there is a `title_field`, announced as `label` and
+/// holding `value`. Its text starts where the title's did, and a longer name scrolls inside that
+/// space. Enter sends `keep` and Escape sends `cancel`. The field's id is `line`, then `title`,
+/// then `field`.
+pub fn tab_rename<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    tb: Tab,
+    w: f32,
+    label: str,
+    value: str,
+    move close: Msg,
+    move keep: Msg,
+    move cancel: Msg,
+    t: Theme,
+    send: |move str| -> Msg,
+) {
+    let style = v.style(row_surface(t, true, tb.shown))
+    let room = w - TAB_PAD - SPACE_2 - TAB_SLOT - SPACE_1
+    v.stack(key, ui.Box { style, w: .Fixed { pt: w }, h: .Fixed { pt: TAB_H } }) { mut v =>
+        v.row("line", ui.Box {
+            w: .Fill,
+            h: .Fill,
+            gap: SPACE_2,
+            align: .Center,
+            pad: ui.Insets { left: TAB_PAD, right: SPACE_1 },
+        }) { mut v =>
+            title_field(mut v, "title", label, value, ui.Font.sized(TEXT_SM, t.faces.text), .Cap, std.f32.max(0.0, room), LINE_FIELD_H, move keep, move cancel, t, { move s => send(move s) })
+            v.stack("slot", ui.Box {
+                w: .Fixed { pt: TAB_SLOT },
+                h: .Fixed { pt: TAB_SLOT },
+                align: .Center,
+                justify: .Center,
+            }) { mut v =>
+                if tb.shown {
+                    button(mut v, "button", "Close ${tb.title}", .Some(move close), t, symbol: "xmark", kind: .Ghost, size: .IconXs)
+                }
+                else if tb.mark != RowMark.None { row_mark(mut v, tb.mark, t) }
+            }
+        }
+    }
+}
+
+/// Draws the tab strip of a group, `w` wide and `h` tall. `body` lays the tabs out on one line,
+/// calling `tab` for each. The line is scrolled sideways by `x` (see `strip_pan`) and clipped to
+/// the strip. A horizontal or vertical wheel
+/// over the strip scrolls it; `pan` makes the message from the distance.
+@inline
+pub fn tab_strip<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    w: f32,
+    h: f32,
+    full: f32,
+    x: f32,
+    most: f32,
+    t: Theme,
+    pan: |f32, f32| -> Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    v.stack(key, ui.Box { style: v.style(ui.Style { clip_children: true }), w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        // To scroll by `x`: a row `full - x` wide with the tabs aligned to its end, clipped to `w`.
+        v.row("tabs", ui.Box {
+            w: .Fixed { pt: std.f32.max(w, full - x) },
+            h: .Fill,
+            justify: if full > w { .End } else { .Start },
+            align: .Center,
+        }) { mut v =>
+            v.row("at", ui.Box { w: .Fixed { pt: full }, h: .Fill, gap: TAB_GAP, align: .Center }) { mut v =>
+                prim.group(mut v)
+                body(mut v)
+            }
+        }
+    }
+    if most > 0.0 {
+        prim.hears(mut v, { move e =>
+            if e.kind is ui.InputKind.Wheel { dx, dy, .. } {
+                return ui.Reply.Send(pan(if std.f32.abs(dx) > std.f32.abs(dy) { dx } else { dy }, most))
+            }
+            ui.Reply.Pass
+        })
+    }
+}
+
+/// Draws the divider between two groups, `w` by `h`. That is its hit area, which lies over the gap
+/// between the groups' cards. `look` chooses how it is drawn. 0: nothing, the normal state. 1:
+/// highlighted, because the pointer rested on it longer than the hover delay, it has the keyboard,
+/// or it is part of a crossing that is highlighted; it shows a line along its middle in `muted`. 2: held, while it is dragged; the same in `focus`.
+/// With `across` the line runs horizontally, between rows. `prim.seams` attaches the drag and the
+/// keys.
+pub fn seam<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, across: bool, look: u8, t: Theme) {
+    let lw = if across { std.f32.floor(w) } else { 2.0 }
+    let lh = if across { 2.0 } else { std.f32.floor(h) }
+    v.col(key, ui.Box {
+        w: .Fixed { pt: w },
+        h: .Fixed { pt: h },
+        pad: ui.Insets { left: std.f32.floor((w - lw) / 2.0), top: std.f32.floor((h - lh) / 2.0) },
+    }) { mut v =>
+        if look > 0u8 { v.rect("line", ui.Box { style: v.style(ui.Style { bg: .Some(if look == 2u8 { t.focus } else { t.muted }), corners: .Sharp }), w: .Fixed { pt: lw }, h: .Fixed { pt: lh } }) }
+    }
+}
+
+/// Drawn over a group while a tab is dragged across it. It covers `at` (window points), the part the
+/// tab would take, in the colour of the focus ring. It takes no input.
+pub fn drop_shade<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, at: ui.Rect, t: Theme) {
+    let x = std.f32.floor(at.x + 0.5)
+    let y = std.f32.floor(at.y + 0.5)
+    let w = std.f32.floor(at.w + 0.5)
+    let h = std.f32.floor(at.h + 0.5)
+    if w < 6.0 || h < 6.0 { return }
+    let in_place = v.style(prim.placed(comes(.Some(0.0), t.now.still)))
+    v.col(key, ui.Box { style: in_place, w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
+        v.decorative()
+        v.rect("shade", ui.Box {
+            style: v.style(ui.Style { bg: .Some(t.focus.scale_alpha(0.15)), border: .Some(t.focus), border_w: 2.0, radius: t.radius }),
+            w: .Fixed { pt: w },
+            h: .Fixed { pt: h },
+        })
+    }
+}
+
+/// Shows where a dragged tab would go in a strip: a bar two points wide in `focus`, `h` tall, with
+/// its left edge at `x`, `y` (window points). It takes no input.
+pub fn drop_bar<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, h: f32, t: Theme) {
+    let in_place = v.style(prim.placed(comes(.Some(0.0), t.now.still)))
+    v.col(key, ui.Box {
+        style: in_place,
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets { left: std.f32.floor(x), top: std.f32.floor(y) },
+    }) { mut v =>
+        v.rect("bar", ui.Box {
+            style: v.style(ui.Style { bg: .Some(t.focus), corners: .Sharp }),
+            w: .Fixed { pt: 2.0 },
+            h: .Fixed { pt: h },
+        })
+        v.decorative()
+    }
+}
+
+/// A dragged tab under the pointer: its title on a raised box. Its top left is at `x`, `y` (window
+/// points). It is small (at most `TAB_GHOST_MAX` wide) so that what it is dragged over stays
+/// visible. It takes no input.
+pub fn tab_ghost<Msg>(mut v: ui.View<Msg>, key: str, title: str, x: f32, y: f32, t: Theme) {
+    let font = ui.Font.sized(TEXT_SM, t.faces.text)
+    let room = TAB_GHOST_MAX - TAB_PAD * 2.0
+    let words = prim.ellipsize(mut v, title, font, room)
+    let w = std.f32.ceil(v.measure_text(words, font)) + TAB_PAD * 2.0 + HAIRLINE * 2.0
+    // Keep it inside the window, wherever the pointer is.
+    let left = std.f32.max(0.0, std.f32.min(x, v.vp().w - w - SPACE_2))
+    let top = std.f32.max(0.0, std.f32.min(y, v.vp().h - TAB_H - SPACE_4))
+    let box = v.style(ui.Style {
+        border: .Some(t.line_hovered()),
+        pad: ui.Insets { left: TAB_PAD, right: TAB_PAD },
+        ..raised_surface(t)
+    })
+    v.col(key, ui.Box {
+        style: v.style(prim.placed()),
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets { left: std.f32.floor(left), top: std.f32.floor(top) },
+    }) { mut v =>
+        v.decorative()
+        v.col("ghost", ui.Box { w: .Hug }) { mut v =>
+            v.row("box", ui.Box { style: box, w: .Fixed { pt: w }, h: .Fixed { pt: TAB_H }, align: .Center }) { mut v =>
+                v.text("title", words, text_style(mut v, t, TEXT_SM, t.faces.text, t.ink))
+            }
+        }
+    }
+}
+
+priv const TAB_GHOST_MAX: f32 = 180.0

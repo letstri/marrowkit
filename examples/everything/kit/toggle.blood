@@ -2,17 +2,42 @@ namespace everything
 
 // Toggles: a button that stays pressed, alone or several side by side (bold, italic, underlined).
 
+/// A toggle's kind: `Default` has no box while it is off, `Outline` a border.
+@derive(Copy, Eq, Show)
+pub enum ToggleKind { Default, Outline }
+
+/// A toggle's size, as tall as a button of that size.
+@derive(Copy, Eq, Show)
+pub enum ToggleSize { Default, Sm, Lg }
+
+/// What a `toggle` call may leave out: its value and start, as a checkbox's, its kind and its size.
+pub struct ToggleOpts {
+    value: Option<bool> = .None
+    start: bool = false
+    live: bool = true
+    read_only: bool = false
+    kind: ToggleKind = ToggleKind.Default
+    size: ToggleSize = ToggleSize.Default
+}
+
+fn ToggleSize.h(s: ToggleSize) -> f32 { match s { .Default => H_CONTROL, .Sm => H_SM, .Lg => H_LG } }
+
+/// The box of a toggle: filled while it is `on`.
+fn toggle_surface(t: Theme, kind: ToggleKind, live: bool, on: bool) -> ui.Style {
+    button_surface_in(t, if kind == .Outline { .Outline } else { .Ghost }, .Default, live, State { on: .Some(on) })
+}
+
 /// A button that stays pressed: `body` on a box that is filled while it is on. Its value is a `bool`.
 /// A press, Space or Enter turns it. A screen reader hears a switch.
 @inline
-pub fn toggle<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: CheckOpts = CheckOpts {}, body: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: H_CONTROL }, min_w: H_CONTROL }) { mut v =>
+pub fn toggle<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: ToggleOpts = ToggleOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: o.size.h() }, min_w: o.size.h() }) { mut v =>
         let w = prim.holds<Msg, bool>(mut v, r, key, .Alone, o.value, o.start, (prim.Rules { live: o.live, read_only: o.read_only }).bits())
         v.row("box", ui.Box {
-            style: v.style(button_surface_in(t, .Ghost, .Sm, o.live, State { on: .Some(w.on()) })),
+            style: v.style(toggle_surface(t, o.kind, o.live, w.on())),
             w: .Fill,
             h: .Fill,
-            gap: BUTTON_GAP,
+            gap: SPACE_2,
             align: .Center,
             justify: .Center,
         }) { mut v => body(mut v) }
@@ -32,16 +57,17 @@ pub struct ToggleGroupOpts {
     /// The last one on cannot be turned off.
     firm: bool = false
     live: bool = true
+    size: ToggleSize = ToggleSize.Default
 }
 
-/// Things each on or off by itself, side by side on a track `w` wide and named `name`: a
+/// Things each on or off by itself, side by side in a row `w` wide and named `name`: a
 /// `toggle_group_item` each, all equally wide.
 ///
 /// It is one Tab stop, at the first that is on, then where the keyboard left it. Left and Right, Home
 /// and End go about in it and change nothing; a press, Space or Enter turns the one it is on.
 @inline
 pub fn toggle_group<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, name: str, w: f32, r: prim.Root, t: Theme, o: ToggleGroupOpts = ToggleGroupOpts {}, body: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { style: v.style(track_style(t, o.live)), w: .Fixed { pt: w }, h: .Fixed { pt: STOPS_H } }) { mut v =>
+    v.row(key, ui.Box { style: v.style(ui.Style { opacity: if o.live { 1.0 } else { t.dim() } }), w: .Fixed { pt: w }, h: .Fixed { pt: o.size.h() }, gap: SPACE_2 }) { mut v =>
         let _ = prim.holds<Msg, Vec<str>>(mut v, r, key, .Toggles, o.value, o.start, (prim.Rules { many: !o.one, firm: o.firm, live: o.live }).bits())
         v.describe(0u8, name)
         prim.group(mut v, .Some(prim.Arrows.Across))
@@ -49,12 +75,15 @@ pub fn toggle_group<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, name: str,
     }
 }
 
+/// What a `toggle_group_item` call may leave out.
+pub struct ToggleItemOpts { kind: ToggleKind = ToggleKind.Default, live: bool = true }
+
 /// One toggle of a `toggle_group`, known by `key`. A screen reader hears a switch.
 @inline
-pub fn toggle_group_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: ItemOpts = ItemOpts {}, body: |mut ui.View<Msg>| -> ()) {
+pub fn toggle_group_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: ToggleItemOpts = ToggleItemOpts {}, body: |mut ui.View<Msg>| -> ()) {
     let w = prim.piece_of(v, .Toggles)
     let can = o.live && w.live()
-    stop_box(mut v, key, w.has(key), !o.live, t) { mut v =>
+    v.row(key, ui.Box { style: v.style(toggle_surface(t, o.kind, o.live, w.has(key))), w: .Fill, h: .Fill, gap: SPACE_2, align: .Center, justify: .Center }) { mut v =>
         prim.chooses(mut v, r, w, key, can)
         v.describe_switch(w.has(key))
         body(mut v)
@@ -62,10 +91,10 @@ pub fn toggle_group_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.
     prim.keys_to(mut v, w, can && t.now.at == v.scope_id().child(key), w.pressed(key))
 }
 
-/// A `toggle_group` of the words `options`; the key of each is its words.
+/// A `toggle_group` of the words `options`, outlined; the key of each is its words.
 pub fn toggle_group_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, options: Vec<str>, w: f32, r: prim.Root, t: Theme, o: ToggleGroupOpts = ToggleGroupOpts {}) {
-    let n = options.len()
+    let side = (w - SPACE_2 * (options.len().to_f32() - 1.0)) / options.len().to_f32() - SPACE_5 * 2.0
     toggle_group(mut v, key, name, w, r, t, o) { mut v =>
-        for i in 0..n { toggle_group_item(mut v, options[i], r, t) { mut v => stop_words(mut v, options[i], w / n.to_f32(), t) } }
+        for x in options { toggle_group_item(mut v, x, r, t, kind: .Outline) { mut v => v.text("label", prim.ellipsize(mut v, x, ui.Font.sized(TEXT_MD, t.faces.strong), side), text_style(mut v, t, TEXT_MD, t.faces.strong, t.ink)) } }
     }
 }

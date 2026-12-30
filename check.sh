@@ -275,7 +275,7 @@ example() {
             for f in kit/*.blood; do
                 c=$(basename "$f" .blood)
                 case $c in *_tests) continue ;; esac
-                grep -qE "(file: \"$c\"|^    \(\"$c\",)" "$e/sections.blood" || die "kit/$c.blood has no section in $e/sections.blood, and no line in its NOT_SHOWN saying why"
+                grep -qE "(file: \"$c\"|^    \(\"$c\",)" "$e"/*.blood || die "kit/$c.blood has no section in $e, and no line in its NOT_SHOWN saying why"
             done
         fi
         run blood build "$e" -o "$tmp/$name"

@@ -1,236 +1,189 @@
 namespace tasks
 
-// A component of the kit alone, for its page of the documentation: `show_<name>` draws it, and its
-// body is the page's example, and what is written over it the page's line. `shown` steps it in a window of its own and gives it the keys it was
-// asked to. After the components come the few frames that only the home page has.
+// A component of the kit alone, for its page of the documentation: `show_<name>` draws it in the page and
+// `over_<name>` what opens over the page. Their bodies are the page's example, and what is written over
+// the first is the page's line. No state is given: the root keeps it. `shown` runs it as an app would and
+// gives it the keys it was asked to. After the components come the few frames that only the home page has.
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, List { e: prim.ListMsg }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Lines { m: prim.LinesMsg }, Slide { m: prim.SliderMsg }, Side { m: prim.SidebarMsg }, Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Rows { m: prim.TableMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
+priv enum Did { Press, Take { i: u64 }, Close, Dock { e: prim.DockMsg }, Text { m: MarkdownMsg }, Kit { e: prim.RootMsg } }
 
 impl prim.Rooted for Did {
-    fn root(e: prim.RootMsg) -> Did { Did.Root { e: e.clone() } }
-    fn as_root(m: Did) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
-}
-
-priv fn Did.words(d: Did) -> str {
-    match d {
-        Did.Press => "press",
-        Did.Take { i } => "take $i",
-        Did.Menu { e } => menu_did(e),
-        Did.Text { s } => "text $s",
-        Did.Seek { .. } => "seek",
-        Did.Count { e } => match e { prim.NumberMsg.Type { .. } => "type", prim.NumberMsg.Keep => "keep", prim.NumberMsg.Step { to } => "${to}".lower().replace("stepto.", ""), _ => "hold" },
-        Did.Width { e } => match e { prim.DividerMsg.Step { to } => "${to}".lower().replace("stepto.", ""), prim.DividerMsg.Fold => "fold", _ => "drag" },
-        Did.List { e } => match e.act {
-            .Go { to, .. } => "${to}".lower().replace("listto.", ""),
-            .Press { .. } => "press",
-            .Space { .. } => "space",
-            .Enter => "take",
-            .Type { .. } => "type",
-            .All => "all",
-            .In { deep } => if deep { "open all" } else { "in" },
-            .Out { deep } => if deep { "shut all" } else { "out" },
-            .Beside => "beside",
-            .Twist => "fold",
-        },
-        Did.Dock { .. } => "dock",
-        Did.Command { m } => match m {
-            prim.CommandMsg.Typed { text } => "text $text",
-            prim.CommandMsg.Step { .. } => "step",
-            prim.CommandMsg.Enter => "take",
-            _ => "command",
-        },
-        Did.Combo { m } => match m {
-            prim.ComboMsg.Typed { text } => "text $text",
-            prim.ComboMsg.Step { .. } => "step",
-            prim.ComboMsg.Enter => "take",
-            prim.ComboMsg.Close { .. } => "close",
-            _ => "combo",
-        },
-        Did.Context { m } => match m {
-            prim.ContextMsg.Open { target, .. } => "menu of $target",
-            prim.ContextMsg.Menu { e } => menu_did(e),
-            _ => "close",
-        },
-        Did.Side { m } => match m {
-            prim.SidebarMsg.Take { key } => "take $key",
-            prim.SidebarMsg.Aside { key } => "aside $key",
-            prim.SidebarMsg.Fold { section, open } => "${if open { "open" } else { "fold" }} $section",
-            prim.SidebarMsg.Go { .. } => "go",
-            prim.SidebarMsg.Edge { m, .. } => if m is .Fold { "fold it" } else { "resize" },
-            prim.SidebarMsg.Toggle { .. } => "toggle",
-            _ => "sidebar",
-        },
-        Did.Slide { m } => match m {
-            prim.SliderMsg.Step { i, to } => "thumb $i ${std.text.lower("$to").replace("stepto.", "")}",
-            _ => "slide",
-        },
-        Did.Lines { m } => match m {
-            prim.LinesMsg.Submit => "submit",
-            prim.LinesMsg.Paste => "paste",
-            prim.LinesMsg.Edit { op } => if op == (prim.EditOp.Insert { text: "\n" }) { "a new line" } else { "an edit" },
-        },
-        Did.Rows { m } => match m {
-            prim.TableMsg.Sort { col } => "sort by column $col",
-            prim.TableMsg.Step { reach, .. } => match reach { prim.RowReach.Extend => "pick on to it", prim.RowReach.Only => "go", prim.RowReach.Alone => "pick" },
-            prim.TableMsg.Toggle => "add",
-            prim.TableMsg.All => "all",
-            prim.TableMsg.Open => "open",
-            _ => "press",
-        },
-        Did.Day { m } => day_words(m),
-        Did.Date { m } => match m {
-            prim.DateMsg.Typed { text } => "text $text",
-            prim.DateMsg.Commit => "read",
-            prim.DateMsg.Flip => "calendar",
-            prim.DateMsg.Close { .. } => "close",
-            prim.DateMsg.Day { m } => day_words(m),
-        },
-        Did.Close => "close",
-        Did.Root { e } => if e is prim.RootMsg.Untoast { id } { "dismiss $id" } else { "focus" },
-        Did.Pop { e } => match e { prim.PopupMsg.Close { value, .. } => if value == 1 { "yes" } else { "close" }, _ => "open" },
-    }
-}
-
-priv fn day_words(m: prim.CalendarMsg) -> str {
-    match m {
-        prim.CalendarMsg.Step { by } => match by {
-            prim.DayStep.Back => "the day before",
-            prim.DayStep.On => "the next day",
-            prim.DayStep.Up => "a week back",
-            prim.DayStep.Down => "a week on",
-            prim.DayStep.WeekStart => "the week's first",
-            prim.DayStep.WeekEnd => "the week's last",
-            prim.DayStep.MonthBack => "a month back",
-            prim.DayStep.MonthOn => "a month on",
-            prim.DayStep.YearBack => "a year back",
-            prim.DayStep.YearOn => "a year on",
-        },
-        prim.CalendarMsg.Take => "pick",
-        prim.CalendarMsg.Escape => "let go",
-        _ => "day",
-    }
+    fn root(e: prim.RootMsg) -> Did { Did.Kit { e: e.clone() } }
+    fn as_root(m: Did) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
 }
 
 /// How wide an example is: what a phone has beside the page's edges.
 priv const SHOW_W: f32 = 300.0
 
-/// A button of four kinds in two sizes, with words, a mark or both.
-priv fn show_button(mut v: ui.View<Did>, t: Theme) {
-    v.row("kinds", ui.Box { gap: SPACE_2, align: .Center }) { mut v =>
-        button(mut v, "primary", "Primary", .Some(Did.Press), t)
-        button(mut v, "outline", "Outline", .Some(Did.Press), t, kind: .Outline)
-        button(mut v, "ghost", "Ghost", .Some(Did.Press), t, kind: .Ghost)
+priv fn october(day: u8) -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(day) } }
+priv fn percent(x: f64) -> str { "${x.to_i64()} percent" }
+priv fn euros(x: f64) -> str { "${x.to_i64()} euros" }
+
+/// Six kinds of button, in four sizes, with words, an icon or both.
+priv fn show_button(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
+    v.row("kinds", ui.Box { gap: SPACE_4 }) { mut v =>
+        button(mut v, "save", "Save", .Some(Did.Press), t)
+        button(mut v, "cancel", "Cancel", .Some(Did.Press), t, kind: .Outline)
+        button(mut v, "later", "Later", .Some(Did.Press), t, kind: .Secondary)
+        button(mut v, "more", "More", .Some(Did.Press), t, kind: .Ghost)
     }
-    v.row("more", ui.Box { gap: SPACE_2, align: .Center }) { mut v =>
-        button(mut v, "destructive", "Destructive", .Some(Did.Press), t, kind: .Destructive)
-        button(mut v, "small", "Small", .Some(Did.Press), t, kind: .Outline, size: .Sm)
-        button(mut v, "off", "Disabled", .None, t, kind: .Outline)
+    v.row("more", ui.Box { gap: SPACE_4 }) { mut v =>
+        button(mut v, "delete", "Delete", .Some(Did.Press), t, kind: .Destructive)
+        button(mut v, "terms", "Terms", .Some(Did.Press), t, kind: .Link)
+        button(mut v, "busy", "Saving", .Some(Did.Press), t, state: State { busy: true })
+        button(mut v, "off", "Off", .None, t)
+    }
+    v.row("sizes", ui.Box { gap: SPACE_4, align: .Center }) { mut v =>
+        button(mut v, "xs", "Branch", .Some(Did.Press), t, symbol: "plus", kind: .Outline, size: .Xs)
+        button(mut v, "sm", "Branch", .Some(Did.Press), t, symbol: "plus", kind: .Outline, size: .Sm)
+        button(mut v, "lg", "Branch", .Some(Did.Press), t, symbol: "plus", kind: .Outline, size: .Lg)
+    }
+    v.row("icons", ui.Box { gap: SPACE_4, align: .Center }) { mut v =>
+        button(mut v, "next", "Next", .Some(Did.Press), t, after: "chevron.right", kind: .Outline)
+        button(mut v, "up", "Send", .Some(Did.Press), t, symbol: "arrow.up", kind: .Outline, size: .Icon)
     }
 }
 
 /// A box to check, with its words; it can also be neither on nor off.
-priv fn show_checkbox(mut v: ui.View<Did>, t: Theme) {
-    checkbox(mut v, "on", "Checked", ui.kit.CheckState.Checked, .Some(Did.Press), t)
-    checkbox(mut v, "off", "Unchecked", ui.kit.CheckState.Unchecked, .Some(Did.Press), t)
-    checkbox(mut v, "some", "Some", ui.kit.CheckState.Indeterminate, .Some(Did.Press), t)
-    checkbox(mut v, "dead", "Disabled", ui.kit.CheckState.Checked, .None, t)
+priv fn show_checkbox(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    checkbox(mut v, "remember", r, t, start: true) { mut v => v.label("Remember me") }
+    checkbox(mut v, "news", r, t) { mut v => v.label("Send me news") }
+    checkbox(mut v, "all", r, t, mixed: true) { mut v => v.label("All of them") }
+    checkbox(mut v, "terms", r, t, start: true, live: false) { mut v => v.label("Disabled") }
 }
 
 /// A switch with its words, for what takes effect at once.
-priv fn show_switch(mut v: ui.View<Did>, t: Theme) {
-    switch(mut v, "on", "On", true, .Some(Did.Press), t)
-    switch(mut v, "off", "Off", false, .Some(Did.Press), t)
-    switch(mut v, "dead", "Disabled", true, .None, t)
+priv fn show_switch(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    switch(mut v, "online", r, t, start: true) { mut v => v.label("Online") }
+    switch(mut v, "sounds", r, t) { mut v => v.label("Sounds") }
+    switch(mut v, "sync", r, t, start: true, live: false) { mut v => v.label("Disabled") }
 }
 
 /// One choice of a few, a row each, moved through with the arrow keys.
-priv fn show_radio_group(mut v: ui.View<Did>, t: Theme) {
-    radio_group(mut v, "size", "Size", ["Small", "Medium", "Large"], 1, t, { i => Did.Take { i } })
+priv fn show_radio_group(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    radio_group(mut v, "size", "Size", r, start: "medium") { mut v =>
+        radio_group_item(mut v, "small", r, t) { mut v => v.label("Small") }
+        radio_group_item(mut v, "medium", r, t) { mut v => v.label("Medium") }
+        radio_group_item(mut v, "large", r, t) { mut v => v.label("Large") }
+    }
 }
 
 /// A one-line field, outlined or filled, with words, an icon or a button inside its border.
-priv fn show_text_field(mut v: ui.View<Did>, t: Theme) {
+priv fn show_text_field(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     v.col("room", ui.Box { w: .Fixed { pt: 240.0 }, gap: SPACE_4 }) { mut v =>
-        text_field(mut v, "empty", "", .None, t, { move s => Did.Text { s } }, placeholder: "What needs doing?") { mut _v => }
-        text_field(mut v, "full", "Something", .None, t, { move s => Did.Text { s } }, placeholder: "Search", kind: .Filled) { mut _v => }
-        text_field(mut v, "site", "example", .None, t, { move s => Did.Text { s } }, name: "Site", before: "https://", after: ".com") { mut _v => }
-        text_field(mut v, "code", "BIRD-20", .None, t, { move s => Did.Text { s } }, name: "Code", symbol: "magnifyingglass", end: true) { mut v => button(mut v, "use", "Use", .Some(Did.Press), t, size: .Xs) }
+        text_field(mut v, "task", "Task", r, t, placeholder: "What needs doing?") { mut _v => }
+        text_field(mut v, "find", "Search", r, t, start: "Something", kind: .Filled) { mut _v => }
+        text_field(mut v, "site", "Site", r, t, start: "example", before: "https://", after: ".com") { mut _v => }
+        text_field(mut v, "code", "Code", r, t, start: "BIRD-20", symbol: "magnifyingglass", end: true) { mut v => button(mut v, "use", "Use", .Some(Did.Press), t, size: .Xs) }
     }
 }
 
 /// A control under its label, with a line of help or of what is wrong under it.
-priv fn show_field(mut v: ui.View<Did>, t: Theme) {
+priv fn show_field(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     v.col("room", ui.Box { w: .Fixed { pt: 240.0 }, gap: SPACE_6 }) { mut v =>
-        labelled(mut v, "name", "Name", t, hint: "As on your card") { mut v =>
-            text_field(mut v, "field", "", .None, t, { move s => Did.Text { s } }, placeholder: "Name") { mut _v => }
+        labelled(mut v, "who", "Name", t, hint: "As on your card") { mut v =>
+            text_field(mut v, "name", "Name", r, t, placeholder: "Name") { mut _v => }
         }
-        labelled(mut v, "city", "City", t, hint: "Where you live", error: "A city is needed") { mut v =>
-            text_field(mut v, "field", "", .None, t, { move s => Did.Text { s } }, placeholder: "City", refused: true) { mut _v => }
+        labelled(mut v, "where", "City", t, hint: "Where you live", error: "A city is needed") { mut v =>
+            text_field(mut v, "city", "City", r, t, placeholder: "City", refused: true) { mut _v => }
         }
     }
 }
 
 /// A bar for how much of a known amount is done.
-priv fn show_progress(mut v: ui.View<Did>, t: Theme) {
+priv fn show_progress(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     progress(mut v, "part", "Uploading", 0.4, 240.0, t)
     progress(mut v, "whole", "Done", 1.0, 240.0, t)
 }
 
 /// A number typed or stepped to.
-priv fn show_number_field(mut v: ui.View<Did>, t: Theme) {
+priv fn show_number_field(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     labelled(mut v, "field", "Copies", t, hint: "1 to 99") { mut v =>
-        number_field(mut v, "copies", "Copies", prim.Number.of(12.0), prim.Steps { least: 1.0, most: 99.0 }, t, { move e => Did.Count { e } })
+        number_field(mut v, "copies", "Copies", r, t, start: .Some(12.0), steps: prim.Steps { least: 1.0, most: 99.0 })
     }
 }
 
 /// How much there is of something that has a full.
-priv fn show_meter(mut v: ui.View<Did>, t: Theme) {
+priv fn show_meter(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     labelled(mut v, "disk", "Disk", t, hint: "12 of 20 GB used") { mut v => meter(mut v, "used", "Disk", 12.0, 240.0, t, most: 20.0, words: "12 of 20 GB used") }
 }
 
 /// The line between a pane and what is beside it.
-priv fn show_divider(mut v: ui.View<Did>, t: Theme) {
+priv fn show_divider(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    let room = prim.Room { least: 80.0, most: 220.0, start: 120.0, folds: true }
     v.row("panes", ui.Box { w: .Fixed { pt: SHOW_W }, h: .Fixed { pt: 96.0 } }) { mut v =>
-        let (d, room) = (prim.Divider { size: 120.0 }, prim.Room { least: 80.0, most: 220.0, start: 120.0, folds: true })
-        pane(mut v, "list", d, room, .Across, t) { mut v, _w => v.col("in", ui.Box { pad: ui.Insets.all(SPACE_4) }) { mut v => v.text("name", "The pane", text_style(mut v, t, TEXT_SM, t.faces.text, t.muted)) } }
-        divider(mut v, "width", "Width of the list", d, .Across, 96.0, t, { e => Did.Width { e } }, room: room)
-        v.col("page", ui.Box { w: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => v.text("name", "The page", text_style(mut v, t, TEXT_SM, t.faces.text, t.muted)) }
+        divider_pane(mut v, "list", "width", .Across, r, t, room: room) { mut v, _w =>
+            v.col("in", ui.Box { pad: ui.Insets.all(SPACE_4) }) { mut v => body_text(mut v, "name", "The pane", t, quiet: true) }
+        }
+        divider(mut v, "width", "Width of the list", .Across, 96.0, r, t, room: room)
+        v.col("rest", ui.Box { w: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => body_text(mut v, "name", "The page", t, quiet: true) }
     }
 }
 
-/// A word or a count in a small box, in one of three looks.
-priv fn show_badge(mut v: ui.View<Did>, t: Theme) {
-    v.row("kinds", ui.Box { gap: SPACE_2, align: .Center }) { mut v =>
-        badge(mut v, "plain", "Plain", .Plain, t)
-        badge(mut v, "failed", "Failed", .Failed, t)
-        badge(mut v, "strong", "Strong", .Strong, t)
+/// A word or a count in a small box.
+priv fn show_badge(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
+    v.row("badges", ui.Box { gap: SPACE_4 }) { mut v =>
+        badge(mut v, "new", "New", t)
+        badge(mut v, "draft", "Draft", t, kind: .Secondary)
+        badge(mut v, "failed", "Failed", t, kind: .Destructive)
+        badge(mut v, "done", "Done", t, kind: .Outline, symbol: "checkmark")
+        badge(mut v, "count", "12", t, kind: .Ghost)
+    }
+}
+
+/// Something to know, on the page itself.
+priv fn show_alert(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
+    alert(mut v, "failed", "Not sent", SHOW_W, t, kind: .Destructive, symbol: "exclamationmark.triangle") { mut v, w =>
+        alert_description(mut v, "text", "The network is away.", w, t)
     }
 }
 
 /// What stands where a list would be when there is nothing in it.
-priv fn show_empty_state(mut v: ui.View<Did>, t: Theme) {
+priv fn show_empty_state(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     empty_state(mut v, "empty", "Nothing here", t, text: "An empty state says what would be here.") { mut v =>
         button(mut v, "add", "Add one", .Some(Did.Press), t, kind: .Outline)
     }
 }
 
 /// A question over the window that is answered before anything else.
-priv fn show_dialog(mut v: ui.View<Did>, t: Theme) {
-    confirm_with(mut v, "sure", "Delete the note?", prim.Popup { open: true }, t, { e => Did.Pop { e } }, text: "It cannot be brought back.", yes: "Delete", destructive: true)
+priv fn show_dialog(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    dialog_trigger_of(mut v, "rename", "Rename…", r, t)
+}
+priv fn over_dialog(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    dialog_content(mut v, "rename", "Rename the note", r, t) { mut v =>
+        dialog_description(mut v, "says", "Its links go on working.", t)
+        text_field(mut v, "called", "Name", r, t, start: "Plan") { mut _v => }
+        dialog_footer(mut v) { mut v =>
+            dialog_close(mut v, "no", "Cancel", "rename", r, t)
+            dialog_close(mut v, "yes", "Rename", "rename", r, t, value: 1, kind: .Default)
+        }
+    }
 }
 
 /// Messages at the window's corner that go by themselves, but not while one is looked at.
-priv fn show_toaster(mut v: ui.View<Did>, t: Theme) {
-    let r = prim.Root {}
-    r.toast("Saved", kind: .Success, detail: "A moment ago")
-    r.toast("Not sent", kind: .Error, detail: "The network is away.")
-    toasts(mut v, "toasts", r, t, { move e => Did.Root { e } })
+priv fn show_toaster(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
+    // In update: r.toast("Saved", kind: .Success, detail: "A moment ago")
+    button(mut v, "save", "Save", .Some(Did.Press), t)
 }
 
-/// A strip of tabs, each with a button that closes it.
-priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
+/// Tabs over the panel each shows, for a page or a dialog.
+priv fn show_tabs(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    tabs(mut v, "settings", 280.0, r, start: "general") { mut v =>
+        tabs_list(mut v, "Settings", t) { mut v =>
+            tabs_tab(mut v, "general", r, t) { mut v => v.label("General") }
+            tabs_tab(mut v, "accounts", r, t) { mut v => v.label("Accounts") }
+            tabs_tab(mut v, "advanced", r, t) { mut v => v.label("Advanced") }
+        }
+        tabs_panel(mut v, "general") { mut v => switch_of(mut v, "login", "Open at login", r, t, start: true) }
+        tabs_panel(mut v, "accounts") { mut v => body_text(mut v, "none", "No accounts yet.", t) }
+        tabs_panel(mut v, "advanced") { mut v => checkbox_of(mut v, "logs", "Keep the logs", r, t) }
+    }
+}
+
+/// A strip of open documents, each with a button that closes it.
+priv fn show_tab_strip(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     v.row("strip", ui.Box { gap: TAB_GAP, align: .Center }) { mut v =>
         prim.group(mut v)
         let names = ["Overview", "Activity", "Billing"]
@@ -241,217 +194,281 @@ priv fn show_tabs(mut v: ui.View<Did>, t: Theme) {
     }
 }
 
-/// What a key does in a menu.
-priv fn menu_did(e: prim.MenuMsg) -> str {
-    match e {
-        prim.MenuMsg.Key { key, .. } => match key { ui.KeyIn.Enter | ui.KeyIn.Space => "take", ui.KeyIn.Right => "open", ui.KeyIn.Left => "close", _ => "step" },
-        prim.MenuMsg.Type { .. } => "step",
-        prim.MenuMsg.Take { .. } => "take",
-        prim.MenuMsg.Close { .. } => "close",
-        _ => "move",
+/// A list of actions opened from a control, with the arrow keys and letters.
+priv fn show_menu(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    menu_trigger(mut v, "file", "File", r, t) { mut v => v.label("File") }
+}
+priv fn over_menu(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    menu_content(mut v, "file", r, t, w: 200.0) { mut v =>
+        menu_item(mut v, "edit", "Edit", r, t, shortcut: "⌘E") { mut v => v.label("Edit") }
+        menu_item_of(mut v, "move", "Move", r, t, live: false)
+        menu_checkbox_item(mut v, "pinned", "Pinned", r, t, start: true)
+        menu_sub(mut v, "share", "Share", r, t) { mut v =>
+            menu_item_of(mut v, "link", "Copy link", r, t)
+            menu_item_of(mut v, "mail", "By mail", r, t)
+        }
+        menu_separator(mut v, t)
+        menu_item_of(mut v, "delete", "Delete", r, t, destructive: true)
     }
 }
 
-/// A list of actions opened from a control, with the arrow keys and letters.
-priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
-    let items = [prim.Entry { label: "Edit", shortcut: "⌘E" }, prim.Entry { label: "Duplicate" }, prim.Entry { label: "Move", disabled: true }, prim.Entry { label: "Pinned", kind: .Check { on: true } }, prim.Entry { label: "Share", kind: .Submenu }, prim.Entry { label: "Copy Link", depth: 1 }, prim.Entry { label: "By Mail", depth: 1 }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
-    let open = menu_open()
-    let at = prim.Root { rects: [(open.from.bits, ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0))] }
-    menu_with(mut v, "menu", open, items, ui.Rect.new(0.0, 0.0, v.width(), v.height()), at, 200.0, t, { move e => Did.Menu { e } })
+/// One choice of a list, or several, shown in the control that opens it.
+priv fn show_select(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    select_trigger(mut v, "paper", "Paper", 180.0, r, t, start: "a4", placeholder: "Choose a paper")
 }
-
-/// Open on notes.md, as the pointer asked for it.
-priv fn context_open() -> prim.Context { prim.Context { target: "notes.md", x: 90.0, y: 46.0, menu: prim.Menu { popup: prim.Popup { open: true }, lit: [.Some(1)] } } }
+priv fn over_select(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    select_content(mut v, "paper", r, t) { mut v =>
+        select_group(mut v, "Metric", r, t) { mut v =>
+            select_item(mut v, "a4", "A4", r, t)
+            select_item(mut v, "a5", "A5", r, t)
+        }
+        select_separator(mut v, t)
+        select_item(mut v, "letter", "Letter", r, t)
+    }
+}
 
 /// What can be done with the thing under the pointer, opened by a secondary press or Control-Return.
-priv fn show_context_menu(mut v: ui.View<Did>, t: Theme) {
-    v.stack("window", ui.Box { w: .Fixed { pt: SHOW_W }, h: .Fixed { pt: 190.0 } }) { mut v =>
-        v.col("files", ui.Box { style: v.style(ui.Style { bg: .Some(t.surface) }), w: .Fill }) { mut v =>
-            let names = ["plan.md", "notes.md"]
-            for i in 0..names.len() {
-                list_row(mut v, i, Row { symbol: "doc", name: names[i].clone(), loose: true }, .Some(Did.Take { i }), SHOW_W, t)
-                prim.context(mut v, names[i], prim.Context {}, { move m => Did.Context { m } })
-            }
+priv fn show_context_menu(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    v.col("files", ui.Box { style: v.style(ui.Style { bg: .Some(t.surface) }), w: .Fixed { pt: SHOW_W } }) { mut v =>
+        let names = ["plan.md", "notes.md"]
+        for i in 0..names.len() {
+            list_row(mut v, i, Row { symbol: "doc", name: names[i].clone(), loose: true }, .Some(Did.Take { i }), SHOW_W, t)
+            context_menu_trigger(mut v, names[i], r)
         }
-        let c = context_open()
-        let entries = [prim.Entry { label: "Open", shortcut: "↩" }, prim.Entry { label: "Copy path" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
-        context_menu_with(mut v, "menu", c, entries, ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t, { move m => Did.Context { m } })
     }
 }
-
-/// Sections of rows beside a page: they fold, the edge drags, and the button hides it all.
-priv fn show_sidebar(mut v: ui.View<Did>, t: Theme) {
-    let side = prim.Sidebar { shut: ["done"], ..prim.Sidebar.of(200.0) }
-    let sections: Vec<SideSection> = [SideSection { key: "lists", label: "Lists", n: 3 }, SideSection { key: "done", label: "Done", n: 128, end: "128" }]
-    let lists = [SideRow { key: "today", row: Row { name: "Today", symbol: "calendar" }, aside: "Hide Today" }, SideRow { key: "plan", row: Row { name: "The plan", symbol: "doc", mark: .Working }, aside: "Archive The plan" }, SideRow { key: "notes", row: Row { name: "Notes", symbol: "doc", end: "12" } }]
-    sidebar_with(mut v, "tasks", "Tasks", side, SIDE_W, SIDE_H, prim.Root {}, t, { move m => Did.Side { m: move m } }, { mut v, w =>
-        sidebar_list_with(mut v, "list", side, sections, "today", w, SIDE_H, prim.Root {}, t, { move m => Did.Side { m: move m } }) { k, i =>
-            if k == 0 { lists[i].clone() } else { SideRow { key: "done $i", row: Row { name: "Task $i" } } }
-        }
-    }, { mut v, w =>
-        v.col("page", ui.Box { w: .Fixed { pt: w }, gap: SPACE_4, pad: ui.Insets.all(SPACE_4) }) { mut v =>
-            sidebar_button_with(mut v, "toggle", "sidebar", side, SIDE_W, t, { move m => Did.Side { m: move m } })
-            v.text("title", "Today", text_style(mut v, t, TEXT_XL, t.faces.strong, t.ink))
-        }
-    })
+priv fn over_context_menu(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    context_menu_content(mut v, r, t) { mut v =>
+        menu_item_of(mut v, "open", "Open", r, t, shortcut: "↩")
+        menu_item_of(mut v, "copy", "Copy path", r, t)
+        menu_separator(mut v, t)
+        menu_item_of(mut v, "delete", "Delete", r, t, destructive: true)
+    }
 }
 
 /// How large a page with a sidebar is shown.
 priv const SIDE_W: f32 = 540.0
 priv const SIDE_H: f32 = 220.0
 
-/// A value picked along a line, and a range by its two ends; what cannot be moved, under them.
-priv fn show_slider(mut v: ui.View<Did>, t: Theme) {
+/// Sections of rows beside a page: they fold, the edge drags, and the button hides it all.
+priv fn show_sidebar(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    let lists = [SideRow { key: "today", row: Row { name: "Today", symbol: "calendar" }, aside: "Hide Today" }, SideRow { key: "plan", row: Row { name: "The plan", symbol: "doc", mark: .Working }, aside: "Archive The plan" }, SideRow { key: "notes", row: Row { name: "Notes", symbol: "doc", end: "12" } }]
+    sidebar(mut v, "side", "Tasks", SIDE_W, SIDE_H, r, t, { mut v, w =>
+        sidebar_list(mut v, "list", "side", [SideSection { key: "lists", label: "Lists", n: 3 }], "today", w, SIDE_H, r, t) { _k, i => lists[i].clone() }
+    }, { mut v, w =>
+        v.col("main", ui.Box { w: .Fixed { pt: w }, gap: SPACE_4, pad: ui.Insets.all(SPACE_4) }) { mut v =>
+            sidebar_button(mut v, "toggle", "side", "sidebar", SIDE_W, r, t)
+            v.text("title", "Today", text_style(mut v, t, TEXT_XL, t.faces.strong, t.ink))
+        }
+    }, room: prim.Room { least: 160.0, most: 300.0, start: 200.0, folds: true })
+}
+
+/// A value picked along a line, and a range by its two ends.
+priv fn show_slider(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     v.col("sliders", ui.Box { w: .Fixed { pt: SHOW_W }, gap: SPACE_4 }) { mut v =>
-        let price = prim.Steps { least: 0.0, most: 500.0, step: 10.0 }
-        labelled(mut v, "volume", "Volume", t, hint: "40 percent") { mut v =>
-            slider(mut v, "slider", ["Volume"], prim.Slider.of(40.0), prim.PERCENT, SHOW_W, t, { x => "${x.to_i64()} percent" }, { move m => Did.Slide { m: move m } }, marks: [0.0, 25.0, 50.0, 75.0, 100.0])
+        labelled(mut v, "one", "Volume", t) { mut v =>
+            slider(mut v, "volume", "Volume", SHOW_W, r, t, start: 40.0, says: .Some(percent), marks: [0.0, 25.0, 50.0, 75.0, 100.0])
         }
-        labelled(mut v, "price", "Price", t, hint: "120 to 380 euros") { mut v =>
-            slider(mut v, "slider", ["Least price", "Most price"], prim.Slider.range(120.0, 380.0), price, SHOW_W, t, { x => "${x.to_i64()} euros" }, { move m => Did.Slide { m: move m } })
+        labelled(mut v, "two", "Price", t) { mut v =>
+            slider_range(mut v, "price", "Least price", "Most price", SHOW_W, r, t, start: .Some((120.0, 380.0)), steps: prim.Steps { least: 0.0, most: 500.0, step: 10.0 }, says: .Some(euros))
         }
-        labelled(mut v, "balance", "Balance", t, hint: "Set by the display") { mut v =>
-            slider(mut v, "slider", ["Balance"], prim.Slider.of(50.0), prim.PERCENT, SHOW_W, t, { x => "${x.to_i64()} percent" }, { move m => Did.Slide { m: move m } }, how: .Off)
+        labelled(mut v, "three", "Balance", t, hint: "Set by the display") { mut v =>
+            slider(mut v, "balance", "Balance", SHOW_W, r, t, start: 50.0, live: false)
         }
     }
 }
 
-/// A text of several lines, which grows with it; under one, its error in place of its help.
-priv fn show_textarea(mut v: ui.View<Did>, t: Theme) {
+/// A text of several lines, which grows with it.
+priv fn show_textarea(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     v.col("form", ui.Box { w: .Fixed { pt: SHOW_W }, gap: SPACE_4 }) { mut v =>
-        let note = prim.Lines.of("Ask for the plan first.\nThen for what it leaves out.")
-        labelled(mut v, "note", "Note", t, hint: "${note.text().len()} of 200") { mut v =>
-            textarea(mut v, "text", "Note", note, SHOW_W, prim.Root {}, t, { move m => Did.Lines { m: move m } }, placeholder: "What is it about?")
+        labelled(mut v, "first", "Note", t, hint: "Up to 200 letters") { mut v =>
+            textarea(mut v, "note", "Note", SHOW_W, r, t, start: "Ask for the plan first.\nThen for what it leaves out.")
         }
-        labelled(mut v, "why", "Why", t, error: "Say why in a word or two.") { mut v =>
-            textarea(mut v, "text", "Why", prim.Lines {}, SHOW_W, prim.Root {}, t, { move m => Did.Lines { m: move m } }, placeholder: "The reason", least: 1, refused: true, enter: .CmdSubmits)
+        labelled(mut v, "second", "Why", t, error: "Say why in a word or two.") { mut v =>
+            textarea(mut v, "why", "Why", SHOW_W, r, t, placeholder: "The reason", least: 1, refused: true, enter: .CmdSubmits)
         }
     }
 }
 
 /// Commands in groups under a field that finds them as one types, over the window or in the flow.
-priv fn show_command(mut v: ui.View<Did>, t: Theme) {
-    let c = prim.Command {}
-    c.show([
-        prim.Find { key: "new", label: "New note", group: "Notes", symbol: "plus", chord: .Some((ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })) },
-        prim.Find { key: "open", label: "Open recent", group: "Notes", symbol: "folder", words: ["file"] },
-        prim.Find { key: "print", label: "Print", group: "Notes", symbol: "doc", off: true },
-        prim.Find { key: "side", label: "Hide the sidebar", group: "View", symbol: "sidebar.left" },
-        prim.Find { key: "theme", label: "Theme", group: "View", symbol: "gearshape" },
-    ])
-    command_with(mut v, "menu", c, "Type a command", SHOW_W, NoneFound {}, prim.Root {}, t, { move m => Did.Command { m } })
+priv fn show_command(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    command(mut v, "find", "Type a command", SHOW_W, r, t) { mut v =>
+        command_group(mut v, "Notes") { mut v =>
+            command_item(mut v, "new", "New note", r, t, symbol: "plus", shortcut: "⌘N") { mut v => v.label("New note") }
+            command_item_of(mut v, "open", "Open recent", r, t, symbol: "folder", words: "file")
+            command_item_of(mut v, "print", "Print", r, t, symbol: "doc", live: false)
+        }
+        command_group(mut v, "View") { mut v => command_item_of(mut v, "theme", "Change the theme", r, t, symbol: "gearshape") }
+        command_empty(mut v) { mut v => body_text(mut v, "none", "Nothing is called so.", t, quiet: true) }
+    }
 }
 
 /// A field that finds among many and picks one, or several.
-priv fn show_combobox(mut v: ui.View<Did>, t: Theme) {
-    let c = prim.Combo.of([prim.Find { key: b.clone(), label: b.clone() } for b in ["Goldfinch", "Heron", "Kingfisher", "Redwing", "Swift", "Wren"]])
-    let _ = c.list.type("go")
-    c.typed = .Some("go")
-    c.open = true
-    c.list.step(.First)
-    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => combobox_with(mut v, "bird", "Bird", c, 240.0, t, { move m => Did.Combo { m } }, placeholder: "Pick a bird") }
-        combobox_list_with(mut v, "birds", c, ui.Rect.new(SPACE_4, SPACE_4, 240.0, FIELD_H), ui.Rect.new(0.0, 0.0, v.width(), v.height()), NoneFound {}, prim.Root {}, t, { move m => Did.Combo { m } })
+priv fn show_combobox(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    combobox_input(mut v, "bird", "Bird", 240.0, r, t, placeholder: "Pick a bird")
+}
+priv fn over_combobox(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    combobox_content(mut v, "bird", r, t) { mut v =>
+        combobox_group(mut v, "Garden") { mut v =>
+            combobox_item_of(mut v, "wren", "Wren", r, t)
+            combobox_item_of(mut v, "goldfinch", "Goldfinch", r, t)
+        }
+        combobox_group(mut v, "Water") { mut v =>
+            combobox_item_of(mut v, "heron", "Heron", r, t)
+            combobox_item_of(mut v, "goosander", "Goosander", r, t)
+        }
+        combobox_empty(mut v) { mut v => body_text(mut v, "none", "No such bird.", t, quiet: true) }
+    }
+}
+
+/// A list opened by a character typed in a text, as @ for people or / for commands.
+priv fn show_trigger_menu(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    textarea(mut v, "comment", "Comment", SHOW_W, r, t, start: "Thanks, ", least: 2)
+}
+priv fn over_trigger_menu(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    trigger_menu_content(mut v, "people", "comment", "@", r, t) { mut v =>
+        trigger_menu_item_of(mut v, "ada", "Ada Lovelace", r, t)
+        trigger_menu_item_of(mut v, "alan", "Alan Turing", r, t)
+        trigger_menu_item_of(mut v, "grace", "Grace Hopper", r, t)
     }
 }
 
 /// Rows in columns, sorted by them, picked and opened: a few or many thousands.
-priv fn show_table(mut v: ui.View<Did>, t: Theme) {
+priv fn show_table(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     let paid: Vec<Vec<str>> = [["INV-004", "Paid", "316.00"], ["INV-001", "Paid", "250.00"], ["INV-002", "Pending", "150.00"], ["INV-003", "Unpaid", "35.50"]]
-    let s = prim.Table { sort: .Some((2, true)), picked: [1, 2], at: 2, ..prim.Table.of(paid.len(), .Many) }
     let columns: Vec<TableColumn> = [TableColumn { name: "Invoice", w: 90.0 }, TableColumn { name: "Status", w: 80.0 }, TableColumn { name: "Amount", w: 70.0, right: true }]
-    table(mut v, "invoices", "Invoices", columns, s, SHOW_W, 146.0, prim.Root {}, t, { m => Did.Rows { m } }, { i => "${paid[i][0]}, ${paid[i][1]}, ${paid[i][2]}" }) { mut v, i, k, w =>
+    let order = if r.sort_of("invoices") is .Some((k, down)) { prim.rows_by([p[k].clone() for p in paid], down) } else { [i for i in 0..paid.len()] }
+    table(mut v, "invoices", "Invoices", columns, order, SHOW_W, 146.0, r, t, { i => "${paid[i][0]}, ${paid[i][1]}, ${paid[i][2]}" }, picks: .Many, start: [1, 2]) { mut v, i, k, w =>
         table_words(mut v, paid[i][k], w, k == 1, t)
     }
 }
 
 /// A month to pick a day from, or a range of them.
-priv fn show_calendar(mut v: ui.View<Did>, t: Theme) {
-    let october: fn(u8) -> std.time.Date = { day => std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(day) } }
-    let stay = prim.Calendar { range: true, from: .Some(october(13)), to: .Some(october(16)), off_week: [6], ..prim.Calendar.on_day(october(8)) }
-    calendar(mut v, "stay", stay, prim.DateWords {}, t, { m => Did.Day { m } })
+priv fn show_calendar(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    calendar_range(mut v, "stay", prim.Days { today: october(8), off_week: [6] }, r, t, start: .Some((october(13), october(16))))
 }
 
 /// A field for a day: typed as one writes it, or picked from a calendar.
-priv fn show_date_picker(mut v: ui.View<Did>, t: Theme) {
-    let october: fn(u8) -> std.time.Date = { day => std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(day) } }
-    let due = prim.DatePicker.new(prim.Calendar { least: october(8), ..prim.Calendar.on_day(october(8)) }, .Some(october(22)), prim.DateWords {})
-    due.open = true
-    due.cal.day = october(22)
-    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_4) }) { mut v => date_picker_with(mut v, "due", "Due", due, 240.0, t, { move m => Did.Date { m } }, placeholder: "1 October 2026") }
-        date_picker_panel_with(mut v, "month", due, ui.Rect.new(SPACE_4, SPACE_4, 240.0, FIELD_H), ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t, { move m => Did.Date { m } })
-    }
+priv fn show_date_picker(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    date_picker(mut v, "due", "Due", prim.Days { today: october(8), least: october(8) }, 240.0, r, t, start: .Some(october(22)))
 }
-priv fn menu_open() -> prim.Menu { prim.Menu { popup: prim.Popup { open: true }, from: ui.key("from"), lit: [.Some(0)] } }
+priv fn over_date_picker(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    date_picker_content(mut v, "due", r, t)
+}
+
+/// A date typed part by part: the day, the month, the year, in the language's order.
+priv fn show_date_input(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    date_input(mut v, "born", "Born", prim.Days { today: october(8) }, r, t, start: .Some(october(22)))
+}
+
+/// A time of the day typed part by part, on a clock of 12 or 24 hours.
+priv fn show_time_input(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    time_input(mut v, "starts", "Starts", r, t, start: .Some(prim.Clock.at(9, 30)))
+}
 
 /// A panel beside the page, opened from its control, with controls of its own.
-priv fn show_popover(mut v: ui.View<Did>, t: Theme) {
-    let size = prim.Popup { open: true }
-    button(mut v, "size", "Size", .Some(Did.Pop { e: .Toggle }), t, kind: .Outline, state: State { open: size.open })
-    prim.anchor(mut v)
-    popover_with(mut v, "panel", "Size of the page", ui.Rect.new(0.0, 0.0, 100.0, H_CONTROL), ui.Rect.new(0.0, 0.0, v.width(), v.vp().h), prim.Root {}, 220.0, H_CONTROL * 2.0 + SPACE_4, t) { mut v =>
-        checkbox(mut v, "wide", "Wide", ui.kit.CheckState.Unchecked, .Some(Did.Press), t)
-        button(mut v, "done", "Done", .Some(Did.Pop { e: .Close { why: .ClosePress } }), t, kind: .Outline)
+priv fn show_popover(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    popover_trigger_of(mut v, "size", "Size", r, t)
+}
+priv fn over_popover(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    popover_content(mut v, "size", "Size of the page", r, t, h: H_CONTROL * 2.0 + SPACE_4) { mut v =>
+        checkbox_of(mut v, "wide", "Wide", r, t)
+        dialog_close(mut v, "done", "Done", "size", r, t)
+    }
+}
+
+/// A card that comes while the pointer rests on a name or a link, with more about it.
+priv fn show_hover_card(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    hover_card_trigger(mut v, "ada", "Ada Lovelace", r, t) { mut v => body_text(mut v, "who", "@ada", t) }
+}
+priv fn over_hover_card(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    hover_card_content(mut v, "ada", "Ada Lovelace", r, t) { mut v =>
+        body_text(mut v, "says", "Wrote the first program, for a machine that was never built.", t)
     }
 }
 
 /// A card that asks one question at a time and offers answers.
-priv fn show_ask(mut v: ui.View<Did>, t: Theme) {
+priv fn show_ask(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     let page = AskPage { question: "Which file should go first?", choices: ["The core", "The screens"] }
     ask_card(mut v, "ask", Ask<Did> { pages: [page], other: .Some(Did.Press), other_label: "Type your own answer" }, SHOW_W, t) { _page, i => Did.Take { i } }
 }
 
 /// A text in Markdown (GFM), drawn whole: rich text, lists, tasks, tables and code blocks, which select and copy as on a page.
-priv fn show_markdown(mut v: ui.View<Did>, t: Theme) {
+priv fn show_markdown(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     let source = "## Field notes\n\nA text with **strong** words, `code`, ~~second thoughts~~ and [a link](https://example.com).\n\n- [x] Read the source\n- [ ] Draw it\n  1. in the dark\n  2. in the light\n\n> What is quoted stands\n> beside a line.\n\n```sh\nblood pkg lock && blood run\n```\n\n| Bird | Seen | First on |\n|:--|--:|:--|\n| Heron | 12 | 3 March |\n| Kingfisher | 4 | 19 April |"
-    markdown(mut v, "text", Markdown.of(source), SHOW_W, prim.Root {}, t, { _m => Did.Press })
+    markdown(mut v, "text", Markdown.of(source), SHOW_W, r, t, { m => Did.Text { m: m.clone() } })
 }
 
 /// A list of thousands of rows that builds only those in view.
-priv fn show_virtual_list(mut v: ui.View<Did>, t: Theme) {
-    virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 4.0 } }, prim.Root {}, 10000, 240.0, t) { mut v, i =>
+priv fn show_virtual_list(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 4.0 } }, r, 10000, 240.0, t) { mut v, i =>
         list_row(mut v, i, Row { name: "Row $i of 10,000", loose: true }, .Some(Did.Take { i }), 240.0, t)
     }
 }
 
 /// Rows to choose from by keyboard: one, several, or checks.
-priv fn show_listbox(mut v: ui.View<Did>, t: Theme) {
-    let days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
-    let items = [prim.Item { key: i, label: days[i].clone(), disabled: i == 3 } for i in 0..5u64]
-    listbox(mut v, "days", "Days", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 5.0 } }, prim.Listing.of([1, 2]), items, prim.ListKind { several: true, opens: true }, prim.Root {}, 240.0, t, { move e => Did.List { e } })
-}
-
-/// A list whose rows hold others, opened and shut in place.
-priv fn show_tree(mut v: ui.View<Did>, t: Theme) {
-    let items = [prim.Item { key: 0, label: "src", open: .Some(true) }, prim.Item { key: 1, label: "main.blood", level: 1 }, prim.Item { key: 2, label: "view", level: 1, open: .Some(false) }, prim.Item { key: 3, label: "docs", open: .Some(false) }, prim.Item { key: 4, label: "README.md" }]
-    tree(mut v, "files", "Files", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 5.0 } }, prim.Listing.of([0]), items, prim.ListKind { opens: true }, prim.Root {}, 240.0, t, { move e => Did.List { e } })
-}
-
-/// A page's tools on one line and one Tab stop.
-priv fn show_toolbar(mut v: ui.View<Did>, t: Theme) {
-    toolbar(mut v, "format", "Format") { mut v =>
-        button(mut v, "bold", "Bold", .Some(Did.Take { i: 0 }), t, kind: .Ghost, size: .Sm, state: State { on: .Some(true) })
-        button(mut v, "italic", "Italic", .Some(Did.Take { i: 1 }), t, kind: .Ghost, size: .Sm, state: State { on: .Some(false) })
-        rule_up(mut v, "rule", t)
-        button(mut v, "link", "Link", .Some(Did.Take { i: 2 }), t, kind: .Ghost, size: .Sm)
+priv fn show_listbox(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    listbox(mut v, "days", "Days", 240.0, r, t, several: true, opens: true, start: ["tue", "wed"]) { mut v =>
+        listbox_item(mut v, "mon", r, t) { mut v => v.label("Monday") }
+        listbox_item(mut v, "tue", r, t) { mut v => v.label("Tuesday") }
+        listbox_item(mut v, "wed", r, t) { mut v => v.label("Wednesday") }
+        listbox_item(mut v, "thu", r, t, live: false) { mut v => v.label("Thursday") }
+        listbox_item(mut v, "fri", r, t) { mut v => v.label("Friday") }
     }
 }
 
-/// Tabs over the panel each shows, for a page or a dialog.
-priv fn show_tabbed(mut v: ui.View<Did>, t: Theme) {
-    tabbed(mut v, "settings", "Settings", ["General", "Accounts", "Advanced"], 0, 280.0, t, { i => Did.Take { i } }) { mut v =>
-        switch(mut v, "login", "Open at login", true, .Some(Did.Press), t)
+/// A list whose rows hold others, opened and shut in place.
+priv fn show_tree(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    tree(mut v, "files", "Files", 240.0, r, t, opens: true, start: ["src"]) { mut v =>
+        tree_branch(mut v, "src", "src", r, t, start: true) { mut v =>
+            tree_item(mut v, "main", "main.blood", r, t)
+            tree_branch(mut v, "view", "view", r, t) { mut v => tree_item(mut v, "page", "page.blood", r, t) }
+        }
+        tree_branch(mut v, "docs", "docs", r, t) { mut v => tree_item(mut v, "map", "MAP.md", r, t) }
+        tree_item(mut v, "readme", "README.md", r, t)
+    }
+}
+
+/// A button that stays down until it is pressed again.
+priv fn show_toggle(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    toggle(mut v, "bold", r, t, start: true) { mut v => v.label("Bold") }
+}
+
+/// A few things each on or off by itself, side by side.
+priv fn show_toggle_group(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    toggle_group(mut v, "style", "Style", SHOW_W, r, t, start: ["bold", "under"]) { mut v =>
+        toggle_group_item(mut v, "bold", r, t) { mut v => v.label("Bold") }
+        toggle_group_item(mut v, "italic", r, t) { mut v => v.label("Italic") }
+        toggle_group_item(mut v, "under", r, t) { mut v => v.label("Underline") }
+    }
+}
+
+/// One of a few, side by side on one track.
+priv fn show_segmented(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    segmented(mut v, "density", "Density", SHOW_W, r, t, start: "medium") { mut v =>
+        segmented_item(mut v, "low", r, t) { mut v => v.label("Low") }
+        segmented_item(mut v, "medium", r, t) { mut v => v.label("Medium") }
+        segmented_item(mut v, "high", r, t) { mut v => v.label("High") }
+    }
+}
+
+/// A page's tools on one line and one Tab stop.
+priv fn show_toolbar(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    toolbar(mut v, "format", "Format") { mut v =>
+        toggle(mut v, "strong", r, t, start: true) { mut v => v.label("Bold") }
+        toggle(mut v, "slanted", r, t) { mut v => v.label("Italic") }
+        rule_up(mut v, "rule", t)
+        button(mut v, "link", "Link", .Some(Did.Press), t, kind: .Ghost, size: .Sm)
     }
 }
 
 /// A short list that a screen reader hears as one, with how many it holds.
-priv fn show_list(mut v: ui.View<Did>, t: Theme) {
+priv fn show_list(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     v.col("room", ui.Box { w: .Fixed { pt: SHOW_W } }) { mut v =>
         list(mut v, "shelves", "Shelves", t) { mut v =>
             for (id, name) in [(1u64, "Kitchen"), (2u64, "Hall")] {
-                item(mut v, id) { mut v =>
-                    checkbox(mut v, "done", name, .Unchecked, .Some(Did.Take { i: id }), t)
+                item(mut v, id, t) { mut v =>
+                    checkbox_of(mut v, "done $id", name, r, t)
                     v.spacer("gap", .Fill, .Hug)
                     button(mut v, "open", "Open", .Some(Did.Take { i: id }), t, kind: .Ghost, size: .Sm, name: "Open $name")
                 }
@@ -461,23 +478,23 @@ priv fn show_list(mut v: ui.View<Did>, t: Theme) {
 }
 
 /// Groups of tabs in splits, dragged to where they should be.
-priv fn show_dock(mut v: ui.View<Did>, t: Theme) {
+priv fn show_dock(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     let tiles = prim.Tiles { groups: [prim.Group { id: 1, tabs: ["Notes", "Plan"] }] }
     let _ = tiles.split(1, prim.Zone.Right, "Log")
-    dock(mut v, "dock", prim.Root {}, tiles, prim.Area { w: v.width(), h: 160.0 }, t, { move e => Did.Dock { e } }, { key => key.clone() }) { mut v, move key, _w, _h =>
-        v.col("body", ui.Box { pad: ui.Insets.all(SPACE_6) }) { mut v => v.text("says", key, text_style(mut v, t, TEXT_MD, t.faces.text, t.muted)) }
+    dock(mut v, "dock", r, tiles, prim.Area { w: v.width(), h: 160.0 }, t, { move e => Did.Dock { e } }, { key => key.clone() }) { mut v, move key, _w, _h =>
+        v.col("body", ui.Box { pad: ui.Insets.all(SPACE_6) }) { mut v => body_text(mut v, "says", key, t, quiet: true) }
     }
 }
 
 /// A view that scrolls, with what it holds under one name.
-priv fn show_scroll_area(mut v: ui.View<Did>, t: Theme) {
-    scroll_area(mut v, "area", ui.Box { w: .Fixed { pt: SHOW_W }, h: .Fixed { pt: 96.0 }, gap: SPACE_3 }, prim.Root {}, t) { mut v =>
-        for i in 1..9u64 { v.text("line$i", "Line $i", text_style(mut v, t, TEXT_SM, t.faces.text, t.ink)) }
+priv fn show_scroll_area(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    scroll_area(mut v, "area", ui.Box { w: .Fixed { pt: SHOW_W }, h: .Fixed { pt: 96.0 }, gap: SPACE_3 }, r, t) { mut v =>
+        for i in 1..9u64 { body_text(mut v, "line$i", "Line $i", t) }
     }
 }
 
 /// The outline round whatever has the keyboard.
-priv fn show_focus_ring(mut v: ui.View<Did>, t: Theme) {
+priv fn show_focus_ring(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     v.stack("control", ui.Box { w: .Fixed { pt: 160.0 }, h: .Fixed { pt: 32.0 } }) { mut v =>
         v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.text("words", "Has the keyboard", text_style(mut v, t, TEXT_SM, t.faces.text, t.ink))
@@ -487,7 +504,7 @@ priv fn show_focus_ring(mut v: ui.View<Did>, t: Theme) {
 }
 
 /// What a list says in place of rows, and a line at the foot of a pane that opens what it tells of.
-priv fn show_notice(mut v: ui.View<Did>, t: Theme) {
+priv fn show_notice(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     list_notice(mut v, "none", Notice { symbol: "", title: "No machines yet", text: "One you add stands here." }, 260.0, t)
     v.row("foot", ui.Box { w: .Fixed { pt: 260.0 } }) { mut v =>
         notice_bar(mut v, "bar", "folder", t.muted, "3 folders to tidy", notice_bar_room(260.0, 0.0), Did.Press, "Review 3 folders", false, t) { mut _v => }
@@ -495,17 +512,17 @@ priv fn show_notice(mut v: ui.View<Did>, t: Theme) {
 }
 
 /// An icon by its name. The marks of the components are drawn as lines, any other is the system's; your own go into this one file.
-priv fn show_icon(mut v: ui.View<Did>, t: Theme) {
+priv fn show_icon(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     v.row("icons", ui.Box { gap: SPACE_6, align: .Center }) { mut v =>
         for name in ["checkmark", "xmark", "plus", "chevron.down", "folder", "magnifyingglass"] { icon(mut v, name, name, t.ink) }
     }
 }
 
 /// A ring that turns while something goes on whose end is not known.
-priv fn show_spinner(mut v: ui.View<Did>, t: Theme) { spinner(mut v, "spinner", 16.0, t.ink, t) }
+priv fn show_spinner(mut v: ui.View<Did>, _r: prim.Root, t: Theme) { spinner(mut v, "spinner", 16.0, t.ink, t) }
 
 /// A row of a list, with a detail, a shortcut or a count at its end.
-priv fn show_row(mut v: ui.View<Did>, t: Theme) {
+priv fn show_row(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     v.col("rows", ui.Box { w: .Fixed { pt: SHOW_W } }) { mut v =>
         list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, keys: "⌘1" }, .Some(Did.Take { i: 0 }), SHOW_W, t)
         list_row(mut v, 1, Row { name: "Another", detail: "a detail", end: "3 files" }, .Some(Did.Take { i: 1 }), SHOW_W, t)
@@ -515,44 +532,56 @@ priv fn show_row(mut v: ui.View<Did>, t: Theme) {
 }
 
 /// A small table in a card: its head, its rows and how many are left out.
-priv fn show_preview(mut v: ui.View<Did>, t: Theme) {
+priv fn show_preview(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     let widths: Vec<f32> = [110.0, 60.0]
     let (w, h) = sheet_size(widths, 3, true)
     table_sheet(mut v, "sheet", "Lines by file", ["File", "Lines"], [["core.blood", "173"], ["screens.blood", "50"], ["shell.blood", "143"]], widths, [false, true], "4 more rows", w, h, .Some(Did.Press), t)
 }
 
 /// A file, a picture or a sound in the flow of a screen.
-priv fn show_attachment(mut v: ui.View<Did>, t: Theme) {
-    audio_bar(mut v, "sound", "Interview", "0:46 / 3:04", SHOW_W, true, prim.Slider.of(46.0), prim.Steps { least: 0.0, most: 184.0 }, Did.Press, Did.Press, t, { move m => Did.Slide { m: move m } })
+priv fn show_attachment(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    audio_bar(mut v, "sound", "Interview", "0:46 / 3:04", SHOW_W, true, 46.0, 184.0, Did.Press, Did.Press, r, t)
 }
 
 /// The room of something still coming, and what stands in it.
-priv fn show_suspense(mut v: ui.View<Did>, t: Theme) {
+priv fn show_suspense(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     suspense_with(mut v, "wait", flow.Phase.Fallback, 260.0, 96.0, t) { mut _v => }
 }
 
 /// Parts of a page under lines of their own, one open at a time or several.
-priv fn show_accordion(mut v: ui.View<Did>, t: Theme) {
-    let s = ui.kit.AccordionState.new(3, .Single, true)
-    let _ = s.open(0)
-    let says = ["Two working days, and one more over a border.", "Within thirty days, as it came.", "Yes, from the order's own page."]
-    accordion(mut v, "faq", ["When does it come?", "Can it be sent back?", "Can the address change?"], s, SHOW_W, prim.Root {}, t, { i => Did.Take { i } }) { mut v, i, w =>
-        v.text_box("says", says[i], .Fixed { pt: w }, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.muted))
+priv fn show_accordion(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    v.col("room", ui.Box { w: .Fixed { pt: SHOW_W } }) { mut v =>
+        accordion(mut v, "faq", r, start: ["when"]) { mut v =>
+            accordion_item(mut v, "when", t) { mut v =>
+                accordion_trigger(mut v, t) { mut v => v.label("When does it come?") }
+                accordion_content(mut v, r) { mut v => body_text(mut v, "says", "In two working days, and one more over a border.", t, quiet: true) }
+            }
+            accordion_item(mut v, "back", t) { mut v =>
+                accordion_trigger(mut v, t) { mut v => v.label("Can it be sent back?") }
+                accordion_content(mut v, r) { mut v => body_text(mut v, "says", "Within thirty days, as it came.", t, quiet: true) }
+            }
+        }
     }
 }
 
 /// One part of a page under a line that shows and hides it.
-priv fn show_collapsible(mut v: ui.View<Did>, t: Theme) {
-    collapsible(mut v, "more", "Three more files", true, SHOW_W, prim.Root {}, t, .Some(Did.Press)) { mut v, w =>
-        for i in 0..3u64 { v.text("f$i", prim.ellipsize(mut v, ["notes.md", "plan.md", "budget.csv"][i], ui.Font.sized(TEXT_MD, t.faces.text), w), text_style(mut v, t, TEXT_MD, t.faces.text, t.muted)) }
+priv fn show_collapsible(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    v.col("room", ui.Box { w: .Fixed { pt: SHOW_W } }) { mut v =>
+        collapsible(mut v, "more", r, start: true) { mut v =>
+            collapsible_trigger(mut v, t) { mut v => v.label("Two more files") }
+            collapsible_content(mut v, r) { mut v =>
+                body_text(mut v, "plan", "plan.md", t, quiet: true)
+                body_text(mut v, "sums", "budget.csv", t, quiet: true)
+            }
+        }
+        collapsible_of(mut v, "deep", "Advanced", r, t) { mut v => body_text(mut v, "says", "What few need.", t, quiet: true) }
     }
-    collapsible(mut v, "shut", "Advanced", false, SHOW_W, prim.Root {}, t, .Some(Did.Press)) { mut _v, _w => }
 }
 
 /// What belongs together, on a raised box, with its title and what can be done with it.
-priv fn show_card(mut v: ui.View<Did>, t: Theme) {
+priv fn show_card(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     card(mut v, "invite", "Invite someone", SHOW_W, t, text: "They see the lists you share and nothing else.") { mut v, _w =>
-        labelled(mut v, "name", "Name", t) { mut v => text_field(mut v, "field", "", .None, t, { move s => Did.Text { s } }, name: "Name", placeholder: "Ada Lovelace") { mut _v => } }
+        labelled(mut v, "who", "Name", t) { mut v => text_field(mut v, "guest", "Name", r, t, placeholder: "Ada Lovelace") { mut _v => } }
         card_foot(mut v, "foot") { mut v =>
             button(mut v, "later", "Not now", .Some(Did.Press), t, kind: .Ghost)
             button(mut v, "send", "Send", .Some(Did.Press), t)
@@ -561,7 +590,7 @@ priv fn show_card(mut v: ui.View<Did>, t: Theme) {
 }
 
 /// Someone's picture, or the letters of their name in a hue of its own; several, and how many more.
-priv fn show_avatar(mut v: ui.View<Did>, t: Theme) {
+priv fn show_avatar(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     let names: Vec<str> = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Mary Shelley", "Katherine Johnson", "Emmy Noether"]
     v.row("sides", ui.Box { gap: SPACE_4, align: .Center }) { mut v =>
         let sides = [AVATAR_SM, AVATAR, AVATAR_LG]
@@ -571,37 +600,27 @@ priv fn show_avatar(mut v: ui.View<Did>, t: Theme) {
 }
 
 /// Where the page is among what holds it; what does not fit gives way in the middle.
-priv fn show_breadcrumb(mut v: ui.View<Did>, t: Theme) {
-    breadcrumb_with(mut v, "short", ["Library", "Poetry", "Sonnets"], SHOW_W, prim.Menu {}, t, { move e => Did.Menu { e } }) { i => Did.Take { i } }
-    breadcrumb_with(mut v, "long", ["Library", "Shelves", "Poetry", "Nineteenth century", "Sonnets"], SHOW_W, prim.Menu {}, t, { move e => Did.Menu { e } }) { i => Did.Take { i } }
-}
-
-/// One of a few, side by side on one track.
-priv fn show_segments(mut v: ui.View<Did>, t: Theme) {
-    segments(mut v, "scale", "Density", ["Low", "Medium", "High"], 1, SHOW_W, t, { i => Did.Take { i } })
-}
-
-/// A few things each on or off by itself, side by side.
-priv fn show_toggles(mut v: ui.View<Did>, t: Theme) {
-    toggles(mut v, "style", "Style", ["Bold", "Italic", "Underline"], [true, false, true], SHOW_W, t, { i => Did.Take { i } })
+priv fn show_breadcrumb(mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    breadcrumb(mut v, "short", ["Library", "Poetry", "Sonnets"], SHOW_W, r, t) { i => Did.Take { i } }
+    breadcrumb(mut v, "long", ["Library", "Shelves", "Poetry", "Nineteenth century", "Sonnets"], SHOW_W, r, t) { i => Did.Take { i } }
 }
 
 /// An image over the whole window, with its actions in a bar.
-priv fn show_viewer(mut v: ui.View<Did>, t: Theme) {
+priv fn show_viewer(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     image_viewer(mut v, "viewer", Viewing { caption: "plan.png", note: "This file is gone", of: 3 }, v.width(), v.height(), 0.0, |_act| Did.Close, t)
 }
 
 // Only on the home page
 
 /// The keyboard on the second of three buttons, ringed.
-priv fn part_focus(mut v: ui.View<Did>, t: Theme) {
+priv fn part_focus(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     v.row("row", ui.Box { gap: SPACE_4, align: .Center, pad: ui.Insets.all(SPACE_2) }) { mut v =>
         for name in ["Back", "Next", "Skip"] { button(mut v, name, name, .Some(Did.Press), t, kind: .Outline) }
     }
 }
 
 /// Text with a part of it selected.
-priv fn part_selection(mut v: ui.View<Did>, t: Theme) {
+priv fn part_selection(mut v: ui.View<Did>, _r: prim.Root, t: Theme) {
     let plain = text_style(mut v, t, TEXT_LG, t.faces.text, t.ink)
     let k = Inks { plain, strong: text_style(mut v, t, TEXT_LG, t.faces.bold, t.ink), em: plain, code: text_style(mut v, t, TEXT_LG - 1.0, t.faces.mono, t.ink), link: plain, pill: v.style(ui.Style { bg: .Some(t.hovered()) }), size: TEXT_LG, face: t.faces.text, faces: t.faces }
     let runs: Vec<Span> = [Span { text: "A drag selects by letter, a " }, Span { text: "double click", look: .Strong }, Span { text: " by word and a triple click the whole paragraph." }]
@@ -609,62 +628,85 @@ priv fn part_selection(mut v: ui.View<Did>, t: Theme) {
 }
 
 /// Draws a component, or a part of the home page; nothing for a name nothing here draws.
-priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
+priv fn show(name: str, mut v: ui.View<Did>, r: prim.Root, t: Theme) {
     match name {
-        "button" => show_button(mut v, t),
-        "checkbox" => show_checkbox(mut v, t),
-        "switch" => show_switch(mut v, t),
-        "radio-group" => show_radio_group(mut v, t),
-        "text-field" => show_text_field(mut v, t),
-        "field" => show_field(mut v, t),
-        "progress" => show_progress(mut v, t),
-        "number-field" => show_number_field(mut v, t),
-        "meter" => show_meter(mut v, t),
-        "divider" => show_divider(mut v, t),
-        "badge" => show_badge(mut v, t),
-        "empty-state" => show_empty_state(mut v, t),
-        "dialog" => show_dialog(mut v, t),
-        "popover" => show_popover(mut v, t),
-        "toaster" => show_toaster(mut v, t),
-        "tabs" => show_tabs(mut v, t),
-        "menu" => show_menu(mut v, t),
-        "sidebar" => show_sidebar(mut v, t),
-        "slider" => show_slider(mut v, t),
-        "textarea" => show_textarea(mut v, t),
-        "context-menu" => show_context_menu(mut v, t),
-        "command" => show_command(mut v, t),
-        "combobox" => show_combobox(mut v, t),
-        "ask" => show_ask(mut v, t),
-        "markdown" => show_markdown(mut v, t),
-        "virtual-list" => show_virtual_list(mut v, t),
-        "listbox" => show_listbox(mut v, t),
-        "tree" => show_tree(mut v, t),
-        "toolbar" => show_toolbar(mut v, t),
-        "tabbed" => show_tabbed(mut v, t),
-        "list" => show_list(mut v, t),
-        "dock" => show_dock(mut v, t),
-        "scroll-area" => show_scroll_area(mut v, t),
-        "focus-ring" => show_focus_ring(mut v, t),
-        "notice" => show_notice(mut v, t),
-        "row" => show_row(mut v, t),
-        "preview" => show_preview(mut v, t),
-        "attachment" => show_attachment(mut v, t),
-        "suspense" => show_suspense(mut v, t),
-        "accordion" => show_accordion(mut v, t),
-        "collapsible" => show_collapsible(mut v, t),
-        "card" => show_card(mut v, t),
-        "avatar" => show_avatar(mut v, t),
-        "breadcrumb" => show_breadcrumb(mut v, t),
-        "table" => show_table(mut v, t),
-        "calendar" => show_calendar(mut v, t),
-        "date-picker" => show_date_picker(mut v, t),
-        "segments" => show_segments(mut v, t),
-        "icon" => show_icon(mut v, t),
-        "spinner" => show_spinner(mut v, t),
-        "toggles" => show_toggles(mut v, t),
-        "viewer" => show_viewer(mut v, t),
-        "on-focus" => part_focus(mut v, t),
-        "on-selection" => part_selection(mut v, t),
+        "button" => show_button(mut v, r, t),
+        "checkbox" => show_checkbox(mut v, r, t),
+        "switch" => show_switch(mut v, r, t),
+        "radio-group" => show_radio_group(mut v, r, t),
+        "text-field" => show_text_field(mut v, r, t),
+        "field" => show_field(mut v, r, t),
+        "progress" => show_progress(mut v, r, t),
+        "number-field" => show_number_field(mut v, r, t),
+        "meter" => show_meter(mut v, r, t),
+        "divider" => show_divider(mut v, r, t),
+        "badge" => show_badge(mut v, r, t),
+        "alert" => show_alert(mut v, r, t),
+        "empty-state" => show_empty_state(mut v, r, t),
+        "dialog" => show_dialog(mut v, r, t),
+        "toaster" => show_toaster(mut v, r, t),
+        "tabs" => show_tabs(mut v, r, t),
+        "tab-strip" => show_tab_strip(mut v, r, t),
+        "menu" => show_menu(mut v, r, t),
+        "select" => show_select(mut v, r, t),
+        "context-menu" => show_context_menu(mut v, r, t),
+        "sidebar" => show_sidebar(mut v, r, t),
+        "slider" => show_slider(mut v, r, t),
+        "textarea" => show_textarea(mut v, r, t),
+        "command" => show_command(mut v, r, t),
+        "combobox" => show_combobox(mut v, r, t),
+        "trigger-menu" => show_trigger_menu(mut v, r, t),
+        "table" => show_table(mut v, r, t),
+        "calendar" => show_calendar(mut v, r, t),
+        "date-picker" => show_date_picker(mut v, r, t),
+        "date-input" => show_date_input(mut v, r, t),
+        "time-input" => show_time_input(mut v, r, t),
+        "popover" => show_popover(mut v, r, t),
+        "hover-card" => show_hover_card(mut v, r, t),
+        "ask" => show_ask(mut v, r, t),
+        "markdown" => show_markdown(mut v, r, t),
+        "virtual-list" => show_virtual_list(mut v, r, t),
+        "listbox" => show_listbox(mut v, r, t),
+        "tree" => show_tree(mut v, r, t),
+        "toggle" => show_toggle(mut v, r, t),
+        "toggle-group" => show_toggle_group(mut v, r, t),
+        "segmented" => show_segmented(mut v, r, t),
+        "toolbar" => show_toolbar(mut v, r, t),
+        "list" => show_list(mut v, r, t),
+        "dock" => show_dock(mut v, r, t),
+        "scroll-area" => show_scroll_area(mut v, r, t),
+        "focus-ring" => show_focus_ring(mut v, r, t),
+        "notice" => show_notice(mut v, r, t),
+        "icon" => show_icon(mut v, r, t),
+        "spinner" => show_spinner(mut v, r, t),
+        "row" => show_row(mut v, r, t),
+        "preview" => show_preview(mut v, r, t),
+        "attachment" => show_attachment(mut v, r, t),
+        "suspense" => show_suspense(mut v, r, t),
+        "accordion" => show_accordion(mut v, r, t),
+        "collapsible" => show_collapsible(mut v, r, t),
+        "card" => show_card(mut v, r, t),
+        "avatar" => show_avatar(mut v, r, t),
+        "breadcrumb" => show_breadcrumb(mut v, r, t),
+        "viewer" => show_viewer(mut v, r, t),
+        "on-focus" => part_focus(mut v, r, t),
+        "on-selection" => part_selection(mut v, r, t),
+        _ => {},
+    }
+}
+
+/// Draws what opens over the page.
+priv fn over(name: str, mut v: ui.View<Did>, r: prim.Root, t: Theme) {
+    match name {
+        "dialog" => over_dialog(mut v, r, t),
+        "menu" => over_menu(mut v, r, t),
+        "select" => over_select(mut v, r, t),
+        "context-menu" => over_context_menu(mut v, r, t),
+        "combobox" => over_combobox(mut v, r, t),
+        "trigger-menu" => over_trigger_menu(mut v, r, t),
+        "date-picker" => over_date_picker(mut v, r, t),
+        "popover" => over_popover(mut v, r, t),
+        "hover-card" => over_hover_card(mut v, r, t),
         _ => {},
     }
 }
@@ -672,7 +714,9 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
 /// How tall the window is, for what stands at a window's own edges.
 priv fn tall(name: str) -> f32 {
     match name {
-        "dialog" | "popover" => 200.0,
+        "dialog" => 240.0,
+        "popover" => 150.0,
+        "hover-card" => 130.0,
         "empty-state" => 170.0,
         "toaster" => 190.0,
         "viewer" => 240.0,
@@ -680,67 +724,114 @@ priv fn tall(name: str) -> f32 {
     }
 }
 
-/// A window with one component in it, its focus and ring `prim`'s.
-priv struct Stage { name: str, dark: bool, root: prim.Root = prim.Root {}, sent: Vec<str> = [], on_page: bool = false }
-
-/// What is open in it: the popover or the menu, for its keys; none for keys of the page under it (`on_page`).
-priv fn Stage.layers(s: Stage) -> Vec<prim.Layer<Did>> {
-    let at = ui.key("root").child("shown")
-    let p = prim.Popup { open: s.name == "popover" }
-    prim.layers([p.layer(.Popover, panel_id(at, "panel"), at.child("size"), { e => Did.Pop { e } }), if s.name == "menu" { menu_layer(menu_open(), at, "menu", { move e => Did.Menu { e } }) } else if s.name == "context-menu" && !s.on_page { context_layer(at.child("window"), "menu", context_open(), { move m => Did.Context { m } }) } else { .None }])
+/// The keys that bring a component to what its picture shows.
+priv fn opening(name: str) -> Vec<str> {
+    match name {
+        "menu" | "select" | "dialog" | "popover" => ["Tab", "Enter"],
+        "context-menu" => ["Tab", "Tab", "Control+Enter"],
+        "date-picker" => ["Tab", "Option+Down"],
+        "combobox" => ["Tab", "g", "o"],
+        "trigger-menu" => ["Tab", "@"],
+        "on-focus" => ["Tab", "Tab"],
+        _ => [],
+    }
 }
 
-impl ui.App<Did> for Stage {
-    fn draw(s: Stage, mut v: ui.View<Did>) {
-        let t = (if s.dark { Theme.dark() } else { Theme.light() }).rooted(s.root)
-        v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, s.layers(), { move e => Did.Root { e } })
-            // A row stands on a panel.
-            if s.name is "virtual-list" | "listbox" | "tree" | "row" | "command" { v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(t.surface) }) }) { mut v => show(s.name, mut v, t) } } else { v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v => show(s.name, mut v, t) } }
-            if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
+/// A window with one component in it, run as `run` runs an app.
+priv struct Stage { name: str, ringed: bool = false, sent: Vec<str> = [] }
+
+priv fn stage_draw(s: Stage, mut v: ui.View<Did>, t: Theme, r: prim.Root) {
+    // A row stands on a panel.
+    let on_panel = s.name is "virtual-list" | "listbox" | "tree" | "row" | "command"
+    v.col("page", if on_panel { ui.Box { style: v.style(ui.Style { bg: .Some(t.surface) }) } } else { ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 } }) { mut v => show(s.name, mut v, r, t) }
+    over(s.name, mut v, r, t)
+}
+
+/// What the app hears of a message, in words.
+priv fn stage_on(mut s: Stage, move m: Did, mut r: prim.Root, mut _c: ui.Cmds<Did>) {
+    match move m {
+        Did.Press => s.sent.push("press"),
+        Did.Take { i } => s.sent.push("take $i"),
+        Did.Close => s.sent.push("close"),
+        Did.Dock { .. } => s.sent.push("dock"),
+        Did.Text { .. } => s.sent.push("press"),
+        Did.Kit { e } => {
+            for c in r.change { s.sent.push("${c.key} ${val_words(c.value)}") }
+            if r.taken is .Some((of, key)) { s.sent.push(if of == prim.HELD_CONTEXT { "took $key of ${r.context.target}" } else { "took $key" }) }
+            if r.sorts is .Some((_, .Some((k, down)))) { s.sent.push("sort $k${if down { " down" } else { "" }}") }
+            if r.beside is .Some((_, key)) { s.sent.push("aside $key") }
+            if r.typed is .Some((_, text)) { s.sent.push("typed $text") }
+            if e is prim.RootMsg.Untoast { .. } { s.sent.push("dismissed") }
         }
     }
+}
 
-    fn on(mut s: Stage, msg: Did, mut c: ui.Cmds<Did>) {
-        if msg is Did.Root { e } && !(e is prim.RootMsg.Untoast { .. }) {
-            let _ = s.root.on(e.clone(), mut c)
-        } else { s.sent.push(msg.words()) }
+priv fn val_words(v: prim.Val) -> str {
+    match v {
+        prim.Val.On { on } => if on { "on" } else { "off" },
+        prim.Val.Key { key } => key.clone(),
+        prim.Val.Keys { keys } => "[${std.text.join(keys, ", ")}]",
+        prim.Val.Num { n } => "$n",
+        prim.Val.Empty => "none",
+        prim.Val.Range { from, to } => "$from to $to",
+        prim.Val.Day { d } => day_words(d),
+        prim.Val.Days { from, to } => "${day_words(from)} to ${day_words(to)}",
+        prim.Val.Clock { s } => "${s / 3600}:${s / 60 % 60}",
     }
+}
+priv fn day_words(d: std.time.Date) -> str { prim.DateWords.write(prim.DateWords {}, d) }
+
+impl ui.App<Did> for Hosted<Stage, Did> {
+    fn draw(h: Hosted<Stage, Did>, mut v: ui.View<Did>) { hosted_draw(h, mut v, stage_draw) }
+    fn on(mut h: Hosted<Stage, Did>, m: Did, mut c: ui.Cmds<Did>) { host_on(mut h, m.clone(), mut c, stage_on) }
 }
 
 priv struct Shown { sent: Vec<str>, nodes: Vec<Node>, html: str, stops: bool, lacks: Vec<str> }
 
-priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
-    let s = Stage { name: name.clone(), dark, on_page: keys.len() > 0 && keys[0] == "Tab" }
-    // The root keeps the toasts shown, so that it knows the keyboard is in one.
-    if name == "toaster" { for i in 0..2u64 { s.root.toast("${i}") } }
-    let scene = ui.Scene.new<Did>(320.0, tall(name))
-    let shell = ui.Window.headless(.Dark)
-    scene.prefer(.Instant)
-    for _ in 0..2 { let _ = scene.step(s, mut shell, GeistText {}) }
-    let first = s.root.frame(mut scene, prim.FrameIn { now: 1 }, s.layers(), ui.Id.none())
-    // What is open has the keyboard when keys are pressed; it is drawn without.
-    if !keys.is_empty() {
-        for m in first.sends(s.layers(), { move e => Did.Root { e } }) { ui.dispatch(mut scene, mut s, m.clone()) }
-        for _ in 0..3 {
-            scene.invalidate()
-            let _ = scene.step(s, mut shell, GeistText {})
-            for m in s.root.frame(mut scene, prim.FrameIn { now: 1 }, s.layers(), ui.Id.none()).sends(s.layers(), { move e => Did.Root { e } }) { ui.dispatch(mut scene, mut s, m.clone()) }
-        }
+/// A frame drawn, and what the root finds in it heard, until nothing is left to hear.
+priv fn settle(mut h: Hosted<Stage, Did>, mut scene: ui.Scene<Did>, mut shell: ui.Window) {
+    for _ in 0..4 {
+        scene.invalidate()
+        let _ = scene.step(h, mut shell, GeistText {})
+        for m in hosted_frame(mut h, mut scene, 1) { ui.dispatch(mut scene, mut h, m.clone()) }
     }
     scene.invalidate()
-    let _ = scene.step(s, mut shell, GeistText {})
-    // The one on the home page is shown with the keyboard in it.
-    let given: Vec<str> = if name == "on-focus" { ["Tab", "Tab"] } else { keys.clone() }
-    for k in given {
-        let (key, mods) = key_named(k)
-        scene.input(mut s, .Key { key, mods })
-        let _ = scene.step(s, mut shell, GeistText {})
-        let out = s.root.frame(mut scene, prim.FrameIn { now: 1 }, s.layers(), ui.Id.none())
-        for m in out.sends(s.layers(), { move e => Did.Root { e } }) { ui.dispatch(mut scene, mut s, m.clone()) }
+    let _ = scene.step(h, mut shell, GeistText {})
+}
+
+priv fn press_keys(mut h: Hosted<Stage, Did>, mut scene: ui.Scene<Did>, mut shell: ui.Window, keys: Vec<str>) {
+    for k in keys {
+        if k.len() == 1 && !(k is "." | "*") { scene.input(mut h, .Commit { text: k.clone() }) } else {
+            let (key, mods) = key_named(k)
+            scene.input(mut h, .Key { key, mods })
+        }
+        settle(mut h, mut scene, mut shell)
+    }
+}
+
+/// The picture of `name` when no keys are given; else what is sent as they are pressed. A question whose
+/// first key is Tab starts from the page, unless what is open is all there is of it.
+priv fn shown(name: str, dark: bool, keys: Vec<str>) -> Shown {
+    let h = hosted<Stage, Did>(Stage { name: name.clone() }, if dark { Theme.dark() } else { Theme.light() })
+    if name == "toaster" {
+        h.root.toast("Not sent", kind: .Error, detail: "The network is away.")
+        h.root.toast("Saved", kind: .Success, detail: "A moment ago")
+    }
+    if name == "hover-card" && keys.is_empty() { h.root.open("ada") }
+    let scene = ui.Scene.new<Did>(if name == "sidebar" { SIDE_W + 20.0 } else { 320.0 }, tall(name))
+    let shell = ui.Window.headless(.Dark)
+    scene.prefer(.Instant)
+    settle(mut h, mut scene, mut shell)
+    let from_page = !keys.is_empty() && keys[0] == "Tab" && !(name is "dialog" | "popover")
+    if !from_page { press_keys(mut h, mut scene, mut shell, opening(name)) }
+    h.app.sent = []
+    press_keys(mut h, mut scene, mut shell, keys)
+    // A picture shows no keyboard, but for the one of the ring itself.
+    if keys.is_empty() && name != "on-focus" && !h.root.ring_at.is_none() {
+        h.root.ring_at = .None
         scene.invalidate()
-        let _ = scene.step(s, mut shell, GeistText {})
+        let _ = scene.step(h, mut shell, GeistText {})
     }
     let o = snap.Options { crop: true, ..opts(dark) }
-    Shown { sent: s.sent.clone(), nodes: nodes_of(scene), html: snap.fragment(scene, o).into_str(), stops: !scene.focused().is_none(), lacks: snap.audit(scene, o) }
+    Shown { sent: h.app.sent.clone(), nodes: nodes_of(scene), html: snap.fragment(scene, o).into_str(), stops: !scene.focused().is_none(), lacks: snap.audit(scene, o) }
 }

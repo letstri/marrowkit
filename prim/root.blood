@@ -53,6 +53,8 @@ pub struct Root {
     contexts: Vec<(str, ui.Rect)> = [],
     /// The box of the focus ring.
     ring_at: Option<ui.Rect> = .None,
+    /// It is round something that deletes or is wrong (`ring_in_danger`).
+    ring_danger: bool = false,
     /// The tooltip's timing.
     tip: ui.kit.TooltipState = ui.kit.TooltipState.Hidden,
     /// The control the tooltip is for.
@@ -83,8 +85,10 @@ pub struct Root {
     page: Option<PageScroll> = .None,
     /// The indices in `ROOT_KEYS` of the keys the app binds itself.
     bound: Vec<u64> = [],
-    /// Where Tab can stop while a group is shown (`group`).
+    /// Where Tab can stop while a group is shown (`group`), or something Tab passes over (`pointer_only`).
     stops: Vec<Stop> = [],
+    /// Something Tab passes over is shown, so Tab is the root's even with nowhere to stop.
+    passes: bool = false,
     /// The item each group was last left on.
     left: Vec<ui.Id> = [],
     /// The group that contains focus.
@@ -165,6 +169,8 @@ pub struct Root {
     pastes: ui.Id = ui.Id.none(),
     /// What a label that was pressed is the label of, until the next frame (`RootMsg.Label`).
     label: ui.Id = ui.Id.none(),
+    /// The component the keyboard goes to once the next frame has drawn it (`give_to`).
+    give_next: str = "",
     /// How dates are written and read here: the names of months and days, and their order.
     dates: DateWords = DateWords {},
     /// How many frames `frame_values` has read.
@@ -550,6 +556,8 @@ priv fn Root.frame_scrolls<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameI
     // A page scroll that a key asked for goes first.
     if r.page is .Some(to) { r.scroll_page(scene, to) }
     // Which of the root's keys the app binds itself: the root then leaves those alone.
+    let next = std.mem.take(mut r.give_next)
+    if !next.is_empty() && r.place_of(next) is .Some(id) { r.label = id }
     if !r.label.is_none() {
         let to = r.first_in(scene, r.label)
         r.label = ui.Id.none()
@@ -809,8 +817,10 @@ priv fn Root.frame_boxes<Msg>(mut r: Root, scene: ui.Scene<Msg>, mut out: FrameO
     // The ring goes around the part marked `ring_target` when the control has one.
     let target = if r.ring.is_none() { r.ring } else { first_marked(scene, RINGS, r.ring) }
     let ring_at = shown_box(scene, if target.is_none() { r.ring } else { target })
-    if ring_at != r.ring_at {
+    let danger = !target.is_none() && stamp_of(scene, target, RINGS) == 1u32
+    if ring_at != r.ring_at || danger != r.ring_danger {
         r.ring_at = ring_at
+        r.ring_danger = danger
         out.again = true
     }
 }
@@ -929,6 +939,8 @@ priv fn Root.first_in<Msg>(r: Root, scene: ui.Scene<Msg>, root: ui.Id) -> ui.Id 
     for s in r.stops {
         if nested(scene, s.id, root) { return if s.group == 0 { s.id } else { r.entry(s.group) } }
     }
+    // With no group on screen, the root leaves Tab to `ui` and keeps no stops.
+    if r.stops.is_empty() { for (id, _) in tab_stops(scene, ui.Id.none()) { if nested(scene, id, root) { return id } } }
     ui.Id.none()
 }
 
@@ -1150,8 +1162,17 @@ fn Root.on<Msg: Rooted>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) ->
 ///     Msg.Kit { e } => if r.left(e, "name") { a.form.leave(.Name) }
 pub fn Root.left(r: Root, e: RootMsg, key: str) -> bool { e is RootMsg.Focus { update } && update.moved is .Some(_) && r.past_in.contains(key) }
 
-/// Gives the keyboard to the component `key`: its field, or its first control that can take it.
-pub fn Root.give_to(mut r: Root, key: str) { if r.values.find_index(|c| c.key == key && !c.id.is_none()) is .Some(i) { r.label = r.values[i].id } }
+/// Gives the keyboard to the component `key`: its field, or its first control that can take it. One
+/// that the same message brings on screen has it as it appears.
+pub fn Root.give_to(mut r: Root, key: str) { r.give_next = key.clone() }
+
+/// What has the keyboard in the component `key`: its field, or its first control that can take it.
+fn Root.first_of<Msg>(r: Root, scene: ui.Scene<Msg>, key: str) -> ui.Id { if key.is_empty() { ui.Id.none() } else if r.place_of(key) is .Some(id) { r.first_in(scene, id) } else { ui.Id.none() } }
+
+priv fn Root.place_of(r: Root, key: str) -> Option<ui.Id> {
+    for c in r.values { if c.key == key && !c.id.is_none() { return .Some(c.id) } }
+    .None
+}
 
 /// Applies a focus update: requests focus, and moves it for Tab or an arrow key.
 priv fn Root.apply_focus<Msg>(mut r: Root, update: FocusUpdate, mut cmds: ui.Cmds<Msg>) -> RootDid {
@@ -1264,7 +1285,7 @@ fn root<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, w
 /// Binds the root's keys, in a node of no size: the scroll keys (when `paging`) and the group keys.
 priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, wrap: |move RootMsg| -> Msg) {
     let scrolls = paging && r.scrolls.at.any(|s| s.most > 0.5)
-    if !scrolls && r.stops.is_empty() && !r.turns { return }
+    if !scrolls && r.stops.is_empty() && !r.turns && !r.passes { return }
     v.row("page-keys", ui.Box { w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v =>
         mark(mut v, KEYS, 0u32)
         for i in 0..ROOT_KEYS.len() {
@@ -1279,7 +1300,7 @@ priv fn root_keys<Msg>(mut v: ui.View<Msg>, r: Root, paging: bool, wrap: |move R
 priv fn Root.key_update(r: Root, i: u64, scrolls: bool) -> Option<FocusUpdate> {
     let (key, shift) = ROOT_KEYS[i]
     if key is ui.KeyIn.Tab {
-        return if r.stops.is_empty() { .None } else { .Some(FocusUpdate { tab: .Some(shift) }) }
+        return if r.stops.is_empty() && !r.passes { .None } else { .Some(FocusUpdate { tab: .Some(shift) }) }
     }
     if key is ui.KeyIn.Enter {
         // Bound to do nothing: Enter on a control that leaves it to the window, when nothing in
@@ -1309,7 +1330,7 @@ fn over<Msg: std.Clone>(mut v: ui.View<Msg>, r: Root, layers: Vec<Layer<Msg>>, w
         w: .Fixed { pt: 0.0 },
         h: .Fixed { pt: 0.0 },
     }
-    if !r.stops.is_empty() || r.turns || r.escape_msg() is .Some(_) {
+    if !r.stops.is_empty() || r.turns || r.passes || r.escape_msg() is .Some(_) {
         v.stack("over-keys", no_size) { mut v =>
             root_keys(mut v, r, false, wrap)
             if r.escape_msg() is .Some(m) { v.key(ui.KeyIn.Escape, ui.Mods {}, wrap(m)) }
