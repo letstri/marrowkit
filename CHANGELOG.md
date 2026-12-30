@@ -23,7 +23,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   the time a computer slept. `Updates.open`, `check`, `tick` and `wait_ms` now need `std.sys.Clock` beside what they needed.
 - **The system around an app**: `native` has windows kept where they were, the menu bar, context menus, the tray, notifications, the
   Dock's badge, secrets, files, links, start at login, shortcuts from anywhere and facts about the system, on a Mac and on Linux:
-  [how](https://marrowkit.com/system). An app draws its own title bar on both, with the kit's `title_bar`. It now needs `.Fs`, `.Net`, `.Clock` and C beside what it needed: `marrow add native` writes them.
+  [how](https://marrowkit.com/system). An app draws its own title bar on both, with the kit's `title_bar`. It now needs `.Fs`, `.Net`, `.Clock`, `.Random` and C beside what it needed: `marrow add native` writes them.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
 - **Rules**: `valid` says what is wrong with a value from outside, as a code and in words, and gives it back typed:
