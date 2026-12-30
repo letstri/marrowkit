@@ -25,6 +25,23 @@ priv struct Linux {
     /// The portal's name for what it was last asked of shortcuts, and for the session they are in.
     keys_asked: str = "",
     keys: str = "",
+    /// The display, where windows are opened through X11 (x11.blood).
+    display: X11 = X11 {},
+    /// The Wayland display this app does without, for the programs it starts.
+    wayland: str = "",
+    /// The questions of the store of secrets the person has not answered yet: the store's name for each, and its number here.
+    asking: Vec<Slip> = [],
+}
+
+/// Has the app's windows opened through X11, when they have to be and can be: `ui` goes by this name.
+///
+/// They have to be for an app that draws its own title bars, and on GNOME, which gives a window of Wayland's no title bar at all.
+priv fn through_x11(own: bool) -> str needs { Desk, std.sys.Env } {
+    let wayland = std.sys.Env.var("WAYLAND_DISPLAY") ?? ""
+    let gnome = (std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "").contains("GNOME")
+    if wayland.is_empty() || display_of(std.sys.Env.var("DISPLAY") ?? "").1.is_empty() || !(own || gnome) { return "" }
+    let _ = Desk.unsetenv(c"WAYLAND_DISPLAY")
+    wayland
 }
 
 /// A name and a number.
@@ -75,6 +92,7 @@ priv fn linux_open(id: str) -> Linux needs { std.sys.Env, std.sys.Unix, std.sys.
         "interface='org.freedesktop.portal.Request'",
         "interface='org.freedesktop.portal.Settings'",
         "interface='org.freedesktop.portal.GlobalShortcuts'",
+        "interface='org.freedesktop.Secret.Prompt'",
         "interface='$NOTES'",
         "sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='$WATCHER'",
     ] { bus_hear(mut l.bus, rule) }
@@ -86,7 +104,7 @@ priv fn linux_open(id: str) -> Linux needs { std.sys.Env, std.sys.Unix, std.sys.
     l
 }
 
-priv fn linux_close(mut l: Linux) needs { std.sys.Net } { bus_close(mut l.bus); bus_close(mut l.machine) }
+priv fn linux_close(mut l: Linux) needs { std.sys.Net } { bus_close(mut l.bus); bus_close(mut l.machine); x_close(mut l.display) }
 
 /// Whether the desktop's portal knows a copy of the app `id` that runs. If it does, it is given what
 /// this one was opened with.
@@ -184,7 +202,8 @@ priv fn language_in(list: str, all: str, lang: str) -> (str, str) {
     ("en", "")
 }
 
-// Secrets. They go over the person's own bus, which no other person can listen to.
+// Secrets. They go over the person's own bus as they are ("plain" below): no other person can listen to it, and a program of
+// this person's that could may ask the store for the secret itself.
 
 priv const SECRETS: str = "org.freedesktop.secrets"
 priv const SECRETS_AT: str = "/org/freedesktop/secrets"
@@ -215,7 +234,10 @@ priv fn linux_secret(id: str, name: str) -> Secret needs { std.sys.Env, std.sys.
         .At { path } => {
             let session = secret_session(mut b)
             let m = asked_of(mut b, call(far(SECRETS, path, "org.freedesktop.Secret.Item"), "GetSecret", [Var.Path { s: session }]))
-            if move m is .Some(m) && nth_var(m, 0) is .Struct { items } && items.len() > 2 && items[2] is .Bytes { b: bytes } { .Is { text: std.text.from_utf8_lossy(bytes) } } else { .Refused }
+            if move m is .Some(m) && nth_var(m, 0) is .Struct { items } && items.len() > 2 && items[2] is .Bytes { b: bytes } {
+                // One that is no text was not kept by `keep_secret`, and is not given with some of it lost.
+                try { .Is { text: std.text.from_utf8_slice(bytes)? } } catch { std.Malformed { .. } => .Refused }
+            } else { .Refused }
         }
     }
     bus_close(mut b)
@@ -232,8 +254,8 @@ priv fn linux_keep(id: str, name: str, text: str) -> Secret needs { std.sys.Env,
 priv fn secret_put(mut b: Bus, id: str, name: str, text: str) -> Secret needs { std.sys.Net, std.sys.Clock } {
     let m = asked_of(mut b, call(far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), "ReadAlias", [text_var("default")])) ?? return .Unavailable
     let into = word_of(nth_var(m, 0))
-    // "/" is no collection: the person has never made one, which only a dialog of the store's can.
-    if into == "/" || into.is_empty() { return .Unavailable }
+    // "/" is no collection: the person has never made one, which only a dialog of the store's can (`secret_unlock`).
+    if into == "/" || into.is_empty() { return .Locked }
     if property(mut b, far(SECRETS, into, "org.freedesktop.Secret.Collection"), "Locked") is .Some(v) && count_of(v) == 1 { return .Locked }
     let session = secret_session(mut b)
     let about: Vec<Var> = [pair("org.freedesktop.Secret.Item.Label", text_var("$id: $name")), pair("org.freedesktop.Secret.Item.Attributes", secret_name(id, name))]
@@ -253,38 +275,80 @@ priv fn linux_drop(id: str, name: str) -> Secret needs { std.sys.Env, std.sys.Un
     got
 }
 
+/// Has the store ask the person to unlock it, or to choose a password for one that is not there yet. `.None` when it does not
+/// ask, else the name of its question, "" when none was needed. The question belongs to the connection it was asked on.
+priv fn secret_unlock(mut b: Bus) -> Option<str> needs { std.sys.Net, std.sys.Clock } {
+    let store = far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service")
+    let m = asked_of(mut b, call(store.clone(), "ReadAlias", [text_var("default")]))?
+    let into = word_of(nth_var(m, 0))
+    let made = into == "/" || into.is_empty()
+    let got = asked_of(mut b, if made { call(store.clone(), "CreateCollection", [dict([pair("org.freedesktop.Secret.Collection.Label", text_var("Default keyring"))]), text_var("default")]) } else { call(store.clone(), "Unlock", [.List { of: "o", items: [Var.Path { s: into }] }]) })?
+    let question = word_of(nth_var(got, 1))
+    if question == "/" { return .Some("") }
+    let _ = asked_of(mut b, call(far(SECRETS, question, "org.freedesktop.Secret.Prompt"), "Prompt", [text_var("")]))?
+    .Some(question)
+}
+
+/// Answers the app with what came of a secret. With `ask` a store that is locked is unlocked first, and the wish is done again.
+priv fn linux_secret_done<Msg: std.Clone>(mut o: Own<Msg>, m: Msg, move came: Secret, ask: bool) -> u64 needs { std.sys.Net, std.sys.Clock } {
+    if ask && came is .Locked && secret_unlock(mut o.linux.bus) is .Some(question) {
+        o.next += 1
+        o.linux.asking.push(Slip { name: question, number: o.next - 1 })
+        return o.next - 1
+    }
+    o.answers.push(Answer<Msg> { send: m.clone(), secret: move came })
+    0
+}
+
 // What the app asks for.
 
-/// Does one wish. Answers the number its answer will be known by, or 0 when it is done.
-priv fn linux_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, mut o: Own<Msg>, id: str, mut out: Turn<Msg>) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+/// Does one wish, or does it again if it was `tried`. Answers the number its answer will be known by, or 0 when it is done.
+priv fn linux_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, tried: bool, mut o: Own<Msg>, id: str, mut out: Turn<Msg>) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
     match w {
         .Popup { p } => send(mut out, p.closed.clone())
         .Bar => lacks(mut o, "menus", mut out)
         .Tray => if o.tray is .Some(_) || o.linux.tray > 0 { if !tray_shown(mut o.linux) { lacks(mut o, "tray", mut out) } }
-        .Act { id: _, name } => lacks(mut o, match name { "hide:" => "hide", "miniaturize:" => "minimise", _ => "front" }, mut out)
+        .Act { id: at, what } => {
+            let there = false
+            for k in o.windows { if k.id == at && k.x != 0 { x_act(mut o.linux.display, k, what); there = true } }
+            if !there { lacks(mut o, BY_WAYLAND, mut out) }
+        }
         .Notify { n } => {
+            if n.after_s > 0 {
+                event(mut out, .NotShown { id: n.id.clone(), why: "this desktop shows no notification later", settings: false })
+                return 0
+            }
             let before: u64 = 0
             for s in o.linux.notes { if s.name == n.id { before = s.number } }
             if asked_of(mut o.linux.bus, note_mail(n, id, before.to_u32())) is .Some(m) {
                 unslip(mut o.linux.notes, n.id)
                 o.linux.notes.push(Slip { name: n.id.clone(), number: count_of(nth_var(m, 0)).to_u64() })
                 remember(mut o.notes, n)
-            } else { event(mut out, .NotShown { id: n.id.clone(), why: "this desktop shows no notifications" }) }
+            } else { event(mut out, .NotShown { id: n.id.clone(), why: "this desktop shows no notifications", settings: false }) }
         }
         .TakeBack { id: note } => {
-            for s in o.linux.notes { if s.name == note { let _ = bus_send(mut o.linux.bus, call(far(NOTES, NOTES_AT, NOTES), "CloseNotification", [Var.U32 { n: s.number.to_u32() }])) } }
+            for s in o.linux.notes { if note.is_empty() || s.name == note { let _ = bus_send(mut o.linux.bus, call(far(NOTES, NOTES_AT, NOTES), "CloseNotification", [Var.U32 { n: s.number.to_u32() }])) } }
             unslip(mut o.linux.notes, note)
             forget(mut o.notes, note)
         }
+        .NoteSettings => if !ran(SETTINGS, "") { event(mut out, .Failed { what: "open", with: "the settings of notifications" }) }
         .Badge { text } => {
             let n = whole(text)
             launcher(mut o.linux.bus, id, [pair("count", .I64 { n: n ?? 0 }), pair("count-visible", .Bool { on: n is .Some(_) })])
         }
         .Progress { done } => launcher(mut o.linux.bus, id, [pair("progress", .F64 { bits: (done ?? 0.0).to_f64().to_bits() }), pair("progress-visible", .Bool { on: done is .Some(_) })])
-        .Attention => lacks(mut o, "attention", mut out)
-        .KeepSecret { name, text, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: linux_keep(id, name, text) })
-        .ReadSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: linux_secret(id, name) })
-        .DropSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: linux_drop(id, name) })
+        .Attention { .. } => {
+            let there = false
+            for k in o.windows {
+                if k.x == 0 { continue }
+                if k.look is .Some(l) && !l.key { x_state(mut o.linux.display, k.x, 1, "DEMANDS_ATTENTION") }
+                there = true
+            }
+            if !there { lacks(mut o, "attention", mut out) }
+        }
+        .KeepSecret { name, text, ask, send: m } => return linux_secret_done(mut o, m, linux_keep(id, name, text), ask && !tried)
+        .ReadSecret { name, ask, send: m } => return linux_secret_done(mut o, m, linux_secret(id, name), ask && !tried)
+        .DropSecret { name, ask, send: m } => return linux_secret_done(mut o, m, linux_drop(id, name), ask && !tried)
         .OpenFiles { pick, send: m } => {
             if panel_shown(mut o.linux, open_mail(pick), o.next) { o.next += 1; return o.next - 1 }
             lacks(mut o, "file panels", mut out)
@@ -295,10 +359,7 @@ priv fn linux_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, mut o: Own<Msg>, i
             lacks(mut o, "file panels", mut out)
             o.answers.push(Answer<Msg> { send: m.clone() })
         }
-        .File { act, path } => match act {
-            .Recent => lacks(mut o, "recent documents", mut out)
-            _ => if !linux_file(mut o.linux.bus, act, path) { event(mut out, .Failed { what: file_word(act).clone(), with: path.clone() }) }
-        }
+        .File { act, path } => if !linux_file(mut o.linux, act, path) { event(mut out, .Failed { what: file_word(act).clone(), with: path.clone() }) }
         .CopyFiles { .. } => lacks(mut o, "files on the clipboard", mut out)
         .CopyPicture { .. } => lacks(mut o, "pictures on the clipboard", mut out)
         .PasteFiles { send: m } => { lacks(mut o, "files on the clipboard", mut out); o.answers.push(Answer<Msg> { send: m.clone() }) }
@@ -330,7 +391,7 @@ priv fn linux_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, mut o: Own<Msg>, i
 
 priv fn unslip(mut all: Vec<Slip>, name: str) {
     let i: u64 = 0
-    while i < all.len() { if all[i].name == name { drop_at(mut all, i) } else { i += 1 } }
+    while i < all.len() { if name.is_empty() || all[i].name == name { drop_at(mut all, i) } else { i += 1 } }
 }
 
 priv fn note_mail<Msg: std.Clone + std.Storable>(n: Note<Msg>, id: str, before: u32) -> Mail {
@@ -338,6 +399,7 @@ priv fn note_mail<Msg: std.Clone + std.Storable>(n: Note<Msg>, id: str, before: 
     if n.press is .Some(_) { acts.push("default"); acts.push("") }
     for i in 0..n.buttons.len() { acts.push("$i"); acts.push(n.buttons[i].title.clone()) }
     let hints: Vec<Var> = [pair("desktop-entry", text_var(id)), if n.sound { pair("sound-name", text_var("message-new-instant")) } else { pair("suppress-sound", .Bool { on: true }) }]
+    if !n.picture.is_empty() { hints.push(pair("image-path", text_var(address(n.picture)))) }
     // The text can hold marks of its own, so what the app wrote is written as itself.
     let text = n.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     call(far(NOTES, NOTES_AT, NOTES), "Notify", [text_var(""), .U32 { n: before }, text_var(id), text_var(n.title), text_var(text), texts_var(acts), dict(move hints), .I32 { n: -1 }])
@@ -377,23 +439,28 @@ priv fn panel_shown(mut l: Linux, move m: Mail, number: u64) -> bool needs { std
     if asked_of(mut l.bus, move m) is .Some(got) { l.panels.push(Slip { name: word_of(nth_var(got, 0)), number }); true } else { false }
 }
 
-priv fn linux_file(mut b: Bus, act: FileAct, path: str) -> bool needs { std.sys.Process, std.sys.Net, std.sys.Clock } {
+/// What Wayland alone lets no app do.
+priv const BY_WAYLAND: str = "control of its own window without X11"
+
+/// The settings of the desktops that have a page for it.
+priv const SETTINGS: str = "for s in \"gnome-control-center notifications\" \"systemsettings kcm_notifications\"; do command -v $${s%% *} >/dev/null && { $$s >/dev/null 2>&1 </dev/null & exit 0; }; done; exit 1"
+
+priv fn linux_file(mut l: Linux, act: FileAct, path: str) -> bool needs { std.sys.Process, std.sys.Net, std.sys.Clock } {
     match act {
-        .Reveal => asked_of(mut b, call(far("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1"), "ShowItems", [texts_var([address(path)]), text_var("")])) is .Some(_) || ran("[ -e \"$$1\" ] && set -- \"$${1%/*}/\" && $OPENS", path)
+        .Reveal => asked_of(mut l.bus, call(far("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1"), "ShowItems", [texts_var([address(path)]), text_var("")])) is .Some(_) || ran("[ -e \"$$1\" ] && set -- \"$${1%/*}/\" && $OPENS", path, l.wayland)
         .Trash => ran("exec gio trash -- \"$$1\"", path)
-        .Open => ran("[ -e \"$$1\" ] && $OPENS", path)
-        .Browse => browsable(path) && (asked_of(mut b, portal("OpenURI", "OpenURI", [text_var(""), text_var(path), dict([])])) is .Some(_) || ran(OPENS, path))
-        .Recent => false
+        .Open => ran("[ -e \"$$1\" ] && $OPENS", path, l.wayland)
+        .Browse => browsable(path) && (asked_of(mut l.bus, portal("OpenURI", "OpenURI", [text_var(""), text_var(path), dict([])])) is .Some(_) || ran(OPENS, path, l.wayland))
     }
 }
 
 /// Some desktops' `xdg-open` ends only when the app it opened does, so it is left to itself.
 priv const OPENS: str = "command -v xdg-open >/dev/null && { xdg-open \"$$1\" >/dev/null 2>&1 </dev/null & }"
 
-/// Runs a line of `sh` with `path` as its `$1`.
-priv fn ran(line: str, path: str) -> bool needs { std.sys.Process } {
+/// Runs a line of `sh` with `path` as its `$1`. `wayland` is the display this app does without and the program started may want.
+priv fn ran(line: str, path: str, wayland: str = "") -> bool needs { std.sys.Process } {
     let cmd = std.sys.command("/bin/sh")
-    cmd.args = ["-c", line.clone(), "sh", path.clone()]
+    cmd.args = ["-c", if wayland.is_empty() { line.clone() } else { "export WAYLAND_DISPLAY=\"$$2\"; $line" }, "sh", path.clone(), wayland.clone()]
     cmd.timeout_ns = 10_000_000_000
     try { let _ = std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
 }
@@ -567,7 +634,8 @@ priv fn keys_given<Msg>(mut o: Own<Msg>, well: bool, about: Var, mut out: Turn<M
 // What the desktop tells.
 
 /// Takes what came on both buses, and makes messages of it.
-priv fn linux_hear<Msg: std.Clone + std.Storable>(mut s: System<Msg>, mut out: Turn<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock } {
+/// `moved` is whether a window is not as it was.
+priv fn linux_hear<Msg: std.Clone + std.Storable>(mut s: System<Msg>, moved: bool, mut out: Turn<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock } {
     let news = s.own.linux.news
     s.own.linux.news = false
     if s.own.linux.keys_due { keys_asked(mut s.own, mut out) }
@@ -583,6 +651,8 @@ priv fn linux_hear<Msg: std.Clone + std.Storable>(mut s: System<Msg>, mut out: T
         }
         if m.kind is .Answer | .Error { continue }
         match m.member {
+            // The store's question was answered, or waved away: the wish is done again and says what came of it.
+            "Completed" => secret_answered(mut s, m.path)
             "Response" => {
                 let well = count_of(nth_var(m, 0)) == 0
                 if m.path == s.own.linux.keys_asked { keys_given(mut s.own, well, nth_var(m, 1), mut out) } else { panel_answered(mut s, m.path, if well { paths_in(words_of(value_of(nth_var(m, 1), "uris") ?? text_var(""))) } else { [] }, mut out) }
@@ -595,7 +665,19 @@ priv fn linux_hear<Msg: std.Clone + std.Storable>(mut s: System<Msg>, mut out: T
             _ => {}
         }
     }
-    if news { let now = linux_facts_on(mut s.own.linux); changed(mut s.facts, move now, mut out) }
+    // One that needed no question is answered by "".
+    secret_answered(mut s, "")
+    let facts = if news { linux_facts_on(mut s.own.linux) } else { s.facts.clone() }
+    changed(mut s.facts, move facts, moved, mut out)
+}
+
+/// Has the wishes that waited for the question `name` done again.
+priv fn secret_answered<Msg>(mut s: System<Msg>, name: str) {
+    for q in s.own.linux.asking {
+        if q.name != name { continue }
+        for i in 0..s.asked.len() { if s.asked[i].number == q.number { again(mut s.asked[i]) } }
+    }
+    s.own.linux.asking = [q.clone() for q in s.own.linux.asking if q.name != name]
 }
 
 /// A panel was closed: with files, or with none when it was cancelled.

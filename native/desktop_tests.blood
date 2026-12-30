@@ -5,10 +5,10 @@ namespace native
 
 fn stand_in() -> str needs { std.sys.Env } { if std.os.target() is .Linux { std.sys.Env.var("NATIVE_DESKTOP") ?? "" } else { "" } }
 
-/// Goes round until each of `want` was said, or three seconds have gone. Answers what was said.
-fn until(mut s: System<str>, want: [str]) -> Vec<str> needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+/// Goes round until each of `want` was said, or `most` seconds have gone. Answers what was said.
+fn until(mut s: System<str>, want: [str], most: u64 = 3) -> Vec<str> needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
     let said: Vec<str> = []
-    let end = std.sys.Clock.now() + 3_000_000_000
+    let end = std.sys.Clock.now() + most * 1_000_000_000
     while std.sys.Clock.now() < end {
         said.append_move(turn(mut s, [], |move e| .Some("$e")))
         if want.all(|w| said.any(|x| x == w)) { return said }
@@ -49,12 +49,12 @@ test "a desktop does what an app asks, and tells it what the person did" {
         assert until(mut s, ["save"]) == ["save"] && s.files.is_empty() && s.asked.is_empty()
         assert heard(file, "'filters': [['.md', [[0, '*.[mM][dD]']]]]") && heard(file, "save [{'current_name': 'x.md'}]")
 
-        s.tray(Tray<str> { icon: "/opt/notes.png", tip: "Notes", items: [item("New", "", "new"), item("Quit", "", "quit")], press: .Some("pressed") })
+        s.tray(.Some(Tray<str> { icon: "/opt/notes.png", tip: "Notes", items: [item("New", "", "new"), item("Quit", "", "quit")], press: .Some("pressed") }))
         assert until(mut s, ["quit", "pressed"]) == ["quit", "pressed"]
         assert heard(file, "tray [{'Title': 'Notes', 'IconName': '/opt/notes.png', 'ItemIsMenu': False, 'Menu': '/MenuBar', 'Status': 'Active'}]")
         assert heard(file, "menu [[0, {'children-display': 'submenu'}, [[1, {'label': 'New'}, []], [2, {'label': 'Quit'}, []]]]]")
 
-        s.shortcut("cmd+shift+space", "called")
+        s.shortcut("cmd+shift+space", .Some("called"))
         assert until(mut s, ["called"]) == ["called"]
         assert heard(file, "'preferred_trigger': 'CTRL+SHIFT+space'")
 
@@ -102,6 +102,14 @@ test "a desktop's own store keeps secrets, and says when it is locked" {
         assert asked_of(mut b, call(far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), "Lock", [.List { of: "o", items: [Var.Path { s: "/org/freedesktop/secrets/collection/login" }] }])) is .Some(_)
         bus_close(mut b)
         assert secret(id, "token") == .Locked && keep_secret(id, "token", "three") == .Locked && drop_secret(id, "token") == .Locked
+        // With `ask` the keyring puts up its own dialog, and what was asked is answered once the person has typed the password.
+        let s = open<str>(id)
+        s.own.given = Given {}
+        s.secret("token", "read", true)
+        // The desktop tells the test beside this one things meanwhile, which are heard here too.
+        assert until(mut s, ["read"], 60).contains("read")
+        assert s.secret_answer == .Is { text: "two" }
+        s.close()
     }
 }
 

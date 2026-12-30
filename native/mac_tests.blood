@@ -24,18 +24,32 @@ test "a window is what was said of it, and its buttons stay where they were put"
         pooled() {
             unseen()
             let w = a_window(700.0, 500.0)
-            let want = Window { top: true, edited: true, lights: .Some((30.0, 26.0)) }
+            let want = Window { top: true, edited: true, title_bar: .Own { h: 52.0, x: 30.0 } }
+            let was = rect_of(msg(w, "standardWindowButton:", 0), "frame")
             mac_look(w, want, Window {})
             assert msg(w, "level") == 3 && yes(w, "isDocumentEdited")
             let f = rect_of(msg(w, "standardWindowButton:", 0), "frame")
             let bar = rect_of(msg(msg(w, "standardWindowButton:", 0), "superview"), "frame")
-            assert std.f64.abs(f.x + f.w / 2.0 - 30.0) < 1.0 && std.f64.abs(bar.h - f.y - f.h / 2.0 - 26.0) < 1.0
+            assert bar.h == 52.0 && std.f64.abs(f.x + f.w / 2.0 - 30.0) < 1.0 && std.f64.abs(bar.h - f.y - f.h / 2.0 - 26.0) < 1.0
             let gap = rect_of(msg(w, "standardWindowButton:", 1), "frame").x - f.x
             assert gap > 10.0 && gap < 40.0
+            // The app's title begins after the last of the three, as far from it as the first is from the edge.
+            let last = rect_of(msg(w, "standardWindowButton:", 2), "frame")
+            let look = mac_state(w, want.title_bar)
+            assert !look.buttons && !look.full && look.room.to_f64() > last.x + last.w && look.room.to_f64() < last.x + last.w + 30.0
+            // An app that draws the three itself has none of macOS's.
+            mac_look(w, Window { title_bar: .Bare }, want)
+            for k in 0..3 { assert yes(msg(w, "standardWindowButton:", k), "isHidden") }
+            assert mac_state(w, .Bare) == Look { key: false, buttons: true }
+            mac_look(w, want, Window { title_bar: .Bare })
+            assert !yes(msg(w, "standardWindowButton:", 0), "isHidden")
             let at = mac_frame(w, .None)
             assert at == Frame { x: .Some(100.0), y: .Some(200.0), w: 700.0, h: 500.0 }
             mac_look(w, Window {}, want)
             assert msg(w, "level") == 0 && !yes(w, "isDocumentEdited") && kept("lights ${msg(w, "windowNumber")}") == 0
+            // They go back to where macOS had them.
+            let back = rect_of(msg(w, "standardWindowButton:", 0), "frame")
+            assert std.f64.abs(back.x - was.x) < 1.0 && std.f64.abs(back.y - was.y) < 1.0
         }
     }
 }
@@ -100,6 +114,77 @@ test "a notification is handed to macOS with its buttons, and a press on one is 
             assert text_of(msg(kind, "identifier")) == text_of(msg(c, "categoryIdentifier"))
             let two = msg(kind, "actions")
             assert count(two) == 2 && text_of(msg(nth(two, 1), "title")) == "Later" && text_of(msg(nth(two, 1), "identifier")) == "1"
+
+            // One with a field to write in, a picture and a time.
+            let tea = Note<u64> { id: "tea", title: "Tea", picture: "/System/Library/CoreServices/DefaultDesktop.heic", after_s: 10, buttons: [Button<u64> { title: "Reply", reply: true, send: 4u64 }] }
+            let later = mac_request(tea)
+            assert yes(msg(later, "trigger"), "isKindOfClass:", class("UNTimeIntervalNotificationTrigger")) && msg(r, "trigger") == 0
+            assert yes(nth(msg(mac_buttons(tea), "actions"), 0), "isKindOfClass:", class("UNTextInputNotificationAction"))
+            tea.picture = "/nowhere.png"
+            assert count(msg(msg(mac_request(tea), "content"), "attachments")) == 0
+        }
+    }
+}
+
+test "a refused notification says so with the way out, and one pressed after a new start is told by its id" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            // There is no centre here, so what is asked of it goes nowhere, and its answers are given by hand.
+            let n = Note<str> { id: "a", title: "Anna" }
+            let refused = "Event.NotShown { id: a, why: notifications are not allowed for this app, settings: true }"
+            let unasked = "Event.NotShown { id: a, why: macOS did not ask whether the app may, settings: true }"
+            let wrong = "Event.NotShown { id: a, why: No such sound, settings: false }"
+            // Each step, whether it ends there, and what is said: said no before; allowed, then shown; asked and answered no;
+            // asked by nobody; handed over and refused.
+            let ways: Vec<(Vec<(str, i64)>, str)> = [
+                ([("settings", 1)], refused.clone()),
+                ([("settings", 2), ("added", 0)], ""),
+                ([("settings", 0), ("answer", 0), ("settings", 1)], refused.clone()),
+                ([("settings", 0), ("answer", 0), ("settings", 0)], unasked),
+                ([("settings", 0), ("answer", 1), ("added", -1)], wrong),
+            ]
+            for (steps, want) in ways {
+                let out = Turn<str> { hear: |move e| .Some("$e") }
+                let tried = false
+                for i in 0..steps.len() {
+                    let said = if steps[i].1 < 0 { ns("No such sound") } else if steps[i].0 == "added" { 0 } else { number(steps[i].1.to_u64()) }
+                    assert mac_note_step(n, 1, steps[i].0, said, mut tried, mut out) == (i + 1 == steps.len())
+                }
+                assert out.msgs.len() == if want.is_empty() { 0 } else { 1 }
+                for m in out.msgs { assert m == want }
+            }
+
+            let s = idle<str>("com.example.notes")
+            let out = Turn<str> { hear: |move e| .Some("$e") }
+            note_pressed(mut s.own, "old", .Some(1), "yes", mut out)
+            let second: Option<u64> = .Some(1)
+            assert out.msgs == ["Event.NotePressed { id: old, button: $second, reply: yes }"]
+            assert s.own.answers.is_empty()
+            remember(mut s.own.notes, Note<str> { id: "new", buttons: [Button<str> { title: "Reply", reply: true, send: "reply" }] })
+            note_pressed(mut s.own, "new", .Some(0), "soon", mut out)
+            assert s.own.answers.len() == 1 && s.own.answers[0].send == "reply" && s.own.answers[0].reply == "soon"
+        }
+    }
+}
+
+test "a window is zoomed and given back by what an app asks of it" {
+    assert has_popup() == (std.os.target() is .MacOs)
+    if !(std.os.target() is .MacOs) { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            let w = a_window(500.0, 300.0)
+            mac_look(w, Window { title_bar: .Bare }, Window {})
+            mac_act(w, .Zoom)
+            assert mac_state(w, .Bare).zoomed
+            mac_act(w, .Zoom)
+            assert !mac_state(w, .Bare).zoomed && mac_frame(w, .None) == Frame { x: .Some(100.0), y: .Some(200.0), w: 500.0, h: 300.0 }
+            // With no button held there is nothing to drag, and a window that is gone takes nothing.
+            mac_act(w, .Drag)
+            mac_act(0, .Close)
         }
     }
 }
@@ -218,14 +303,38 @@ test "secrets are kept in a keychain, which a test makes for itself" {
             provide { std.mem.Arena } { assert Desk.keychain_file(std.ffi.CStr.from_str(file) ?? c"", mut chain) == 0 }
             keep("keychain", chain)
             let id = "com.marrowkit.native.test"
-            assert mac_secret(id, "token") == .Absent && mac_drop(id, "token") == .Dropped
+            assert mac_drop(id, "token") == .Dropped && mac_secret(id, "token") == .Absent
             assert mac_keep(id, "token", "päss word") == .Kept
             let got = mac_secret(id, "token")
             assert got == .Is { text: "päss word" } && "$got" == "Is"
             assert mac_keep(id, "token", "two") == .Kept && mac_secret(id, "token") == .Is { text: "two" }
+            // Any text at all: none, one with a zero in it, and a long one.
+            let long = "0123456789".repeat(20000)
+            for text in ["", "a\0b", long] { assert mac_keep(id, "odd", text) == .Kept && mac_secret(id, "odd") == .Is { text: text.clone() } }
+            assert mac_drop(id, "odd") == .Dropped && mac_secret(id, "odd") == .Absent
             assert mac_secret(id, "other") == .Absent && mac_secret("com.example.other", "token") == .Absent
+            // What another app put there by this name can be neither read, dropped nor written into: the app is told so.
+            let planted = mac_secret(id, "planted")
+            assert planted == .Absent || (planted == .Refused && mac_keep(id, "planted", "mine") == .Refused && mac_drop(id, "planted") == .Refused)
+            if planted == .Refused { dbg("another app's was refused") }
             assert Desk.keychain_lock(chain) == 0
-            assert mac_secret(id, "token") == .Locked
+            // Locked, it says so, and what is there stays there.
+            assert mac_secret(id, "token") == .Locked && mac_keep(id, "token", "three") == .Locked
+            // With `ask` macOS would ask the person. Not here: it is told not to, and what is said is still that it is locked.
+            assert Desk.keychain_ask(0) == 0
+            let s = idle<str>(id)
+            s.secret("token", "read", true)
+            let out = Turn<str> { hear: |move _e| Option<str>.None }
+            let n = mac_do(s.asked[0].wish, false, mut s.own, id, [], mut out)
+            assert n > 0 && s.own.answers.is_empty()
+            s.asked[0].number = n
+            let told: Vec<u64> = []
+            for _ in 0..100 { tell(msg(class("NSRunLoop"), "currentRunLoop"), "runUntilDate:", soon()); told = take_told(); if !told.is_empty() { break } }
+            assert told.len() == 1 && text_of(nth(told[0], 0)) == "unlocked"
+            mac_answered(mut s, n, "unlocked", 0, mut out)
+            assert s.asked[0].number == 0 && mac_do(s.asked[0].wish, s.asked[0].tried, mut s.own, id, [], mut out) == 0
+            assert s.own.answers.len() == 1 && s.own.answers[0].secret == .Locked
+            let _ = Desk.keychain_ask(1)
             keep("keychain", 0)
         }
     }
@@ -252,7 +361,7 @@ test "a turn does what was asked and tells what macOS told, one answer at a time
             let hear: fn(move Event) -> Option<str> = |move e| .Some("$e")
             // The displays may say other sizes once the application is there, which is a change too.
             let first: fn(move Event) -> Option<str> = |move e| if e is .Changed { .None } else { .Some("$e") }
-            assert turn(mut s, [], first) == ["Event.NotShown { id: n, why: only a packaged app can show notifications }", "Event.Unavailable { what: at login }", "Event.Failed { what: browse, with: file:///etc/hosts }", "files"]
+            assert turn(mut s, [], first) == ["Event.NotShown { id: n, why: only a packaged app can show notifications, settings: false }", "Event.Unavailable { what: at login }", "Event.Failed { what: browse, with: file:///etc/hosts }", "files"]
             assert s.files == ["/tmp/a", "/tmp/b"] && s.asked.is_empty()
             assert turn(mut s, [], first) == ["picture"] && s.files.is_empty() && s.picture.is_empty()
             assert turn(mut s, [], first).is_empty()
@@ -268,5 +377,43 @@ test "a turn does what was asked and tells what macOS told, one answer at a time
             tell(board(), "releaseGlobally")
         }
         s.close()
+    }
+}
+
+test "the icon in the menu bar has a picture and a place on a screen" {
+    // It asks for a room in the person's menu bar, clear and for a moment, so only when told to: NATIVE_TRAY is the picture's path.
+    let icon = provide { std.sys.Host } { std.sys.Env.var("NATIVE_TRAY") ?? "" }
+    assert icon.is_empty() || icon.ends_with(".png")
+    if !(std.os.target() is .MacOs) || icon.is_empty() { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            // 1 is NSApplicationActivationPolicyAccessory: an app that is never in front has no place in the menu bar.
+            tell(app(), "setActivationPolicy:", 1)
+            tell(app(), "finishLaunching")
+            mac_tray(.Some(Tray<str> { icon, items: [item("Quit", "", "quit")] }))
+            let it = kept("tray")
+            let b = msg(it, "button")
+            let _ = ask(b, "setAlphaValue:", With { r: NsRect { x: 0.0 } })
+            let image = msg(b, "image")
+            let size = rect_of(image, "alignmentRect")
+            assert image != 0 && yes(image, "isTemplate") && size.w == 18.0 && size.h == 18.0 && count(msg(msg(it, "menu"), "itemArray")) == 1
+            let f = NsRect {}
+            // macOS gives it its width first, then its height and its place, some turns later.
+            for _ in 0..40 {
+                tell(msg(class("NSRunLoop"), "currentRunLoop"), "runUntilDate:", soon())
+                let was = f
+                f = rect_of(msg(b, "window"), "frame")
+                if msg(msg(b, "window"), "screen") != 0 && f.h > 0.0 && f.x == was.x && f.h == was.h { break }
+            }
+            dbg(f)
+            let screen = rect_of(msg(msg(b, "window"), "screen"), "frame")
+            assert yes(it, "isVisible") && f.w >= 18.0 && f.h >= 18.0 && f.x >= screen.x && f.x + f.w <= screen.x + screen.w && f.y + f.h >= screen.y + screen.h - 60.0
+            // With neither a picture nor a word it is the app's own icon, not an empty place.
+            mac_tray(.Some(Tray<str> {}))
+            assert msg(b, "image") != 0 && !yes(msg(b, "image"), "isTemplate")
+            mac_tray(Option<Tray<str>>.None)
+            assert kept("tray") == 0
+        }
     }
 }

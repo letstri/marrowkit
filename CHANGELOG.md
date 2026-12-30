@@ -23,7 +23,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   the time a computer slept. `Updates.open`, `check`, `tick` and `wait_ms` now need `std.sys.Clock` beside what they needed.
 - **The system around an app**: `native` has windows kept where they were, the menu bar, context menus, the tray, notifications, the
   Dock's badge, secrets, files, links, start at login, shortcuts from anywhere and facts about the system, on a Mac and on Linux:
-  [how](https://marrowkit.com/system). It now needs `.Fs`, `.Net`, `.Clock` and C beside what it needed: `marrow add native` writes them.
+  [how](https://marrowkit.com/system). An app draws its own title bar on both, with the kit's `title_bar`. It now needs `.Fs`, `.Net`, `.Clock` and C beside what it needed: `marrow add native` writes them.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
 - **Rules**: `valid` says what is wrong with a value from outside, as a code and in words, and gives it back typed:
@@ -100,6 +100,11 @@ different. These public names changed, each because the old one misled or was no
 | `kit` | `card(v, key, title, text, w, paper, t, body)` | `card(v, key, title, w, paper, t, …) { body }` with `text:` | |
 | `kit` | files `shown.blood`, `sheet.blood`, `inline.blood`, `matched.blood` | `attachment.blood`, `preview.blood`, `rich_text.blood`, `highlight.blood` | named as others call them; their functions keep their names |
 | `kit` | file `marks.blood` | `kbd.blood`, `separator.blood`, `scroll_area.blood`, `focus_ring.blood` | one subject a file, each with its page; the functions keep their names |
+| `native` | `front(id)`, `minimise(id)`, `hide()` | `act(id, .Front)`, `act(id, .Minimise)`; `hide` is gone | one call does everything to a window, with `.Drag`, `.DoubleClick`, `.Zoom`, `.FullScreen`, `.Close`; nobody hid an app from inside it |
+| `native` | `Window.lights` | `Window.title_bar`: `.System`, `.Own { h, x }`, `.Bare` | the same words on Linux, and the way back works |
+| `native` | `no_tray()`, `no_shortcut(keys)` | `tray(.None)`, `shortcut(keys, .None)`; else `tray(.Some(…))`, `shortcut(keys, .Some(…))` | one call each, as `awake` and `progress` |
+| `native` | `recent(path)` | gone | only an app with an Open Recent menu of its own could use it |
+| `native` | `Event.NotShown { id, why }` | `Event.NotShown { id, why, settings }` | says when `note_settings` is the way out |
 | `prim` | `switches(v, on)` | `v.describe_switch(on)` | Blood 0.0.26's `ui` does it for any node |
 | `prim` | `event_of(v)`, `v.on_input(…)`, `pass_on(v, was)` | `hears(v, …)` | one call adds a handler after the node's first (Blood 0.0.26) |
 | `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |

@@ -5,18 +5,18 @@ secrets, files, links, start at login, shortcuts, and facts about the system. De
 
 The app's state holds a `native.System`. `update` asks it for things and names the message to send when there is an answer;
 once a turn `native.turn` does what was asked and gives back the messages that came. Answers with something in them leave it
-in `system.files`, `system.picture` or `system.secret_answer` while their message is in `update`. Nothing waits, and an app
+in `system.files`, `system.picture`, `system.reply` or `system.secret_answer` while their message is in `update`. Nothing waits, and an app
 that calls nothing loads nothing.
 
 | | |
 |---|---|
-| windows | `frame`, `window`, `front`, `minimise`, `hide` |
-| menus, tray | `menus`, `popup`, `tray`, `no_tray`, made of `item`, `check`, `rule` |
-| notifications, Dock | `notify`, `take_back`, `badge`, `progress`, `attention` |
+| windows | `frame`, `window`, `act`, `look` |
+| menus, tray | `menus`, `popup`, `tray`, made of `item`, `check`, `rule` |
+| notifications, Dock | `notify`, `take_back`, `note_settings`, `badge`, `progress`, `attention` |
 | secrets | `secret`, `keep_secret`, `drop_secret` |
-| files | `open_files`, `save_file`, `reveal`, `open_file`, `trash`, `browse`, `recent` |
+| files | `open_files`, `save_file`, `reveal`, `open_file`, `trash`, `browse` |
 | clipboard | `copy_files`, `copy_picture`, `paste_files`, `paste_picture` |
-| the app | `first`, `at_login`, `awake`, `shortcut`, `no_shortcut` |
+| the app | `first`, `at_login`, `awake`, `shortcut` |
 | facts | `System.facts` |
 
 [examples/everything](../examples/everything) calls each of them, a button each (`calls.blood`), with the loop in its `main.blood`.
@@ -48,10 +48,21 @@ pub fn main() -> u8 {
 It knows an application by its shape, as `marrow` packs it: a program in `Contents/MacOS`, or in a folder of its own name in
 `lib`. A helper beside the program finds the same `Resources`.
 
+## Secrets
+
+The system's own store keeps them: the login keychain on a Mac, never synchronised to other devices, and the desktop's keyring
+on Linux. It protects a secret from other people who use the computer, from someone who takes the disk or a backup, and from
+a file left where it should not be. On a Mac another program that asks for it has to be allowed by the person first. It does
+not protect it from a program that runs as the person on Linux, where any may ask the keyring for anything once it is open;
+nor, on either, from one that reads your app's memory or its screen, nor from the person. The name an item is under is not secret.
+`native` puts the text in no file, log, error or argument of a program, and where there is no store it keeps nothing.
+
 ## Limits
 
-- What the system lacks is said once, as `Event.Unavailable`, and the app goes on. On Linux that is the menu bar, context
-  menus, `attention`, `recent`, files and pictures on the clipboard, and what a window is besides its size.
+- What the system lacks is said once, as `Event.Unavailable`, and the app goes on. On Linux that is the menu bar, `popup`, and
+  files and pictures on the clipboard.
+- On Linux a window is moved, minimised, kept on top and marked through X11, which `open` chooses where it is needed and there. With
+  Wayland alone these are `Unavailable`.
 - On a Mac notifications, links, files that open the app and starting at login need the packaged app.
 - Its tests stand in for the system, and on Linux for the desktop. How a menu, a panel or a notification looks is for your eye.
 - Windows is not supported.
@@ -65,4 +76,5 @@ On a Mac it calls AppKit through C declarations of its own. It would stop doing 
 - `objc`: a class with methods, and a block, made in Blood. `objc` calls but cannot be called.
 - `ui.app`: a file dropped on a window, as a message, on both systems.
 - `ui`: files and a picture on the clipboard beside its text.
-- `ui.app.Runner.window_handle` on Linux, with which kind of window it is.
+- `ui.app.Runner.window_handle` on Linux, with which kind of window it is, and there to drag, minimise, zoom and read a window: it
+  would take the place of `x11.blood`, and work under Wayland.

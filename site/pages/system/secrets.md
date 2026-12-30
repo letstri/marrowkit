@@ -16,9 +16,19 @@ order: 54
 ```blood file=examples/everything/system.blood region=secret
 ```
 
-Handle every answer. `Locked` means the person has to unlock their keychain first, `Refused` that they or the system said no, and `Unavailable` that there is nowhere to keep it. `native` never writes the secret to a file instead. If your app does, tell the person.
+Handle every answer:
 
-The answer prints as "Is", without the text, so it does not end up in a log by accident.
+| Answer | What to do |
+|---|---|
+| `Locked` | ask again with `true` when the person presses something: the system then asks for their password |
+| `Refused` | this app kept it when it was signed another way: have it typed anew and keep it again. If keeping it is `Refused` too, another app has taken the name: nothing was written, so use another name |
+| `Unavailable` | there is no store. Nothing was written anywhere else: keep it in memory, and ask for it at the next start |
+
+Only text is kept. Turn bytes into Base64 first. The answer prints as "Is", without the text, so it does not end up in a log by accident.
+
+## What this protects from
+
+{{include native/README.md#Secrets}}
 
 ## Without a window
 
@@ -29,7 +39,7 @@ A program with no window makes one turn itself, and the answer is there:
 
 ## On a Mac
 
-It is the login keychain. macOS may ask the person whether your app may read what it kept, after the app was signed another way than before: sign it with the same identity each time.
+It is the login keychain. Your app is known by its signature, so sign it with the same identity each time. A build signed for this Mac alone is a new app to the keychain each time you build it: what the last one kept answers `Refused`, and keeping it anew works.
 
 ## On Linux
 
