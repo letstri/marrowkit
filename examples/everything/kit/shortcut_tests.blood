@@ -1,0 +1,119 @@
+namespace everything
+
+// The field that records a shortcut, on a page with a field that is typed in beside it.
+
+@derive(Eq)
+priv enum Kmsg { Keys { m: keys.MapMsg }, Go { what: str }, Typed { s: str }, Root { e: prim.RootMsg } }
+
+impl prim.Rooted for Kmsg {
+    fn root(e: prim.RootMsg) -> Kmsg { Kmsg.Root { e: e.clone() } }
+    fn as_root(m: Kmsg) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
+}
+
+priv struct Kapp { keys: keys.Map = keys.Map {}, went: str = "", word: str = "", kept: u64 = 0, root: prim.Root = prim.Root {} }
+
+priv fn k_all() -> Vec<keys.Action<Kmsg>> {
+    [
+        keys.Action { id: "find", title: "Search", keys: [keys.ch('k', cmd: true)], send: .Some(Kmsg.Go { what: "find" }) },
+        keys.Action { id: "new", title: "New note", keys: [keys.ch('n', cmd: true)], send: .Some(Kmsg.Go { what: "new" }) },
+    ]
+}
+
+impl ui.App<Kmsg> for Kapp {
+    fn draw(a: Kapp, mut v: ui.View<Kmsg>) {
+        let t = Theme.light().rooted(a.root)
+        v.col("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            prim.root(mut v, a.root, [], { move e => Kmsg.Root { e: e.clone() } })
+            keys.bind(mut v, k_all(), a.keys, { move m => Kmsg.Keys { m } })
+            text_field(mut v, "word", a.word, .None, t, { move s => Kmsg.Typed { s } }, name: "Word") { mut _v => }
+            for x in k_all() { shortcut_field(mut v, x.id, x, a.keys, t, { move m => Kmsg.Keys { m } }) }
+        }
+    }
+    fn on(mut a: Kapp, msg: Kmsg, mut c: ui.Cmds<Kmsg>) {
+        match msg {
+            Kmsg.Keys { m } => if shortcut_on(mut a.keys, m.clone(), k_all(), mut a.root, mut c, { move m => Kmsg.Keys { m } }) { a.kept += 1 },
+            Kmsg.Go { what } => a.went = what.clone(),
+            Kmsg.Typed { s } => a.word = s.clone(),
+            Kmsg.Root { e } => { let _ = a.root.on(e.clone(), mut c) }
+        }
+    }
+}
+
+priv fn k_page() -> probe.Page<Kapp, Kmsg> { probe.open(Kapp {}, 500.0, 300.0) }
+priv fn k_looped(mut p: probe.Page<Kapp, Kmsg>) {
+    for _ in 0..4u64 {
+        p.now_ns += 16000000
+        // It is also what tells the root where the field that records is.
+        let layers: Vec<prim.Layer<Kmsg>> = p.app.state.root.held_layers(p.scene)
+        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.key("root").child("word").child("field"))
+        for m in out.sends(layers, { move e => Kmsg.Root { e: e.clone() } }) { p.send(m.clone()) }
+        p.redraw()
+    }
+}
+priv fn k_press(mut p: probe.Page<Kapp, Kmsg>, name: str) needs { std.test.Asserts } { p.click_on(.Button, name); k_looped(mut p) }
+
+test "a press and a chord change the keys, which then do the action, and Reset gives them back" {
+    let p = k_page()
+    k_looped(mut p)
+    p.chord(.Char { ch: 'k' }, ui.Mods { cmd: true })
+    assert p.app.state.went == "find"
+    p.app.state.went = ""
+    let now = keys.label([keys.ch('k', cmd: true)])
+    k_press(mut p, "Search, $now")
+    assert p.app.state.keys.recording == "find" && probe.shows(p.scene, "Press keys…")
+    p.chord(.Char { ch: 'j' }, ui.Mods { cmd: true })
+    k_looped(mut p)
+    // Recorded, and not done.
+    assert p.app.state.went == "" && p.app.state.kept == 1 && p.app.state.keys.file() == "find\tcmd+j\n"
+    p.chord(.Char { ch: 'k' }, ui.Mods { cmd: true })
+    assert p.app.state.went == ""
+    p.chord(.Char { ch: 'j' }, ui.Mods { cmd: true })
+    assert p.app.state.went == "find"
+    k_press(mut p, "Reset the keys of Search")
+    assert p.app.state.keys.changed.is_empty() && p.app.state.kept == 2
+    k_press(mut p, "Search, $now")
+}
+
+test "keys that something else has are refused in words, and the action keeps its own" {
+    let p = k_page()
+    k_looped(mut p)
+    k_press(mut p, "Search, ${keys.label([keys.ch('k', cmd: true)])}")
+    p.chord(.Char { ch: 'n' }, ui.Mods { cmd: true })
+    k_looped(mut p)
+    assert p.app.state.went == "" && p.app.state.keys.changed.is_empty()
+    assert probe.shows(p.scene, "${keys.label([keys.ch('n', cmd: true)])} is already New note.")
+}
+
+test "Escape and leaving keep the keys, Backspace leaves none, and a letter alone can be a shortcut" {
+    let name = "Search, ${keys.label([keys.ch('k', cmd: true)])}"
+    let p = k_page()
+    k_looped(mut p)
+    k_press(mut p, name)
+    p.key(.Escape)
+    assert p.app.state.keys == keys.Map {}
+    k_press(mut p, name)
+    p.key(.Tab)
+    k_looped(mut p)
+    assert p.app.state.keys.recording == "" && p.app.state.keys.changed.is_empty()
+    k_press(mut p, name)
+    p.key(.Char { ch: 'j' })
+    k_looped(mut p)
+    assert p.app.state.keys.file() == "find\tj\n"
+    k_press(mut p, "Search, J")
+    p.key(.Backspace)
+    k_looped(mut p)
+    assert p.app.state.keys.file() == "find\t\n" && probe.shows(p.scene, "None")
+}
+
+test "Enter on the field begins it, and Enter again leaves it" {
+    let p = k_page()
+    k_looped(mut p)
+    p.app.state.root.give(p.app.state.root.part("shortcut find", "p"))
+    k_looped(mut p)
+    p.key(.Enter)
+    k_looped(mut p)
+    assert p.app.state.keys.recording == "find"
+    p.key(.Enter)
+    k_looped(mut p)
+    assert p.app.state.keys == keys.Map {}
+}

@@ -6,7 +6,7 @@ namespace tasks
 
 /// What a control on such a page sends.
 @derive(Eq)
-priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, List { e: prim.ListMsg }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Lines { m: prim.LinesMsg }, Slide { m: prim.SliderMsg }, Side { m: prim.SidebarMsg }, Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Rows { m: prim.TableMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
+priv enum Did { Press, Take { i: u64 }, Menu { e: prim.MenuMsg }, Text { s: str }, Seek { to: f32 }, Count { e: prim.NumberMsg }, Width { e: prim.DividerMsg }, List { e: prim.ListMsg }, Dock { e: prim.DockMsg }, Command { m: prim.CommandMsg }, Combo { m: prim.ComboMsg }, Context { m: prim.ContextMsg }, Lines { m: prim.LinesMsg }, Slide { m: prim.SliderMsg }, Side { m: prim.SidebarMsg }, Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Rows { m: prim.TableMsg }, Keys { m: keys.MapMsg }, Close, Root { e: prim.RootMsg }, Pop { e: prim.PopupMsg } }
 
 impl prim.Rooted for Did {
     fn root(e: prim.RootMsg) -> Did { Did.Root { e: e.clone() } }
@@ -20,6 +20,11 @@ priv fn Did.words(d: Did) -> str {
         Did.Menu { e } => menu_did(e),
         Did.Text { s } => "text $s",
         Did.Seek { .. } => "seek",
+        Did.Keys { m } => match m {
+            keys.MapMsg.Record { id } => if id == "" { "leave" } else { "record" },
+            keys.MapMsg.Heard { c } => if c == keys.of(.Escape) { "leave" } else if c == keys.of(.Backspace) { "none" } else { "take" },
+            _ => "reset",
+        },
         Did.Count { e } => match e { prim.NumberMsg.Type { .. } => "type", prim.NumberMsg.Keep => "keep", prim.NumberMsg.Step { to } => "${to}".lower().replace("stepto.", ""), _ => "hold" },
         Did.Width { e } => match e { prim.DividerMsg.Step { to } => "${to}".lower().replace("stepto.", ""), prim.DividerMsg.Fold => "fold", _ => "drag" },
         Did.List { e } => match e.act {
@@ -251,7 +256,7 @@ priv fn menu_did(e: prim.MenuMsg) -> str {
 
 /// A list of actions opened from a control, with the arrow keys and letters.
 priv fn show_menu(mut v: ui.View<Did>, t: Theme) {
-    let items = [prim.Entry { label: "Edit", shortcut: "⌘E" }, prim.Entry { label: "Duplicate" }, prim.Entry { label: "Move", disabled: true }, prim.Entry { label: "Pinned", kind: .Check { on: true } }, prim.Entry { label: "Share", kind: .Submenu }, prim.Entry { label: "Copy Link", depth: 1 }, prim.Entry { label: "By Mail", depth: 1 }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
+    let items = [prim.Entry { label: "Edit", shortcut: [keys.ch('e', cmd: true)] }, prim.Entry { label: "Duplicate" }, prim.Entry { label: "Move", disabled: true }, prim.Entry { label: "Pinned", kind: .Check { on: true } }, prim.Entry { label: "Share", kind: .Submenu }, prim.Entry { label: "Copy Link", depth: 1 }, prim.Entry { label: "By Mail", depth: 1 }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
     let open = menu_open()
     let at = prim.Root { rects: [(open.from.bits, ui.Rect.new(SPACE_4, 0.0, 100.0, 0.0))] }
     menu_with(mut v, "menu", open, items, ui.Rect.new(0.0, 0.0, v.width(), v.height()), at, 200.0, t, { move e => Did.Menu { e } })
@@ -271,7 +276,7 @@ priv fn show_context_menu(mut v: ui.View<Did>, t: Theme) {
             }
         }
         let c = context_open()
-        let entries = [prim.Entry { label: "Open", shortcut: "↩" }, prim.Entry { label: "Copy path" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
+        let entries = [prim.Entry { label: "Open", shortcut: [keys.of(.Enter)] }, prim.Entry { label: "Copy path" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
         context_menu_with(mut v, "menu", c, entries, ui.Rect.new(0.0, 0.0, v.width(), v.height()), prim.Root {}, t, { move m => Did.Context { m } })
     }
 }
@@ -330,7 +335,7 @@ priv fn show_textarea(mut v: ui.View<Did>, t: Theme) {
 priv fn show_command(mut v: ui.View<Did>, t: Theme) {
     let c = prim.Command {}
     c.show([
-        prim.Find { key: "new", label: "New note", group: "Notes", symbol: "plus", chord: .Some((ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })) },
+        prim.Find { key: "new", label: "New note", group: "Notes", symbol: "plus", shortcut: [keys.ch('n', cmd: true)] },
         prim.Find { key: "open", label: "Open recent", group: "Notes", symbol: "folder", words: ["file"] },
         prim.Find { key: "print", label: "Print", group: "Notes", symbol: "doc", off: true },
         prim.Find { key: "side", label: "Hide the sidebar", group: "View", symbol: "sidebar.left" },
@@ -510,7 +515,7 @@ priv fn show_spinner(mut v: ui.View<Did>, t: Theme) { spinner(mut v, "spinner", 
 /// A row of a list, with a detail, a shortcut or a count at its end.
 priv fn show_row(mut v: ui.View<Did>, t: Theme) {
     v.col("rows", ui.Box { w: .Fixed { pt: SHOW_W } }) { mut v =>
-        list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, keys: "⌘1" }, .Some(Did.Take { i: 0 }), SHOW_W, t)
+        list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, shortcut: [keys.ch('1', cmd: true)] }, .Some(Did.Take { i: 0 }), SHOW_W, t)
         list_row(mut v, 1, Row { name: "Another", detail: "a detail", end: "3 files" }, .Some(Did.Take { i: 1 }), SHOW_W, t)
         list_row(mut v, 2, Row { name: "One that cannot be taken", live: false }, .None, SHOW_W, t)
         list_row(mut v, 3, Row { name: "One outside the list's highlight", loose: true }, .Some(Did.Take { i: 3 }), SHOW_W, t)
@@ -582,6 +587,18 @@ priv fn show_breadcrumb(mut v: ui.View<Did>, t: Theme) {
 /// One of a few, side by side on one track.
 priv fn show_segments(mut v: ui.View<Did>, t: Theme) {
     segments(mut v, "scale", "Density", ["Low", "Medium", "High"], 1, SHOW_W, t, { i => Did.Take { i } })
+}
+
+/// A button with the keys of an action, which takes others once it is pressed.
+priv fn show_shortcut(mut v: ui.View<Did>, t: Theme) {
+    let map = keys.Map { recording: "inbox" }
+    map.set("archive", [keys.ch('e', cmd: true, shift: true)])
+    v.col("list", ui.Box { gap: SPACE_4 }) { mut v =>
+        for (id, title) in [("archive", "Archive"), ("inbox", "Go to Inbox")] {
+            let a = keys.Action<Did> { id: id.clone(), title: title.clone(), keys: [keys.ch('e', cmd: true)] }
+            shortcut_field(mut v, id, a, map, t, { move m => Did.Keys { m } })
+        }
+    }
 }
 
 /// A few things each on or off by itself, side by side.
@@ -666,6 +683,7 @@ priv fn show(name: str, mut v: ui.View<Did>, t: Theme) {
         "icon" => show_icon(mut v, t),
         "spinner" => show_spinner(mut v, t),
         "toggles" => show_toggles(mut v, t),
+        "shortcut" => show_shortcut(mut v, t),
         "viewer" => show_viewer(mut v, t),
         "on-focus" => part_focus(mut v, t),
         "on-selection" => part_selection(mut v, t),

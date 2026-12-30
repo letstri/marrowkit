@@ -91,8 +91,8 @@ const undefinedIn = (f: string) => list(run(["nm", "-m", f])).filter((l) => l.in
 const ours = new Set(objects.flatMap((o) => list(run(["nm", "-gUj", o]))))
 const wanted = new Set(objects.flatMap((o) => undefinedIn(o).map((u) => u.name)).filter((n) => !ours.has(n) && !n.startsWith("_objc_msgSend$") && !n.startsWith("_blood_")))
 for (const p of [join(tmp, "packed"), ...programs]) for (const u of undefinedIn(p)) if (u.from === "libSystem" || u.from === "libobjc") wanted.add(u.name)
-// What the package native calls, which is all its own: an app may use any of it.
-const native = readdirSync(join(root, "native")).filter((f) => f.endsWith(".blood")).map((f) => read(join(root, "native", f))).join("\n")
+// What the packages native and keys call, which is all their own: an app may use any of it.
+const native = ["native", "keys"].flatMap((p) => readdirSync(join(root, p)).filter((f) => f.endsWith(".blood")).map((f) => read(join(root, p, f)))).join("\n")
 for (const m of native.matchAll(/^    priv fn .* = "(\w+)"$/gm)) wanted.add("_" + m[1])
 // Names Blood's compiler and its std know, of which those that libSystem has are kept.
 const home = join(process.env.BLOOD_HOME ?? join(process.env.HOME!, ".blood"))
@@ -108,7 +108,7 @@ int main(void) { char l[256]; Dl_info i; while (fgets(l, 256, stdin)) { l[strcsp
 run(["clang", "-o", "has", "has.c"])
 for (const w of list(run([join(tmp, "has")], tmp, process.env, [...words].join("\n") + "\n"))) wanted.add(w)
 
-const frameworks = [...new Set(list(run(["otool", "-L", join(tmp, "packed")])).flatMap((l) => /\/(\w+)\.framework\//.exec(l)?.[1] ?? []).concat([.../macos: .*frameworks: \[(.*?)\]/.exec(native)![1].matchAll(/\w+/g)].map((m) => m[0])))]
+const frameworks = [...new Set(list(run(["otool", "-L", join(tmp, "packed")])).flatMap((l) => /\/(\w+)\.framework\//.exec(l)?.[1] ?? []).concat([...native.matchAll(/macos: .*frameworks: \[(.*?)\]/g)].flatMap((m) => m[1].match(/\w+/g)!)))]
 // What the objects call in the program they are for: Blood's own exports, which this one lacks.
 const calls = [...new Set(objects.flatMap((o) => undefinedIn(o).map((u) => u.name)).filter((n) => !ours.has(n) && n.startsWith("_blood_")))].map((n) => "-Wl,-U," + n)
 let names = [...wanted].filter((n) => n !== "dyld_stub_binder").sort()
