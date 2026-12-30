@@ -14,7 +14,7 @@ Edit its file in `kit/`. A colour or a size that all of them share is in `kit/th
 A plain function, generic over the message type, the theme last. It writes every state it has, so a view that uses it
 writes no style. One that takes a body is `@inline`.
 
-```blood file=kit/form.blood region=badge
+```blood file=kit/badge.blood region=badge
 ```
 
 ## What holds for every component

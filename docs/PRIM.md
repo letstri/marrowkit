@@ -120,6 +120,7 @@ Leave a filter or a tab out of the key, or each is a new screen.
 | `ring_target` | the part of a control the ring goes around |
 | `autofocus` | gets focus when its panel opens |
 | `editor_mark(editor)` | an editor the app draws |
+| `on_leave(msg)` | the keyboard left this field. `root.left(id)` asks the same in `update`, for a control you only call |
 | `anchor` | a panel opens from here: `root.rect(id)` |
 | `tooltip(text)`, `named(name)` | a tooltip; a field's name apart from its placeholder |
 | `button_keys`, `toggle_keys` | a button of your own (Enter and Space), a switch of your own (Space alone) |
