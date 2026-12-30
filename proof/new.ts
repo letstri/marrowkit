@@ -45,7 +45,7 @@ same("a folder that is there is left alone", marrow(tmp, "new", "my-notes").code
 const add = (...words: string[]) => ran(["./marrow", "add", ...words], app, { ...env, MARROW_TOLD: join(tmp, "told") })
 const kit = () => readdirSync(join(app, "kit")).sort().map((f) => [f, at("kit/" + f)])
 const list = add()
-holds("with no name it lists them", list.code === 0 && /^  table {2,}Rows in columns/m.test(list.out) && /^\* button +A/m.test(list.out), list.out)
+holds("with no name it lists them", list.code === 0 && /^  table {2,}Rows in columns/m.test(list.out) && /^\* button +Six kinds/m.test(list.out), list.out)
 holds("what only the kit stands on is not offered", !/^. (edit|snap) /m.test(list.out), list.out)
 holds("the table is new", !existsSync(join(app, "kit/table.blood")))
 const added = add("dialog", "table")
