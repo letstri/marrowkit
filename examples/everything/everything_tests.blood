@@ -1,0 +1,89 @@
+namespace everything
+
+// The tests, written on probe: a page with no window, driven as a person drives it.
+
+/// The app as `run` holds it, drawn and updated the same way.
+impl ui.App<Msg> for Hosted<App, Msg> {
+    fn draw(h: Hosted<App, Msg>, mut v: ui.View<Msg>) { hosted_draw(h, mut v, draw) }
+    fn on(mut h: Hosted<App, Msg>, msg: Msg, mut c: ui.Cmds<Msg>) { host_on(mut h, msg.clone(), mut c, update) }
+}
+
+/// A page with section `key` alone, so what a test presses is in sight.
+priv fn page_of(key: str) -> probe.Page<Hosted<App, Msg>, Msg> { probe.open(hosted(App { only: number_of(key) }), 1100.0, 760.0) }
+
+test "every section has a key of its own and a row in the sidebar" {
+    for i in 0..SECTIONS.len() { assert number_of(SECTIONS[i].key) == i + 1 }
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App {}), 1100.0, 760.0)
+    assert probe.shows(p.scene, "Everything") && probe.shows(p.scene, "1  Button")
+}
+
+test "each section draws alone, under its number and name" {
+    for i in 0..SECTIONS.len() {
+        let p = page_of(SECTIONS[i].key)
+        assert probe.shows(p.scene, "${i + 1}  ${SECTIONS[i].name}")
+        if i > 0 { assert !probe.shows(p.scene, "1  Button") }
+    }
+}
+
+test "a row of the sidebar shows its section alone, and Everything shows them all" {
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App {}), 1100.0, 760.0)
+    p.send(Msg.Only { n: number_of("switch") })
+    p.redraw()
+    assert p.app.state.app.only == 3 && probe.shows(p.scene, "3  Switch") && !probe.shows(p.scene, "1  Button")
+}
+
+test "a button says it was pressed in a toast" {
+    let p = page_of("button")
+    p.click_on(.Button, "Outline")
+    assert probe.shows(p.scene, "Pressed") && probe.shows(p.scene, "Outline")
+}
+
+test "the choices keep what was chosen" {
+    let p = page_of("checkbox")
+    p.click_on(.Switch, "Remember me")
+    assert p.app.state.app.remember is .Checked
+    let p = page_of("radio")
+    p.click_on(.Radio, "Large")
+    assert p.app.state.app.size == 2
+}
+
+test "a dialog opens from its button and closes by its own" {
+    let p = page_of("dialog")
+    p.click_on(.Button, "Settings…")
+    assert p.app.state.root.is_open("settings")
+    p.click_on(.Button, "Done")
+    assert !p.app.state.root.is_open("settings")
+}
+
+test "the price waits, comes and fails as it is told" {
+    let p = page_of("suspense")
+    p.click_on(.Button, "Ask")
+    p.click_on(.Button, "It comes")
+    assert probe.shows(p.scene, "The price is 450.")
+    p.click_on(.Button, "Ask")
+    p.click_on(.Button, "It fails")
+    assert probe.shows(p.scene, "The server did not answer.")
+}
+
+/// A section in a state that can be compared and put back, for probe to walk.
+@derive(Eq)
+priv struct Shown { n: u64 }
+
+impl ui.App<Msg> for Shown {
+    fn draw(s: Shown, mut v: ui.View<Msg>) {
+        let h: Hosted<App, Msg> = hosted(App { only: s.n })
+        hosted_draw(h, mut v, draw)
+    }
+    // What a press does to a section is the tests' above; the walk needs the page to stay.
+    fn on(mut _s: Shown, _msg: Msg, mut _c: ui.Cmds<Msg>) {}
+}
+
+test "every section answers the keyboard and the pointer as people expect" {
+    let faults = ""
+    for i in 0..SECTIONS.len() {
+        let p = probe.open(Shown { n: i + 1 }, 1100.0, 760.0)
+        let said = p.walk(probe.Model { drags: [ui.key("root").child("side").child("hold").child("pane").child("grip")] }).report()
+        if said != "" { faults = "$faults${SECTIONS[i].key}: $said\n" }
+    }
+    assert faults == ""
+}
