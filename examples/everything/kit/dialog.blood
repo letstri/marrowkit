@@ -133,11 +133,14 @@ pub fn dialog_content<Msg: prim.Rooted + std.Clone + std.Storable>(
     modal_over(mut v, dialog_id(under, panel), r)
 }
 
+/// What a `dialog_close` may leave out: `value` is what `r.answer` then says.
+pub struct DialogCloseOpts { value: u64 = 0, kind: ButtonKind = ButtonKind.Outline, size: ButtonSize = ButtonSize.Default }
+
 /// A button with the words `label` that closes the dialog or the popover `of`. `update` hears it as
 /// `r.answer(e, of)`, with `value`.
-pub fn dialog_close<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, label: str, of: str, r: prim.Root, t: Theme, value: u64 = 0, o: ButtonOpts = ButtonOpts { kind: ButtonKind.Outline }) {
-    let close: Msg = prim.held_msg(of, prim.PopupMsg.Close { why: .ClosePress, value }, prim.PopupKind.Dialog, ui.Id.none())
-    button_as(mut v, key, o.symbol, label, o.name, o.kind, o.size, State { dimmed: r.popup(of).busy, ..o.state }, .Some(close), t)
+pub fn dialog_close<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, label: str, of: str, r: prim.Root, t: Theme, o: DialogCloseOpts = DialogCloseOpts {}) {
+    let close: Msg = prim.held_msg(of, prim.PopupMsg.Close { why: .ClosePress, value: o.value }, prim.PopupKind.Dialog, ui.Id.none())
+    button_as(mut v, key, "", label, "", o.kind, o.size, State { dimmed: r.popup(of).busy }, .Some(close), t)
 }
 
 /// Declares the root's keys again above a modal layer the root lists, whose node is `panel`:
@@ -150,37 +153,38 @@ pub fn modal_over<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, panel: ui.I
     prim.over(mut v, r, layers, { move e => prim.Rooted.root<Msg>(e) })
 }
 
-/// A non-modal dialog: a card `w` wide with its top left corner at `at`, kept inside the window
-/// `vp`. The page behind it keeps working. It draws nothing while `p` is closed.
+/// A dialog beside the page, which keeps working: a card `w` wide with its top left corner at `at`, kept
+/// inside the window. Its trigger is a `dialog_trigger`, or `r.open(key)` opens it.
 ///
 /// It takes focus when it opens. Tab leaves it for the page and comes back. Escape and Cmd+.
 /// close it while focus is inside it, and so does the close button in its header.
 ///
-/// Draw it after the page, in the window's root stack, and add
-/// `p.layer(.Beside, beside_id(scope, key), ui.Id.none(), wrap)` to the app's layers.
-/// For a dialog the page has to wait for, use `dialog`.
+/// Draw it after the page, in the window's root stack.
 @inline
-pub fn dialog_beside<Msg: std.Clone>(
+pub fn dialog_beside<Msg: prim.Rooted + std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     title: str,
     at: (f32, f32),
     w: f32,
-    p: prim.Popup,
-    vp: ui.Rect,
     r: prim.Root,
     t: Theme,
-    wrap: |prim.PopupMsg| -> Msg,
     body: |mut ui.View<Msg>| -> (),
 ) {
-    if !p.open { return }
+    let (under, panel_key) = (v.scope_id(), prim.held_key(key))
+    if !r.is_open(key) {
+        prim.keeps(mut v, beside_id(under, panel_key))
+        return
+    }
+    let vp = v.vp()
     let wide = fit_window(w, vp.w, prim.PLACE_EDGE)
     let x = std.f32.max(prim.PLACE_EDGE, std.f32.min(at.0, vp.w - prim.PLACE_EDGE - wide))
     let y = std.f32.max(prim.PLACE_EDGE, std.f32.min(at.1, vp.h - prim.PLACE_EDGE - H_CONTROL * 2.0))
-    let close = wrap(prim.PopupMsg.Close { why: .ClosePress })
-    panel(mut v, key, ui.Rect.new(x, y, wide, 0.0), -RISE, r, t) { mut v =>
+    let close = prim.held_msg<Msg>(key, prim.PopupMsg.Close { why: .ClosePress }, prim.PopupKind.Beside, ui.Id.none())
+    panel(mut v, panel_key, ui.Rect.new(x, y, wide, 0.0), -RISE, r, t) { mut v =>
         v.describe_dialog()
         v.describe_pane_title(title)
+        prim.held_panel(mut v, key, prim.PopupKind.Beside)
         v.stack("card", ui.Box { w: .Fill }) { mut v =>
             v.col("body", ui.Box { w: .Fill, gap: SPACE_4, pad: ui.Insets.all(POPOVER_PAD) }) { mut v =>
                 let room = wide - (PANEL_PAD + HAIRLINE + POPOVER_PAD) * 2.0 - SPACE_4 - H_SM
@@ -200,10 +204,7 @@ pub fn dialog_beside<Msg: std.Clone>(
     }
 }
 
-/// The scope that the body of `dialog_beside` `key` is laid out in (the parent of its content).
-pub fn beside_in(under: ui.Id, key: str) -> ui.Id { panel_id(under, key).child("card").child("body") }
-
-/// The id of `dialog_beside` `key`, declared in scope `under`. It is the root of its layer.
+/// The id of the panel `key` of a dialog beside the page, declared in scope `under`.
 fn beside_id(under: ui.Id, key: str) -> ui.Id { panel_id(under, key) }
 
 /// The width a dialog that asks for `w` gets in this window: at most what keeps its edges visible.

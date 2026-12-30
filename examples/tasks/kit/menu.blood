@@ -10,7 +10,7 @@ namespace tasks
 //     menu_content(mut v, "file", r, t) { mut v =>
 //         menu_item_of(mut v, "new", "New", r, t, shortcut: "⌘N")
 //         menu_checkbox_item(mut v, "wrap", "Wrap lines", r, t, start: true)
-//         menu_separator(mut v, r, t)
+//         menu_separator(mut v, t)
 //         menu_sub(mut v, "share", "Share", r, t) { mut v => menu_item_of(mut v, "mail", "Mail", r, t) }
 //     }
 //
@@ -42,9 +42,6 @@ fn menu_home(under: ui.Id, key: str) -> ui.Id { panel_id(under, prim.held_key(ke
 fn submenu_rows(under: ui.Id, key: str, level: u64) -> ui.Id { panel_id(under, sub_key(key, level)).child("scroll").child("list").child("rows") }
 
 priv fn sub_key(key: str, level: u64) -> str { if level == 0 { prim.held_key(key) } else { "${prim.held_key(key)}-$level" } }
-
-/// The message that carries `m` to the menu `key`.
-priv fn menu_says<Msg: prim.Rooted>(key: str, move m: prim.MenuMsg) -> Msg { if key == prim.HELD_CONTEXT { prim.context_msg<Msg>(prim.ContextMsg.Menu { e: m }) } else { prim.menu_msg<Msg>(key, move m) } }
 
 /// The state of the menu `key`.
 priv fn menu_state(r: prim.Root, key: str) -> prim.Menu { if key == prim.HELD_CONTEXT { r.context.menu.clone() } else { r.menu(key) } }
@@ -78,10 +75,10 @@ pub fn menu_trigger<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<
 pub fn menu_trigger_of<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, label: str, r: prim.Root, t: Theme, o: MenuTriggerOpts = MenuTriggerOpts {}) {
     let m = menu_state(r, key)
     let id = v.scope_id().child(key)
-    let press: Msg = menu_says(key, prim.MenuMsg.Open { why: .TriggerPress, from: id, lit: .First })
+    let press: Msg = prim.menu_msg(key, prim.MenuMsg.Open { why: .TriggerPress, from: id, lit: .First })
     button_as(mut v, key, o.symbol, label, "", o.kind, o.size, State { open: m.open() && m.from == id, menu: true }, if o.live { .Some(press) } else { .None }, t)
     prim.anchor(mut v)
-    if o.live { prim.menu_trigger(mut v, m, id, .None, false, { move m => menu_says<Msg>(key, move m) }) }
+    if o.live { prim.menu_trigger(mut v, key, m, id, .None, false) }
 }
 
 /// Makes the box just declared, `key` in this scope, open the menu `key`.
@@ -92,8 +89,8 @@ priv fn menu_opens<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, 
         prim.disabled(mut v)
         return
     }
-    v.on_click(menu_says<Msg>(key, prim.MenuMsg.Open { why: .TriggerPress, from: id, lit: if chosen is .Some(i) { .At { i } } else { .First } }))
-    prim.menu_trigger(mut v, menu_state(r, key), id, chosen, select, { move m => menu_says<Msg>(key, move m) })
+    v.on_click(prim.menu_msg<Msg>(key, prim.MenuMsg.Open { why: .TriggerPress, from: id, lit: if chosen is .Some(i) { .At { i } } else { .First } }))
+    prim.menu_trigger(mut v, key, menu_state(r, key), id, chosen, select)
 }
 
 // ---- The panels ----
@@ -168,14 +165,14 @@ priv fn menu_panel<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<M
                 if level == 0 {
                     // The rows' box holds the keyboard, unringed: the highlight says where it is.
                     prim.held_home(mut v, key)
-                    v.on_click(menu_says<Msg>(key, prim.MenuMsg.Stay))
+                    v.on_click(prim.menu_msg<Msg>(key, prim.MenuMsg.Stay))
                     prim.no_ring(mut v, .None)
                     v.describe(ui.EXPANDED, "menu")
                 }
                 prim.passes(mut v, prim.Pass { level: .Some(level), marks, w: at.w - PANEL_PAD * 2.0 - HAIRLINE * 2.0 })
                 body(mut v)
             }
-            prim.menu_rows(mut v, menu_state(r, key), level, { move m => menu_says<Msg>(key, move m) })
+            prim.menu_rows(mut v, key, menu_state(r, key), level)
         }
     }
 }
@@ -263,7 +260,7 @@ pub fn menu_group<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, name: st
 }
 
 /// A line between two sets of rows.
-pub fn menu_separator<Msg: prim.Rooted>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) { menu_still(mut v, prim.Entry { kind: .Rule }, t) }
+pub fn menu_separator<Msg: prim.Rooted>(mut v: ui.View<Msg>, t: Theme) { menu_still(mut v, prim.Entry { kind: .Rule }, t) }
 
 /// A row that opens a menu of its own beside it: `body` is that menu's rows.
 @inline
@@ -352,7 +349,7 @@ priv fn menu_line<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Ms
         }
         v.decorative()
     }
-    if live { v.on_click(menu_says<Msg>(key, prim.MenuMsg.Take { i: at })) } else { prim.disabled(mut v) }
+    if live { v.on_click(prim.menu_msg<Msg>(key, prim.MenuMsg.Take { i: at })) } else { prim.disabled(mut v) }
     let state = (if lit { ui.SELECTED } else { 0u8 }) | (if on { ui.CHECKED } else { 0u8 }) | (if opens && lit && m.lit.len() > level + 1 { ui.EXPANDED } else { 0u8 })
     v.describe(state | ui.SELECTABLE, if e.shortcut.is_empty() { e.label.clone() } else { "${e.label}, ${e.shortcut}" })
     prim.menu_row(mut v, m, at)
@@ -495,7 +492,7 @@ pub fn select_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<M
 pub fn select_group<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, name: str, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) { menu_group(mut v, name, r, t, body) }
 
 /// A line between two sets of a select's rows.
-pub fn select_separator<Msg: prim.Rooted>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) { menu_separator(mut v, r, t) }
+pub fn select_separator<Msg: prim.Rooted>(mut v: ui.View<Msg>, t: Theme) { menu_separator(mut v, t) }
 
 /// A select in one call, of the words `options`; the key of each is its words. The root draws its list.
 /// With no options it is disabled.
