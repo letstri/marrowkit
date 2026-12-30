@@ -12,6 +12,12 @@ namespace myapp
 // Tab goes to the size that is chosen, the arrows choose another, and a second Tab leaves all three.
 pub enum Msg { Pick { i: u64 }, Root { e: prim.RootMsg } }
 
+// How the root makes messages of its own, and knows them again.
+impl prim.Rooted for Msg {
+    fn root(e: prim.RootMsg) -> Msg { Msg.Root { e: e.clone() } }
+    fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
+}
+
 pub struct App { root: prim.Root = prim.Root {}, size: u64 = 0 }
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
@@ -49,7 +55,7 @@ root: prim.Root = prim.Root {}
 // 2. In draw, first in the window's root stack.
 prim.root(mut v, a.root, layers(a), { move e => Msg.Root { e } })
 
-// 3. In update.
+// 3. In update; `Msg` has `prim.Rooted`, as above.
 Msg.Root { e } => { let _ = a.root.on(move e, mut c) }
 
 // 4. After each frame, with the window's scene; the last three outside its borrow.

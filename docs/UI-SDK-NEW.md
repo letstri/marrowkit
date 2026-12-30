@@ -1,7 +1,7 @@
 # What the new components must do, by UI SDK
 
 **Ready.** Written for the `components` branch; read it whole once, then the section of the component in hand.
-The rest (every other component, the composition, the parity tests, the steps) follows in `docs/UI-SDK.md`.
+The rest (every other component, and what differs) is in `docs/UI-SDK.md`.
 
 Source: `@ui-sdk/core` and `@ui-sdk/react` 0.1.0-beta.26 (Apache-2.0), its docs and its compiled state machines
 (`site/node_modules/@ui-sdk/core/dist`), and the changes queued for its next beta where they change a default.
