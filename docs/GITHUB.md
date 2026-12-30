@@ -5,13 +5,13 @@ components or on Blood's `ui` alone.
 
 ## The command
 
-In a clone of MarrowKit, for an app that has no `./marrow` yet:
+In the app's folder, where it has no `./marrow` yet:
 
 ```sh
-examples/tasks/marrow add ~/code/notes --id com.example.notes
+marrow init
 ```
 
-In an app that has it:
+Where it has:
 
 ```sh
 ./marrow ci
@@ -75,11 +75,11 @@ Every command here reads it from a file or asks for it without showing it, and G
 | Secret | Where | Needed |
 |---|---|---|
 | `KIT_TOKEN`, a token that reads one repository | the repository | only when marrow comes from a private copy of MarrowKit |
-| `MACOS_CERTIFICATE_P12` | the environment `release` | to sign |
-| `MACOS_CERTIFICATE_PASSWORD` | the same | to sign |
-| `NOTARY_KEY_P8` | the same | to sign |
-| `NOTARY_KEY_ID` | the same | to sign |
-| `NOTARY_ISSUER` | the same | to sign |
+| `APPLE_CERTIFICATE` | the environment `release` | to sign |
+| `APPLE_CERTIFICATE_PASSWORD` | the same | to sign |
+| `APPLE_API_KEY` | the same | to sign |
+| `APPLE_API_KEY_ID` | the same | to sign |
+| `APPLE_API_ISSUER` | the same | to sign |
 | `MARROW_LINUX_KEY` | the same | to sign for Linux: `./marrow key` makes it |
 
 ### First the environment, then what it holds
@@ -96,7 +96,7 @@ gh api 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' -f
 
 Then Settings, Rules: a ruleset for `main` and one for tags `v*`, so that few may push either.
 
-### MACOS_CERTIFICATE_P12 and MACOS_CERTIFICATE_PASSWORD
+### APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD
 
 A Developer ID Application certificate, which the Account Holder of an [Apple Developer
 Program](https://developer.apple.com/programs/enroll) membership makes: Xcode, Settings, Accounts, Manage Certificates, +.
@@ -106,22 +106,22 @@ Program](https://developer.apple.com/programs/enroll) membership makes: Xcode, S
 2. Give both to GitHub. The second command asks for the password:
 
 ```sh
-base64 -i ~/Desktop/certificate.p12 | gh secret set MACOS_CERTIFICATE_P12 --env release
-gh secret set MACOS_CERTIFICATE_PASSWORD --env release
+base64 -i ~/Desktop/certificate.p12 | gh secret set APPLE_CERTIFICATE --env release
+gh secret set APPLE_CERTIFICATE_PASSWORD --env release
 ```
 
 3. Delete the `.p12`, or keep it in the password manager and nowhere else.
 
-### NOTARY_KEY_P8, NOTARY_KEY_ID and NOTARY_ISSUER
+### APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER
 
 A key by which Apple's check of apps (its notary) knows you: [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api), Users and
 Access, Integrations, App Store Connect API, Team Keys, +, with the Developer role. The page shows the issuer's id over the list and
 the key's id in its row. The key is a file that can be downloaded once.
 
 ```sh
-base64 -i ~/Downloads/AuthKey_<its id>.p8 | gh secret set NOTARY_KEY_P8 --env release
-gh secret set NOTARY_KEY_ID --env release
-gh secret set NOTARY_ISSUER --env release
+base64 -i ~/Downloads/AuthKey_<its id>.p8 | gh secret set APPLE_API_KEY --env release
+gh secret set APPLE_API_KEY_ID --env release
+gh secret set APPLE_API_ISSUER --env release
 ```
 
 Then delete the file. A key that may have been seen is revoked on that same page.

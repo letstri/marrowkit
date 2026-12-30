@@ -9,15 +9,15 @@ order: 0
 
 ## Begin
 
-With [Blood installed](/install):
+With [Blood and marrow installed](/install):
 
 ```sh typed=once
-blood new notes
+marrow new notes
 cd notes
 blood run
 ```
 
-That prints a word. [Install](/install) goes on from there to a window.
+A window opens with a small app in it, made of the components, for you to change. [Install](/install) starts from less, and explains each step.
 
 ## Where to go
 

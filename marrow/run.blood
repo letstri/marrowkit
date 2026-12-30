@@ -1,9 +1,9 @@
 namespace marrow
 
 // The command line: `run` is what an app's ship.blood calls, `run_command` reads the command and
-// calls the function that does it. The commands whose work is short are here too: `config`,
-// `build` as a whole and `new`. The rest are in build.blood, mac_sign.blood and mac_package.blood (macOS), doctor.blood, linux.blood, key.blood, feed.blood,
-// pack.blood, add.blood and ci.blood.
+// calls the function that does it. The commands whose work is short are here too: `config`
+// and `build` as a whole. The rest are in build.blood, mac_sign.blood and mac_package.blood (macOS), doctor.blood, linux.blood, key.blood, feed.blood,
+// pack.blood, add.blood and ci.blood; what needs no project, in outside.blood.
 //
 // A command that cannot go on fails with a `Stop`: a sentence, an exit code, and where it
 // helps, the command to run next. `run` prints it.
@@ -11,15 +11,13 @@ namespace marrow
 priv const FLAGS: str = "  --app                   build: the application alone, with no zip, disk image or feed
   --in <folder>           the app's folder, when not this one
   --dist <folder>         where what is made goes, when not the app's dist
-  --identity <name>       who signs; else MARROW_IDENTITY; with --profile the one Developer ID
-                          of this Mac; else ad hoc
-  --key <file>            Linux: the key that signs, else MARROW_KEY, else the one ./marrow key made here
-  --profile <name>        the notary's keychain profile, made with: xcrun notarytool store-credentials <name>
-  --for macos             Linux: make the macOS app here. Then --identity is a .p12 file and --profile a file of
-                          an App Store Connect key, both of yours alone
-  --password-file <file>  with it: the file that holds the .p12's password, else MARROW_PASSWORD_FILE
-  --parts <file>          with it, once: the archive of what only a Mac may make, else MARROW_PARTS
+  --identity <name>       who signs, of the Developer IDs in the keychain; else the only one there
+  --profile <name>        a keychain profile Apple is asked with, made once with: xcrun notarytool store-credentials <name>
   --keychain <path>       the keychain that holds them, when not the login keychain
+  --ad-hoc                sign for this Mac alone, whatever certificate there is
+  --key <file>            Linux: the key that signs, else MARROW_KEY, else the one ./marrow key made here
+  --for macos             Linux: make the macOS app here
+  --parts <file>          with it, once: the archive of what only a Mac may make, else MARROW_PARTS
   --build-number <n>      else the count of commits
   --channel <name>        the channel released to, when not the description's
   --notes <file>          what is new, as plain text in the feed
@@ -29,8 +27,14 @@ priv const FLAGS: str = "  --app                   build: the application alone,
   --force                 ci: write marrow's workflow over one that was changed by hand
   --no-timestamp          sign without Apple's clock, to try things with no network: the notary refuses it
 
-Every command prints what it runs. marrow takes no password or token, a key only as a file's name, and needs no account of ours.
-Of the keychain it asks for the names of your certificates, in doctor when --profile or --identity asks, and where it has to pick one."
+Signing takes these variables too, a file's path or what is in it as base64:
+  APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD               a Developer ID Application, exported as .p12
+  APPLE_SIGNING_IDENTITY                                      as --identity
+  APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER           an App Store Connect key, to ask Apple with; or
+  APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID        an Apple ID; or
+  APPLE_KEYCHAIN_PROFILE, APPLE_KEYCHAIN                      as --profile and --keychain
+
+Every command prints what it runs, and no secret. ./marrow doctor says how a build would be signed."
 
 priv fn usage() -> str {
     let out = "marrow: from a program written in Blood to an application people install, on macOS and on Linux\n\n"
@@ -56,20 +60,28 @@ priv fn usage() -> str {
 pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
     let verb = if args.is_empty() { "help" } else { args[0].clone() }
-    let json = args.contains("--json")
-    try { run_command(app, verb, args)?; 0u8 } catch { Stop { why, code, next, cause, kind } => {
-        if json {
-            say("{\"ok\": false, \"code\": ${code}, \"error\": ${quote(why)}, \"next\": ${quote(next)}${if cause.is_empty() { "" } else { ", \"cause\": ${quote(cause)}, \"kind\": ${quote(kind)}" }}}")
-        } else {
-            std.sys.Stdio.eprintln("marrow: ${why}")
-            if !next.is_empty() { std.sys.Stdio.eprintln("next: ${next}") }
-        }
-        code
-    } }
+    ended(verb, try { run_command(app, verb, args)?; 0u8 } catch { Stop { why, code, next, cause, kind } => stopped(args, Stop { why, code, next, cause, kind }) })
+}
+
+/// Tells how a command ended, and gives its code.
+priv fn ended(verb: str, code: u8) -> u8 needs { std.sys.Fs, std.sys.Env } {
+    tell("{\"ended\":${std.json.encode(verb)},\"code\":$code}")
+    code
+}
+
+/// Says why a command stopped, on stderr or with `--json` as a line of it on stdout, and gives the exit code.
+priv fn stopped(args: Vec<str>, s: Stop) -> u8 needs { std.sys.Stdio } {
+    if args.contains("--json") {
+        say("{\"ok\": false, \"code\": ${s.code}, \"error\": ${quote(s.why)}, \"next\": ${quote(s.next)}${if s.cause.is_empty() { "" } else { ", \"cause\": ${quote(s.cause)}, \"kind\": ${quote(s.kind)}" }}}")
+    } else {
+        std.sys.Stdio.eprintln("marrow: ${s.why}")
+        if !s.next.is_empty() { std.sys.Stdio.eprintln("next: ${s.next}") }
+    }
+    s.code
 }
 
 /// The flags that take a value.
-const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--for", "--password-file", "--parts", "--kit", "--rev"]
+const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--for", "--parts"]
 
 /// The commands that make or sign something for one system, so the app has to be for that system.
 const FOR_ONE_SYSTEM: Vec<str> = ["build", "pack", "sign", "notarize", "package", "rollback"]
@@ -103,17 +115,16 @@ priv fn run_command(
     if verb == "help" || verb == "--help" || verb == "-h" { return say(usage()) }
     if verb == "doctor" { return doctor_command(app, args)? }
     if verb == "tools" { return tools(target_system(args)? == .Mac)? }
-    refuse_old_verb(verb)?
 
     let c = context(args)?
     if verb == "key" { return make_key(app, c)? }
     if FOR_ONE_SYSTEM.contains(verb) { require_system(app, c)? }
     if verb == "build" || verb == "pack" { require_buildable(c)? }
-    let profile = flag_value(args, "--profile")
-    let who = signer(app, c, verb, profile)?
-    if !profile.is_empty() && args.contains("--no-timestamp") {
-        fail Stop { why: "the notary refuses a signature with no timestamp", code: 2 }
-    }
+    let plan = plan_for(app, c, verb)?
+    let keys = if verb == "config" { Keys { c: c.clone(), who: plan.who.clone(), profile: "" } } else { take_keys(c, plan)? }
+    defer { close_keys(keys.folder) }
+    c = keys.c.clone()
+    let (who, profile) = (keys.who.clone(), keys.profile.clone())
     if !launcher_is_current(c) {
         std.sys.Stdio.eprintln("marrow: ./marrow is not the one this version writes: ./marrow launcher makes it again")
     }
@@ -123,9 +134,11 @@ priv fn run_command(
         "build" => {
             if args.contains("--app") {
                 build(app, c)?
-                say("made ${bundle(app, c)}${if linux { "" } else { ", signed ad hoc" }}")
+                say("made ${bundle(app, c)}${if linux { "" } else { ", signed ad hoc: it opens on this Mac only" }}")
             } else {
                 build_all(app, c, who, profile)?
+                let signed = if who == "-" { "none" } else if linux { "key" } else if plan.certificate { "variables" } else { "keychain" }
+                tell("{\"built\":\"${if linux { "linux" } else { "mac" }}-${facts(app, c).arch}\",\"signed\":\"$signed\",\"notarized\":${!profile.is_empty()}}")
             }
         },
         "pack" => pack(app, c)?,
@@ -141,15 +154,14 @@ priv fn run_command(
             summary(app, c, if linux { "-" } else { who }, profile)?
         },
         "rollback" => rollback(app, c, who)?,
-        "config" => config(app, c, who)?,
-        "new" => new_app(app, c)?,
+        "config" => config(app, c, plan)?,
         "ci" => {
             // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
             let top = capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
             let file = ci(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/ci", args.contains("--force"))?
             ci_next(c.dir, file)
         },
-        "add" => add(app, c)?,
+        "add" => add(c, "")?,
         "launcher" => {
             write_launcher(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
             say("wrote ${c.dir}/marrow")
@@ -170,7 +182,7 @@ priv fn doctor_command(app: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Pro
     } else if on_linux() {
         doctor_linux(key_path(app, context(args)?))
     } else {
-        doctor(flag_value(args, "--profile"), flag_value(args, "--identity"), flag_value(args, "--keychain"))
+        doctor(args)
     }
     if !fine { fail Stop { why: "this machine cannot build yet (above)", code: 2 } }
     if args.contains("--json") { say("{\"ok\": true, \"kind\": ${quote(kind.name())}}") }
@@ -188,45 +200,27 @@ priv fn require_buildable(c: Ctx) needs { std.sys.Fs } fails { Stop } {
     }
 }
 
-/// Who signs: on Linux the path of the app's key, on a Mac the name of an identity (a .p12 file
-/// when the macOS app is made on Linux). "-" means nobody: an ad hoc signature, or none.
+/// How a command signs. A Linux app is signed with its own key, whose file `who` then is; `build --app` leaves the application ad
+/// hoc, as what signs nothing is.
 ///
-/// Notarizing a package (`--profile` with anything but `notarize`) and `rollback` only work
-/// with a Developer ID. Given none, a Mac picks the one in the keychain; anywhere else, and
-/// when "-" was asked for by name, the command stops. Nothing else looks for an identity:
-/// without a profile a release is ad hoc, on every Mac alike.
-priv fn signer(
-    app: App,
-    c: Ctx,
-    verb: str,
-    profile: str,
-) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    // A macOS app made on Linux.
-    let away = c.makes == .Mac && on_linux()
-    let who = if c.makes == .Linux { key_path(app, c) } else { identity(c) }
-    if away && who != "-" && !who.starts_with("/") { who = "${c.dir}/${who}" }
-    let needs_developer_id = (!profile.is_empty() && verb != "notarize") || verb == "rollback"
-    if who != "-" || !needs_developer_id { return who }
-    if away { fail Stop { why: "that needs --identity, the .p12 file of a Developer ID", code: 2 } }
-    if on_linux() { return who }
-    if flag_value(c.args, "--identity") == "-" {
-        fail Stop { why: "the notary refuses, and apps do not believe, what no Developer ID signed", code: 2 }
+/// What people install by, `rollback`'s feed, is believed from a Developer ID alone.
+priv fn plan_for(app: App, c: Ctx, verb: str) -> Signing needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    if c.makes == .Linux { return Signing { who: key_path(app, c) } }
+    if !(verb is "build" | "sign" | "notarize" | "package" | "rollback" | "config") || c.args.contains("--app") { return Signing {} }
+    if verb == "notarize" { return plan_check(c)? }
+    let plan = plan_signing(c)?
+    if verb == "sign" || verb == "rollback" { plan.check = .None }
+    if plan.who == "-" {
+        if verb == "rollback" || !flag_value(c.args, "--profile").is_empty() {
+            fail Stop { why: "that needs a Developer ID Application to sign with, and there is none", code: 2, next: "./marrow doctor says how to get one" }
+        }
+        return plan
     }
-    only_developer_id(c)?
-}
-
-/// The verbs marrow had before, each stopped with the one line that says what to type now.
-/// They are refused before anything is read or made, so an old script puts nothing out.
-priv fn refuse_old_verb(verb: str) fails { Stop } {
-    match verb {
-        "release" => fail Stop { why: "release is marrow build now: it builds, signs, notarizes and packages", code: 2 },
-        "publish" => fail Stop {
-            why: "there is no publish: gh release create v<version> --draft dist/<files> makes the draft on GitHub",
-            code: 2,
-        },
-        "dev" => fail Stop { why: "there is no dev: blood run runs the program from its source", code: 2 },
-        _ => {},
+    if c.args.contains("--no-timestamp") && plan.check != .None {
+        if !flag_value(c.args, "--profile").is_empty() { fail Stop { why: "the notary refuses a signature with no timestamp", code: 2 } }
+        plan.check = .None
     }
+    plan
 }
 
 /// build: build, sign, notarize and package, each step only when there is something to do it
@@ -330,9 +324,9 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
     say(sh(["du", "-sh", "${app.name}.app", artifact(app, f, "zip"), artifact(app, f, "dmg")], c.dist)?.trim())
     say(read("${c.dist}/SHA256SUMS.txt")?.trim())
     if who == "-" {
-        say("Signed ad hoc: ${if on_linux() { "a Mac refuses it when downloaded" } else { "it opens on this Mac. On another Mac, downloaded, macOS refuses it" }} until its owner allows it in System Settings, Privacy & Security, Open Anyway. For other people: --identity and --profile.")
+        say("Signed ad hoc: ${if on_linux() { "a Mac refuses it when downloaded" } else { "it opens on this Mac. On another Mac, downloaded, macOS refuses it" }} until its owner allows it in System Settings, Privacy & Security, Open Anyway. For other people: ./marrow doctor.")
     } else if profile.is_empty() {
-        say("Signed as ${who}, not notarized: macOS still refuses it when downloaded. Add --profile.")
+        say("Signed as ${who}, not notarized: macOS still refuses it when downloaded. ./marrow doctor says what Apple is asked with.")
     } else {
         say("Signed as ${who}, notarized and stapled: it opens on any Mac it supports.")
     }
@@ -341,7 +335,7 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
     } else if who != "-" { say("It will not update itself: ship.blood gives no base_url, the https folder of any host of yours.") }
 }
 
-priv fn config(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn config(app: App, c: Ctx, plan: Signing) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     check(app, c)?
     let f = facts(app, c)
     say("app        ${app.name} (${app.id})")
@@ -352,7 +346,7 @@ priv fn config(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, 
     say("files      ${files[0]}, ${files[1]}")
     say("feed       ${feed_name(app, f)}")
     say("systems    ${std.text.join(app.systems.map(|s| s.name().clone()), ", ")}")
-    say("signs ${if f.system == .Mac { "as  " } else { "with" }} $who")
+    say("signs ${if f.system == .Mac { "as  " } else { "with" }} ${if plan.certificate { "the certificate in APPLE_CERTIFICATE" } else { plan.who }}")
     for r in app.resources {
         let there = if is_pattern(r.from) { !files_matching(c.dir, r.from).is_empty() } else { exists("${c.dir}/${r.from}") }
         say("resource   ${r.from}${if there { "" } else { " (not there yet: it is looked for after the before-build hook)" }}")
@@ -370,207 +364,3 @@ priv fn config(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, 
 }
 
 priv fn quote(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")}\"" }
-
-priv fn drop_lines(text: str, holding: str) -> str {
-    let out = ""
-    for line in text.lines() {
-        if line.contains(holding) { continue }
-        out.push(line)
-        out.push("\n")
-    }
-    out
-}
-
-/// A folder's name as a program's: small letters and digits, everything else an underscore.
-priv fn program_name(folder: str) -> str {
-    let out = ""
-    for ch in folder.lower().chars() {
-        let plain = (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57)
-        if plain { std.text.push_char(mut out, ch) } else { out.push("_") }
-    }
-    out
-}
-
-/// The folder a command makes something in, its first word after verb; next is how the command is written.
-priv fn target_folder(c: Ctx, verb: str, next: str) -> str needs { std.sys.Env } fails { Stop } {
-    if c.args.len() < 2 || c.args[1].starts_with("--") {
-        fail Stop { why: "marrow $verb needs a folder", code: 2, next: next.clone() }
-    }
-    // ./marrow works in the app's folder; a folder named from where the person stands is still theirs.
-    if c.args[1].starts_with("/") { c.args[1].clone() } else { "${std.sys.Env.var("MARROW_FROM") ?? c.dir}/${c.args[1]}" }
-}
-
-/// Whether a name would end the string it is to stand in, in an app's source.
-priv fn breaks_string(name: str) -> bool { name.contains("\"") || name.contains("\\") || name.contains("$$") }
-priv const NOT_IN_SOURCE: str = "the name stands in the app's source: leave quotes, backslashes and dollar signs out of it"
-
-/// Where an app fetches MarrowKit from: its repository, the commit, and the folder in it that holds the packages ("" or with a slash at its end).
-priv struct Source { url: str, rev: str, path: str }
-
-/// The clone this runs in, or --kit and --rev.
-priv fn source(c: Ctx) -> Source needs { std.sys.Fs, std.sys.Process } fails { Stop } {
-    let all = "${c.dir}/../../all"
-    if !exists("$all/package.blood") {
-        fail Stop { why: "marrow ${c.args[0]} runs in a clone of MarrowKit, from its example", code: 2 }
-    }
-    let url = flag_value(c.args, "--kit")
-    let rev = flag_value(c.args, "--rev")
-    if url.is_empty() {
-        // Where the clone is from, when every machine can fetch this commit there; else the clone
-        // itself. An address with a name or a token in it is not written down.
-        let origin = capture(["git", "remote", "get-url", "origin"], c.dir).trim().clone()
-        let pushed = rev.is_empty() && !capture(["git", "branch", "-r", "--contains", "HEAD"], c.dir).trim().is_empty()
-        url = if pushed && origin.starts_with("https://") && !origin.contains("@") {
-            origin
-        } else {
-            "file://${capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}"
-        }
-    }
-    if rev.is_empty() { rev = capture(["git", "rev-parse", "HEAD"], c.dir).trim() }
-    let path = capture(["git", "rev-parse", "--show-prefix"], all).trim()
-    if path.ends_with("/") { path = path[0..path.len() - 1].clone() }
-    Source { url, rev, path: path[0..path.len() - 3].clone() }
-}
-
-/// The app in dir locked: what it fetches is fetched once.
-priv fn lock_packages(dir: str, local: bool) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let words: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE"]
-    if local { words.push("BLOOD_PKG_ALLOW_LOCAL=1") }
-    for w in ["blood", "pkg", "lock"] { words.push(w.clone()) }
-    run_live(words, dir)?
-}
-
-/// What `marrow new` names the new app: its package, its title and its identifier.
-priv struct NewApp { pkg: str, title: str, id: str }
-
-/// Copies this app (MarrowKit's example) to `dest` as a new app: every .blood file of the
-/// folder and of its kit/, without the gallery and the site's pages, with the namespace, the
-/// name, the id and the URL scheme changed to the new app's; then the fonts and the icon.
-priv fn copy_example(
-    app: App,
-    c: Ctx,
-    dest: str,
-    new: NewApp,
-) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let home = "${c.dir}/../.."
-    let _ = sh(["mkdir", "-p", "${dest}/kit"], "")?
-    for folder in ["", "kit/"] {
-        let entries = try { std.sys.Fs.list("${c.dir}/${folder}")? } catch { std.sys.IoError { .. } => fail Stop { why: "${c.dir}/${folder} cannot be listed" } }
-        for e in entries {
-            let n = e.name.clone()
-            if !n.ends_with(".blood") || n == "package.blood" || n == "gallery.blood" || n == "site.blood" || n == "site_tests.blood" {
-                continue
-            }
-            let text = read("${c.dir}/${folder}${n}")?
-            if text.starts_with("namespace ${c.exe}") { text = "namespace ${new.pkg}${text[10 + c.exe.len()..text.len()]}" }
-            if n == "main.blood" { text = drop_lines(text, "site").replace("\"${app.name}\"", "\"${new.title}\"") }
-            // Its own name and address, and its fonts where the new app keeps them: beside it.
-            if n == "ship.blood" {
-                text = text.replace("name: \"${app.name}\"", "name: \"${new.title}\"").replace("makes ${app.name} an", "makes ${new.title} an").replace("from: \"../../fonts\"", "from: \"fonts\"")
-            }
-            text = text.replace(app.id, new.id)
-            if n == "ship.blood" { for s in app.schemes { text = text.replace("\"$s\"", "\"${new.pkg.replace("_", "-")}\"") } }
-            write_file("${dest}/${folder}${n}", text)?
-        }
-    }
-    let fonts = if exists("${c.dir}/fonts") { "${c.dir}/fonts" } else { "${home}/fonts" }
-    let _ = sh(["cp", "-R", fonts, "${dest}/fonts"], "")?
-    if !app.icon.is_empty() { let _ = sh(["cp", "${c.dir}/${app.icon}", "${dest}/${app.icon}"], "")? }
-}
-
-/// new: a new app in another folder. It is a copy of this app (run from MarrowKit's example,
-/// that is an app with the whole kit), or with --bare a single window on Blood's ui alone.
-///
-/// Steps: the folder and the names, the sources, package.blood pinned to this clone's commit,
-/// ./marrow, .gitignore, the workflow, AGENTS.md, and last the lock, which fetches everything.
-priv fn new_app(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let dest = target_folder(c, "new", "marrow new <folder> --name <Name> --id <com.example.name>")?
-    if exists(dest) { fail Stop { why: "${dest} is there already", code: 2 } }
-    let pkg = program_name(last_name(dest))
-    if pkg.is_empty() || !lower(pkg.byte(0)) {
-        fail Stop { why: "the folder's name starts with a letter: it names the program", code: 2 }
-    }
-    let title = flag_value(c.args, "--name")
-    if title.is_empty() { title = last_name(dest) }
-    if breaks_string(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
-    let id = flag_value(c.args, "--id")
-    if id.is_empty() { id = "com.example.${pkg.replace("_", "-")}" }
-    let from = source(c)?
-    let pin = quoted(read("${capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim()}/workspace.blood")?, "toolchain")
-    let _ = sh(["mkdir", "-p", dest.clone()], "")?
-    let bare = c.args.contains("--bare")
-    if bare {
-        write_file("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", title))?
-        write_file("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", title).replace("{id}", id))?
-    } else {
-        copy_example(app, c, dest, NewApp { pkg: pkg.clone(), title: title.clone(), id: id.clone() })?
-    }
-    let manifest = if bare { BARE_MANIFEST } else { MANIFEST }
-    write_file("${dest}/package.blood", manifest.replace("{pkg}", pkg).replace("{pin}", pin).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", if bare { "${from.path}marrow" } else { from.path }))?
-    let local = from.url.starts_with("file://")
-    write_launcher(dest, pkg, local)?
-    write_file("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n")?
-    let _ = ci([System.Mac], dest, dest, "${dest}/dist/.marrow/ci", false)?
-    write_file("${dest}/AGENTS.md", AGENTS.replace("{title}", title).replace("{made}", if bare { "on Blood's own `ui`. `blood guide` is the language, `blood guide ui` its windows." } else { "on MarrowKit. `blood guide` is the language; `kit/README.md` the components." }))?
-    // The lock: the kit at that commit and Blood's own packages, fetched once.
-    lock_packages(dest, local)?
-    say("")
-    say("${title} is in ${dest}. There:")
-    say("  blood run           run it")
-    say("  ./marrow build      dist/${title}.app, its zip and its disk image")
-}
-
-priv const MANIFEST: str = "Package {
-    name: \"{pkg}\"
-    version: \"0.1.0\"
-    entry: \"{pkg}.main\"
-    toolchain: \"{pin}\"
-    deps: [
-        Dep { name: \"rx\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}rx\" } }
-        Dep { name: \"route\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}route\" } }
-        Dep { name: \"flow\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}flow\" }, caps: [.Fs, .Process] }
-        Dep { name: \"prim\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}prim\" } }
-        Dep { name: \"native\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}native\" }, caps: [.Process, .Env] }
-        Dep { name: \"update\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}update\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Dep { name: \"marrow\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}marrow\" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-        Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }
-        Dep { name: \"ui.app\", source: .Blood, allow_ffi: true }
-        Dep { name: \"motion\", source: .Blood }
-        Dep { name: \"md\", source: .Blood }
-    ]
-    test_deps: [Dep { name: \"probe\", source: .Git { url: \"{url}\", rev: \"{rev}\", path: \"{path}probe\" } }]
-}
-"
-
-/// What a new app's AGENTS.md says of shipping: written for an agent, which cannot ask.
-priv const AGENTS: str = r#"# {title}
-
-A native macOS app in Blood, {made}
-
-## Build and ship
-
-Everything goes through `./marrow` in this folder. It prints each command it runs, asks no question,
-and takes no password, key or token. `ship.blood` is the one description of the application;
-`package.blood` holds its version.
-
-| To | Run | Leaves |
-|---|---|---|
-| run it from source | `blood run` | a window |
-| check this Mac | `./marrow doctor` | what is missing, each with how to get it |
-| see what will be built | `./marrow config` | the description, the file names, Info.plist |
-| build and package here | `./marrow build` | `dist/{title}.app`, a zip, a dmg, `SHA256SUMS.txt`, the feed |
-| build for another to sign | `./marrow pack` | `dist/packed/<target>`, unsigned, with `plan.json` |
-| build on GitHub | `gh workflow run build.yml`, then `gh run watch` | a run with its files; `gh run download` brings them |
-
-Rules for an agent:
-
-- Read exit codes: 0 done, 1 a step or the build failed, 2 refused before anything was made (the message
-  says what to change), 3 not signed in, 4 the other side cannot be reached (repeat the command).
-- With `--json` a failure is one more line on stdout, `{"ok": false, "code", "error", "next"}`. `next` is what to
-  run next.
-- A build on GitHub is made from a pushed commit. Commit and push first.
-- You may build and package (`./marrow build`). Do not sign with `--identity` or `--profile`,
-  start a signed run, or publish a draft unless the person asked for exactly that: those reach other people.
-- Never read, print or store a certificate, a key or a token, and never put one in a file here.
-- After changing `ship.blood`, run `./marrow config`: a wrong field is reported with its line.
-"#

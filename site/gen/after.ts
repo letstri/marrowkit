@@ -49,7 +49,7 @@ for (const { path } of pages) {
 }
 
 // A command a page shows is one that marrow has.
-const verbs = new Set([...read("marrow/launcher.blood").matchAll(/Command \{ name: "([\w-]+)/g)].map((m) => m[1]))
+const verbs = new Set([...read("marrow/launcher.blood").matchAll(/Command \{ name: "([\w-]+)/g), ...read("marrow/outside.blood").matchAll(/^ {8}"(\w+)" =>/gm)].map((m) => m[1]))
 for (const f of files("site/pages")) for (const [, word] of read(f).matchAll(/^(?:[\w./]*\/)?marrow (\w+)/gm)) must(verbs.has(word), `${f}: marrow has no command ${word}`)
 
 // A page's text is in its file, for a reader with no JavaScript, and its twin beside it.

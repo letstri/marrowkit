@@ -28,9 +28,7 @@ In your app's folder. This adds `route`; every package's page has its own comman
 
 {{adding route}}
 
-- `--path` is the package.
-- `--branch=main` takes the newest. `package.lock` then keeps that very version until you run `blood pkg update`.
-- `--caps`, where a command has it, is what the package may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
+`package.blood` then names it, at the same version as the rest you have of MarrowKit, with what it may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
 
 Your code then calls it by its name, with nothing to import: `route.History.new(…)`.
 

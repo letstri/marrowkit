@@ -56,14 +56,14 @@ What we do not do, and would refuse: fetch an SDK, take a `.tbd` from one, use o
 ```text
 sudo apt-get install clang lld llvm imagemagick openssl zip curl perl git    # or: ./marrow tools --for macos
 ./marrow doctor  --for macos --parts <archive>     # what is missing; the archive is kept, so it is named once
-./marrow build --for macos                       # signed ad hoc
-./marrow build --for macos --identity maker.p12 --password-file maker.password --profile notary.json
+./marrow build --for macos                       # signed when the variables below are there, else ad hoc
 ```
 
-- **`--parts`** is the archive of the parts for the app's version of Blood. marrow knows it by its SHA-256 and takes no other; for a version it has none of it says so and stops.
-- **`--identity`** is the Developer ID Application certificate with its key, as Keychain Access exports it (`.p12`); **`--password-file`** a file that holds its password.
-- **`--profile`** is an App Store Connect key in one file, made once: `rcodesign encode-app-store-connect-api-key -o notary.json <issuer id> <key id> AuthKey_<key id>.p8`.
-- Each of the three has to be a file of its owner alone (mode 600): marrow refuses one that others can read. `MARROW_IDENTITY`, `MARROW_PASSWORD_FILE` and `MARROW_PARTS` name them too.
+- **`--parts`** is the archive of the parts for the app's version of Blood. marrow knows it by its SHA-256 and takes no other; for a version it has none of it says so and stops. `MARROW_PARTS` names it too.
+- **`APPLE_CERTIFICATE`** and **`APPLE_CERTIFICATE_PASSWORD`** are the Developer ID Application certificate with its key, as Keychain Access exports it (`.p12`), a path or base64.
+- **`APPLE_API_KEY`**, **`APPLE_API_KEY_ID`** and **`APPLE_API_ISSUER`** are an App Store Connect key. An Apple ID or a keychain profile is for a Mac alone.
+
+What is made of them for the run is in a folder only its owner can read, removed at the end.
 
 An app with C or Objective-C **of its own** for macOS (`c_sources` under `macos` or `common` in `package.blood`) is refused with that reason: its code reads Apple's
 headers, so only a Mac may compile it. The way on is a Mac, or a runner that is one. A dependency with such code is refused by the wrapper when Blood comes to it.

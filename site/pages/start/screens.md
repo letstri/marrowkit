@@ -15,7 +15,7 @@ Skip this page if your app has one screen.
 `route` gives each screen an address, as a website has, and remembers the way back.
 
 ```sh typed=step
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=route --branch=main
+marrow add route textarea
 ```
 
 ## Name the screens

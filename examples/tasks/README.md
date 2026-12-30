@@ -16,7 +16,7 @@ Read the files in this order:
 | `core_tests.blood` | what the core does with each message |
 | `app_tests.blood` | the window's tests, which type and press as a person does (`probe`) |
 | `specimens_tests.blood` | holds every component to the same behaviour (`probe`) |
-| `gallery.blood`, `site.blood`, `site_tests.blood` | the kit's components in one window, that window and the app's written to files (`snap`), and their tests; an app needs none of them |
+| `gallery.blood`, `aligned_tests.blood`, `site.blood`, `site_tests.blood` | the kit's components in one window, that window and the app's written to files (`snap`), and their tests; an app needs none of them |
 | `ship.blood`, `icon.png`, `marrow` | what it is as an application, its icon, and the command that builds it: `./marrow build` |
 | `kit/` | its own copy of the kit, as any app has |
 
@@ -37,15 +37,8 @@ The tasks are kept in `.tasks/tasks.json` in the folder it runs in, and by the a
 
 ## Starting from it
 
-One command makes a copy with a name, an icon, a workflow and a lock of its own:
-`examples/tasks/marrow new ~/code/myapp --name "My App" --id com.example.myapp`, after `blood pkg fetch` once.
-
-Without the gallery and the static frames it is a smaller start:
-
-```text
-rm gallery.blood site.blood site_tests.blood
-sed -i '' '/site/d' main.blood      # on macOS
-```
+`marrow new myapp` makes a copy with a name, an icon, a workflow and a lock of its own, and with the components it uses alone. The gallery and the
+static frames stay here.
 
 ## The static frames
 

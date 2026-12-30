@@ -72,6 +72,7 @@ test "the view answers the keyboard and the pointer as people expect" {
 | words | `probe.shows(p.scene, "Saved")`, `probe.texts(p.scene)` |
 | what a press would reach | `probe.hit(p.scene, x, y)`, `probe.reach(p.scene, id)` (a point where a press reaches it) |
 | the Tab stops | `probe.stops(p.scene)` |
+| what stands on one line | `probe.misaligned(p.scene, faces, meant)`, `probe.table(…)`: baselines, icons and heights that are off, in pixels at 1x and 2x (draw with a `FaceText`) |
 | ink | `probe.alpha(p.scene, id)`, `probe.contrast(0x000000, 0xffffff)`, `probe.frame(p.scene)` for runs and quads |
 
 Everything else is `p.scene`, a plain `ui.Scene`.

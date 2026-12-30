@@ -17,12 +17,14 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | `route` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
 | `kit/`, `fonts/` | what an app copies; in namespace `app` here |
 | `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
-| `proof/` | what takes more than one program to prove: a release, an update, an app with none of the kit, the install page as it is written |
+| `proof/` | what takes more than one program to prove: a new app and its components, a release, an update, an app with none of the kit, the install page as it is written |
+| `release/` | the archive an app's components come from |
 | `site/` | the documentation: `pages/` is written, the rest is read from the source at each build |
 
 | After changing | Run |
 |---|---|
 | `kit/` | `for e in tasks panes; do for f in kit/*.blood; do sed "1s/^namespace .*/namespace $e/" "$f" > "examples/$e/$f"; done; done` |
+| `kit/`, `fonts/`, `examples/tasks`, a component's line in `site/desk/shown.blood` | `node release/archive.ts`, and commit `marrow/kit_sum.blood`: the archive `marrow new` and `marrow add` copy from |
 | the kit, a package or the tasks example | in `site/` on a Mac, `pnpm draw`, and commit `drawn.json.gz` and the picture |
 | `install.sh`, newer from Blood | put it between the quotes in `marrow/scripts.blood` |
 | what `marrow` or `update` does on Linux | `sh proof/linux.sh`, in Docker: minutes, so it is apart from the gate |
@@ -135,5 +137,5 @@ something in the app, what an app writes for it in `site/desk/used.blood`.
 ## Commits and releases
 
 One change a commit, its message a sentence saying what is now true. A release is: the version
-moved (rule 7), `sh check.sh` green on `main`, the README's install lines moved from `branch: "main"` to
+moved (rule 7), `sh check.sh` green on `main`, the [kit's archive](docs/SHIPPING.md#the-kits-archive) served, the README's install lines moved from `branch: "main"` to
 that tag, and the tag `v<version>` pushed.

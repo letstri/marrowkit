@@ -8,15 +8,13 @@ step: yes
 
 Until now the app ran from its folder. An application runs from anywhere, so it has to carry its fonts and keep its notes in a place of their own.
 
-## Add the packages
+## Add a package
 
 ```sh typed=step
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=native --branch=main --caps=Process,Env
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=update --branch=main --caps=Fs,Process,Env,Clock,Random,Stdio
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=marrow --branch=main --caps=Fs,Process,Env,Clock,Random,Stdio
+marrow add native
 ```
 
-`native` knows where an application's files are. `marrow` builds and packs it. `update` is there because `marrow` needs it; [Update it](/start/updates) uses it.
+`native` knows where an application's files are.
 
 ## Find its files
 
@@ -35,7 +33,7 @@ blood pkg add https://github.com/wannabespace/marrowkit.git --path=marrow --bran
 
 ## Describe it
 
-Here is `main.blood` with those lines, and a new file. `ship.blood` is the app's name, its identifier and what goes inside.
+`ship.blood` is the app's name, its identifier and what goes inside. Both files:
 
 {{files 8-pack}}
 
@@ -43,12 +41,8 @@ Here is `main.blood` with those lines, and a new file. `ship.blood` is the app's
 
 ## Build it
 
-The first line writes `./marrow`, the command you use from now on. The second keeps what it makes out of Git.
-
 ```sh typed=step
-blood run notes.ship.main -- launcher
-echo dist/ >> .gitignore
-./marrow build
+marrow build
 ```
 
 ```text typed=tree

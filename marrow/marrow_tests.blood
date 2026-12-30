@@ -172,7 +172,7 @@ test "the workflow pins its actions and asks for no more than it needs" {
     }
     assert text.contains("\npermissions:\n  contents: read\n") && !text.contains("pull_request:")
     // No place is left unfilled.
-    assert text.contains("security delete-keychain")
+    for name in SECRETS { if name != "APPLE_APP_SPECIFIC_PASSWORD" { assert text.contains("secrets.$name }}") } }
     for hole in ["{start}", "{fetch}", "{keep}", "{within}", "{at}", "{pin}"] { assert !text.contains(hole) }
 }
 
@@ -317,4 +317,39 @@ test "an app for Linux is built on Linux, and signed where nothing is built" {
     assert !alone.contains("macos-26") && !alone.contains("NOTARY") && alone.contains("needs: [linux, linux-signed]") && alone.contains("MARROW_LINUX_KEY")
     let mac = workflow("", [System.Mac])
     assert !mac.contains("linux") && !mac.contains("Linux") && !mac.contains("targets")
+}
+/// One file as a ustar holds it, a byte of its head set to something else.
+priv fn one_file(name: str, body: str, at: u64, byte: u8) -> Vec<u8> {
+    let all = ustar_head(Entry { name: name.clone(), len: body.len() }, 0) ?? []
+    all[at] = byte
+    all.push_bytes(std.bytes.of_str(body))
+    all.push_bytes(Vec.filled<u8>((RECORD - body.len() % RECORD) % RECORD + 2 * RECORD, 0))
+    all
+}
+
+test "an archive of the kit holds plain files of a kit and nothing else" {
+    assert read_ustar(one_file("kit/button.blood", "namespace app\n", 0, 107)) is .Ok(l) && l.len() == 1 && l[0].0 == "kit/button.blood" && l[0].1 == std.bytes.of_str("namespace app\n")
+    for name in ["../a", "/etc/hosts", "kit/../../a", "kit/.a", "kit/a/b", "bin/a", "kit/", "a"] {
+        assert read_ustar(one_file(name, "x", 0, name.byte(0))) is .Err(_)
+    }
+    // A link, a length that is no number, one past the end, a prefix to the name.
+    for (at, byte) in [(156u64, 50u8), (124, 65), (125, 55), (345, 47)] { assert read_ustar(one_file("kit/a.blood", "x", at, byte)) is .Err(_) }
+    assert read_ustar([]) is .Err(_)
+}
+
+test "kit.lock tells a file a person changed from one nobody did" {
+    let (old, ours, mine) = (std.bytes.of_str("a"), std.bytes.of_str("b"), std.bytes.of_str("c"))
+    assert standing_of(.None, ours, "") == .Absent && standing_of(.Some(ours.clone()), ours, "") == .Same
+    assert standing_of(.Some(old.clone()), ours, sum_of_bytes(old)) == .Older
+    assert standing_of(.Some(mine.clone()), ours, sum_of_bytes(ours)) == .Kept
+    assert standing_of(.Some(mine.clone()), ours, sum_of_bytes(old)) == .Changed && standing_of(.Some(mine.clone()), ours, "") == .Changed
+    let files: Vec<(str, str)> = [("kit/a.blood", "1"), ("fonts/b.ttf", "2")]
+    assert locked(kit_lock(files)) == [("fonts/b.ttf", "2"), ("kit/a.blood", "1")]
+}
+
+test "a wrong name gets the nearest there is, and a strange one none" {
+    let names: Vec<str> = ["button", "dialog", "table", "tabs", "tree"]
+    for t in [("buton", "button"), ("dialogue", "dialog"), ("tabel", "table"), ("tab", "tabs"), ("spreadsheet", ""), ("", "")] {
+        assert nearest(t.0, names) == t.1
+    }
 }

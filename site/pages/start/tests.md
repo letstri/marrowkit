@@ -13,7 +13,7 @@ You can come back to this page later. Nothing after it depends on it.
 `probe` finds a control by its name, presses it and types, with no window on the screen. `--test` keeps it out of the app itself.
 
 ```sh typed=step
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=probe --branch=main --test
+marrow add probe
 ```
 
 ## Write a test

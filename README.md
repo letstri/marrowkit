@@ -9,21 +9,28 @@ Documentation: https://marrowkit.com. An app made with it, whole and open: [Fina
 
 ## A new app
 
-In a clone of this repository, with Blood on the PATH ([every step](https://marrowkit.com/install)):
+With Blood and [marrow installed](https://marrowkit.com/install):
 
 ```text
-blood pkg fetch
-examples/tasks/marrow new ~/code/notes --name Notes --id com.example.notes
-cd ~/code/notes
-blood run           # the window, from source
-./marrow build      # dist/Notes.app, a zip and a disk image
+marrow new notes
+cd notes
+blood run             # the window, from source
+marrow add table      # one more component, with what it needs
+marrow build          # dist/Notes.app, a zip and a disk image
 ```
 
-It is a copy of [examples/tasks](examples/tasks), written to be read. [examples/panes](examples/panes) is tabs and splits.
+It is a copy of [examples/tasks](examples/tasks), written to be read; `--bare` gives one window on Blood's `ui`. [examples/panes](examples/panes) is tabs and splits.
 
 ## In an app that exists
 
-`package.blood`:
+In its folder, with nothing to set up first:
+
+```text
+marrow add button dialog    # any Blood app with a window
+marrow init                 # to build and release it too
+```
+
+What that comes to in `package.blood`, for who writes it by hand:
 
 ```blood
 Package {
@@ -49,9 +56,9 @@ go. `caps` is what the app lets a package touch.
 
 | To | Do |
 |---|---|
-| use the components | copy `kit/` and `fonts/` and give them your namespace: [kit/README.md](kit/README.md) |
+| use the components | `marrow add <name>…`; how they are called: [kit/README.md](kit/README.md) |
 | take another package, or one alone | put its folder in `path` and its name in `name`; `snap` needs `caps: [.Fs]`; keep `ui` for `prim`, `probe` and `snap` |
-| build and sign the app | [marrow](marrow/README.md#adding-it-to-an-app), one command |
+| build and sign the app | `marrow init`, once: [marrow](marrow/README.md#adding-it-to-an-app) |
 | build it on GitHub | [docs/GITHUB.md](docs/GITHUB.md) |
 | have no window | leave out `prim`, `ui` and `ui.app` |
 | fetch from a clone | `url: "file:///path/to/marrowkit", rev: "<commit>"`, and `BLOOD_PKG_ALLOW_LOCAL=1` before each `blood` |

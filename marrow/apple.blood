@@ -1,0 +1,255 @@
+namespace marrow
+
+// Who signs a macOS app and by whose name Apple checks it. Two steps: `plan_signing` finds out from the command, the APPLE_*
+// variables and the keychain, asking only; `take_keys` makes what the run needs of it, in a folder of the run's own that is gone when
+// marrow is, however it ends. No secret is printed, or is a word of a command, which every account of the machine could read.
+
+/// The variables that hold a secret: what a build runs of the app's own is started without them.
+priv const SECRETS: Vec<str> = ["APPLE_CERTIFICATE", "APPLE_CERTIFICATE_PASSWORD", "APPLE_API_KEY", "APPLE_APP_SPECIFIC_PASSWORD"]
+
+/// What Apple is asked with whether an app may be opened.
+@derive(Eq, Copy)
+priv enum Check { None, Key, Id, Profile }
+
+/// How a run signs, before anything is made for it.
+///
+/// - `who`: a name in the keychain, "-" ad hoc; with a certificate in a variable the name wanted of it, or "".
+/// - `certificate`: APPLE_CERTIFICATE holds it.
+/// - `profile`: the keychain profile, for `Check.Profile`.
+priv struct Signing { who: str = "-", certificate: bool = false, check: Check = Check.None, profile: str = "" }
+
+/// The value of a variable, "" when it is not set. GitHub sets one whose secret is not there to nothing.
+priv fn env(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+
+/// Whether all of `names` are set. Stops when only some are, and names the others.
+priv fn whole_set(names: Vec<str>) -> bool needs { std.sys.Env } fails { Stop } {
+    let there = names.filter(|n| !env(n).is_empty())
+    if there.is_empty() { return false }
+    let missing = names.filter(|n| env(n).is_empty())
+    if !missing.is_empty() {
+        fail Stop { why: "${std.text.join(there, " and ")} needs ${std.text.join(missing, " and ")} too", code: 2, next: "https://marrowkit.com/guides/release says what each is" }
+    }
+    true
+}
+
+/// How Apple is asked, by the command, else the variables.
+priv fn plan_check(c: Ctx) -> Signing needs { std.sys.Env } fails { Stop } {
+    let profile = flag_value(c.args, "--profile")
+    if !profile.is_empty() { return Signing { check: .Profile, profile } }
+    if whole_set(["APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"])? { return Signing { check: .Key } }
+    // A team's id alone is no half: other tools read it too.
+    if (!env("APPLE_ID").is_empty() || !env("APPLE_APP_SPECIFIC_PASSWORD").is_empty()) && whole_set(["APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"])? { return Signing { check: .Id } }
+    let named = env("APPLE_KEYCHAIN_PROFILE")
+    if named.is_empty() { Signing {} } else { Signing { check: .Profile, profile: named } }
+}
+
+/// How this run signs: ad hoc when asked to; else by the certificate in APPLE_CERTIFICATE; else by the Developer ID of the
+/// keychain, the one there is or the one that is named; else ad hoc. It makes nothing and reads no secret out of a keychain.
+priv fn plan_signing(c: Ctx) -> Signing needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    let who = flag_value(c.args, "--identity")
+    if who.is_empty() { who = env("APPLE_SIGNING_IDENTITY") }
+    if c.args.contains("--ad-hoc") || who == "-" { return Signing {} }
+    let plan = plan_check(c)?
+    if whole_set(["APPLE_CERTIFICATE", "APPLE_CERTIFICATE_PASSWORD"])? {
+        plan.certificate = true
+        plan.who = who
+        return plan
+    }
+    if on_linux() {
+        if who.is_empty() { return Signing {} }
+        fail Stop { why: "Linux has no keychain to find $who in: give the certificate itself, in APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD", code: 2 }
+    }
+    if !who.is_empty() && plan.check == .Profile && !flag_value(c.args, "--profile").is_empty() {
+        plan.who = who
+        return plan
+    }
+    let ids = developer_ids(c.keychain)
+    if !who.is_empty() {
+        // By its name, a part of it or the letters macOS lists before it. Another certificate than a Developer ID signs, and Apple does
+        // not check it.
+        let known = ids.any(|x| x.1.contains(who) || x.0 == who)
+        if !known { plan.check = .None }
+        plan.who = who
+        return plan
+    }
+    if ids.len() > 1 {
+        fail Stop {
+            why: "there are several Developer IDs on this Mac:${std.text.join(ids.map(|x| "\n  ${x.0}  ${x.1}"), "")}",
+            code: 2,
+            next: "the same command with --identity and a name, or the letters before it where two names are alike; or --ad-hoc",
+        }
+    }
+    if ids.is_empty() { return Signing {} }
+    plan.who = ids[0].1.clone()
+    plan
+}
+
+/// The run's own folder, "" when it needs none, with what is in it told to the context.
+priv struct Keys { c: Ctx, who: str, profile: str, folder: str = "" }
+
+/// Makes the plan ready to sign with: the certificate and Apple's credentials go into a keychain made for this run. The one who
+/// calls it closes the keys again; a run that is killed has them removed by a process that waits for its end.
+priv fn take_keys(c: Ctx, plan: Signing) -> Keys needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let keys = Keys { c: c.clone(), who: plan.who.clone(), profile: plan.profile.clone() }
+    if !plan.certificate && plan.check != .Key && plan.check != .Id { return keys }
+    let p12 = if plan.certificate { file_of(c, "APPLE_CERTIFICATE")? } else { "" }
+    let p8 = if plan.check == .Key { file_of(c, "APPLE_API_KEY")? } else { "" }
+    let folder = capture(["mktemp", "-d", "${if env("TMPDIR").is_empty() { "/tmp" } else { env("TMPDIR") }}/marrow-sign.XXXXXX"], "").trim().clone()
+    if folder.is_empty() { fail Stop { why: "no folder can be made for the keys of this run" } }
+    keys.folder = folder.clone()
+    let _ = capture(["sh", "-c", WATCH, folder.clone(), "${std.sys.Process.pid()}", CLOSE], "")
+    try { fill(mut keys, plan, p12, p8)? } catch { Stop { why, code, next, .. } => {
+        close_keys(folder)
+        fail Stop { why, code, next }
+    } }
+    keys
+}
+
+/// Puts what the plan names into the run's folder.
+priv fn fill(
+    mut keys: Keys,
+    plan: Signing,
+    p12: str,
+    p8: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let folder = keys.folder.clone()
+    if on_linux() {
+        if plan.check == .Id || plan.check == .Profile { fail Stop { why: "on Linux Apple is asked with an App Store Connect key: APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER", code: 2 } }
+        asked(folder, FILES, [p12.clone(), p8.clone()])?
+        if plan.check == .Key {
+            keys.profile = "${folder}/notary.json"
+            asked(folder, "\"$$2\" encode-app-store-connect-api-key -o \"$$0/notary.json\" \"$$APPLE_API_ISSUER\" \"$$APPLE_API_KEY_ID\" \"$$0/key.p8\" > /dev/null 2>&1 && chmod 600 \"$$0/notary.json\" || { echo 'APPLE_API_KEY is not an App Store Connect key'; exit 1; }", ["", rcodesign()?])?
+        }
+        if !plan.certificate { return }
+        keys.who = "${folder}/certificate.p12"
+        keys.c.password = "${folder}/password"
+        let _ = maker(keys.c, keys.who)?
+        return
+    }
+    let keychain = "${folder}/marrow.keychain-db"
+    asked(folder, "${FILES}${KEYCHAIN}", [p12.clone(), p8.clone()])?
+    if plan.check == .Key || plan.check == .Id {
+        say("  > xcrun notarytool store-credentials, in a keychain of this run")
+        asked(folder, if plan.check == .Key { NOTARY_KEY } else { NOTARY_ID }, [])?
+        keys.profile = "marrow"
+        keys.c.notary_keychain = keychain.clone()
+    }
+    if !plan.certificate { return }
+    keys.c.home = folder.clone()
+    keys.c.keychain = keychain.clone()
+    let ids = developer_ids_in(keys.c).filter(|x| plan.who.is_empty() || x.1.contains(plan.who) || x.0 == plan.who)
+    if ids.is_empty() {
+        fail Stop {
+            why: if plan.who.is_empty() { "APPLE_CERTIFICATE holds no Developer ID Application that is valid, with its key" } else { "APPLE_CERTIFICATE holds no Developer ID Application named ${plan.who}" },
+            code: 2,
+            next: "in Keychain Access, My Certificates: export the Developer ID Application, as a .p12",
+        }
+    }
+    keys.who = ids[0].1.clone()
+}
+
+/// Runs a script over the run's folder, `$$0`, and stops with what it says when it fails.
+priv fn asked(folder: str, script: str, more: Vec<str>) needs { std.sys.Process } fails { Stop } {
+    let words: Vec<str> = ["sh", "-c", script.clone(), folder.clone()]
+    words.append_cloned(more)
+    let cmd = command(words, "")
+    cmd.stderr = std.sys.Stream.MergeStdout
+    try { let _ = std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { .. } => fail Stop { why: "sh could not be started" },
+        std.sys.Nonzero { output } => fail Stop { why: output.stdout.trim().clone(), code: 2 },
+    }
+}
+
+/// Removes the run's keychain and its folder.
+priv fn close_keys(folder: str) needs { std.sys.Process } { if !folder.is_empty() { let _ = capture(["sh", "-c", CLOSE, folder.clone()], "") } }
+
+/// The file a variable names, "" when the variable holds the thing itself. A file that a repository would carry to others is refused.
+priv fn file_of(c: Ctx, name: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    let said = env(name)
+    if said.len() > 1000 || said.contains("\n") { return "" }
+    let path = if said.starts_with("~/") { "${env("HOME")}${said[1..said.len()]}" } else if said.starts_with("/") { said.clone() } else { "${c.dir}/$said" }
+    if !exists(path) {
+        if said.starts_with("~/") || said.starts_with("/") || said.ends_with(".p12") || said.ends_with(".p8") { fail Stop { why: "$name names a file that is not there: $said", code: 2 } }
+        return ""
+    }
+    let why = capture(["sh", "-c", IN_GIT, path.clone()], "").trim().clone()
+    if !why.is_empty() { fail Stop { why: "$said $why: whoever has the repository would have it too", code: 2, next: "keep it outside of the repository, and make a new one if it was ever pushed" } }
+    path
+}
+
+priv const IN_GIT: str = r#"cd "$(dirname "$0")" && git rev-parse --is-inside-work-tree > /dev/null 2>&1 || exit 0
+f=$(basename "$0")
+if git ls-files --error-unmatch -- "$f" > /dev/null 2>&1; then echo "is a file git keeps"
+elif ! git check-ignore -q -- "$f"; then echo "is in a repository, where .gitignore does not name it"; fi
+"#
+
+/// Waits for the end of the process $1 and removes the folder $0, for a run that ended with no time to do it.
+priv const WATCH: str = r#"(trap '' INT HUP TERM QUIT
+while kill -0 "$1" 2> /dev/null; do sleep 1; done
+[ ! -d "$0" ] || sh -c "$2" "$0") > /dev/null 2>&1 < /dev/null &
+"#
+
+priv const CLOSE: str = r#"[ ! -f "$0/marrow.keychain-db" ] || HOME=$0 /usr/bin/security delete-keychain "$0/marrow.keychain-db"
+rm -rf "$0"
+"#
+
+/// Puts the certificate and the notary's key into $0 as files, from the files $1 and $2 or from the variables.
+priv const FILES: str = r#"set -eu
+umask 077
+not() { echo "$1 is neither a file nor the base64 of one"; exit 1; }
+if [ -n "${APPLE_CERTIFICATE:-}" ]; then
+  if [ -n "$1" ]; then cat "$1"; else printf '%s' "$APPLE_CERTIFICATE" | base64 -d 2> /dev/null; fi > "$0/certificate.p12" || not APPLE_CERTIFICATE
+  [ -s "$0/certificate.p12" ] || not APPLE_CERTIFICATE
+  printf '%s\n' "$APPLE_CERTIFICATE_PASSWORD" > "$0/password"
+fi
+if [ -n "${APPLE_API_KEY:-}" ]; then
+  if [ -n "$2" ]; then cat "$2" > "$0/key.p8"; else
+    case $APPLE_API_KEY in
+      -----BEGIN*) printf '%s\n' "$APPLE_API_KEY" ;;
+      *) printf '%s' "$APPLE_API_KEY" | base64 -d 2> /dev/null ;;
+    esac > "$0/key.p8" || not APPLE_API_KEY
+  fi
+  grep -q 'BEGIN PRIVATE KEY' "$0/key.p8" || { echo "APPLE_API_KEY is not an App Store Connect key, a .p8 file"; exit 1; }
+fi
+"#
+
+/// A keychain in $0 with the certificate in it. codesign finds a key only in the keychains of the search list, and that list is a
+/// file of the home folder: this run has one of its own, in $0, so the person's is never written.
+priv const KEYCHAIN: str = r#"theirs=$(security list-keychains -d user | sed 's/^ *"//; s/"$//')
+keychain=$0/marrow.keychain-db
+export HOME="$0"
+mkdir -p "$HOME/Library/Preferences" "$HOME/Library/Keychains"
+# security reads these commands from its input: a password among its words would be in the list of processes, for every
+# account of the machine to read. printf is the shell's own and is in no list.
+password=$(openssl rand -hex 24)
+printf 'create-keychain -p %s "%s"\n' "$password" "$keychain" | security -i > /dev/null
+security set-keychain-settings "$keychain"
+printf 'unlock-keychain -p %s "%s"\n' "$password" "$keychain" | security -i > /dev/null
+printf '%s\n' "$theirs" | { set -- "$keychain"; while IFS= read -r one; do [ -z "$one" ] || set -- "$@" "$one"; done; security list-keychains -d user -s "$@"; }
+if [ -f "$0/certificate.p12" ]; then
+  quoted=$(printf '%s' "$APPLE_CERTIFICATE_PASSWORD" | sed 's/[\\"]/\\&/g')
+  printf 'import "%s" -P "%s" -f pkcs12 -k "%s" -T /usr/bin/codesign\n' "$0/certificate.p12" "$quoted" "$keychain" | security -i > /dev/null 2>&1 || true
+  rm -f "$0/certificate.p12" "$0/password"
+  security find-certificate "$keychain" > /dev/null 2>&1 || { echo "APPLE_CERTIFICATE did not open with APPLE_CERTIFICATE_PASSWORD, or is not a .p12"; exit 1; }
+  printf 'set-key-partition-list -S apple-tool:,apple: -k %s "%s"\n' "$password" "$keychain" | security -i > /dev/null
+fi
+"#
+
+/// Has notarytool keep Apple's credentials in the keychain of $0, after it asked Apple whether they are good.
+priv const NOTARY_KEY: str = r#"xcrun notarytool store-credentials marrow --key "$0/key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --keychain "$0/marrow.keychain-db" 2>&1 || { echo "Apple did not take APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER"; exit 1; }
+rm -f "$0/key.p8"
+"#
+
+/// The same with an Apple ID. notarytool takes the password as a word or asks for it: expect, a part of macOS, answers.
+priv const NOTARY_ID: str = r##"MARROW_KEYCHAIN="$0/marrow.keychain-db" exec /usr/bin/expect -c '
+log_user 0
+set timeout 120
+spawn -noecho xcrun notarytool store-credentials marrow --apple-id $env(APPLE_ID) --team-id $env(APPLE_TEAM_ID) --keychain $env(MARROW_KEYCHAIN)
+expect {
+  -re {[Pp]assword[^\n]*: *$} { send -- "$env(APPLE_APP_SPECIFIC_PASSWORD)\r" }
+  timeout { puts "notarytool did not ask for the password"; exit 1 }
+  eof { puts "notarytool did not ask for the password"; exit 1 }
+}
+expect { timeout { puts "Apple did not answer"; exit 1 } eof }
+if {[lindex [wait] 3] != 0} { puts "Apple did not take APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID"; exit 1 }'
+"##

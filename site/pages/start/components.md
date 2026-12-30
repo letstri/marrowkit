@@ -12,25 +12,15 @@ Components are files you copy into your app. They are yours from then on: to cha
 
 ## Get them
 
-In the app's folder:
+In the app's folder, or in any folder inside it:
 
 ```sh typed=step
-curl -fsSL https://codeload.github.com/wannabespace/marrowkit/tar.gz/main | tar xz --strip-components=1 --exclude='*_tests.blood' marrowkit-main/kit marrowkit-main/fonts
-sed -i '' '1s/^namespace .*/namespace notes/' kit/*.blood
+marrow add button text-field menu dialog page toaster focus-ring
 ```
 
-The first line brings two folders, `kit/` and `fonts/`. The second makes the files part of your app, by its name.
+Their files are in `kit/` now, their letters in `fonts/`, and what they need came along. `marrow add` alone lists all there are.
 
-They need four packages:
-
-```sh typed=step
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=prim --branch=main
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=flow --branch=main --caps=Fs,Process
-blood pkg add motion
-blood pkg add md
-```
-
-`prim` is how controls act: the keyboard, what Escape closes. `flow` waits for things. `motion` and `md` are Blood's, for movement and Markdown. `--caps` is what a package may reach: here files and other programs.
+Run it again whenever you want one more. A file you have changed is never written over without asking.
 
 ## A field and a button
 
@@ -91,4 +81,4 @@ Escape and a press outside close whichever is open; nothing lists them.
 blood run
 ```
 
-Type a name, press Enter, delete it again. To add another component, open its page in [Components](/components) and copy the call.
+Type a name, press Enter, delete it again. Every other component has a page in [Components](/components), with the command that brings it and its call.

@@ -1,15 +1,15 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { after, done, forget, holds, join, mkdirSync, ran, read, root, run, same, tmp, writeFileSync } from "./lib.ts"
+import { after, done, forget, holds, installed, join, mkdirSync, ran, read, root, run, same, tmp, writeFileSync } from "./lib.ts"
 
-// Any Blood app, with nothing of MarrowKit's components: one written here on Blood's own ui is given marrow by the one command
-// of marrow/README.md, and one is made by marrow new --bare. Both are released, and opened from their bundles until their window
+// Any Blood app, with nothing of MarrowKit's components: one written here on Blood's own ui is given marrow by marrow init,
+// and one is made by marrow new --bare. Both are released, and opened from their bundles until their window
 // stands on the screen.
 //   node proof/bare.ts <address of a Git repository of this tree> <its commit>
 
 const [url, rev] = process.argv.slice(2)
 if (!url || !rev) throw new Error("proof/bare.ts needs a repository's address and a commit")
-const env = { BLOOD_PKG_ALLOW_LOCAL: "1" }
+const { env, marrow } = installed(url, rev)
 const readme = read(join(root, "marrow/README.md"))
 const section = readme.split("## Adding it to an app\n")[1]?.split("\n## ")[0] ?? ""
 const steps = [...section.matchAll(/^```(?:sh|blood fragment)\n([^]*?)^```$/gm)].map((m) => m[1].trim().split("\n"))
@@ -92,13 +92,10 @@ const manifest = `Package {
 writeFileSync(join(app, "package.blood"), manifest)
 run(["blood", "pkg", "lock"], app, env)
 run(["blood", "check"], app, env)
-// The README's command, as it stands there but for the folder, the identifier and the address.
-const words = steps[0][0].replace(/ +#.*/, "").split(" ")
-same("the README's command", words, ["examples/tasks/marrow", "add", "~/code/notes", "--id", "com.example.notes", "--kit", words[6]])
-const add = (folder: string, ...more: string[]) => ran([join(root, words[0]), "add", folder, "--kit", url, "--rev", rev, ...more], root)
-const nameless = add(app)
-holds("without an identifier nothing is written", nameless.code === 2 && nameless.out.includes("next: the same command with --id") && read(join(app, "package.blood")) === manifest && !existsSync(join(app, "ship.blood")), nameless.out)
-const added = add(app, "--id", "com.example.counter", "--name", "Counter")
+// The README's command, as it stands there.
+same("the README's command", steps[0][0].replace(/ +#.*/, ""), "marrow init")
+const init = (folder: string, ...more: string[]) => marrow(folder, "init", ...more)
+const added = init(app, "--id", "com.example.counter", "--name", "Counter")
 holds("one command adds marrow", added.code === 0, added.out)
 const lines = read(join(app, "package.blood")).split("\n")
 same("the manifest keeps every line it had", manifest.split("\n").filter((l) => !lines.includes(l)), [])
@@ -107,7 +104,7 @@ for (const f of ["ship.blood", "marrow", "package.lock", ".github/workflows/buil
 holds("it says that another machine cannot fetch from this Mac's folder", added.out.includes("package.blood fetches a package from file://"), added.out)
 const files = () => ["package.blood", "ship.blood", "marrow", ".gitignore", "package.lock", ".github/workflows/build.yml"].map((f) => read(join(app, f)))
 const before = files()
-same("a second time it changes nothing", [add(app).code, files()], [0, before])
+same("a second time it changes nothing", [init(app).code, files()], [0, before])
 await released(app, "Counter", "counter", 360)
 
 // One in a folder of a repository, whose workspace.blood holds the pin and the grants.
@@ -118,17 +115,17 @@ await released(app, "Counter", "counter", 360)
   run(["cp", join(app, "main.blood"), inside])
   writeFileSync(join(inside, "package.blood"), manifest.replace("    " + pin + "\n", ""))
   writeFileSync(join(repo, "workspace.blood"), 'Workspace { members: ["apps/*"], ' + pin + " }\n")
-  const there = add(inside, "--id", "com.example.counter")
+  const there = init(inside, "--id", "com.example.counter")
   holds("it is added there too", there.code === 0, there.out)
   holds("the grant is the workspace's, the workflow the repository's", read(join(repo, "workspace.blood")).includes("Grant {") && !read(join(inside, "package.blood")).includes("Grant {") && read(join(repo, ".github/workflows/build.yml")).includes('working-directory: "apps/counter"') && !existsSync(join(inside, ".github")))
-  holds("and it is read", run(["./marrow", "config"], inside, env).includes("app        counter (com.example.counter)"))
+  holds("and it is read", run(["./marrow", "config"], inside, env).includes("app        Counter (com.example.counter)"))
 }
-holds("what has no window is told so", (() => { const none = join(tmp, "none"); mkdirSync(none); writeFileSync(join(none, "package.blood"), 'Package { name: "none", version: "0.1.0", entry: "none.main" }\n'); return add(none, "--id", "com.example.none").code === 6 })())
+holds("what has no window is told so", (() => { const none = join(tmp, "none"); mkdirSync(none); writeFileSync(join(none, "package.blood"), 'Package { name: "none", version: "0.1.0", entry: "none.main" }\n'); return init(none, "--id", "com.example.none").code === 6 })())
 
 // One made by marrow new --bare.
 const hello = join(tmp, "hello-there")
-run([join(root, "examples/tasks/marrow"), "new", hello, "--bare", "--name", "Hello There", "--kit", url, "--rev", rev], root)
-holds("a name that would not stand in the source is refused", ran([join(root, "examples/tasks/marrow"), "new", join(tmp, "no"), "--bare", "--name", 'A "B"'], root).code === 2)
+{ const made = marrow(tmp, "new", "hello-there", "--bare", "--name", "Hello There"); holds("marrow new --bare makes one", made.code === 0, made.out) }
+holds("a name that would not stand in the source is refused", marrow(tmp, "new", "no", "--bare", "--name", 'A "B"').code === 2)
 run(["blood", "lint"], hello, env)
 await released(hello, "Hello There", "hello_there", 480)
 

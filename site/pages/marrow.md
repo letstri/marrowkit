@@ -6,7 +6,7 @@ section: More on releasing
 order: 74
 ---
 
-You type these in your app's folder; none of it goes into your app's code. [Make it an application](/start/app) puts `./marrow` there.
+`marrow` is [installed once](/install#1-install). In an app's folder it runs that app's own `./marrow`, at the version the app keeps; without it installed, `./marrow` does all of this but `new` and `init`. The installed one [counts which commands are used](/statistics).
 
 ## Commands
 

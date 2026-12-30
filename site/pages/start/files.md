@@ -6,7 +6,15 @@ order: 6
 step: yes
 ---
 
-Skip this page if your app keeps nothing and starts no other program. `flow`, which does both, came with the components.
+Skip this page if your app keeps nothing and starts no other program.
+
+## Add the package
+
+`flow` does both.
+
+```sh typed=step
+marrow add flow
+```
 
 ## Keep something
 
