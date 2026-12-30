@@ -5,7 +5,7 @@ namespace chrome
 // the rest of the system and wants files, a clock and the network for it. This wants none of them.
 //
 // Read `Watch`, which follows the look, then `Frame`, which is a Mac's window. Linux's half is in portal.blood. On
-// Windows `ui` reads the look itself and wakes the loop when it changes, so one call is all.
+// Windows `ui` wakes the loop when the look changes, so asking is all.
 
 /// The system calls of this package. An app gives them once, in `main`: the kit's `Desktop` holds it.
 /// Nothing a system runs reaches another's.
@@ -23,8 +23,9 @@ pub extern service Shell {
     priv fn add_method(cls: u64, sel: u64, body: std.ffi.CFn<fn(u64, u64) -> u64>, types: std.ffi.CStr) -> u8 = "class_addMethod"
     @c_symbol("chrome_changed")
     priv fn changed_body() -> std.ffi.CFn<fn(u64, u64) -> u64>
-    // `ui`'s own, on Windows.
-    priv fn appearance(@ptr mut words: [u32], n: u32) -> u32 = "blood_win_system_appearance"
+    // Windows'.
+    priv fn registry(root: u64, key: std.ffi.CStr, name: std.ffi.CStr, kind: u32, got: u64, mut out: u64, mut size: u32) -> i32 = "RegGetValueA"
+    priv fn setting(what: u32, a: u32, @ptr mut into: [u8], how: u32) -> i32 = "SystemParametersInfoW"
     // Linux's, for the line to the desktop (portal.blood).
     priv fn env(name: std.ffi.CStr) -> Option<str> = "getenv"
     priv fn socket(family: i32, kind: i32, protocol: i32) -> i32 = "socket"
@@ -67,10 +68,13 @@ fn Watch.follow(mut w: Watch) -> bool needs { Shell } {
 fn Watch.fd(w: Watch) -> i32 { w.line.fd }
 
 priv fn win_look() -> Look needs { Shell } {
-    let words: Vec<u32> = [0]
-    // Its bits: 1 is that apps are light, 8 high contrast.
-    if Shell.appearance(mut words, 1) == 0 { return Look {} }
-    Look { dark: words[0] & 1 == 0, contrast: words[0] & 8 != 0 }
+    // Of the person's own settings (HKEY_CURRENT_USER), a number. With none, apps are light.
+    let (light, size): (u64, u32) = (0, 4)
+    let says = Shell.registry(0x8000_0001, c"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", c"AppsUseLightTheme", 16, 0, mut light, mut size) == 0
+    // SPI_GETHIGHCONTRAST fills a HIGHCONTRASTW: its size, then its bits, of which the first is that it is on.
+    let how: Vec<u8> = Vec.filled(16, 0u8)
+    how[0] = 16
+    Look { dark: says && light & 0xFFFF_FFFF == 0, contrast: Shell.setting(0x42, 16, mut how, 0) != 0 && how[4] & 1 == 1 }
 }
 
 // macOS.
