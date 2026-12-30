@@ -1,0 +1,186 @@
+namespace form
+
+// A form: when the error of each field shows, and how a submit stands.
+//
+// It holds no values and runs no checks. The values are the app's own struct. What is wrong with
+// them is a plain list, a field and why, that the app's own function makes from that struct each
+// time it is asked for. So an error is never out of date, and one field's error may depend on
+// another with nothing declared.
+//
+// Read in this order: `say`, with which a check names what is wrong; `Form` and what happens to it
+// (`edit`, `leave`, `submit`); `error`, the one rule of when an error shows; what a server answers
+// (`reset`, `fail`, `refuse`); a check that takes time (`ask`, `answer`).
+//
+// `F` names a field: an enum of the app's, `@derive(Copy, Eq)`. A field of a row in a list that
+// grows is a variant that holds the row's own id (`Value(id)`), never its place in the list.
+
+/// Adds to `wrong` that field `k` is wrong and why. An empty `why` adds nothing.
+///
+/// Name the fields in the order they are read: a submit gives the keyboard to the first.
+///
+///     form.say(mut wrong, Field.Name, if a.name.is_empty() { "A name is needed." } else { "" })
+pub fn say<F: std.Clone>(mut wrong: Vec<(F, str)>, k: F, why: str) {
+    if !why.is_empty() { wrong.push((k.clone(), why.clone())) }
+}
+
+/// Why field `k` is wrong: the first thing said of it, or "".
+///
+/// It is for a value that is kept without a submit, once nothing is wrong with it. To show an
+/// error, use `Form.error`.
+pub fn why<F: std.Eq>(wrong: Vec<(F, str)>, k: F) -> str {
+    for w in wrong { if w.0 == k { return w.1.clone() } }
+    ""
+}
+
+/// What a form remembers of one field that was changed, refused or asked about.
+@derive(Eq)
+priv struct Slot<F: Discard> {
+    key: F,
+    edited: bool = false,
+    /// It was changed and then left, so its error shows from now on.
+    left: bool = false,
+    /// What a server or a slow check said of it.
+    said: str = "",
+    /// The slow check that is out for it. 0 is none.
+    ticket: u64 = 0,
+}
+
+/// What came of a submit.
+@derive(Eq)
+pub enum Submit<F: Discard> {
+    /// Nothing is wrong: send it. The form is `sending` until `reset`, `fail` or `refuse`.
+    Go,
+    /// It is being sent already. Do nothing.
+    Busy,
+    /// The first field that is wrong, to give the keyboard to, and why, to tell a screen reader.
+    Wrong { at: F, why: str },
+}
+
+/// The state of a form. `Form {}` is a new one.
+///
+/// An app reads two of its fields: `sending`, and `said`, which is why the last submit failed as a
+/// whole ("" when it did not).
+@derive(Eq)
+pub struct Form<F: Discard> {
+    sending: bool = false,
+    said: str = "",
+    priv slots: Vec<Slot<F>> = [],
+    /// A submit was tried, so every error shows.
+    priv tried: bool = false,
+    /// How many slow checks have gone out: the last one's ticket.
+    priv asked: u64 = 0,
+}
+
+/// The slot of field `k`, made if there is none.
+priv fn Form.slot<F: std.Eq + std.Clone>(mut f: Form<F>, k: F) -> u64 {
+    if f.slots.find_index(|s| s.key == k) is .Some(i) { return i }
+    f.slots.push(Slot { key: k.clone() })
+    f.slots.len() - 1
+}
+
+/// The person changed field `k`.
+///
+/// What a server or a slow check said of it goes, and a check still out for it no longer counts.
+pub fn Form.edit<F: std.Eq + std.Clone>(mut f: Form<F>, k: F) {
+    let i = f.slot(k)
+    f.slots[i].edited = true
+    f.slots[i].said = ""
+    f.slots[i].ticket = 0
+    f.said = ""
+}
+
+/// The keyboard left field `k`, or a choice was made in it. If it was changed, its error shows
+/// from now on.
+///
+/// A checkbox, a switch or a select is whole as soon as it is chosen: call `edit`, then `leave`.
+pub fn Form.leave<F: std.Eq>(mut f: Form<F>, k: F) {
+    for s in mut f.slots { if s.key == k && s.edited { s.left = true } }
+}
+
+/// The error to show under field `k` now, or "". `wrong` is what the app's check says now.
+///
+/// - What a server or a slow check said shows at once.
+/// - What `wrong` says shows once the field was changed and left, or a submit was tried. From then
+///   on it follows every keystroke, so it goes as soon as the field is mended.
+pub fn Form.error<F: std.Eq>(f: Form<F>, k: F, wrong: Vec<(F, str)>) -> str {
+    let left = false
+    for s in f.slots {
+        if s.key == k {
+            if !s.said.is_empty() { return s.said.clone() }
+            left = s.left
+        }
+    }
+    if f.tried || left { why(wrong, k) } else { "" }
+}
+
+/// The submit button or Enter was pressed. `wrong` is what the app's check says now. Every error
+/// shows from now on.
+///
+/// Only `wrong` holds a submit back. A slow check that is out, or a server that refused a field
+/// before, does not: the server that takes the submit is the one that knows, and what was said is
+/// cleared as it is asked again.
+pub fn Form.submit<F: std.Eq + std.Clone>(mut f: Form<F>, wrong: Vec<(F, str)>) -> Submit<F> {
+    if f.sending { return .Busy }
+    f.tried = true
+    f.said = ""
+    if wrong.len() > 0 { return .Wrong { at: wrong[0].0.clone(), why: wrong[0].1.clone() } }
+    for s in mut f.slots { s.said = "" }
+    f.sending = true
+    .Go
+}
+
+/// The submit went through, or the form starts over: nothing is changed, shown or out. The app
+/// sets its own values back.
+pub fn Form.reset<F>(mut f: Form<F>) {
+    f.slots.clear()
+    f.sending = false
+    f.said = ""
+    f.tried = false
+}
+
+/// The submit failed as a whole, because no answer came, for example. `why` is then `Form.said`,
+/// until the next change or submit.
+pub fn Form.fail<F>(mut f: Form<F>, why: str) {
+    f.sending = false
+    f.said = why.clone()
+}
+
+/// The server refused field `k`. Its error is `why` until the field is changed or the form is sent
+/// again. Call it for each field that was refused.
+pub fn Form.refuse<F: std.Eq + std.Clone>(mut f: Form<F>, k: F, why: str) {
+    let i = f.slot(k)
+    f.slots[i].said = why.clone()
+    f.sending = false
+}
+
+/// Whether anything was changed since the form began or was reset. Ask it before a window closes.
+pub fn Form.dirty<F>(f: Form<F>) -> bool { f.slots.any(|s| s.edited) }
+
+/// A check that takes time goes out for field `k`. Send the ticket with it, and give it back to
+/// `answer`.
+pub fn Form.ask<F: std.Eq + std.Clone>(mut f: Form<F>, k: F) -> u64 {
+    let i = f.slot(k)
+    f.asked += 1
+    f.slots[i].ticket = f.asked
+    f.asked
+}
+
+/// The slow check of field `k` that was given `ticket` came back. `why` is what is wrong, "" for
+/// nothing.
+///
+/// An old answer never wins: if the field was changed, or asked about again, since that ticket,
+/// nothing happens and this is false.
+pub fn Form.answer<F: std.Eq>(mut f: Form<F>, k: F, ticket: u64, why: str) -> bool {
+    if ticket == 0 { return false }
+    for s in mut f.slots {
+        if s.key == k && s.ticket == ticket {
+            s.ticket = 0
+            s.said = why.clone()
+            return true
+        }
+    }
+    false
+}
+
+/// Whether a slow check is out for field `k`.
+pub fn Form.asking<F: std.Eq>(f: Form<F>, k: F) -> bool { f.slots.any(|s| s.key == k && s.ticket != 0) }
