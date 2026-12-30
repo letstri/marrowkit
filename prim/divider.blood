@@ -41,6 +41,10 @@ pub struct Divider {
     held: Option<f32> = .None,
     /// The width at the start of the current change, while that change is going on.
     began: Option<f32> = .None,
+    /// How far past the pane's limits the pointer has pulled, while it holds the divider: over 0
+    /// past the most, under 0 past the least. The size stays at the limit; what is drawn may give a
+    /// little (the kit's `pane`).
+    over: f32 = 0.0,
 }
 
 priv fn Divider.put(mut d: Divider, to: f32) -> DividerDid {
@@ -66,6 +70,7 @@ priv fn Divider.commit(mut d: Divider) -> DividerDid {
     let was = d.began
     d.began = .None
     d.held = .None
+    d.over = 0.0
     if was is .Some(w) && w != d.size { .Commit } else { .Nothing }
 }
 
@@ -81,13 +86,17 @@ pub fn Divider.on(mut d: Divider, m: DividerMsg, room: Room, far: bool) -> Divid
         .Move { at } => {
             let (.Some(from), .Some(was)) = (d.held, d.began) else { return .Nothing }
             if at == from && d.size == was { return .Nothing }
-            d.put(room.fit(was + (if far { from - at } else { at - from }), 0.5))
+            let want = was + (if far { from - at } else { at - from })
+            let to = room.fit(want, 0.5)
+            d.over = if to == 0.0 { 0.0 } else { want - to }
+            d.put(to)
         }
         .Up | .Rest => d.commit(),
         .Undo => {
             let was = d.began ?? return .Nothing
             d.began = .None
             d.held = .None
+            d.over = 0.0
             d.put(was)
         }
         .Step { to } => {

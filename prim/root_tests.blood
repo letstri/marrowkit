@@ -567,7 +567,7 @@ test "root: a tooltip's words are kept on its control and no screen reader hears
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, rf_tipped)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, rf_tipped)
     let page = ui.key("page")
-    assert tip_text(w, page.child("a")) == "Does A" && tip_text(w, page.child("b")) == "" && marked(w, page.child("a")).0 == TIP | ANCHOR
+    assert tip_text(w, page.child("a")).0 == "Does A" && tip_text(w, page.child("b")).0 == "" && marked(w, page.child("a")).0 == TIP | ANCHOR
     let _ = s.root.frame(mut w, FrameIn { now: 1 }, [], ui.Id.none())
     assert s.root.rect(page.child("a")) == w.rect_of(page.child("a")) && s.root.rect(page.child("b")) is .None
 }
@@ -795,7 +795,7 @@ test "root: a toast lives its whole time after a loop that slept, and no longer"
     let (w, sh, s) = tf_open()
     let ms: i64 = 1000000
     let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 1 * ms)
-    let _ = s.root.toast(.Info, "Saved", "")
+    s.root.toast("Saved")
     let none: Vec<Layer<Tm>> = []
     let start: i64 = 60000
     let o = s.root.frame(mut w, FrameIn { now: start * ms }, none, ui.Id.none())
@@ -808,27 +808,54 @@ test "root: a toast lives its whole time after a loop that slept, and no longer"
     assert t == TOAST_MS.to_i64()
 }
 
-test "root: three toasts show, the next as one goes, its whole time before it, and each is said once as it comes" {
+test "root: any number of toasts may come; each is said once as it comes, and they go together" {
     let (w, sh, s) = tf_open()
     let ms: i64 = 1000000
     let none: Vec<Layer<Tm>> = []
     let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 1 * ms)
-    let _ = s.root.toast(.Info, "One", "")
-    let _ = s.root.toast(.Error, "Two!", "It broke")
-    let _ = s.root.toast(.Success, "Three", "")
-    let _ = s.root.toast(.Info, "Four", "")
+    s.root.toast("One")
+    s.root.toast("Two!", kind: .Error, detail: "It broke")
+    s.root.toast("Three", kind: .Success)
+    s.root.toast("Four")
     let o = s.root.frame(mut w, FrameIn { now: 2 * ms }, none, ui.Id.none())
-    assert o.announcements == [Announcement { text: "Two! It broke", assertive: true }, Announcement { text: "One. Three" }]
-    assert s.root.toasts.shown().len() == 3 && s.root.frame(mut w, FrameIn { now: 3 * ms }, none, ui.Id.none()).announcements.is_empty()
+    assert o.announcements == [Announcement { text: "Two! It broke", assertive: true }, Announcement { text: "One. Three. Four" }]
+    assert s.root.toasts.items.len() == 4 && s.root.frame(mut w, FrameIn { now: 3 * ms }, none, ui.Id.none()).announcements.is_empty()
     let t: i64 = 3
-    while s.root.toasts.items.len() == 4 && t < 10000 {
+    while !s.root.toasts.items.is_empty() && t < 10000 {
         t += 500
         let _ = s.root.frame(mut w, FrameIn { now: t * ms }, none, ui.Id.none())
     }
-    // Three went together; the fourth begins.
-    assert s.root.toasts.items.len() == 1 && s.root.toasts.items[0].elapsed_ms <= 500u32 && s.root.toasts.told == 4
-    s.root.untoast(4)
+    assert t >= 5000 && t < 6000
+}
+
+test "root: what loads stays, and becomes its result in its own place, said again and with its whole time" {
+    let (w, sh, s) = tf_open()
+    let ms: i64 = 1000000
+    let none: Vec<Layer<Tm>> = []
+    let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 1 * ms)
+    s.root.toast("Sending", kind: .Loading, key: "send")
+    // It has no clock of its own: nothing wakes the window for it.
+    let first = s.root.frame(mut w, FrameIn { now: 2 * ms }, none, ui.Id.none())
+    assert first.due == 0 && first.announcements == [Announcement { text: "Sending" }]
+    for t in 1..30i64 { let _ = s.root.frame(mut w, FrameIn { now: t * 500 * ms }, none, ui.Id.none()) }
+    assert s.root.toasts.items.len() == 1
+    let id = s.root.toasts.items[0].id
+    s.root.toast("Sent", kind: .Success, key: "send")
+    assert s.root.toasts.items.len() == 1 && s.root.toasts.items[0].id == id && s.root.toasts.items[0].elapsed_ms == 0u32
+    assert s.root.frame(mut w, FrameIn { now: 15000 * ms }, none, ui.Id.none()).announcements == [Announcement { text: "Sent" }]
+    s.root.untoast("other")
+    assert s.root.toasts.items.len() == 1
+    s.root.untoast("send")
     assert s.root.toasts.items.is_empty()
+}
+
+test "root: a toast's action is told by its key, or its words without one, and takes the toast away" {
+    let r = Root {}
+    r.toast("Deleted", action: "Undo", key: "deleted")
+    let e = RootMsg.ToastAct { id: r.toasts.items[0].id, key: "deleted" }
+    assert r.acted(e, "deleted") && !r.acted(e, "Undo") && !r.acted(RootMsg.Untoast { id: 1 }, "deleted")
+    r.drop_toast(1)
+    assert r.toasts.items.is_empty()
 }
 
 priv fn tf_under(_s: Rf, mut v: ui.View<Rm>) {
@@ -844,7 +871,7 @@ test "root: the keyboard is in a toast by what the toast holds, not by what lies
     let s = Rf {}
     let w = ui.Scene.open<Rm>(64u64, 320.0, 400.0)
     w.prefer(.Instant)
-    let _ = s.root.toast(.Info, "Saved", "")
+    s.root.toast("Saved")
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, tf_under)
     let none: Vec<Layer<Rm>> = []
     w.input_with(mut s, .Focus { id: ui.key("root").child("low") }, tf_under, rf_heard)
@@ -860,7 +887,7 @@ test "root: a toast's time stands still while the window is behind another" {
     let ms: i64 = 1000000
     let none: Vec<Layer<Tm>> = []
     let _ = tf_turn(mut w, mut sh, mut s, .Move { x: 310.0, y: 390.0 }, 1 * ms)
-    let _ = s.root.toast(.Info, "One", "")
+    s.root.toast("One")
     for t in 0..20i64 { let _ = s.root.frame(mut w, FrameIn { now: (2 + t * 500) * ms, key: false }, none, ui.Id.none()) }
     assert s.root.toasts.items.len() == 1
     assert s.root.frame(mut w, FrameIn { now: 11000 * ms }, none, ui.Id.none()).due > 0
@@ -921,7 +948,7 @@ test "root: marks are kept through a memo's replay, each on its own node with it
     }
     for i in 0..12u64 {
         let id = ui.key("page").index(i)
-        assert marked(w, id).0 == READS | TIP | ANCHOR && tip_text(w, id) == "Row $i, Does A"
+        assert marked(w, id).0 == READS | TIP | ANCHOR && tip_text(w, id).0 == "Row $i, Does A"
     }
 }
 

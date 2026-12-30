@@ -58,6 +58,7 @@ pub struct Root {
     /// The control the tooltip is for.
     tip_for: ui.Id = ui.Id.none(),
     tip_text: str = "",
+    tip_arrow: bool = false,
     /// The tooltip came right after another one, with no delay between.
     tip_warm: bool = false,
     /// The control that had the focus ring at the last frame, if it has a tooltip.
@@ -467,7 +468,12 @@ fn Root.frame<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameIn, all: Vec<L
     let dt_ms = if r.last == 0 || f.now <= r.last { 0u32 } else { std.num.min((f.now - r.last) / 1000000, TICK_MOST).to_u32() }
     r.frame_tooltip(scene, f.key, pressed, dt_ms, mut out)
     if r.toasting && r.toasts.tick(dt_ms) { out.again = true }
-    r.toasting = !r.toasts.items.is_empty() && !r.toasts_wait(scene)
+    let spread = r.toasts_spread(scene)
+    if spread != r.toasts.open {
+        r.toasts.open = spread
+        out.again = true
+    }
+    r.toasting = r.key && !spread && r.toasts.items.any(|x| x.kind != ToastKind.Loading)
     if r.toasting { out.wake(TOAST_TICK) }
     r.announce_toasts()
     let busy_due = r.announce_busy(scene, f.now)
@@ -800,9 +806,10 @@ priv fn Root.frame_tooltip<Msg>(mut r: Root, scene: ui.Scene<Msg>, key: bool, pr
     }
     // The control may change its tooltip's text while the tooltip shows.
     if !on.is_none() {
-        let text = tip_text(scene, on)
-        if text != r.tip_text {
+        let (text, arrow) = tip_text(scene, on)
+        if text != r.tip_text || arrow != r.tip_arrow {
             r.tip_text = text
+            r.tip_arrow = arrow
             out.again = true
         }
     }
@@ -971,6 +978,8 @@ pub enum RootMsg {
     Scroll { list: ui.Id, m: ScrollMsg },
     /// A toast was dismissed.
     Untoast { id: u64 },
+    /// A toast's action was pressed. `Root.acted` hears it.
+    ToastAct { id: u64, key: str },
     /// The tooltip was dismissed.
     Untip,
     /// A control opens or closes the popup `name`, which the root holds (`held.blood`).
@@ -1022,7 +1031,8 @@ fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid
         RootMsg.Off => r.off = true,
         RootMsg.Press { p } => r.press(p),
         RootMsg.Scroll { list, m } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].on(m) },
-        RootMsg.Untoast { id } => r.untoast(id),
+        RootMsg.Untoast { id } => r.drop_toast(id),
+        RootMsg.ToastAct { id, .. } => r.drop_toast(id),
         RootMsg.Untip => r.tip.reset(),
         RootMsg.Popup { name, m, kind, trigger } => { let _ = r.hold(name, m, kind, trigger) },
         RootMsg.Menu { name, .. } => r.asked = .Some(name),
@@ -1062,11 +1072,12 @@ priv fn Root.apply_focus<Msg>(mut r: Root, update: FocusUpdate, mut cmds: ui.Cmd
 
 // ---- Tooltips and toasts ----
 
-/// The tooltip to show now: its text and the box of its control. `.None` while none shows.
-fn Root.tip_shown(r: Root) -> Option<(str, ui.Rect)> {
+/// The tooltip to show now: its text, the box of its control and whether it has an arrow. `.None`
+/// while none shows.
+fn Root.tip_shown(r: Root) -> Option<(str, ui.Rect, bool)> {
     if r.tip_for.is_none() || !r.tip.is_visible() || r.tip_text.is_empty() { return .None }
     let at = r.rect(r.tip_for)?
-    .Some((r.tip_text.clone(), at))
+    .Some((r.tip_text.clone(), at, r.tip_arrow))
 }
 
 /// How long a toast shows, in ms.
@@ -1075,16 +1086,28 @@ const TOAST_MS: u32 = 5000u32
 /// How often the root checks its toasts while any shows, in ns.
 const TOAST_TICK: i64 = 250000000
 
-/// Shows a toast and returns its id, for `Root.untoast`.
+/// Shows a toast: a line about what just happened, which needs no answer and goes by itself.
 ///
-/// It shows for `TOAST_MS` once there is room for it (`TOAST_SHOWN`), and is announced to a
-/// screen reader then.
-pub fn Root.toast(mut r: Root, tone: ui.kit.ToastTone, title: str, detail: str) -> u64 {
-    r.toasts.push(tone, title, detail, TOAST_MS)
-}
+///     r.toast("Copied")
+///     r.toast("Saved", kind: .Success, detail: "A moment ago")
+///     r.toast("Deleted", action: "Undo", key: "deleted")
+///     r.toast("Sending…", kind: .Loading, key: "send")        // and once it is done:
+///     r.toast("Sent", kind: .Success, key: "send")
+///
+/// It shows for 5 seconds, and is said to a screen reader as it comes.
+pub fn Root.toast(mut r: Root, title: str, o: ToastOpts = ToastOpts {}) { r.toasts.push(title, o) }
+
+/// Takes away the toast with the key `key`: what was loading ended with nothing to say.
+pub fn Root.untoast(mut r: Root, key: str) { r.toasts.items = [t.clone() for t in r.toasts.items if t.key != key] }
+
+/// Whether `e` is the action of the toast `key` (of one with no key, its action's label). Ask in
+/// `update`, where the root's messages come:
+///
+///     Msg.Kit { e } => if r.acted(e, "deleted") { a.restore() }
+pub fn Root.acted(_r: Root, e: RootMsg, key: str) -> bool { e is RootMsg.ToastAct { key: k, .. } && k == key }
 
 /// Dismisses the toast `id`.
-fn Root.untoast(mut r: Root, id: u64) { r.toasts.items = [t.clone() for t in r.toasts.items if t.id != id] }
+fn Root.drop_toast(mut r: Root, id: u64) { r.toasts.items = [t.clone() for t in r.toasts.items if t.id != id] }
 
 /// What Escape does before it closes a layer: dismisses the toast that contains focus, else
 /// hides the tooltip.

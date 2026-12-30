@@ -224,7 +224,11 @@ test "base: a menu opens under its select with the keyboard, moves by arrows and
     let _ = b_turn(mut w, mut sh, mut s, 0)
     assert s.root.ring.is_none()
     let (a, p) = (w.rect_of(sel) ?? ui.Rect.zero(), w.rect_of(panel_id(b_root(), "menu")) ?? ui.Rect.zero())
-    assert p.x == a.x && p.y == a.y + a.h + POP_GAP && p.w == 160.0
+    if SELECT_OVER {
+        // The first row that can be taken lies over the control.
+        let row = w.rect_of(menu_home(b_root(), "menu").index(1)) ?? ui.Rect.zero()
+        assert std.f32.abs(row.y + row.h / 2.0 - a.y - a.h / 2.0) <= 0.5 && p.x < a.x && p.x + p.w > a.x + a.w
+    } else { assert p.x == a.x && p.y == a.y + a.h + POP_GAP && p.w == 160.0 }
     b_key(mut w, mut s, .Down)
     assert b_lit(s.menu) == .Some(2)
     b_key(mut w, mut s, .Down)
@@ -326,7 +330,7 @@ test "base: a tooltip shows once the pointer has rested on its control, and goes
     let _ = b_turn(mut w, mut sh, mut s, 700 * ms)
     assert s.root.tip_shown() is .Some(tip) && tip.0 == "Deletes it for good"
     let _ = b_turn(mut w, mut sh, mut s, 710 * ms)
-    let box = w.rect_of(b_root().child("tip").child("box")) ?? ui.Rect.zero()
+    let box = w.rect_of(b_root().child("tip").child("at").child("box")) ?? ui.Rect.zero()
     // Its box is as wide as its words need: none is cut.
     assert probe.shows(w, "Deletes it for good")
     assert box.h == H_SM && box.y + box.h + SPACE_2 == r.y && w.rect_of(ask) == .Some(r)
@@ -335,15 +339,21 @@ test "base: a tooltip shows once the pointer has rested on its control, and goes
     assert s.root.tip_shown() is .None
 }
 
+/// A toast's card, and its button. The first toast of a root is 1, the next 2.
+priv fn card_of(toast: u64) -> ui.Id { b_root().child("toasts").index(toast).child("card") }
+priv fn button_of(toast: u64) -> ui.Id { card_of(toast).child("in").child("dismiss") }
+
 test "base: a toast is drawn, can be dismissed, and goes by itself" {
     let (w, sh, s) = b_open()
     let ms: i64 = 1000000
     let _ = b_turn(mut w, mut sh, mut s, 1 * ms)
-    let a = s.root.toast(.Success, "Saved", "")
-    let b = s.root.toast(.Error, "Could not upload", "The server did not answer.")
+    s.root.toast("Saved", kind: .Success)
+    s.root.toast("Could not upload", kind: .Error, detail: "The server did not answer.")
     let o = b_turn(mut w, mut sh, mut s, 2 * ms)
-    assert o.due > 0 && w.rect_of(b_root().child("toasts").index(a)) is .Some(_) && w.rect_of(b_root().child("toasts").index(b)) is .Some(_)
-    b_click(mut w, mut s, b_root().child("toasts").index(b).child("dismiss"))
+    assert o.due > 0 && w.rect_of(card_of(1)) is .Some(_) && w.rect_of(card_of(2)) is .Some(_)
+    // The one behind is only a card: its button is no stop yet.
+    assert w.rect_of(button_of(1)) is .None
+    b_click(mut w, mut s, button_of(2))
     let _ = b_turn(mut w, mut sh, mut s, 3 * ms)
     assert s.root.toasts.items.len() == 1
     // The other came down under the pointer: it stays until the pointer goes.
@@ -361,8 +371,6 @@ test "base: a toast is drawn, can be dismissed, and goes by itself" {
     assert w.rect_of(b_root().child("toasts")) is .None
 }
 
-priv fn button_of(toast: u64) -> ui.Id { b_root().child("toasts").index(toast).child("dismiss") }
-
 test "base: with the keyboard in a toast none goes, Escape takes it down, and the keyboard goes to the next and then back where it was" {
     let (w, sh, s) = b_open()
     let ms: i64 = 1000000
@@ -370,8 +378,13 @@ test "base: with the keyboard in a toast none goes, Escape takes it down, and th
     let _ = b_turn(mut w, mut sh, mut s, 1 * ms)
     w.input_with(mut s, .Focus { id: check }, b_draw, b_heard)
     let _ = b_turn(mut w, mut sh, mut s, 2 * ms)
-    let ids = [s.root.toast(.Info, "One", ""), s.root.toast(.Info, "Two", ""), s.root.toast(.Info, "Three", "")]
+    for name in ["One", "Two", "Three"] { s.root.toast(name) }
+    let ids = [1u64, 2, 3]
     let _ = b_turn(mut w, mut sh, mut s, 3 * ms)
+    // The keyboard comes to the front one, which spreads the stack out, and goes on from there.
+    w.input_with(mut s, .Focus { id: button_of(3) }, b_draw, b_heard)
+    for _ in 0..2u64 { let _ = b_turn(mut w, mut sh, mut s, 3 * ms) }
+    assert s.root.toasts.open
     w.input_with(mut s, .Focus { id: button_of(ids[1]) }, b_draw, b_heard)
     for t in 0..20i64 { let _ = b_turn(mut w, mut sh, mut s, (4 + t * 500) * ms) }
     assert s.root.toasts.items.len() == 3 && s.root.ring == button_of(ids[1])
@@ -454,7 +467,7 @@ test "base: a menu's action that asks first opens its confirmation, and the keyb
     assert s.no == 1 && back.focus.ask == sel && w.focused() == sel
 }
 
-test "base: a menu opened low in the window goes over its control, and one taller than the window scrolls with its lit row in sight" {
+test "base: a menu opened low in the window stays in it, and one taller than the window scrolls with its lit row in sight" {
     let (w, sh, s) = b_open()
     s.bare = true
     s.low = true
@@ -465,7 +478,8 @@ test "base: a menu opened low in the window goes over its control, and one talle
     let _ = b_turn(mut w, mut sh, mut s, 0)
     let (a, p) = (w.rect_of(sel) ?? ui.Rect.zero(), w.rect_of(panel) ?? ui.Rect.zero())
     let rows = w.rect_of(menu_home(b_root(), "menu")) ?? ui.Rect.zero()
-    assert p.h == menu_height(b_entries()) && p.y + p.h + POP_GAP == a.y && rows.h + PANEL_PAD * 2.0 == p.h
+    assert p.h == menu_height(b_entries()) && rows.h + PANEL_PAD * 2.0 == p.h
+    assert if SELECT_OVER { p.y + p.h <= 640.0 - prim.PLACE_EDGE } else { p.y + p.h + POP_GAP == a.y }
     // Sixty actions: the panel stays in the window, and End and Home bring their rows into it.
     s.menu = prim.Menu {}
     s.kind = Entries.Many
@@ -531,9 +545,9 @@ test "base: a menu, a confirmation and a toast stay inside a window as small as 
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_click(mut w, mut s, b_page().child("select"))
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    let _ = s.root.toast(.Error, "Could not upload", "The server did not answer.")
+    s.root.toast("Could not upload", kind: .Error, detail: "The server did not answer.")
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    let shown: Vec<ui.Id> = [panel_id(b_root(), "menu"), b_root().child("toasts").index(s.root.toasts.items[0].id)]
+    let shown: Vec<ui.Id> = [panel_id(b_root(), "menu"), card_of(1)]
     s.menu = prim.Menu {}
     for at in shown {
         let r = w.rect_of(at) ?? ui.Rect.zero()
@@ -554,9 +568,9 @@ test "base: a focused control that leaves is told as a blur, and the keyboard is
     let (w, sh, s) = b_open()
     let ms: i64 = 1000000
     let _ = b_turn(mut w, mut sh, mut s, 1 * ms)
-    let id = s.root.toast(.Info, "Saved", "")
+    s.root.toast("Saved")
     let _ = b_turn(mut w, mut sh, mut s, 2 * ms)
-    let dismiss = b_root().child("toasts").index(id).child("dismiss")
+    let dismiss = button_of(1)
     w.input_with(mut s, .Focus { id: dismiss }, b_draw, b_heard)
     let _ = b_turn(mut w, mut sh, mut s, 3 * ms)
     assert s.root.ring == dismiss
@@ -793,7 +807,7 @@ test "base: long words in a menu, a confirmation and a toast stay inside them" {
             let d = ui.Scene.open<Bm>(64u64, width, 640.0)
             let s = fed_words(k)
             let r = prim.Root { rects: [(ui.key("from").bits, ui.Rect.new(20.0, 20.0, 100.0, 28.0))] }
-            let id = r.toast(.Error, s, s)
+            r.toast(s, kind: .Error, detail: s.clone(), action: if k == 1 { s.clone() } else { "" })
             let c = ConfirmOpts { text: s.clone(), yes: s.clone(), no: s.clone() }
             for _ in 0..2u64 {
                 let _ = d.step_with(0u64, mut sh, ui.OutlineText {}, |_a, mut v| {
@@ -814,10 +828,10 @@ test "base: long words in a menu, a confirmation and a toast stay inside them" {
                 let at = d.rect_of(dialog_id(root, "sure").child("actions").child(b)) ?? ui.Rect.zero()
                 assert at.w > 0.0 && at.x >= card.x && at.x + at.w <= card.x + card.w + 0.5
             }
-            let toast = d.rect_of(root.child("toasts").index(id)) ?? ui.Rect.zero()
-            let words = d.rect_of(root.child("toasts").index(id).child("words")) ?? ui.Rect.zero()
-            let detail = d.rect_of(root.child("toasts").index(id).child("words").child("detail")) ?? ui.Rect.zero()
-            let gone = d.rect_of(root.child("toasts").index(id).child("dismiss")) ?? ui.Rect.zero()
+            let toast = d.rect_of(card_of(1)) ?? ui.Rect.zero()
+            let words = d.rect_of(card_of(1).child("in").child("words")) ?? ui.Rect.zero()
+            let detail = d.rect_of(card_of(1).child("in").child("words").child("detail")) ?? ui.Rect.zero()
+            let gone = d.rect_of(card_of(1).child("in").child("dismiss")) ?? ui.Rect.zero()
             assert toast.x >= 0.0 && toast.x + toast.w <= width && words.x + words.w <= gone.x && gone.x + gone.w <= toast.x + toast.w && detail.y + detail.h <= toast.y + toast.h
             let row = d.rect_of(menu_home(root, "menu").index(0)) ?? ui.Rect.zero()
             let name = d.rect_of(menu_home(root, "menu").index(0).child("in").child("words").child("name")) ?? ui.Rect.zero()
@@ -866,11 +880,11 @@ test "base: in a window narrower than their edges a toast and a confirmation are
     let (w, sh, s) = b_sized(20.0, 240.0)
     s.bare = true
     s.ask.open = true
-    let _ = s.root.toast(.Error, "Could not upload", "The server did not answer.")
+    s.root.toast("Could not upload", kind: .Error, detail: "The server did not answer.")
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    let toast = b_root().child("toasts").index(s.root.toasts.items[0].id)
+    let toast = card_of(1)
     let card = dialog_id(b_root(), "sure")
-    for id in [toast, toast.child("words"), card, card.child("actions")] {
+    for id in [toast, toast.child("in").child("words"), card, card.child("actions")] {
         let r = w.rect_of(id) ?? { assert false; return }
         assert r.w >= 0.0 && r.h >= 0.0
     }
@@ -910,4 +924,64 @@ test "base: Blood's own list takes no wheel and calls its rows items; the kit's 
     w.input_with(mut s, .Wheel { x: at.x + 20.0, y: at.y + 20.0, dy: 60.0 }, b_draw, b_heard)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     assert (w.rect_of(list.index(0)) ?? ui.Rect.zero()).y < first.y
+}
+
+test "base: a list over its control has the chosen row there and its words where the control's are, and near an edge moves inside" {
+    let items = [prim.Entry { label: "One" }, prim.Entry { label: "Two" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Three" }]
+    let rows: Vec<u64> = [0, 1, 2, 3]
+    let (vp, at) = (ui.Rect.new(0.0, 0.0, 400.0, 400.0), ui.Rect.new(100.0, 200.0, 160.0, H_CONTROL))
+    let h = menu_height(items)
+    let mid = at.y + at.h / 2.0
+    let tops: f32 = HAIRLINE + PANEL_PAD + ROW_H / 2.0
+    let first = over_box(items, rows, .Some(0), at, 200.0, h, vp, false)
+    let last = over_box(items, rows, .Some(3), at, 200.0, h, vp, false)
+    assert first.y + tops == mid && first.y - last.y == ROW_H * 2.0 + entry_h(items[2]) && first.x == last.x
+    assert over_box(items, rows, .None, at, 200.0, h, vp, false) == first
+    for (x, y) in [(0.0f32, 0.0f32), (300.0, 0.0), (0.0, 380.0), (300.0, 380.0)] {
+        for rtl in [false, true] {
+            let b = over_box(items, rows, .Some(1), ui.Rect.new(x, y, 100.0, H_CONTROL), 200.0, h, vp, rtl)
+            assert b.x >= prim.PLACE_EDGE && b.y >= prim.PLACE_EDGE && b.x + b.w <= 400.0 - prim.PLACE_EDGE && b.y + b.h <= 400.0 - prim.PLACE_EDGE
+        }
+    }
+}
+
+priv struct Tipped { root: prim.Root = prim.Root {}, words: str, end: bool = false, w: f32 = 300.0 }
+
+priv fn tipped_draw(s: Tipped, mut v: ui.View<Bm>) {
+    let t = Theme.dark().rooted(s.root)
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        prim.root(mut v, s.root, [], { move e => Bm.Root { e: e.clone() } })
+        v.row("page", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if s.end { .End } else { .Start } }) { mut v =>
+            button(mut v, "one", "One", .Some(Bm.Flip), t)
+            tooltip(mut v, s.words, arrow: true)
+        }
+        tip_layer(mut v, s.root, ui.Rect.new(0.0, 0.0, v.width(), v.height()), t)
+    }
+}
+
+test "base: a tooltip's words are all there at either edge of the window, on more lines where one is too long" {
+    for words in ["Deletes it for good", "Deletes it for good, with everything that was ever in it, on this machine and on every other one it is on"] {
+        for end in [false, true] {
+            let sh = ui.Window.headless(.Dark)
+            let s = Tipped { words: words.clone(), end }
+            let w = ui.Scene.open<Bm>(64u64, s.w, 200.0)
+            w.prefer(.Instant)
+            let none: Vec<prim.Layer<Bm>> = []
+            for t in 0..5i64 {
+                w.invalidate()
+                probe.step(mut w, mut sh, s, probe.WARM, tipped_draw)
+                if t == 1 {
+                    let r = w.rect_of(ui.key("root").child("page").child("one")) ?? ui.Rect.zero()
+                    w.input_with(mut s, .Move { x: r.x + r.w / 2.0, y: r.y + 4.0 }, tipped_draw, { mut _s, move _m, move c => move c })
+                }
+                let _ = s.root.frame(mut w, prim.FrameIn { now: t * 600000000 }, none, ui.Id.none())
+            }
+            let at = ui.key("root").child("tip").child("at")
+            let box = w.rect_of(at.child("box")) ?? { assert false; return }
+            assert box.x >= 0.0 && box.x + box.w <= s.w && box.y >= 0.0
+            let read = ""
+            for line in probe.texts(w) { if line != "One" { read = if read.is_empty() { line } else { "$read $line" } } }
+            assert read == words
+        }
+    }
 }

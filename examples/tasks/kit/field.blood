@@ -44,6 +44,9 @@ pub const FIELD_H: f32 = H_CONTROL
 /// The horizontal padding of a one-line field. (Vertically, its line is centred.)
 pub const FIELD_INSET: f32 = SPACE_5
 
+/// The gap between a field's border and the button inside it, on every side of the button.
+const FIELD_PAD: f32 = (FIELD_H - H_XS) / 2.0 - HAIRLINE
+
 /// The padding that leaves just one line of text inside a field `h` tall.
 ///
 /// `ui` draws the caret and the selection as tall as the space inside the padding. With this
@@ -63,14 +66,18 @@ pub fn line_pad(t: Theme, size: f32, h: f32) -> ui.Insets {
 /// - `placeholder`: shown muted while the value is empty.
 /// - `kind`: the look (see `FieldKind`).
 /// - `refused`: the value is invalid (see `field_surface`).
-/// - `end`: leave room at the end for a control of the caller's, which `keys` then draws (a
-///   combobox's chevron, for example), placed as near the edge as the clear button would be.
+/// - `before`, `after`: words that are no part of the value, muted, at its two ends ("https://",
+///   "USD").
+/// - `end`: the block after the call draws a control at the field's end (`button` with
+///   `size: .IconXs`, or `.Xs` with words). It then stands as near the border there as above and below.
 pub struct FieldOpts {
     name: str = ""
     symbol: str = ""
     placeholder: str = ""
     kind: FieldKind = FieldKind.Outline
     refused: bool = false
+    before: str = ""
+    after: str = ""
     end: bool = false
 }
 
@@ -79,7 +86,8 @@ pub struct FieldOpts {
 /// - `clear`: if given, a trailing button that sends it, to empty the field.
 /// - `send`: makes the message for each change of the text.
 /// - `keys`: the block after the call. It runs right after the field is declared, so a
-///   `v.on_key` inside it binds a key on the field itself. Leave it empty to bind none.
+///   `v.on_key` inside it binds a key on the field itself. With `end` it then draws what stands
+///   inside the field at its end. Leave it empty for neither.
 ///
 /// The outer box has the key `key` and the field inside it the key "field". The field fills the
 /// box, so a press anywhere in the box goes to the field. A `Title` field centres its text.
@@ -93,7 +101,7 @@ pub fn text_field<Msg: std.Clone + std.Storable>(
     o: FieldOpts = FieldOpts {},
     keys: |mut ui.View<Msg>| -> (),
 ) {
-    field_as(mut v, key, o.name, o.symbol, o.placeholder, value, o.kind, o.refused, o.end, clear, t, { move s => send(move s) }, { mut v => keys(mut v) })
+    field_as(mut v, key, o.name, o.symbol, o.placeholder, value, o.kind, o.refused, o.before, o.after, o.end, clear, t, { move s => send(move s) }, { mut v => keys(mut v) })
 }
 
 /// Draws every text field; `text_field` and `search_field` only fill in its arguments. The
@@ -110,6 +118,8 @@ fn field_as<Msg: std.Clone + std.Storable>(
     value: str,
     kind: FieldKind,
     refused: bool,
+    before: str,
+    after: str,
     end: bool,
     move clear: Option<Msg>,
     t: Theme,
@@ -141,19 +151,26 @@ fn field_as<Msg: std.Clone + std.Storable>(
         style: box,
         w: .Fill,
         h: .Fixed { pt: h },
-        gap: ROW_GAP,
+        gap: SPACE_1,
         align: .Center,
-        pad: ui.Insets { left: side, top: 0.0, right: if end || clear is .Some(_) { SPACE_2 } else { side }, bottom: 0.0 },
+        pad: ui.Insets { left: side, top: 0.0, right: if end || clear is .Some(_) { FIELD_PAD } else { side }, bottom: 0.0 },
     }) { mut v =>
-        if !symbol.is_empty() { icon(mut v, "icon", symbol, t.muted) }
+        if !symbol.is_empty() { v.row("lead", ui.Box { pad: ui.Insets { right: ROW_GAP - SPACE_1 } }) { mut v => icon(mut v, "icon", symbol, t.muted) } }
+        field_words(mut v, "before", before, t)
         v.field("field", placeholder, value, ui.FieldSpec { h: .Fixed { pt: h - HAIRLINE * 2.0 }, style: text }, { move s => send(move s) })
         prim.named(mut v, name)
         prim.field_stops(mut v, value, if title { ui.Font.sized(TEXT_XL, t.faces.strong) } else { ui.Font.sized(TEXT_MD, t.faces.text) })
         keys(mut v)
+        field_words(mut v, "after", after, t)
         if !value.is_empty() && clear is .Some(_) {
-            button(mut v, "clear", "Clear", clear, t, symbol: "xmark.circle.fill", kind: .Ghost, size: .IconSm)
+            button(mut v, "clear", "Clear", clear, t, symbol: "xmark.circle.fill", kind: .Ghost, size: .IconXs)
         }
     }
+}
+
+/// Words beside a field's value that are no part of it.
+priv fn field_words<Msg>(mut v: ui.View<Msg>, key: str, words: str, t: Theme) {
+    if !words.is_empty() { v.text(key, words, text_style(mut v, t, TEXT_MD, t.faces.text, t.muted)) }
 }
 
 /// The horizontal padding between a renamable title and the box that shows it can be renamed.
@@ -295,7 +312,7 @@ pub fn search_field<Msg: std.Clone + std.Storable>(
     o: SearchFieldOpts = SearchFieldOpts {},
     keys: |mut ui.View<Msg>| -> (),
 ) {
-    field_as(mut v, key, "", "magnifyingglass", o.placeholder, value, .Filled, false, false, clear, t, send, keys)
+    field_as(mut v, key, "", "magnifyingglass", o.placeholder, value, .Filled, false, "", "", false, clear, t, send, keys)
 }
 
 /// The colours a multi-line editor draws with (`prim.EditInk`): text, placeholder, selection and

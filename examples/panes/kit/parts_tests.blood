@@ -21,9 +21,9 @@ impl ui.App<FoldMsg> for FoldApp {
             prim.root(mut v, s.root, fold_layers(s), { move e => FoldMsg.Root { e: e.clone() } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
                 breadcrumb_with(mut v, "path", s.crumbs, s.w, s.menu, t, { move e => FoldMsg.Menu { e } }) { i => FoldMsg.Go { i } }
-                accordion(mut v, "faq", ["One", "Two", "A question so long that no line of it could ever hold all of it"], s.parts, s.w, t, { i => FoldMsg.Part { i } }) { mut v, i, _w => button(mut v, "in", "Inside $i", .Some(FoldMsg.Do), t, kind: .Outline) }
-                collapsible(mut v, "more", "More", s.more, s.w, t, .Some(FoldMsg.More)) { mut v, _w => button(mut v, "deep", "Deep", .Some(FoldMsg.Do), t, kind: .Outline) }
-                collapsible(mut v, "off", "Locked", false, s.w, t, Option<FoldMsg>.None) { mut _v, _w => }
+                accordion(mut v, "faq", ["One", "Two", "A question so long that no line of it could ever hold all of it"], s.parts, s.w, s.root, t, { i => FoldMsg.Part { i } }) { mut v, i, _w => button(mut v, "in", "Inside $i", .Some(FoldMsg.Do), t, kind: .Outline) }
+                collapsible(mut v, "more", "More", s.more, s.w, s.root, t, .Some(FoldMsg.More)) { mut v, _w => button(mut v, "deep", "Deep", .Some(FoldMsg.Do), t, kind: .Outline) }
+                collapsible(mut v, "off", "Locked", false, s.w, s.root, t, Option<FoldMsg>.None) { mut _v, _w => }
                 card(mut v, "card", "A title long enough to go on to a second line of the card", s.w, t, text: "شرح طويل للبطاقة يمتد على أكثر من سطر واحد") { mut v, _w =>
                     card_foot(mut v, "foot") { mut v => button(mut v, "save", "Save", .Some(FoldMsg.Do), t) }
                 }
@@ -161,4 +161,49 @@ test "avatar: a group says who it shows and how many more, once, and a picture s
     assert probe.node(p.scene, first) is .None
     assert p.scene.rect_of(first.child("mid")) is .Some(_) && p.scene.rect_of(first.child("picture")) is .None
     assert p.scene.rect_of(second.child("mid")) is .None && p.scene.rect_of(second.child("picture")) is .Some(_)
+}
+
+/// How tall what is folded under "More" is now, 0 with nothing of it there.
+priv fn fold_tall(p: probe.Page<FoldApp, FoldMsg>) -> f32 { (p.scene.rect_of(fold_page().child("more").child("body")) ?? ui.Rect.zero()).h }
+
+/// One frame of the window's loop, 16 ms on.
+priv fn fold_frame(mut p: probe.Page<FoldApp, FoldMsg>) {
+    p.now_ns += 16000000
+    let layers = fold_layers(p.app.state)
+    let _ = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
+    p.redraw()
+}
+
+test "collapsible: it opens by its height, turns round on the way, and is there at once under Reduce Motion" {
+    let p = fold_open(FoldApp {})
+    p.scene.prefer(.Full)
+    let line = p.get(.Button, "More").id
+    p.click(line)
+    let tall: f32 = 0.0
+    for _ in 0..5u64 {
+        fold_frame(mut p)
+        assert fold_tall(p) >= tall
+        tall = fold_tall(p)
+    }
+    assert tall > 0.0
+    // Shut on the way: it goes back from there, never further.
+    p.click(line)
+    fold_frame(mut p)
+    fold_frame(mut p)
+    let was = fold_tall(p)
+    for _ in 0..40u64 {
+        fold_frame(mut p)
+        assert fold_tall(p) <= was
+        was = fold_tall(p)
+    }
+    assert probe.find(p.scene, .Button, "Deep") is .None
+    // Open to its end it is as tall as what it holds, and grows with it.
+    p.click(line)
+    for _ in 0..40u64 { fold_frame(mut p) }
+    let whole = fold_tall(p)
+    assert whole > tall && p.scene.rect_of(fold_page().child("more").child("body").child("in")) is .Some(b) && b.h == whole
+    p.scene.prefer(.Reduced)
+    p.click(line)
+    fold_frame(mut p)
+    assert probe.find(p.scene, .Button, "Deep") is .None
 }

@@ -1,7 +1,50 @@
 namespace tasks
 
-// The draggable divider between two panes. The behaviour (drag, keys, collapse) is
-// `prim.Divider`; this file is how it looks.
+// The draggable divider between two panes, and the pane it moves. The behaviour (drag, keys,
+// collapse) is `prim.Divider`; this file is how it looks and moves.
+
+/// The pane that `d` sizes, as it moves:
+///
+///     v.row("panes", …) { mut v =>
+///         pane(mut v, "list", a.width, ROOM_OF_LIST, .Across, t) { mut v, w => … }
+///         divider(mut v, "edge", "Width of the list", a.width, .Across, h, t, send, room: ROOM_OF_LIST)
+///         v.col("page", ui.Box { w: .Fill }) { mut v => … }
+///     }
+///
+/// It is exactly where the pointer or a key puts it. Pulled past its least or most it gives a little,
+/// and let go it springs back; folded and brought back it springs too, and turns round where it is.
+/// Its content is never laid out narrower than its least: it is cut instead.
+/// `body` gets the room it has, across or down; folded, it is not built. `room` and `axis` are the
+/// divider's. Give both the same `d`.
+@inline
+pub fn pane<Msg>(mut v: ui.View<Msg>, key: str, d: prim.Divider, room: prim.Room, axis: prim.Axis, t: Theme, body: |mut ui.View<Msg>, f32| -> ()) {
+    let size = pane_size(mut v, key, d, t)
+    if size <= 0.0 { return }
+    let inner = std.f32.max(size, room.least)
+    let across = axis == prim.Axis.Across
+    let (cut, whole): (ui.Sizing, ui.Sizing) = (.Fixed { pt: size }, .Fixed { pt: inner })
+    v.col(key, ui.Box {
+        style: v.style(ui.Style { clip_children: inner > size }),
+        w: if across { cut } else { .Fill },
+        h: if across { .Fill } else { cut },
+    }) { mut v => v.col("in", ui.Box { w: if across { whole } else { .Fill }, h: if across { .Fill } else { whole } }) { mut v => body(mut v, inner) } }
+}
+
+/// How large the pane of `d` is drawn now, in points: what `pane` uses, for an app that lays it out
+/// itself. `name` is one this scope has only once.
+fn pane_size<Msg>(mut v: ui.View<Msg>, name: str, d: prim.Divider, t: Theme) -> f32 {
+    let whole: f32 = if d.size > 0.0 { 1.0 } else { 0.0 }
+    let folding = goes(mut v, "$name folds", whole, BOUNCE) != whole
+    let size = goes(mut v, "$name size", d.size, if folding { BOUNCE } else { FOLLOWS })
+    let held = d.began is .Some(_)
+    let pull = if t.now.still { 0.0 } else { d.over * PANE_GIVES / (PANE_GIVES + std.f32.abs(d.over)) }
+    let gives = goes(mut v, "$name gives", pull, if held { FOLLOWS } else { BOUNCE })
+    if d.size <= 0.0 && !folding { return 0.0 }
+    std.f32.max(0.0, (if folding { size } else { d.size }) + (if held { pull } else { gives }))
+}
+
+/// The most a pane gives past its limits, however far it is pulled.
+priv const PANE_GIVES: f32 = 28.0
 
 /// The options of `divider`: what a call may leave out, given by name at its end (`name: value`).
 /// Each is described at `divider`.
@@ -10,7 +53,7 @@ pub struct DividerOpts {
     far: bool = false
 }
 
-/// The divider between a pane and what is beside it, `length` long and `prim.SEAM_HIT` across, laid
+/// The divider between a `pane` and what is beside it, `length` long and `prim.SEAM_HIT` across, laid
 /// between them: a thin line, stronger while the keyboard is on it or it is dragged. The pane is
 /// `d.size` wide (0 folded away) within `room`,
 /// and comes before it, or after it when `far`; `axis` is `.Across` between panes side by side, `.Down` one over the other.

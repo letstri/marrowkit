@@ -45,7 +45,7 @@ fn update(mut a: App, move m: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
     match move m {
         Msg.Check => a.check = if a.check is .Checked { ui.kit.CheckState.Unchecked } else { ui.kit.CheckState.Checked },
         Msg.Saved => {
-            let _ = r.toast(.Success, "Saved", "")
+            r.toast("Saved", kind: .Success)
         }
         // What the kit's parts said: here, whether a row of the select was chosen.
         Msg.Kit { e } => if r.took(e, "size", sizes()) is .Some(at) { a.chosen = .Some(at) },
