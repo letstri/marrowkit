@@ -84,7 +84,7 @@ function Use-Part {
     $bare = @($all | Where-Object { $_.Current.IsKeyboardFocusable -and -not $_.Current.Name }); $bare | ForEach-Object { "no name: $($_.Current.ControlType.ProgrammaticName) at $($_.Current.BoundingRectangle)" }
     if ($all.Count -lt 20) { throw 'it is told of hardly anything' }; $script:nameless = $bare.Count
   }
-  if ($script:nameless) { Skip 'every control has a name' "$($script:nameless) have only the text in them, which a Mac reads out and Windows does not: the kit is to name them" }
+  if ($script:nameless) { Skip 'every control has a name' "$($script:nameless) are given their words as a value (View.describe) and not as a name (View.describe_label): the kit is to name them, on every system" }
   Step 'a screen reader presses' {
     $c = Named 'CheckBox' 'Remember me'; $was = Toggled $c; $c.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep 1
     $is = Toggled (Named 'CheckBox' 'Remember me'); "$was, then $is"; if ($is -eq $was) { throw 'nothing came of it' }
