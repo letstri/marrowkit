@@ -17,6 +17,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | `route` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
 | `kit/`, `fonts/` | what an app copies; in namespace `app` here |
 | `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
+| `examples/everything` | every component on one screen; a file added to `kit/` gets a section there |
 | `proof/` | what takes more than one program to prove: a new app and its components, a release, an update, an app with none of the kit, the install page as it is written |
 | `release/` | the archive an app's components come from |
 | `site/` | the documentation: `pages/` is written, the rest is read from the source at each build |

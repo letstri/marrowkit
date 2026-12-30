@@ -132,6 +132,7 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `flow` | | `Resource.value()` | new: the value, once it is there |
 | `rx` | the package: `Reactor`, `Signal`, `Memo`, `Effect`, `Stamp` | none | an app's state is a plain struct, and what is worked out from it a plain field set where the data changes ([State](https://marrowkit.com/guides/state)). Take `rx` out of `package.blood`; an app that used `Stamp` to tell whether to draw again keeps a copy of its thirty lines |
 | `route` | `History.hold`, `land`, `held` | `History.wait(to, coming, now)`, `settle(coming, now)`, `waiting()`, with `wait_due()`, `early_at()` and `WAIT_DELAY` | a screen that waits for its data: the old one stays a second, then the new one shows what it waits for |
+| `kit` | `Markdown { tint: … }` | `Markdown.set(text, whole, tint)` | a function kept in the state kept an app's whole state out of `run`; it is given where the text is read |
 
 ### If you fetched it before 30 December 2026
 

@@ -19,7 +19,7 @@ marrow add table      # one more component, with what it needs
 marrow build          # dist/Notes.app, a zip and a disk image
 ```
 
-It is a copy of [examples/tasks](examples/tasks), written to be read; `--bare` gives one window on Blood's `ui`. [examples/panes](examples/panes) is tabs and splits.
+It is a copy of [examples/tasks](examples/tasks), written to be read; `--bare` gives one window on Blood's `ui`. [examples/panes](examples/panes) is tabs and splits. [examples/everything](examples/everything) is every component on one screen, working: `blood run everything.main`.
 
 ## In an app that exists
 
