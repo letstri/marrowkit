@@ -10,9 +10,10 @@ pub const DIALOG_PAD: f32 = SPACE_8
 /// How strongly the backdrop behind a dialog dims the window (0 to 1).
 pub const SCRIM_LEVEL: f32 = 0.5
 
-/// What a `dialog` call may leave out: `w`, the card's width.
+/// What a `dialog_content` call may leave out: `w`, the card's width, and `outside`, whether a click on
+/// the backdrop closes it. The whole click counts, so text selected out over the edge closes nothing.
 @derive(Copy)
-pub struct DialogOpts { w: f32 = DIALOG_W }
+pub struct DialogOpts { w: f32 = DIALOG_W, outside: bool = false }
 
 /// A modal dialog whose `prim.Popup` the app holds itself: what `dialog` draws, for an app that
 /// lists its own layers. It draws nothing while `p` is closed.
@@ -21,8 +22,8 @@ pub struct DialogOpts { w: f32 = DIALOG_W }
 /// The card is `DIALOG_W` wide unless the call says `w:`, and narrower in a window that has no
 /// room for it.
 ///
-/// - Closing: Escape and Cmd+. send `p`'s close message through `wrap`. A press on the backdrop
-///   does nothing.
+/// - Closing: Escape and Cmd+. send `p`'s close message through `wrap`, and a click on the backdrop
+///   does with `outside`.
 /// - Enter: sends `enter`, the action of the default (Primary) button, when focus is on a field,
 ///   a checkbox or a radio. A focused button takes Enter itself.
 /// - Focus: goes to the control marked `prim.autofocus` in the body, else to the first control.
@@ -47,22 +48,26 @@ fn dialog_with<Msg: std.Clone + std.Storable>(
 ) {
     let w = o.w
     if !p.open { return }
-    let close = wrap(prim.PopupMsg.Close { why: .EscapeKey })
+    let close = [wrap(prim.PopupMsg.Close { why }) for why in [prim.Why.EscapeKey, prim.Why.OutsidePress]]
     let wide = dialog_width(mut v, w)
     let scrim = v.style(comes(.Some(0.0), t.now.still, ui.Style { overlay: true, blocks_input: true, clip_children: true }))
     let (vw, vh) = (v.width(), v.vp().h)
     let card = v.style(ui.Style { pad: ui.Insets.all(DIALOG_PAD), ..raised_surface(t) })
     v.stack(key, ui.Box { style: scrim, w: .Fill, h: .Fill }) { mut v =>
         // The scrim gates the window's own keys, the root's Escape among them: the dialog binds its own.
-        v.key(ui.KeyIn.Escape, ui.Mods {}, close.clone())
+        v.key(ui.KeyIn.Escape, ui.Mods {}, close[0].clone())
         let period: u32 = '.'
-        v.key(ui.KeyIn.Char { ch: period }, ui.Mods { cmd: true }, close.clone())
+        v.key(ui.KeyIn.Char { ch: period }, ui.Mods { cmd: true }, close[0].clone())
         if p.busy {
-            v.key(ui.KeyIn.Enter, ui.Mods {}, close.clone())
+            v.key(ui.KeyIn.Enter, ui.Mods {}, close[0].clone())
         } else if enter is .Some(go) {
             v.key(ui.KeyIn.Enter, ui.Mods {}, go.clone())
         }
         veil(mut v, "dim", vw, vh)
+        if o.outside {
+            v.on_click(close[1].clone())
+            prim.catches(mut v)
+        }
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.col("card", ui.Box { style: card, w: .Fixed { pt: wide }, gap: SPACE_4 }) { mut v =>
                 v.describe_dialog()
@@ -101,8 +106,8 @@ pub fn dialog_trigger<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.Vie
 ///     }
 ///
 /// Declare it after the page, outside any scroll view. `update` can open it too, with
-/// `r.open("rename")`, and close it with `r.close("rename")`; Escape and Cmd+. close it. A press on the
-/// backdrop does nothing. Focus stays inside it, goes to the control marked `prim.autofocus` (else the
+/// `r.open("rename")`, and close it with `r.close("rename")`; Escape and Cmd+. close it. A click on
+/// the backdrop does nothing, unless it says `outside: true`. Focus stays inside it, goes to the control marked `prim.autofocus` (else the
 /// first) when it opens, and back to where it was when it closes. The values in it are kept while it
 /// is shut.
 ///

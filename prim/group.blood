@@ -36,16 +36,18 @@ const GROUP_RTL: u32 = 1073741824u32
 ///
 /// With `moves`, those arrow keys (and Home and End) move focus from item to item and press
 /// nothing, as in a toolbar. Without it, the items select as the arrows move
-/// (`select_on_arrows`) and focus follows the current item, as in a radio group.
+/// (`select_on_arrows`) and focus follows the current item, as in a radio group. They go round at the
+/// ends, unless `loops` is false.
 ///
 /// A control inside an item (a tab's close button) is not a Tab stop: give its action a key.
-pub fn group<Msg>(mut v: ui.View<Msg>, moves: Option<Arrows> = .None) {
+pub fn group<Msg>(mut v: ui.View<Msg>, moves: Option<Arrows> = .None, loops: bool = true) {
     let move_bits = match moves {
         .None => 0u32,
         .Some(a) => (if a == Arrows.Down { 0u32 } else { GROUP_ACROSS }) | (if a == Arrows.Across { 0u32 } else { GROUP_DOWN }),
     }
     let rtl_bit = if v.rtl() { GROUP_RTL } else { 0u32 }
-    mark(mut v, GROUP | move_bits | rtl_bit, 0u32)
+    // The stamp says that the arrows stop at the ends.
+    mark(mut v, GROUP | move_bits | rtl_bit, if loops { 0u32 } else { 1u32 })
 }
 
 /// Marks the node, an item of a group, as the chosen one. Tab arrives on it.
@@ -115,6 +117,8 @@ struct Stop {
     moves: Option<Arrows> = .None,
     /// The group is laid out right to left.
     rtl: bool = false,
+    /// The arrows stop at its ends.
+    ends: bool = false,
 }
 
 /// The arrows a group's mark bits say move focus in it.
@@ -185,7 +189,10 @@ fn Root.step_to(r: Root, key: ui.KeyIn) -> ui.Id {
     let .Some(arrows) = s.moves else { return ui.Id.none() }
     let items = [x.id for x in r.stops if x.group == s.group && !x.deep]
     let .Some(at) = items.find_index(|x| x == s.id) else { return ui.Id.none() }
-    if arrow_target(rtl_key(key, s.rtl), at, items.len(), arrows) is .Some(to) { items[to] } else { ui.Id.none() }
+    let .Some(to) = arrow_target(rtl_key(key, s.rtl), at, items.len(), arrows) else { return ui.Id.none() }
+    // One step that goes round is the only one from an end to the other.
+    let round = s.ends && items.len() > 1 && !(key is ui.KeyIn.Home | ui.KeyIn.End) && (if to > at { to - at } else { at - to }) > 1
+    if round || (s.ends && to == at) { s.id } else { items[to] }
 }
 
 /// Rebuilds the Tab stops after a frame, before focus is read. Returns whether they changed.

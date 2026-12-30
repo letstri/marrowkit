@@ -122,6 +122,10 @@ pub struct Root {
     faults: Vec<str> = [],
     /// The held popup the message being applied closed, and the value it closed with (`Root.answer`).
     shut: Option<(str, u64)> = .None,
+    /// That popup as it was, and its place among the others, for `refuse`.
+    let_go: Option<(u64, HeldPopup)> = .None,
+    /// The controls of the hover cards in the last frame, by their names (`hover_opens`).
+    hovers: Vec<(str, ui.Id)> = [],
     /// Closed menus that still hold something: letters typed on a shut select (`Root.menu`).
     shut_menus: Vec<(str, Menu)> = [],
     /// The context menu the root holds: the thing it is for, where it opened, its menu.
@@ -169,6 +173,8 @@ pub struct Root {
     near_since: i64 = -1,
     /// The hover card that was already told the pointer left it.
     near_told: ui.Id = ui.Id.none(),
+    /// Since when the pointer has been off both the open hover card and its trigger, or 0.
+    near_left: i64 = 0,
     /// The open panels that contain focus.
     inside: Vec<ui.Id> = [],
     /// The screen that is shown (`screen`).
@@ -953,13 +959,17 @@ priv fn Root.hover_cards<Msg>(mut r: Root, scene: ui.Scene<Msg>, all: [Layer<Msg
         }
         if r.inside.contains(l.scope.root) || pointer_stays {
             r.near_told = none
+            r.near_left = 0
         } else if r.near_told != l.scope.root {
+            if r.near_left == 0 { r.near_left = now }
+            if now - r.near_left < HOVER_LEAVE { return (none, HOVER_LEAVE - (now - r.near_left)) }
             r.near_told = l.scope.root
             return (l.scope.root, 0)
         }
         return (none, 0)
     }
     r.near_told = none
+    r.near_left = 0
     // A closed one opens once the pointer has rested on its trigger for `HOVER_REST`.
     let (.Some(i), true) = (on, r.near_since >= 0) else { return (none, 0) }
     if now - r.near_since < HOVER_REST { return (none, HOVER_REST - (now - r.near_since)) }
@@ -1069,11 +1079,13 @@ fn Root.on<Msg: Rooted>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) ->
     r.shut = .None
     r.did = RootDid.Nothing
     r.change = []
+    r.let_go = .None
     r.done = .None
     r.taken = .None
     r.typed = .None
     r.sorts = .None
     r.beside = .None
+    if e is RootMsg.Popup { .. } | RootMsg.Change { .. } | RootMsg.Menu { .. } | RootMsg.ToastAct { .. } { r.used() }
     match move e {
         RootMsg.Focus { update } => {
             r.did = r.apply_focus(update, mut cmds)
@@ -1182,6 +1194,10 @@ fn Root.escape_msg(r: Root) -> Option<RootMsg> {
     if r.toasts.within is .Some(id) { return .Some(RootMsg.Untoast { id }) }
     if r.tip.is_visible() { .Some(RootMsg.Untip) } else { .None }
 }
+
+/// Hides the tooltip until the pointer comes back to its control: what it is for was just used, by a
+/// press or a key. The kit's host calls it for every message of the app's own; the root for its own.
+fn Root.used(mut r: Root) { r.tip.on_pointer_down() }
 
 // ---- In `draw` ----
 

@@ -521,10 +521,11 @@ fn Root.changes(mut r: Root, id: ui.Id, key: str, move value: Val, why: Why, giv
 ///
 ///     Msg.Kit { e } => if r.changed<bool>(e, "wide") is .Some(on) { save(on) }
 ///
-/// An app that gives the component its value takes the new one here, or leaves it and so refuses.
+/// An app that gives the component its value takes the new one here, or leaves it and so refuses. A
+/// dialog and a popover open and close with a `bool`, by their own key.
 /// `T` is the component's own type (each component says which). `.None` for any other.
 pub fn Root.changed<T: Value>(r: Root, _e: RootMsg, key: str) -> Option<T> {
-    for c in r.change { if c.key == key { return Value.of<T>(c.value) } }
+    for c in r.change { if c.key == key && Value.of<T>(c.value) is .Some(x) { return .Some(x) } }
     .None
 }
 
@@ -532,12 +533,26 @@ pub fn Root.changed<T: Value>(r: Root, _e: RootMsg, key: str) -> Option<T> {
 pub fn Root.why(r: Root) -> Option<Why> { if r.change.is_empty() { .None } else { .Some(r.change[0].why) } }
 
 /// Takes back the change that `changed` tells of, of a value the root keeps. Nothing was drawn yet,
-/// so the person sees nothing move.
+/// so the person sees nothing move. A dialog whose closing is refused stays as it is:
+///
+///     Msg.Kit { e } => if r.changed<bool>(e, "rename") == .Some(false) && a.unsaved { r.refuse() }
 pub fn Root.refuse(mut r: Root) {
     let asked = r.change.clone()
     r.change = []
     for c in asked {
         if c.given { continue }
+        if c.id.is_none() {
+            // A popup: one that opened goes, one that closed is as it was.
+            if c.value == (Val.On { on: true }) { r.held = [h.clone() for h in r.held if h.name != c.key] }
+            if r.let_go is .Some((at, was)) { if was.name == c.key && !r.is_open(c.key) {
+                let held = r.held[0..std.num.min(at, r.held.len())].to_vec()
+                held.push(was.clone())
+                for h in r.held[std.num.min(at, r.held.len())..] { held.push(h.clone()) }
+                r.held = held
+                r.shut = .None
+            } }
+            continue
+        }
         let .Some(i) = r.values.find_index(|x| x.id == c.id) else { continue }
         if c.was is .Some(was) { r.values[i].value = was.clone() }
         r.values[i].inner = Inner.None

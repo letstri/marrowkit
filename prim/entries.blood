@@ -139,8 +139,9 @@ priv fn kind_of_code(n: u32) -> EntryKind {
 }
 
 /// Says that the open node stands for the row `e`, which changes the value of the component at the
-/// node `of`. Its shortcut runs it while the menu is shut.
-fn says_entry<Msg: Rooted>(mut v: ui.View<Msg>, name: str, e: Entry, of: ui.Id = ui.Id.none()) {
+/// node `of`. Its shortcut runs it while the menu is shut. In a field a key with neither Command nor
+/// Control stays typing (`Root.typing`).
+fn says_entry<Msg: Rooted>(mut v: ui.View<Msg>, typing: bool, name: str, e: Entry, of: ui.Id = ui.Id.none()) {
     if v.open.is_empty() { return }
     let p = pass_now(v)
     let at = v.decl.bytes.len()
@@ -154,7 +155,7 @@ fn says_entry<Msg: Rooted>(mut v: ui.View<Msg>, name: str, e: Entry, of: ui.Id =
         aux0: kind_code(e.kind) | (if e.disabled { 16u32 } else { 0u32 }) | (if e.destructive { 32u32 } else { 0u32 }) | (p.depth.to_u32() << 8u32),
         aux1: e.h.to_bits(),
     })
-    if !e.disabled && chord_of(e.shortcut) is .Some((key, mods)) { v.key(key, mods, Rooted.root<Msg>(RootMsg.Row { name: name.clone(), key: e.key.clone() })) }
+    if !e.disabled && chord_of(e.shortcut) is .Some((key, mods)) && (!typing || mods.cmd || mods.ctrl || key is ui.KeyIn.F { .. }) { v.key(key, mods, Rooted.root<Msg>(RootMsg.Row { name: name.clone(), key: e.key.clone() })) }
 }
 
 /// The rows said in the nodes `from..to` of a frame.
@@ -218,13 +219,16 @@ fn skips<Msg>(mut v: ui.View<Msg>, r: Root, name: str, at: u64) {
     passes(mut v, p)
 }
 
-/// Whether the row `key` is the chosen one of the select whose rows are being read.
-fn select_has<Msg>(v: ui.View<Msg>, r: Root, key: str) -> bool {
+/// Whether the row `key` is chosen in the select whose rows are being read, and whether several can be.
+fn select_has<Msg>(v: ui.View<Msg>, r: Root, key: str) -> (bool, bool) {
     let name = piece_of(v, .MenuRows).key
-    if name.is_empty() { return false }
-    if piece_named(v, .Select, name) is .Some(w) { return w.has(key) }
-    for c in r.values { if c.key == name && c.part == Piece.Select { return c.value == Val.Key { key: key.clone() } } }
-    false
+    if name.is_empty() { return (false, false) }
+    if piece_named(v, .Select, name) is .Some(w) { return (w.has(key), w.value is Val.Keys { .. }) }
+    for c in r.values { if c.key == name && c.part == Piece.Select {
+        let w = Whole { value: c.value.clone() }
+        return (w.has(key), w.value is Val.Keys { .. })
+    } }
+    (false, false)
 }
 
 /// Whether the menu `name` is a select's list.
@@ -278,6 +282,7 @@ fn Root.menu_on(mut r: Root, name: str, move m: MenuMsg) {
         return
     }
     let menu = r.menu(name)
+    menu.many = r.values.any(|c| c.key == name && c.part == Piece.Select && c.value is Val.Keys { .. })
     let did = menu.on(move m, items, mut r)
     r.held = [h.clone() for h in r.held if h.name != name || menu.open()]
     r.shut_menus = [x.clone() for x in r.shut_menus if x.0 != name]
@@ -315,6 +320,8 @@ fn Root.took_row(mut r: Root, name: str, key: str, why: Why) {
     let at = if of.is_none() { r.values.find_index(|c| c.key == name && c.part == Piece.Select) } else { r.values.find_index(|c| c.id == of) }
     if at is .Some(i) {
         let c = r.values[i].clone()
+        // One more, or one less, of a select of several.
+        if c.part == Piece.Select && c.value is Val.Keys { .. } { to = Whole { value: c.value.clone(), bits: VALUE_MANY }.pressed(key) }
         r.changes(c.id, c.key, to, why, c.given)
     }
 }

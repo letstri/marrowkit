@@ -20,8 +20,8 @@ enum PageScroll { Up, Down, Top, End }
 
 /// How focus got to where it is.
 ///
-/// It is decided when focus arrives and kept until focus moves again, like `:focus-visible`: a
-/// key pressed later never gives a ring to something that was focused by a click.
+/// It is decided when focus arrives. A key pressed later on something a click focused makes it `Keys`,
+/// and its ring shows, like `:focus-visible`.
 @derive(Copy, Eq, Show)
 enum FocusSource {
     /// A click or a tap.
@@ -129,7 +129,13 @@ struct Focus {
     kind: FocusKind = FocusKind.Control,
     /// The open scopes, outermost first.
     open: Vec<OpenScope> = [],
+    /// What had focus before, the latest last: focus goes back there when what a layer opened from
+    /// is gone.
+    past: Vec<ui.Id> = [],
 }
+
+/// How many nodes that had focus are remembered.
+priv const FOCUS_PAST: u64 = 8
 
 /// How many frames a focus request is repeated before it is given up.
 ///
@@ -154,12 +160,12 @@ fn Focus.to(mut f: Focus, id: ui.Id) {
 /// The rules, in order:
 ///
 /// 1. A move is detected by comparing with the previous frame, so a blur is never missed.
-/// 2. The ring goes around a control that a key moved focus to, while the window is the key
-///    window. Never around text, never after a click.
+/// 2. The ring goes around a control that a key moved focus to, or on which a key was pressed since,
+///    while the window is the key window. Never around text.
 /// 3. A pending request (`Focus.to`) wins over everything below.
 /// 4. A scope that just opened gets focus on its home.
 /// 5. A scope that closed returns focus to its opener if a key opened it or the opener is text
-///    being typed in. Otherwise focus goes to the home of the level below. When several closed
+///    being typed in, or, when that is gone, to what had focus before it. Otherwise focus goes to the home of the level below. When several closed
 ///    at once, the outermost opener that still exists gets it.
 /// 6. A modal scope takes back focus that left it.
 /// 7. A click that left focus on a control, or nowhere, returns focus to the home of the top level.
@@ -181,11 +187,19 @@ fn Focus.sync<Msg>(mut f: Focus, scene: ui.Scene<Msg>, key: bool, kind: FocusKin
         }
         let gone = !f.at.is_none() && scene.rect_of(f.at) is .None
         out.moved = .Some(FocusMove { from: f.at, to: now, gone, source })
+        if !f.at.is_none() {
+            f.past = [x for x in f.past if x != f.at]
+            f.past.push(f.at)
+            if f.past.len() > FOCUS_PAST { f.past = f.past[1..].to_vec() }
+        }
         f.at = now
         f.source = source
     } else if from_pointer(scene) {
         // Clicking a control that a key focused removes its ring, as on the web.
         f.source = FocusSource.Pointer
+    } else if f.source == FocusSource.Pointer && !now.is_none() {
+        // `ui` forgets a press at the next key: one was pressed where a click had put focus.
+        f.source = FocusSource.Keys
     }
     // A request that succeeded is finished before this frame decides anything else. A layer that
     // opens or closes in the same frame is then seen, not skipped.
@@ -257,8 +271,13 @@ fn Focus.sync<Msg>(mut f: Focus, scene: ui.Scene<Msg>, key: bool, kind: FocusKin
             f.ask = top.home
             f.hand = !levels[levels.len() - 1].keys
         } else if !opened && closed is .Some(c) && (now.is_none() || scene.rect_of(now) is .None || now == c.scope.home) {
-            let back = c.back && drawn(scene, c.opener)
-            f.ask = if back { c.opener } else { home }
+            // The opener may be gone (a row that was deleted): then what had focus before it.
+            let to = c.opener
+            if c.back && !drawn(scene, to) {
+                for x in f.past { if drawn(scene, x) && x != now && !within(scene, x, c.scope.root) { to = x } }
+            }
+            let back = c.back && drawn(scene, to)
+            f.ask = if back { to } else { home }
             f.hand = !back
         } else if top.modal && !now.is_none() && !within(scene, now, top.root) {
             f.ask = top.home

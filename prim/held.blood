@@ -97,6 +97,15 @@ fn held_key(name: str) -> str { "$name$HELD_SUFFIX" }
 /// The popup's name from its panel's key.
 priv fn held_name(key: str) -> str { if key.ends_with(HELD_SUFFIX) { key[0..key.len() - HELD_SUFFIX.len()].clone() } else { key.clone() } }
 
+/// The first byte of the mark `hover_opens` leaves: the letter h.
+const HELD_HOVER: u8 = 104u8
+
+/// Has the held hover card `name` open once the pointer has rested on the node just declared.
+fn hover_opens<Msg>(mut v: ui.View<Msg>, name: str) {
+    let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
+    word_mark(mut v, k, "h$name")
+}
+
 /// Marks the node as the one that has the keyboard while the held menu `name` is open.
 fn held_home<Msg>(mut v: ui.View<Msg>, name: str) {
     let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
@@ -118,12 +127,16 @@ fn Root.held_anchor(r: Root, name: str) -> Option<ui.Rect> { r.rect(r.held_named
 /// Applies a message to the held popup `name`. `Root.on` calls it.
 ///
 /// A popup that opens is kept, after those already open, so the list is in the order of nesting.
-/// One that closes is forgotten. Opening again from another control moves it there.
+/// One that closes is forgotten. Opening again from another control moves it there. Either is a change
+/// of a `bool` by the popup's name, which `changed` tells and `refuse` takes back.
 fn Root.hold(mut r: Root, name: str, e: PopupMsg, kind: PopupKind, trigger: ui.Id) -> PopupDid {
     let .Some(i) = r.held.find_index(|h| h.name == name) else {
         let p = Popup {}
         let did = p.on(e)
-        if p.open { r.held.push(HeldPopup { name: name.clone(), p, kind, trigger }) }
+        if p.open {
+            if e.why() != Why.Imperative { r.change.push(Change { id: ui.Id.none(), key: name.clone(), value: Val.On { on: true }, was: .Some(Val.On { on: false }), why: e.why(), given: false }) }
+            r.held.push(HeldPopup { name: name.clone(), p, kind, trigger })
+        }
         return did
     }
     // A press on another control with the same name opens it there.
@@ -132,8 +145,13 @@ fn Root.hold(mut r: Root, name: str, e: PopupMsg, kind: PopupKind, trigger: ui.I
         r.held[i].trigger = trigger
         return PopupDid.Nothing
     }
+    let was = r.held[i].clone()
     let did = r.held[i].p.on(e)
-    if !r.held[i].p.open { r.held = [h.clone() for h in r.held if h.name != name] }
+    if !r.held[i].p.open {
+        r.held = [h.clone() for h in r.held if h.name != name]
+        if e.why() != Why.Imperative { r.change.push(Change { id: ui.Id.none(), key: name.clone(), value: Val.On { on: false }, was: .Some(Val.On { on: true }), why: e.why(), given: false }) }
+        r.let_go = .Some((i, was))
+    }
     if did is PopupDid.Closed { value, .. } { r.shut = .Some((name.clone(), value)) }
     did
 }
@@ -172,6 +190,9 @@ fn Root.set_busy(mut r: Root, name: str, busy: bool) {
     }
 }
 
+/// Whether the person is typing: the keyboard is in a field.
+fn Root.typing(r: Root) -> bool { r.kind == FocusKind.Text && !r.focus.at.is_none() }
+
 /// The state of the held popup `name`: open with what the root holds, else a closed one.
 fn Root.popup(r: Root, name: str) -> Popup { if r.held_named(name) is .Some(h) { h.p } else { Popup {} } }
 
@@ -189,6 +210,7 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
     // What components that keep their own state said of their nodes (`held_ids`).
     let parts: Vec<HeldParts> = []
     r.wake = 0
+    r.hovers = []
     for mk in d.marks {
         if mk.extra != MARK_PRIM || mk.aux0 & HELD == 0u32 { continue }
         let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
@@ -197,6 +219,10 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
         if bytes[lo] == HELD_WAKE {
             let at = hex_of(bytes[lo + 1..hi]).to_i64()
             if r.wake == 0 || at < r.wake { r.wake = at }
+            continue
+        }
+        if bytes[lo] == HELD_HOVER {
+            r.hovers.push((std.text.from_utf8_lossy(bytes[lo + 1..hi]).clone(), d.id[mk.node.to_u64()]))
             continue
         }
         if bytes[lo] == HELD_IDS {
@@ -277,6 +303,7 @@ fn Root.layers_held<Msg: Rooted + std.Clone>(r: Root) -> Vec<Layer<Msg>> {
             on_window_blur: if h.kind == PopupKind.Menu { .Some(held_msg<Msg>(h.name, PopupMsg.Close { why: .WindowBlur }, h.kind, h.trigger)) } else { .None },
             trigger: h.trigger,
             click_through: h.kind == PopupKind.Popover || h.kind == PopupKind.Peek,
+            on_trigger_hover: if h.kind == PopupKind.Peek && h.p.by == Why.TriggerHover { .Some(held_msg<Msg>(h.name, PopupMsg.Close { why: .TriggerHover }, h.kind, h.trigger)) } else { .None },
         }
         out.push(move layer)
     }
@@ -286,6 +313,12 @@ fn Root.layers_held<Msg: Rooted + std.Clone>(r: Root) -> Vec<Layer<Msg>> {
             if p.family != family || p.id("p").is_none() { continue }
             out.push(part_layer<Msg>(p))
         }
+    }
+    // Last the hover cards that wait for the pointer.
+    for (name, at) in r.hovers {
+        if r.is_open(name) { continue }
+        let none = held_msg<Msg>(name, PopupMsg.Close { why: .TriggerHover }, .Peek, at)
+        out.push(Layer { scope: Scope { root: at }, on_escape: none.clone(), on_outside_press: none, on_trigger_hover: .Some(held_msg<Msg>(name, PopupMsg.Open { why: .TriggerHover }, .Peek, at)), trigger: at, closed: true })
     }
     out
 }
