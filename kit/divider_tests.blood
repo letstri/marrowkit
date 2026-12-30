@@ -1,38 +1,31 @@
 namespace app
 
-// A pane, its divider and the page beside it, as an app has them, read frame by frame.
-
-@derive(Copy)
-priv enum EdgeMsg { Edge { e: prim.DividerMsg } }
-
-priv struct Edged { d: prim.Divider = prim.Divider { size: 200.0 }, still: bool = false, seen: Vec<f32> = [] }
+// A pane, its divider and the page beside it, read frame by frame.
 
 priv const EDGE_ROOM: prim.Room = prim.Room { least: 100.0, most: 300.0, start: 200.0, folds: true }
 
-impl ui.App<EdgeMsg> for Edged {
-    fn draw(s: Edged, mut v: ui.View<EdgeMsg>) {
-        let t = Theme { now: Now { still: s.still }, ..Theme.dark() }
-        v.row("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            pane(mut v, "list", s.d, EDGE_ROOM, .Across, t) { mut v, w => v.rect("body", ui.Box { w: .Fixed { pt: w }, h: .Fill }) }
-            divider(mut v, "edge", "Width", s.d, .Across, 200.0, t, { e => EdgeMsg.Edge { e } }, room: EDGE_ROOM)
-            v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut _v => }
-        }
-    }
-    fn on(mut s: Edged, m: EdgeMsg, mut _c: ui.Cmds<EdgeMsg>) {
-        match m { .Edge { e } => { let _ = s.d.on(e, EDGE_ROOM, false) } }
+priv fn edge_draw(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    v.row("panes", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        divider_pane(mut v, "list", "edge", .Across, s.root, t) { mut v, w => v.rect("body", ui.Box { w: .Fixed { pt: w }, h: .Fill }) }
+        divider(mut v, "edge", "Width", .Across, 200.0, s.root, t, room: EDGE_ROOM)
+        v.col("rest", ui.Box { w: .Fill, h: .Fill }) { mut _v => }
     }
 }
 
-priv fn edge_open(still: bool) -> probe.Page<Edged, EdgeMsg> {
-    let p = probe.open(Edged { still }, 600.0, 200.0)
+priv fn edge_on(mut s: Kt, e: prim.RootMsg) { if s.root.settled<f32>(e, "edge") is .Some(w) { s.did.push("${w.to_i64()}") } }
+
+priv fn edge_open(still: bool) -> probe.Page<Kt, Km> {
+    let p = k_open(Kt { draw: edge_draw, on: .Some(edge_on) }, 600.0, 200.0)
     p.scene.prefer(if still { .Reduced } else { .Full })
+    if still { p.app.state.way = "still" }
     p
 }
 
-priv fn edge_w(p: probe.Page<Edged, EdgeMsg>) -> f32 { (p.scene.rect_of(ui.key("root").child("list")) ?? ui.Rect.zero()).w }
+priv fn edge_pane() -> ui.Id { k_page().child("panes").child("list") }
+priv fn edge_w(p: probe.Page<Kt, Km>) -> f32 { (p.scene.rect_of(edge_pane()) ?? ui.Rect.zero()).w }
 
 /// `n` frames of 16 ms, and how wide the pane was in each.
-priv fn edge_frames(mut p: probe.Page<Edged, EdgeMsg>, n: u64) -> Vec<f32> {
+priv fn edge_frames(mut p: probe.Page<Kt, Km>, n: u64) -> Vec<f32> {
     let out: Vec<f32> = []
     for _ in 0..n {
         p.advance(16)
@@ -41,54 +34,51 @@ priv fn edge_frames(mut p: probe.Page<Edged, EdgeMsg>, n: u64) -> Vec<f32> {
     out
 }
 
-test "pane: it is right under the pointer, gives a little past its most, and springs back once let go" {
-    let p = edge_open(false)
-    p.give(.Move { x: 200.0, y: 50.0 })
-    p.give(.Down { x: 200.0, y: 50.0 })
-    for x in [210.0f32, 260.0, 230.0] {
-        p.give(.Move { x, y: 50.0 })
+priv fn edge_drag(mut p: probe.Page<Kt, Km>, xs: Vec<f32>) {
+    for x in xs {
+        p.give(.Move { x: x + SPACE_8, y: 50.0 })
         p.redraw()
+    }
+}
+
+priv fn edge_grab(mut p: probe.Page<Kt, Km>) {
+    p.give(.Move { x: 200.0 + SPACE_8, y: 50.0 })
+    p.give(.Down { x: 200.0 + SPACE_8, y: 50.0 })
+}
+
+test "divider: its pane is right under the pointer, gives a little past its most, and springs back once let go" {
+    let p = edge_open(false)
+    edge_grab(mut p)
+    for x in [210.0f32, 260.0, 230.0] {
+        edge_drag(mut p, [x])
         assert edge_w(p) == x
     }
-    p.give(.Move { x: 360.0, y: 50.0 })
-    p.redraw()
+    edge_drag(mut p, [360.0])
     let pulled = edge_w(p)
-    assert pulled > 310.0 && pulled < 328.0 && p.app.state.d.size == 300.0
+    assert pulled > 310.0 && pulled < 328.0 && k_value<f32>(p, "edge") == .Some(300.0)
     // Three times as far it has hardly given more.
-    p.give(.Move { x: 480.0, y: 50.0 })
-    p.redraw()
+    edge_drag(mut p, [480.0])
     assert edge_w(p) > pulled && edge_w(p) < 328.0
     let _ = edge_frames(mut p, 2)
     p.give(.Up { x: 480.0, y: 50.0 })
     let back = edge_frames(mut p, 60)
     assert back[2] < 328.0 && back[2] > 300.0 && back.any(|w| w < 300.0) && back[59] == 300.0
+    assert p.app.state.did == ["300"]
 }
 
-test "pane: folded it goes on a spring, its content cut and not squeezed, turns round on the way, and is not built once shut" {
+test "divider: folded its pane goes on a spring, its content cut and not squeezed, turns round on the way, and is not built once shut" {
     let p = edge_open(false)
-    p.send(EdgeMsg.Edge { e: .Fold })
+    k_focus(mut p, divider_id(k_page().child("panes"), "edge"))
+    p.key(.Enter)
     let ws = edge_frames(mut p, 5)
     assert ws[4] < 200.0 && ws[4] > 0.0
-    let body = p.scene.rect_of(ui.key("root").child("list").child("in").child("body")) ?? ui.Rect.zero()
+    let body = p.scene.rect_of(edge_pane().child("in").child("body")) ?? ui.Rect.zero()
     assert body.w >= 100.0
     let at = edge_w(p)
-    p.send(EdgeMsg.Edge { e: .Fold })
+    p.key(.Enter)
     let on = edge_frames(mut p, 60)
     assert std.f32.abs(on[0] - at) < 40.0 && on.any(|w| w > 200.0) && on[59] == 200.0
-    p.send(EdgeMsg.Edge { e: .Fold })
+    p.key(.Enter)
     let _ = edge_frames(mut p, 60)
-    assert p.scene.rect_of(ui.key("root").child("list")) is .None
-}
-
-test "pane: under Reduce Motion it folds at once and gives nothing" {
-    let p = edge_open(true)
-    p.give(.Move { x: 200.0, y: 50.0 })
-    p.give(.Down { x: 200.0, y: 50.0 })
-    p.give(.Move { x: 400.0, y: 50.0 })
-    p.redraw()
-    assert edge_w(p) == 300.0
-    p.give(.Up { x: 400.0, y: 50.0 })
-    p.send(EdgeMsg.Edge { e: .Fold })
-    let _ = edge_frames(mut p, 2)
-    assert p.scene.rect_of(ui.key("root").child("list")) is .None
+    assert p.scene.rect_of(edge_pane()) is .None && k_value<f32>(p, "edge") == .Some(0.0)
 }

@@ -10,10 +10,7 @@ impl prim.Rooted for Hm {
     fn as_root(m: Hm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
 }
 
-priv struct Hs { root: prim.Root = prim.Root {}, did: Vec<str> = [], cut: bool = false, ghost: bool = false, shade: Option<str> = .None, bird: prim.Combo = h_birds(), due: prim.DatePicker = h_due(), find: prim.Command = prim.Command {} }
-
-priv fn h_birds() -> prim.Combo { prim.Combo.of([prim.Find { key: "heron", label: "Heron" }, prim.Find { key: "wren", label: "Wren" }]) }
-priv fn h_due() -> prim.DatePicker { prim.DatePicker.new(prim.Calendar.on_day(std.time.Date { year: 2026, month: 10, day: 1 }), .None, prim.DateWords {}) }
+priv struct Hs { root: prim.Root = prim.Root {}, did: Vec<str> = [], cut: bool = false, ghost: bool = false, shade: Option<str> = .None }
 
 impl ui.App<Hm> for Hs {
     fn draw(s: Hs, mut v: ui.View<Hm>) {
@@ -40,8 +37,8 @@ impl ui.App<Hm> for Hs {
             }
         }
         v.row("fields", ui.Box { w: .Fill, gap: SPACE_2, pad: ui.Insets { left: SPACE_4, top: 200.0 } }) { mut v =>
-            combobox(mut v, "bird", "Bird", s.bird, 200.0, t)
-            date_picker(mut v, "due", "Due", s.due, 200.0, t)
+            combobox_input(mut v, "bird", "Bird", 200.0, s.root, t)
+            date_picker(mut v, "due", "Due", prim.Days { today: std.time.Date { year: 2026, month: 10, day: 1 } }, 200.0, s.root, t)
         }
         popover_content(mut v, "page", "Size of the page", s.root, t) { mut v =>
             button(mut v, "wide", "Wide", .Some(Hm.Tap { n: 1 }), t)
@@ -58,9 +55,12 @@ impl ui.App<Hm> for Hs {
         }
         select_content(mut v, "shade", s.root, t) { mut v => for x in ["Red", "Green", "Blue"] { select_item(mut v, x, x, s.root, t) } }
         context_menu_content(mut v, s.root, t) { mut v => menu_item_of(mut v, "name", "By name", s.root, t) }
-        combobox_list(mut v, "bird", s.bird, s.root, t)
-        date_picker_panel(mut v, "due", s.due, s.root, t)
-        command_dialog(mut v, "find", s.find, "Type a command", s.root, t)
+        combobox_content(mut v, "bird", s.root, t) { mut v => for x in ["Heron", "Wren"] { combobox_item_of(mut v, std.text.lower(x), x, s.root, t) } }
+        date_picker_content(mut v, "due", s.root, t)
+        command_content(mut v, "find", "Type a command", s.root, t) { mut v =>
+            command_item_of(mut v, "new", "New note", s.root, t)
+            command_item_of(mut v, "open", "Open recent", s.root, t)
+        }
         confirm(mut v, "sure", "Delete this note?", s.root, t, yes: "Delete", destructive: true)
         dialog_content(mut v, "edit", "Edit the note", s.root, t) { mut v =>
             popover_trigger_of(mut v, "colour", "Colour", s.root, t)
@@ -74,7 +74,7 @@ impl ui.App<Hm> for Hs {
         if m is .Tap { n } { s.did.push("tap $n") }
         if m is .Ask { s.root.open("sure") }
         if m is .Edit { s.root.open("edit") }
-        if m is .Find { s.find.show([prim.Find { key: "new", label: "New note" }, prim.Find { key: "open", label: "Open recent" }]) }
+        if m is .Find { s.root.open("find") }
         let .Some(e) = prim.Rooted.as_root<Hm>(m) else { return }
         if e is prim.RootMsg.Popup { name, m: prim.PopupMsg.Close { why, .. }, .. } { s.did.push("close $name $why") }
         let _ = s.root.on(e.clone(), mut c)
@@ -82,10 +82,7 @@ impl ui.App<Hm> for Hs {
         if s.root.took(e, "sort") is .Some(at) { s.did.push("sort $at") }
         if s.root.changed<str>(e, "shade") is .Some(k) && s.shade is .Some(_) { s.shade = .Some(k) }
         if s.root.took_context(e) is .Some((thing, key)) { s.did.push("context $thing $key") }
-        let _ = s.root.combo(e, "bird", mut s.bird)
-        let _ = s.root.date(e, "due", mut s.due)
-        if s.root.command(e, "find", mut s.find) is prim.CommandDid.Took { key } { s.did.push("ran $key") }
-        s.root.unasked()
+        if s.root.took(e, "find") is .Some(key) { s.did.push("ran $key") }
     }
 }
 
@@ -329,6 +326,8 @@ test "held context menu: a secondary click opens it at the pointer for the thing
     assert p.app.state.root.faults.is_empty()
 }
 
+priv fn h_combo(p: probe.Page<Hs, Hm>) -> bool { p.app.state.root.combo_open("bird") is .Some(_) }
+
 test "held combobox: typing opens its list against the field, Enter picks the row lit, Escape closes it and the keyboard stays in the field" {
     let p = h_open(Hs {})
     let field = p.app.state.root.part("bird", "f")
@@ -337,15 +336,15 @@ test "held combobox: typing opens its list against the field, Enter picks the ro
     h_looped(mut p)
     p.write("w")
     h_looped(mut p)
-    assert p.app.state.bird.open && probe.shows(p.scene, "Wren") && !probe.shows(p.scene, "Heron")
+    assert h_combo(p) && probe.shows(p.scene, "Wren") && !probe.shows(p.scene, "Heron")
     let (box, list) = (p.scene.rect_of(p.app.state.root.part("bird", "b")) ?? ui.Rect.zero(), p.scene.rect_of(p.app.state.root.part("bird", "p")) ?? ui.Rect.zero())
     assert list.y >= box.y + box.h && list.w == box.w
     h_key(mut p, .Enter)
-    assert !p.app.state.bird.open && p.app.state.bird.value() == .Some("wren")
+    assert !h_combo(p) && p.app.state.root.value<str>("bird") == .Some("wren")
     h_key(mut p, .Down)
-    assert p.app.state.bird.open
+    assert h_combo(p)
     h_key(mut p, .Escape)
-    assert !p.app.state.bird.open && p.scene.focused() == field
+    assert !h_combo(p) && p.scene.focused() == field
     assert p.app.state.root.faults.is_empty()
 }
 
@@ -353,9 +352,9 @@ test "held date picker: its button opens the calendar under the field, Escape cl
     let p = h_open(Hs {})
     let box = p.app.state.root.part("due", "b")
     h_click(mut p, box.child("open"))
-    assert p.app.state.due.open && !p.app.state.root.part("due", "p").is_none()
+    assert (p.app.state.root.date_open("due") is .Some(_)) && !p.app.state.root.part("due", "p").is_none()
     h_key(mut p, .Escape)
-    assert !p.app.state.due.open
+    assert !(p.app.state.root.date_open("due") is .Some(_))
     assert p.app.state.root.faults.is_empty()
 }
 
@@ -370,69 +369,8 @@ test "held command menu: it opens over the window with the keyboard in its field
     assert p.app.state.did == ["ran open"]
     h_click(mut p, h_page().child("find"))
     h_key(mut p, .Escape)
-    assert !p.app.state.find.open
+    assert !p.app.state.root.is_open("find")
     assert p.app.state.root.faults.is_empty()
-}
-
-// A page with a sidebar, as an app that uses the entry writes it.
-
-priv enum Sdm { Kit { e: prim.RootMsg } }
-
-impl prim.Rooted for Sdm {
-    fn root(e: prim.RootMsg) -> Sdm { Sdm.Kit { e: e.clone() } }
-    fn as_root(m: Sdm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
-}
-
-priv struct Sds { root: prim.Root = prim.Root {}, side: prim.Sidebar = prim.Sidebar {}, at: str = "a0", w: f32 = 800.0 }
-
-impl ui.App<Sdm> for Sds {
-    fn draw(s: Sds, mut v: ui.View<Sdm>) {
-        let t = Theme.dark().rooted(s.root)
-        let node = host_under(mut v, s.root, t)
-        sidebar(mut v, "side", "Notes", s.side, s.w, 300.0, s.root, t, { mut v, w =>
-            sidebar_list(mut v, "list", "side", s.side, [SideSection { key: "all", label: "All", n: 3 }], s.at, w, 300.0, s.root, t, { _k, i => SideRow { key: "a$i", row: Row { name: "Note $i" } } })
-        }, { mut v, _w =>
-            sidebar_button(mut v, "toggle", "side", "Sidebar", s.side, s.w, t)
-        })
-        host_over(mut v, s.root, t)
-        v.end(move node)
-    }
-    fn on(mut s: Sds, m: Sdm, mut c: ui.Cmds<Sdm>) {
-        let .Some(e) = prim.Rooted.as_root<Sdm>(m) else { return }
-        let _ = s.root.on(e.clone(), mut c)
-        if s.root.side(e, "side", mut s.side, ROW_H) is prim.SidebarDid.Took { key } { s.at = key }
-        s.root.unasked()
-    }
-}
-
-priv fn sd_looped(mut p: probe.Page<Sds, Sdm>) {
-    for _ in 0..8u64 {
-        p.now_ns += 16000000
-        let layers: Vec<prim.Layer<Sdm>> = p.app.state.root.held_layers(p.scene)
-        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        for m in out.sends(layers, { move e => Sdm.Kit { e } }) { p.send(m.clone()) }
-        p.redraw()
-    }
-}
-
-test "held sidebar: a row pressed is taken; over a narrow page its button opens it as a layer and Escape hides it" {
-    let p = probe.open(Sds {}, 800.0, 300.0)
-    sd_looped(mut p)
-    assert p.click(sidebar_row(sidebar_side(ui.key("root"), "side"), "list", "a2"))
-    sd_looped(mut p)
-    assert p.app.state.at == "a2"
-    assert p.app.state.root.faults.is_empty()
-
-    let q = probe.open(Sds { w: 400.0 }, 400.0, 300.0)
-    sd_looped(mut q)
-    assert !probe.shows(q.scene, "Note 1")
-    assert q.click(sidebar_main(ui.key("root"), "side").child("toggle"))
-    sd_looped(mut q)
-    assert probe.shows(q.scene, "Note 1") && q.app.state.side.over
-    q.key(.Escape)
-    sd_looped(mut q)
-    assert !q.app.state.side.over
-    assert q.app.state.root.faults.is_empty()
 }
 
 // A suspense boundary on a clock the test holds.

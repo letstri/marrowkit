@@ -1,104 +1,49 @@
 namespace app
 
-// A calendar and a date picker as an app has them.
-
-priv enum CalMsg { Day { m: prim.CalendarMsg }, Date { m: prim.DateMsg }, Root { e: prim.RootMsg }, Next }
-
-impl prim.Rooted for CalMsg {
-    fn root(e: prim.RootMsg) -> CalMsg { CalMsg.Root { e: e.clone() } }
-    fn as_root(m: CalMsg) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
-}
-
-priv struct CalApp { root: prim.Root = prim.Root {}, cal: prim.Calendar = cal_stay(), pick: prim.DatePicker = cal_due(), did: Vec<str> = [], rtl: bool = false, light: bool = false }
+// A calendar and a date picker.
 
 priv fn cal_day(month: u8, day: u8) -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(month), day: std.time.Day(day) } }
-priv fn cal_stay() -> prim.Calendar { prim.Calendar { least: cal_day(9, 10), range: true, off_week: [6], ..prim.Calendar.on_day(cal_day(10, 15)) } }
-priv fn cal_due() -> prim.DatePicker { prim.DatePicker.new(prim.Calendar.on_day(cal_day(10, 15)), .None, prim.DateWords {}) }
-priv fn cal_page() -> ui.Id { ui.key("root").child("page") }
 
-impl ui.App<CalMsg> for CalApp {
-    fn draw(s: CalApp, mut v: ui.View<CalMsg>) {
-        let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
-        let way = v.style(ui.Style { bg: .Some(t.paper), direction: if s.rtl { .RightToLeft } else { .Inherit } })
-        v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, cal_layers(s), { move e => CalMsg.Root { e: e.clone() } })
-            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
-                calendar(mut v, "stay", s.cal, prim.DateWords {}, t, { m => CalMsg.Day { m } })
-                date_picker_with(mut v, "due", "Due", s.pick, 220.0, t, { move m => CalMsg.Date { m: move m } }, placeholder: "1 October 2026")
-                button(mut v, "next", "Next", .Some(CalMsg.Next), t, kind: .Outline)
-            }
-            if s.pick.open && s.root.rect(date_picker_box(cal_page(), "due")) is .Some(at) {
-                date_picker_panel_with(mut v, "due-month", s.pick, at, ui.Rect.new(0.0, 0.0, v.width(), v.vp().h), s.root, t, { move m => CalMsg.Date { m: move m } })
-            }
-            if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
-        }
-    }
-    fn on(mut s: CalApp, m: CalMsg, mut c: ui.Cmds<CalMsg>) {
-        match m {
-            .Day { m } => {
-                let did = s.cal.on(m, prim.DateWords {}, mut s.root)
-                if did != .Nothing { s.did.push(cal_word("$did")) }
-            }
-            .Date { m } => cal_dated(mut s, m.clone()),
-            .Root { e } => {
-                let did = s.root.on(e.clone(), mut c)
-                let read = date_picker_heard(mut s.pick, did, cal_page(), "due")
-                cal_said(mut s, read)
-            }
-            .Next => s.did.push("next"),
-        }
-    }
+priv fn cal_draw(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    calendar_range(mut v, "stay", prim.Days { today: cal_day(10, 15), least: cal_day(9, 10), off_week: [6] }, s.root, t)
+    date_picker(mut v, "due", "Due", prim.Days { today: cal_day(10, 15) }, 220.0, s.root, t, placeholder: "1 October 2026")
+    button(mut v, "next", "Next", .Some(Km.Do { what: "next" }), t, kind: .Outline)
+    date_picker_content(mut v, "due", s.root, t)
 }
 
-priv fn cal_dated(mut s: CalApp, move m: prim.DateMsg) {
-    let did = s.pick.on(move m, mut s.root)
-    cal_said(mut s, did)
+priv fn cal_on(mut s: Kt, e: prim.RootMsg) {
+    if s.root.changed<Option<(std.time.Date, std.time.Date)>>(e, "stay") is .Some(to) { s.did.push(if to is .Some((a, b)) { "stay ${a.day.to_u64()} ${b.day.to_u64()}" } else { "stay none" }) }
+    if s.root.changed<Option<std.time.Date>>(e, "due") is .Some(to) { s.did.push(if to is .Some(d) { "due ${d.day.to_u64()}" } else { "due none" }) }
 }
 
-priv fn cal_said(mut s: CalApp, did: prim.DateDid) { if did != .Nothing { s.did.push(if did is .Closed { .. } { "Closed" } else { cal_word("$did") }) } }
+priv fn cal_open(rtl: bool = false) -> probe.Page<Kt, Km> { k_open(Kt { draw: cal_draw, on: .Some(cal_on), rtl }, 300.0, 620.0) }
 
-/// The last part of a word such as "CalendarDid.Half".
-priv fn cal_word(s: str) -> str { s.replace("CalendarDid.", "").replace("DateDid.", "") }
+priv fn cal_now(p: probe.Page<Kt, Km>) -> prim.Calendar { p.app.state.root.month_at(k_page().child("stay"), prim.Val.Empty, true, prim.Days { today: cal_day(10, 15), least: cal_day(9, 10), off_week: [6] }) }
+priv fn cal_shown(p: probe.Page<Kt, Km>) -> bool { p.app.state.root.date_open("due") is .Some(_) }
+priv fn cal_text(p: probe.Page<Kt, Km>) -> str { if probe.find(p.scene, .TextField, "Due") is .Some(n) { n.value.clone() } else { "" } }
+priv fn cal_field() -> ui.Id { date_picker_field(k_page(), "due") }
+/// The days in the date picker's panel.
+priv fn cal_panel() -> ui.Id { panel_id(k_page(), prim.held_key("due")) }
+priv fn cal_panel_days() -> ui.Id { calendar_days(cal_panel(), "in") }
 
-priv fn cal_layers(s: CalApp) -> Vec<prim.Layer<CalMsg>> {
-    prim.layers([date_picker_layer(ui.key("root"), "due-month", s.pick, date_picker_box(cal_page(), "due"), { move m => CalMsg.Date { m: move m } })])
-}
-
-priv fn cal_looped(mut p: probe.Page<CalApp, CalMsg>) {
-    for _ in 0..6u64 {
-        p.now_ns += 16000000
-        let layers = cal_layers(p.app.state)
-        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        for m in out.sends(layers, { move e => CalMsg.Root { e: e.clone() } }) { p.send(m.clone()) }
-        p.redraw()
-    }
-}
-
-priv fn cal_open(move s: CalApp) -> probe.Page<CalApp, CalMsg> {
-    let p = probe.open(move s, 300.0, 620.0)
-    cal_looped(mut p)
-    p
-}
-
-/// Presses the cell of `d` in calendar `c`, whose days are `days`.
-priv fn cal_press(mut p: probe.Page<CalApp, CalMsg>, c: prim.Calendar, days: ui.Id, d: std.time.Date) {
+/// Presses the cell of `d` among the days `days`, which show the month of `c`.
+priv fn cal_press(mut p: probe.Page<Kt, Km>, c: prim.Calendar, days: ui.Id, d: std.time.Date) {
     let r = p.scene.rect_of(days) ?? ui.Rect.zero()
     for i in 0..prim.CALENDAR_CELLS {
         if c.cell(i) != d { continue }
         let col = if p.app.state.rtl { 6 - i % 7 } else { i % 7 }
         p.move_to(r.x + (col.to_f32() + 0.5) * DAY_W, r.y + ((i / 7).to_f32() + 0.5) * DAY_H)
         p.click_at(r.x + (col.to_f32() + 0.5) * DAY_W, r.y + ((i / 7).to_f32() + 0.5) * DAY_H)
+        k_rest(mut p)
         return
     }
 }
 
 test "calendar: its days are one stop, ringed on the day, and say it in full with what holds of it" {
-    let p = cal_open(CalApp {})
-    let days = calendar_days(cal_page(), "stay")
-    p.tab()
-    p.tab()
-    p.tab()
-    cal_looped(mut p)
+    let p = cal_open()
+    let days = calendar_days(k_page(), "stay")
+    for _ in 0..3u64 { p.tab() }
+    k_rest(mut p)
     assert p.scene.focused() == days
     let ring = p.app.state.root.ring_at ?? ui.Rect.zero()
     assert ring.w == DAY_W && ring.h == DAY_H
@@ -108,108 +53,91 @@ test "calendar: its days are one stop, ringed on the day, and say it in full wit
     assert probe.describe(p.scene, days).contains("Sunday, 11 October 2026, not available")
     p.key(.Enter)
     assert p.app.state.did.is_empty()
-    p.key(.Left)
-    p.key(.Space)
-    p.key(.Down)
-    p.key(.Enter)
-    assert p.app.state.did == ["Half", "Picked"] && p.app.state.cal.to == .Some(cal_day(10, 17))
+    for k in [ui.KeyIn.Left, ui.KeyIn.Space, ui.KeyIn.Down, ui.KeyIn.Enter] { p.key(k) }
+    assert p.app.state.did == ["stay 10 17"]
     assert probe.describe(p.scene, days).contains(", chosen")
     p.key(.PageDown)
     assert probe.shows(p.scene, "November 2026")
     // The window's own keys stay the window's.
-    let was = p.app.state.cal.day
+    let was = cal_now(p).day
     p.chord(.Right, ui.Mods { cmd: true })
-    assert p.app.state.cal.day == was
+    assert cal_now(p).day == was
     p.tab()
-    assert p.scene.focused() == date_picker_field(cal_page(), "due")
+    assert p.scene.focused() == cal_field()
 }
 
 test "calendar: the button of a month with nothing to pick is off, and from right to left the arrows and the days turn" {
-    let p = cal_open(CalApp { rtl: true })
-    let days = calendar_days(cal_page(), "stay")
+    let p = cal_open(true)
+    let days = calendar_days(k_page(), "stay")
     p.focus(days)
     p.key(.Left)
-    assert p.app.state.cal.day == cal_day(10, 16)
-    let c = p.app.state.cal.clone()
-    cal_press(mut p, c, days, cal_day(10, 20))
-    assert p.app.state.cal.half == .Some(cal_day(10, 20))
+    assert cal_now(p).day == cal_day(10, 16)
+    cal_press(mut p, cal_now(p), days, cal_day(10, 20))
+    assert cal_now(p).half == .Some(cal_day(10, 20))
     assert !p.get(.Button, "Month before").disabled()
-    p.click(p.get(.Button, "Month before").id)
-    assert p.app.state.cal.day == cal_day(9, 20) && p.get(.Button, "Month before").disabled()
+    k_click(mut p, p.get(.Button, "Month before").id)
+    assert cal_now(p).day == cal_day(9, 20) && p.get(.Button, "Month before").disabled()
 }
 
 test "date picker: a day typed is read as the keyboard leaves, one picked closes the calendar and gives the button the keyboard" {
-    let p = cal_open(CalApp {})
-    let field = date_picker_field(cal_page(), "due")
-    p.focus(field)
-    cal_looped(mut p)
+    let p = cal_open()
+    k_focus(mut p, cal_field())
     p.write("20.10")
     p.tab()
-    cal_looped(mut p)
-    assert p.app.state.pick.text == "20 October 2026" && p.app.state.did == ["Changed"]
+    k_rest(mut p)
+    assert cal_text(p) == "20 October 2026" && p.app.state.did == ["due 20"]
     let open = p.get(.Button, "Choose Due, Tuesday, 20 October 2026").id
     assert p.scene.focused() == open
-    p.key(.Enter)
-    cal_looped(mut p)
-    let days = calendar_days(panel_id(ui.key("root"), "due-month").child("in"), "month")
-    assert p.scene.focused() == days
+    k_key(mut p, .Enter)
+    assert p.scene.focused() == cal_panel_days()
     p.key(.Right)
-    p.key(.Enter)
-    cal_looped(mut p)
-    assert !p.app.state.pick.open && p.app.state.pick.text == "21 October 2026" && p.scene.focused() == open
+    k_key(mut p, .Enter)
+    assert !cal_shown(p) && cal_text(p) == "21 October 2026" && p.scene.focused() == open
     // Escape closes with nothing changed; Tab past its days does too, and so does a press off it.
-    p.key(.Enter)
-    cal_looped(mut p)
+    k_key(mut p, .Enter)
     p.key(.Left)
-    p.key(.Escape)
-    cal_looped(mut p)
-    assert !p.app.state.pick.open && p.app.state.pick.text == "21 October 2026" && p.scene.focused() == open
-    p.key(.Enter)
-    cal_looped(mut p)
+    k_key(mut p, .Escape)
+    assert !cal_shown(p) && cal_text(p) == "21 October 2026" && p.scene.focused() == open
+    k_key(mut p, .Enter)
     // Back to its button it stays, as a popover does; on past both it goes.
-    for _ in 0..3u64 { p.chord(.Tab, ui.Mods { shift: true }); cal_looped(mut p) }
-    assert p.app.state.pick.open && p.scene.focused() == open
-    p.key(.Escape)
-    cal_looped(mut p)
-    p.key(.Enter)
-    cal_looped(mut p)
+    for _ in 0..3u64 { k_key(mut p, .Tab, ui.Mods { shift: true }) }
+    assert cal_shown(p) && p.scene.focused() == open
+    k_key(mut p, .Escape)
+    k_key(mut p, .Enter)
     p.tab()
-    cal_looped(mut p)
-    assert !p.app.state.pick.open
-    p.click(open)
-    cal_looped(mut p)
-    assert p.app.state.pick.open
+    k_rest(mut p)
+    assert !cal_shown(p)
+    k_click(mut p, open)
+    assert cal_shown(p)
     p.click_at(290.0, 4.0)
-    cal_looped(mut p)
-    assert !p.app.state.pick.open
+    k_rest(mut p)
+    assert !cal_shown(p)
 }
 
 test "date picker: Option-Down opens it, Enter reads what is typed, and what names no day stays and is marked" {
-    let p = cal_open(CalApp {})
-    let field = date_picker_field(cal_page(), "due")
-    p.focus(field)
-    cal_looped(mut p)
+    let p = cal_open()
+    k_focus(mut p, cal_field())
     p.write("soon")
     p.key(.Enter)
-    assert p.app.state.pick.refused && p.app.state.pick.text == "soon"
-    p.chord(.Down, ui.Mods { opt: true })
-    cal_looped(mut p)
-    assert p.app.state.pick.open
-    let c = p.app.state.pick.cal.clone()
-    cal_press(mut p, c, calendar_days(panel_id(ui.key("root"), "due-month").child("in"), "month"), cal_day(10, 22))
-    cal_looped(mut p)
-    assert !p.app.state.pick.open && !p.app.state.pick.refused && p.app.state.pick.text == "22 October 2026"
+    assert p.app.state.root.refused("due") && cal_text(p) == "soon"
+    k_key(mut p, .Down, ui.Mods { opt: true })
+    let .Some(open) = p.app.state.root.date_open("due") else { assert false; return }
+    let c = open.cal.clone()
+    cal_press(mut p, c, cal_panel_days(), cal_day(10, 22))
+    assert !cal_shown(p) && !p.app.state.root.refused("due") && cal_text(p) == "22 October 2026"
 }
 
-test "calendar: its panel stays within a window that is hardly larger, and every number reads in both themes" {
-    for light in [false, true] {
-        let p = probe.open(CalApp { light, rtl: light }, 260.0, 330.0)
-        cal_looped(mut p)
-        p.send(CalMsg.Date { m: .Flip })
-        cal_looped(mut p)
-        let r = p.scene.rect_of(panel_id(ui.key("root"), "due-month")) ?? ui.Rect.zero()
+test "date picker: a day the app sets is written in its field, and its panel stays within a small window" {
+    for rtl in [false, true] {
+        let p = k_open(Kt { draw: cal_draw, rtl, light: rtl }, 260.0, 330.0)
+        let third: Option<std.time.Date> = .Some(cal_day(10, 3))
+        p.app.state.root.set("due", third)
+        k_rest(mut p)
+        assert cal_text(p) == "3 October 2026"
+        k_click(mut p, date_picker_box(k_page(), "due").child("open"))
+        let r = p.scene.rect_of(cal_panel()) ?? ui.Rect.zero()
         assert r.w > 0.0 && probe.within(r, ui.Rect.new(0.0, 0.0, 260.0, 330.0))
-        let d = p.scene.rect_of(calendar_days(panel_id(ui.key("root"), "due-month").child("in"), "month")) ?? ui.Rect.zero()
+        let d = p.scene.rect_of(cal_panel_days()) ?? ui.Rect.zero()
         assert probe.within(d, r) && d.h == DAY_H * 6.0
     }
 }
