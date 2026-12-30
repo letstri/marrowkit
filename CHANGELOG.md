@@ -57,7 +57,7 @@ different. These public names changed, each because the old one misled or was no
 | `kit` | files `shown.blood`, `sheet.blood`, `inline.blood`, `matched.blood` | `attachment.blood`, `preview.blood`, `rich_text.blood`, `highlight.blood` | named as others call them; their functions keep their names |
 | `kit` | file `marks.blood` | `kbd.blood`, `separator.blood`, `scroll_area.blood`, `focus_ring.blood` | one subject a file, each with its page; the functions keep their names |
 | `native` | `front(id)`, `minimise(id)`, `hide()` | `act(id, .Front)`, `act(id, .Minimise)`; `hide` is gone | one call does everything to a window, with `.Drag`, `.DoubleClick`, `.Zoom`, `.FullScreen`, `.Close`; nobody hid an app from inside it |
-| `native` | `Window.lights` | `Window.title_bar`: `.System`, `.Own { h, x }`, `.Bare` | the same words on Linux, and the way back works |
+| `native` | `Window.lights` | `native.open(ID, .Hidden { h, x })`: `.Shown`, `.Hidden`, `.Bare`; `system.title_bar` changes it | one setting for the app, on every system |
 | `native` | `no_tray()`, `no_shortcut(keys)` | `tray(.None)`, `shortcut(keys, .None)`; else `tray(.Some(…))`, `shortcut(keys, .Some(…))` | one call each, as `awake` and `progress` |
 | `native` | `recent(path)` | gone | only an app with an Open Recent menu of its own could use it |
 | `native` | `Event.NotShown { id, why }` | `Event.NotShown { id, why, settings }` | says when `note_settings` is the way out |

@@ -3,22 +3,24 @@ namespace native
 // Windows: what `ui` leaves to the app. `ui.app` opens windows, titles them and closes them. Here
 // are the rest: where each was left, and what macOS can do with one that `ui` has no word for.
 
-/// Who draws the title bar of a window, and its close, minimise and zoom buttons.
+/// What is seen at the top of a window. A hidden bar leaves the window's top to the app, which draws a strip there that moves the
+/// window (the kit's `title_bar`).
 @derive(Copy, Eq, Show)
 pub enum TitleBar {
-    /// The system does, as for any window.
-    System
-    /// The app draws the bar, `h` points high, at the window's top. A Mac keeps its own three buttons in it, in the bar's
-    /// middle, the red one's middle `x` points in. Elsewhere the app draws the three (`Look.buttons`).
-    Own { h: f32, x: f32 }
-    /// The app draws the bar and the three buttons, on a Mac too.
-    Bare
+    /// The system's bar, as on any window.
+    Shown
+    /// No bar, and the close, minimise and zoom buttons over what the app draws, in a strip `h` points high: a Mac's own three at
+    /// the left, the red one's middle `x` points in. Linux has none, so there the app draws them at the right (`Look.buttons`).
+    Hidden { h: f32 = 40.0, x: f32 = 20.0 }
+    /// No bar and no buttons, in a strip `h` points high.
+    Bare { h: f32 = 40.0 }
 }
 
 /// What a window is besides its size and title. `System.window` gives it.
 @derive(Copy, Eq, Show)
 pub struct Window {
-    title_bar: TitleBar = TitleBar.System,
+    /// This window's own; left out, it is the app's (`System.title_bar`).
+    title_bar: Option<TitleBar> = .None,
     /// It stays above the windows of other apps.
     top: bool = false,
     /// It holds changes that are not saved: on a Mac the red button shows a dot.
@@ -54,16 +56,23 @@ pub struct Look {
     key: bool = true,
     zoomed: bool = false,
     full: bool = false,
-    /// The app draws the close, minimise and zoom buttons itself.
+    /// The system's bar is shown. Else the app draws the strip.
+    shown: bool = true,
+    /// How high the bar or the strip is that lies over the app's page, in points. Above the page, as on Linux, it is 0.
+    top: f32 = 0.0,
+    /// How much of the strip the system's own buttons take, at its left and at its right.
+    left: f32 = 0.0,
+    right: f32 = 0.0,
+    /// The system has no buttons to put over the page, so the app draws the three.
     buttons: bool = false,
-    /// How much of the bar's start the system's own buttons take, in points.
-    room: f32 = 0.0,
 }
 
 /// What a window was last seen as, and what was last done to it.
 priv struct Known {
     id: u64,
     handle: u64 = 0,
+    /// What the app said of it, and that with its title bar decided (`settle`).
+    said: Window = Window {},
     want: Window = Window {},
     done: Option<Window> = .None,
     frame: Option<Frame> = .None,
@@ -74,8 +83,8 @@ priv struct Known {
 
 /// Says what the window `id` is. Say it again when it changes.
 pub fn System.window<Msg>(mut s: System<Msg>, id: u64, want: Window) {
-    for i in 0..s.own.windows.len() { if s.own.windows[i].id == id { s.own.windows[i].want = want; return } }
-    s.own.windows.push(Known { id, want })
+    for i in 0..s.own.windows.len() { if s.own.windows[i].id == id { s.own.windows[i].said = want; s.own.windows[i].want = want; return } }
+    s.own.windows.push(Known { id, said: want, want })
 }
 
 /// Does something to a window: `system.act(id, .Minimise)`.
@@ -83,17 +92,28 @@ pub fn System.act<Msg>(mut s: System<Msg>, id: u64, what: Act) { ask_for(mut s, 
 
 /// How the window `id` is now. `Event.Changed` says when it is another.
 pub fn System.look<Msg>(s: System<Msg>, id: u64) -> Look {
-    for k in s.own.windows { if k.id == id { return k.look ?? first_look(k.want.title_bar) } }
-    Look {}
+    for k in s.own.windows { if k.id == id { return k.look ?? first_look(k.said.title_bar ?? s.title_bar) } }
+    first_look(s.title_bar)
 }
 
 /// A window that is not open yet, so that its first frame is drawn as the next ones. A Mac's three buttons take 72 points.
 priv fn first_look(bar: TitleBar) -> Look {
     let mac = std.os.target() is .MacOs
     match bar {
-        .System => Look {}
-        .Own { x, .. } => if mac { Look { room: x + 60.0 } } else { Look { buttons: true } }
-        .Bare => Look { buttons: true }
+        .Shown => Look { top: if mac { 28.0 } else { 0.0 } }
+        .Hidden { h, x } => Look { shown: false, top: h, left: if mac { x + 60.0 } else { 0.0 }, buttons: !mac }
+        .Bare { h } => Look { shown: false, top: h }
+    }
+}
+
+priv fn bar_of(w: Window) -> TitleBar { w.title_bar ?? .Shown }
+
+/// Gives each open window its title bar: its own, or the app's.
+priv fn settle(mut known: Vec<Known>, windows: [Shown], bar: TitleBar) {
+    for w in windows { if !known.any(|k| k.id == w.id) { known.push(Known { id: w.id }) } }
+    for i in 0..known.len() {
+        known[i].want = known[i].said
+        known[i].want.title_bar = .Some(known[i].said.title_bar ?? bar)
     }
 }
 
@@ -153,13 +173,13 @@ priv fn mac_windows(mut known: Vec<Known>, windows: [Shown]) -> bool needs { Des
         if at == 0 { continue }
         let i: u64 = 0
         while i < known.len() && known[i].id != w.id { i += 1 }
-        if i == known.len() { known.push(Known { id: w.id }) }
+        if i == known.len() { continue }
         let fresh = known[i].handle != w.handle
         if fresh { known[i].handle = w.handle; known[i].done = .None; mac_opened(at, known[i]) }
         let want = known[i].want
         if known[i].done != .Some(want) { mac_look(at, want, known[i].done ?? Window {}); known[i].done = .Some(want) }
         if !yes(at, "inLiveResize") { known[i].frame = .Some(mac_frame(at, known[i].frame)) }
-        let now = mac_state(at, want.title_bar)
+        let now = mac_state(at, bar_of(want))
         if known[i].look != .Some(now) {
             known[i].look = .Some(now)
             changed = true
@@ -171,12 +191,18 @@ priv fn mac_windows(mut known: Vec<Known>, windows: [Shown]) -> bool needs { Des
 /// How a window is now.
 priv fn mac_state(at: u64, bar: TitleBar) -> Look needs { Desk } {
     let full = in_full(at)
-    let l = Look { key: yes(at, "isKeyWindow"), zoomed: !full && yes(at, "isZoomed"), full, buttons: bar is .Bare }
+    let l = first_look(bar)
+    l.key = yes(at, "isKeyWindow")
+    l.zoomed = !full && yes(at, "isZoomed")
+    l.full = full
+    l.left = 0.0
+    // `ui` draws under the system's bar too.
+    if bar is .Shown { l.top = std.f64.max(rect_of(msg(at, "contentView"), "frame").h - rect_of(at, "contentLayoutRect").h, 0.0).to_f32() }
     // In full screen the three are in the bar that comes down with the menu bar.
-    if bar is .Own { x, .. } && !full {
+    if bar is .Hidden { x, .. } && !full {
         let zoom = msg(at, "standardWindowButton:", 2)
         let f = rect_of(zoom, "frame")
-        l.room = if zoom == 0 { 0.0 } else { f.x.to_f32() + f.w.to_f32() + x - rect_of(msg(at, "standardWindowButton:", 0), "frame").w.to_f32() / 2.0 }
+        l.left = if zoom == 0 { 0.0 } else { f.x.to_f32() + f.w.to_f32() + x - rect_of(msg(at, "standardWindowButton:", 0), "frame").w.to_f32() / 2.0 }
     }
     l
 }
@@ -237,12 +263,12 @@ priv fn mac_look(at: u64, want: Window, was: Window) needs { Desk } {
     if want.edited != was.edited { tell(at, "setDocumentEdited:", if want.edited { 1 } else { 0 }) }
     if want.drops && !was.drops { mac_take_drops(at) }
     if want.drops != was.drops && !want.drops { tell(at, "unregisterDraggedTypes") }
-    if want.title_bar != was.title_bar {
+    if bar_of(want) != bar_of(was) {
         let name = "lights ${msg(at, "windowNumber")}"
         // Where macOS had them, so that they can go back there.
         if kept("$name were") == 0 { keep("$name were", place_of_lights(at)) }
-        for k in 0..3 { tell(msg(at, "standardWindowButton:", k), "setHidden:", if want.title_bar is .Bare { 1 } else { 0 }) }
-        if want.title_bar is .Own { h, x } {
+        for k in 0..3 { tell(msg(at, "standardWindowButton:", k), "setHidden:", if bar_of(want) is .Bare { .. } { 1 } else { 0 }) }
+        if bar_of(want) is .Hidden { h, x } {
             keep(name, rect_value(NsRect { x: x.to_f64(), y: h.to_f64() / 2.0, h: h.to_f64() }))
             place_lights(at)
         } else {

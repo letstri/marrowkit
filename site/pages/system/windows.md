@@ -28,17 +28,30 @@ A window can send a message instead of closing: `ui`'s own `on_close`, which `ru
 
 `top` keeps it above the windows of other apps.
 
-## A title bar of your own
+## The title bar
 
-Open the system with `native.open(ID, true)`, say that the bar is yours, and draw it with the [title bar](/components/title-bar) of the components:
+Three ways, for every window of the app. Say which as you open the system, before the window is there:
 
-```blood file=examples/everything/calls.blood region=own_bar
+```blood file=examples/everything/main.blood line="native.open(ID"
 ```
 
-On a Mac its own three buttons then stand in your bar, where you say. Linux gives none, and `system.look(WINDOW).buttons` tells you to draw them. With `.Bare` you draw them on a Mac too.
+| | What is seen at the top |
+|---|---|
+| `.Shown` | the system's bar, as in any app. It is so when you say nothing |
+| `.Hidden { h, x }` | your page up to the edge, with the three buttons over it: a Mac's own at the left, on Linux at the right |
+| `.Bare { h }` | your page alone |
+
+Write another to `system.title_bar` at any time, and the window has it at once:
+
+```blood file=examples/everything/calls.blood region=hide_bar
+```
+
+A window still has to be moved. Draw the kit's [title bar](/components/title-bar) at the top, `h` points high: it drags the window, and what you put on it can be pressed.
 
 ```blood file=examples/everything/draw.blood line="title_bar(mut v"
 ```
+
+For a sidebar that goes up to the edge, start the row at its top with `window_grip`, which does the same, and leave `look.left` points free for a Mac's buttons. `system.look(WINDOW)` tells `top`, `left`, `right`, and with `buttons` that you draw the three yourself, as the kit's bar does.
 
 Each press is a message of yours, and `act` does it to the window:
 
@@ -56,7 +69,7 @@ Each press is a message of yours, and `act` does it to the window:
 | `.Close` | as its close button does, so an app that asks first is asked |
 | `.Front` | comes to the front, and the app with it |
 
-`system.look(WINDOW)` says how the window is now: whether it has the keyboard, is zoomed or in full screen, and how much room the system's buttons take. `update` hears `Changed` when that is another.
+`system.look(WINDOW)` also says whether the window has the keyboard, is zoomed or in full screen. `update` hears `Changed` when that is another.
 
 An app with several windows gives each an id of its own and names them all in `turn`.
 
@@ -64,4 +77,4 @@ An app with several windows gives each an id of its own and names them all in `t
 
 The size is kept. The place is the desktop's to choose. The dot does nothing.
 
-The rest works through X11, which every usual desktop still takes: an app that draws its own bar has its windows opened that way, and so does every app on GNOME, which otherwise gives them no bar at all. On a desktop with Wayland alone your app cannot move, minimise or zoom its window, and `update` hears `Unavailable`: use the system's bar there. Full screen and closing still work, with `cmds.fullscreen()` and `cmds.quit()`.
+The rest works through X11, which every usual desktop still takes: an app opened with a hidden bar has its windows opened that way, and so does every app on GNOME, which otherwise gives them no bar at all. On a desktop with Wayland alone your app cannot move, minimise or zoom its window, and `update` hears `Unavailable`. It keeps the desktop's bar there, and `look` says so. Full screen and closing still work, with `cmds.fullscreen()` and `cmds.quit()`.

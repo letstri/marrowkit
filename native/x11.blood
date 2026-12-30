@@ -281,7 +281,7 @@ priv fn x_turn(mut x: X11, mut known: Vec<Known>, windows: [Shown]) -> bool need
     for w in windows {
         let i: u64 = 0
         while i < known.len() && known[i].id != w.id { i += 1 }
-        if i == known.len() { known.push(Known { id: w.id }) }
+        if i == known.len() { continue }
         let fresh = known[i].x == 0 || known[i].handle != w.handle
         if fresh {
             if pid_windows is .None { pid_windows = .Some(x_windows(mut x, Desk.getpid().to_u32())) }
@@ -300,8 +300,8 @@ priv fn x_turn(mut x: X11, mut known: Vec<Known>, windows: [Shown]) -> bool need
         let want = known[i].want
         let had = known[i].done ?? Window {}
         if want.top != had.top { x_state(mut x, win, if want.top { 1 } else { 0 }, "ABOVE") }
-        let own = !(want.title_bar is .System)
-        if own == (had.title_bar is .System) {
+        let own = !(bar_of(want) is .Shown)
+        if own == (bar_of(had) is .Shown) {
             // The desktop draws no frame around it (0), or its own (1). Some give the frame's room to the window then, or take it
             // back, so it is asked for the size it had.
             let had_size = x_box(mut x, win)
@@ -315,7 +315,10 @@ priv fn x_turn(mut x: X11, mut known: Vec<Known>, windows: [Shown]) -> bool need
         let states = x_property(mut x, win, "_NET_WM_STATE") ?? []
         let full = states.contains(atom(mut x, "_NET_WM_STATE_FULLSCREEN"))
         let zoomed = !full && states.contains(atom(mut x, "_NET_WM_STATE_MAXIMIZED_VERT")) && states.contains(atom(mut x, "_NET_WM_STATE_MAXIMIZED_HORZ"))
-        let now = Look { key: x.key is .None || x.key == .Some(win), zoomed, full, buttons: own }
+        let now = first_look(bar_of(want))
+        now.key = x.key is .None || x.key == .Some(win)
+        now.zoomed = zoomed
+        now.full = full
         x_lay_edges(mut x, win, !zoomed && !full)
         if known[i].look != .Some(now) { known[i].look = .Some(now); changed = true }
     }
@@ -366,7 +369,7 @@ priv fn x_act(mut x: X11, k: Known, what: Act) needs { std.sys.Net, std.sys.Cloc
 /// the press on: so the window is moved here, by each move of the pointer, which the display tells of whoever holds it.
 priv fn x_drag(mut x: X11, k: Known) needs { std.sys.Net, std.sys.Clock } {
     let look = k.look ?? Look {}
-    if k.want.title_bar is .System || look.full { return }
+    if bar_of(k.want) is .Shown || look.full { return }
     let p = x_pointer(mut x) ?? return
     let b = x_box(mut x, k.x) ?? return
     if !p.2 || b.2 < 1 || !x_moves(mut x, true) { return }
