@@ -495,3 +495,78 @@ pub fn command_field(under: ui.Id, key: str) -> ui.Id { under.child(key).child("
 fn command_card(under: ui.Id, key: str) -> ui.Id { under.child(prim.held_key(key)).child("place").child("card") }
 
 priv fn command_msg<Msg: prim.Rooted>(name: str, move m: prim.CommandMsg) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Command { name: name.clone(), m }) }
+
+// ---- The list at the caret ----
+
+/// What a `trigger_menu_content` may leave out.
+@derive(Copy)
+pub struct TriggerMenuOpts {
+    w: f32 = 220.0
+    /// The character counts only as the first of the text, as of a command.
+    first: bool = false
+    /// A row chosen takes what was typed out of the text and puts nothing there: `update` does what it
+    /// is for.
+    clears: bool = false
+    /// The app searches: what is typed comes as `r.searched(e, key)`, and every row it then draws shows.
+    asks: bool = false
+}
+
+/// The list `key` that opens at the caret of the textarea `of` once the person types `char` there, at the
+/// start of a word: `trigger_menu_item`s, narrowed by what they go on to type.
+///
+///     textarea(mut v, "note", "Note", 320.0, r, t)
+///     …
+///     trigger_menu_content(mut v, "people", "note", "@", r, t) { mut v =>
+///         trigger_menu_item_of(mut v, "ada", "Ada Lovelace", r, t)
+///     }
+///
+/// The keyboard stays in the text. Down and Up go through the rows, Enter and Tab put the highlighted
+/// one's name in the text after the character, and Escape closes the list for that word. `update` hears a
+/// row as `r.took(e, key)`. Declare it after the page, outside any scroll view.
+pub fn trigger_menu_content<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, of: str, char: str, r: prim.Root, t: Theme, o: TriggerMenuOpts = TriggerMenuOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    v.col("$key said", ui.Box { w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) { mut v => prim.trigger_says(mut v, key, of, char, o.first, o.clears, o.asks) }
+    menu_reads(mut v, key, false, body)
+    let .Some(x) = r.trigger_open(key) else { return }
+    if x.list.hits.is_empty() { return }
+    let .Some(anchor) = r.rect(r.part(of, "l")) else { return }
+    let (vp, under, name) = (ui.Rect.new(0.0, 0.0, v.width(), v.height()), v.scope_id(), prim.held_key(key))
+    let all: f32 = 0.0
+    for i in 0..x.list.hits.len() { if all <= COMBO_LIST_H { all += find_h(x.list.items[x.list.hits[i]]) + (if x.list.heads(i) { FIND_HEAD_H } else { 0.0 }) } }
+    let edge = PANEL_PAD * 2.0 + HAIRLINE * 2.0
+    let w = fit_window(o.w, vp.w, prim.PLACE_EDGE)
+    let at = prim.place_at(anchor, w, std.f32.min(all, COMBO_LIST_H) + edge, vp, .Below, .Start, SPACE_2, v.rtl())
+    panel(mut v, name, at, rise_from(at, anchor), r, t) { mut v =>
+        finder_rows(mut v, "rows", x.list, [], r, std.f32.max(ROW_H, at.h - edge), w - edge, t, { (take: bool, at: u64) -> Msg => prim.Rooted.root<Msg>(prim.RootMsg.Trigger { m: if take { prim.CommandMsg.Take { at } } else { prim.CommandMsg.Point { at } } }) }, body)
+    }
+    prim.held_ids(mut v, key, .Trigger, [("p", panel_id(under, name)), ("r", panel_id(under, name).child("rows").child("list")), ("f", r.part(of, "f"))])
+}
+
+/// A row of a `trigger_menu_content`, known by `key`: whatever `body` draws. `name` is what is put in the
+/// text, what the search finds it by and what a screen reader hears.
+@inline
+pub fn trigger_menu_item<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: FindItemOpts = FindItemOpts {}, body: |mut ui.View<Msg>| -> ()) { find_line(mut v, o.entry(key, name, .Action), r.typing(), body) }
+
+/// A `trigger_menu_item` that is the words `name`, with what was typed marked in them.
+pub fn trigger_menu_item_of<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: FindItemOpts = FindItemOpts {}) { find_line(mut v, o.entry(key, name, .Action), r.typing()) { mut v => find_words(mut v, name, o, false, t) } }
+
+/// Rows of a `trigger_menu_content` under the heading `name`, which shows while one of them does.
+pub fn trigger_menu_group<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, name: str, body: |mut ui.View<Msg>| -> ()) { find_group(mut v, name, body) }
+
+/// What a key in the text does to the list open at its caret.
+fn trigger_key(e: ui.InputEvent) -> Option<prim.CommandMsg> {
+    let .Key { key, .. } = e.kind else { return .None }
+    if e.mods == (ui.Mods { ctrl: true }) {
+        if key is .Char { ch: 'n' } { return .Some(.Step { by: .Next }) }
+        if key is .Char { ch: 'p' } { return .Some(.Step { by: .Prev }) }
+    }
+    if e.mods != (ui.Mods {}) { return .None }
+    match key {
+        ui.KeyIn.Down => .Some(.Step { by: .Next }),
+        ui.KeyIn.Up => .Some(.Step { by: .Prev }),
+        ui.KeyIn.PageDown => .Some(.Step { by: .PageDown }),
+        ui.KeyIn.PageUp => .Some(.Step { by: .PageUp }),
+        ui.KeyIn.Enter | ui.KeyIn.Tab => .Some(.Enter),
+        ui.KeyIn.Escape => .Some(.Escape),
+        _ => .None,
+    }
+}

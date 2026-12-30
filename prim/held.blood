@@ -211,6 +211,7 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
     let parts: Vec<HeldParts> = []
     r.wake = 0
     r.hovers = []
+    r.triggers = []
     for mk in d.marks {
         if mk.extra != MARK_PRIM || mk.aux0 & HELD == 0u32 { continue }
         let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
@@ -223,6 +224,10 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
         }
         if bytes[lo] == HELD_HOVER {
             r.hovers.push((std.text.from_utf8_lossy(bytes[lo + 1..hi]).clone(), d.id[mk.node.to_u64()]))
+            continue
+        }
+        if bytes[lo] == HELD_TRIGGER {
+            if seen_trigger(bytes[lo..hi]) is .Some(x) { r.triggers.push(x) }
             continue
         }
         if bytes[lo] == HELD_IDS {
@@ -308,7 +313,7 @@ fn Root.layers_held<Msg: Rooted + std.Clone>(r: Root) -> Vec<Layer<Msg>> {
         out.push(move layer)
     }
     // Then what is open of the components that keep their own state.
-    for family in [HeldFamily.Side, HeldFamily.Combo, HeldFamily.Date] {
+    for family in [HeldFamily.Side, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Trigger] {
         for p in r.parts {
             if p.family != family || p.id("p").is_none() { continue }
             out.push(part_layer<Msg>(p))
@@ -333,10 +338,12 @@ enum HeldFamily {
     Date,
     /// A sidebar open over a page too narrow for both.
     Side,
+    /// A list at the caret of a text.
+    Trigger,
 }
 
 /// The families in the order of the digit `held_ids` writes.
-const HELD_FAMILIES: [HeldFamily; 4] = [HeldFamily.Parts, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Side]
+const HELD_FAMILIES: [HeldFamily; 5] = [HeldFamily.Parts, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Side, HeldFamily.Trigger]
 
 /// The first byte of the mark `held_ids` leaves: the letter i.
 const HELD_IDS: u8 = 105u8
@@ -436,6 +443,16 @@ priv fn part_layer<Msg: Rooted + std.Clone>(p: HeldParts) -> Layer<Msg> {
             on_outside_press: Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .OutsidePress }, on: Days { today: FIRST_DAY } }),
             on_focus_out: .Some(Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .FocusOut }, on: Days { today: FIRST_DAY } })),
             trigger: box,
+            click_through: true,
+        },
+        // A list at the caret leaves the keyboard in its text.
+        HeldFamily.Trigger => Layer {
+            scope: Scope { root: panel, home: p.id("f") },
+            on_escape: Rooted.root<Msg>(RootMsg.Trigger { m: CommandMsg.Close { why: .EscapeKey } }),
+            on_outside_press: Rooted.root<Msg>(RootMsg.Trigger { m: CommandMsg.Close { why: .OutsidePress } }),
+            on_focus_out: .Some(Rooted.root<Msg>(RootMsg.Trigger { m: CommandMsg.Close { why: .FocusOut } })),
+            on_window_blur: .Some(Rooted.root<Msg>(RootMsg.Trigger { m: CommandMsg.Close { why: .WindowBlur } })),
+            trigger: p.id("f"),
             click_through: true,
         },
         // A combobox's list hangs from its box, whose field keeps the keyboard.

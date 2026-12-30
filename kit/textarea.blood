@@ -58,6 +58,9 @@ pub fn textarea<Msg: prim.Rooted>(
     let font = ui.Font.sized(TEXT_MD, t.faces.text)
     let l = prim.layout_editor(mut v, a.e, font, room, TEXTAREA_LINE_H)
     let row = l.line_of(a.e.sel.caret)
+    // A list at the caret stands at the character that opened it.
+    let open = r.trigger_in(key)
+    let hang = if open is .Some(x) && l.line_of(x.at) == row { l.x_of(x.at) } else { 0.0 }
     let lines = std.num.min(std.num.max(l.lines.len(), std.num.max(o.least, 1)), std.num.max(o.most, std.num.max(o.least, 1)))
     let h = lines.to_f32() * TEXTAREA_LINE_H + TEXTAREA_PAD * 2.0
     let least = h
@@ -76,7 +79,10 @@ pub fn textarea<Msg: prim.Rooted>(
         scroll_area(mut v, "view", ui.Box { w: .Fill, h: .Fixed { pt: h } }, r, t) { mut v =>
             v.stack("field", ui.Box { w: .Fill, min_h: least }) { mut v =>
                 // Where the caret's line is, for the scroll view to follow.
-                v.col("at", ui.Box { w: .Fill, pad: ui.Insets { top: TEXTAREA_PAD + row.to_f32() * TEXTAREA_LINE_H } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: TEXTAREA_LINE_H } }) }
+                v.col("at", ui.Box { w: .Fill, pad: ui.Insets { left: FIELD_INSET + hang, top: TEXTAREA_PAD + row.to_f32() * TEXTAREA_LINE_H } }) { mut v =>
+                    v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: TEXTAREA_LINE_H } })
+                    prim.anchor(mut v)
+                }
                 v.col("words", ui.Box { w: .Fill, pad: ui.Insets {
                     left: FIELD_INSET,
                     right: FIELD_INSET,
@@ -90,7 +96,9 @@ pub fn textarea<Msg: prim.Rooted>(
             if off { prim.disabled(mut v) } else {
                 let composing = !a.e.composing.is_empty()
                 let enter = o.enter
+                let lists = open is .Some(x) && !x.list.hits.is_empty() && how == .Write && !composing
                 prim.hears(mut v, { move e =>
+                    if lists && trigger_key(e) is .Some(m) { return ui.Reply.Send(prim.Rooted.root<Msg>(prim.RootMsg.Trigger { m })) }
                     let ev = ui.InputEvent { x: e.x - FIELD_INSET, y: e.y - TEXTAREA_PAD, ..e }
                     if prim.lines_input(l, ev, enter, how, composing) is .Some(m) {
                         ui.Reply.Send(prim.Rooted.root<Msg>(prim.RootMsg.Write { id, m }))
@@ -103,7 +111,7 @@ pub fn textarea<Msg: prim.Rooted>(
             prim.writes(mut v, if name.is_empty() { o.placeholder } else { name }, a.e.text, match how { .Write => 0u8, .Read => ui.READ_ONLY, .Off => ui.DISABLED })
         }
     }
-    prim.held_ids(mut v, key, .Parts, [("v", id.child("view").child("list")), ("l", home.child("at").child("line"))])
+    prim.held_ids(mut v, key, .Parts, [("v", id.child("view").child("list")), ("l", home.child("at").child("line")), ("f", home)])
 }
 
 /// What has the keyboard while textarea `key` under `under` does.
