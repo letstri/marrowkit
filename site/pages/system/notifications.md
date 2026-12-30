@@ -5,26 +5,26 @@ section: The system
 order: 53
 ---
 
-```blood file=examples/system/calls.blood region=lunch
+```blood file=examples/everything/calls.blood region=lunch
 ```
 
 The first one makes macOS ask the person for permission. A press on it brings your app forward and sends `press`; a button sends its own message. All but the title can be left out.
 
 A notification with the same `id` replaces the one before. `take_back` removes it:
 
-```blood file=examples/system/calls.blood region=never_mind
+```blood file=examples/everything/calls.blood region=never_mind
 ```
 
 If the person said no, `update` hears `NotShown` with why. Do not ask again: only they can change it, in the system's settings.
 
 ## The icon in the Dock
 
-```blood file=examples/system/calls.blood region=on_the_icon
+```blood file=examples/everything/calls.blood region=on_the_icon
 ```
 
 An empty badge and `.None` for progress take them away. `attention` makes the icon jump until the person comes:
 
-```blood file=examples/system/calls.blood region=look_here
+```blood file=examples/everything/calls.blood region=look_here
 ```
 
 ## On a Mac

@@ -1,0 +1,265 @@
+namespace everything
+
+// The screen: the sections' list at the side, and every section on one page that scrolls, the
+// kit's first and then the system's. What
+// opens over the page is declared last, after it.
+
+/// How wide a component is drawn where it takes a width.
+priv const W: f32 = 320.0
+
+pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+    v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Msg.Commands)
+    let h = v.height()
+    let at = key_of(a.only)
+    let system = system_sections()
+    sidebar(mut v, "side", "Components", a.side, v.width(), h, r, t, { mut v, w =>
+        sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }], at, w, h, r, t) { k, i =>
+            if k == 0 { side_row(i) } else { SideRow { key: key_of(SECTIONS.len() + i + 1), row: Row { name: system[i].name.clone(), end: "${SECTIONS.len() + i + 1}" } } }
+        }
+    }, { mut v, w =>
+        v.scroll("page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+            choices(mut v, a, t)
+            fields(mut v, a, r, t)
+            openers(mut v, a, r, t)
+            folds(mut v, a, r, t)
+            lists(mut v, a, r, t)
+            panes(mut v, a, r, t)
+            rest(mut v, a, r, t)
+            for i in 0..system.len() { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
+        }
+    })
+
+    // What opens over the page, each by the name its control has.
+    select_menu(mut v, "paper", paper_rows(), a.paper, r, t)
+    combobox_list(mut v, "bird", a.bird, r, t)
+    date_picker_panel(mut v, "due", a.due, r, t)
+    menu(mut v, "file", file_rows(), r, t)
+    context_menu(mut v, acts(r.context.target), r, t)
+    popover(mut v, "pop", "Size of the page", r, t, h: H_CONTROL + SPACE_4) { mut v =>
+        switch(mut v, "online", "Online", a.online, .Some(Msg.Online), t)
+    }
+    dialog(mut v, "settings", "Settings", r, t) { mut v =>
+        dialog_text(mut v, "says", "Tab stays inside, Escape closes, and the keyboard goes back to the button.", t)
+        dialog_actions(mut v) { mut v => button(mut v, "done", "Done", .Some(Msg.Done), t) }
+    }
+    confirm(mut v, "sure", "Delete the note?", r, t, ConfirmOpts { text: "It cannot be brought back.", yes: "Delete", destructive: true })
+    command_dialog(mut v, "find", a.find, "Type a command", r, t)
+    menu(mut v, "path", crumb_entries(a.path), r, t)
+    dock_over(mut v, r, a.tiles, H_CONTROL, "", t, { move e => Msg.Dock { e } })
+    if a.viewing { image_viewer(mut v, "viewer", Viewing { caption: "plan.png", note: "There is no picture here: this is the viewer alone" }, v.width(), v.height(), 0.0, viewer_said, t) }
+}
+
+/// The sidebar's row `i`: everything first, then a row a section with its number.
+priv fn side_row(i: u64) -> SideRow {
+    if i == 0 { return SideRow { key: "all", row: Row { name: "Everything" } } }
+    SideRow { key: SECTIONS[i - 1].key.clone(), row: Row { name: SECTIONS[i - 1].name.clone(), end: "$i" } }
+}
+
+/// Whatever the viewer asks for closes it here.
+priv fn viewer_said(_act: ViewerAct) -> Msg { Msg.Viewer }
+
+/// A section: its number and name over what it shows. It tells the root where it is, so that
+/// `update` finds a control drawn in it (`r.part(key, "p")`). With one section shown alone, the
+/// others draw nothing.
+@inline
+priv fn section(mut v: ui.View<Msg>, key: str, only: u64, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    let n = number_of(key)
+    if only == 0 || only == n {
+        v.col(key, ui.Box { w: .Fill, gap: SPACE_3 }) { mut v =>
+            prim.held_ids(mut v, key, .Parts, [("p", v.scope_id())])
+            v.text("head", "$n  ${SECTIONS[n - 1].name}", ink(mut v, TEXT_SM, SANS_MEDIUM, t.muted))
+            v.text_box("see", SECTIONS[n - 1].see, .Fill, .Hug, ink(mut v, TEXT_SM, SANS, t.muted))
+            body(mut v)
+        }
+    }
+}
+
+/// A section of the system: what to try, what cannot be tried here, a button a call, and what came
+/// back from the system, the newest first.
+priv fn system_section(mut v: ui.View<Msg>, a: App, s: SystemSection, n: u64, t: Theme) {
+    if a.only != 0 && a.only != n { return }
+    v.col(key_of(n), ui.Box { w: .Fill, gap: SPACE_3 }) { mut v =>
+        v.text("head", "$n  ${s.name}", ink(mut v, TEXT_SM, SANS_MEDIUM, t.muted))
+        v.text_box("see", s.see, .Fill, .Hug, ink(mut v, TEXT_SM, SANS, t.muted))
+        if !s.but.is_empty() { v.text_box("but", s.but, .Fill, .Hug, ink(mut v, TEXT_SM, SANS, t.muted)) }
+        // Four buttons to a line.
+        for line in 0..(s.buttons.len() + 3) / 4 {
+            v.row("line-$line", ui.Box { gap: SPACE_2 }) { mut v =>
+                for i in line * 4..std.num.min(line * 4 + 4, s.buttons.len()) { button(mut v, "do-$i", s.buttons[i].0, .Some(Msg.Press { what: s.buttons[i].1 }), t, kind: .Outline, size: .Sm) }
+            }
+        }
+        let came = came(a, s.part)
+        for i in 0..came.len() { v.text_box("came-$i", came[i], .Fill, .Hug, ink(mut v, TEXT_MD, SANS, t.fg)) }
+    }
+}
+
+priv fn says(mut v: ui.View<Msg>, key: str, text: str, t: Theme) { v.text(key, text, ink(mut v, TEXT_MD, SANS, t.muted)) }
+
+priv fn choices(mut v: ui.View<Msg>, a: App, t: Theme) {
+    section(mut v, "button", a.only, t) { mut v =>
+        v.row("kinds", ui.Box { gap: SPACE_2, align: .Center }) { mut v =>
+            button(mut v, "primary", "Primary", .Some(Msg.Pressed { name: "Primary" }), t)
+            button(mut v, "outline", "Outline", .Some(Msg.Pressed { name: "Outline" }), t, kind: .Outline)
+            button(mut v, "ghost", "Ghost", .Some(Msg.Pressed { name: "Ghost" }), t, kind: .Ghost)
+            button(mut v, "destructive", "Destructive", .Some(Msg.Pressed { name: "Destructive" }), t, kind: .Destructive)
+            button(mut v, "small", "Small", .Some(Msg.Pressed { name: "Small" }), t, kind: .Outline, size: .Sm)
+            button(mut v, "off", "Disabled", .None, t, kind: .Outline)
+        }
+    }
+    section(mut v, "checkbox", a.only, t) { mut v => checkbox(mut v, "remember", "Remember me", a.remember, .Some(Msg.Check), t) }
+    section(mut v, "switch", a.only, t) { mut v => switch(mut v, "online", "Online", a.online, .Some(Msg.Online), t) }
+    section(mut v, "radio", a.only, t) { mut v => radio_group(mut v, "size", "Size", ["Small", "Medium", "Large"], a.size, t, { i => Msg.Size { i } }) }
+    section(mut v, "toggles", a.only, t) { mut v => toggles(mut v, "style", "Style", ["Bold", "Italic", "Underline"], a.style.clone(), W, t, { i => Msg.Style { i } }) }
+    section(mut v, "segments", a.only, t) { mut v => segments(mut v, "density", "Density", ["Low", "Medium", "High"], a.density, W, t, { i => Msg.Density { i } }) }
+}
+
+priv fn fields(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
+    section(mut v, "text", a.only, t) { mut v =>
+        v.col("room", ui.Box { w: .Fixed { pt: W } }) { mut v =>
+            text_field(mut v, "name", a.name, .None, t, { move s => Msg.Name { s } }, name: "Name", placeholder: "Ada Lovelace") { mut _v => }
+        }
+    }
+    section(mut v, "labelled", a.only, t) { mut v =>
+        let bad = a.city.contains("1")
+        v.col("room", ui.Box { w: .Fixed { pt: W } }) { mut v =>
+            labelled(mut v, "city", "City", t, hint: "Type a digit to see the error", error: if bad { "A city has no digits" } else { "" }) { mut v =>
+                text_field(mut v, "field", a.city, .None, t, { move s => Msg.City { s } }, name: "City", refused: bad) { mut _v => }
+            }
+        }
+    }
+    section(mut v, "number", a.only, t) { mut v => number_field(mut v, "copies", "Copies", a.copies, COPIES, t, { move e => Msg.Copies { e } }) }
+    section(mut v, "textarea", a.only, t) { mut v => textarea(mut v, "note", "Note", a.note, W, r, t, { move m => Msg.Note { m } }) }
+    section(mut v, "slider", a.only, t) { mut v =>
+        slider(mut v, "volume", ["Volume"], a.volume, prim.PERCENT, W, t, { x => "${x.to_i64()} percent" }, { move m => Msg.Volume { m } })
+    }
+    section(mut v, "select", a.only, t) { mut v => select(mut v, "paper", "Paper", paper_rows(), a.paper, 180.0, r, t, placeholder: "Choose a paper") }
+    section(mut v, "combobox", a.only, t) { mut v => combobox(mut v, "bird", "Bird", a.bird, 240.0, t, placeholder: "Pick a bird") }
+    section(mut v, "date", a.only, t) { mut v => date_picker(mut v, "due", "Due", a.due, 240.0, t, placeholder: "8 October 2026") }
+    section(mut v, "calendar", a.only, t) { mut v => calendar(mut v, "stay", a.stay, prim.DateWords {}, t, { m => Msg.Stay { m } }) }
+}
+
+priv fn openers(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
+    section(mut v, "menu", a.only, t) { mut v => menu_button(mut v, "file", "File", r, t) }
+    section(mut v, "context", a.only, t) { mut v =>
+        let names = ["plan.md", "notes.md"]
+        for i in 0..names.len() {
+            list_row(mut v, i, Row { name: names[i].clone(), loose: true }, .Some(Msg.Pressed { name: names[i].clone() }), W, t)
+            context_area(mut v, names[i], r)
+        }
+    }
+    section(mut v, "popover", a.only, t) { mut v => popover_button(mut v, "pop", "Page", r, t) }
+    section(mut v, "dialog", a.only, t) { mut v =>
+        v.row("both", ui.Box { gap: SPACE_2 }) { mut v =>
+            button(mut v, "open", "Settings…", .Some(Msg.Settings), t, kind: .Outline)
+            button(mut v, "delete", "Delete…", .Some(Msg.Delete), t, kind: .Destructive)
+        }
+    }
+    section(mut v, "command", a.only, t) { mut v =>
+        button(mut v, "find", "Commands ${prim.chord(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true })}", .Some(Msg.Commands), t, kind: .Outline)
+    }
+    section(mut v, "toasts", a.only, t) { mut v => button(mut v, "save", "Save", .Some(Msg.Save), t) }
+    section(mut v, "tooltip", a.only, t) { mut v =>
+        button(mut v, "tip", "Rest the pointer here", .Some(Msg.Pressed { name: "Tooltip" }), t, kind: .Outline)
+        tooltip(mut v, "A tooltip comes after a moment, and with the keyboard at once")
+    }
+}
+
+priv fn folds(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
+    section(mut v, "tabs", a.only, t) { mut v =>
+        v.row("strip", ui.Box { gap: TAB_GAP, align: .Center }) { mut v =>
+            prim.group(mut v)
+            let n = a.tabs.len()
+            for i in 0..n {
+                tab(mut v, a.tabs[i], Tab { title: a.tabs[i].clone(), shown: i == a.tab, n: i + 1, of: n }, tab_width(mut v, a.tabs[i]), Msg.Tab { i }, Msg.CloseTab { i }, t)
+                prim.select_on_arrows(mut v, i, n, .Across, { to => Msg.Tab { i: to } })
+            }
+        }
+    }
+    section(mut v, "tabbed", a.only, t) { mut v =>
+        tabbed(mut v, "panels", "Settings", ["General", "Advanced"], a.panel, W, t, { i => Msg.Panel { i } }) { mut v => says(mut v, "says", "Panel ${a.panel + 1}", t) }
+    }
+    section(mut v, "accordion", a.only, t) { mut v =>
+        accordion(mut v, "faq", ["Paying", "Sending"], a.parts, W, t, { i => Msg.Part { i } }) { mut v, i, _w => says(mut v, "says", ["By card.", "In two days."][i], t) }
+    }
+    section(mut v, "collapsible", a.only, t) { mut v =>
+        collapsible(mut v, "more", "Advanced", a.more, W, t, .Some(Msg.More)) { mut v, _w => says(mut v, "says", "What few need.", t) }
+    }
+    section(mut v, "breadcrumb", a.only, t) { mut v => breadcrumb(mut v, "path", a.path, W, r, t) { i => Msg.Go { i } } }
+    section(mut v, "toolbar", a.only, t) { mut v =>
+        toolbar(mut v, "format", "Format") { mut v =>
+            button(mut v, "bold", "Bold", .Some(Msg.Style { i: 0 }), t, kind: .Ghost, size: .Sm, state: State { on: .Some(a.style[0]) })
+            button(mut v, "italic", "Italic", .Some(Msg.Style { i: 1 }), t, kind: .Ghost, size: .Sm, state: State { on: .Some(a.style[1]) })
+            rule_up(mut v, "rule", t)
+            button(mut v, "link", "Link", .Some(Msg.Pressed { name: "Link" }), t, kind: .Ghost, size: .Sm)
+        }
+    }
+}
+
+priv fn lists(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
+    let room = ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 130.0 } }
+    section(mut v, "rows", a.only, t) { mut v =>
+        v.col("rows", ui.Box { w: .Fixed { pt: W } }) { mut v =>
+            list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, keys: "⌘1" }, .Some(Msg.Pressed { name: "Row 1" }), W, t)
+            list_row(mut v, 1, Row { name: "Another", detail: "a detail", end: "3 files" }, .Some(Msg.Pressed { name: "Row 2" }), W, t)
+            list_row(mut v, 2, Row { name: "One that cannot be taken", live: false }, .None, W, t)
+        }
+    }
+    section(mut v, "listbox", a.only, t) { mut v => listbox(mut v, "days", "Days", room, a.days, day_items(), DAY_KIND, r, 240.0, t, { move e => Msg.Days { e } }) }
+    section(mut v, "tree", a.only, t) { mut v => tree(mut v, "files", "Files", room, a.files, file_items(a.open), FILE_KIND, r, 240.0, t, { move e => Msg.Files { e } }) }
+    section(mut v, "long", a.only, t) { mut v =>
+        virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: ROW_H * 6.0 } }, r, 10000, 240.0, t) { mut v, i =>
+            list_row(mut v, i, Row { name: "Row $i", loose: true }, .Some(Msg.Row { i }), 240.0, t)
+        }
+    }
+    section(mut v, "table", a.only, t) { mut v =>
+        table(mut v, "birds", "Birds", [TableColumn { name: "Bird", w: 160.0 }, TableColumn { name: "Seen", w: 60.0, right: true }], a.rows, 240.0, 146.0, r, t,
+            { m => Msg.Rows { m } }, { i => a.seen[i][0].clone() }) { mut v, i, k, w => table_words(mut v, a.seen[i][k], w, k == 1, t) }
+    }
+}
+
+priv fn panes(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
+    section(mut v, "divider", a.only, t) { mut v =>
+        v.row("panes", ui.Box { w: .Fixed { pt: 480.0 }, h: .Fixed { pt: 120.0 } }) { mut v =>
+            v.col("list", ui.Box { w: .Fixed { pt: a.width.size }, h: .Fill, style: v.style(ui.Style { bg: .Some(t.surface) }) }) { mut _v => }
+            divider(mut v, "width", "Width of the list", a.width, .Across, 120.0, t, { e => Msg.Width { e } }, room: LIST_ROOM)
+            v.col("rest", ui.Box { w: .Fill }) { mut _v => }
+        }
+    }
+    section(mut v, "dock", a.only, t) { mut v =>
+        dock(mut v, "dock", r, a.tiles, prim.Area { w: 560.0, h: 260.0 }, t, { move e => Msg.Dock { e } }, { key => key.clone() }) { mut v, move key, _w, _h =>
+            v.text("says", key, ink(mut v, TEXT_BODY, SANS, t.fg))
+        }
+    }
+}
+
+priv fn rest(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
+    section(mut v, "markdown", a.only, t) { mut v => markdown(mut v, "text", a.text, 480.0, r, t, { m => Msg.Text { m: m.clone() } }) }
+    section(mut v, "progress", a.only, t) { mut v =>
+        progress(mut v, "part", "Uploading", (a.volume.at[0] / 100.0).to_f32(), 240.0, t)
+    }
+    section(mut v, "meter", a.only, t) { mut v => meter(mut v, "used", "Disk", 12.0, 240.0, t, most: 20.0, words: "12 of 20 GB used") }
+    section(mut v, "avatar", a.only, t) { mut v =>
+        let names: Vec<str> = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Mary Shelley", "Katherine Johnson"]
+        v.row("sides", ui.Box { gap: SPACE_4, align: .Center }) { mut v =>
+            let sides = [AVATAR_SM, AVATAR, AVATAR_LG]
+            for i in 0..3u64 { avatar(mut v, "a$i", names[i], sides[i], t.body, t, said: names[i].clone()) }
+        }
+        avatar_group(mut v, "team", names, 3, AVATAR, t.body, t) { _i => ui.ImageId.none() }
+    }
+    section(mut v, "suspense", a.only, t) { mut v =>
+        v.row("how", ui.Box { gap: SPACE_2 }) { mut v =>
+            button(mut v, "ask", "Ask", .Some(Msg.Price { how: 0 }), t, kind: .Outline, size: .Sm)
+            button(mut v, "come", "It comes", .Some(Msg.Price { how: 1 }), t, kind: .Outline, size: .Sm)
+            button(mut v, "fail", "It fails", .Some(Msg.Price { how: 2 }), t, kind: .Outline, size: .Sm)
+        }
+        suspense(mut v, "price", a.price, Msg.Price { how: 0 }, r, t, w: 240.0, h: 64.0) { mut v => says(mut v, "says", "The price is ${a.price.value() ?? 0}.", t) }
+    }
+    section(mut v, "ask", a.only, t) { mut v =>
+        ask_card(mut v, "ask", Ask<Msg> { pages: [AskPage { question: "Which goes first?", choices: ["The core", "The screens"] }] }, W, t) { _page, i => Msg.Answer { i } }
+        if a.answer is .Some(i) { says(mut v, "said", "Answered: ${["The core", "The screens"][i]}", t) }
+    }
+    section(mut v, "viewer", a.only, t) { mut v => button(mut v, "view", "Open the viewer", .Some(Msg.Viewer), t, kind: .Outline) }
+    section(mut v, "sidebar", a.only, t) { mut v =>
+        sidebar_button(mut v, "toggle", "side", "sidebar", a.side, v.width(), t)
+    }
+}

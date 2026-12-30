@@ -1,0 +1,691 @@
+namespace everything
+
+// Inline rich text: runs of plain, strong, emphasised, code, link and struck-through text, laid
+// out into lines and drawn.
+//
+// Read in this order: `Span` (a run of text with a `Look`), `lay` (breaks spans into `Line`s of
+// `Piece`s for a width), then `flow` and its variants (draw the lines). The emoji helpers at the
+// end split text so emoji are drawn with the system's colour font.
+
+/// The style of a run of inline text.
+@derive(Copy, Eq, Show)
+pub enum Look { Plain, Strong, Em, Code, Link, Strike }
+
+/// A run of inline text: its text, its look and, for a link, the address it goes to. A `tint` other
+/// than 0 selects a colour: the run is drawn in style number `tint` (counting from one) of the
+/// styles passed to `flow_tinted`.
+@derive(Eq, Show)
+pub struct Span {
+    text: str,
+    look: Look = .Plain,
+    href: str = "",
+    tint: u8 = 0,
+}
+
+/// One piece of a laid-out line: text in a single look.
+@derive(Eq, Show)
+pub struct Piece {
+    text: str,
+    look: Look,
+    href: str = "",
+    tint: u8 = 0,
+}
+
+/// A laid-out line: its pieces, and whether a hard line break comes before it (a wrapped line
+/// continues the line before it). Spaces at the end of a line are kept in it, so joining the lines'
+/// texts gives back the runs' text.
+@derive(Eq, Show)
+pub struct Line {
+    pieces: Vec<Piece> = [],
+    hard: bool = false,
+}
+
+pub fn Line.text(l: Line) -> str {
+    let out = ""
+    for p in l.pieces { out.push(p.text) }
+    out
+}
+
+/// The fonts and text styles that runs are drawn with. `face` is the font of plain text. `under` is
+/// the fill of a link's underline, and `strike` the fill of the line through struck-out text.
+@derive(Copy)
+pub struct Inks {
+    plain: ui.StyleId,
+    strong: ui.StyleId,
+    em: ui.StyleId,
+    code: ui.StyleId,
+    link: ui.StyleId,
+    pill: ui.StyleId,
+    size: f32,
+    face: u8 = SANS,
+    under: ui.StyleId = ui.StyleId.none(),
+    strike: ui.StyleId = ui.StyleId.none(),
+}
+
+pub fn Inks.font(k: Inks, look: Look) -> ui.Font {
+    match look {
+        Look.Strong => ui.Font.sized(k.size, SANS_SEMIBOLD),
+        Look.Em => ui.Font.sized(k.size, SANS_MEDIUM),
+        Look.Code => ui.Font.sized(k.size - 1.0, MONO),
+        _ => ui.Font.sized(k.size, k.face),
+    }
+}
+
+/// Styles that draw every run as `style`, in `face` at `size`. For text that has no inline
+/// formatting.
+pub fn Inks.plain_as(style: ui.StyleId, size: f32, face: u8) -> Inks {
+    Inks { plain: style, strong: style, em: style, code: style, link: style, pill: ui.StyleId.none(), size, face }
+}
+
+/// The horizontal padding that the pill behind inline code adds on each side.
+pub const PILL_PAD: f32 = 4.0
+
+priv fn pad_of(look: Look) -> f32 { if look == Look.Code { PILL_PAD } else { 0.0 } }
+
+/// Breaks `runs` into lines no wider than `w`. Lines break between words, inside a word that is
+/// longer than a whole line, and at hard line breaks.
+pub fn lay<Msg>(mut v: ui.View<Msg>, runs: Vec<Span>, k: Inks, w: f32) -> Vec<Line> {
+    let lines: Vec<Line> = [Line {}]
+    let kept: Vec<Widths> = []
+    let x: f32 = 0.0
+    for r in runs {
+        let font = k.font(r.look)
+        let pad = pad_of(r.look) * 2.0
+        let parts = r.text.split("\n")
+        for pi in 0..parts.len() {
+            if pi > 0 {
+                lines.push(Line { hard: true })
+                x = 0.0
+            }
+            for word in pieces(parts[pi]) {
+                let bare = word.trim_end()
+                let fit = advance(mut v, mut kept, r.look, bare, font) + pad
+                let ww = fit - pad + advance(mut v, mut kept, r.look, word[bare.len()..word.len()], font)
+                if x > 0.0 && x + fit > w {
+                    // A piece that is only spaces stays at the end of the line it follows.
+                    if word.trim().is_empty() {
+                        add(mut lines[lines.len() - 1], word, r)
+                        continue
+                    }
+                    lines.push(Line {})
+                    x = 0.0
+                }
+                if fit > w {
+                    // A word longer than a line: cut it where the line ends.
+                    let rest = word.clone()
+                    while !rest.is_empty() {
+                        let cut = fit_prefix(mut v, rest, font, w - x - pad)
+                        let head = rest[0..cut].clone()
+                        add(mut lines[lines.len() - 1], head, r)
+                        rest = rest[cut..rest.len()].clone()
+                        if !rest.is_empty() {
+                            lines.push(Line {})
+                            x = 0.0
+                        } else {
+                            x += v.measure_text(head, font) + pad
+                        }
+                    }
+                    continue
+                }
+                add(mut lines[lines.len() - 1], word, r)
+                x += ww + pad
+            }
+        }
+    }
+    lines
+}
+
+/// The width of `s` in `font`, as the sum of its characters' widths.
+///
+/// Measuring whole words would be too slow on the first frame of a long page: `ui` measures only a
+/// limited number of new strings per frame, and beyond that a word would be laid out with a guess
+/// and again in the next frame. A page has far fewer distinct characters than distinct words, so
+/// characters are measured instead. Kerning only makes text narrower, so a line laid out this way
+/// never overflows. A word that contains an emoji is measured whole, because an emoji's characters
+/// combine. `kept` holds the widths measured so far.
+priv fn advance<Msg>(mut v: ui.View<Msg>, mut kept: Vec<Widths>, look: Look, s: str, font: ui.Font) -> f32 {
+    if has_emoji(s) { return v.measure_text(s, font) }
+    let t: u64 = 0
+    while t < kept.len() && kept[t].look != look { t += 1 }
+    if t == kept.len() { kept.push(Widths { look }) }
+    let x: f32 = 0.0
+    let i: u64 = 0
+    while i < s.len() {
+        let d = std.text.decode_char(s, i)
+        let c = d.c.to_u64()
+        let j = i + d.len
+        if c < KEPT_CHARS {
+            while kept[t].of.len() <= c { kept[t].of.push(-1.0) }
+            if kept[t].of[c] < 0.0 { kept[t].of[c] = v.measure_text(s[i..j], font) }
+            x += kept[t].of[c]
+        } else { x += v.measure_text(s[i..j], font) }
+        i = j
+    }
+    x
+}
+
+/// Characters below this code point have their widths cached while one flow is laid out. That
+/// covers Latin, Greek and Cyrillic.
+priv const KEPT_CHARS: u64 = 0x500
+
+/// The cached widths for one look, for the characters below `KEPT_CHARS`, indexed by code point. -1
+/// means not measured yet.
+priv struct Widths {
+    look: Look,
+    of: Vec<f32> = [],
+}
+
+/// `s` split after each run of spaces, so that every piece keeps the spaces that follow it.
+pub fn pieces(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    let n = s.len()
+    while i < n {
+        if s.byte(i) == ' ' {
+            while i < n && s.byte(i) == ' ' { i += 1 }
+            out.push(s[start..i].clone())
+            start = i
+        } else {
+            i += 1
+        }
+    }
+    if start < n { out.push(s[start..n].clone()) }
+    out
+}
+
+/// Appends `text` to the line, joining it to the last piece when that has the same look.
+priv fn add(mut line: Line, text: str, r: Span) {
+    let n = line.pieces.len()
+    if n > 0 && line.pieces[n - 1].look == r.look && line.pieces[n - 1].href == r.href && line.pieces[n - 1].tint == r.tint {
+        line.pieces[n - 1].text.push(text)
+    } else {
+        line.pieces.push(Piece { text: text.clone(), look: r.look, href: r.href.clone(), tint: r.tint })
+    }
+}
+
+/// The length in bytes of the longest prefix of `s` that fits in `w`. It ends at a character
+/// boundary and holds at least one character.
+priv fn fit_prefix<Msg>(mut v: ui.View<Msg>, s: str, font: ui.Font, w: f32) -> u64 {
+    let full = v.measure_text(s, font)
+    let n = s.len()
+    if full <= w { return n }
+    let at = if full > 0.0 { (n.to_f64() * (w / full).to_f64()).to_u64() } else { n }
+    while at < n && !s.is_char_boundary(at) { at += 1 }
+    while at > 0 && v.measure_text(s[0..at], font) > w { at = s.floor_char_boundary(at - 1) }
+    if at == 0 {
+        at = 1
+        while at < n && !s.is_char_boundary(at) { at += 1 }
+    }
+    at
+}
+
+/// The width of a line as `flow` draws it.
+pub fn line_width<Msg>(mut v: ui.View<Msg>, l: Line, k: Inks) -> f32 {
+    let x: f32 = 0.0
+    for p in l.pieces { x += v.measure_text(p.text, k.font(p.look)) + pad_of(p.look) * 2.0 }
+    x
+}
+
+/// The width that `lay` needs in order to break `runs` only at their own newlines. It is summed one
+/// word at a time, exactly as `lay` sums it, because a line measured as a whole comes out slightly
+/// narrower.
+pub fn laid_width<Msg>(mut v: ui.View<Msg>, runs: Vec<Span>, k: Inks) -> f32 {
+    let kept: Vec<Widths> = []
+    let most: f32 = 0.0
+    let x: f32 = 0.0
+    for r in runs {
+        let font = k.font(r.look)
+        let pad = pad_of(r.look) * 2.0
+        let parts = r.text.split("\n")
+        for pi in 0..parts.len() {
+            if pi > 0 { x = 0.0 }
+            for word in pieces(parts[pi]) {
+                let bare = word.trim_end()
+                let fit = advance(mut v, mut kept, r.look, bare, font) + pad
+                most = std.f32.max(most, x + fit)
+                x += fit + advance(mut v, mut kept, r.look, word[bare.len()..word.len()], font)
+            }
+        }
+    }
+    most
+}
+
+/// The position between two characters of line `l` that is nearest to `x` (measured from the line's
+/// left edge). Returns its byte offset in the line's text, and its x.
+pub fn line_stop<Msg>(mut v: ui.View<Msg>, l: Line, k: Inks, x: f32) -> (u64, f32) {
+    let left: f32 = 0.0
+    let base: u64 = 0
+    for p in l.pieces {
+        let font = k.font(p.look)
+        let pad = pad_of(p.look)
+        let full = v.measure_text(p.text, font)
+        let start = left + pad
+        if x < start + full + pad {
+            if x <= start { return (base, if x < left + pad / 2.0 { left } else { start }) }
+            // Collect the character boundaries, find the last one whose prefix fits left of `x`,
+            // then pick whichever of it and the next one is nearer.
+            let stops: Vec<u64> = []
+            for i in 0..p.text.len() + 1 { if p.text.is_char_boundary(i) { stops.push(i) } }
+            let lo: u64 = 0
+            let hi = stops.len() - 1
+            while lo < hi {
+                let mid = (lo + hi + 1) / 2
+                if start + v.measure_text(p.text[0..stops[mid]], font) <= x { lo = mid } else { hi = mid - 1 }
+            }
+            let lx = start + v.measure_text(p.text[0..stops[lo]], font)
+            if lo + 1 < stops.len() {
+                let nx = start + v.measure_text(p.text[0..stops[lo + 1]], font)
+                if nx - x < x - lx { return (base + stops[lo + 1], nx) }
+            }
+            return (base + stops[lo], lx)
+        }
+        left = start + full + pad
+        base += p.text.len()
+    }
+    (base, left)
+}
+
+/// The x of byte `b` of line `l`'s text, measured from the line's left edge, consistent with
+/// `line_stop`.
+pub fn line_x<Msg>(mut v: ui.View<Msg>, l: Line, k: Inks, b: u64) -> f32 {
+    let left: f32 = 0.0
+    let base: u64 = 0
+    for p in l.pieces {
+        let font = k.font(p.look)
+        let pad = pad_of(p.look)
+        if b <= base + p.text.len() { return left + pad + v.measure_text(p.text[0..b - base], font) }
+        left += v.measure_text(p.text, font) + pad * 2.0
+        base += p.text.len()
+    }
+    left
+}
+
+/// The part of line `l` that a selection made by words covers. The ends `b0` and `b1` are widened
+/// to whole words where they are the ends of the selection itself (`first`, `last`). Returns byte
+/// offsets and their x. A selection that is a single point (a double click) becomes the word at
+/// that point.
+priv fn words_cut<Msg>(
+    mut v: ui.View<Msg>,
+    l: Line,
+    k: Inks,
+    first: bool,
+    last: bool,
+    b0: u64,
+    x0: f32,
+    b1: u64,
+    x1: f32,
+) -> (u64, f32, u64, f32) {
+    let text = l.text()
+    let lo = b0
+    let hi = b1
+    if first && last && b0 == b1 {
+        let (s, e) = prim.word_span(text, b0)
+        lo = s
+        hi = e
+    } else {
+        if first { lo = std.num.min(b0, prim.word_span(text, b0).0) }
+        if last && b1 > 0 { hi = std.num.max(b1, prim.word_span(text, b1 - 1).1) }
+    }
+    while hi > 0 && hi < text.len() && !text.is_char_boundary(hi) { hi += 1 }
+    (lo, if lo == b0 { x0 } else { line_x(mut v, l, k, lo) }, hi, if hi == b1 { x1 } else { line_x(mut v, l, k, hi) })
+}
+
+/// Draws the laid-out `lines` as a column of rows. Row `li` is keyed by `li`, so that a selection
+/// can find it. Strong text is heavier, code is monospaced on a pill, a link has its own colour and
+/// an underline and opens on a click (`open` makes the message), and struck-out text has a line
+/// through it. The part that `cut` covers is painted in `mark` behind the text. Returns the text of
+/// that part, with the lines joined as they were written.
+pub fn flow_lines<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    lines: Vec<Line>,
+    k: Inks,
+    cut: prim.Cut,
+    mark: ui.Color,
+    open: |str| -> Msg,
+) -> str {
+    flow_lines_in(mut v, key, lines, k, [], cut, mark, open, NO_FRESH, false)
+}
+
+/// `flow_lines` with `tints`, announced by a screen reader as one text, `said`, and not as one
+/// piece per look and line. A link inside it is still a control of its own. Its lines are under the
+/// key `key`, then "text".
+pub fn flow_said<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    said: str,
+    heading: bool,
+    lines: Vec<Line>,
+    k: Inks,
+    tints: Vec<ui.StyleId>,
+    cut: prim.Cut,
+    mark: ui.Color,
+    open: |str| -> Msg,
+) {
+    v.stack(key, ui.Box { w: .Hug }) { mut v =>
+        // `ui` cannot give a column of text a name. So an empty text node as large as the lines
+        // carries the words for all of them.
+        v.text_box("said", "", .Fill, .Fill, k.plain) // line box: it draws nothing
+        v.describe(0u8, said)
+        if heading { v.describe_heading() }
+        let _ = flow_lines_in(mut v, "text", lines, k, tints, cut, mark, open, NO_FRESH, true)
+    }
+}
+
+/// The part of line `li` covered by `cut`, which reaches this line. Returns byte offsets and their
+/// x.
+priv fn line_cut<Msg>(mut v: ui.View<Msg>, line: Line, k: Inks, cut: prim.Cut, li: u64) -> (u64, f32, u64, f32) {
+    let (b0, x0) = if li == cut.from_line { line_stop(mut v, line, k, cut.from_x) } else { (0u64, 0.0f32) }
+    let (b1, x1) = if li == cut.to_line {
+        line_stop(mut v, line, k, cut.to_x)
+    } else {
+        (line.text().len(), line_width(mut v, line, k))
+    }
+    // A selection that began with a double click takes whole words at its ends.
+    if cut.words { words_cut(mut v, line, k, li == cut.from_line, li == cut.to_line, b0, x0, b1, x1) } else { (b0, x0, b1, x1) }
+}
+
+/// Where one end of the selection, at `x`, falls in line `l`. Without `words` it is the same byte
+/// twice. With `words` it is the start and the end of the word there; the caller uses one or the
+/// other depending on which end of the selection this is.
+priv fn end_bytes<Msg>(mut v: ui.View<Msg>, l: Line, k: Inks, x: f32, words: bool) -> (u64, u64) {
+    let (b, _) = line_stop(mut v, l, k, x)
+    if !words { return (b, b) }
+    let text = l.text()
+    (std.num.min(b, prim.word_span(text, b).0), if b > 0 { std.num.max(b, prim.word_span(text, b - 1).1) } else { b })
+}
+
+/// The style a piece is drawn in: the style of its tint, or `base` when it has none.
+priv fn tint_or(p: Piece, tints: Vec<ui.StyleId>, base: ui.StyleId) -> ui.StyleId {
+    if p.tint > 0u8 && p.tint.to_u64() <= tints.len() { tints[p.tint.to_u64() - 1] } else { base }
+}
+
+/// The value of `fresh` that means no text of a flow fades in (`flow_fading`).
+pub const NO_FRESH: u64 = 18446744073709551615
+
+/// `flow_lines`, with two additions. Runs whose `tint` is set are drawn in that style of `tints`.
+/// And the text from byte `fresh` of the runs onward is drawn in boxes of its own, which fade in
+/// when they first appear. With `told`, another node announces the words (`flow_said`), so only the
+/// links are exposed to a screen reader.
+priv fn flow_lines_in<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    lines: Vec<Line>,
+    k: Inks,
+    tints: Vec<ui.StyleId>,
+    cut: prim.Cut,
+    mark: ui.Color,
+    open: |str| -> Msg,
+    fresh: u64,
+    told: bool,
+) -> str {
+    let picked = ""
+    let clip = v.style(ui.Style { clip_children: true })
+    let fading = fresh != NO_FRESH
+    let fade = if fading { v.style(ui.Style { fade_enter: true }) } else { ui.StyleId.none() }
+    let fade_clip = if fading { v.style(ui.Style { fade_enter: true, clip_children: true }) } else { clip }
+    // The byte where each line starts in the runs' text. A hard break counts the newline before the
+    // line.
+    let base: u64 = 0
+    // Where the ends of the selection fall in this text. With this, text that is not on screen can
+    // still be copied (`prim.leaf`).
+    let (from, to): (Option<(u64, u64)>, Option<(u64, u64)>) = (.None, .None)
+    v.col(key, ui.Box { style: if fading && fresh == 0 { fade } else { ui.StyleId.none() }, w: .Hug }) { mut v =>
+        for li in 0..lines.len() {
+            let line = lines[li]
+            if li > 0 && line.hard { base += 1 }
+            // The selected part of this line, as byte offsets and x.
+            let lit = cut.on && li >= cut.from_line && li <= cut.to_line
+            let (b0, x0, b1, x1) = if lit { line_cut(mut v, line, k, cut, li) } else { (0u64, 0.0f32, 0u64, 0.0f32) }
+            if lit {
+                if li > cut.from_line && line.hard { picked.push("\n") }
+                if b1 > b0 { picked.push(line.text()[b0..b1]) }
+            }
+            if cut.starts && li == cut.from_line {
+                let (a, z) = end_bytes(mut v, line, k, cut.from_x, cut.words)
+                from = .Some((base + a, base + z))
+            }
+            if cut.stops && li == cut.to_line {
+                let (a, z) = end_bytes(mut v, line, k, cut.to_x, cut.words)
+                to = .Some((base + a, base + z))
+                // A double click selects one point, which becomes the word at that point.
+                if cut.starts && cut.words && cut.from_line == cut.to_line && cut.from_x == cut.to_x {
+                    from = .Some((base + b0, base + b1))
+                    to = from
+                }
+            }
+            let shade = lit && x1 > x0
+            // A line that is new since the last frame fades in whole. A line that existed and has
+            // grown fades in from `fresh` on.
+            v.row_ix(li, ui.Box { w: .Hug, align: .Center, style: if shade { fade_clip } else { fade } }) { mut v =>
+                if shade {
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: x0, y: 0.0, w: x1 - x0, h: 1000.0 },
+                        fill: mark,
+                        pin_y: .Center,
+                    })
+                }
+                if line.pieces.is_empty() {
+                    v.text("blank", " ", k.plain) // line box: Markdown, set line by line
+                    if told { v.decorative() }
+                }
+                let n = line.pieces.len()
+                let at = base
+                for pi in 0..n {
+                    let p = line.pieces[pi]
+                    // Spaces at the end of a line take no width.
+                    let text = if pi + 1 == n { p.text.trim_end() } else { p.text.clone() }
+                    match p.look {
+                        Look.Code => {
+                            if p.href.is_empty() {
+                                v.row_ix(pi, ui.Box {
+                                    style: k.pill,
+                                    w: .Hug,
+                                    align: .Center,
+                                }) { mut v => v.text("t", text, k.code) } // line box: Markdown, set line by line
+                            } else {
+                                // Inline code that names something that can be opened (a path): its
+                                // pill, with an underline.
+                                v.stack_ix(pi, ui.Box { w: .Hug }) { mut v =>
+                                    v.on_click(open(p.href))
+                                    v.describe(0u8, text)
+                                    prim.link_cursor(mut v)
+                                    v.row("pill", ui.Box {
+                                        style: k.pill,
+                                        w: .Hug,
+                                        align: .Center,
+                                    }) { mut v => v.text("t", text, k.code) } // line box: Markdown, set line by line
+                                    v.decorative()
+                                    if !k.under.is_none() { rule_at(mut v, k.under, .End) }
+                                }
+                            }
+                        }
+                        Look.Link | Look.Strike => {
+                            // A link is drawn over its underline, and struck-out text with a line
+                            // through it.
+                            let link = p.look == Look.Link
+                            let rule = if link { k.under } else { k.strike }
+                            v.stack_ix(pi, ui.Box { style: tint_or(p, tints, ui.StyleId.none()), w: .Hug }) { mut v =>
+                                if !p.href.is_empty() {
+                                    v.on_click(open(p.href))
+                                    v.describe(0u8, text)
+                                    prim.link_cursor(mut v)
+                                }
+                                v.text("t", text, tint_or(p, tints, if link { k.link } else { k.plain })) // line box: Markdown, set line by line
+                                // The link announces its own words, so this text is hidden from a
+                                // screen reader.
+                                if !p.href.is_empty() { v.decorative() }
+                                if !rule.is_none() { rule_at(mut v, rule, if link { .End } else { .Center }) }
+                            }
+                        }
+                        _ => {
+                            let style = tint_or(p, tints, if p.look == Look.Strong { k.strong } else if p.look == Look.Em { k.em } else { k.plain })
+                            // A tint's background colour is set on the box. Text itself paints no
+                            // background.
+                            let backdrop = tint_or(p, tints, ui.StyleId.none())
+                            // The part that is new since `fresh` goes in a box of its own, keyed by
+                            // the byte where it starts.
+                            let old = if !fading || fresh >= at + text.len() {
+                                text.len()
+                            } else if fresh <= at {
+                                0
+                            } else {
+                                fresh - at
+                            }
+                            if old > 0 {
+                                v.row_ix(pi, ui.Box {
+                                    style: backdrop,
+                                    w: .Hug,
+                                    align: .Center,
+                                }) { mut v => piece_text(mut v, text[0..old], k, p.look, style) }
+                            }
+                            if old < text.len() {
+                                v.row("f$fresh-$pi", ui.Box {
+                                    style: fade,
+                                    w: .Hug,
+                                    align: .Center,
+                                }) { mut v => piece_text(mut v, text[old..text.len()], k, p.look, style) }
+                            }
+                        }
+                    }
+                    if told && p.href.is_empty() { v.decorative() }
+                    at += p.text.len()
+                }
+            }
+            base += line.text().len()
+        }
+    }
+    prim.leaf(mut v, cut, from ?? (base, base), to ?? (base, base))
+    picked
+}
+
+/// Draws the words of a plain piece in `style`, with each emoji in colour.
+priv fn piece_text<Msg>(mut v: ui.View<Msg>, text: str, k: Inks, look: Look, style: ui.StyleId) {
+    if has_emoji(text) { emoji_text(mut v, text, k.font(look), k.size, style) } else { v.text("t", text, style) } // line box: Markdown, set line by line
+}
+
+/// Draws `text` in `style`, with each emoji in colour. `ui` paints all the glyphs of a text in one
+/// colour, so each emoji is drawn as an icon of its own, as wide as the text measures it.
+priv fn emoji_text<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, size: f32, style: ui.StyleId) {
+    let parts = emoji_split(text)
+    for j in 0..parts.len() {
+        let (part, emoji) = parts[j]
+        if emoji {
+            v.icon("e$j", part, ui.Size { w: v.measure_text(part, font), h: size * EMOJI_H }, ui.IconSpec { kind: ui.IconKind.Emoji, tint: ui.IconTint.Native {} })
+        } else {
+            v.text("t$j", part, style) // line box: Markdown, set line by line
+        }
+    }
+}
+
+/// The height of an emoji's box relative to the text size. Apple Color Emoji draws its glyphs at
+/// three quarters of the box, which then matches the size of the text.
+priv const EMOJI_H: f32 = 1.34
+
+/// Whether `text` might contain an emoji: a character outside the Basic Multilingual Plane, an
+/// emoji variation selector (U+FE0F) or a keycap mark (U+20E3). It is a cheap test to run before
+/// `emoji_split`.
+pub fn has_emoji(text: str) -> bool {
+    let b = std.bytes.of_str(text)
+    let n = b.len()
+    for i in 0..n {
+        if b[i] >= 0xF0u8 { return true }
+        if i + 2 < n && ((b[i] == 0xEFu8 && b[i + 1] == 0xB8u8 && b[i + 2] == 0x8Fu8) || (b[i] == 0xE2u8 && b[i + 1] == 0x83u8 && b[i + 2] == 0xA3u8)) {
+            return true
+        }
+    }
+    false
+}
+
+/// `text` as a sequence of plain runs and single emoji, in order. The flag is true for an emoji.
+pub fn emoji_split(text: str) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    let start: u64 = 0
+    let at: u64 = 0
+    let n = text.len()
+    while at < n {
+        let end = std.text.next_grapheme(text, at)
+        if is_emoji(text[at..end]) {
+            if start < at { out.push((text[start..at].clone(), false)) }
+            out.push((text[at..end].clone(), true))
+            start = end
+        }
+        at = end
+    }
+    if start < n { out.push((text[start..n].clone(), false)) }
+    out
+}
+
+/// Whether the grapheme `g` is one that Apple Color Emoji draws: a pictograph or a flag, or a
+/// character that asks for emoji style (U+FE0F) or is a keycap (U+20E3). Symbols that read as text
+/// (✓, ★, arrows) stay text.
+pub fn is_emoji(g: str) -> bool {
+    for c in g.chars() {
+        if c == 0xFE0Fu32 || c == 0x20E3u32 || c == 0x1F004u32 || c == 0x1F0CFu32 { return true }
+        if (c >= 0x1F170u32 && c <= 0x1F251u32) || (c >= 0x1F300u32 && c <= 0x1F6FFu32) || (c >= 0x1F7E0u32 && c <= 0x1F7EBu32) || (c >= 0x1F900u32 && c <= 0x1F9FFu32) || (c >= 0x1FA70u32 && c <= 0x1FAFFu32) {
+            return true
+        }
+    }
+    false
+}
+
+/// A line one point thick across the piece it is stacked on: below it (`.End`, an underline) or
+/// through its middle (`.Center`, a strikethrough).
+priv fn rule_at<Msg>(mut v: ui.View<Msg>, style: ui.StyleId, at: ui.Justify) {
+    v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: at, pad: ui.Insets { top: 1.0, bottom: 2.0 } }) { mut v =>
+        v.rect("r", ui.Box { style, w: .Fill, h: .Fixed { pt: 1.0 } })
+    }
+}
+
+/// Breaks the inline `runs` into lines no wider than `w` and draws them (`flow_lines`).
+pub fn flow<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    runs: Vec<Span>,
+    k: Inks,
+    w: f32,
+    cut: prim.Cut,
+    mark: ui.Color,
+    open: |str| -> Msg,
+) -> str {
+    let lines = lay(mut v, runs, k, w)
+    flow_lines(mut v, key, lines, k, cut, mark, open)
+}
+
+/// `flow`, with each run whose `tint` is set drawn in that style of `tints`. Used for a terminal's
+/// colours.
+pub fn flow_tinted<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    runs: Vec<Span>,
+    k: Inks,
+    tints: Vec<ui.StyleId>,
+    w: f32,
+    cut: prim.Cut,
+    mark: ui.Color,
+    open: |str| -> Msg,
+) -> str {
+    let lines = lay(mut v, runs, k, w)
+    flow_lines_in(mut v, key, lines, k, tints, cut, mark, open, NO_FRESH, false)
+}
+
+/// `flow` for text that is still arriving. The text from byte `fresh` of the runs onward (for
+/// example a sentence that has just been completed) fades in with `ui`'s fade when it first
+/// appears. Its new lines fade in, and so do the new pieces on a line that already existed.
+/// Everything before `fresh` stays as it was. With `fresh` at 0 all of the text fades in, and with
+/// `NO_FRESH` this is the same as `flow`.
+pub fn flow_fading<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    runs: Vec<Span>,
+    k: Inks,
+    w: f32,
+    cut: prim.Cut,
+    mark: ui.Color,
+    open: |str| -> Msg,
+    fresh: u64,
+) -> str {
+    let lines = lay(mut v, runs, k, w)
+    flow_lines_in(mut v, key, lines, k, [], cut, mark, open, fresh, false)
+}

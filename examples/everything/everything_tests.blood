@@ -1,0 +1,166 @@
+namespace everything
+
+// The tests, written on probe: a page with no window, driven as a person drives it.
+
+/// The app as `run` holds it, drawn and updated the same way.
+impl ui.App<Msg> for Hosted<App, Msg> {
+    fn draw(h: Hosted<App, Msg>, mut v: ui.View<Msg>) { hosted_draw(h, mut v, draw) }
+    fn on(mut h: Hosted<App, Msg>, msg: Msg, mut c: ui.Cmds<Msg>) { host_on(mut h, msg.clone(), mut c, update) }
+}
+
+/// A page with section `key` alone, so what a test presses is in sight.
+priv fn page_of(key: str) -> probe.Page<Hosted<App, Msg>, Msg> { probe.open(hosted(App { only: number_of(key) }), 1100.0, 760.0) }
+
+/// Turns of the loop, until what a message opened has the keyboard.
+priv fn turns(mut p: probe.Page<Hosted<App, Msg>, Msg>) {
+    for _ in 0..4u64 {
+        for m in hosted_frame(mut p.app.state, mut p.scene, 0) { p.send(m) }
+        p.redraw()
+    }
+}
+
+test "every section has a key of its own and a row in the sidebar" {
+    for i in 0..SECTIONS.len() { assert number_of(SECTIONS[i].key) == i + 1 }
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App {}), 1100.0, 760.0)
+    assert probe.shows(p.scene, "Everything") && probe.shows(p.scene, "1  Button")
+}
+
+test "each section draws alone, under its number and name" {
+    for i in 0..SECTIONS.len() {
+        let p = page_of(SECTIONS[i].key)
+        assert probe.shows(p.scene, "${i + 1}  ${SECTIONS[i].name}")
+        if i > 0 { assert !probe.shows(p.scene, "1  Button") }
+    }
+}
+
+test "a row of the sidebar shows its section alone, and Everything shows them all" {
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App {}), 1100.0, 760.0)
+    p.send(Msg.Only { n: number_of("switch") })
+    p.redraw()
+    assert p.app.state.app.only == 3 && probe.shows(p.scene, "3  Switch") && !probe.shows(p.scene, "1  Button")
+}
+
+test "a button says it was pressed in a toast" {
+    let p = page_of("button")
+    p.click_on(.Button, "Outline")
+    assert probe.shows(p.scene, "Pressed") && probe.shows(p.scene, "Outline")
+}
+
+test "the choices keep what was chosen" {
+    let p = page_of("checkbox")
+    p.click_on(.Switch, "Remember me")
+    assert p.app.state.app.remember is .Checked
+    let p = page_of("radio")
+    p.click_on(.RadioButton, "Large, 3 of 3")
+    assert p.app.state.app.size == 2
+}
+
+test "a dialog opens from its button and closes by its own" {
+    let p = page_of("dialog")
+    p.click_on(.Button, "Settings…")
+    assert p.app.state.root.is_open("settings")
+    p.click_on(.Button, "Done")
+    assert !p.app.state.root.is_open("settings")
+}
+
+test "the price waits, comes and fails as it is told" {
+    let p = page_of("suspense")
+    p.click_on(.Button, "Ask")
+    p.click_on(.Button, "It comes")
+    assert probe.shows(p.scene, "The price is 450.")
+    p.click_on(.Button, "Ask")
+    p.click_on(.Button, "It fails")
+    assert probe.shows(p.scene, "The server did not answer.")
+}
+
+test "a menu opens from its button, and its row is told to the app" {
+    let p = page_of("menu")
+    turns(mut p)
+    p.click_on(.Button, "File")
+    turns(mut p)
+    assert probe.shows(p.scene, "Pinned")
+    p.click_on(.Button, "Delete")
+    assert probe.shows(p.scene, "Menu")
+}
+
+test "a select keeps the row taken" {
+    let p = page_of("select")
+    turns(mut p)
+    p.click_on(.Button, "Paper: Choose a paper")
+    turns(mut p)
+    p.click_on(.Button, "A5")
+    assert p.app.state.app.paper == .Some(1) && probe.shows(p.scene, "A5")
+}
+
+test "Command-K opens the commands, and Enter takes the one lit" {
+    let p = page_of("command")
+    turns(mut p)
+    p.chord(.Char { ch: 'k' }, ui.Mods { cmd: true })
+    turns(mut p)
+    assert p.app.state.app.find.open
+    p.write("recent")
+    p.key(.Enter)
+    assert !p.app.state.app.find.open && probe.shows(p.scene, "Command")
+}
+
+test "a tab closes, and one always stays" {
+    let p = page_of("tabs")
+    p.send(Msg.CloseTab { i: 0 })
+    p.send(Msg.CloseTab { i: 0 })
+    p.send(Msg.CloseTab { i: 0 })
+    p.redraw()
+    assert p.app.state.app.tabs == ["Billing"] && probe.shows(p.scene, "Billing")
+}
+
+test "a crumb goes back to its place" {
+    let p = page_of("breadcrumb")
+    p.send(Msg.Go { i: 1 })
+    p.redraw()
+    assert p.app.state.app.path == ["Library", "Shelves"]
+}
+
+test "a question's choice is the answer" {
+    let p = page_of("ask")
+    p.click_on(.Button, "2 of 2, The screens")
+    assert p.app.state.app.answer == .Some(1) && probe.shows(p.scene, "Answered: The screens")
+}
+
+test "the save button raises a toast" {
+    let p = page_of("toasts")
+    p.click_on(.Button, "Save")
+    assert probe.shows(p.scene, "Saved") && probe.shows(p.scene, "A moment ago")
+}
+
+/// A section in a state that can be compared and put back, for probe to walk.
+@derive(Copy, Eq)
+priv struct Shown { n: u64 }
+
+impl ui.App<Msg> for Shown {
+    fn draw(s: Shown, mut v: ui.View<Msg>) {
+        let h: Hosted<App, Msg> = hosted(App { only: s.n })
+        hosted_draw(h, mut v, draw)
+    }
+    // What a press does to a section is the tests' above; the walk needs the page to stay.
+    fn on(mut _s: Shown, _msg: Msg, mut _c: ui.Cmds<Msg>) {}
+}
+
+/// The sections whose controls act as the button goes down, and so send something when a press
+/// on them is let go elsewhere: a menu opens on the press, a thumb, a divider, a tab and a
+/// selection are dragged, a number's arrow repeats while held, a list's row is taken on the press.
+priv const ON_PRESS: Vec<str> = ["number", "textarea", "slider", "select", "calendar", "menu", "breadcrumb", "listbox", "tree", "table", "divider", "dock", "markdown"]
+
+test "every section answers the keyboard and the pointer as people expect" {
+    let faults = ""
+    for i in 0..SECTIONS.len() {
+        let key = SECTIONS[i].key
+        // Where the section is, as the root read it from a frame of the app.
+        let at = page_of(key)
+        let _ = hosted_frame(mut at.app.state, mut at.scene, 0)
+        let drags: Vec<ui.Id> = [ui.key("root").child("side").child("hold").child("pane").child("grip")]
+        if ON_PRESS.contains(key) { drags.push(at.app.state.root.part(key, "p")) }
+        let p = probe.open(Shown { n: i + 1 }, 1100.0, 760.0)
+        let walked = p.walk(probe.Model { drags })
+        if walked.report() != "" { faults = "$faults$key: ${walked.report()}\n" }
+    }
+    assert faults == ""
+}

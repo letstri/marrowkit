@@ -254,6 +254,14 @@ example() {
                 grep -qE "(^|[^a-z_])$c([^a-z_]|$)" "$e/specimens_tests.blood" || die "kit/: $c takes a message and does not stand on the bench of $e/specimens_tests.blood"
             done
         fi
+        if [ -f "$e/sections.blood" ]; then
+            # The screen that shows the whole kit: a file of the kit is shown there, or said not to be.
+            for f in kit/*.blood; do
+                c=$(basename "$f" .blood)
+                case $c in *_tests) continue ;; esac
+                grep -qE "(file: \"$c\"|^    \(\"$c\",)" "$e/sections.blood" || die "kit/$c.blood has no section in $e/sections.blood, and no line in its NOT_SHOWN saying why"
+            done
+        fi
         run blood build "$e" -o "$tmp/$name"
         run blood run "$name.main" -- --site "$tmp/site-$name"
         [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"
@@ -280,6 +288,9 @@ ship() {
     [ "$(plutil -extract CFBundleShortVersionString raw "$made/Contents/Info.plist")" = "$version" ] || die "the bundle is not version $version"
     # Out of its folder it still finds what it carries.
     (cd / && "$made/Contents/MacOS/tasks" --where) | grep -q "^bundled=true resources=$made/Contents/Resources/ fonts=true$" || die "the bundle does not find its fonts"
+    # The screen of everything, which shows what only an application can do, is one too.
+    run examples/everything/marrow build --app --dist "$tmp/dist-everything"
+    (cd / && "$tmp/dist-everything/Everything.app/Contents/MacOS/everything" --where) | grep -q "^bundled=true fonts=$tmp/dist-everything/Everything.app/Contents/Resources/fonts/ found=true$" || die "the bundle of examples/everything does not find its fonts"
     # What people download holds that same bundle: the zip, and the disk image with its layout.
     (cd "$dist" && run shasum -a 256 -c SHA256SUMS.txt)
     mkdir "$tmp/unzipped"

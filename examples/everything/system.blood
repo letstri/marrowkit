@@ -1,0 +1,168 @@
+namespace everything
+
+// The system's half of the screen: a section for each thing `native` does, after the kit's. Each
+// says what to try, has a button a call, and shows under them what came back from the system.
+// The calls themselves are in calls.blood, a function each, which the site's pages show.
+//
+// Nothing here touches the person's Mac before its button is pressed: the tray, a notification,
+// the keychain, the Trash, starting at login and the shortcut from anywhere are each a press.
+
+/// What `native` does, a part of the screen each.
+@derive(Copy, Eq, Show)
+pub enum Part { Windows, Menus, Tray, Notifications, Icon, Secrets, Files, Dropping, Clipboard, Copies, Login, Awake, Shortcut, Facts }
+
+@derive(Copy, Eq, Show)
+pub enum Do {
+    Top, Back, Edited, Lights, Minimise, Hide, Full, Front
+    Popup
+    Tray, PressTray, NoTray
+    Notify, TakeBack
+    Badge, NoBadge, Attention
+    Keep, Read, Drop
+    Open, Folder, Save, Reveal, Trash, Browse
+    CopyFile, CopyPicture, Paste
+    Login
+    Awake, Sleep
+    Shortcut, NoShortcut
+    Facts
+}
+
+/// A section of the system: what to do in it, and its buttons.
+pub struct SystemSection {
+    part: Part,
+    name: str,
+    /// What to do and what should be seen.
+    see: str,
+    /// What cannot be tried from the source, or on this system. "" when all of it can.
+    but: str = "",
+    buttons: Vec<(str, Do)> = [],
+}
+
+/// Every section of the system, in order. The number of one is its place here after the kit's.
+pub fn system_sections() -> Vec<SystemSection> {
+    [
+        SystemSection { part: .Windows, name: "Windows", see: "Move and resize the window, close the app and start it again: it opens as you left it. Edited puts a dot in the red button, and the window then does not close.", buttons: [("Stay on top", .Top), ("Move the red button", .Lights), ("As it was", .Back), ("Edited", .Edited), ("Minimise", .Minimise), ("Hide", .Hide), ("Full screen", .Full)] },
+        SystemSection { part: .Menus, name: "Menus", see: "File in the menu bar has New (Command-N), Edited with its check mark, and More. The button opens the same menu under the pointer.", but: "On Linux there are none.", buttons: [("Open a menu", .Popup)] },
+        SystemSection { part: .Tray, name: "Tray", see: "An icon by the clock with the same menu. The second kind answers a press, and its menu opens with the right button. More, Show the window brings this window forward.", but: "On Linux only where the desktop has a tray.", buttons: [("An icon with a menu", .Tray), ("An icon to press", .PressTray), ("Take it away", .NoTray)] },
+        SystemSection { part: .Notifications, name: "Notifications", see: "The first one asks for permission. Press the notification, then its Reply: the window comes forward and says which.", but: "On a Mac only the packaged app can show them.", buttons: [("Notify", .Notify), ("Take it back", .TakeBack)] },
+        SystemSection { part: .Icon, name: "The icon in the Dock", see: "A 3 and a bar two fifths full on the app's icon. For attention, press it and go to another app at once: the icon jumps.", buttons: [("Badge and progress", .Badge), ("Clear them", .NoBadge), ("Ask for attention", .Attention)] },
+        SystemSection { part: .Secrets, name: "Secrets", see: "Keep it, read it, drop it, read it again: Kept, 14 letters, Dropped, No token yet.", buttons: [("Keep a token", .Keep), ("Read it", .Read), ("Drop it", .Drop)] },
+        SystemSection { part: .Files, name: "Files", see: "Open takes several .md and .txt files. Save writes nothing. The file shown, opened and thrown away is one this app made to be tried on.", buttons: [("Open files...", .Open), ("Choose a folder...", .Folder), ("Save as...", .Save), ("Show and open the file", .Reveal), ("Move it to the Trash", .Trash), ("Open a web address", .Browse)] },
+        SystemSection { part: .Dropping, name: "Dropping", see: "Drag files from Finder onto this window: their paths come back.", but: "On Linux they do not arrive." },
+        SystemSection { part: .Clipboard, name: "Clipboard", see: "Copy the file, then paste it in Finder. Copy the picture, then paste it in a letter. Paste here says what is on the clipboard.", but: "On Linux only text works, which is not shown here.", buttons: [("Copy the file", .CopyFile), ("Copy a picture", .CopyPicture), ("Paste", .Paste)] },
+        SystemSection { part: .Copies, name: "One copy, links and files", see: "Start the app again: this window comes forward and no second one opens. With the packaged app, open marrowkit-everything://hello in a browser, or a .evnote file.", but: "Links and files need the packaged app." },
+        SystemSection { part: .Login, name: "Start at login", see: "The button turns it on, and again off. System Settings, Login Items shows it.", but: "On a Mac only the packaged app can.", buttons: [("Start at login, or not", .Login)] },
+        SystemSection { part: .Awake, name: "Awake", see: "While it is on, the computer does not fall asleep by itself. Put it to sleep and wake it: both come back here.", buttons: [("Stay awake", .Awake), ("Let it sleep", .Sleep)] },
+        SystemSection { part: .Shortcut, name: "A shortcut from anywhere", see: "Take it, go to another app and press Command-Shift-Space.", buttons: [("Take the shortcut", .Shortcut), ("Give it back", .NoShortcut)] },
+        SystemSection { part: .Facts, name: "About the system", see: "Switch between dark and light, or unplug the charger: it says so by itself.", buttons: [("What is this system", .Facts)] },
+    ]
+}
+
+/// What came back last in a section, the newest first.
+pub fn came(a: App, part: Part, most: u64 = 3) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..a.said.len() {
+        let one = a.said[a.said.len() - 1 - i].clone()
+        if one.0 == part && out.len() < most { out.push(one.1.clone()) }
+    }
+    out
+}
+
+
+pub fn heard(move e: native.Event) -> Option<Msg> { .Some(Msg.Heard { event: move e }) }
+
+fn say(mut a: App, part: Part, text: str) { a.said.push((part, text.clone())) }
+
+/// What a message of the system does. `update` hands it every message that is not the kit's.
+pub fn system_update(mut a: App, move m: Msg, mut c: ui.Cmds<Msg>) {
+    match m {
+        .Press { what: .Full } => c.fullscreen()
+        .Press { what } => {
+            for s in system_sections() { for b in s.buttons { if b.1 == what { a.last = s.part } } }
+            press(mut a, what)
+        }
+        .New => say(mut a, .Menus, "New was chosen")
+        .NoneChosen => say(mut a, .Menus, "Nothing was chosen")
+        .TrayPressed => say(mut a, .Tray, "The icon was pressed")
+        .Lunch => say(mut a, .Notifications, "The notification was pressed")
+        .Reply => say(mut a, .Notifications, "Reply was pressed")
+        .Anywhere => say(mut a, .Shortcut, "The shortcut was pressed")
+        // sample: answers
+        // `system.files` has them while this message is here. None means it was cancelled.
+        .Opened => { for path in a.system.files.clone() { say(mut a, .Files, "Open $path") } }
+        .Saved => { for path in a.system.files.clone() { say(mut a, .Files, "Save to $path") } }
+        // end
+        .Pasted => { let files = "${a.system.files}"; say(mut a, .Clipboard, "Files: $files") }
+        .Picture => { let n = a.system.picture.len(); say(mut a, .Clipboard, "A picture of $n bytes") }
+        // sample: secret
+        .Token => match a.system.secret_answer.clone() {
+            .Is { text } => say(mut a, .Secrets, "The token has ${text.len()} letters")
+            .Kept => say(mut a, .Secrets, "Kept")
+            .Dropped => say(mut a, .Secrets, "Dropped")
+            .Absent => say(mut a, .Secrets, "No token yet")
+            .Locked => say(mut a, .Secrets, "Unlock the keychain first")
+            .Refused | .Unavailable => say(mut a, .Secrets, "The token cannot be kept here")
+        }
+        // end
+        // sample: heard
+        .Heard { event } => match event {
+            .Opened { files, links } => { say(mut a, .Copies, "Opened with $files $links"); to_the_front(mut a) }
+            .Dropped { files, .. } => say(mut a, .Dropping, "Dropped $files")
+            .Changed => { let words = greeting(a); say(mut a, .Facts, "Changed: $words") }
+            .Slept => say(mut a, .Awake, "The computer went to sleep")
+            .Woke => say(mut a, .Awake, "The computer woke up")
+            .NotShown { id: _, why } => say(mut a, .Notifications, "Not shown: $why")
+            .Failed { what, with } => say(mut a, a.last, "Could not $what $with")
+            .Unavailable { what } => say(mut a, a.last, "This system has no $what")
+        }
+        // end
+        // The kit's own messages: `update` has them.
+        _ => {}
+    }
+}
+
+
+fn press(mut a: App, what: Do) {
+    let file = a.file.clone()
+    match what {
+        .Top => keep_on_top(mut a)
+        .Back => as_it_was(mut a)
+        .Lights => move_lights(mut a)
+        .Edited => { mark_edited(mut a); menu_bar(mut a) }
+        .Minimise => a.system.minimise(WINDOW)
+        .Hide => a.system.hide()
+        .Front => to_the_front(mut a)
+        // Only `ui` can do this one, in `update`.
+        .Full => {}
+        .Popup => menu_at_the_pointer(mut a)
+        .Tray => show_tray(mut a)
+        .PressTray => press_tray(mut a)
+        .NoTray => hide_tray(mut a)
+        .Notify => lunch(mut a)
+        .TakeBack => never_mind(mut a)
+        .Badge => on_the_icon(mut a)
+        .NoBadge => off_the_icon(mut a)
+        .Attention => look_here(mut a)
+        .Keep => keep_token(mut a, "not a real one")
+        .Read => read_token(mut a)
+        .Drop => drop_token(mut a)
+        .Open => ask_for_notes(mut a)
+        .Folder => ask_for_a_folder(mut a)
+        .Save => ask_where(mut a)
+        .Reveal => with_a_file(mut a, file)
+        .Trash => throw_away(mut a, file)
+        .Browse => read_more(mut a)
+        .CopyFile => copy_it(mut a, file)
+        .CopyPicture => copy_picture(mut a, std.enc.hex_decode_vec(SQUARE) ?? [])
+        .Paste => paste_it(mut a)
+        .Login => start_with_the_computer(mut a)
+        .Awake => export_film(mut a)
+        .Sleep => film_is_done(mut a)
+        .Shortcut => from_anywhere(mut a)
+        .NoShortcut => from_here_only(mut a)
+        .Facts => { let words = greeting(a); say(mut a, .Facts, words) }
+    }
+}
+
+/// A PNG file: an orange square, 16 by 16.
+priv const SQUARE: str = "89504e470d0a1a0a0000000d494844520000001000000010080200000090916836000000164944415478da6378106040126218d530aa61f86a0000d2a56010f83856c10000000049454e44ae426082"

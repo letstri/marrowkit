@@ -13,32 +13,32 @@ order: 50
 
 Your app's state has a `system`. You ask it for something and name the message to send when there is an answer:
 
-```blood file=examples/system/calls.blood region=ask_for_notes
+```blood file=examples/everything/calls.blood region=ask_for_notes
 ```
 
 The message comes to `update`, and the answer is in `system` while it is there:
 
-```blood file=examples/system/app.blood region=answers
+```blood file=examples/everything/system.blood region=answers
 ```
 
 What the system tells by itself comes as one message too: a file was dropped on the window, the computer woke up, the person chose the dark look.
 
-```blood file=examples/system/app.blood region=heard
+```blood file=examples/everything/system.blood region=heard
 ```
 
 ## Put it in your app
 
-The state, with the messages that will come:
+The state has these fields, beside the app's own:
 
-```blood file=examples/system/app.blood region=state
+```blood file=examples/everything/app.blood region=state
 ```
 
 And the window, with what asks the system once a turn:
 
-```blood file=examples/system/main.blood region=main
+```blood file=examples/everything/main.blood region=main
 ```
 
-`ID` is the app's identifier, the one in `ship.blood`.
+`ID` is the app's identifier, the one in `ship.blood`. Here the components' `run_each` runs the loop and hands the window to `native.turn` once a turn. In a loop of your own the same lines stand after `Runner.next`, with the window's handle from `Runner.window_handle`.
 
 ## What there is
 
@@ -63,7 +63,7 @@ Blood's own `ui` copies and pastes text, opens windows with a title and a least 
 
 A test needs no system. `native.idle(ID)` is one that does nothing. Put the answer in it and call `update`:
 
-```blood file=examples/system/app_tests.blood region=test
+```blood file=examples/everything/system_tests.blood region=test
 ```
 
 ## Limits

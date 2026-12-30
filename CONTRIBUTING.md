@@ -17,6 +17,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | `route` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
 | `kit/`, `fonts/` | what an app copies; in namespace `app` here |
 | `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
+| `examples/everything` | every component and every call of `native` on one screen, a numbered section each; a file added to `kit/` gets a section there |
 | `proof/` | what takes more than one program to prove: a new app and its components, a release, an update, an app with none of the kit, the install page as it is written |
 | `release/` | the archive an app's components come from |
 | `site/` | the documentation: `pages/` is written, the rest is read from the source at each build |
@@ -29,7 +30,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | `install.sh`, newer from Blood | put it between the quotes in `marrow/scripts.blood` |
 | what `marrow` or `update` does on Linux | `sh proof/linux.sh`, in Docker: minutes, so it is apart from the gate |
 | what `native` does on Linux | `sh proof/desktop.sh`, in Docker, after `proof/linux.sh` has made its image: a stand-in desktop, apart too |
-| what `native` shows on a Mac | `blood run system.main`, and its app from `examples/system/ship.blood`: by hand, a button each |
+| what `native` shows on a Mac | `blood run everything.main`, sections 44 to 57, and its app from `examples/everything/marrow build`: by hand, a button each |
 | `marrow pack`, or `seal/` | `sh proof/seal.sh`, on a Mac with Docker, apart too; what it does for Linux is in `proof/linux.sh` |
 | what `marrow` does for macOS on Linux, or `mac/` | `node mac/pack.ts <folder>` on a Mac, then `sh proof/elsewhere.sh <parts.tar.gz>`, in Docker, apart too |
 | anything | `sh check.sh`; `blood test <folder>` while you work |
