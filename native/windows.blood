@@ -3,15 +3,27 @@ namespace native
 // Windows: what `ui` leaves to the app. `ui.app` opens windows, titles them and closes them. Here
 // are the rest: where each was left, and what macOS can do with one that `ui` has no word for.
 
+/// What is seen at the top of a window. A hidden bar leaves the window's top to the app, which draws a strip there that moves the
+/// window (the kit's `title_bar`).
+@derive(Copy, Eq, Show)
+pub enum TitleBar {
+    /// The system's bar, as on any window.
+    Shown
+    /// No bar, and the close, minimise and zoom buttons over what the app draws, in a strip `h` points high: a Mac's own three at
+    /// the left, the red one's middle `x` points in. Linux has none, so there the app draws them at the right (`Look.buttons`).
+    Hidden { h: f32 = 40.0, x: f32 = 20.0 }
+    /// No bar and no buttons, in a strip `h` points high.
+    Bare { h: f32 = 40.0 }
+}
+
 /// What a window is besides its size and title. `System.window` gives it.
 @derive(Copy, Eq, Show)
 pub struct Window {
+    /// This window's own; left out, it is the app's (`System.title_bar`).
+    title_bar: Option<TitleBar> = .None,
     /// It stays above the windows of other apps.
     top: bool = false,
-    /// Where the middle of the red button is, in points from the window's top left. The other two follow.
-    /// `.None` leaves them where macOS puts them.
-    lights: Option<(f32, f32)> = .None,
-    /// It holds changes that are not saved: the red button shows a dot.
+    /// It holds changes that are not saved: on a Mac the red button shows a dot.
     edited: bool = false,
     /// Files can be let go over it, which `Event.Dropped` tells.
     drops: bool = false,
@@ -19,29 +31,91 @@ pub struct Window {
     keep: bool = true,
 }
 
+/// Something done to a window (`System.act`).
+@derive(Copy, Eq, Show)
+pub enum Act {
+    /// It comes to the front, and the app with it.
+    Front
+    /// It goes with the pointer until the button is let go. Ask for it as the title bar is pressed.
+    Drag
+    /// What a double click on a title bar does. On a Mac the person chooses it in System Settings; elsewhere it is `Zoom`.
+    DoubleClick
+    Minimise
+    /// It fills the screen beside the menu bar and the docks, or goes back to the size it had.
+    Zoom
+    /// It has the screen alone, or goes back.
+    FullScreen
+    /// As its close button does, so an app that asks first is asked (`ui.app.Shell.on_close`).
+    Close
+}
+
+/// How a window is now, for the title bar an app draws (`System.look`).
+@derive(Copy, Eq, Show)
+pub struct Look {
+    /// It has the keyboard. The title of one that has not is drawn quieter.
+    key: bool = true,
+    zoomed: bool = false,
+    full: bool = false,
+    /// The system's bar is shown. Else the app draws the strip.
+    shown: bool = true,
+    /// How high the bar or the strip is that lies over the app's page, in points. Above the page, as on Linux, it is 0.
+    top: f32 = 0.0,
+    /// How much of the strip the system's own buttons take, at its left and at its right.
+    left: f32 = 0.0,
+    right: f32 = 0.0,
+    /// The system has no buttons to put over the page, so the app draws the three.
+    buttons: bool = false,
+}
+
 /// What a window was last seen as, and what was last done to it.
 priv struct Known {
     id: u64,
     handle: u64 = 0,
+    /// What the app said of it, and that with its title bar decided (`settle`).
+    said: Window = Window {},
     want: Window = Window {},
     done: Option<Window> = .None,
     frame: Option<Frame> = .None,
+    look: Option<Look> = .None,
+    /// What X11 knows it by (x11.blood).
+    x: u32 = 0,
 }
 
 /// Says what the window `id` is. Say it again when it changes.
 pub fn System.window<Msg>(mut s: System<Msg>, id: u64, want: Window) {
-    for i in 0..s.own.windows.len() { if s.own.windows[i].id == id { s.own.windows[i].want = want; return } }
-    s.own.windows.push(Known { id, want })
+    for i in 0..s.own.windows.len() { if s.own.windows[i].id == id { s.own.windows[i].said = want; s.own.windows[i].want = want; return } }
+    s.own.windows.push(Known { id, said: want, want })
 }
 
-/// Brings a window to the front, and the app with it.
-pub fn System.front<Msg>(mut s: System<Msg>, id: u64) { ask_for(mut s, .Act { id, name: "makeKeyAndOrderFront:" }) }
+/// Does something to a window: `system.act(id, .Minimise)`.
+pub fn System.act<Msg>(mut s: System<Msg>, id: u64, what: Act) { ask_for(mut s, .Act { id, what }) }
 
-/// Puts a window in the Dock.
-pub fn System.minimise<Msg>(mut s: System<Msg>, id: u64) { ask_for(mut s, .Act { id, name: "miniaturize:" }) }
+/// How the window `id` is now. `Event.Changed` says when it is another.
+pub fn System.look<Msg>(s: System<Msg>, id: u64) -> Look {
+    for k in s.own.windows { if k.id == id { return k.look ?? first_look(k.said.title_bar ?? s.title_bar) } }
+    first_look(s.title_bar)
+}
 
-/// Hides the app with all its windows.
-pub fn System.hide<Msg>(mut s: System<Msg>) { ask_for(mut s, .Act { id: 0, name: "hide:" }) }
+/// A window that is not open yet, so that its first frame is drawn as the next ones. A Mac's three buttons take 72 points.
+priv fn first_look(bar: TitleBar) -> Look {
+    let mac = std.os.target() is .MacOs
+    match bar {
+        .Shown => Look { top: if mac { 28.0 } else { 0.0 } }
+        .Hidden { h, x } => Look { shown: false, top: h, left: if mac { x + 60.0 } else { 0.0 }, buttons: !mac }
+        .Bare { h } => Look { shown: false, top: h }
+    }
+}
+
+priv fn bar_of(w: Window) -> TitleBar { w.title_bar ?? .Shown }
+
+/// Gives each open window its title bar: its own, or the app's.
+priv fn settle(mut known: Vec<Known>, windows: [Shown], bar: TitleBar) {
+    for w in windows { if !known.any(|k| k.id == w.id) { known.push(Known { id: w.id }) } }
+    for i in 0..known.len() {
+        known[i].want = known[i].said
+        known[i].want.title_bar = .Some(known[i].said.title_bar ?? bar)
+    }
+}
 
 /// The file the frames are kept in: a line a window, its id, corner, size and whether it was in full screen.
 priv fn frames_text(windows: [Known]) -> str {
@@ -91,19 +165,84 @@ priv fn mac_areas() -> Vec<NsRect> needs { Desk } {
 }
 
 /// Does to each open window what `System.window` said, and sees where it is now.
-priv fn mac_windows(mut known: Vec<Known>, windows: [Shown]) needs { Desk } {
+/// Answers whether how one of them is changed.
+priv fn mac_windows(mut known: Vec<Known>, windows: [Shown]) -> bool needs { Desk } {
+    let changed = false
     for w in windows {
         let at = mac_window(windows, w.id)
         if at == 0 { continue }
         let i: u64 = 0
         while i < known.len() && known[i].id != w.id { i += 1 }
-        if i == known.len() { known.push(Known { id: w.id }) }
+        if i == known.len() { continue }
         let fresh = known[i].handle != w.handle
         if fresh { known[i].handle = w.handle; known[i].done = .None; mac_opened(at, known[i]) }
         let want = known[i].want
         if known[i].done != .Some(want) { mac_look(at, want, known[i].done ?? Window {}); known[i].done = .Some(want) }
         if !yes(at, "inLiveResize") { known[i].frame = .Some(mac_frame(at, known[i].frame)) }
+        let now = mac_state(at, bar_of(want))
+        if known[i].look != .Some(now) {
+            known[i].look = .Some(now)
+            changed = true
+        }
     }
+    changed
+}
+
+/// How a window is now.
+priv fn mac_state(at: u64, bar: TitleBar) -> Look needs { Desk } {
+    let full = in_full(at)
+    let l = first_look(bar)
+    l.key = yes(at, "isKeyWindow")
+    l.zoomed = !full && yes(at, "isZoomed")
+    l.full = full
+    l.left = 0.0
+    // `ui` draws under the system's bar too.
+    if bar is .Shown { l.top = std.f64.max(rect_of(msg(at, "contentView"), "frame").h - rect_of(at, "contentLayoutRect").h, 0.0).to_f32() }
+    // In full screen the three are in the bar that comes down with the menu bar.
+    if bar is .Hidden { x, .. } && !full {
+        let zoom = msg(at, "standardWindowButton:", 2)
+        let f = rect_of(zoom, "frame")
+        l.left = if zoom == 0 { 0.0 } else { f.x.to_f32() + f.w.to_f32() + x - rect_of(msg(at, "standardWindowButton:", 0), "frame").w.to_f32() / 2.0 }
+    }
+    l
+}
+
+/// Does to a window what `System.act` asked.
+priv fn mac_act(at: u64, what: Act) needs { Desk } {
+    if at == 0 { return }
+    match what {
+        .Front => { tell(at, "makeKeyAndOrderFront:"); tell(app(), "activateIgnoringOtherApps:", 1) }
+        .Drag => mac_drag(at)
+        .DoubleClick => {
+            let how = text_of(msg(msg(class("NSUserDefaults"), "standardUserDefaults"), "stringForKey:", ns("AppleActionOnDoubleClick")))
+            if how == "Minimize" { tell(at, "performMiniaturize:") } else if how != "None" { tell(at, "performZoom:") }
+        }
+        // These do nothing to a window whose own buttons are hidden, so it is told without them.
+        .Minimise => tell(at, "miniaturize:")
+        .Zoom => tell(at, "zoom:")
+        .FullScreen => tell(at, "toggleFullScreen:")
+        .Close => {
+            let by = msg(at, "delegate")
+            if !yes(by, "respondsToSelector:", sel("windowShouldClose:")) || yes(by, "windowShouldClose:", at) { tell(at, "close") }
+        }
+    }
+}
+
+/// Has the window go with the pointer. macOS moves it from there on, and may keep the button's release to itself,
+/// so `ui` is given one, or it would think the bar still pressed.
+priv fn mac_drag(at: u64) needs { Desk } {
+    if msg(class("NSEvent"), "pressedMouseButtons") & 1 == 0 || in_full(at) { return }
+    // 1 is NSEventTypeLeftMouseDown and 2 is its release.
+    tell(at, "performWindowDragWithEvent:", mouse(at, 1))
+    tell(app(), "postEvent:atStart:", mouse(at, 2))
+}
+
+/// An event of the left button where the pointer is, of the kind `kind`.
+priv fn mouse(at: u64, kind: u64) -> u64 needs { Desk } {
+    let p = rect_of(at, "mouseLocationOutsideOfEventStream")
+    // Its numbers are the kind, the keys held, the window, a context, the event's own and the click's count.
+    let name = "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"
+    Desk.send_event(class("NSEvent"), sel(name), kind, 0, msg(at, "windowNumber"), 0, 0, 1, p.x, p.y, 0.0, 0.0)
 }
 
 /// A window seen for the first time: it takes files, and goes back to full screen.
@@ -124,13 +263,30 @@ priv fn mac_look(at: u64, want: Window, was: Window) needs { Desk } {
     if want.edited != was.edited { tell(at, "setDocumentEdited:", if want.edited { 1 } else { 0 }) }
     if want.drops && !was.drops { mac_take_drops(at) }
     if want.drops != was.drops && !want.drops { tell(at, "unregisterDraggedTypes") }
-    if want.lights != was.lights {
+    if bar_of(want) != bar_of(was) {
         let name = "lights ${msg(at, "windowNumber")}"
-        if want.lights is .Some(l) {
-            keep(name, ask(class("NSValue"), "valueWithPoint:", With { r: NsRect { x: l.0.to_f64(), y: l.1.to_f64() } }))
-        } else { keep(name, 0) }
-        place_lights(at)
+        // Where macOS had them, so that they can go back there.
+        if kept("$name were") == 0 { keep("$name were", place_of_lights(at)) }
+        for k in 0..3 { tell(msg(at, "standardWindowButton:", k), "setHidden:", if bar_of(want) is .Bare { .. } { 1 } else { 0 }) }
+        if bar_of(want) is .Hidden { h, x } {
+            keep(name, rect_value(NsRect { x: x.to_f64(), y: h.to_f64() / 2.0, h: h.to_f64() }))
+            place_lights(at)
+        } else {
+            keep(name, kept("$name were"))
+            place_lights(at)
+            keep(name, 0)
+        }
     }
+}
+
+priv fn rect_value(r: NsRect) -> u64 needs { Desk } { ask(class("NSValue"), "valueWithRect:", With { r }) }
+
+/// Where the red button's middle is from the window's top left, and how high the bar is that it lies in.
+priv fn place_of_lights(at: u64) -> u64 needs { Desk } {
+    let first = msg(at, "standardWindowButton:", 0)
+    let f = rect_of(first, "frame")
+    let bar = rect_of(msg(first, "superview"), "frame")
+    rect_value(NsRect { x: f.x + f.w / 2.0, y: bar.h - f.y - f.h / 2.0, h: bar.h })
 }
 
 /// Where the window is. In full screen it keeps the place it goes back to.
@@ -141,19 +297,18 @@ priv fn mac_frame(at: u64, was: Option<Frame>) -> Frame needs { Desk } {
     Frame { x: .Some(r.x.to_f32()), y: .Some(r.y.to_f32()), w: size.w.to_f32(), h: size.h.to_f32() }
 }
 
-/// Puts the three buttons of a window where `Window.lights` says. macOS puts them back whenever the
+/// Puts the three buttons of a window where `Window.title_bar` says. macOS puts them back whenever the
 /// window changes size, leaves full screen or gains the keyboard, so it is done again each time.
 priv fn place_lights(at: u64) needs { Desk } {
     let had = kept("lights ${msg(at, "windowNumber")}")
     if had == 0 || in_full(at) { return }
-    let want = rect_of(had, "pointValue")
+    let want = rect_of(had, "rectValue")
     // 0, 1 and 2 are the close, minimise and zoom buttons.
     let first = msg(at, "standardWindowButton:", 0)
     let bar = msg(first, "superview")
     let holder = msg(bar, "superview")
     if first == 0 || holder == 0 { return }
-    // The bar the buttons lie in is as tall as twice the line they stand on, at the window's top.
-    let h = std.f64.max(want.y * 2.0, 28.0)
+    let h = want.h
     let whole = rect_of(at, "frame")
     let _ = ask(holder, "setFrame:", With { r: NsRect { x: 0.0, y: whole.h - h, w: whole.w, h } })
     let _ = ask(bar, "setFrame:", With { r: NsRect { x: 0.0, y: 0.0, w: whole.w, h } })

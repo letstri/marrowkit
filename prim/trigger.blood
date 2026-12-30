@@ -1,0 +1,142 @@
+namespace prim
+
+// A list that opens at the caret of a text area once a character is typed there: @ for people, / for
+// commands. The keyboard stays in the text; what is typed after the character searches the list
+// (`Finder`), and what is chosen takes its place in the text.
+//
+// The content says which text it is for and which character opens it (`trigger_says`). The root looks
+// at the text and its caret (`trigger_match`) after each frame and each edit, and keeps the one list
+// that is open (`Root.trig`).
+
+/// A list that waits for a character in a text: its name, the text's, the character, whether only at
+/// the start of the text, and whether what is typed is taken out once a row is chosen.
+@derive(Eq, Show)
+struct TriggerSaid { name: str, of: str, char: str, start: bool = false, clears: bool = false, asks: bool = false }
+
+/// The open list: which, where its character is in the text, and what was found.
+struct Trigger {
+    said: TriggerSaid,
+    at: u64,
+    list: Finder = Finder { how: .Fuzzy },
+    /// It was closed by the person, and stays so while they go on with the same word.
+    off: bool = false,
+}
+
+/// The first byte of the mark `trigger_says` leaves: the letter t.
+const HELD_TRIGGER: u8 = 116u8
+
+/// How a list at the caret opens and what it does to the text: only at the start of a line, taking the
+/// word away, narrowed by the app.
+@derive(Copy)
+struct TriggerRules { start: bool = false, clears: bool = false, asks: bool = false }
+
+/// Says that the open node stands for the list `name`, which `char` opens in the text `of`.
+fn trigger_says<Msg>(mut v: ui.View<Msg>, name: str, of: str, char: str, o: TriggerRules) {
+    let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
+    word_mark(mut v, k, "t${flag(o.start)}${flag(o.clears)}${flag(o.asks)}$char\0$name\0$of")
+}
+
+priv fn flag(on: bool) -> str { if on { "1" } else { "0" } }
+
+/// Reads the words `trigger_says` wrote.
+fn seen_trigger(words: [u8]) -> Option<TriggerSaid> {
+    if words.len() < 6 { return .None }
+    let rest = words[4..]
+    let a = rest.find_index(|b| b == 0u8)?
+    let tail = rest[a + 1..]
+    let b = tail.find_index(|b| b == 0u8)?
+    .Some(TriggerSaid { char: std.text.from_utf8_lossy(rest[0..a]).clone(), name: std.text.from_utf8_lossy(tail[0..b]).clone(), of: std.text.from_utf8_lossy(tail[b + 1..]).clone(), start: words[1] == 49u8, clears: words[2] == 49u8, asks: words[3] == 49u8 })
+}
+
+/// Where `char` begins the word the caret is in, or `.None`: it has to stand at the start of the text
+/// or after a space or an opening bracket (with `start` only at the start of the text), with no space
+/// between it and the caret.
+fn trigger_match(text: str, caret: u64, char: str, start: bool) -> Option<u64> {
+    let bytes: [u8] = text
+    let sign: [u8] = char
+    if caret > bytes.len() || sign.is_empty() { return .None }
+    let from = caret
+    while from > 0 && !(bytes[from - 1] == 32u8 || bytes[from - 1] == 10u8 || bytes[from - 1] == 9u8) { from -= 1 }
+    // "(@ada" begins at the bracket's next.
+    while from < caret && (bytes[from] == 40u8 || bytes[from] == 91u8 || bytes[from] == 34u8) { from += 1 }
+    if (start && from != 0) || caret - from < sign.len() || bytes[from..from + sign.len()] != sign { return .None }
+    .Some(from)
+}
+
+/// The list open in the text `of`, or `.None`.
+fn Root.trigger_in(r: Root, of: str) -> Option<Trigger> {
+    if r.trig is .Some(x) && x.said.of == of && !x.off { .Some(x.clone()) } else { .None }
+}
+
+/// The list `name`, while it is open.
+fn Root.trigger_open(r: Root, name: str) -> Option<Trigger> {
+    if r.trig is .Some(x) && x.said.name == name && !x.off { .Some(x.clone()) } else { .None }
+}
+
+/// Looks for the list the caret asks for now. Returns whether anything changed.
+fn Root.frame_trigger(mut r: Root) -> bool {
+    for said in r.triggers {
+        let .Some(i) = r.kept_named(said.of, .Write) else { continue }
+        let field = r.part(said.of, "f")
+        if field.is_none() || r.focus.at != field { continue }
+        let a = r.lines_at(r.values[i].id, r.values[i].value)
+        if a.e.sel.anchor != a.e.sel.caret || !a.e.composing.is_empty() { continue }
+        let .Some(at) = trigger_match(a.e.text, a.e.sel.caret, said.char, said.start) else { continue }
+        let bytes: [u8] = a.e.text
+        let q = std.text.from_utf8_lossy(bytes[at + said.char.len()..a.e.sel.caret]).clone()
+        let finds = r.finds_of(said.name)
+        let again = false
+        let x = Trigger { said: said.clone(), at }
+        x.list.all = said.asks
+        if r.trig is .Some(was) && was.said == said && was.at == at { x = was.clone() } else {
+            again = true
+            x.list.set(finds.clone())
+        }
+        if x.list.items != finds {
+            x.list.set(finds.clone())
+            again = true
+        }
+        if x.list.text != q {
+            x.list.type(q)
+            r.typed = .Some((said.name.clone(), q.clone()))
+            if !x.off { r.announce_later(x.list.count()) }
+            again = true
+        }
+        r.trig = .Some(x)
+        return again
+    }
+    let had = r.trig is .Some(_)
+    r.trig = .None
+    had
+}
+
+fn Root.trigger_on(mut r: Root, m: CommandMsg) {
+    let .Some(x) = r.trig else { return }
+    let x = x.clone()
+    let rows = r.part(x.said.name, "r")
+    match m {
+        .Step { by } => {
+            x.list.step(by)
+            if x.list.at is .Some(i) { r.reveal(rows, rows.index(i)) }
+            r.announce(x.list.said())
+        }
+        .Point { at } => x.list.point(at),
+        .Close { .. } | .Escape => x.off = true,
+        .Take { .. } | .Enter => {
+            let at: Option<u64> = if m is .Take { at } { .Some(at) } else { x.list.at }
+            let .Some(at) = at else { return }
+            if at >= x.list.hits.len() || x.list.items[x.list.hits[at]].off { return }
+            let find = x.list.items[x.list.hits[at]].clone()
+            r.trig = .None
+            let .Some(i) = r.kept_named(x.said.of, .Write) else { return }
+            let a = r.lines_at(r.values[i].id, r.values[i].value)
+            a.e.sel = ui.doc.Selection { anchor: x.at, caret: a.e.sel.caret }
+            a.paste(if x.said.clears { "" } else { "${x.said.char}${find.label} " })
+            r.taken = .Some((x.said.name.clone(), find.key.clone()))
+            r.writes_now(i, a, .ItemPress)
+            return
+        }
+        _ => (),
+    }
+    r.trig = .Some(x)
+}

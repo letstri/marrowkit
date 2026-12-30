@@ -1,7 +1,7 @@
 # What the new components must do, by UI SDK
 
 **Ready.** Written for the `components` branch; read it whole once, then the section of the component in hand.
-The rest (every other component, the composition, the parity tests, the steps) follows in `docs/UI-SDK.md`.
+The rest (every other component, and what differs) is in `docs/UI-SDK.md`.
 
 Source: `@ui-sdk/core` and `@ui-sdk/react` 0.1.0-beta.26 (Apache-2.0), its docs and its compiled state machines
 (`site/node_modules/@ui-sdk/core/dist`), and the changes queued for its next beta where they change a default.
@@ -31,12 +31,9 @@ Everything else below is to be the same.
 
 ### 0.2 State, and who may change it
 
-UI SDK's components are uncontrolled unless given a value; every change is asked first
-(`onXChange(next, {reason, source, cancel})`). In Blood the app holds the state, so every one of ours is
-controlled, and that is the same thing seen from the other side: **the component never changes what it shows by
-itself; it sends one message saying what was asked and why, and the app answers by storing it or not.** So each
-message that changes state must carry the *reason* (an enum, the names below), so an app can refuse one
-(keep a popover open on an outside press) without the component growing a flag for it.
+A component keeps its own value until the app gives one, and every change is asked first with its *reason*
+(an enum, the names below), so an app can refuse one (keep a popover open on an outside press) without the
+component growing a flag for it. How ours do it: `docs/UI-SDK.md` §4.
 
 Reasons used below: `TriggerPress`, `ItemPress`, `OutsidePress`, `EscapeKey`, `FocusOut`, `WindowBlur`,
 `ListNavigation`, `ItemHover`, `InputChange`, `ClearPress`, `Shortcut`, `Back`, `Drag`, `StepKey`,

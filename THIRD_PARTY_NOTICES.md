@@ -14,7 +14,7 @@ toasts use the state machines of `ui.kit` as they are.
 
 ## Hugeicons
 
-https://hugeicons.com, the free set (Stroke Rounded), from the npm package `@hugeicons/core-free-icons` 4.5.2. The lines of twenty
+https://hugeicons.com, the free set (Stroke Rounded), from the npm package `@hugeicons/core-free-icons` 4.5.2. The lines of twenty-two
 of its icons are in `kit/icon.blood`, which is copied into an app. Its licence:
 
 MIT License. Copyright (c) 2025 Hugeicons
@@ -45,4 +45,4 @@ its package: the AppImage runtime (https://github.com/AppImage/type2-runtime, MI
 
 ## The ideas
 
-The shapes of the packages were learned from other projects, and no code of theirs is here: TanStack Router (`route`), TanStack Form and Formik (`form`), Testing Library (`probe`), shadcn/ui (the kit as a folder you copy).
+The shapes of the packages were learned from other projects, and no code of theirs is here: TanStack Router (`route`), TanStack Form and Formik (`form`), TanStack Hotkeys (`keys`), Testing Library (`probe`), shadcn/ui (the kit as a folder you copy).

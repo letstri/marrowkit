@@ -12,11 +12,17 @@ const RANK: Record<string, number> = { fn: 0, enum: 1, struct: 1, trait: 1, type
 /** The body of a frame's function, as an app writes it: its own messages, and a width in points. */
 const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replace(/^[^\n]*\{\n?/, "").replace(/\s*\}$/, "").split("\n")).replace(/\bDid\./g, "Msg.").replace(/\bSHOW_W\b/g, "300.0").replace(/\bread_back\("\w+"\)/g, "r.scrolls")
 
+/** What an app writes for a component that keeps its own value: what stands in the page, then what opens over it. */
+const body = (name: string) => {
+  const own = name.replaceAll("-", "_"), over = read("site/desk/shown.blood").includes(`fn over_${own}(`)
+  return call(region("site/desk/shown.blood", "show_" + own).text) + (over ? "\n\n// After the page\n" + call(region("site/desk/shown.blood", "over_" + own).text) : "")
+}
+
 /** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
 const CALLED: Record<string, [string, string?]> = {
-  ask: ["Question card"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], listbox: ["List to choose from"],
-  motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], icon: ["Icons"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], suspense: ["Suspense", "What stands in the place of something still coming, and what is shown when it fails."],
-  tabbed: ["Tabs with panels"], theme: ["Colours and themes", "Every colour, size and font the components use, in dark and light, and how to change one."], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
+  ask: ["Question card"], command: ["Command palette"], divider: ["Resizable panes"], dock: ["Tabs in panes"], field: ["Form field"], listbox: ["List to choose from"],
+  motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], icon: ["Icons"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], shortcut: ["Shortcut field"], suspense: ["Suspense", "What stands in the place of something still coming, and what is shown when it fails."],
+  "tab-strip": ["Tabs of documents"], theme: ["Colours and themes", "Every colour, size and font the components use, in dark and light, and how to change one."], toaster: ["Toasts"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
 }
 
 /** What is no component, and what every component is made with. */
@@ -24,7 +30,7 @@ const FOUNDATIONS = ["theme", "motion", "icon"]
 /** What every component stands on is no one's, whoever's example calls it first. */
 const UNDER = ["theme", "motion"]
 /** Which of a file's components what is of none of them stands with, where it is not the first. */
-const HOME: Record<string, string> = { "kit/panel.blood": "menu" }
+const HOME: Record<string, string> = { "kit/panel.blood": "popover", "kit/toast.blood": "toaster" }
 
 // A file with nothing public is only for the other components.
 const kitFiles = sources("kit").filter((f) => items(f).length)
@@ -34,7 +40,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
   const kit = kitFiles.flatMap((f) => items(f))
   const fns = kit.filter((i) => i.kind === "fn" && !i.name.includes("."))
   const uses = used()
-  const shown = frames.map((f) => ({ frame: f, name: f.name, own: f.name.replaceAll("-", "_"), body: region("site/desk/shown.blood", "show_" + f.name.replaceAll("-", "_")).text, line: new RegExp(`^/// (.+)\\npriv fn show_${f.name.replaceAll("-", "_")}\\(`, "m").exec(read("site/desk/shown.blood"))?.[1] }))
+  const shown = frames.map((f) => ({ frame: f, name: f.name, own: f.name.replaceAll("-", "_"), body: body(f.name), line: new RegExp(`^/// (.+)\\npriv fn show_${f.name.replaceAll("-", "_")}\\(`, "m").exec(read("site/desk/shown.blood"))?.[1] }))
   /** The component a function of the kit is of: the one it is named for, else the first whose example calls it. */
   const ownerOf = (f: Item) =>
     UNDER.includes(stem(f.file)) ? stem(f.file) : (shown.filter((s) => f.name === s.own || f.name.startsWith(s.own + "_")).sort((a, b) => b.name.length - a.name.length)[0]
@@ -57,8 +63,8 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       const { light, dark, nodes, lacks } = s.frame
       blocks.push({ frame: name, light, dark, label: true })
       if (lacks.length) blocks.push({ prose: `Not in this picture, though in the window: ${lacks.map((l) => l.split(" has no shape")[0]).join(", ")}, which the system draws.` })
-      blocks.push(h("In your app"), { code: uses.get(name) ?? call(s.body), lang: "blood" })
-      if (uses.has(name)) blocks.push({ prose: "The control goes where the page is drawn, and what opens over the page is drawn after it. [Where each goes, step by step](/start/components)" })
+      blocks.push(h("In your app"), { code: s.body, lang: "blood" })
+      if (uses.has(name)) blocks.push(h("When your app keeps the value"), { code: uses.get(name)!, lang: "blood" })
       uses.delete(name)
       blocks.push(h("Keyboard"))
       blocks.push(keys[name] ? { table: { head: ["Key", "What it does"], rows: keys[name].map((k): Cell[] => [{ code: k.key }, k.does]) }, label: "Keyboard" } : { prose: "It takes no key, and Tab does not stop on it." })

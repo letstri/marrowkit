@@ -32,9 +32,9 @@ namespace prim
 /// with its own loop passes them to `Root.on`.
 pub trait Rooted {
     /// The app's message that carries `e`.
-    fn root(e: RootMsg) -> Self
+    fn root(e: RootMsg) -> Self from {}
     /// The root's message that `m` carries, or `.None` for a message of the app's own.
-    fn as_root(m: Self) -> Option<RootMsg>
+    fn as_root(m: Self) -> Option<RootMsg> from {}
 }
 
 /// Mark bit: the panel of a popup the root holds. The mark's words are the popup's name.
@@ -97,6 +97,15 @@ fn held_key(name: str) -> str { "$name$HELD_SUFFIX" }
 /// The popup's name from its panel's key.
 priv fn held_name(key: str) -> str { if key.ends_with(HELD_SUFFIX) { key[0..key.len() - HELD_SUFFIX.len()].clone() } else { key.clone() } }
 
+/// The first byte of the mark `hover_opens` leaves: the letter h.
+const HELD_HOVER: u8 = 104u8
+
+/// Has the held hover card `name` open once the pointer has rested on the node just declared.
+fn hover_opens<Msg>(mut v: ui.View<Msg>, name: str) {
+    let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
+    word_mark(mut v, k, "h$name")
+}
+
 /// Marks the node as the one that has the keyboard while the held menu `name` is open.
 fn held_home<Msg>(mut v: ui.View<Msg>, name: str) {
     let .Some(k) = put_mark(mut v, HELD, 0u32) else { return }
@@ -118,12 +127,16 @@ fn Root.held_anchor(r: Root, name: str) -> Option<ui.Rect> { r.rect(r.held_named
 /// Applies a message to the held popup `name`. `Root.on` calls it.
 ///
 /// A popup that opens is kept, after those already open, so the list is in the order of nesting.
-/// One that closes is forgotten. Opening again from another control moves it there.
+/// One that closes is forgotten. Opening again from another control moves it there. Either is a change
+/// of a `bool` by the popup's name, which `changed` tells and `refuse` takes back.
 fn Root.hold(mut r: Root, name: str, e: PopupMsg, kind: PopupKind, trigger: ui.Id) -> PopupDid {
     let .Some(i) = r.held.find_index(|h| h.name == name) else {
         let p = Popup {}
         let did = p.on(e)
-        if p.open { r.held.push(HeldPopup { name: name.clone(), p, kind, trigger }) }
+        if p.open {
+            if e.why() != Why.Imperative { r.change.push(Change { id: ui.Id.none(), key: name.clone(), value: Val.On { on: true }, was: .Some(Val.On { on: false }), why: e.why(), given: false }) }
+            r.held.push(HeldPopup { name: name.clone(), p, kind, trigger })
+        }
         return did
     }
     // A press on another control with the same name opens it there.
@@ -132,8 +145,13 @@ fn Root.hold(mut r: Root, name: str, e: PopupMsg, kind: PopupKind, trigger: ui.I
         r.held[i].trigger = trigger
         return PopupDid.Nothing
     }
+    let was = r.held[i].clone()
     let did = r.held[i].p.on(e)
-    if !r.held[i].p.open { r.held = [h.clone() for h in r.held if h.name != name] }
+    if !r.held[i].p.open {
+        r.held = [h.clone() for h in r.held if h.name != name]
+        if e.why() != Why.Imperative { r.change.push(Change { id: ui.Id.none(), key: name.clone(), value: Val.On { on: false }, was: .Some(Val.On { on: true }), why: e.why(), given: false }) }
+        r.let_go = .Some((i, was))
+    }
     if did is PopupDid.Closed { value, .. } { r.shut = .Some((name.clone(), value)) }
     did
 }
@@ -172,6 +190,9 @@ fn Root.set_busy(mut r: Root, name: str, busy: bool) {
     }
 }
 
+/// Whether the person is typing: the keyboard is in a field.
+fn Root.typing(r: Root) -> bool { r.kind == FocusKind.Text && !r.focus.at.is_none() }
+
 /// The state of the held popup `name`: open with what the root holds, else a closed one.
 fn Root.popup(r: Root, name: str) -> Popup { if r.held_named(name) is .Some(h) { h.p } else { Popup {} } }
 
@@ -189,6 +210,8 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
     // What components that keep their own state said of their nodes (`held_ids`).
     let parts: Vec<HeldParts> = []
     r.wake = 0
+    r.hovers = []
+    r.triggers = []
     for mk in d.marks {
         if mk.extra != MARK_PRIM || mk.aux0 & HELD == 0u32 { continue }
         let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
@@ -197,6 +220,14 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
         if bytes[lo] == HELD_WAKE {
             let at = hex_of(bytes[lo + 1..hi]).to_i64()
             if r.wake == 0 || at < r.wake { r.wake = at }
+            continue
+        }
+        if bytes[lo] == HELD_HOVER {
+            r.hovers.push((std.text.from_utf8_lossy(bytes[lo + 1..hi]).clone(), d.id[mk.node.to_u64()]))
+            continue
+        }
+        if bytes[lo] == HELD_TRIGGER {
+            if seen_trigger(bytes[lo..hi]) is .Some(x) { r.triggers.push(x) }
             continue
         }
         if bytes[lo] == HELD_IDS {
@@ -277,35 +308,42 @@ fn Root.layers_held<Msg: Rooted + std.Clone>(r: Root) -> Vec<Layer<Msg>> {
             on_window_blur: if h.kind == PopupKind.Menu { .Some(held_msg<Msg>(h.name, PopupMsg.Close { why: .WindowBlur }, h.kind, h.trigger)) } else { .None },
             trigger: h.trigger,
             click_through: h.kind == PopupKind.Popover || h.kind == PopupKind.Peek,
+            on_trigger_hover: if h.kind == PopupKind.Peek && h.p.by == Why.TriggerHover { .Some(held_msg<Msg>(h.name, PopupMsg.Close { why: .TriggerHover }, h.kind, h.trigger)) } else { .None },
         }
         out.push(move layer)
     }
-    // Then what is open of the components that keep their own state, a command menu last: it
-    // covers the window.
-    for family in [HeldFamily.Side, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Command] {
+    // Then what is open of the components that keep their own state.
+    for family in [HeldFamily.Side, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Trigger] {
         for p in r.parts {
             if p.family != family || p.id("p").is_none() { continue }
             out.push(part_layer<Msg>(p))
         }
     }
+    // Last the hover cards that wait for the pointer.
+    for (name, at) in r.hovers {
+        if r.is_open(name) { continue }
+        let none = held_msg<Msg>(name, PopupMsg.Close { why: .TriggerHover }, .Peek, at)
+        out.push(Layer { scope: Scope { root: at }, on_escape: none.clone(), on_outside_press: none, on_trigger_hover: .Some(held_msg<Msg>(name, PopupMsg.Open { why: .TriggerHover }, .Peek, at)), trigger: at, closed: true })
+    }
     out
 }
 
-/// The components that keep their state in the app and still need no layer listed: the root
-/// builds their layers from what they say of their nodes.
+/// The components that open something and are not a popup of their own: the root builds their layers
+/// from what they say of their nodes.
 @derive(Copy, Eq, Show)
 enum HeldFamily {
     /// Says only where its nodes are; it has no layer.
     Parts,
     Combo,
     Date,
-    Command,
     /// A sidebar open over a page too narrow for both.
     Side,
+    /// A list at the caret of a text.
+    Trigger,
 }
 
 /// The families in the order of the digit `held_ids` writes.
-const HELD_FAMILIES: [HeldFamily; 5] = [HeldFamily.Parts, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Command, HeldFamily.Side]
+const HELD_FAMILIES: [HeldFamily; 5] = [HeldFamily.Parts, HeldFamily.Combo, HeldFamily.Date, HeldFamily.Side, HeldFamily.Trigger]
 
 /// The first byte of the mark `held_ids` leaves: the letter i.
 const HELD_IDS: u8 = 105u8
@@ -323,7 +361,7 @@ fn HeldParts.id(p: HeldParts, letter: str) -> ui.Id {
 }
 
 /// Tells the root where the nodes of the component `name` are, each by a letter. A component
-/// that keeps its state in the app calls it on a node it declares, so `update` and the root's
+/// calls it on a node it declares, so `update` and the root's
 /// layers can find its field, its rows and its panel without the app working out their ids.
 ///
 /// The mark's words are "i", the family's digit, how many nodes, then for each its letter and
@@ -391,27 +429,30 @@ pub fn Root.part(r: Root, name: str, letter: str) -> ui.Id {
 priv fn part_layer<Msg: Rooted + std.Clone>(p: HeldParts) -> Layer<Msg> {
     let (panel, box) = (p.id("p"), p.id("b"))
     match p.family {
-        // A command menu is a dialog in which Escape undoes one thing at a time.
-        HeldFamily.Command => Layer {
-            scope: Scope { root: panel, modal: true },
-            on_escape: Rooted.root<Msg>(RootMsg.Command { name: p.name.clone(), m: CommandMsg.Escape }),
-            on_outside_press: Rooted.root<Msg>(RootMsg.Command { name: p.name.clone(), m: CommandMsg.Close { why: .OutsidePress } }),
-            trigger: ui.Id.none(),
-        },
         // A sidebar over the page is a dialog that anything hides.
         HeldFamily.Side => Layer {
             scope: Scope { root: panel, modal: true },
-            on_escape: Rooted.root<Msg>(RootMsg.Side { name: p.name.clone(), m: SidebarMsg.Toggle { narrow: true } }),
-            on_outside_press: Rooted.root<Msg>(RootMsg.Side { name: p.name.clone(), m: SidebarMsg.Toggle { narrow: true } }),
+            on_escape: Rooted.root<Msg>(RootMsg.Side { name: p.name.clone(), m: SidebarMsg.Toggle { narrow: true }, room: .None, row_h: 0.0 }),
+            on_outside_press: Rooted.root<Msg>(RootMsg.Side { name: p.name.clone(), m: SidebarMsg.Toggle { narrow: true }, room: .None, row_h: 0.0 }),
             trigger: ui.Id.none(),
         },
         // A date picker's calendar is a popover.
         HeldFamily.Date => Layer {
             scope: Scope { root: panel },
-            on_escape: Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .EscapeKey } }),
-            on_outside_press: Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .OutsidePress } }),
-            on_focus_out: .Some(Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .FocusOut } })),
+            on_escape: Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .EscapeKey }, on: Days { today: FIRST_DAY } }),
+            on_outside_press: Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .OutsidePress }, on: Days { today: FIRST_DAY } }),
+            on_focus_out: .Some(Rooted.root<Msg>(RootMsg.Date { name: p.name.clone(), m: DateMsg.Close { why: .FocusOut }, on: Days { today: FIRST_DAY } })),
             trigger: box,
+            click_through: true,
+        },
+        // A list at the caret leaves the keyboard in its text.
+        HeldFamily.Trigger => Layer {
+            scope: Scope { root: panel, home: p.id("f") },
+            on_escape: Rooted.root<Msg>(RootMsg.Trigger { m: CommandMsg.Close { why: .EscapeKey } }),
+            on_outside_press: Rooted.root<Msg>(RootMsg.Trigger { m: CommandMsg.Close { why: .OutsidePress } }),
+            on_focus_out: .Some(Rooted.root<Msg>(RootMsg.Trigger { m: CommandMsg.Close { why: .FocusOut } })),
+            on_window_blur: .Some(Rooted.root<Msg>(RootMsg.Trigger { m: CommandMsg.Close { why: .WindowBlur } })),
+            trigger: p.id("f"),
             click_through: true,
         },
         // A combobox's list hangs from its box, whose field keeps the keyboard.
@@ -425,42 +466,6 @@ priv fn part_layer<Msg: Rooted + std.Clone>(p: HeldParts) -> Layer<Msg> {
             click_through: true,
         },
     }
-}
-
-/// Passes the root's message `e` to the combobox `name`, whose state the app keeps in `c`.
-/// Call it in `update` for every message of the root:
-///
-///     Msg.Kit { e } => { let _ = r.combo(e, "city", mut a.city) }
-pub fn Root.combo(mut r: Root, e: RootMsg, name: str, mut c: Combo) -> ComboDid {
-    let field = r.part(name, "f")
-    c.heard(e, field)
-    let RootMsg.Combo { name: said, m } = e else { return ComboDid.Nothing }
-    if said != name { return ComboDid.Nothing }
-    r.asked = .None
-    c.on(m, mut r, field, r.part(name, "r"))
-}
-
-/// Passes the root's message `e` to the date picker `name`, whose state the app keeps in `p`.
-/// Call it in `update` for every message of the root:
-///
-///     Msg.Kit { e } => { let _ = r.date(e, "due", mut a.due) }
-pub fn Root.date(mut r: Root, e: RootMsg, name: str, mut p: DatePicker) -> DateDid {
-    if p.heard(r.did, r.part(name, "f")) is DateDid.Changed { return DateDid.Changed }
-    let RootMsg.Date { name: said, m } = e else { return DateDid.Nothing }
-    if said != name { return DateDid.Nothing }
-    r.asked = .None
-    p.on(m.clone(), mut r)
-}
-
-/// Passes the root's message `e` to the command menu `name`, whose state the app keeps in `c`.
-/// Call it in `update` for every message of the root:
-///
-///     Msg.Kit { e } => if r.command(e, "find", mut a.find) is prim.CommandDid.Took { key } { a.run(key) }
-pub fn Root.command(mut r: Root, e: RootMsg, name: str, mut c: Command) -> CommandDid {
-    let RootMsg.Command { name: said, m } = e else { return CommandDid.Nothing }
-    if said != name { return CommandDid.Nothing }
-    r.asked = .None
-    c.on(m, mut r, r.part(name, "r"))
 }
 
 /// What would cut the node `id` in the frame: a scroll view, a list or a clipping parent it is
@@ -499,50 +504,6 @@ fn Root.menu(r: Root, name: str) -> Menu {
 /// How many closed menus keep what was typed on them (a select chooses by letters while shut).
 const SHUT_MENUS: u64 = 4
 
-/// Applies the message `e` to the held menu `name` and returns the row that was chosen, if one
-/// was: its index in `items`, the entries the menu is drawn with.
-///
-/// Ask in `update`, in the arm of the root's messages, once for each menu and select:
-///
-///     Msg.Kit { e } => if r.took(e, "sort", orders(a)) is .Some(at) { a.order = at }
-///
-/// A row that is a check or a radio is reported too: the app turns those on or off. A menu
-/// whose messages no `took` asks for cannot open; the root says so in `Root.faults`.
-pub fn Root.took(mut r: Root, e: RootMsg, name: str, items: [Entry]) -> Option<u64> {
-    let RootMsg.Menu { name: said, m } = e else { return .None }
-    if said != name || r.asked != .Some(name.clone()) { return .None }
-    r.asked = .None
-    let menu = r.menu(name)
-    let did = menu.on(m.clone(), items, mut r)
-    r.held = [h.clone() for h in r.held if h.name != name || menu.open()]
-    r.shut_menus = [x.clone() for x in r.shut_menus if x.0 != name]
-    if menu.open() {
-        if r.held.find_index(|h| h.name == name) is .Some(i) {
-            r.held[i].menu = menu.clone()
-            r.held[i].trigger = menu.from
-        } else {
-            r.held.push(HeldPopup { name: name.clone(), p: Popup { open: true, by: menu.popup.by }, kind: PopupKind.Menu, trigger: menu.from, menu: menu.clone() })
-        }
-    } else if menu != (Menu {}) {
-        r.shut_menus.push((name.clone(), menu.clone()))
-        if r.shut_menus.len() > SHUT_MENUS { r.shut_menus = r.shut_menus[1..].to_vec() }
-    }
-    if did is MenuDid.Took { at, .. } { .Some(at) } else { .None }
-}
-
-/// Opens the held menu `name` from `update`, at the control `from`.
-fn Root.open_menu(mut r: Root, name: str, from: ui.Id, items: [Entry]) {
-    r.asked = .Some(name.clone())
-    let _ = r.took(RootMsg.Menu { name: name.clone(), m: MenuMsg.Open { why: .Imperative, from, lit: .First } }, name, items)
-}
-
-/// Called after `update` has had a message: a menu's message that no `took` asked for is a
-/// mistake of the app, and is said. The entry calls it; an app with its own loop may.
-fn Root.unasked(mut r: Root) {
-    if r.asked is .Some(name) { r.fault("\"${name}\" was used, and update never passed its message on: where update gets the root's messages, call r.took(e, \"${name}\", its entries) for a menu or a select, r.context_took for the context menu, r.combo, r.date or r.command for those") }
-    r.asked = .None
-}
-
 /// The name the root holds the context menu by. There is one at a time.
 const HELD_CONTEXT: str = "context menu"
 
@@ -550,56 +511,6 @@ const HELD_CONTEXT: str = "context menu"
 fn context_msg<Msg: Rooted>(move m: ContextMsg) -> Msg {
     if m is ContextMsg.Menu { e } { return menu_msg<Msg>(HELD_CONTEXT, e.clone()) }
     Rooted.root<Msg>(RootMsg.Context { m })
-}
-
-/// The root's message `e` as one for the context menu, if it is one.
-priv fn as_context(e: RootMsg) -> Option<ContextMsg> {
-    match e {
-        RootMsg.Context { m } => .Some(m.clone()),
-        RootMsg.Menu { name, m } => if name == HELD_CONTEXT { .Some(ContextMsg.Menu { e: m.clone() }) } else { .None },
-        _ => .None,
-    }
-}
-
-/// The thing the context menu's message `e` is about: the key its area was marked with
-/// (`context_area`). `.None` when `e` is no message of the context menu.
-///
-/// `update` asks it first, to pick the entries of that thing's menu, then `context_took`:
-///
-///     Msg.Kit { e } => if r.context_for(e) is .Some(thing) {
-///         if r.context_took(e, entries_of(thing)) is .Some(at) { a.act(thing, at) }
-///     }
-pub fn Root.context_for(r: Root, e: RootMsg) -> Option<str> { .Some(r.context.target_of(as_context(e)?, r)) }
-
-/// Applies the context menu's message `e` and returns the row that was chosen, if one was: its
-/// index in `items`, the entries of the menu for the thing `context_for` named.
-pub fn Root.context_took(mut r: Root, e: RootMsg, items: [Entry]) -> Option<u64> {
-    let m = as_context(e)?
-    r.asked = .None
-    let c = r.context.clone()
-    let panel = if r.held_named(HELD_CONTEXT) is .Some(h) { h.panel } else { ui.Id.none() }
-    let did = c.on(move m, items, mut r, panel)
-    r.held = [h.clone() for h in r.held if h.name != HELD_CONTEXT || c.open()]
-    if c.open() {
-        if r.held.find_index(|h| h.name == HELD_CONTEXT) is .Some(i) {
-            r.held[i].menu = c.menu.clone()
-        } else {
-            r.held.push(HeldPopup { name: HELD_CONTEXT, p: Popup { open: true }, kind: PopupKind.Menu, trigger: ui.Id.none(), menu: c.menu.clone() })
-        }
-    }
-    r.context = move c
-    if did is ContextDid.Took { at, .. } { .Some(at) } else { .None }
-}
-
-/// Passes the root's message `e` to the sidebar `name`, whose state the app keeps in `s`.
-/// `row_h` is the height of a row of its list (the kit's `ROW_H`). Call it in `update`:
-///
-///     Msg.Kit { e } => if r.side(e, "side", mut a.side, ROW_H) is prim.SidebarDid.Took { key } { a.at = key }
-pub fn Root.side(mut r: Root, e: RootMsg, name: str, mut s: Sidebar, row_h: f32) -> SidebarDid {
-    let RootMsg.Side { name: said, m } = e else { return SidebarDid.Nothing }
-    if said != name { return SidebarDid.Nothing }
-    r.asked = .None
-    s.on(m, mut r, r.part(name, "r"), row_h)
 }
 
 /// Puts `text` on the clipboard. The loop does it after this update.

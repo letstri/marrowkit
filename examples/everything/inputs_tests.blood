@@ -8,104 +8,66 @@ priv enum Input { Text, Note, Copies, Due, Bird, Paper, Size, Agree, Volume }
 
 priv const INPUTS: Vec<Input> = [Input.Text, Input.Note, Input.Copies, Input.Due, Input.Bird, Input.Paper, Input.Size, Input.Agree, Input.Volume]
 
-priv struct Inputs {
-    form: form.Form<Input> = form.Form {},
-    text: str = "",
-    note: prim.Lines = prim.Lines {},
-    copies: prim.Number = prim.Number.of(2.0),
-    due: prim.DatePicker = due_from(),
-    bird: prim.Combo = birds(),
-    paper: Option<u64> = .None,
-    size: u64 = 0,
-    agree: bool = false,
-    volume: prim.Slider = prim.Slider { at: [50.0] },
-}
+/// The key each has in the window.
+fn input_key(k: Input) -> str { "in $k" }
+
+priv struct Inputs { form: form.Form<Input> = form.Form {} }
 
 @derive(Eq)
-priv enum InputMsg {
-    Text { s: str }
-    TextLeft
-    Note { m: prim.LinesMsg }
-    Copies { e: prim.NumberMsg }
-    Size { i: u64 }
-    Agree
-    Volume { m: prim.SliderMsg }
-    Kit { e: prim.RootMsg }
-}
+priv enum InputMsg { Kit { e: prim.RootMsg } }
 
 impl prim.Rooted for InputMsg {
     fn root(e: prim.RootMsg) -> InputMsg { InputMsg.Kit { e: e.clone() } }
     fn as_root(m: InputMsg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
 }
 
-/// A choice is whole as it is made: it was changed, and it is left.
-priv fn Inputs.chose(mut a: Inputs, k: Input) {
-    a.form.edit(k)
-    a.form.leave(k)
-}
-
-priv fn inputs_update(mut a: Inputs, move msg: InputMsg, mut r: prim.Root, mut c: ui.Cmds<InputMsg>) {
-    let under = r.part("inputs", "p")
-    match move msg {
-        .Text { s } => {
-            a.form.edit(.Text)
-            a.text = s
+priv fn inputs_update(mut a: Inputs, move msg: InputMsg, mut r: prim.Root, mut _c: ui.Cmds<InputMsg>) {
+    let .Kit { e } = msg
+    for k in INPUTS {
+        let key = input_key(k)
+        let whole = match k {
+            .Size | .Paper => r.changed<str>(e, key) is .Some(_)
+            .Agree => r.changed<bool>(e, key) is .Some(_)
+            .Volume => r.settled<f64>(e, key) is .Some(_)
+            _ => false
         }
-        .TextLeft => a.form.leave(.Text)
-        .Note { m } => if textarea_on(mut a.note, m, mut r, under, "note") is .Changed { a.form.edit(.Note) }
-        .Copies { e } => match a.copies.on(e, COPIES, mut r, mut c, { e => InputMsg.Copies { e } }) {
-            .Change => a.form.edit(.Copies)
-            .Commit => a.chose(.Copies)
-            .Nothing => {}
+        let typed = match k {
+            .Text | .Note => r.changed<str>(e, key) is .Some(_)
+            .Bird | .Copies | .Due => r.typed_in(e, key) is .Some(_)
+            _ => false
         }
-        .Size { i } => {
-            a.size = i
-            a.chose(.Size)
-        }
-        .Agree => {
-            a.agree = !a.agree
-            a.chose(.Agree)
-        }
-        .Volume { m } => match slider_on(mut a.volume, m, prim.PERCENT, mut r, under, "volume") {
-            .Change => a.form.edit(.Volume)
-            .Commit => a.chose(.Volume)
-            .Nothing => {}
-        }
-        .Kit { e } => {
-            if r.date(e, "due", mut a.due) is .Typed | .Changed { a.form.edit(.Due) }
-            if r.combo(e, "bird", mut a.bird) is .Typed { .. } | .Picked { a.form.edit(.Bird) }
-            if r.took(e, "paper", paper_rows()) is .Some(at) {
-                a.paper = .Some(at)
-                a.chose(.Paper)
-            }
-            for (k, id) in [(Input.Note, textarea_field(under, "note")), (Input.Copies, number_id(under, "copies")), (Input.Due, r.part("due", "f")), (Input.Bird, r.part("bird", "f"))] {
-                if r.left(id) { a.form.leave(k) }
-            }
-        }
+        if whole || typed { a.form.edit(k) }
+        // A choice is whole as it is made: it was changed, and it is left.
+        if whole || r.left(e, key) { a.form.leave(k) }
     }
 }
 
-priv fn inputs_draw(a: Inputs, mut v: ui.View<InputMsg>, t: Theme, r: prim.Root) {
+priv fn inputs_draw(_a: Inputs, mut v: ui.View<InputMsg>, t: Theme, r: prim.Root) {
+    let (text, note, copies, due, bird, paper, size, agree, volume) = (input_key(.Text), input_key(.Note), input_key(.Copies), input_key(.Due), input_key(.Bird), input_key(.Paper), input_key(.Size), input_key(.Agree), input_key(.Volume))
     v.col("inputs", ui.Box { w: .Fixed { pt: W }, gap: SPACE_3 }) { mut v =>
-        prim.held_ids(mut v, "inputs", .Parts, [("p", v.scope_id())])
-        text_field(mut v, "text", a.text, .None, t, { move s => InputMsg.Text { s } }, name: "Text") { mut v => prim.on_leave(mut v, InputMsg.TextLeft) }
-        textarea(mut v, "note", "Note", a.note, W, r, t, { move m => InputMsg.Note { m } })
-        number_field(mut v, "copies", "Copies", a.copies, COPIES, t, { move e => InputMsg.Copies { e } })
-        date_picker(mut v, "due", "Due", a.due, 240.0, t)
-        combobox(mut v, "bird", "Bird", a.bird, 240.0, t)
-        select(mut v, "paper", "Paper", paper_rows(), a.paper, 180.0, r, t)
-        radio_group(mut v, "size", "Size", ["Small", "Large"], a.size, t, { i => InputMsg.Size { i } })
-        switch(mut v, "agree", "Agree", a.agree, .Some(InputMsg.Agree), t)
-        slider(mut v, "volume", ["Volume"], a.volume, prim.PERCENT, W, t, { x => "${x.to_i64()}" }, { move m => InputMsg.Volume { m } })
+        text_field(mut v, text, "Text", r, t) { mut _v => }
+        textarea(mut v, note, "Note", W, r, t)
+        number_field(mut v, copies, "Copies", r, t, start: .Some(2.0), steps: COPIES)
+        date_picker(mut v, due, "Due", prim.Days { today: today(), least: today() }, 240.0, r, t)
+        combobox_of(mut v, bird, "Bird", ["Heron", "Wren", "Kite"], 240.0, r, t)
+        select_of(mut v, paper, "Paper", ["A4", "A5"], 180.0, r, t)
+        radio_group_of(mut v, size, "Size", ["Small", "Large"], r, t, start: "Small")
+        switch_of(mut v, agree, "Agree", r, t)
+        slider(mut v, volume, "Volume", W, r, t, start: 50.0)
     }
-    select_menu(mut v, "paper", paper_rows(), a.paper, r, t)
-    combobox_list(mut v, "bird", a.bird, r, t)
-    date_picker_panel(mut v, "due", a.due, r, t)
+    date_picker_content(mut v, due, r, t)
 }
 
 impl ui.App<InputMsg> for Hosted<Inputs, InputMsg> {
     fn draw(h: Hosted<Inputs, InputMsg>, mut v: ui.View<InputMsg>) { hosted_draw(h, mut v, inputs_draw) }
     fn on(mut h: Hosted<Inputs, InputMsg>, msg: InputMsg, mut c: ui.Cmds<InputMsg>) { host_on(mut h, msg.clone(), mut c, inputs_update) }
+}
+
+/// Gives the keyboard to an input, as `Root.give_to` does.
+priv fn go(mut p: probe.Page<Hosted<Inputs, InputMsg>, InputMsg>, k: Input) {
+    p.app.state.root.give_to(input_key(k))
+    p.redraw()
+    inputs_turns(mut p)
 }
 
 priv fn inputs_turns(mut p: probe.Page<Hosted<Inputs, InputMsg>, InputMsg>) {
@@ -126,29 +88,18 @@ test "every input that is typed in says it was changed, and says it was left as 
     for k in [Input.Text, Input.Note, Input.Copies, Input.Due, Input.Bird] {
         let p: probe.Page<Hosted<Inputs, InputMsg>, InputMsg> = probe.open(hosted(Inputs {}), 700.0, 700.0)
         inputs_turns(mut p)
-        let under = p.app.state.root.part("inputs", "p")
-        let id = match k {
-            .Text => under.child("text").child("field")
-            .Note => textarea_field(under, "note")
-            .Copies => number_id(under, "copies")
-            .Due => p.app.state.root.part("due", "f")
-            _ => p.app.state.root.part("bird", "f")
-        }
         // Passed through and not changed: nothing is told.
-        p.focus(id)
-        inputs_turns(mut p)
-        p.focus(under.child("agree"))
-        inputs_turns(mut p)
+        go(mut p, k)
+        go(mut p, .Agree)
         assert told(p) == [] && !p.app.state.app.form.dirty()
-        p.focus(id)
-        inputs_turns(mut p)
+        go(mut p, k)
+        let at = p.scene.focused()
         p.write("1")
         inputs_turns(mut p)
-        assert p.scene.focused() == id && p.app.state.app.form.dirty() && told(p) == []
+        assert p.scene.focused() == at && p.app.state.app.form.dirty() && told(p) == []
         p.key(.Escape)
         inputs_turns(mut p)
-        p.focus(if k == Input.Text { number_id(under, "copies") } else { under.child("text").child("field") })
-        inputs_turns(mut p)
+        go(mut p, if k == Input.Text { .Copies } else { .Text })
         assert "${told(p)}" == "[$k]"
     }
 }

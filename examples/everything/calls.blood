@@ -9,11 +9,20 @@ fn lunch(mut a: App) {
         text: "Lunch?",
         sound: true,
         press: .Some(Msg.Lunch),
-        buttons: [native.Button<Msg> { title: "Reply", send: Msg.Reply }],
+        buttons: [native.Button<Msg> { title: "Reply", reply: true, send: Msg.Reply }, native.Button<Msg> { title: "Not today", send: Msg.NotToday }],
     })
 }
 
+/// It is shown ten seconds from now, also when the app has ended by then.
+fn tea_is_ready(mut a: App) { a.system.notify(native.Note<Msg> { id: "tea", title: "The tea is ready", after_s: 10 }) }
+
 fn never_mind(mut a: App) { a.system.take_back("lunch") }
+
+/// Every one of the app's, shown or still to come.
+fn take_all_back(mut a: App) { a.system.take_back("") }
+
+/// Where the person allows what they once refused.
+fn allow_them(mut a: App) { a.system.note_settings() }
 
 fn on_the_icon(mut a: App) {
     a.system.badge("3")
@@ -25,7 +34,8 @@ fn off_the_icon(mut a: App) {
     a.system.progress(.None)
 }
 
-fn look_here(mut a: App) { a.system.attention() }
+/// The icon jumps until the person comes. For the app in front nothing happens: it has their attention.
+fn look_here(mut a: App) { a.system.attention(true) }
 
 fn ask_for_notes(mut a: App) {
     a.system.open_files(native.Pick { window: WINDOW, kinds: ["md", "txt"], several: true }, Msg.Opened)
@@ -42,7 +52,6 @@ fn ask_where(mut a: App) {
 fn with_a_file(mut a: App, path: str) {
     a.system.reveal(path)
     a.system.open_file(path)
-    a.system.recent(path)
 }
 
 fn throw_away(mut a: App, path: str) { a.system.trash(path) }
@@ -58,58 +67,71 @@ fn paste_it(mut a: App) {
     a.system.paste_picture(Msg.Picture)
 }
 
-fn keep_token(mut a: App, token: str) { a.system.keep_secret("token", token, Msg.Token) }
+/// `true` has the system ask for the password when the keychain is locked: the person just pressed something that needs it.
+fn keep_token(mut a: App, token: str) { a.system.keep_secret("token", token, Msg.Token, true) }
 
-fn read_token(mut a: App) { a.system.secret("token", Msg.Token) }
+/// On Linux it goes to a store of the app's own, which the person opens with a password each time.
+fn keep_apart(mut a: App, token: str) { a.system.keep_secret("token", token, Msg.Token, true, .Own) }
 
-fn drop_token(mut a: App) { a.system.drop_secret("token", Msg.Token) }
+fn read_token(mut a: App) { a.system.secret("token", Msg.Token, true) }
+
+fn drop_token(mut a: App) { a.system.drop_secret("token", Msg.Token, true) }
 
 fn show_tray(mut a: App) {
-    a.system.tray(native.Tray<Msg> { title: "System", items: things(a) })
+    a.system.tray(.Some(native.Tray<Msg> { icon: a.icon.clone(), tip: "Everything", items: things(a, "the tray") }))
 }
 
 /// A press on the icon is a message, and the menu opens with the right button.
 fn press_tray(mut a: App) {
-    a.system.tray(native.Tray<Msg> { title: "Press me", tip: "The example's icon", items: things(a), press: .Some(Msg.TrayPressed) })
+    a.system.tray(.Some(native.Tray<Msg> { icon: a.icon.clone(), title: "Press me", items: things(a, "the tray"), press: .Some(Msg.TrayPressed) }))
 }
 
-fn hide_tray(mut a: App) { a.system.no_tray() }
+fn hide_tray(mut a: App) { a.system.tray(.None) }
+
+/// Says what the window is, all of it each time one part changes.
+fn the_window(mut a: App) {
+    a.system.window(WINDOW, native.Window { top: a.on_top, edited: a.edited, drops: true })
+}
 
 fn keep_on_top(mut a: App) {
-    a.system.window(WINDOW, native.Window { top: true, drops: true })
+    a.on_top = !a.on_top
+    the_window(mut a)
 }
-
-fn as_it_was(mut a: App) { a.system.window(WINDOW, native.Window { drops: true }) }
-
-fn to_the_front(mut a: App) { a.system.front(WINDOW) }
 
 fn mark_edited(mut a: App) {
     a.edited = !a.edited
-    a.system.window(WINDOW, native.Window { edited: a.edited, drops: true })
+    the_window(mut a)
 }
 
-fn move_lights(mut a: App) {
-    a.system.window(WINDOW, native.Window { lights: .Some((24.0, 24.0)), drops: true })
-}
+fn to_the_front(mut a: App) { a.system.act(WINDOW, .Front) }
 
+/// The bar is hidden: a Mac's own three buttons lie over the page, and Linux gives none, so the app draws them.
+fn hide_bar(mut a: App) { a.system.title_bar = .Hidden { h: BAR } }
+
+/// The buttons are hidden too.
+fn bare_bar(mut a: App) { a.system.title_bar = .Bare { h: BAR } }
+
+fn show_bar(mut a: App) { a.system.title_bar = .Shown }
+
+/// The Mac's own menu under the pointer: it may be larger than the window. The kit's `context_menu` is the one for every system.
 fn menu_at_the_pointer(mut a: App) {
-    a.system.popup(native.Popup<Msg> { window: WINDOW, items: things(a), closed: .Some(Msg.NoneChosen) })
+    a.system.popup(native.Popup<Msg> { window: WINDOW, items: things(a, "the menu at the pointer"), closed: .Some(Msg.NoneChosen) })
 }
 
-/// The same items serve the menu bar, the tray and a context menu.
-fn things(a: App) -> Vec<native.Item<Msg>> {
+/// The same items serve the menu bar, the tray and the menu at the pointer. `from` says which one an item was chosen in.
+fn things(a: App, from: str) -> Vec<native.Item<Msg>> {
     [
-        native.item("New", "cmd+n", Msg.New),
+        native.item("New", "cmd+n", Msg.New { from: from.clone() }),
+        native.check("Unsaved changes", "", a.edited, Msg.Edit { from: from.clone() }),
         native.rule(),
-        native.check("Edited", "", a.edited, Msg.Press { what: .Edited }),
         native.Item<Msg> { title: "More" },
         native.Item<Msg> { title: "Show the window", depth: 1, send: .Some(Msg.Press { what: .Front }) },
-        native.Item<Msg> { title: "Not now", depth: 1, disabled: true },
+        native.Item<Msg> { title: "Cannot be chosen now", depth: 1, disabled: true },
     ]
 }
 
 fn menu_bar(mut a: App) {
-    a.system.menus([native.Menu<Msg> { title: "File", items: things(a) }])
+    a.system.menus([native.Menu<Msg> { title: "File", items: things(a, "the menu bar") }])
 }
 
 fn start_with_the_computer(mut a: App) { a.system.at_login(!a.system.facts.at_login) }
@@ -118,9 +140,9 @@ fn export_film(mut a: App) { a.system.awake(.Some("Exporting a film")) }
 
 fn film_is_done(mut a: App) { a.system.awake(.None) }
 
-fn from_anywhere(mut a: App) { a.system.shortcut("cmd+shift+space", Msg.Anywhere) }
+fn from_anywhere(mut a: App) { a.system.shortcut("cmd+shift+space", .Some(Msg.Anywhere)) }
 
-fn from_here_only(mut a: App) { a.system.no_shortcut("cmd+shift+space") }
+fn from_here_only(mut a: App) { a.system.shortcut("cmd+shift+space", .None) }
 
 fn greeting(a: App) -> str {
     let f = a.system.facts

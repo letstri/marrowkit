@@ -435,6 +435,8 @@ priv fn clear(h: Here) needs { std.sys.Fs } { for f in ["ready", "ready.sig", "n
 // ---- fetch
 
 priv const NO_ROOM: str = "There is not enough room on the disk for the update."
+/// curl's exit code when it could not write what it downloaded.
+priv const CANNOT_WRITE: u64 = 23
 priv const UNREACHED: str = "The update could not be reached. It is tried again later."
 priv const UNSIGNED: str = "The download is not signed by this app's maker, so it was thrown away."
 priv const UNKNOWN: str = "Apple could not be asked about the update, or does not know it. It is tried again later."
@@ -449,13 +451,13 @@ priv fn curl(from: str, to: str, most: u64) -> Vec<str> {
     ["/usr/bin/curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "5", "--proto", scheme.clone(), "--proto-redir", scheme, "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "60", "--max-filesize", "${most}", "--output", to.clone(), "--url", from.clone()]
 }
 
-/// Downloads one small file, completely or not at all.
-priv fn got(from: str, to: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+/// Downloads one small file, completely or not at all. Returns "", or the reason it failed.
+priv fn got(from: str, to: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     gone(to)
     let words = curl(from, to, FEED_MOST)
     words.push("--max-time")
     words.push("60")
-    does(words)
+    match ran(words).0 { 0 => "", CANNOT_WRITE => NO_ROOM.clone(), _ => UNREACHED.clone() }
 }
 
 /// The free bytes on the disk that holds the app's data folder.
@@ -479,7 +481,7 @@ priv fn fetch(
         .Ok(f) => f,
         .Err(_) => {
             std.time.sleep(std.time.millis(1500))
-            match news(h, r) { .Ok(f) => f, .Err(why) => return no(if why == UNREACHED { "failed" } else { "refused" }, why) }
+            match news(h, r) { .Ok(f) => f, .Err(why) => return no(if why == UNREACHED || why == NO_ROOM { "failed" } else { "refused" }, why) }
         },
     }
     let .Some(first) = lock(h, "lock", PATIENCE) else { return Told { what: "busy" } }
@@ -564,7 +566,9 @@ priv fn listed(dir: str) -> Vec<str> needs { std.sys.Fs } {
 /// The channel's feed as the server has it now, if it is trusted. Otherwise the reason it is not.
 priv fn news(h: Here, rule: str) -> Result<Feed, str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let from = "${h.folder}${h.me.channel}-${h.me.os}-${h.me.arch}.json"
-    if !got(from, "${h.dir}/feed") || !got("${from}.sig", "${h.dir}/feed.sig") { return .Err(UNREACHED.clone()) }
+    let why = got(from, "${h.dir}/feed")
+    if why.is_empty() { why = got("${from}.sig", "${h.dir}/feed.sig") }
+    if !why.is_empty() { return .Err(why) }
     believed(h, rule, "${h.dir}/feed")
 }
 
@@ -599,7 +603,7 @@ priv fn download(
         let code = if had < file.size { asked_once(pid, version, file, from, part, had) } else { 0 }
         // The app quit. The partial download is continued next time.
         if code == GONE { return UNREACHED.clone() }
-        if code == 23 {
+        if code == CANNOT_WRITE {
             gone(part)
             return NO_ROOM.clone()
         }

@@ -1,145 +1,207 @@
 namespace tasks
 
-// Buttons: their variants, sizes and states, and the one function that draws them all.
+// Buttons: their kinds, sizes and states, and the one function that draws them all.
 //
-// Read in this order: `ButtonKind` and `ButtonSize` (the variants), `State` (what a button can
+// Read in this order: `ButtonKind` and `ButtonSize` (what kinds there are), `State` (what a button can
 // show besides hover and press), `button` and its siblings (what you call), then `button_as`,
 // the one function that draws them all. `button_surface_in` is the box's style and `button_ink`
-// its text colours.
+// the colour of its words.
 //
 // Like every component of the kit, a button is a plain function over `ui.View`, generic over
 // the app's message type, and is drawn only from the theme.
 
-/// A button's variant.
-///
-/// - `Primary`: the filled button, for the one main action of a view.
-/// - `Outline`: an ordinary action among others (Retry, Cancel).
-/// - `Ghost`: no border, muted text; for toolbars and rows.
-/// - `Destructive`: an outline in the destructive colour, for an action that deletes something.
+/// A button's kind: shadcn's six.
 @derive(Copy, Eq, Show)
-pub enum ButtonKind { Primary, Outline, Ghost, Destructive }
-
-/// A button's size: `Default` is 28pt tall and `Sm` 24pt. `Icon` (28pt) and `IconSm` (24pt, for
-/// rows) are square and show only the icon.
-@derive(Copy, Eq, Show)
-pub enum ButtonSize { Default, Sm, Icon, IconSm }
-
-/// The measurements of one size: height, horizontal padding, and the icon's box and point size.
-/// The label is `TEXT_SM` medium at every size.
-@derive(Copy)
-pub struct ButtonMetrics {
-    h: f32,
-    pad: f32,
-    glyph_box: f32,
-    glyph_pt: f32,
+pub enum ButtonKind {
+    /// The one main action of a view, in the accent.
+    Default
+    /// A border: any other action.
+    Outline
+    /// A quiet grey ground.
+    Secondary
+    /// Nothing until the pointer is over it: tools.
+    Ghost
+    /// Deletes or ends something: red words, border and ground.
+    Destructive
+    /// Words with a line under them while the pointer is over.
+    Link
 }
 
-pub fn ButtonSize.metrics(s: ButtonSize) -> ButtonMetrics {
+/// A button's size: `Xs` is 24pt tall (it stands inside a field), `Sm` 28pt, `Default` 32pt, as a field is,
+/// and `Lg` 36pt. Those that begin with `Icon` are square and show only the icon.
+@derive(Copy, Eq, Show)
+pub enum ButtonSize {
+    /// 32 points, or as tall as the group it is in.
+    Default
+    /// 24 points: inside a field.
+    Xs
+    /// 28 points.
+    Sm
+    /// 36 points.
+    Lg
+    /// A square with the icon alone, 32 points or as its group.
+    Icon
+    /// A square of 24 points.
+    IconXs
+    /// A square of 28 points.
+    IconSm
+    /// A square of 36 points.
+    IconLg
+}
+
+/// The measurements of one size: the height, the padding at the sides (`SPACE_1` less beside an icon), the
+/// gap between icon and label, the icon's box and point size, and the size of the label.
+@derive(Copy)
+pub struct ButtonMetrics {
+    /// How tall it is, in points.
+    h: f32
+    /// The room at its two sides.
+    pad: f32
+    /// Between its icon and its words.
+    gap: f32
+    /// The side of the icon's box.
+    glyph_box: f32
+    /// The size the icon is drawn at.
+    glyph_pt: f32
+    /// The size of its words.
+    text: f32
+}
+
+/// The measurements of a size, in the theme `t`.
+pub fn ButtonSize.metrics(s: ButtonSize, t: Theme) -> ButtonMetrics {
+    let s = s.within(t.size)
+    let m = ButtonMetrics { h: H_CONTROL, pad: SPACE_5, gap: SPACE_3, glyph_box: 16.0, glyph_pt: 14.0, text: TEXT_MD }
     match s {
-        ButtonSize.Default => ButtonMetrics { h: H_CONTROL, pad: SPACE_5, glyph_box: 14.0, glyph_pt: 12.0 },
-        ButtonSize.Sm => ButtonMetrics { h: H_SM, pad: SPACE_4, glyph_box: 14.0, glyph_pt: 11.0 },
-        ButtonSize.Icon => ButtonMetrics { h: H_CONTROL, pad: 6.0, glyph_box: 16.0, glyph_pt: 13.0 },
-        ButtonSize.IconSm => ButtonMetrics { h: H_SM, pad: 5.0, glyph_box: 14.0, glyph_pt: 11.0 },
+        .Default | .Icon => m,
+        .Lg | .IconLg => ButtonMetrics { h: H_LG, ..m },
+        .Sm => ButtonMetrics { h: H_SM, gap: SPACE_2, glyph_box: 14.0, glyph_pt: 12.0, text: TEXT_SM, ..m },
+        .IconSm => ButtonMetrics { h: H_SM, ..m },
+        .Xs | .IconXs => ButtonMetrics { h: H_XS, pad: SPACE_4, gap: SPACE_2, glyph_box: 12.0, glyph_pt: 11.0, text: TEXT_XS },
     }
 }
 
 /// Whether this size shows only the icon.
-pub fn ButtonSize.icon(s: ButtonSize) -> bool { s == ButtonSize.Icon || s == ButtonSize.IconSm }
+pub fn ButtonSize.icon(s: ButtonSize) -> bool { s is .Icon | .IconXs | .IconSm | .IconLg }
 
-/// The gap between a button's icon and its label.
-pub const BUTTON_GAP: f32 = SPACE_3
+/// The font of a button's label.
+/// `Default` and `Icon` are as tall as the controls round them, which the theme says (`Theme.size`).
+fn ButtonSize.within(s: ButtonSize, size: Size) -> ButtonSize {
+    match (s, size) {
+        (.Default, .Sm) => .Sm,
+        (.Default, .Lg) => .Lg,
+        (.Icon, .Sm) => .IconSm,
+        (.Icon, .Lg) => .IconLg,
+        _ => s,
+    }
+}
+
+fn ButtonSize.font(s: ButtonSize, t: Theme) -> ui.Font { ui.Font.sized(s.metrics(t).text, t.faces.strong) }
 
 /// The widest a button's label can be. A longer label is truncated with an ellipsis, so a button
 /// never wraps or pushes its neighbours out of the row.
 pub const BUTTON_LABEL_MAX: f32 = 220.0
 
 /// The style of a button's box with no extra state. See `button_surface_in`.
+/// `kind`: the button's.
+/// `size`: the button's.
+/// `live`: whether it can be pressed.
 pub fn button_surface(t: Theme, kind: ButtonKind, size: ButtonSize, live: bool) -> ui.Style {
     button_surface_in(t, kind, size, live, State {})
 }
 
 /// What a control shows besides rest, hover and press (which `ui` draws by itself).
-///
-/// - `open`: what the control opened (a menu, a popover) is showing. The pressed fill stays, and
-///   a screen reader hears "expanded".
-/// - `busy`: the action it started is running. A spinner replaces the icon and clicks are
-///   ignored. The text stays in full colour: the button is working, not unavailable.
-/// - `turning`: a spinner replaces the icon, as with `busy`, but the button still takes clicks
-///   (a "2 working" button that opens a list).
-/// - `chosen`: the button is one of several choices side by side (a segmented control).
-///   `.Some(true)` keeps the pressed fill. A screen reader hears a radio button. Mark the
-///   container with `prim.group` and call `prim.select_on_arrows` after each button, and the
-///   group becomes one Tab stop with arrow keys inside.
-/// - `on`: a toggle button. `.Some(true)` keeps the pressed fill. A screen reader hears a switch.
-/// - `menu`: the button opens a menu. `menu_button` handles its press and keys, so `button_as`
-///   binds none.
-/// - `dimmed`: looks disabled and does nothing, but stays a Tab stop and keeps focus. For a
-///   button that will work again in a moment, or that keyboard users should still be able to find.
 @derive(Copy, Eq)
 pub struct State {
+    /// What the control opened (a menu, a popover) is showing. The fill under the pointer stays,
+    /// and a screen reader hears "expanded".
     open: bool = false,
+    /// The action it started is running. A spinner replaces the icon and clicks are
+    /// ignored. The text stays in full colour: the button is working, not unavailable.
     busy: bool = false,
+    /// A spinner replaces the icon, as with `busy`, but the button still takes clicks
+    /// (a "2 working" button that opens a list).
     turning: bool = false,
+    /// The button is one of several choices side by side (a segmented control).
+    /// `.Some(true)` keeps the pressed fill. A screen reader hears a radio button. Mark the
+    /// container with `prim.group` and call `prim.select_on_arrows` after each button, and the
+    /// group becomes one Tab stop with arrow keys inside.
     chosen: Option<bool> = .None,
+    /// A toggle button. `.Some(true)` keeps the pressed fill. A screen reader hears a switch.
     on: Option<bool> = .None,
+    /// The button opens a menu. `menu_button` handles its press and keys, so `button_as`
+    /// binds none.
     menu: bool = false,
+    /// Looks disabled and does nothing, but stays a Tab stop and keeps focus. For a
+    /// button that will work again in a moment, or that keyboard users should still be able to find.
     dimmed: bool = false,
+    /// What it holds is wrong (a button that opens a list no one has chosen from): a red border,
+    /// and a red focus ring.
+    invalid: bool = false,
 }
 
 /// The style of a button's box in every state: fill, border and opacity at rest, on hover and
-/// pressed. `live` is false for a button that has no message, which makes it look disabled.
-///
-/// A disabled button of any variant has muted text, a faint border (none for Ghost) and no
-/// fill, hover or press, and is drawn at the theme's `dim` opacity.
+/// pressed. `live` is false for a button that has no message, which makes it look disabled: as it is,
+/// at the theme's `dim` opacity, with nothing under the pointer.
+/// `kind`: the button's.
+/// `size`: the button's.
+/// `s`: what it is in the middle of.
 pub fn button_surface_in(t: Theme, kind: ButtonKind, size: ButtonSize, live: bool, s: State) -> ui.Style {
-    let m = size.metrics()
-    let pad = ui.Insets { left: m.pad, top: 0.0, right: m.pad, bottom: 0.0 }
-    // The filled box is solid while it can be pressed or works; otherwise an outline.
-    let solid = kind == ButtonKind.Primary && (live || s.busy)
-    let takes = live && !s.busy
-    let held = s.open || s.chosen == .Some(true) || s.on == .Some(true)
-    let (bg, hover, pressed): (Option<ui.Color>, ui.Color, ui.Color) = match kind {
-        ButtonKind.Primary => (if solid { Option.Some(t.accent) } else { Option.None }, t.deeper(t.accent, t.accent_ink, 1.0), t.deeper(t.accent, t.accent_ink, 2.0)),
-        _ => (if held { Option.Some(t.chosen()) } else { Option.None }, if held { t.chosen() } else { t.hovered() }, t.chosen()),
+    let m = size.metrics(t)
+    let takes = live && !s.busy && kind != .Link
+    let held = s.chosen == .Some(true) || s.on == .Some(true)
+    let none = ui.Color.clear()
+    let (rest, hover, pressed) = match kind {
+        .Default => (t.accent, t.deeper(t.accent, t.accent_ink, 1.0), t.deeper(t.accent, t.accent_ink, 2.0)),
+        .Outline => (if t.is_dark() { t.wash(0.03) } else { none }, t.hovered(), t.chosen()),
+        .Secondary => (t.hovered(), t.wash(0.09), t.wash(0.13)),
+        .Ghost => (none, t.hovered(), t.chosen()),
+        .Destructive => (t.danger_wash(0.0), t.danger_wash(1.0), t.danger_wash(2.0)),
+        .Link => (none, none, none),
     }
+    let opened = s.open && (kind == .Outline || kind == .Ghost)
+    let bg = if held { t.chosen() } else if opened { hover } else { rest }
     // Keyboard focus is the window's one ring (`focus_ring`), not the button's own.
     ui.Style {
-        bg,
-        hover_bg: if takes { .Some(hover) } else { .None },
+        bg: if bg.a > 0.0 { .Some(bg) } else { .None },
+        hover_bg: if takes { .Some(if held { bg } else { hover }) } else { .None },
         pressed_bg: if takes { .Some(pressed) } else { .None },
-        border: .Some(if kind == ButtonKind.Ghost || solid { ui.Color.clear() } else if live || s.busy { t.line_hovered() } else { t.line }),
+        border: .Some(if s.invalid || kind == .Destructive { t.danger_line() } else if kind == .Outline { t.line_hovered() } else { none }),
         border_w: HAIRLINE,
-        radius: t.radius,
-        pad,
+        // In a field its corners run beside the field's own.
+        radius: if m.h == H_XS { std.f32.max(0.0, t.radius - field_pad(t)) } else { t.radius },
+        pad: ui.Insets { left: m.pad, right: m.pad },
         opacity: if live || s.busy { 1.0 } else { t.dim() },
     }
 }
 
-/// A button's text and icon colour: `(at rest, on hover)`. Both are muted when `live` is false.
-pub fn button_ink(t: Theme, kind: ButtonKind, live: bool) -> (ui.Color, ui.Color) {
-    if !live { return (t.muted, t.muted) }
+/// The colour of a button's words and icon.
+/// `kind`: the button's.
+pub fn button_ink(t: Theme, kind: ButtonKind) -> ui.Color {
     match kind {
-        ButtonKind.Primary => (t.accent_ink, t.accent_ink),
-        ButtonKind.Outline => (t.ink, t.ink),
-        ButtonKind.Ghost => (t.muted, t.ink),
-        ButtonKind.Destructive => (t.danger, t.danger),
+        .Default => t.accent_ink,
+        .Destructive => t.danger,
+        .Link => t.focus,
+        _ => t.ink,
     }
 }
 
 /// What a `button` call may leave out. Fill it with labels at the end of the call:
 /// `button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)`.
-///
-/// - `symbol`: the name of the icon before the label (`icon`), or "" for none.
-/// - `kind` and `size`: the variant and the size. An icon size (`Icon`, `IconSm`) draws only
-///   the icon and uses the label as the accessible name.
-/// - `name`: an accessible name different from the label, for a short label whose meaning comes
-///   from what is around it: "Copy" under a reply is announced as "Copy reply".
-/// - `state`: open, busy, chosen, on, dimmed (see `State`).
 pub struct ButtonOpts {
+    /// The name of the icon before the label (`icon`), or "" for none; `after`: of one after it.
     symbol: str = ""
-    kind: ButtonKind = ButtonKind.Primary
+    /// The icon after its words, by name; "" for none.
+    after: str = ""
+    /// The variant and the size. A size that begins with `Icon` draws only
+    /// the icon and uses the label as the accessible name.
+    kind: ButtonKind = ButtonKind.Default
+    /// The variant and the size. A size that begins with `Icon` draws only
+    /// the icon and uses the label as the accessible name.
     size: ButtonSize = ButtonSize.Default
+    /// An accessible name different from the label, for a short label whose meaning comes
+    /// from what is around it: "Copy" under a reply is announced as "Copy reply".
     name: str = ""
+    /// Open, busy, chosen, on, dimmed, invalid (see `State`).
     state: State = State {}
 }
 
@@ -147,6 +209,7 @@ pub struct ButtonOpts {
 ///
 /// `msg` is sent on click, and on Enter or Space when the button has focus. With `.None` the
 /// button is disabled: it looks dimmed, ignores the pointer and is announced as disabled.
+/// `label`: its words, and its name for a screen reader.
 pub fn button<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -155,8 +218,9 @@ pub fn button<Msg: std.Clone>(
     t: Theme,
     o: ButtonOpts = ButtonOpts {},
 ) {
-    button_as(mut v, key, o.symbol, label, o.name, o.kind, o.size, o.state, msg, t)
+    button_as(mut v, key, o.symbol, label, o.name, o.kind, o.size, o.state, msg, t, o.after)
 }
+
 /// Draws every kind of button. The public functions above only fill in its arguments.
 /// `name` is the accessible name, or "" to use `label`.
 fn button_as<Msg: std.Clone>(
@@ -170,24 +234,27 @@ fn button_as<Msg: std.Clone>(
     s: State,
     move msg: Option<Msg>,
     t: Theme,
+    after: str = "",
 ) {
     let live = msg is .Some(_) && !s.busy && !s.dimmed
     let press: Option<Msg> = if live { msg.clone() } else { .None }
-    let m = size.metrics()
-    let half = (msg is .None || s.dimmed) && !s.busy
-    let (muted, lit) = button_ink(t, kind, !half)
-    let rest = if s.chosen == .Some(true) || s.on == .Some(true) { lit } else { muted }
-    let box = v.style(button_surface_in(t, kind, size, msg is .Some(_) && !s.dimmed, s))
+    let m = size.metrics(t)
+    let ink = button_ink(t, kind)
+    let marked = !symbol.is_empty() || s.busy || s.turning
+    let look = button_surface_in(t, kind, size, msg is .Some(_) && !s.dimmed, s)
+    // Beside an icon the padding is less, as an icon has air of its own.
+    look.pad = if size.icon() { ui.Insets {} } else { ui.Insets { left: m.pad - if marked { SPACE_1 } else { 0.0 }, right: m.pad - if after.is_empty() { 0.0 } else { SPACE_1 } } }
+    let box = v.style(look)
     // Never narrower than its words: in a row too tight for it, it keeps its width, as a button in
     // a browser does, rather than have its mark and label run together.
-    let least = button_width(mut v, symbol, label, size, t)
-    let w: ui.Sizing = if size.icon() { .Fixed { pt: least } } else { .Hug }
+    let least = button_width(mut v, if marked { "mark" } else { "" }, label, size, t, after)
+    let w: ui.Sizing = if size.icon() { .Fixed { pt: m.h } } else { .Hug }
     v.row(key, ui.Box {
         style: box,
         w,
         h: .Fixed { pt: m.h },
         min_w: least,
-        gap: BUTTON_GAP,
+        gap: m.gap,
         align: .Center,
         justify: .Center,
     }) { mut v =>
@@ -200,9 +267,23 @@ fn button_as<Msg: std.Clone>(
         if !live && !s.busy && !s.dimmed { prim.disabled(mut v) }
         let called = if name.is_empty() { label } else { name }
         v.describe(if s.open { ui.EXPANDED } else { 0u8 }, if s.dimmed { "$called, dimmed" } else { called })
-        let font = ui.Font.sized(TEXT_SM, t.faces.strong)
-        button_icon(mut v, symbol, m, s, rest, lit, t)
-        if !size.icon() { v.text("label", prim.ellipsize(mut v, label, font, BUTTON_LABEL_MAX), v.style(lit_words(t, font, rest, lit))) }
+        if kind == .Destructive || s.invalid { prim.ring_in_danger(mut v) }
+        button_icon(mut v, symbol, m, s, ink, t)
+        if !size.icon() {
+            let font = size.font(t)
+            let words = prim.ellipsize(mut v, label, font, BUTTON_LABEL_MAX)
+            let look = text_style(mut v, t, m.text, t.faces.strong, ink)
+            if kind == .Link {
+                v.stack("words", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                    v.text("label", words, look)
+                    if live {
+                        v.col("under", ui.Box { style: v.style(shown_on_hover(ui.Style {})), w: .Fill, h: .Fill, justify: .End }) { mut v => v.rect("line", ui.Box { style: v.style(ui.Style { bg: .Some(ink) }), w: .Fill, h: .Fixed { pt: HAIRLINE } }) }
+                        v.decorative()
+                    }
+                }
+            } else { v.text("label", words, look) }
+        }
+        if !after.is_empty() { icon(mut v, "after", after, ink, box: m.glyph_box, pt: m.glyph_pt) }
     }
     let at = t.now.at == v.scope_id().child(key)
     if s.menu { return }
@@ -216,29 +297,18 @@ fn button_as<Msg: std.Clone>(
 }
 
 /// A button's icon in a square box of `m.glyph_box`. A busy button shows a spinner in its place.
-priv fn button_icon<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    symbol: str,
-    m: ButtonMetrics,
-    s: State,
-    rest: ui.Color,
-    lit: ui.Color,
-    t: Theme,
-) {
+priv fn button_icon<Msg: std.Clone>(mut v: ui.View<Msg>, symbol: str, m: ButtonMetrics, s: State, ink: ui.Color, t: Theme) {
     if s.busy || s.turning {
-        v.row("icon", ui.Box {
-            w: .Fixed { pt: m.glyph_box },
-            h: .Fixed { pt: m.glyph_box },
-            align: .Center,
-            justify: .Center,
-        }) { mut v => spinner(mut v, "spin", 12.0, rest, t) }
-    } else if !symbol.is_empty() { icon(mut v, "icon", symbol, rest, box: m.glyph_box, pt: m.glyph_pt, hover: .Some(lit)) }
+        v.row("icon", ui.Box { w: .Fixed { pt: m.glyph_box }, h: .Fixed { pt: m.glyph_box }, align: .Center, justify: .Center }) { mut v => spinner(mut v, "spin", std.f32.min(m.glyph_box, 14.0), ink, t) }
+    } else if !symbol.is_empty() { icon(mut v, "icon", symbol, ink, box: m.glyph_box, pt: m.glyph_pt) }
 }
 
 /// A small square icon button that floats over other content: the "x" on a thumbnail, a
 /// "jump to latest" button over a scrolling list.
 ///
 /// `side` is the button's size and `glyph` the icon's.
+/// `symbol`: its icon.
+/// `label`: what a screen reader hears.
 pub fn float_button<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -276,10 +346,14 @@ pub fn float_button<Msg: std.Clone>(
     }
 }
 
-/// The width `button` will have with this icon and label. For a row that has to share out its
-/// space before it draws its buttons.
-pub fn button_width<Msg: std.Clone>(mut v: ui.View<Msg>, symbol: str, label: str, size: ButtonSize, t: Theme) -> f32 {
-    let m = size.metrics()
-    if size.icon() { return m.glyph_box + m.pad * 2.0 }
-    m.pad * 2.0 + (if symbol.is_empty() { 0.0 } else { m.glyph_box + BUTTON_GAP }) + std.f32.min(BUTTON_LABEL_MAX, v.measure_text(label, ui.Font.sized(TEXT_SM, t.faces.strong)))
+/// The width `button` will have with this icon and label, and `after` it another icon. For a row that has
+/// to share out its space before it draws its buttons.
+/// `symbol`: the icon before the words.
+/// `label`: the words.
+/// `size`: the button's.
+pub fn button_width<Msg: std.Clone>(mut v: ui.View<Msg>, symbol: str, label: str, size: ButtonSize, t: Theme, after: str = "") -> f32 {
+    let m = size.metrics(t)
+    if size.icon() { return m.h }
+    let mark = m.glyph_box + m.gap - SPACE_1
+    m.pad * 2.0 + (if symbol.is_empty() { 0.0 } else { mark }) + (if after.is_empty() { 0.0 } else { mark }) + std.f32.min(BUTTON_LABEL_MAX, v.measure_text(label, size.font(t)))
 }

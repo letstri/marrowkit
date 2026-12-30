@@ -3,7 +3,7 @@ namespace tasks
 // The entry that runs an app: the window, the loop, and everything the kit needs wired.
 //
 //     pub fn main() -> u8 {
-//         provide { ui.WindowHost } { run("Notes", 480.0, 520.0, App {}, draw, update) }
+//         provide { Desktop } { run("Notes", 480.0, 520.0, App {}, draw, update) }
 //     }
 //
 // `run` opens the window, keeps the `prim.Root` (focus, the ring, the
@@ -14,6 +14,10 @@ namespace tasks
 //
 // Read `run`, then `run_each`, then `host_on`, `host_under` and `host_over`.
 
+/// What `run` needs of the system: a window, and the keyboard the person types with, by which a shortcut is the same key
+/// on every layout.
+pub bundle Desktop = { ui.WindowHost, keys.Keyboard }
+
 /// What `run` can be told besides the app.
 pub struct RunOpts {
     /// The look (theme.blood).
@@ -21,12 +25,13 @@ pub struct RunOpts {
     /// Fonts of the app's own, each a slot from `ui.FACE_USER` (16) up and its file. A theme names the
     /// slot in its `faces`. With none, text is in the system's.
     fonts: Vec<(u8, str)> = []
-    /// Where the keyboard goes when nothing has it.
-    home: ui.Id = ui.Id.none()
+    /// The component that has the keyboard when nothing else does, by its key.
+    home: str = ""
     /// How long the loop sleeps when nothing is due, in ms.
     idle_ms: u64 = 60000
     /// Where the window's top left corner opens, in points. Left out, the system places it.
     x: Option<f32> = .None
+    /// How far from the top of the screen the window opens.
     y: Option<f32> = .None
     /// The close button only asks: the app hears `prim.RootMsg.CloseAsked` (to ask about unsaved
     /// changes, say) and ends the loop itself with `Turn.quit`. Left false, the button closes.
@@ -49,6 +54,8 @@ struct Hosted<S, Msg> {
     batch: u64 = 0,
     /// File descriptors the loop also wakes for (`Turn.fds`).
     fds: Vec<i32> = [],
+    /// The layout of the keyboard, read again when the person switches it.
+    keyboard: keys.Layout = keys.Layout {},
 }
 
 /// What the app's own code does once a turn (`run_each`), and what it asks of the loop.
@@ -63,6 +70,7 @@ pub struct Turn<Msg> {
     copy: Option<str> = .None,
     /// Ask for the clipboard's text; it is in `pasted` in the next turn.
     paste: bool = false,
+    /// What was pasted, once the clipboard answered.
     pasted: Option<str> = .None,
     /// End the loop after this turn.
     quit: bool = false,
@@ -70,7 +78,9 @@ pub struct Turn<Msg> {
     redraw: bool = false,
     /// The window as the system knows it: its handle (for `native`), and its size in points.
     handle: u64 = 0,
+    /// How wide the window is.
     w: f32 = 0.0,
+    /// How tall it is.
     h: f32 = 0.0,
     /// File descriptors the loop also wakes for, until a later turn says otherwise.
     fds: Vec<i32> = [],
@@ -78,6 +88,7 @@ pub struct Turn<Msg> {
     /// `native` knows both (`System.facts.still` and `.scroll_bars`); what is written here holds until
     /// a later turn says otherwise.
     still: bool = false,
+    /// Scrollbars are always visible.
     bars: bool = false,
     /// The look. It starts as `RunOpts.theme`; write another here to change it while the app runs.
     theme: Theme,
@@ -92,6 +103,8 @@ priv const RUN_WINDOW: u64 = 0
 /// components read (`popover`, `sidebar`). `on` is the app's `update`. The app's message type
 /// carries the root's messages (`prim.Rooted`); they are applied before `on` sees them, so `on`
 /// has nothing to do for them.
+/// `title`: the window's.
+/// `state`: the app as it begins.
 @inline
 pub fn run<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     title: str,
@@ -101,12 +114,16 @@ pub fn run<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> (),
     on: |mut S, move Msg, mut prim.Root, mut ui.Cmds<Msg>| -> (),
     o: RunOpts = RunOpts {},
-) -> u8 needs { ui.WindowHost } {
+) -> u8 needs { Desktop } {
     run_each(title, w, h, move state, { a, mut v, t, r => draw(a, mut v, t, r) }, { mut a, move m, mut rr, mut c => on(mut a, move m, mut rr, mut c) }, { mut _a, mut _turn => () }, o)
 }
 
 /// `run`, with `each`: the app's own work once a turn, after the frame is drawn. It reads and
 /// writes files, asks whether a job has ended, and puts what it found in `Turn.sends`.
+/// `title`: the window's.
+/// `state`: the app as it begins.
+/// `draw`: draws it.
+/// `on`: updates it.
 @inline
 pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     title: str,
@@ -117,11 +134,12 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     on: |mut S, move Msg, mut prim.Root, mut ui.Cmds<Msg>| -> (),
     each: |mut S, mut Turn<Msg>| -> (),
     o: RunOpts = RunOpts {},
-) -> u8 needs { ui.WindowHost } {
+) -> u8 needs { Desktop } {
     let r = ui.app.Runner.open<u64, Msg>()
     defer r.close()
     for f in o.fonts { r.font(f.0, f.1) }
     let host = Hosted<S, Msg> { app: move state, theme: o.theme, base: o.theme }
+    let _ = host.keyboard.follow()
     let pasted: Option<str> = .None
     // Each turn: `next` draws, and hands what the person did to `host_on`. Messages found after
     // the last frame come in by a timer that is due at once, so `on` is called in one place.
@@ -138,6 +156,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         let root = host_under(mut v, hh.root, hh.theme)
         draw(hh.app, mut v, hh.theme, hh.root)
         host_over(mut v, hh.root, hh.theme)
+        keys.latin(mut v, hh.keyboard)
         v.end(move root)
     }, { mut hh, move m, mut c => host_on(mut hh, move m, mut c, { mut a, move m2, mut rr, mut c2 => on(mut a, move m2, mut rr, mut c2) }) }) {
         let now = std.perf.now_ns().to_i64()
@@ -156,7 +175,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         let layers: Vec<prim.Layer<Msg>> = []
         if move r.take_slot(ix) is .Some(lw) {
             layers = host.root.held_layers(lw.session.scene)
-            out = host.root.frame(mut lw.session.scene, prim.FrameIn { now, still: turn.still }, layers, o.home)
+            out = host.root.frame(mut lw.session.scene, prim.FrameIn { now, still: turn.still }, layers, host.root.first_of(lw.session.scene, o.home))
             if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
             if turn.copy is .Some(text) { let _ = lw.sh.clipboard_write(text) }
             if turn.paste { pasted = lw.sh.clipboard_read() }
@@ -177,7 +196,8 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
             host.batch += 1
             r.wake_now()
         }
-        if out.again || turn.redraw || pasted is .Some(_) { r.invalidate(RUN_WINDOW) }
+        let switched = host.keyboard.follow()
+        if out.again || turn.redraw || switched || pasted is .Some(_) { r.invalidate(RUN_WINDOW) }
         // Something drawn asked for a frame at a time of its own (`prim.wake_at`).
         let wait = out.wait_ms(turn.wait_ms)
         if host.root.wake > 0 {
@@ -194,6 +214,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
 ///     // in `each`: a route that waits for its data (`route.History.wait`)
 ///     if a.nav.settle(a.task.is_pending(), turn.now) { turn.redraw = true }
 ///     turn.wake_at(a.nav.wait_due())
+/// `turn`: the time to be woken at.
 pub fn Turn.wake_at<Msg>(mut turn: Turn<Msg>, at: i64) {
     if at <= 0 { return }
     turn.wait_ms = std.num.min(turn.wait_ms, (std.num.max(at - turn.now, 0) / 1000000).to_u64() + 1)
@@ -219,6 +240,7 @@ fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, Msg>
     let root = host_under(mut v, h.root, h.theme)
     draw(h.app, mut v, h.theme, h.root)
     host_over(mut v, h.root, h.theme)
+    keys.latin(mut v, h.keyboard)
     v.end(move root)
 }
 
@@ -235,7 +257,7 @@ fn hosted_frame<S, Msg: prim.Rooted + std.Clone>(mut h: Hosted<S, Msg>, mut scen
 /// One message: the root takes its own first, then the app's `on` gets every message, the
 /// root's too, so an app can hear that a popup closed and why.
 @inline
-fn host_on<S, Msg: prim.Rooted + std.Clone>(
+fn host_on<S, Msg: prim.Rooted + std.Clone + std.Storable>(
     mut h: Hosted<S, Msg>,
     move m: Msg,
     mut c: ui.Cmds<Msg>,
@@ -253,9 +275,8 @@ fn host_on<S, Msg: prim.Rooted + std.Clone>(
         }
         let _ = h.root.on(move e, mut c)
         h.theme = h.base.rooted(h.root)
-    }
+    } else { h.root.used() }
     on(mut h.app, move m, mut h.root, mut c)
-    h.root.unasked()
     h.theme = h.base.rooted(h.root)
 }
 
@@ -263,18 +284,20 @@ fn host_on<S, Msg: prim.Rooted + std.Clone>(
 /// the backdrop that catches a press outside what is open. `host_over` and `View.end` follow
 /// the page.
 fn host_under<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) -> ui.Group {
-    let node = v.open_stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.paper) }) })
+    let node = v.open_stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.paper), direction: if t.rtl { .RightToLeft } else { .Inherit } }) })
     let layers: Vec<prim.Layer<Msg>> = r.layers_held()
     prim.root(mut v, r, layers, { move e => prim.Rooted.root<Msg>(e) })
     node
 }
 
-/// What the root draws over the page: the toasts, the tooltip, the focus ring.
-fn host_over<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) {
+/// What the root draws over the page: the lists of what is one call (`select_of`), the toasts, the tooltip, the focus ring.
+fn host_over<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, r: prim.Root, t: Theme) {
+    menus_own(mut v, r, t)
+    combos_own(mut v, r, t)
     let window = ui.Rect.new(0.0, 0.0, v.width(), v.height())
     toasts(mut v, "toasts", r, t, { move e => prim.Rooted.root<Msg>(e) })
     tip_layer(mut v, r, window, t)
-    if r.ring_at is .Some(at) { focus_ring(mut v, at, t) }
+    if r.ring_at is .Some(at) { focus_ring(mut v, at, t, r.ring_danger) }
     faults_bar(mut v, r.faults, t)
 }
 

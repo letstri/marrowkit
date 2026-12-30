@@ -10,19 +10,21 @@ namespace everything
 // A field never gets the window's focus ring. Its caret and its brighter border show focus.
 
 /// A field's variant.
-///
-/// - `Filled`: a soft fill; its border shows on hover. For search fields that filter a list.
-/// - `Outline`: a bordered box that brightens on hover and focus. For text that is kept, such as
-///   a form input.
-/// - `Title`: a name that is edited where it is read. No box at rest; the Outline border on hover
-///   and focus. `H_BAR` tall with `TEXT_XL` medium text (the others are `FIELD_H` and `TEXT_MD`).
-/// - `Head`: the first line of a panel it filters, such as a command menu's. No box of its own,
-///   `H_BAR` tall; the panel's border is its border.
 @derive(Copy, Eq, Show)
-pub enum FieldKind { Filled, Outline, Title, Head }
+pub enum FieldKind {
+    /// A grey ground and no border: a search.
+    Filled
+    /// A border: a form's field.
+    Outline
+    /// Large words in the middle, with a box only while it is used: a title that can be renamed.
+    Title
+    /// Neither ground nor border, as tall as a bar: the field at the top of a list.
+    Head
+}
 
 /// The style of a field's box. `focused` is true while it has focus. `refused` is true while its
 /// value is invalid: the border turns destructive, and the caller shows a line under it saying why.
+/// `kind`: the field's.
 pub fn field_surface(t: Theme, kind: FieldKind, focused: bool, refused: bool) -> ui.Style {
     let (bg, edge, hover) = match kind {
         FieldKind.Filled => (t.hovered(), ui.Color.clear(), t.line),
@@ -39,16 +41,17 @@ pub fn field_surface(t: Theme, kind: FieldKind, focused: bool, refused: bool) ->
     }
 }
 
-/// The height of a search field and of a one-line form field.
-pub const FIELD_H: f32 = H_CONTROL
-
 /// The horizontal padding of a one-line field. (Vertically, its line is centred.)
 pub const FIELD_INSET: f32 = SPACE_5
+
+/// The gap between a field's border and the button inside it, on every side of the button.
+fn field_pad(t: Theme) -> f32 { (t.size.h() - H_XS) / 2.0 - HAIRLINE }
 
 /// The padding that leaves just one line of text inside a field `h` tall.
 ///
 /// `ui` draws the caret and the selection as tall as the space inside the padding. With this
 /// padding they are a little taller than the text, as in a browser, and never as tall as the field.
+/// `size`: the text's.
 pub fn line_pad(t: Theme, size: f32, h: f32) -> ui.Insets {
     let line = std.f32.floor(size * 0.7) * 2.0
     let side = std.f32.max(0.0, (h - line) / 2.0)
@@ -56,46 +59,70 @@ pub fn line_pad(t: Theme, size: f32, h: f32) -> ui.Insets {
     ui.Insets { left: 0.0, right: 0.0, top: side + on.top, bottom: side + on.bottom }
 }
 
-/// What a `text_field` call may leave out. Fill it with labels:
-/// `text_field(mut v, "name", a.name, .None, t, { move s => Msg.Name(s) }, placeholder: "Name") { mut v => }`.
-///
-/// - `name`: the accessible name. If empty, the placeholder is used.
-/// - `symbol`: a leading icon ("" for none).
-/// - `placeholder`: shown muted while the value is empty.
-/// - `kind`: the look (see `FieldKind`).
-/// - `refused`: the value is invalid (see `field_surface`).
-/// - `end`: leave room at the end for a control of the caller's, which `keys` then draws (a
-///   combobox's chevron, for example), placed as near the edge as the clear button would be.
+/// What a `text_field` may leave out.
 pub struct FieldOpts {
-    name: str = ""
+    /// The text, when the app keeps it. With none the root does, from `start`.
+    value: Option<str> = .None
+    /// What it is at first, while the root keeps it.
+    start: str = ""
+    /// A leading icon ("" for none).
     symbol: str = ""
+    /// Shown muted while it is empty.
     placeholder: str = ""
+    /// The look (see `FieldKind`).
     kind: FieldKind = FieldKind.Outline
+    /// The value is invalid (see `field_surface`).
     refused: bool = false
+    /// Words that are no part of the value, muted, at its two ends ("https://",
+    /// "USD").
+    before: str = ""
+    /// Words that are no part of the value, muted, at its two ends ("https://",
+    /// "USD").
+    after: str = ""
+    /// A button at its end empties it, and so does Escape.
+    clears: bool = false
+    /// The block after the call draws a control at the field's end (`button` with
+    /// `size: .IconXs`, or `.Xs` with words). It then stands as near the border there as above and below.
     end: bool = false
+    /// Off, it is dimmed and takes no input.
+    live: bool = true
+    /// It can be selected and copied, not changed.
+    read_only: bool = false
 }
 
-/// A one-line text field.
+/// A one-line text field, announced as `name`. The value is its text, a `str`.
 ///
-/// - `clear`: if given, a trailing button that sends it, to empty the field.
-/// - `send`: makes the message for each change of the text.
-/// - `keys`: the block after the call. It runs right after the field is declared, so a
-///   `v.on_key` inside it binds a key on the field itself. Leave it empty to bind none.
+///     text_field(mut v, "name", "Name", r, t, placeholder: "Your name") { mut _v => }
+///     Msg.Save => save(r.value<str>("name") ?? "")     // in update
+///
+/// The block after the call runs right after the field is declared, so a `v.on_key` in it binds a key on
+/// the field itself. With `end` it then draws what stands inside the field at its end.
 ///
 /// The outer box has the key `key` and the field inside it the key "field". The field fills the
 /// box, so a press anywhere in the box goes to the field. A `Title` field centres its text.
-pub fn text_field<Msg: std.Clone + std.Storable>(
-    mut v: ui.View<Msg>,
-    key: str,
-    value: str,
-    move clear: Option<Msg>,
-    t: Theme,
-    send: |move str| -> Msg,
-    o: FieldOpts = FieldOpts {},
-    keys: |mut ui.View<Msg>| -> (),
-) {
-    field_as(mut v, key, o.name, o.symbol, o.placeholder, value, o.kind, o.refused, o.end, clear, t, { move s => send(move s) }, { mut v => keys(mut v) })
+/// `keys`: the block after the call.
+pub fn text_field<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: FieldOpts = FieldOpts {}, keys: |mut ui.View<Msg>| -> ()) {
+    let id = v.scope_id().child(key)
+    let given: Option<prim.Val> = if o.value is .Some(s) { .Some(prim.Val.Key { key: s.clone() }) } else { .None }
+    let bits = (prim.Rules { live: o.live, read_only: o.read_only }).bits()
+    let start = prim.Val.Key { key: o.start.clone() }
+    let w = prim.Whole { id, key: key.clone(), value: if given is .Some(x) { x.clone() } else { r.kept(id, key) ?? start.clone() }, bits: bits | (if given is .Some(_) { prim.VALUE_GIVEN } else { 0u32 }) }
+    let empty: Msg = w.change<Msg>(prim.Val.Key { key: "" }, .ClearPress)
+    let clears = o.clears && w.live()
+    let text = w.key_on()
+    v.row(key, ui.Box { style: v.style(ui.Style { opacity: if o.live { 1.0 } else { t.dim() } }), w: .Fill }) { mut v =>
+        let _ = prim.holds_val(mut v, r, key, .Text, given, start, bits)
+        field_as(mut v, "box", name, o.symbol, o.placeholder, text, o.kind, o.refused, o.before, o.after, o.end, if clears { .Some(empty.clone()) } else { .None }, t, { move s => w.change<Msg>(prim.Val.Key { key: move s }, .InputChange) }) { mut v =>
+            if !o.live { prim.disabled(mut v) }
+            if o.read_only { v.describe(ui.READ_ONLY, "") }
+            if clears && !text.is_empty() { v.on_key(ui.KeyIn.Escape, ui.Mods {}, empty.clone()) }
+            keys(mut v)
+        }
+    }
 }
+
+/// What has the keyboard while the text field or the search field `key` in the scope `under` does.
+pub fn text_field_id(under: ui.Id, key: str) -> ui.Id { under.child(key).child("box").child("field") }
 
 /// Draws every text field; `text_field` and `search_field` only fill in its arguments. The
 /// kit's own components call it too, where they pass on strings they were lent.
@@ -111,6 +138,8 @@ fn field_as<Msg: std.Clone + std.Storable>(
     value: str,
     kind: FieldKind,
     refused: bool,
+    before: str,
+    after: str,
     end: bool,
     move clear: Option<Msg>,
     t: Theme,
@@ -119,7 +148,7 @@ fn field_as<Msg: std.Clone + std.Storable>(
 ) {
     let box = v.style(field_surface(t, kind, t.now.at == v.scope_id().child(key).child("field"), refused))
     let title = kind == FieldKind.Title
-    let h = if title || kind == FieldKind.Head { H_BAR } else { FIELD_H }
+    let h = if title || kind == FieldKind.Head { H_BAR } else { t.size.h() }
     let text = v.style(ui.Style {
         bg: .Some(ui.Color.clear()),
         corners: .Sharp,
@@ -142,19 +171,29 @@ fn field_as<Msg: std.Clone + std.Storable>(
         style: box,
         w: .Fill,
         h: .Fixed { pt: h },
-        gap: ROW_GAP,
+        gap: SPACE_1,
         align: .Center,
-        pad: ui.Insets { left: side, top: 0.0, right: if end || clear is .Some(_) { SPACE_2 } else { side }, bottom: 0.0 },
+        pad: ui.Insets { left: side, top: 0.0, right: if end || clear is .Some(_) { field_pad(t) } else { side }, bottom: 0.0 },
     }) { mut v =>
-        if !symbol.is_empty() { icon(mut v, "icon", symbol, t.muted) }
+        if !symbol.is_empty() { v.row("lead", ui.Box { w: .Fixed { pt: 16.0 + ROW_GAP - SPACE_1 } }) { mut v => icon(mut v, "icon", symbol, t.muted) } }
+        field_words(mut v, "before", before, t)
         v.field("field", placeholder, value, ui.FieldSpec { h: .Fixed { pt: h - HAIRLINE * 2.0 }, style: text }, { move s => send(move s) })
         prim.named(mut v, name)
         prim.field_stops(mut v, value, if title { ui.Font.sized(TEXT_XL, t.faces.strong) } else { ui.Font.sized(TEXT_MD, t.faces.text) })
         keys(mut v)
+        field_words(mut v, "after", after, t)
         if !value.is_empty() && clear is .Some(_) {
-            button(mut v, "clear", "Clear", clear, t, symbol: "xmark.circle.fill", kind: .Ghost, size: .IconSm)
+            button(mut v, "clear", "Clear", clear, t, symbol: "xmark.circle.fill", kind: .Ghost, size: .IconXs)
         }
     }
+}
+
+/// Words beside a field's value that are no part of it.
+priv fn field_words<Msg>(mut v: ui.View<Msg>, key: str, words: str, t: Theme) {
+    if words.is_empty() { return }
+    // As wide as they are, however long the value is.
+    let w = std.f32.ceil(v.measure_text(words, ui.Font.sized(TEXT_MD, t.faces.text)))
+    v.text_box(key, words, .Fixed { pt: w }, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.muted))
 }
 
 /// The horizontal padding between a renamable title and the box that shows it can be renamed.
@@ -169,6 +208,8 @@ pub const TITLE_INSET: f32 = SPACE_2
 ///
 /// Enter sends `keep` and Escape sends `cancel`. What happens when it loses focus is up to the
 /// app. The field has the key "field" under `key`, and `label` is its accessible name.
+/// `value`: the title as it is typed.
+/// `send`: the app's message of what is typed.
 pub fn title_field<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -216,6 +257,8 @@ pub fn title_field<Msg>(
 /// The width of a title that hugs its text: the text's width rounded up, plus room for the caret,
 /// at most `room`. It is the same at rest and while renaming, so nothing after the title moves
 /// when an edit starts.
+/// `text`: the title.
+/// `font`: the face it is set in.
 pub fn title_width<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, room: f32) -> f32 {
     std.f32.max(0.0, std.f32.min(std.f32.ceil(v.measure_text(text, font) + SPACE_1), room))
 }
@@ -225,10 +268,14 @@ pub fn title_width<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, room: f32
 /// At rest it shows `value` in `font`, truncated to `w`, inside a `Title` box whose border shows
 /// on hover. A click, or Enter or Space while it has focus, sends `edit`. While `editing` is
 /// true the same box holds a `title_field` in the same place, which grows with the text up to `w`.
-/// Both states are `H_SM` tall.
+/// Both states are `H_XS` tall.
 ///
 /// A screen reader hears `said` (for example "Rename <title>") for the title at rest and `label`
 /// for the field. Keys: the box is `key`, the text "words", the field "field" under "words".
+/// `title`: the title as it is typed.
+/// `keep`: what Enter sends.
+/// `cancel`: what Escape sends.
+/// `send`: the app's message of what is typed.
 pub fn title_edit<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -254,7 +301,7 @@ pub fn title_edit<Msg>(
     v.row(key, ui.Box {
         style: box,
         w: .Hug,
-        h: .Fixed { pt: H_SM },
+        h: .Fixed { pt: H_XS },
         align: .Center,
         pad: ui.Insets { left: TITLE_INSET, right: TITLE_INSET },
     }) { mut v =>
@@ -278,25 +325,21 @@ pub fn title_edit<Msg>(
 /// line, so the thin line under the text sits at the same distance in both.
 pub const LINE_FIELD_H: f32 = 22.0
 
-/// The options of `search_field`: what a call may leave out, given by name at its end (`name: value`).
-/// Each is described at `search_field`.
+/// What a `search_field` may leave out: as `FieldOpts`.
 pub struct SearchFieldOpts {
-    placeholder: str = ""
+    /// What it is, when the app keeps it. With none the root does, from `start`.
+    value: Option<str> = .None
+    /// What it is at first, while the root keeps it.
+    start: str = ""
+    /// Off, it is dimmed and takes no input.
+    live: bool = true
 }
 
-/// A search field for filtering a list: a `Filled` `text_field` with a magnifying glass, with or
-/// without a clear button.
-pub fn search_field<Msg: std.Clone + std.Storable>(
-    mut v: ui.View<Msg>,
-    key: str,
-    value: str,
-    move clear: Option<Msg>,
-    t: Theme,
-    send: |move str| -> Msg,
-    o: SearchFieldOpts = SearchFieldOpts {},
-    keys: |mut ui.View<Msg>| -> (),
-) {
-    field_as(mut v, key, "", "magnifyingglass", o.placeholder, value, .Filled, false, false, clear, t, send, keys)
+/// A field that filters a list: a `Filled` `text_field` with a magnifying glass that `name` is written
+/// in while it is empty, and a button that empties it, as Escape does.
+/// `keys`: the block after the call.
+pub fn search_field<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: SearchFieldOpts = SearchFieldOpts {}, keys: |mut ui.View<Msg>| -> ()) {
+    text_field(mut v, key, name, r, t, value: o.value.clone(), start: o.start.clone(), live: o.live, symbol: "magnifyingglass", placeholder: name.clone(), kind: .Filled, clears: true) { mut v => keys(mut v) }
 }
 
 /// The colours a multi-line editor draws with (`prim.EditInk`): text, placeholder, selection and
@@ -319,18 +362,20 @@ pub const FIELD_NOTE_H: f32 = 16.0
 /// The options of `labelled`: what a call may leave out, given by name at its end (`name: value`).
 /// Each is described at `labelled`.
 pub struct LabelledOpts {
+    /// Muted words under the control.
     hint: str = ""
+    /// What is wrong, in red, in place of the hint.
     error: str = ""
 }
 
-/// Draws a control below its `label`, with one line of text below the control. That line is `error`
-/// in `danger` when there is an error (it is also announced to a screen reader when it
-/// appears), otherwise `hint` in the muted colour, otherwise empty. The space of one line is
-/// reserved in every case, so nothing moves when a short error appears or disappears. A longer
-/// error wraps instead of being cut off. `body` draws the control, for example a `text_field` with
-/// `refused` set while there is an error, or a `select`.
+/// Draws a control below its `label`, a press on which gives the control the keyboard, with one line of
+/// text below the control. That line is `error` in `danger` when there is an error (it is also announced
+/// to a screen reader when it appears), otherwise `hint` in the muted colour, otherwise empty. The space
+/// of one line is reserved in every case, so nothing moves when a short error appears or disappears. A
+/// longer error wraps instead of being cut off. `body` draws the control, for example a `text_field` with
+/// `refused` set while there is an error, or a `select_of`.
 @inline
-pub fn labelled<Msg>(
+pub fn labelled<Msg: prim.Rooted + std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     label: str,
@@ -340,6 +385,10 @@ pub fn labelled<Msg>(
 ) {
     v.col(key, ui.Box { w: .Fill, gap: SPACE_2 }) { mut v =>
         v.text("label", label, text_style(mut v, t, TEXT_SM, t.faces.strong, t.ink))
+        v.on_click(prim.Rooted.root<Msg>(prim.RootMsg.Label { id: v.scope_id() }))
+        prim.pointer_only(mut v)
+        // The control has the name; twice would be once too many.
+        v.decorative()
         body(mut v)
         v.row("under", ui.Box { w: .Fill, min_h: FIELD_NOTE_H, align: .Center }) { mut v =>
             if !o.error.is_empty() {

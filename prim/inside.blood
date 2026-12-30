@@ -61,13 +61,11 @@ fn hears<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.Reply<Msg>) 
     }
 }
 
-/// Sends `left` when the keyboard leaves the field just declared. Other events go on to the field.
+/// Sends `left` when the keyboard leaves the field just declared: a field of `ui`'s own. Of a component of
+/// the kit `Root.left` tells. Other events go on to the field.
 ///
-/// Call it in a field's `keys` block. A form shows a field's error from then on:
-///
-///     text_field(mut v, "name", a.name, .None, t, send) { mut v => prim.on_leave(mut v, Msg.Left { k: .Name }) }
-///
-/// For a control that has no such block, ask `Root.left` in `update`.
+///     v.field("name", "Name", a.name, ui.FieldSpec {}, { move s => Msg.Name { s } })
+///     prim.on_leave(mut v, Msg.Left)
 @inline
 pub fn on_leave<Msg: std.Clone>(mut v: ui.View<Msg>, left: Msg) {
     hears(mut v, { move e => if e.kind is .Blur { ui.Reply.Send(left.clone()) } else { ui.Reply.Pass } })
@@ -185,18 +183,19 @@ priv fn end_words(w: Vec<str>, i: u64) -> Option<(u64, u64, u64)> {
     .Some((w[i].parse_u64() ?? 0, w[i + 1].parse_u64() ?? 0, w[i + 2].parse_u64() ?? 0))
 }
 
-/// The words of the tooltip left on node `id` (`tips`), as the last frame declared it.
-fn tip_text<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
+/// The words of the tooltip left on node `id` (`tooltip`), as the last frame declared it, and
+/// whether it has an arrow.
+fn tip_text<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> (str, bool) {
     let d = scene.slab.v.decl
-    let .Some(node) = d.find(id) else { return "" }
+    let .Some(node) = d.find(id) else { return ("", false) }
     for mk in d.marks {
         if mk.node == node && mk.extra == MARK_PRIM && mk.aux0 & TIP != 0u32 {
             let bytes: [u8] = d.bytes.view_of()
             let (lo, hi) = (mk.value_at.to_u64(), mk.value_at.to_u64() + mk.value_len.to_u64())
-            if hi <= bytes.len() { return std.text.from_utf8_lossy(bytes[lo..hi]) }
+            if hi <= bytes.len() { return (std.text.from_utf8_lossy(bytes[lo..hi]), mk.aux1 == 1u32) }
         }
     }
-    ""
+    ("", false)
 }
 
 /// The primitives' mark on node `id` as the last frame declared it: its bits and its stamp.
@@ -287,6 +286,13 @@ fn first_marked<Msg>(scene: ui.Scene<Msg>, bits: u32, root: ui.Id) -> ui.Id {
     ui.Id.none()
 }
 
+/// The stamp of the mark `bits` on node `id`; 0 when it has none.
+fn stamp_of<Msg>(scene: ui.Scene<Msg>, id: ui.Id, bits: u32) -> u32 {
+    let d = scene.slab.v.decl
+    for mk in d.marks { if mk.extra == MARK_PRIM && mk.aux0 == bits && d.id[mk.node.to_u64()] == id { return mk.aux1 } }
+    0u32
+}
+
 /// Whether `id` is `root` or is declared inside it, wherever their rectangles are.
 fn nested<Msg>(scene: ui.Scene<Msg>, id: ui.Id, root: ui.Id) -> bool {
     let d = scene.slab.v.decl
@@ -352,7 +358,7 @@ fn tab_stops<Msg>(scene: ui.Scene<Msg>, skip: ui.Id) -> Vec<(ui.Id, ui.Rect)> {
 /// catches presses under a panel (`catcher`) is left out.
 fn group_stops<Msg>(scene: ui.Scene<Msg>) -> Vec<Stop> {
     let d = scene.slab.v.decl
-    let groups: Vec<(u32, u32)> = [(mk.node, mk.aux0) for mk in d.marks if mk.extra == MARK_PRIM && mk.aux0 & GROUP != 0u32]
+    let groups: Vec<(u32, u32, u32)> = [(mk.node, mk.aux0, mk.aux1) for mk in d.marks if mk.extra == MARK_PRIM && mk.aux0 & GROUP != 0u32]
     let ids = [s.0 for s in tab_stops(scene, ui.Id.none()) if marked(scene, s.0).0 & CATCHES == 0u32]
     let out: Vec<Stop> = []
     for id in ids {
@@ -369,6 +375,7 @@ fn group_stops<Msg>(scene: ui.Scene<Msg>) -> Vec<Stop> {
                         current: marked(scene, id).0 & CURRENT != 0u32,
                         moves: if inner { .None } else { moves_of(groups[k].1) },
                         rtl: groups[k].1 & GROUP_RTL != 0u32,
+                        ends: groups[k].2 == 1u32,
                     }
                     break
                 }

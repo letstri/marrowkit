@@ -1,0 +1,79 @@
+namespace panes
+
+// The strip at the top of a window whose own title bar is hidden: a title, what the app puts beside it, and the three buttons
+// where the system gives none. It moves nothing by itself: each press is a message, which the app hands to the system (`native.System.act`).
+
+/// What each press on a `title_bar` sends.
+///
+///     TitleBarSends<Msg> { drag: Msg.Bar { act: .Drag }, double_click: Msg.Bar { act: .DoubleClick }, minimise: Msg.Bar { act: .Minimise }, zoom: Msg.Bar { act: .Zoom }, close: Msg.Bar { act: .Close } }
+@derive(Copy)
+pub struct TitleBarSends<Msg> {
+    /// The bar was pressed, beside its controls: the window goes with the pointer from here on.
+    drag: Msg,
+    /// The bar was pressed twice: what the system does then, a zoom mostly.
+    double_click: Msg,
+    /// The first of the three buttons.
+    minimise: Msg,
+    /// The middle one: the window fills the screen, or goes back.
+    zoom: Msg,
+    /// The last one.
+    close: Msg,
+}
+
+/// How the window is, which the strip is drawn by: `native.System.look` says it.
+@derive(Copy)
+pub struct TitleBarOpts {
+    /// What the system's own buttons take of the strip at its left end, in points.
+    left: f32 = 0.0,
+    /// The same at its right end.
+    right: f32 = 0.0,
+    /// The strip has the three buttons at its end, since the system draws none.
+    buttons: bool = true,
+    /// The window has the keyboard. Without it the title is muted.
+    key: bool = true,
+    /// The window fills the screen, so the middle button says that it goes back.
+    zoomed: bool = false,
+}
+
+/// A window's title bar, `h` points high and as wide as it is given. `title` is at its start, `sends` says what each press sends,
+/// `body` draws what stands after the title: a search field, a button.
+/// Pressed anywhere else it drags the window.
+@inline
+pub fn title_bar<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, title: str, move sends: TitleBarSends<Msg>, h: f32, t: Theme, body: |mut ui.View<Msg>| -> (), o: TitleBarOpts = TitleBarOpts {}) {
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v =>
+        v.describe(0u8, title)
+        window_grip(mut v, sends.drag.clone(), sends.double_click.clone())
+        v.row("line", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, align: .Center, pad: ui.Insets { left: std.f32.max(o.left, SPACE_6), right: std.f32.max(o.right, SPACE_3) } }) { mut v =>
+            v.text("title", title, text_style(mut v, t, TEXT_SM, t.faces.strong, if o.key { t.ink } else { t.muted }))
+            body(mut v)
+            v.spacer("rest", .Fill, .Fixed { pt: 0.0 })
+            if o.buttons {
+                v.row("window", ui.Box { w: .Hug, gap: SPACE_1, align: .Center }) { mut v =>
+                    v.describe(0u8, "Window")
+                    prim.group(mut v, .Some(prim.Arrows.Across))
+                    button(mut v, "minimise", "Minimise", .Some(sends.minimise.clone()), t, symbol: "minus", kind: .Ghost, size: .IconSm)
+                    button(mut v, "zoom", if o.zoomed { "Restore" } else { "Maximise" }, .Some(sends.zoom.clone()), t, symbol: if o.zoomed { "square.on.square" } else { "square" }, kind: .Ghost, size: .IconSm)
+                    button(mut v, "close", "Close", .Some(sends.close.clone()), t, symbol: "xmark", kind: .Ghost, size: .IconSm)
+                }
+            }
+        }
+    }
+}
+
+/// Makes the stack it is drawn in move the window, as a title bar does. Draw it first there: what comes after it lies over it and
+/// keeps its own presses. For the top of a sidebar, or any row of the app's.
+///
+/// `drag` is sent by a press and `double_click` by the second of two.
+///
+///     v.stack("top", ui.Box { w: .Fill, h: .Fixed { pt: H_BAR } }) { mut v =>
+///         window_grip(mut v, Msg.Bar { act: .Drag }, Msg.Bar { act: .DoubleClick })
+///         tabs(...)
+///     }
+pub fn window_grip<Msg: std.Clone>(mut v: ui.View<Msg>, move drag: Msg, move double_click: Msg) {
+    v.rect("grip", ui.Box { w: .Fill, h: .Fill })
+    prim.hears(mut v, { move e => if e.kind is .Down { button: .Left, clicks } {
+        ui.Reply.Send(if clicks == 2 { double_click.clone() } else { drag.clone() })
+    } else { ui.Reply.Pass } })
+    prim.pointer_only(mut v)
+    v.decorative()
+}

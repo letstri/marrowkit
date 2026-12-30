@@ -2,14 +2,14 @@ namespace everything
 
 // What folds, a card, avatars and a breadcrumb as an app has them.
 
-priv enum FoldMsg { Part { i: u64 }, More, Go { i: u64 }, Menu { e: prim.MenuMsg }, Do, Text { s: str }, Root { e: prim.RootMsg } }
+priv enum FoldMsg { Go { i: u64 }, Do, Text { s: str }, Root { e: prim.RootMsg } }
 
 impl prim.Rooted for FoldMsg {
     fn root(e: prim.RootMsg) -> FoldMsg { FoldMsg.Root { e: e.clone() } }
     fn as_root(m: FoldMsg) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
 }
 
-priv struct FoldApp { root: prim.Root = prim.Root {}, parts: ui.kit.AccordionState = ui.kit.AccordionState.new(3, .Single, true), more: bool = false, menu: prim.Menu = prim.Menu {}, crumbs: Vec<str> = ["Library", "Shelves", "Poetry", "Nineteenth century", "A long name of a book"], w: f32 = 300.0, did: Vec<str> = [], rtl: bool = false, light: bool = false }
+priv struct FoldApp { root: prim.Root = prim.Root {}, many: bool = false, firm: bool = false, more: Option<bool> = .None, asked: Vec<str> = [], no: bool = false, start: Vec<str> = [], shows: bool = true, crumbs: Vec<str> = ["Library", "Shelves", "Poetry", "Nineteenth century", "A long name of a book"], w: f32 = 300.0, did: Vec<str> = [], rtl: bool = false, light: bool = false }
 
 priv fn fold_page() -> ui.Id { ui.key("root").child("page") }
 
@@ -18,44 +18,50 @@ impl ui.App<FoldMsg> for FoldApp {
         let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
         let way = v.style(ui.Style { bg: .Some(t.paper), direction: if s.rtl { .RightToLeft } else { .Inherit } })
         v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, fold_layers(s), { move e => FoldMsg.Root { e: e.clone() } })
-            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
-                breadcrumb_with(mut v, "path", s.crumbs, s.w, s.menu, t, { move e => FoldMsg.Menu { e } }) { i => FoldMsg.Go { i } }
-                accordion(mut v, "faq", ["One", "Two", "A question so long that no line of it could ever hold all of it"], s.parts, s.w, t, { i => FoldMsg.Part { i } }) { mut v, i, _w => button(mut v, "in", "Inside $i", .Some(FoldMsg.Do), t, kind: .Outline) }
-                collapsible(mut v, "more", "More", s.more, s.w, t, .Some(FoldMsg.More)) { mut v, _w => button(mut v, "deep", "Deep", .Some(FoldMsg.Do), t, kind: .Outline) }
-                collapsible(mut v, "off", "Locked", false, s.w, t, Option<FoldMsg>.None) { mut _v, _w => }
+            prim.root(mut v, s.root, s.root.layers_held<FoldMsg>(), { move e => FoldMsg.Root { e } })
+            v.col("page", ui.Box { w: .Fixed { pt: s.w + SPACE_8 * 2.0 }, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
+                breadcrumb(mut v, "path", s.crumbs, s.w, s.root, t) { i => FoldMsg.Go { i } }
+                if s.shows {
+                    accordion_of(mut v, "faq", ["One", "Two", "A question so long that no line of it could ever hold all of it"], s.root, t, start: s.start.clone(), many: s.many, firm: s.firm) { mut v, i =>
+                        button(mut v, "in", "Inside $i", .Some(FoldMsg.Do), t, kind: .Outline)
+                        collapsible_of(mut v, "deeper $i", "Deeper $i", s.root, t) { mut _v => }
+                    }
+                }
+                collapsible_of(mut v, "more", "More", s.root, t, value: s.more) { mut v => button(mut v, "deep", "Deep", .Some(FoldMsg.Do), t, kind: .Outline) }
+                collapsible_of(mut v, "off", "Locked", s.root, t, live: false) { mut _v => }
                 card(mut v, "card", "A title long enough to go on to a second line of the card", s.w, t, text: "شرح طويل للبطاقة يمتد على أكثر من سطر واحد") { mut v, _w =>
                     card_foot(mut v, "foot") { mut v => button(mut v, "save", "Save", .Some(FoldMsg.Do), t) }
                 }
                 avatar_group(mut v, "team", ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Mary Shelley"], 2, AVATAR, t) { i => ui.ImageId { raw: if i == 1 { 7u32 } else { 0u32 } } }
             }
-            menu_with(mut v, "menu", s.menu, crumb_entries(s.crumbs), ui.Rect.new(0.0, 0.0, v.width(), v.vp().h), s.root, 180.0, t, { move e => FoldMsg.Menu { e } })
+            menus_own(mut v, s.root, t)
             if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
         }
     }
     fn on(mut s: FoldApp, m: FoldMsg, mut c: ui.Cmds<FoldMsg>) {
         match m {
-            .Part { i } => { let _ = s.parts.toggle(i) }
-            .More => s.more = !s.more,
             .Go { i } => s.did.push("go $i"),
-            .Menu { e } => if s.menu.on(e.clone(), crumb_entries(s.crumbs), mut s.root) is prim.MenuDid.Took { at, .. } { s.did.push("go $at") },
             .Do => s.did.push("do"),
             .Text { .. } => (),
-            .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
+            .Root { e } => {
+                let _ = s.root.on(e.clone(), mut c)
+                if s.root.took(e, "path") is .Some(at) { s.did.push("go $at") }
+                if s.root.changed<Vec<str>>(e, "faq") is .Some(open) {
+                    s.asked.push(std.text.join(open, ","))
+                    if s.no { s.root.refuse() }
+                }
+                if s.root.changed<bool>(e, "more") is .Some(on) && s.more is .Some(_) { s.more = .Some(on) }
+            }
         }
     }
-}
-
-priv fn fold_layers(s: FoldApp) -> Vec<prim.Layer<FoldMsg>> {
-    prim.layers([menu_layer(s.menu, ui.key("root"), "menu", { move e => FoldMsg.Menu { e } })])
 }
 
 priv fn fold_looped(mut p: probe.Page<FoldApp, FoldMsg>) {
     for _ in 0..4u64 {
         p.now_ns += 16000000
-        let layers = fold_layers(p.app.state)
+        let layers = p.app.state.root.held_layers<FoldMsg>(p.scene)
         let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        for m in out.sends(layers, { move e => FoldMsg.Root { e: e.clone() } }) { p.send(m.clone()) }
+        for m in out.sends(layers, { move e => FoldMsg.Root { e } }) { p.send(m.clone()) }
         p.redraw()
     }
 }
@@ -66,32 +72,128 @@ priv fn fold_open(move s: FoldApp) -> probe.Page<FoldApp, FoldMsg> {
     p
 }
 
+priv fn fold_at(key: str, i: str) -> ui.Id { fold_page().child(key).child(i).child("line") }
+priv fn fold_parts(p: probe.Page<FoldApp, FoldMsg>) -> str { std.text.join(p.app.state.root.value<Vec<str>>("faq") ?? [], ",") }
+
 test "accordion: a line opens its part and shuts the one before, by a press, Enter and Space, and the arrows do nothing" {
     let p = fold_open(FoldApp {})
-    let (one, two) = (accordion_line(fold_page(), "faq", 0), accordion_line(fold_page(), "faq", 1))
+    let (one, two) = (fold_at("faq", "One"), fold_at("faq", "Two"))
     p.focus(one)
     p.key(.Enter)
-    assert p.app.state.parts.is_open(0) && p.scene.focused() == one
-    assert probe.node(p.scene, one) is .Some(n) && n.flags & ui.EXPANDED != 0u8
+    assert fold_parts(p) == "One" && p.scene.focused() == one
+    assert probe.node(p.scene, one) is .Some(n) && n.flags & ui.EXPANDED != 0u8 && n.name == "One"
     // Tab goes into what is open, then to the next line.
     p.tab()
     assert p.scene.focused() == p.get(.Button, "Inside 0").id
     p.tab()
+    p.tab()
     assert p.scene.focused() == two
     for k in [ui.KeyIn.Down, ui.KeyIn.Up, ui.KeyIn.Home, ui.KeyIn.End, ui.KeyIn.Left] { p.key(k) }
-    assert p.scene.focused() == two && p.app.state.parts.is_open(0)
+    assert p.scene.focused() == two && fold_parts(p) == "One"
     p.key(.Space)
-    assert p.app.state.parts.is_open(1) && !p.app.state.parts.is_open(0)
+    assert fold_parts(p) == "Two"
     assert probe.node(p.scene, one) is .Some(n) && n.flags & ui.EXPANDED == 0u8
     p.click(p.get(.Button, "Two").id)
-    assert p.app.state.parts.open_count() == 0
+    assert fold_parts(p) == "" && p.app.state.asked == ["One", "Two", ""]
     // One that may not all close keeps its last.
-    let q = fold_open(FoldApp { parts: ui.kit.AccordionState.new(3, .Multiple, false) })
-    q.click(q.get(.Button, "One").id)
+    let q = fold_open(FoldApp { many: true, firm: true, start: ["One"] })
     q.click(q.get(.Button, "Two").id)
     q.click(q.get(.Button, "One").id)
     q.click(q.get(.Button, "Two").id)
-    assert q.app.state.parts.is_open(1) && q.app.state.parts.open_count() == 1
+    assert fold_parts(q) == "Two"
+}
+
+priv fn deeper(a: FoldApp) -> Option<bool> { a.root.value<bool>("deeper 0") }
+
+test "a value the root keeps: refused, set, forgotten, kept in what is shut, and gone with its place" {
+    let p = fold_open(FoldApp { no: true })
+    p.click(fold_at("faq", "One"))
+    assert p.app.state.asked == ["One"] && fold_parts(p) == ""
+    p.app.state.no = false
+    p.click(fold_at("faq", "One"))
+    p.click(p.get(.Button, "Deeper 0").id)
+    fold_looped(mut p)
+    assert deeper(p.app.state) == .Some(true)
+    // Its part is shut, and it is not drawn: it is kept.
+    p.click(fold_at("faq", "One"))
+    fold_looped(mut p)
+    assert probe.find(p.scene, .Button, "Deeper 0") is .None && deeper(p.app.state) == .Some(true)
+    p.app.state.root.set("faq", ["One"].to_vec())
+    p.redraw()
+    assert p.get(.Button, "Deeper 0").flags & ui.EXPANDED != 0u8
+    p.app.state.root.forget("deeper 0")
+    p.redraw()
+    fold_looped(mut p)
+    assert deeper(p.app.state) == .Some(false)
+    p.click(p.get(.Button, "Deeper 0").id)
+    // The page no longer has the accordion: its values go, and it starts over when it is back.
+    p.app.state.shows = false
+    fold_looped(mut p)
+    assert p.app.state.root.value<Vec<str>>("faq") is .None && deeper(p.app.state) is .None
+    p.app.state.shows = true
+    fold_looped(mut p)
+    assert fold_parts(p) == "" && p.app.state.root.value<bool>("off") == .Some(false)
+}
+
+/// A long list whose rows fold, on a screen that can be left.
+priv struct FarApp { root: prim.Root = prim.Root {}, shows: bool = true }
+
+impl ui.App<FoldMsg> for FarApp {
+    fn draw(s: FarApp, mut v: ui.View<FoldMsg>) {
+        let t = Theme.dark().rooted(s.root)
+        v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            prim.root(mut v, s.root, [], { move e => FoldMsg.Root { e } })
+            if s.shows {
+                virtual_list(mut v, "far", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 200.0 } }, s.root, 500, 200.0, t) { mut v, i =>
+                    v.col("$i", ui.Box { h: .Fixed { pt: ROW_H } }) { mut v => collapsible_of(mut v, "row $i", "Row $i", s.root, t) { mut _v => } }
+                }
+            }
+        }
+    }
+    fn on(mut s: FarApp, m: FoldMsg, mut c: ui.Cmds<FoldMsg>) { if m is .Root { e } { let _ = s.root.on(e.clone(), mut c) } }
+}
+
+priv fn far_turn(mut p: probe.Page<FarApp, FoldMsg>) {
+    p.now_ns += 16000000
+    let _ = p.app.state.root.frame<FoldMsg>(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, [], ui.Id.none())
+    p.redraw()
+}
+
+test "a value held in a row of a long list is kept while the row is out of sight, and goes with the list" {
+    let p = probe.open(FarApp {}, 300.0, 300.0)
+    far_turn(mut p)
+    p.click(p.get(.Button, "Row 1").id)
+    far_turn(mut p)
+    assert p.app.state.root.value<bool>("row 1") == .Some(true)
+    p.wheel(50.0, 50.0, 8000.0)
+    for _ in 0..3u64 { far_turn(mut p) }
+    assert probe.find(p.scene, .Button, "Row 1") is .None && p.app.state.root.value<bool>("row 1") == .Some(true)
+    p.wheel(50.0, 50.0, -8000.0)
+    for _ in 0..3u64 { far_turn(mut p) }
+    assert p.get(.Button, "Row 1").flags & ui.EXPANDED != 0u8
+    p.app.state.shows = false
+    p.redraw()
+    far_turn(mut p)
+    assert p.app.state.root.value<bool>("row 1") is .None
+}
+
+test "what one message brings on screen and gives the keyboard to has it" {
+    let p = probe.open(FarApp { shows: false }, 300.0, 300.0)
+    far_turn(mut p)
+    p.app.state.shows = true
+    p.app.state.root.give_to("row 1")
+    p.redraw()
+    far_turn(mut p)
+    assert p.app.state.root.wanted() == p.get(.Button, "Row 1").id
+}
+
+test "a value the app gives changes when the app takes it, and is not kept" {
+    let p = fold_open(FoldApp { more: .Some(false) })
+    p.click(p.get(.Button, "More").id)
+    assert p.app.state.more == .Some(true) && p.get(.Button, "More").flags & ui.EXPANDED != 0u8
+    p.app.state.more = .Some(false)
+    fold_looped(mut p)
+    assert p.get(.Button, "More").flags & ui.EXPANDED == 0u8 && p.app.state.root.value<bool>("more") == .Some(false)
 }
 
 test "collapsible: what it folds is built only while it shows, and one with no message is disabled" {
@@ -118,7 +220,7 @@ test "breadcrumb: places are buttons and the page is not; those hidden are in th
     p.key(.Down)
     p.key(.Enter)
     assert p.app.state.did == ["go 0", "go 2"]
-    assert !p.app.state.menu.open()
+    assert !p.app.state.root.menu("path").open()
     // Room for all, none hidden; nothing at all, nothing drawn; one place, the page alone.
     let wide = probe.open(FoldApp { w: 800.0 }, 860.0, 640.0)
     assert probe.node(wide.scene, dots) is .None && probe.find(wide.scene, .Button, "Nineteenth century") is .Some(_)
@@ -129,9 +231,9 @@ test "breadcrumb: places are buttons and the page is not; those hidden are in th
 test "parts: every one stays within its width, narrow, long and from right to left" {
     for rtl in [false, true] {
         for w in [120.0f32, 180.0, 300.0] {
-            let p = fold_open(FoldApp { w, rtl, more: true })
+            let p = fold_open(FoldApp { w, rtl, more: .Some(true) })
             let row = p.scene.rect_of(fold_page().child("path")) ?? ui.Rect.zero()
-            for key in [fold_page().child("path").index(0), fold_page().child("path").index(4), crumb_more(fold_page(), "path"), fold_page().child("card").child("head"), accordion_line(fold_page(), "faq", 2).child("name")] {
+            for key in [fold_page().child("path").index(0), fold_page().child("path").index(4), crumb_more(fold_page(), "path"), fold_page().child("card").child("head"), fold_at("faq", "A question so long that no line of it could ever hold all of it").child("name")] {
                 if p.scene.rect_of(key) is .Some(r) { assert r.x >= row.x - 0.5 && r.x + r.w <= row.x + w + 0.5 }
             }
         }
@@ -161,4 +263,78 @@ test "avatar: a group says who it shows and how many more, once, and a picture s
     assert probe.node(p.scene, first) is .None
     assert p.scene.rect_of(first.child("mid")) is .Some(_) && p.scene.rect_of(first.child("picture")) is .None
     assert p.scene.rect_of(second.child("mid")) is .None && p.scene.rect_of(second.child("picture")) is .Some(_)
+}
+
+/// How tall what is folded under "More" is now, 0 with nothing of it there.
+priv fn fold_tall(p: probe.Page<FoldApp, FoldMsg>) -> f32 { (p.scene.rect_of(fold_page().child("more").child("body")) ?? ui.Rect.zero()).h }
+
+/// One frame of the window's loop, 16 ms on.
+priv fn fold_frame(mut p: probe.Page<FoldApp, FoldMsg>) {
+    p.advance(16)
+    let layers = p.app.state.root.held_layers<FoldMsg>(p.scene)
+    let _ = p.app.state.root.frame_values(p.scene)
+    let _ = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
+    p.redraw()
+}
+
+test "collapsible: it opens by its height, turns round on the way, and is there at once under Reduce Motion" {
+    let p = fold_open(FoldApp {})
+    p.scene.prefer(.Full)
+    let line = p.get(.Button, "More").id
+    p.click(line)
+    let tall: f32 = 0.0
+    for _ in 0..5u64 {
+        fold_frame(mut p)
+        assert fold_tall(p) >= tall
+        tall = fold_tall(p)
+    }
+    assert tall > 0.0
+    // Shut on the way: it goes back from there, never further.
+    p.click(line)
+    fold_frame(mut p)
+    fold_frame(mut p)
+    let was = fold_tall(p)
+    for _ in 0..40u64 {
+        fold_frame(mut p)
+        assert fold_tall(p) <= was
+        was = fold_tall(p)
+    }
+    assert probe.find(p.scene, .Button, "Deep") is .None
+    // Open to its end it is as tall as what it holds, and grows with it.
+    p.click(line)
+    for _ in 0..40u64 { fold_frame(mut p) }
+    let whole = fold_tall(p)
+    assert whole > tall && p.scene.rect_of(fold_page().child("more").child("body").child("in")) is .Some(b) && b.h == whole
+    p.scene.prefer(.Reduced)
+    p.click(line)
+    fold_frame(mut p)
+    assert probe.find(p.scene, .Button, "Deep") is .None
+}
+
+/// Controls with a list of their own, in a row with others.
+@derive(Copy)
+priv struct RowApp {}
+
+impl ui.App<FoldMsg> for RowApp {
+    fn draw(_s: RowApp, mut v: ui.View<FoldMsg>) {
+        let (t, r) = (Theme.dark(), prim.Root {})
+        v.row("row", ui.Box { gap: SPACE_2 }) { mut v =>
+            select_of(mut v, "kind", "Kind", ["Notes", "Pictures"], 96.0, r, t)
+            button(mut v, "one", "One", .None, t)
+            menu_of(mut v, "more", "More", [prim.Entry { key: "copy", label: "Copy" }], r, t)
+            button(mut v, "two", "Two", .None, t)
+            combobox_of(mut v, "file", "File", ["Notes"], 96.0, r, t)
+            button(mut v, "three", "Three", .None, t)
+        }
+    }
+    fn on(mut _s: RowApp, _m: FoldMsg, mut _c: ui.Cmds<FoldMsg>) {}
+}
+
+test "a control's hidden rows take no gap of the row it stands in" {
+    let p = probe.open(RowApp {}, 900.0, 60.0)
+    let row = ui.key("row")
+    let at: Vec<ui.Rect> = []
+    for key in ["kind", "one", "more", "two", "file", "three"] { if p.scene.rect_of(row.child(key)) is .Some(b) { at.push(b) } }
+    assert at.len() == 6 && at[0].w == 96.0 && at[4].w == 96.0
+    for i in 1..6u64 { assert (at[i].x - at[i - 1].x - at[i - 1].w - SPACE_2).abs() < 0.01 }
 }

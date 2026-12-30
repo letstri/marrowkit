@@ -26,6 +26,8 @@ priv enum Var {
     Struct { items: Vec<Var> }
     /// A value that brings its type with it. There is always one.
     Any { v: Vec<Var> }
+    /// The one descriptor that goes beside the message (`bus_hand`).
+    Handle
 }
 
 priv fn text_var(s: str) -> Var { .Str { s: s.clone() } }
@@ -52,6 +54,7 @@ priv fn type_of(v: Var) -> str {
         .Pair { kv } => "{${types_of(kv)}}"
         .Struct { items } => "(${types_of(items)})"
         .Any { .. } => "v"
+        .Handle => "h"
     }
 }
 priv fn types_of(all: [Var]) -> str {
@@ -110,6 +113,8 @@ priv fn put_var(mut out: std.bytes.Bytes, v: Var) {
         .Pair { kv } => { pad(mut out, 8); for i in kv { put_var(mut out, i) } }
         .Struct { items } => { pad(mut out, 8); for i in items { put_var(mut out, i) } }
         .Any { v: one } => { put_type(mut out, type_of(one[0])); put_var(mut out, one[0]) }
+        // Which of them it is: the first.
+        .Handle => { pad(mut out, 4); out.push_u32_le(0) }
     }
 }
 
@@ -246,6 +251,7 @@ priv fn mail_bytes(m: Mail) -> std.bytes.Bytes {
     for f in [(1u8, m.path.clone()), (2, m.face.clone()), (3, m.member.clone()), (4, m.error.clone()), (6, m.to.clone())] {
         if !f.1.is_empty() { fields.push(.Struct { items: [Var.Byte { n: f.0 }, any(if f.0 == 1 { .Path { s: f.1.clone() } } else { text_var(f.1) })] }) }
     }
+    if m.body.any(|v| v is .Handle) { fields.push(.Struct { items: [Var.Byte { n: 9 }, any(.U32 { n: 1 })] }) }
     if m.reply != 0 { fields.push(.Struct { items: [Var.Byte { n: 5 }, any(.U32 { n: m.reply })] }) }
     put_var(mut out, .List { of: "(yv)", items: move fields })
     let types = types_of(m.body)
@@ -357,11 +363,12 @@ priv fn bus_open(path: str) -> Bus needs { std.sys.Unix, std.sys.Net, std.sys.Cl
     if path.is_empty() { return b }
     b.raw = try { std.os.into_raw(std.sys.Unix.connect(path)?) } catch { std.sys.IoError { .. } => return b }
     // The socket itself says who this is, so nothing is told: the daemon asks, and is answered with nothing.
-    if !bus_write(mut b, std.bytes.of_str("\0AUTH EXTERNAL\r\nDATA\r\nBEGIN\r\n")) { return b }
+    if !bus_write(mut b, std.bytes.of_str("\0AUTH EXTERNAL\r\nDATA\r\nNEGOTIATE_UNIX_FD\r\nBEGIN\r\n")) { return b }
     let until = std.sys.Clock.now() + SOON
     while true {
-        // Its words end with the line that says OK; what follows is mail.
-        if find_line(b.part, "OK ") is .Some(end) { b.part = b.part[end..b.part.len()].to_vec(); break }
+        // Its words end with whether a descriptor can be handed over; what follows is mail.
+        let said: Option<u64> = if find_line(b.part, "AGREE_UNIX_FD") is .Some(n) { .Some(n) } else { find_line(b.part, "ERROR") }
+        if said is .Some(end) { b.part = b.part[end..b.part.len()].to_vec(); break }
         if find_line(b.part, "REJECTED") is .Some(_) || std.sys.Clock.now() > until || !bus_read(mut b) { bus_close(mut b); return b }
     }
     if bus_ask(mut b, bus_call("Hello", [])) is .Some(m) { b.name = word_of(nth_var(m, 0)) } else { bus_close(mut b) }
@@ -436,10 +443,37 @@ priv fn bus_send(mut b: Bus, move m: Mail) -> u32 needs { std.sys.Net } {
     b.serial
 }
 
+/// Sends a message that has a `Var.Handle`, with the descriptor `fd` beside it, and answers the message's number.
+priv fn bus_hand(mut b: Bus, move m: Mail, fd: i32) -> u32 needs { Desk } {
+    b.serial += 1
+    m.serial = b.serial
+    let body = mail_bytes(m)
+    // C's `msghdr`, what it points at, and the bytes themselves, in one piece of memory.
+    let at = Desk.room(1, 96 + body.len())
+    if at == 0 || b.raw < 0 { Desk.free(at); return 0 }
+    let head = std.bytes.Bytes.new()
+    // No address; one piece of bytes; 24 bytes beside them; no flags.
+    for n in [0u64, 0, at + 56, 1, at + 72, 24, 0] { head.push_u64_le(n) }
+    // Where the bytes are, and how many.
+    for n in [at + 96, body.len()] { head.push_u64_le(n) }
+    // Beside them: its size, then SOL_SOCKET and SCM_RIGHTS, which are both 1, and the descriptor.
+    head.push_u64_le(20)
+    for n in [1u32, 1, fd.cast_unsigned(), 0] { head.push_u32_le(n) }
+    let _ = Desk.put(at, head)
+    let _ = Desk.put(at + 96, body)
+    // A message this small goes whole or not at all.
+    let sent = Desk.send_message(b.raw, at, 0x4000)
+    Desk.free(at)
+    if sent == body.len().to_i64() { b.serial } else { 0 }
+}
+
 /// Sends a call and waits for its answer. `.None` when none came; an error is an answer of the kind `Error`.
 priv fn bus_ask(mut b: Bus, move m: Mail) -> Option<Mail> needs { std.sys.Net, std.sys.Clock } {
     if b.raw < 0 { return .None }
-    let serial = bus_send(mut b, move m)
+    bus_answer(mut b, bus_send(mut b, move m))
+}
+/// Waits for the answer to the call `serial`.
+priv fn bus_answer(mut b: Bus, serial: u32) -> Option<Mail> needs { std.sys.Net, std.sys.Clock } {
     let until = std.sys.Clock.now() + SOON
     let from: u64 = 0
     while true {

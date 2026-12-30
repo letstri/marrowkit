@@ -26,6 +26,7 @@ pub fn row_surface(t: Theme, live: bool, lit: bool) -> ui.Style {
 ///
 /// `ui` draws a focused control as pressed. Focus can stay on a row after the pointer has moved
 /// the highlight elsewhere, and that row must not look pressed.
+/// `live`: whether it can be taken.
 pub fn lit_surface(t: Theme, live: bool, lit: bool) -> ui.Style {
     ui.Style { hover_bg: .None, pressed_bg: if live && lit { .Some(t.chosen()) } else { .None }, ..row_surface(t, live, lit) }
 }
@@ -36,7 +37,7 @@ pub const ROW_PAD: f32 = 10.0
 /// What a list row shows.
 ///
 /// On one line: a leading icon (`symbol`, an SF Symbol name or ""), the `name`, and a muted
-/// `detail` after it. At the end, any of: a keyboard shortcut (`keys`), a value (`end`), a status
+/// `detail` after it. At the end, any of: a keyboard shortcut (`shortcut`), a value (`end`), a status
 /// mark (`mark`), an icon (`tail`) or a check mark (`checked`). With `under`, a second muted line
 /// appears below the name.
 ///
@@ -47,19 +48,29 @@ pub const ROW_PAD: f32 = 10.0
 /// `lit` marks the highlighted row. A row that is not `live` is dimmed and does nothing.
 @derive(Eq, Show)
 pub struct Row {
+    /// The icon before its words, by name; "" for none.
     symbol: str = "",
+    /// A box for a check, empty or not.
     check: Option<ui.kit.CheckState> = .None,
+    /// Its words.
     name: str,
+    /// Muted words after its name.
     detail: str = "",
-    keys: str = "",
+    /// The keys that do the same, at its end.
+    shortcut: Vec<keys.Chord> = [],
+    /// Muted words at its end.
     end: str = "",
     /// What a screen reader says after the name when the row means more than it shows. Use it for
     /// `end` when the figures alone are not clear ("12 lines added, 4 removed, uncommitted" for
     /// "+12 −4"), or for what a panel next to the row says about it.
     end_said: str = "",
+    /// The icon at its end, by name; "" for none.
     tail: str = "",
+    /// A check mark at its end.
     checked: bool = false,
+    /// It is the highlighted one.
     lit: bool = false,
+    /// Off, it is dimmed and takes no input.
     live: bool = true,
     /// A row that is not part of its list's highlight, such as a Back row above a field. It gets a
     /// flat `accent` fill under the pointer, like a button. All other rows are filled only while
@@ -75,6 +86,7 @@ pub struct Row {
     /// How far the row's text is indented (for a tree), and the state flags a screen reader gets
     /// along with its text (`ui.SELECTED`, …).
     indent: f32 = 0.0,
+    /// The flags a screen reader gets with its words (`ui.SELECTED` and the like).
     state: u8 = 0,
     /// Whether the row's keys are handled by its list (`listbox`). Enter and Space then press
     /// nothing on the row itself.
@@ -93,12 +105,16 @@ pub struct Row {
     /// the detail (a warning's detail is not highlighted, because its colour would not be readable
     /// on the highlight) and `under_found` for the line `under`.
     found: Vec<prim.Lit> = [],
+    /// The letters of `detail` a search found.
     detail_found: Vec<prim.Lit> = [],
+    /// The letters of `under` a search found.
     under_found: Vec<prim.Lit> = [],
 }
 
 /// Fits a row's detail text into `w`. A path is truncated in the middle. A comma-separated list
 /// ("Live · Alpha One, Beta") drops whole items from its end before anything is cut.
+/// `text`: the words.
+/// `font`: the face they are set in.
 pub fn fit_detail<Msg: std.Clone>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
     if v.measure_text(text, font) <= w { return text.clone() }
     if text.contains("/") { return prim.ellipsize_middle(mut v, text, font, w) }
@@ -120,9 +136,21 @@ pub fn fit_detail<Msg: std.Clone>(mut v: ui.View<Msg>, text: str, font: ui.Font,
 /// A row's status mark (`Row.mark`): a spinner, a check, a warning, a square for what was stopped, or
 /// nothing.
 @derive(Copy, Eq, Show)
-pub enum RowMark { None, Working, Done, Failed, Stopped }
+pub enum RowMark {
+    /// No mark.
+    None
+    /// A spinner.
+    Working
+    /// A check.
+    Done
+    /// A red cross.
+    Failed
+    /// A square.
+    Stopped
+}
 
 /// Draws a row's status mark in its slot.
+/// `m`: which mark.
 pub fn row_mark<Msg: std.Clone>(mut v: ui.View<Msg>, m: RowMark, t: Theme) {
     match m {
         RowMark.Working => spinner(mut v, "mark", 12.0, t.muted, t),
@@ -154,6 +182,7 @@ const ROW_ICON_W: f32 = 16.0 + ROW_GAP
 ///
 /// The name and the detail are truncated to the space the end of the row leaves. A click sends
 /// `msg`. A `lit` row is filled. A row with a `share` shows it as a gauge.
+/// `i`: its place in the list.
 pub fn list_row<Msg: std.Clone>(mut v: ui.View<Msg>, i: u64, r: Row, move msg: Option<Msg>, w: f32, t: Theme) {
     aside_row(mut v, i, r, msg, .None, "", w, t)
 }
@@ -161,6 +190,7 @@ pub fn list_row<Msg: std.Clone>(mut v: ui.View<Msg>, i: u64, r: Row, move msg: O
 /// A `list_row` with a button at its end, shown on hover, while the row is `lit`, or while focus
 /// is inside the row. The button replaces the row's end icon, sends `aside` and has the
 /// accessible name `aside_name`. (A "remove" button on a list item, for example.)
+/// `i`: its place in the list.
 pub fn aside_row<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     i: u64,
@@ -178,6 +208,9 @@ pub fn aside_row<Msg: std.Clone>(
 ///
 /// The toggle sends `toggle`, shows the icon `symbol`, has the accessible name `toggle_name`,
 /// and keeps its pressed fill while `on`.
+/// `i`: its place in the list.
+/// `aside`: what the button at its end sends.
+/// `aside_name`: what that button is called.
 pub fn toggle_row<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     i: u64,
@@ -194,13 +227,12 @@ pub fn toggle_row<Msg: std.Clone>(
 ) {
     let click = r.live && msg is .Some(_)
     let has_aside = aside is .Some(_)
-    let toggle_w = if toggle is .Some(_) { H_SM + BUTTON_GAP } else { 0.0 }
-    // The row keeps its hover fill while the pointer is on its button (`inherit_hover`).
-    let style = v.style(ui.Style {
+    let toggle_w = if toggle is .Some(_) { H_XS + SPACE_2 } else { 0.0 }
+    let look = ui.Style {
         opacity: if r.live { 1.0 } else { t.dim() },
-        inherit_hover: has_aside,
         ..if r.loose { row_surface(t, click, r.lit) } else { lit_surface(t, click, r.lit) }
-    })
+    }
+    let style = v.style(if has_aside { unfilled(look) } else { look })
     let name_font = ui.Font.sized(TEXT_MD, t.faces.text)
     let detail_font = ui.Font.sized(TEXT_SM, t.faces.text)
     let end_font = ui.Font.sized(TEXT_SM, t.faces.digits)
@@ -210,9 +242,9 @@ pub fn toggle_row<Msg: std.Clone>(
     let icon_w = r.indent + if r.symbol.is_empty() && r.check is .None { 0.0 } else { ROW_ICON_W }
     let room = w - MENU_ROW_PAD * 2.0 - ROW_GAP - icon_w
         - (if r.share >= 0.0 { SHARE_W + ROW_GAP } else { 0.0 })
-        - (if r.keys.is_empty() { 0.0 } else { keys_width(mut v, r.keys, t) + ROW_GAP })
+        - (if r.shortcut.is_empty() { 0.0 } else { keys_width(mut v, r.shortcut, t) + ROW_GAP })
         - (if r.end.is_empty() { 0.0 } else { v.measure_text(r.end, end_font) + ROW_GAP })
-        - (if r.mark == RowMark.None { 0.0 } else { H_SM + ROW_GAP })
+        - (if r.mark == RowMark.None { 0.0 } else { H_XS + ROW_GAP })
         - (if r.tail.is_empty() && !has_aside { 0.0 } else { 12.0 + ROW_GAP + toggle_w })
         - (if r.checked { 12.0 + ROW_GAP } else { 0.0 })
     // A name that contains a path keeps both ends of the path ("Go to /home/…/app").
@@ -237,6 +269,7 @@ pub fn toggle_row<Msg: std.Clone>(
         if r.check is .Some(state) { v.describe_switch(state is .Checked) }
         let mixed = if r.check is .Some(.Indeterminate) { ", mixed" } else { "" }
         v.describe(r.state, if tall { "${r.name}, ${r.under}$mixed" } else if r.share >= 0.0 { std.text.join([x.clone() for x in [r.name.clone(), detail.clone(), r.end.clone()] if !x.is_empty()], ", ") } else if !r.end_said.is_empty() { "${r.name}, ${r.end_said}$mixed" } else { "${r.name}$mixed" })
+        if has_aside { hover_fill(mut v, look) }
         if tall {
             v.row("under", ui.Box {
                 w: .Fill,
@@ -283,18 +316,18 @@ pub fn toggle_row<Msg: std.Clone>(
             if !r.end.is_empty() { v.text("end", r.end, text_style(mut v, t, TEXT_SM, t.faces.digits, t.muted)) }
             if r.mark != RowMark.None {
                 v.row("mark", ui.Box {
-                    w: .Fixed { pt: H_SM },
-                    h: .Fixed { pt: H_SM },
+                    w: .Fixed { pt: H_XS },
+                    h: .Fixed { pt: H_XS },
                     align: .Center,
                     justify: .Center,
                 }) { mut v => row_mark(mut v, r.mark, t) }
             }
             if r.share >= 0.0 { gauge(mut v, "share", r.share, SHARE_W, t.muted, t) }
-            if !r.keys.is_empty() { keys_label(mut v, "keys", r.keys, t) }
+            if !r.shortcut.is_empty() { keys_label(mut v, "keys", r.shortcut, t) }
             if move aside is .Some(m) {
                 v.stack("aside", ui.Box {
                     w: .Fixed { pt: 12.0 + toggle_w },
-                    h: .Fixed { pt: H_SM },
+                    h: .Fixed { pt: H_XS },
                     align: .Center,
                     justify: .End,
                 }) { mut v =>
@@ -316,14 +349,14 @@ pub fn toggle_row<Msg: std.Clone>(
                         style: v.style(if shown { ui.Style { inherit_hover: true } } else { shown_on_hover(ui.Style {}) }),
                         w: .Fill,
                         h: .Fill,
-                        gap: BUTTON_GAP,
+                        gap: SPACE_2,
                         align: .Center,
                         justify: .End,
                     }) { mut v =>
                         if move toggle is .Some(k) {
-                            button_as(mut v, "toggle", symbol, toggle_name, "", .Ghost, .IconSm, State { on: .Some(on) }, .Some(move k), t)
+                            button_as(mut v, "toggle", symbol, toggle_name, "", .Ghost, .IconXs, State { on: .Some(on) }, .Some(move k), t)
                         }
-                        button_as(mut v, "button", r.aside_symbol, aside_name, "", .Ghost, .IconSm, State {}, .Some(move m), t)
+                        button_as(mut v, "button", r.aside_symbol, aside_name, "", .Ghost, .IconXs, State {}, .Some(move m), t)
                     }
                 }
             } else if !r.tail.is_empty() { icon(mut v, "tail", r.tail, t.muted, box: 12.0, pt: 10.0, hover: .Some(lit_ink)) }

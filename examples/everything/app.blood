@@ -7,39 +7,19 @@ namespace everything
 pub enum Msg {
     /// Show one section alone, or all of them (0).
     Only { n: u64 }
-    /// Another look for everything (looks.blood).
-    Look { i: u64 }
     /// A button that only has to be pressed: the toast says which.
     Pressed { name: str }
-    Check
-    Online
-    Size { i: u64 }
-    Style { i: u64 }
-    Density { i: u64 }
-    Name { s: str }
-    City { s: str }
-    /// The city was left: its error may show.
-    CityLeft
-    Copies { e: prim.NumberMsg }
-    Note { m: prim.LinesMsg }
-    Volume { m: prim.SliderMsg }
-    Stay { m: prim.CalendarMsg }
-    Settings
-    Done
-    Delete
     Commands
     Save
+    /// A toast of a kind; the one that loads ends as `Sent`; an archived note comes back by the toast's action.
+    Tell { kind: prim.ToastKind }
+    Sent
+    Archive
+    File { i: u64 }
     Tab { i: u64 }
     CloseTab { i: u64 }
-    Panel { i: u64 }
-    Part { i: u64 }
-    More
     Go { i: u64 }
-    Days { e: prim.ListMsg }
-    Files { e: prim.ListMsg }
     Row { i: u64 }
-    Rows { m: prim.TableMsg }
-    Width { e: prim.DividerMsg }
     Dock { e: prim.DockMsg }
     Text { m: MarkdownMsg }
     /// What is loaded from elsewhere (loads.blood).
@@ -49,6 +29,9 @@ pub enum Msg {
     /// The two forms (forms.blood).
     Sign { m: SignMsg }
     Server { m: ServerMsg }
+    /// What the keys say (shortcuts.blood), and what one of them did.
+    Keys { m: keys.MapMsg }
+    Did { what: str }
     /// What the kit's own parts say.
     Kit { e: prim.RootMsg }
 
@@ -56,11 +39,13 @@ pub enum Msg {
     Press { what: Do }
     // What the system answers with: each was named when something was asked of it (calls.blood).
     // sample: messages
-    New
+    New { from: str }
+    Edit { from: str }
     NoneChosen
     TrayPressed
     Lunch
     Reply
+    NotToday
     Opened
     Saved
     Pasted
@@ -68,6 +53,10 @@ pub enum Msg {
     Token
     Anywhere
     // end
+    /// A press on the window's own title bar.
+    Bar { act: native.Act }
+    /// Three seconds went by.
+    Due { what: Do }
     /// What the system says by itself.
     Heard { event: native.Event }
 }
@@ -84,12 +73,17 @@ pub struct App {
     system: native.System<Msg> = native.idle(ID),
     /// There are changes that are not saved.
     edited: bool = false,
+    on_top: bool = false,
+    /// What a button does in three seconds.
+    soon: Option<Soon> = .None,
     /// What came back in each part of the system, the newest last.
     said: Vec<(Part, str)> = [],
     /// Where the last button pressed is, which is where a refusal is said.
     last: Part = Part.Facts,
     /// A file made to be tried on: shown, opened, copied and thrown away.
     file: str = "",
+    /// The picture of the tray's icon.
+    icon: str = "",
     // end
     /// The window is closing: the loop lets go of the system and ends (main.blood).
     leaving: bool = false,
@@ -98,36 +92,15 @@ pub struct App {
     only: u64 = 0,
     /// Which of `LOOKS` everything has.
     look: u64 = 0,
-    side: prim.Sidebar = prim.Sidebar { edge: prim.Divider { size: 220.0 } },
-    remember: ui.kit.CheckState = ui.kit.CheckState.Unchecked,
-    online: bool = false,
-    size: u64 = 1,
-    style: Vec<bool> = [true, false, false],
-    density: u64 = 1,
-    name: str = "",
+    // What a component keeps itself has no field here. These are what the app needs for something else.
     city: str = "",
+    file_at: u64 = 1,
     /// When the city's error shows. A form of one field names it with nothing.
     town: form.Form<()> = form.Form {},
-    copies: prim.Number = prim.Number.of(1.0),
-    note: prim.Lines = prim.Lines {},
-    volume: prim.Slider = prim.Slider.of(40.0),
-    paper: Option<u64> = .None,
-    bird: prim.Combo = birds(),
-    due: prim.DatePicker = due_from(),
-    stay: prim.Calendar = stay_from(),
-    find: prim.Command = prim.Command {},
     tabs: Vec<str> = ["Overview", "Activity", "Billing"],
     tab: u64 = 0,
-    panel: u64 = 0,
-    parts: ui.kit.AccordionState = ui.kit.AccordionState.new(2, .Single, true),
-    more: bool = false,
     path: Vec<str> = ["Library", "Shelves", "Poetry", "Nineteenth century", "Sonnets"],
-    days: prim.Listing = prim.Listing {},
-    files: prim.Listing = prim.Listing {},
-    open: Vec<u64> = [0],
     seen: Vec<Vec<str>> = [["Heron", "12"], ["Wren", "4"], ["Kite", "7"]],
-    rows: prim.Table = prim.Table.of(3, .Many),
-    width: prim.Divider = prim.Divider { size: 200.0 },
     tiles: prim.Tiles = prim.Tiles { groups: [prim.Group { id: 1, tabs: ["Notes", "Plan", "Later"] }] },
     text: Markdown = Markdown.of("A text with **strong** words, `code`, and [a link](https://marrowkit.com).\n\n- one\n- two"),
     loads: async.Cache<Want, Got> = async.Cache {},
@@ -135,81 +108,60 @@ pub struct App {
     viewing: bool = false,
     sign: Signing = Signing {},
     server: Serving = Serving {},
+    /// The person's own keys.
+    keys: keys.Map = keys.Map {},
+    did: str = "",
 }
 
-pub fn file_rows() -> Vec<prim.Entry> {
-    [prim.Entry { label: "New", shortcut: "⌘N" }, prim.Entry { label: "Pinned", kind: .Check { on: true } }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
-}
-pub fn paper_rows() -> Vec<prim.Entry> { [prim.Entry { label: "A4" }, prim.Entry { label: "A5" }, prim.Entry { label: "Letter" }] }
-pub fn acts(_on: str) -> Vec<prim.Entry> { [prim.Entry { label: "Open" }, prim.Entry { label: "Copy path" }, prim.Entry { label: "Delete", destructive: true }] }
-pub const COPIES: prim.Steps = prim.Steps { least: 1.0, most: 99.0 }
-pub const LIST_ROOM: prim.Room = prim.Room { least: 120.0, most: 320.0, folds: true }
-pub const DAY_KIND: prim.ListKind = prim.ListKind { several: true, opens: true }
-pub const FILE_KIND: prim.ListKind = prim.ListKind { opens: true, tree: true }
-pub fn day_items() -> Vec<prim.Item> { [prim.Item { key: i, label: ["Monday", "Tuesday", "Wednesday", "Thursday"][i].clone() } for i in 0..4u64] }
+/// Something that waits three seconds. `at` is when it is due, on the loop's clock, once the loop has seen it.
+@derive(Copy)
+pub struct Soon { what: Do, at: i64 = 0 }
 
-/// The rows that show: a shut folder keeps its own.
-pub fn file_items(open: Vec<u64>) -> Vec<prim.Item> {
-    let out = [prim.Item { key: 0, label: "src", open: .Some(open.contains(0)) }]
-    if open.contains(0) {
-        out.push(prim.Item { key: 1, label: "main.blood", level: 1 })
-        out.push(prim.Item { key: 2, label: "app.blood", level: 1 })
+/// How high this window's own title bar is.
+pub const BAR: f32 = 40.0
+
+/// Sends what waited, once it is due. The loop calls it once a turn.
+pub fn App.waits(mut a: App, mut turn: Turn<Msg>) {
+    let s = a.soon ?? return
+    if s.at == 0 { s.at = turn.now + 3_000_000_000 }
+    if turn.now >= s.at {
+        a.soon = .None
+        turn.sends.push(Msg.Due { what: s.what })
+        return
     }
-    out.push(prim.Item { key: 3, label: "README.md" })
-    out
+    a.soon = .Some(s)
+    turn.wake_at(s.at)
 }
 
-priv fn birds() -> prim.Combo { prim.Combo.of([prim.Find { key: "heron", label: "Heron" }, prim.Find { key: "wren", label: "Wren" }, prim.Find { key: "kite", label: "Kite" }]) }
-priv fn today() -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(8) } }
-priv fn due_from() -> prim.DatePicker { prim.DatePicker.new(prim.Calendar { least: today(), ..prim.Calendar.on_day(today()) }, .None, prim.DateWords {}) }
-priv fn stay_from() -> prim.Calendar { prim.Calendar { range: true, ..prim.Calendar.on_day(today()) } }
+pub const COPIES: prim.Steps = prim.Steps { least: 1.0, most: 99.0 }
+pub const LIST_ROOM: prim.Room = prim.Room { least: 120.0, most: 320.0, start: 200.0, folds: true }
+pub const WEEK: Vec<str> = ["Monday", "Tuesday", "Wednesday", "Thursday"]
+
+fn today() -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(8) } }
 
 /// `r` is the kit's root: what is open over the page, the toasts, and where each section is.
 pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) {
     match move msg {
         Msg.Only { n } => a.only = n,
-        Msg.Look { i } => a.look = i,
-        Msg.Pressed { name } => { let _ = r.toast(.Info, "Pressed", name) }
-        Msg.Check => a.remember = if a.remember is .Checked { ui.kit.CheckState.Unchecked } else { ui.kit.CheckState.Checked },
-        Msg.Online => a.online = !a.online,
-        Msg.Size { i } => a.size = i,
-        Msg.Style { i } => a.style[i] = !a.style[i],
-        Msg.Density { i } => a.density = i,
-        Msg.Name { s } => a.name = s,
-        Msg.City { s } => {
-            a.town.edit(())
-            a.city = s
-        }
-        Msg.CityLeft => a.town.leave(()),
-        Msg.Copies { e } => { let _ = a.copies.on(e, COPIES, mut r, mut c, { e => Msg.Copies { e } }) }
-        // A control that keeps its own state is found by the section it was drawn in.
-        Msg.Note { m } => { let _ = textarea_on(mut a.note, m, mut r, r.part("textarea", "p"), "note") }
-        Msg.Volume { m } => { let _ = slider_on(mut a.volume, m, prim.PERCENT, mut r, r.part("slider", "p"), "volume") }
-        Msg.Stay { m } => { let _ = a.stay.on(m, prim.DateWords {}, mut r) }
-        Msg.Settings => r.open("settings"),
-        Msg.Done => r.close("settings"),
-        Msg.Delete => r.open("sure"),
-        Msg.Commands => a.find.show([prim.Find { key: "new", label: "New note" }, prim.Find { key: "open", label: "Open recent" }, prim.Find { key: "theme", label: "Change the theme" }]),
-        Msg.Save => { let _ = r.toast(.Success, "Saved", "A moment ago") }
+        Msg.Pressed { name } => { r.toast("Pressed", detail: name) }
+        Msg.Commands => r.open("find"),
+        Msg.Save => { r.toast("Saved", kind: .Success, detail: "A moment ago") }
+        Msg.Tell { kind } => match kind {
+            .Loading => r.toast("Sending…", kind: .Loading, key: "send"),
+            .Error => r.toast("Not saved", kind: .Error, detail: "The disk is full."),
+            .Warning => r.toast("Almost full", kind: .Warning, detail: "2 GB are left."),
+            _ => r.toast("Copied"),
+        },
+        Msg.Sent => { r.toast("Sent", kind: .Success, key: "send") }
+        Msg.Archive => { r.toast("Archived", action: "Undo", key: "archived") }
+        Msg.File { i } => a.file_at = i,
         Msg.Tab { i } => a.tab = i,
         Msg.CloseTab { i } => if a.tabs.len() > 1 {
             let _ = a.tabs.remove(i) ?? ""
             if a.tab > 0 && a.tab >= i { a.tab -= 1 }
         },
-        Msg.Panel { i } => a.panel = i,
-        Msg.Part { i } => { let _ = a.parts.toggle(i) }
-        Msg.More => a.more = !a.more,
         Msg.Go { i } => a.path = [a.path[k].clone() for k in 0..i + 1],
-        Msg.Days { e } => { let _ = a.days.on(e, day_items(), DAY_KIND) }
-        Msg.Files { e } => if a.files.on(e, file_items(a.open), FILE_KIND) is prim.ListDid.Fold { keys, open, .. } {
-            a.open = [k for k in a.open if !keys.contains(k)]
-            if open { for k in keys { a.open.push(k) } }
-        },
-        Msg.Row { i } => { let _ = r.toast(.Info, "Row $i", "of ten thousand") }
-        Msg.Rows { m } => if table_on(mut a.rows, m, mut r, r.part("table", "p"), "birds") == .Sort {
-            a.rows.show(if a.rows.sort is .Some((k, down)) { prim.rows_by([b[k].clone() for b in a.seen], down) } else { [i for i in 0..a.seen.len()] })
-        },
-        Msg.Width { e } => { let _ = a.width.on(e, LIST_ROOM, false) }
+        Msg.Row { i } => { r.toast("Row $i", detail: "of ten thousand") }
         Msg.Dock { e } => match r.dock.on(a.tiles, move e) {
             prim.DockDid.Moved { tiles, .. } => a.tiles = tiles,
             prim.DockDid.Laid { tiles } => a.tiles = tiles,
@@ -221,40 +173,40 @@ pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) 
         Msg.Viewer => a.viewing = !a.viewing,
         Msg.Sign { m } => sign_update(mut a.sign, move m, mut r, mut c),
         Msg.Server { m } => server_update(mut a.server, move m, mut r),
-        Msg.Kit { e } => a.kit(e, mut r),
+        Msg.Keys { m } => {
+            let table = actions(a)
+            let _ = shortcut_on(mut a.keys, move m, table, mut r, mut c, { move m => Msg.Keys { m } })
+        }
+        Msg.Did { what } => a.did = what,
+        Msg.Kit { e } => a.kit(e, mut r, mut c),
         // Everything else is the system's.
-        other => system_update(mut a, move other, mut c),
+        other => system_update(mut a, move other),
     }
 }
 
 /// What the kit's parts said: each is asked whether it was for it.
-priv fn App.kit(mut a: App, e: prim.RootMsg, mut r: prim.Root) {
+priv fn App.kit(mut a: App, e: prim.RootMsg, mut r: prim.Root, mut c: ui.Cmds<Msg>) {
     // sample: close
     // The window asks before it closes (`RunOpts.ask_close`).
     if e is prim.RootMsg.CloseAsked {
-        if a.edited {
-            say(mut a, .Windows, "There are changes that are not saved")
-        } else if a.sign.form.dirty() || a.server.form.dirty() {
-            r.open("unsent")
-        } else {
-            a.leaving = true
-        }
+        if a.edited { r.open("leave") } else if a.sign.form.dirty() || a.server.form.dirty() { r.open("unsent") } else { a.leaving = true }
     }
-    if r.answer(e, "unsent") == .Some(1) { a.leaving = true }
+    if r.answer(e, "leave") == .Some(1) || r.answer(e, "unsent") == .Some(1) { a.leaving = true }
     // end
     // The sidebar's rows are the sections.
-    if r.side(e, "side", mut a.side, ROW_H) is prim.SidebarDid.Took { key } { a.only = if key == "all" { 0 } else { number_of(key) } }
-    if r.answer(e, "sure") == .Some(1) { let _ = r.toast(.Success, "Deleted", "") }
-    if r.took(e, "file", file_rows()) is .Some(at) { let _ = r.toast(.Info, "Menu", file_rows()[at].label) }
-    if r.took(e, "paper", paper_rows()) is .Some(at) { a.paper = .Some(at) }
-    if r.took(e, "path", crumb_entries(a.path)) is .Some(at) { a.path = [a.path[k].clone() for k in 0..at + 1] }
-    if r.context_for(e) is .Some(thing) {
-        if r.context_took(e, acts(thing)) is .Some(at) { let _ = r.toast(.Info, acts(thing)[at].label, thing) }
+    if r.took(e, "side") is .Some(key) { a.only = if key == "all" { 0 } else { number_of(key) } }
+    if r.changed<str>(e, "look") is .Some(name) { a.look = LOOKS.find_index(|l| l == name) ?? 0 }
+    if r.changed<str>(e, "city") is .Some(city) {
+        a.town.edit(())
+        a.city = city
     }
-    if r.command(e, "find", mut a.find) is prim.CommandDid.Took { key } {
-        a.find.hide()
-        let _ = r.toast(.Info, "Command", key)
-    }
-    let _ = r.combo(e, "bird", mut a.bird)
-    let _ = r.date(e, "due", mut a.due)
+    if r.left(e, "city") { a.town.leave(()) }
+    if r.acted(e, "archived") { r.toast("It is back") }
+    if r.answer(e, "sure") == .Some(1) { r.toast("Deleted", kind: .Success) }
+    if r.took(e, "file") is .Some(key) { r.toast("Menu", detail: key) }
+    if r.took(e, "path") is .Some(at) { a.path = [a.path[k].clone() for k in 0..(at.parse_u64() ?? 0) + 1] }
+    if r.took_context(e) is .Some((thing, key)) { r.toast(key, detail: thing) }
+    if r.took(e, "find") is .Some(key) { r.toast("Command", detail: key) }
+    sign_heard(mut a.sign, e, r, mut c)
+    server_heard(mut a.server, e, r)
 }

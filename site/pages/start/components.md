@@ -24,8 +24,10 @@ Run it again whenever you want one more. A file you have changed is never writte
 
 ## A field and a button
 
-```blood file=examples/path/3-components/app.blood line='v.row("add"' until="menu_button("
+```blood file=examples/path/3-components/app.blood line='v.row("add"' until="menu_trigger_of("
 ```
+
+The field keeps what is typed in it: `r.value` reads it by the field's key, and `r.set` empties it once the note is added. Every component that holds something does so, until your app gives it a `value` of its own.
 
 A button takes a message, or `.None` when it cannot be pressed. `t` is the theme, all the colours in one value, yours to change: [Colours and themes](/components/theme).
 
@@ -36,7 +38,7 @@ A button takes a message, or `.None` when it cannot be pressed. `t` is the theme
 ```blood file=examples/path/3-components/main.blood line="pub fn main" to="}"
 ```
 
-`draw` now gets the theme, `t`, and the kit's root, `r`, which holds what is open over the page. `update` gets `r` too.
+`draw` now gets the theme, `t`, and the kit's root, `r`, which holds what the components keep and what is open over the page. `update` gets `r` too.
 
 The components send their own messages. Give them one variant of `Msg` to travel in; you write this once:
 
@@ -45,22 +47,22 @@ The components send their own messages. Give them one variant of `Msg` to travel
 
 ## A menu
 
-A button where it stands, and the menu after the page, both by one name:
+A button where it stands, and the menu after the page, both by one key:
 
-```blood file=examples/path/3-components/app.blood line="menu_button("
+```blood file=examples/path/3-components/app.blood line="menu_trigger_of("
 ```
 
-```blood file=examples/path/3-components/app.blood line="menu(mut v"
+```blood file=examples/path/3-components/app.blood line="menu_content(mut v" until="confirm(mut v"
 ```
 
-`update` asks whether a row was picked:
+A component is put together from its parts, and each part holds what you draw in it. Which row is picked is kept under `"order"`:
 
-```blood file=examples/path/3-components/app.blood line="if r.took("
+```blood file=examples/path/3-components/app.blood line="let order ="
 ```
 
 ## A dialog
 
-`confirm` is a dialog with two buttons. It is declared after the page, opened by its name, and answers 1 for yes:
+`confirm` is a dialog with two buttons. It is declared after the page, opened by its key, and answers 1 for yes:
 
 ```blood file=examples/path/3-components/app.blood line="confirm(mut v"
 ```

@@ -1,14 +1,27 @@
 namespace prim
 
-// Toasts: the queue, their timers and their keyboard focus.
+// Toasts: what they say, their timers and their keyboard focus.
 //
-// Toasts are kept oldest first. `TOAST_SHOWN` of them show at once. The rest wait, and their
-// timers do not run until they show. All timers pause while the pointer is over a toast, while
-// focus is inside one, or while the window is in the background, so nobody misses a toast they
-// were reading or were away for.
+// Toasts are kept oldest first. The kit stacks them, the newest in front, and opens the stack while
+// the pointer is over it or the keyboard is in it (`Toasts.open`). All timers pause then, and while
+// the window is in the background, so nobody misses a toast they were reading or were away for.
 
-/// How many toasts show at once.
-const TOAST_SHOWN: u64 = 3
+/// What a toast tells. A `Loading` one stays until another with its key takes its place.
+@derive(Copy, Eq, Show)
+pub enum ToastKind { Plain, Success, Error, Warning, Loading }
+
+/// What a `Root.toast` call may leave out.
+///
+/// - `kind`: its mark, and how it is said (an error interrupts a screen reader).
+/// - `detail`: a second, quieter text under the title.
+/// - `action`: the label of its button. `Root.acted` hears it pressed.
+/// - `key`: a toast with the key of one that is there takes its place, so what is loading becomes
+///   its own result.
+pub struct ToastOpts { kind: ToastKind = ToastKind.Plain, detail: str = "", action: str = "", key: str = "" }
+
+/// One toast. `said` once a screen reader was told of it.
+@derive(Eq, Show)
+struct Toast { id: u64, title: str, detail: str = "", kind: ToastKind = ToastKind.Plain, action: str = "", key: str = "", elapsed_ms: u32 = 0, said: bool = false }
 
 /// Mark bit of `toast_mark`. The mark's stamp is the toast's id.
 const TOASTED: u32 = 134217728u32
@@ -16,37 +29,35 @@ const TOASTED: u32 = 134217728u32
 /// The toasts of a window.
 @derive(Eq, Show)
 struct Toasts {
-    items: Vec<ui.kit.ToastItem> = [],
+    items: Vec<Toast> = [],
     /// The id the next toast gets.
     next: u64 = 1,
-    /// The id of the last toast announced to a screen reader.
-    told: u64 = 0,
+    /// Whether the stack is spread out, so that each can be read.
+    open: bool = false,
     /// The toast that contains focus, if any.
     within: Option<u64> = .None,
     /// What had focus before it moved into a toast.
     from: ui.Id = ui.Id.none(),
 }
 
-/// The toasts that show now, oldest first.
-fn Toasts.shown(t: Toasts) -> Vec<ui.kit.ToastItem> {
-    t.items[0..std.num.min(t.items.len(), TOAST_SHOWN)].to_vec()
+/// Adds a toast, or puts it in the place of the one with its key.
+fn Toasts.push(mut t: Toasts, title: str, o: ToastOpts) {
+    let at = if o.key.is_empty() { Option<u64>.None } else { t.items.find_index(|x| x.key == o.key) }
+    let id = if at is .Some(i) { t.items[i].id } else { t.next }
+    let one = Toast { id, title: title.clone(), detail: o.detail.clone(), kind: o.kind, action: o.action.clone(), key: o.key.clone() }
+    if at is .Some(i) { t.items[i] = one } else {
+        t.next += 1
+        t.items.push(one)
+    }
 }
 
-/// Adds a toast and returns its id. `ttl_ms` is how long it shows, 0 for until dismissed.
-fn Toasts.push(mut t: Toasts, tone: ui.kit.ToastTone, title: str, detail: str, ttl_ms: u32) -> u64 {
-    let id = t.next
-    t.next += 1
-    t.items.push(ui.kit.ToastItem { id, title: title.clone(), detail: detail.clone(), ttl_ms, tone })
-    id
-}
-
-/// Advances the timers of the visible toasts by `dt_ms` and removes the expired ones.
+/// Advances the timers by `dt_ms` and removes the expired toasts.
 ///
 /// Returns whether any toast was removed.
 fn Toasts.tick(mut t: Toasts, dt_ms: u32) -> bool {
     let count = t.items.len()
-    for i in 0..std.num.min(count, TOAST_SHOWN) { t.items[i].elapsed_ms += dt_ms }
-    t.items = [item.clone() for item in t.items if item.ttl_ms == 0u32 || item.elapsed_ms < item.ttl_ms]
+    for i in 0..count { t.items[i].elapsed_ms += dt_ms }
+    t.items = [item.clone() for item in t.items if item.kind == ToastKind.Loading || item.elapsed_ms < TOAST_MS]
     t.items.len() != count
 }
 
@@ -102,12 +113,20 @@ fn Root.toast_focus<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id) {
     if !to.is_none() { r.give(to) }
 }
 
-/// Whether the toast timers are paused.
-///
-/// They pause while the pointer is over a toast, while keyboard focus is inside one, or while the
-/// window is in the background.
-fn Root.toasts_wait<Msg>(r: Root, scene: ui.Scene<Msg>) -> bool {
-    if !r.key || (r.toasts.within is .Some(_) && r.focus.source != FocusSource.Pointer) { return true }
+/// Whether the stack is spread out: the pointer is over it, or between two of its toasts, or
+/// keyboard focus is inside one.
+fn Root.toasts_spread<Msg>(r: Root, scene: ui.Scene<Msg>) -> bool {
+    if !r.key { return false }
+    if r.toasts.within is .Some(_) && r.focus.source != FocusSource.Pointer { return true }
     let (x, y) = pointer_at(scene)
-    marked_boxes(scene, TOASTED).any(|b| x >= b.1.x && y >= b.1.y && x < b.1.x + b.1.w && y < b.1.y + b.1.h)
+    let boxes = marked_boxes(scene, TOASTED)
+    if boxes.is_empty() { return false }
+    let (left, top, right, foot) = (boxes[0].1.x, boxes[0].1.y, boxes[0].1.x + boxes[0].1.w, boxes[0].1.y + boxes[0].1.h)
+    for (_, b) in boxes {
+        left = std.f32.min(left, b.x)
+        top = std.f32.min(top, b.y)
+        right = std.f32.max(right, b.x + b.w)
+        foot = std.f32.max(foot, b.y + b.h)
+    }
+    x >= left && y >= top && x < right && y < foot
 }

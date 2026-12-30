@@ -3,12 +3,10 @@ namespace notes
 @derive(Eq, std.Json)
 pub struct Note { id: u64, title: str }
 
-/// What the app holds: its notes, what is typed, how the list is ordered (one of `ORDERS`), and
-/// the note it asks about.
+/// What the app holds: its notes, and the one it asks about. What is typed and how the list is ordered
+/// the components keep themselves.
 pub struct App {
     notes: Vec<Note> = [],
-    draft: str = "",
-    order: u64 = 0,
     asked: u64 = 0,
     /// The folder the notes are kept in.
     folder: str = "",
@@ -20,7 +18,6 @@ pub struct App {
 pub enum Msg {
     /// The keyboard to the field.
     Write
-    Draft { text: str }
     Add
     /// Ask whether to delete this note.
     Ask { id: u64 }
@@ -41,45 +38,43 @@ impl prim.Rooted for Msg {
 
 priv const ORDERS: [str; 2] = ["Newest first", "By name"]
 
-priv fn orders(a: App) -> Vec<prim.Entry> { [prim.Entry { label: ORDERS[i], kind: .Radio { on: i == a.order } } for i in 0..ORDERS.len()] }
-
 /// The notes in the order picked.
-pub fn App.sorted(a: App) -> Vec<Note> {
+pub fn App.sorted(a: App, order: str) -> Vec<Note> {
     let all = a.notes.clone()
-    if a.order == 0 { all.reverse() } else { all.sort_by_key(|n| n.title.lower()) }
+    if order == ORDERS[0] { all.reverse() } else { all.sort_by_key(|n| n.title.lower()) }
     all
 }
 
-/// The field a note is written in, by the names of what it is drawn in.
-pub fn new_note() -> ui.Id { ui.key("root").child("notes").child("list").child("add").child("title").child("field") }
-
 /// The window. `t` is the theme and `r` the kit's root, which some components read.
 pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
-    v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, Msg.Write)
+    keys.on(mut v, keys.ch('n', cmd: true), Msg.Write)
     scroll_area(mut v, "notes", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_8), gap: SPACE_4 }, r, t) { mut v => notes_screen(mut v, a, r, t) }
     // What opens over the page comes after it.
-    menu(mut v, "sort", orders(a), r, t, MenuOpts { w: 160.0 })
-    confirm(mut v, "sure", "Delete this note?", r, t, ConfirmOpts { text: "It cannot be brought back.", yes: "Delete", destructive: true })
+    menu_content(mut v, "sort", r, t, w: 160.0) { mut v =>
+        menu_radio_group(mut v, "order", r, start: ORDERS[0]) { mut v => for o in ORDERS { menu_radio_item(mut v, o, o, r, t) } }
+    }
+    confirm(mut v, "sure", "Delete this note?", r, t, text: "It cannot be brought back.", yes: "Delete", destructive: true)
 }
 
 priv fn notes_screen(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
+    let order = r.value<str>("order") ?? ORDERS[0]
     v.text("heading", "Notes", text_style(mut v, t, TEXT_XL, t.faces.strong, t.ink))
     v.row("add", ui.Box { w: .Fill, gap: SPACE_2, align: .Center }) { mut v =>
-        text_field(mut v, "title", a.draft, .None, t, { move text => Msg.Draft { text } }, placeholder: "A new note") { mut v =>
+        text_field(mut v, "title", "A new note", r, t, placeholder: "A new note") { mut v =>
             v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.Add)
         }
-        button(mut v, "go", "Add", if a.draft.trim().is_empty() { .None } else { .Some(Msg.Add) }, t)
-        tooltip(mut v, "Enter adds it. ${prim.chord(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })} begins another.")
+        button(mut v, "go", "Add", if (r.value<str>("title") ?? "").trim().is_empty() { .None } else { .Some(Msg.Add) }, t)
+        tooltip(mut v, "Enter adds it. ${keys.label([keys.ch('n', cmd: true)])} begins another.")
     }
     v.row("tools", ui.Box { w: .Fill, gap: SPACE_2, align: .Center }) { mut v =>
-        menu_button(mut v, "sort", ORDERS[a.order], r, t, MenuButtonOpts { kind: .Ghost, size: .Sm, live: a.notes.len() > 1 })
+        menu_trigger_of(mut v, "sort", order, r, t, kind: .Ghost, size: .Sm, live: a.notes.len() > 1)
         v.spacer("gap", .Fill, .Hug)
         let busy = a.data.state(Want.Backup(a.folder.clone())).asking
         button(mut v, "backup", if busy { "Backing up" } else { "Back up" }, .Some(Msg.Backup), t, kind: .Ghost, size: .Sm, state: State { busy })
     }
     list(mut v, "rows", "Notes", t) { mut v =>
-        for n in a.sorted() {
-            item(mut v, n.id) { mut v =>
+        for n in a.sorted(order) {
+            item(mut v, n.id, t) { mut v =>
                 v.text_box("name", n.title, .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.ink))
                 button(mut v, "delete", "Delete", .Some(Msg.Ask { id: n.id }), t, kind: .Ghost, size: .Sm, name: "Delete ${n.title}")
             }
@@ -89,14 +84,13 @@ priv fn notes_screen(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
 
 pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
     match move msg {
-        Msg.Write => r.give(new_note()),
-        Msg.Draft { text } => a.draft = move text,
+        Msg.Write => r.give_to("title"),
         Msg.Add => {
-            let name = a.draft.trim().clone()
+            let name = (r.value<str>("title") ?? "").trim().clone()
             if name.is_empty() { return }
             let id = 1 + a.notes.fold(0u64, |most, n| std.num.max(most, n.id))
             a.notes.push(Note { id, title: name })
-            a.draft = ""
+            r.set("title", "")
         }
         Msg.Ask { id } => {
             a.asked = id
@@ -106,13 +100,12 @@ pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>)
         Msg.Backup => { let _ = a.data.ask(Want.Backup(a.folder.clone()), r.now()) }
         Msg.BackedUp => {
             let why = a.data.state(Want.Backup(a.folder.clone())).error
-            let _ = if why.is_empty() { r.toast(.Success, "Backed up", "$BACKUP is in your home folder.") } else { r.toast(.Error, "Not backed up", why) }
+            if why.is_empty() { r.toast("Backed up", kind: .Success, detail: "$BACKUP is in your home folder.") } else { r.toast("Not backed up", kind: .Error, detail: why) }
         }
         Msg.Kit { e } => {
-            if r.took(e, "sort", orders(a)) is .Some(at) { a.order = at }
             if r.answer(e, "sure") == .Some(1) {
                 a.notes = [n.clone() for n in a.notes if n.id != a.asked]
-                let _ = r.toast(.Success, "Deleted", "")
+                r.toast("Deleted", kind: .Success)
             }
         }
     }

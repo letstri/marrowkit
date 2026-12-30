@@ -81,7 +81,7 @@ private() {
     # What an app's author calls is marked pub, and is what the documentation lists. All else can be named by the kit, by a test
     # or by an app with a loop of its own, and may change without a word. A number that moves here is meant.
     say "private: the names each library offers"
-    for said in prim:112 route:28 flow:3 async:20 form:15 update:13 probe:28 native:60 marrow:17 edit:0 snap:0 kit:375; do
+    for said in keys:18 prim:129 route:28 flow:3 async:20 form:15 valid:11 update:13 probe:29 native:61 marrow:17 edit:0 snap:0 kit:471; do
         p=${said%:*}
         n=$(ls "$p"/*.blood | grep -v '_tests\.blood$' | xargs cat | grep -cE '^pub (linear )?(fn|struct|enum|const|trait|type) ' || true)
         [ "$n" = "${said#*:}" ] || die "$p offers $n names, and ${said#*:} are meant: take pub off what only the others need, or change the number in check.sh"
@@ -146,7 +146,7 @@ desktop() {
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;
     #   anything else  a test file of that README's own package, in place of its readme_tests.blood; docs/PRIM.md is prim's too.
-    deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "async" }, Dep { name: "form" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
+    deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "async" }, Dep { name: "form" }, Dep { name: "valid" }, Dep { name: "edit" }, Dep { name: "keys", allow_ffi: true }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
     tree=$tmp/tree
     mkdir "$tree" "$tree/docs" "$tmp/blocks"
     members=""
@@ -178,7 +178,7 @@ desktop() {
                     entry=""
                     if grep -q '^pub fn main()' "$b"; then
                         entry="entry: \"d$n.main\", "
-                        grep -q 'ui.WindowHost' "$b" || runs="$runs d$n"
+                        grep -qE 'ui\.WindowHost|provide \{ Desktop' "$b" || runs="$runs d$n"
                     fi
                     printf 'Package {\n    name: "d%s"\n    %sdeps: [%s]\n}\n' "$n" "$entry" "$deps" > "$d/package.blood"
                     ;;
@@ -228,6 +228,8 @@ test "every package of the manifest goes by its own name" {
     assert flow.Kept { dir: "a" }.known.is_empty()
     assert async.Cache<u8, u8> {}.state(1).pending
     assert form.why([(1u8, "no")], 1) == "no"
+    assert valid.words(valid.Why.Needed) == "This is needed."
+    assert keys.text([keys.ch('k', cmd: true)]) == "cmd+k"
     assert prim.Root {}.caret_on()
     assert native.idle<u8>("com.example.a").id == "com.example.a"
     assert marrow.problems(marrow.App { name: "A", id: "com.example.a" }).is_empty()
@@ -278,13 +280,20 @@ example() {
             for f in kit/*.blood; do
                 c=$(basename "$f" .blood)
                 case $c in *_tests) continue ;; esac
-                grep -qE "(file: \"$c\"|^    \(\"$c\",)" "$e/sections.blood" || die "kit/$c.blood has no section in $e/sections.blood, and no line in its NOT_SHOWN saying why"
+                grep -qE "(file: \"$c\"|^    \(\"$c\",)" "$e"/*.blood || die "kit/$c.blood has no section in $e, and no line in its NOT_SHOWN saying why"
             done
         fi
         run blood build "$e" -o "$tmp/$name"
         run blood run "$name.main" -- --site "$tmp/site-$name"
         [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"
         if grep -q '<script' "$tmp/site-$name/index.html"; then die "a static page holds a script"; fi
+    done
+    say "kit: every public thing says what it is, and every control's height is held"
+    run node release/said.ts
+    for f in $(grep -lE 'H_(XS|SM|CONTROL|LG)([^A-Z_]|$)|size\.h\(\)|\.metrics\(|toggle_h\(' kit/*.blood); do
+        c=$(basename "$f" .blood)
+        case $c in *_tests | theme) continue ;; esac
+        grep -qE "(file: \"$c\"|^    \(\"$c\",)" kit/level_tests.blood || die "kit/$c.blood names a control's height, and kit/level_tests.blood neither draws it in its row nor says why not"
     done
     say "example: an app made by marrow new, and components copied into it by marrow add"
     run node release/archive.ts --check

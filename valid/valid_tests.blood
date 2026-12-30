@@ -1,0 +1,134 @@
+namespace valid
+
+priv fn t(r: Result<str, Why>) -> str { match r { .Ok(v) => "ok:$v", .Err(w) => words(w) } }
+
+test "text: needed, trimmed, counted in characters" {
+    assert t(try text("")) == "This is needed."
+    assert t(try text("   ")) == "This is needed."
+    assert t(try text("  ada ")) == "ok:ada"
+    assert t(try text("", least: 0)) == "ok:"
+    assert t(try text("ab", least: 3)) == "At least 3 characters."
+    assert t(try text("привіт", most: 5)) == "At most 5 characters."
+    assert t(try text("привіт", most: 6)) == "ok:привіт"
+    assert t(try text(" a ", trim: false)) == "ok: a "
+    assert t(try text("          a          ", most: 1)) == "ok:a"
+}
+
+test "text: control characters are refused, lines only when asked" {
+    assert (try text("a\x1b[2Jb")) == .Err(Why.NotPlain)
+    assert (try text("a\nb")) == .Err(Why.NotPlain)
+    assert (try text("a\nb", lines: true)) == .Ok("a\nb")
+    assert (try text("a\x7fb", lines: true)) == .Err(Why.NotPlain)
+    // A terminal that reads UTF-8 takes this one as the start of an escape sequence.
+    assert (try text("a\u{9b}2Jb", lines: true)) == .Err(Why.NotPlain)
+}
+
+test "text: far too long is refused before it is read" {
+    let big = ""
+    for _ in 0..5000 { big.push("x") }
+    assert (try text(big, most: 10)) == .Err(Why.Long { most: 10 })
+}
+
+test "whole: digits alone, in range" {
+    assert (try whole(" 42 ", 1, 100)) == .Ok(42)
+    assert (try whole("", 1, 100)) == .Err(Why.Needed)
+    assert (try whole("4x", 1, 100)) == .Err(Why.NotNumber)
+    assert (try whole("-4", 1, 100)) == .Err(Why.NotNumber)
+    assert (try whole("1e3", 1, 100000)) == .Err(Why.NotNumber)
+    assert (try whole("0", 1, 100)) == .Err(Why.Low { least: "1" })
+    assert (try whole("101", 1, 100)) == .Err(Why.High { most: "100" })
+    assert (try whole("99999999999999999999999", 1, 100)) == .Err(Why.High { most: "100" })
+    assert words(Why.Low { least: "1" }) == "At least 1."
+}
+
+test "real: finite, in range" {
+    assert (try real("0.5", 0.0, 1.0)) == .Ok(0.5)
+    assert (try real("nan", 0.0, 1.0)) == .Err(Why.NotNumber)
+    assert (try real("inf", 0.0, 1.0)) == .Err(Why.NotNumber)
+    assert (try real("2", 0.0, 1.0)) == .Err(Why.High { most: "1" })
+}
+
+test "within: any ordered value" {
+    assert (try within(5u64, 1, 9)) == .Ok(5u64)
+    assert (try within(0i64 - 3, 0, 9)) == .Err(Why.Low { least: "0" })
+    assert (try within("m", "a", "f")) == .Err(Why.High { most: "f" })
+    assert (try within(0.0f64 / 0.0f64, 0.0f64, 1.0f64)) == .Err(Why.Low { least: "0" })
+    assert (try within(120.5f64, 0.5f64, 100.0f64)) == .Err(Why.High { most: "100" })
+}
+
+test "one_of: which one" {
+    assert (try one_of("slow", ["fast", "slow"])) == .Ok(1)
+    assert words((try one_of("quick", ["fast", "slow"])).err() ?? Why.Needed) == "One of: fast, slow."
+}
+
+test "is_alphanumeric: letters, digits and what is named" {
+    assert is_alphanumeric("my-app_2", "-_")
+    assert !is_alphanumeric("my app", "-_")
+    assert !is_alphanumeric("", "-")
+    assert !is_alphanumeric("naïve", "")
+}
+
+@derive(Copy, Eq, Show) priv enum K { A, B }
+
+test "take: every reason at once, the value whole either way" {
+    let wrong: Vec<(K, Why)> = []
+    let a = take(mut wrong, K.A, try whole("x", 1, 9), 1)
+    let b = take(mut wrong, K.B, try text("ok"), "")
+    assert a == 1 && b == "ok"
+    assert wrong == [(K.A, Why.NotNumber)]
+    assert in_words(wrong) == [(K.A, "That is not a number.")]
+}
+
+test "take gathers a rule of any other kind too: its reason is whatever it fails with" {
+    let wrong: Vec<(K, str)> = []
+    let r: Result<u64, str> = .Err("Their own words.")
+    assert take(mut wrong, K.A, r, 7) == 7
+    assert wrong == [(K.A, "Their own words.")]
+}
+
+test "a reason never holds the value that was refused" {
+    let secret = "hunter2\x1b"
+    for w in [(try text(secret, least: 20)).err(), (try text("hunter2")).err(), (try whole("hunter2", 1, 9)).err(), (try real("hunter2", 0.0, 1.0)).err(), (try one_of("hunter2", ["a"])).err()] {
+        assert !"${w}".contains("hunter2")
+        assert !words(w ?? Why.Needed).contains("hunter2")
+    }
+}
+
+priv fn uk(w: Why) -> str { match w { .Needed => "Потрібно заповнити.", _ => words(w) } }
+
+test "words are changed in one function of the app's" {
+    assert uk(Why.Needed) == "Потрібно заповнити."
+    assert uk(Why.NotNumber) == "That is not a number."
+}
+
+
+/// Any text, or one made of what numbers are made of, which gets further into the rules of numbers.
+priv fn anything(mut t: std.Tape) -> str {
+    if t.bool() { return t.utf8(90) }
+    let out = ""
+    for _ in 0..t.pick(40) { out.push(["0", "9", "7", "-", "+", ".", "e", "E", " ", "_", "nan", "inf", "x", "\u{9b}", "\u{0}"][t.pick(15)]) }
+    out
+}
+
+priv fn count(s: str) -> u64 {
+    let n = 0u64
+    for i in 0..s.len() { if s.byte(i) < 128 || s.byte(i) > 191 { n += 1 } }
+    n
+}
+
+test "no text and no bounds trap a rule, and what a rule lets through keeps it" {
+    verify.property(seed: 41, trials: 4000) { mut t =>
+        let s = anything(mut t)
+        let (least, most) = if t.bool() { (t.uint_span(0, 9), t.uint_span(0, 40)) } else { (t.draw<u64>(), t.draw<u64>()) }
+        let (low, high) = if t.bool() { (least.to_f64(), most.to_f64()) } else { (t.draw<f64>(), t.draw<f64>()) }
+        let lines = t.bool()
+        let one = match try text(s, Text { least, most, lines, trim: t.bool() }) {
+            .Ok(v) => count(v) >= least && count(v) <= most && !v.contains("\u{0}") && !v.contains("\u{9b}") && (lines || !v.contains("\n"))
+            .Err(w) => !words(w).is_empty()
+        }
+        let two = match try whole(s, least, most) { .Ok(n) => n >= least && n <= most, .Err(w) => !words(w).is_empty() }
+        let three = match try real(s, low, high) { .Ok(x) => std.f64.is_finite(x) && x >= low && x <= high, .Err(w) => !words(w).is_empty() }
+        let four = match try one_of(s, ["", "7", "-"]) { .Ok(i) => i < 3, .Err(_) => true }
+        one && two && three && four && (!is_alphanumeric(s, "-_") || (try text(s, most: 1000)) is .Ok(_))
+    }
+}

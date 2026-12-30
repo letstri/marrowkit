@@ -16,9 +16,18 @@ const lists = run(["security", "list-keychains"])
 // ---- The makers
 
 const keychain = join(tmp, "proof.keychain-db")
+let unlist = (): unknown => undefined
 run(["security", "create-keychain", "-p", "proof", keychain])
 after(() => { ran(["security", "delete-keychain", keychain]) })
 run(["security", "unlock-keychain", "-p", "proof", keychain])
+// macOS 15 signs from a keychain only if it is in the search list. A person's list is never touched: only that of GitHub's machine, which is thrown away.
+if (process.env.GITHUB_ACTIONS === "true") {
+  const listed = run(["security", "list-keychains", "-d", "user"]).split("\n").map((l) => l.trim().replace(/^"|"$/g, "")).filter(Boolean)
+  const list = (...all: string[]) => run(["security", "list-keychains", "-d", "user", "-s", ...all])
+  list(keychain, ...listed)
+  unlist = () => list(...listed)
+  after(() => unlist())
+}
 for (const who of ["Maker", "Other"]) {
   writeFileSync(join(tmp, "cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Stand-in " + who + "\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n")
   run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "key", "-out", "crt", "-config", "cnf"])
@@ -144,7 +153,8 @@ function mac(from = app1, at?: string): Mac {
   mkdirSync(join(home, "Library/Application Support"), { recursive: true })
   mkdirSync(join(home, "stand"), { recursive: true })
   mkdirSync(join(dir, "Applications"), { recursive: true })
-  run(["cp", "-Rc", from, app])
+  // Another disk takes no clone, and cp of macOS 15 does not copy instead.
+  run(["cp", at ? "-R" : "-Rc", from, app])
   asks = []; tricks = {}
   return { dir, home, app, up: join(home, "Library/Application Support", ID, "update") }
 }
@@ -742,6 +752,13 @@ const disk = (name: string, size: string, fs: string) => {
   tell(m, "check")
   await says(m, "not enough room on the disk", "a disk already full")
   same("is found before anything is asked for", zipAsks(), [])
+  // Not even the news of a release can be written.
+  tell(m, "dismiss")
+  await sleep(300)
+  writeFileSync(join(m.home, "stand/log"), "")
+  fill(-Infinity)
+  tell(m, "check")
+  await says(m, "not enough room on the disk", "a disk full to the last byte")
   rmSync(join(at, "filler"))
   // Room for the zip and not for what it holds.
   fill(good.zip ? served[good.zip].length + (1 << 20) : 0)
@@ -775,6 +792,7 @@ const disk = (name: string, size: string, fs: string) => {
 
 server.closeAllConnections()
 server.close()
+unlist()
 same("the keychain search list is as it was", run(["security", "list-keychains"]), lists)
 done("an application that updates itself")
 process.exit(0)

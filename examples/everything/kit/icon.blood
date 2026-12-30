@@ -6,10 +6,22 @@ namespace everything
 // another path in `mark_path`, or draw something else in `icon`.
 
 /// How an icon looks: the square box it stands in, in points; its size in that box, as a text's; its
-/// weight (0 regular to 3 bold); and its colour while the control it is in is under the pointer, when
+/// weight (0 regular to 3 bold); how far it is turned, in quarters clockwise (the kit's own marks
+/// alone); and its colour while the control it is in is under the pointer, when
 /// that is another one.
 @derive(Copy)
-pub struct IconOpts { box: f32 = 16.0, pt: f32 = 12.0, weight: u8 = 1, hover: Option<ui.Color> = .None }
+pub struct IconOpts {
+    /// The side of the square it stands in.
+    box: f32 = 16.0
+    /// The size it is drawn at.
+    pt: f32 = 12.0
+    /// How heavy its lines are, from 0 (regular) to 3 (bold).
+    weight: u8 = 1
+    /// How far it is turned, in quarters clockwise. Only the kit's own marks turn.
+    turn: f32 = 0.0
+    /// Its colour while the pointer is over the row it is in.
+    hover: Option<ui.Color> = .None
+}
 
 /// The icon named `symbol` ("folder", "trash": an SF Symbol's name) in `color`:
 ///
@@ -40,6 +52,8 @@ priv fn draw_mark(mut c: ui.canvas.Ctx, d: str, o: IconOpts, ink: ui.Color) {
     let scale = o.pt * 1.25 / 24.0
     let off = (o.box - 24.0 * scale) / 2.0
     let st = ui.canvas.StrokeStyle { width: std.f32.max(1.1, o.pt * 0.1) * (0.85 + 0.15 * o.weight.to_f32()), ink, caps: ui.CAP_ROUND }
+    let round = o.turn * 1.5707963
+    let (sin, cos, mid) = (std.f32.sin(round), std.f32.cos(round), o.box / 2.0)
     let pt = ui.canvas.Pt { x: 0.0, y: 0.0 }
     let start = pt
     let b = std.bytes.of_str(d)
@@ -63,15 +77,22 @@ priv fn draw_mark(mut c: ui.canvas.Ctx, d: str, o: IconOpts, ink: ui.Color) {
             for k in 0..n.len() / 6 {
                 let j = k * 6
                 let to = ui.canvas.Pt { x: n[j + 4], y: n[j + 5] }
-                c.cubic_bezier(pt, ui.canvas.Pt { x: n[j], y: n[j + 1] }, ui.canvas.Pt { x: n[j + 2], y: n[j + 3] }, to, st)
+                let (a, b) = (ui.canvas.Pt { x: n[j], y: n[j + 1] }, ui.canvas.Pt { x: n[j + 2], y: n[j + 3] })
+                c.cubic_bezier(turned(pt, mid, sin, cos), turned(a, mid, sin, cos), turned(b, mid, sin, cos), turned(to, mid, sin, cos), st)
                 pt = to
             }
         } else {
             pt = if act == 'H' { ui.canvas.Pt { x: n[0], y: pt.y } } else if act == 'V' { ui.canvas.Pt { x: pt.x, y: n[0] } } else if act == 'Z' { start } else { ui.canvas.Pt { x: n[0], y: n[1] } }
             // A line of no length is a dot.
-            if from != pt { c.line(from, pt, st) }
+            if from != pt { c.line(turned(from, mid, sin, cos), turned(pt, mid, sin, cos), st) }
         }
     }
+}
+
+/// `p` turned about the middle of its square.
+priv fn turned(p: ui.canvas.Pt, mid: f32, sin: f32, cos: f32) -> ui.canvas.Pt {
+    let (x, y) = (p.x - mid, p.y - mid)
+    ui.canvas.Pt { x: mid + x * cos - y * sin, y: mid + x * sin + y * cos }
 }
 
 /// The lines of the marks the components use, by the name of the SF Symbol each stands in for; "" for
@@ -155,6 +176,16 @@ priv fn mark_path(symbol: str) -> str {
             "C3.84 15.95 3.05 15.16 2.7 14.16C2.5 13.59 2.5 12.9 2.5 11.5V9.5C2.5 6.2 2.5 4.55 3.53 3.53",
             "C4.55 2.5 6.2 2.5 9.5 2.5H11.5C12.9 2.5 13.59 2.5 14.16 2.7C15.16 3.05 15.95 3.84 16.3 4.84",
             "C16.5 5.41 16.5 6.1 16.5 7.5",
+        ], ""),
+        "square" => std.text.join([
+            "M2.5 12C2.5 7.52 2.5 5.28 3.89 3.89C5.28 2.5 7.52 2.5 12 2.5C16.48 2.5 18.72 2.5 20.11 3.89",
+            "C21.5 5.28 21.5 7.52 21.5 12C21.5 16.48 21.5 18.72 20.11 20.11C18.72 21.5 16.48 21.5 12 21.5",
+            "C7.52 21.5 5.28 21.5 3.89 20.11C2.5 18.72 2.5 16.48 2.5 12Z",
+        ], ""),
+        "square.on.square" => std.text.join([
+            "M7 11V9C7 5.7 7 4.05 8.03 3.03C9.05 2 10.7 2 14 2C17.3 2 18.95 2 19.97 3.03C21 4.05 21 5.7 21 9V11",
+            "C21 14.3 21 15.95 19.97 16.97C18.95 18 17.3 18 14 18C10.7 18 9.05 18 8.03 16.97",
+            "C7 15.95 7 14.3 7 11ZM3 6V15C3 18.3 3 19.95 4.03 20.97C5.05 22 6.7 22 10 22H17",
         ], ""),
         "sidebar.left" => std.text.join([
             "M2 12C2 8.31 2 6.47 2.81 5.16C3.11 4.68 3.49 4.25 3.92 3.92C5.08 3 6.72 3 10 3H14",

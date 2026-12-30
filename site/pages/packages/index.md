@@ -16,6 +16,8 @@ A package is ready-made code your app calls. Blood fetches it, and you never edi
 | [Loading data](/packages/async): a program, a server, a big file | `async` | the components bring it |
 | [Small files](/packages/flow) the app keeps | `flow` | when it keeps something |
 | [Forms](/packages/form): errors at the right time | `form` | once a form has two fields and a button |
+| [Checking what comes in](/packages/valid): typed text, a file, an argument | `valid` | once a value comes from outside |
+| [Keyboard shortcuts](/packages/keys), on every layout | `keys` | the components bring it |
 | [The app's own files](/packages/native): its pictures, sounds and fonts | `native` | once you build the app |
 | [The Mac or Linux around it](/system): menus, notifications, passwords, files | `native` | when the app needs one of them |
 | [Updates](/packages/update): the app updates itself | `update` | once other people have it |
@@ -46,7 +48,7 @@ A menu, for example, is made of three of them. A right click opens this one:
 | Part | What it does for the menu |
 |---|---|
 | Behaviour | `prim.Context`: opens at the pointer, takes arrows and letters, closes on Escape, gives the keyboard back |
-| Components | `context_menu`: how it looks and moves |
+| Components | The context menu: how it looks and moves |
 | Your app | the rows, and what each does |
 
 ## Known limits

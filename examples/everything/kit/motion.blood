@@ -4,14 +4,15 @@ namespace everything
 // the styles that apply it.
 //
 // A box changes position or size on a spring with no bounce, so it reacts at once and settles like
-// an ease-out. Note that a spring's
+// an ease-out; only what a hand pulled too far bounces (`BOUNCE`). Note that a spring's
 // `duration` is not the time at which it finishes: a spring of 0.2 s is 60% of the way after 64 ms
 // and 91% after 128 ms.
 //
 // The rules: whatever a key does happens at once. That covers typing, filtering, the keyboard's
 // highlight, and any list opened with a key. Something the pointer opens over the window fades in
 // while it moves `RISE` away from its control, both on one spring, and it accepts input while it is
-// still arriving. Whatever closes disappears at once: a fading ghost would lie on top of the live
+// still arriving. Content that opens in the layout pushes what is under it down, and shuts the same
+// way (`unfolds`). Whatever closes over the window disappears at once: a fading ghost would lie on top of the live
 // content beneath it, and it would be missing what a canvas draws, which `ui` leaves out of a
 // ghost. Something that is moving can be turned round from wherever it is, and nothing is redrawn
 // once everything is at rest. Reduce Motion (`Theme.now`, and `ui`'s own `MotionPref.Reduced`)
@@ -35,6 +36,48 @@ pub const SWIFT: motion.Spring = motion.Spring { duration: 0.20, bounce: 0.0 }
 /// For a slot that makes room in the layout, such as a card that appears above a footer: 180 ms.
 pub const ROOM: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.0 }
 
+/// For something let go past where it may stay, or folded away (`pane`): it goes a little too far
+/// and comes back. About 300 ms.
+pub const BOUNCE: motion.Spring = motion.Spring { duration: 0.32, bounce: 0.2 }
+
+/// For what is in the hand: it is where it is put, and keeps the spring's place for when it is let go.
+const FOLLOWS: motion.Spring = motion.Spring { duration: 0.004, bounce: 0.0 }
+
+/// The number `name` on its way to `to`, for what an app moves itself:
+///
+///     let w = goes(mut v, "width", if a.wide { 400.0 } else { 240.0 }, SWIFT)
+///
+/// It starts at `to` the first time it is asked for. Given another `to` it turns there from where it
+/// is, at the speed it has, and the window draws until it arrives. Under Reduce Motion it is there
+/// at once. Leave `glides` off the box it moves.
+/// `on`: the spring it goes by.
+pub fn goes<Msg>(mut v: ui.View<Msg>, name: str, to: f32, on: motion.Spring) -> f32 { v.spring(name, to, motion.Token { enter: on, exit: on }) }
+
+/// Content that opens and shuts in the layout: `body`, as tall as it is once open, and cut at its
+/// foot on the way there and back (on `ROOM`). It is built only while something of it shows. `key`
+/// is its slot and "in" the content.
+@inline
+fn unfolds<Msg>(mut v: ui.View<Msg>, key: str, open: bool, r: prim.Root, body: |mut ui.View<Msg>| -> ()) {
+    let part = goes(mut v, key, if open { 1.0 } else { 0.0 }, ROOM)
+    if !open && part <= 0.0 {
+        prim.keeps(mut v, v.scope_id().child(key))
+        return
+    }
+    let whole = part >= 1.0
+    // How tall it is was measured in the frame before; in its very first there is nothing to show.
+    let tall = if r.rect(v.scope_id().child(key).child("in")) is .Some(b) { b.h } else { 0.0 }
+    v.col(key, ui.Box {
+        style: v.style(ui.Style { clip_children: !whole }),
+        w: .Fill,
+        h: if whole { .Hug } else { .Fixed { pt: std.f32.max(0.0, tall * part) } },
+    }) { mut v =>
+        v.col("in", ui.Box { w: .Fill }) { mut v =>
+            prim.anchor(mut v)
+            body(mut v)
+        }
+    }
+}
+
 /// How far from its final position, towards its control, a surface over the window starts.
 pub const RISE: f32 = SPACE_2
 
@@ -47,6 +90,7 @@ pub const RISE: f32 = SPACE_2
 /// Put this style on the outermost box that is new, because `ui` fades nothing whose parent is also
 /// new. That box must fill the layer it is in: since the style has a curve, the box would glide if
 /// its own position changed.
+/// `still`: whether Reduce Motion is on.
 pub fn comes(from: Option<f32>, still: bool, s: ui.Style = ui.Style {}) -> ui.Style {
     let .Some(dy) = from else { return s }
     ui.Style {
@@ -57,12 +101,13 @@ pub fn comes(from: Option<f32>, still: bool, s: ui.Style = ui.Style {}) -> ui.St
     }
 }
 
-/// The `from` value for `comes`, for the layer whose root is `root`: `RISE` towards its control,
-/// which is above it, or below it with `above`. `.None`, meaning appear at once, when a key opened
-/// the layer.
-pub fn opens(r: prim.Root, root: ui.Id, above: bool) -> Option<f32> {
-    if r.opened_by_key(root) { .None } else { .Some(if above { RISE } else { -RISE }) }
-}
+/// The `from` value for `comes`, for the layer whose root is `root`: `rise`, or `.None`, meaning
+/// appear at once, when a key opened the layer.
+pub fn opens(r: prim.Root, root: ui.Id, rise: f32) -> Option<f32> { if r.opened_by_key(root) { .None } else { .Some(rise) } }
+
+/// The `rise` of a panel at `at`: `RISE` towards the control `anchor` it opened from, which is
+/// under it or over it.
+fn rise_from(at: ui.Rect, anchor: ui.Rect) -> f32 { if at.y < anchor.y { RISE } else { -RISE } }
 
 /// The style `s` for a box that glides to its new position when its siblings change. Never use it
 /// on a box whose position the app itself animates, pans or scrolls through layout, because it

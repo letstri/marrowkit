@@ -10,7 +10,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } { if site_asked() is .Some(code) { return code } }
     // An update is this program too, started again for a while (update).
     provide { std.sys.Host } { if update.asked() { return update.run() } }
-    provide { ui.WindowHost, std.sys.Host, std.sys.Threads.Live } {
+    provide { Desktop, std.sys.Host, std.sys.Threads.Live } {
         // A bundle cannot write beside itself: its tasks go to the person's Application Support.
         let store = if native.bundled() { native.support(ID) } else { STORE }
         // What the app waits for is answered on threads beside the window (async).
@@ -22,13 +22,14 @@ pub fn main() -> u8 {
         let code = run_each("Tasks", 760.0, 640.0, App { store: store.clone(), ..App.new() }, draw, update, { mut a, mut turn =>
             turn.theme = if a.dark { Theme.dark() } else { Theme.light() }
             turn.wait_ms = 10000
-            a.panels.due.cal.today = try { std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })?.date } catch { std.sys.IoError { .. } => a.panels.due.cal.today }
+            a.today = try { std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })?.date } catch { std.sys.IoError { .. } => a.today }
 
             // The tasks are read once. Write what changed.
             a.data.want(Want.Tasks(a.store.clone()), turn.now)
             turn.redraw = pool.turn(mut a.data, turn.now) { move job => job.run(answer) }
             for _ in a.data.done { turn.sends.push(Msg.Read) }
             turn.fds = pool.fds.clone()
+            turn.wake_at(a.data.due)
             if a.unsaved is .Some(list) {
                 if !write_tasks(store, list) { turn.sends.push(Msg.Unsaved) }
                 a.unsaved = .None
@@ -42,7 +43,6 @@ pub fn main() -> u8 {
             }
             // Sleep until something happens, or it is time to look for an update.
             turn.wait_ms = updates.wait_ms(turn.now, turn.wait_ms.to_i64()).to_u64()
-            turn.wake_at(a.data.due)
         })
         pool.close()
         updates.close()

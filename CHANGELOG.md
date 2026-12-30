@@ -4,14 +4,14 @@
 
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.26.
 
-- **Packages**: `route`, `flow`, `async`, `form`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
+- **Packages**: `route`, `flow`, `async`, `form`, `valid`, `edit`, `keys`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **Loading**: `async` keeps what an app loads in one cache, answers it on threads beside the window, and works with no window too:
   [how](https://marrowkit.com/packages/async).
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow ci` writes a GitHub workflow that does the same.
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `update` takes an AppImage by it:
-  [Shipping](docs/SHIPPING.md#linux). `prim.chord_on` names shortcuts as the system does.
+  [Shipping](docs/SHIPPING.md#linux).
 - **macOS from Linux**: `marrow build --for macos` makes, signs, notarizes and packages the macOS app there, with parts made once on a Mac and
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
@@ -25,9 +25,13 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   the time a computer slept. `Updates.open`, `check`, `tick` and `wait_ms` now need `std.sys.Clock` beside what they needed.
 - **The system around an app**: `native` has windows kept where they were, the menu bar, context menus, the tray, notifications, the
   Dock's badge, secrets, files, links, start at login, shortcuts from anywhere and facts about the system, on a Mac and on Linux:
-  [how](https://marrowkit.com/system). It now needs `.Fs`, `.Net`, `.Clock` and C beside what it needed: `marrow add native` writes them.
+  [how](https://marrowkit.com/system). An app draws its own title bar on both, with the kit's `title_bar`. It now needs `.Fs`, `.Net`, `.Clock`, `.Random` and C beside what it needed: `marrow add native` writes them.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
+- **Rules**: `valid` says what is wrong with a value from outside, as a code and in words, and gives it back typed:
+  [how](https://marrowkit.com/packages/valid). `./marrow … --json` names each mistake of `ship.blood` with its field, line and code.
+- **Shortcuts**: `keys` has one table of what an app does from the keyboard, sequences, and the person's own keys, and a shortcut is the same key on every
+  layout, with nothing to write: [how](https://marrowkit.com/packages/keys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, an app to start from, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
 ### If you fetched it before 31 December 2026: the look is yours
@@ -67,8 +71,45 @@ system's own. Nothing of a pixel look, a brand or a font comes with it any more.
 | `separator`, `alert`, `chip`, `tile` | gone: `rule`; a `notice` or your own box; `button` or `badge`; `segments` or `radio_group` |
 | `kbd` | gone: the option `keys` of a row and of a menu's entry |
 | a `paper` argument of `card`, `avatar`, `popover`, `menu_with` and others | gone |
+| `let id = r.toast(.Success, "Saved", "…")`, `r.untoast(id)` | `r.toast("Saved", kind: .Success, detail: "…")`, with `action:` and `key:`; `r.untoast("key")` |
+| `tooltip(v, text)` | the same, with `arrow:` |
+| `collapsible(…, w, t, …)`, `accordion(…, w, t, …)` | the same with the root before the theme: they open by their height |
+| `divider` beside a box of your own | the same, or `pane(v, key, a.width, room, axis, t) { … }`, which moves with it |
 | files `tile.blood`, `pixel.blood` | `segments.blood`; `icon.blood` and `spinner.blood` |
 | file `form.blood` | gone: `labelled` is in `field.blood`, `progress` and `meter` in `progress.blood`, and `badge`, `empty_state` and `rule` each in a file of its name |
+
+### If you fetched it before 31 December 2026: parts
+
+A component is composed of its parts, each of which holds whatever you draw, and keeps its own value until you give it one
+([the kit](docs/KIT.md)). Its kinds and sizes are shadcn's.
+
+| Old | New | Why |
+|---|---|---|
+| a value in your state, a message for it, an arm in `update` (`checkbox(…, a.on, .Some(Msg.On), t)`) | `checkbox_of(mut v, "on", "Label", r, t)`: it keeps its own; `value: .Some(a.on)` hands it to you, and `r.changed<bool>(e, "on")` in the arm of `Msg.Kit` says what was asked | as UI SDK: uncontrolled until given a value |
+| `checkbox`, `switch`, `radio_group`, `accordion`, `collapsible`, `tabbed`, `select`, `menu`, `command`, `combobox`, `listbox`, `tree` with ready strings | the parts: `accordion_item`, `_trigger`, `_content`…, each with what you draw in it; with strings alone `checkbox_of`, `switch_of`, `radio_group_of`, `accordion_of`, `collapsible_of`, `tabs_of`, `select_of`, `menu_of`, `combobox_of`, `listbox_of` | one scheme: `<component>`, `<component>_<part>`, `<component>_of` |
+| `segments`, `toggles`, `tabbed` | `segmented_of` (`segmented`, `segmented_item`), `toggle_group_of` (`toggle_group`, `toggle_group_item`), `tabs_of` (`tabs`, `tabs_list`, `tabs_tab`, `tabs_panel`); `toggle` is one alone | the usual names |
+| `dialog(…) { … }`, `dialog_text`, `dialog_actions` | `dialog_content` with `dialog_description`, `dialog_footer`, `dialog_close`; `dialog_trigger_of` opens it | parts |
+| `popover_button`, `popover` | `popover_trigger_of` or `popover_trigger`, `popover_content`; `hover_card_trigger`, `hover_card_content` | parts |
+| `menu_button`, `menu(v, key, entries, …)` | `menu_trigger_of`, `menu_content` with `menu_item_of`, `menu_checkbox_item`, `menu_radio_group`, `menu_sub`, `menu_group`, `menu_separator` | parts; a checkbox and a radio item keep their own |
+| `context_area`, `context_menu(entries)`, `r.context_for(e)`, `r.context_took(e, rows)` | `context_menu_trigger(mut v, thing, r)`, `context_menu_content` with the menu's items; `r.took_context(e)` gives the thing and the item's key | the same |
+| `r.took(e, name, rows)`: a number | `r.took(e, name)`: the item's key | an item is known by its key |
+| `select`, `select_menu` | `select_trigger` and `select_content` with `select_item`, `select_group`, `select_separator`; both halves at once: `select_of` | parts; `many` picks several |
+| `combobox`, `combobox_list`, `Combobox.on`, `r.combo` | `combobox_input` or `combobox_chips`, `combobox_content` with `combobox_item_of`, `_group`, `_empty`; `combobox_of`; `autocomplete_input` leaves the text free | parts |
+| `command`, `command_dialog`, `r.command`, `NoneFound` | `command` in the page, `command_content` over it, with `command_item_of`, `_group`, `_page`, `_empty`; `r.took(e, name)` | parts |
+| `listbox`, `tree` with `prim.Item`s | `listbox_item`, `listbox_group`; `tree_item`, `tree_branch`, whose branches keep whether they are open | parts |
+| `text_field(v, key, value, clear, t, send, …)`, `search_field`, `textarea`, `textarea_on` | `text_field(mut v, key, name, r, t, …) { … }` and the like; `r.changed<str>(e, key)`, `r.left(e, key)` | the root keeps the text; `keys` holds what stands inside the field |
+| `number_field(…, n, steps, t, wrap)` | `number_field(mut v, key, name, r, t, …)` with `start:`, `value:`, `steps:` | the same |
+| `slider`, `slider_on` | `slider`, `slider_range` with `start:`, `value:`; `r.changed<f64>`, `r.settled<f64>` | the same |
+| `calendar`, `date_picker`, `date_picker_panel`, `r.date` | `calendar`, `calendar_range`, `date_picker` (its panel comes with it, or `date_picker_content`), new `date_input`, `time_input` | the same |
+| `table`, `table_on`, `sidebar`, `sidebar_on`, `r.side` | the same without a value of yours: `r.sort_of(key)`, `r.sorted(e, key)`, `r.took(e, key)`, `r.took_aside(e, key)` | the same |
+| `divider` with a `prim.Divider` | the same, whose width the root keeps by its key | the same |
+| `ButtonKind.Primary`, `ButtonSize.Default`, `Sm`, `Icon`, `IconSm` | `.Default`, `.Outline`, `.Secondary`, `.Ghost`, `.Destructive`, `.Link`; `.Default`, `.Xs`, `.Sm`, `.Lg`, `.Icon`, `.IconXs`, `.IconSm`, `.IconLg` | shadcn's kinds and sizes; `.Destructive` is red words on a faint red ground within a red line |
+| `badge(…, kind, t)`: `.Plain`, `.Strong`, `.Failed` | `badge(…, t, kind: …)`: `.Default`, `.Secondary`, `.Destructive`, `.Outline`, `.Ghost` | shadcn's kinds |
+| `toolbar(v, key, name) { v => }` | `toolbar(mut v, key, name, t, size: .Sm) { mut v, move t => }`; `button_group` the same, joined | a row says its size once; a control in it takes it from `t` |
+| `H_CONTROL` 28, `H_SM` 24 | `H_XS` 24, `H_SM` 28, `H_CONTROL` 32, `H_LG` 36 | shadcn's heights: **every control is 4 points taller** |
+| `BUTTON_GAP`, `FIELD_H`, `STOPS_H`, `fold_line`, `beside_in`, `crumb_more` and other places of nodes | gone: the root finds them, `r.give_to(key)` puts the keyboard there |  |
+| `r.toast(.Success, title, detail)`: an id | `r.toast(title, kind: .Success, detail: …, action: …, key: …)`, `r.untoast(key)` | a toast can have an action |
+| `prim.tooltip(v, text)`, `prim.group(v, moves)` | the same, with `arrow:` and `loops:` |  |
 
 ### If you fetched it before 31 December 2026: names
 
@@ -100,6 +141,13 @@ different. These public names changed, each because the old one misled or was no
 | `kit` | `card(v, key, title, text, w, paper, t, body)` | `card(v, key, title, w, paper, t, …) { body }` with `text:` | |
 | `kit` | files `shown.blood`, `sheet.blood`, `inline.blood`, `matched.blood` | `attachment.blood`, `preview.blood`, `rich_text.blood`, `highlight.blood` | named as others call them; their functions keep their names |
 | `kit` | file `marks.blood` | `kbd.blood`, `separator.blood`, `scroll_area.blood`, `focus_ring.blood` | one subject a file, each with its page; the functions keep their names |
+| `native` | `front(id)`, `minimise(id)`, `hide()` | `act(id, .Front)`, `act(id, .Minimise)`; `hide` is gone | one call does everything to a window, with `.Drag`, `.DoubleClick`, `.Zoom`, `.FullScreen`, `.Close`; nobody hid an app from inside it |
+| `native` | `Window.lights` | `native.open(ID, .Hidden { h, x })`: `.Shown`, `.Hidden`, `.Bare`; `system.title_bar` changes it | one setting for the app, on every system |
+| `native` | `no_tray()`, `no_shortcut(keys)` | `tray(.None)`, `shortcut(keys, .None)`; else `tray(.Some(…))`, `shortcut(keys, .Some(…))` | one call each, as `awake` and `progress` |
+| `native` | `recent(path)` | gone | only an app with an Open Recent menu of its own could use it |
+| `native` | `Event.NotShown { id, why }` | `Event.NotShown { id, why, settings }` | says when `note_settings` is the way out |
+| `native` | `keep_secret(name, text, send, ask)` | one more, `store`: `.Shared` or `.Own` | `.Own` is a keyring of the app's own on Linux, which asks for its password at each use |
+| `native` | `turn(…)` | it needs `std.sys.Random` too | it seals the secrets of an app in Flatpak or Snap |
 | `prim` | `switches(v, on)` | `v.describe_switch(on)` | Blood 0.0.26's `ui` does it for any node |
 | `prim` | `event_of(v)`, `v.on_input(…)`, `pass_on(v, was)` | `hears(v, …)` | one call adds a handler after the node's first (Blood 0.0.26) |
 | `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
@@ -126,7 +174,7 @@ different. These public names changed, each because the old one misled or was no
 | `prim` | `picks`, `steps_out`, `goes` | `select_on_arrows`, `arrows_leave_field`, `arrow_target` | says what the arrows do |
 | `prim` | `Typed { going }`, `Typed.goes`, `TYPE_REST` | `Typeahead { active }`, `Typeahead.find`, `TYPEAHEAD_RESET` | type-to-select has a name |
 | `prim` | `opens`, `Entry.takes()`, `Entry.keys`, `Entry.off`, `Item.off` | `menu_trigger`, `Entry.can_highlight()`, `Entry.shortcut`, `Entry.disabled`, `Item.disabled` | the usual words |
-| `prim` | files `focus.blood`, `root.blood` | also `shortcut.blood`, `geometry.blood`, `mark.blood`, `caret.blood`, `placement.blood` | one subject a file; nothing to change in an app |
+| `prim` | files `focus.blood`, `root.blood` | also `geometry.blood`, `mark.blood`, `caret.blood`, `placement.blood` | one subject a file; nothing to change in an app |
 
 In the kit no name changed; `kit/` only follows `prim`'s names, so take the new `kit/` with the packages.
 
@@ -156,7 +204,7 @@ none of it sees no `Root.frame`, `prim.root`, `prim.over` nor a list of layers. 
    }
    ```
 
-2. `main` is `provide { ui.WindowHost } { run("Notes", 480.0, 520.0, App {}, draw, update) }`; `run_each` is the
+2. `main` is `provide { Desktop } { run("Notes", 480.0, 520.0, App {}, draw, update) }`; `run_each` is the
    same with your own work once a turn (reading, writing, a timer). Take `prim.Root` out of your state.
 3. `draw(a, mut v, t, r)` gets the theme and the root; `update(mut a, move msg, mut r, mut c)` gets the root.
 4. One arm, `Msg.Kit { e } => …`, asks the root what was done: `r.took(e, "sort", rows)`, `r.answer(e, "sure")`.
@@ -173,7 +221,15 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `hosted`, `hosted_draw`, `hosted_frame`, `host_on` over `Hosted<App, Msg>` | the loop is written once |
 | `kit` | copy and paste done in your loop | `r.clipboard(text)`, `r.paste()`, answered by `prim.RootMsg.Pasted { text }` | `update` can ask for both |
 | `prim` | | `Rooted`, `RootMsg.Side`, `RootMsg.Pasted`, `wake_at(mut v, at)`, `Root.now()` | new: what the one call stands on |
+| `prim` | `chord(key, mods)`, `chord_on`, `key_names`, `mods_bits` | `keys.label(ks)` | shortcuts are the package `keys`; every one shown anywhere is written by the one `label` |
+| `prim` | `menu_key`, `all_key`, `copy_key`, `quote_key`, `c_key` | `keys.on(mut v, keys.ch('c', cmd: true), msg)` | they named the letters of one Ukrainian layout by hand; now every layout is right by itself |
+| `prim` | `Find { chord: .Some((key, mods)) }`, `Entry { shortcut: "⌘N" }` | `shortcut: [keys.ch('n', cmd: true)]` in both | the keys themselves: they are written for each system, and bound where the component binds them |
+| `kit` | `Row { keys: "⌘N" }` | `Row { shortcut: [keys.ch('n', cmd: true)] }` | the same |
+| `kit` | `provide { ui.WindowHost } { run(…) }` | `provide { Desktop } { run(…) }` | `run` also reads the keyboard's layout; `package.blood` takes `keys` |
+| `keys` | | the package: `ch`, `of`, `on`, `label`, `text`, `Action`, `bind`, `Map`; `shortcut_field`, `shortcut_on` in the kit | new |
 | `form` | | the package: `Form`, `Submit`, `say`, `why` | new: a form's errors shown at the right time |
+| `valid` | | the package: `text`, `whole`, `real`, `within`, `one_of`, `is_alphanumeric`, `take`, `Why`, `words`, `in_words` | new: rules for values from outside |
+| `marrow` | `Problem { field, why }` | `(str, valid.Why)`, and `told(why)` for its words | a mistake in the description has a code, and not only a sentence |
 | `prim` | | `on_leave(mut v, msg)`, `Root.left(id)` | new: the keyboard left a field, said once |
 | `prim` | `DateDid` | with `Typed` | a date said nothing while it was typed in: an exhaustive `match` on `DateDid` gets an arm |
 | `rx` | the package: `Reactor`, `Signal`, `Memo`, `Effect`, `Stamp` | none | an app's state is a plain struct, and what is worked out from it a plain field set where the data changes ([State](https://marrowkit.com/guides/state)). Take `rx` out of `package.blood`; an app that used `Stamp` to tell whether to draw again keeps a copy of its thirty lines |

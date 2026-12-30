@@ -2,9 +2,14 @@ namespace app
 
 // Checkbox, switch and radio group.
 //
-// Each is one row: the box, then the label. The label stays on one line while there is room and
-// wraps otherwise, which makes the row taller. The whole row is the click target. Space toggles
-// the focused one; Enter is left alone, so a dialog's default button can use it.
+// Each is one row: the box, then what the app draws beside it. The whole row is the click target.
+// Space toggles the focused one; Enter is left alone, so a dialog's default button can use it.
+//
+//     checkbox_of(mut v, "send", "Send a copy", r, t)
+//     radio_group(mut v, "how", "How often", r, start: "week") { mut v =>
+//         radio_group_item(mut v, "day", r, t) { mut v => body_text(mut v, "label", "Every day", t) }
+//         radio_group_item(mut v, "week", r, t) { mut v => body_text(mut v, "label", "Every week", t) }
+//     }
 
 /// The size of a checkbox's and a radio's box, and of a switch's track.
 pub const CHECK_SIDE: f32 = 14.0
@@ -12,19 +17,21 @@ pub const SWITCH_W: f32 = 26.0
 pub const SWITCH_H: f32 = 14.0
 
 /// The layout box of a choice row: as wide as its label needs and at least `H_CONTROL` tall.
-priv fn choice_box<Msg: std.Clone>(mut v: ui.View<Msg>, live: bool, t: Theme) -> ui.Box {
-    ui.Box { style: choice_row(mut v, live, t), w: .Hug, min_h: H_CONTROL, gap: SPACE_4, align: .Center }
+priv fn choice_box<Msg>(mut v: ui.View<Msg>, live: bool, t: Theme, dim: bool) -> ui.Box {
+    ui.Box { style: choice_row(mut v, live, t, dim), w: .Hug, min_h: t.size.h(), gap: SPACE_4, align: .Center }
 }
 
 /// The style of a choice row: no fill at rest, the hover fill under the pointer and the pressed
 /// fill while pressed, like a list row. A disabled row is dimmed and takes no input.
-priv fn choice_row<Msg: std.Clone>(mut v: ui.View<Msg>, live: bool, t: Theme) -> ui.StyleId {
+priv fn choice_row<Msg>(mut v: ui.View<Msg>, live: bool, t: Theme, dim: bool) -> ui.StyleId {
+    let surface = row_surface(t, live, false)
+    surface.opacity = if dim { t.dim() } else { 1.0 }
     v.style(ui.Style { pad: ui.Insets {
         left: SPACE_3,
         top: SPACE_1,
         right: SPACE_4,
         bottom: SPACE_1,
-    }, ..row_surface(t, live, false) })
+    }, ..surface })
 }
 
 /// The box of a checkbox alone, `CHECK_SIDE` square: filled with a check mark or a dash, or empty.
@@ -49,130 +56,164 @@ fn check_box<Msg>(mut v: ui.View<Msg>, key: str, state: ui.kit.CheckState, t: Th
     v.decorative()
 }
 
-/// A checkbox with its `label`.
+/// What a `checkbox` or a `switch` call may leave out. The value is a `bool`.
+pub struct CheckOpts {
+    /// On or off, when the app keeps it. With none the root does, from `start`.
+    value: Option<bool> = .None
+    /// What it is at first, while the root keeps it.
+    start: bool = false
+    /// Off, it is dimmed and takes no input.
+    live: bool = true
+    /// It says how it is and takes the keyboard, and cannot be changed.
+    read_only: bool = false
+    /// A checkbox over others that are not all alike: a dash, until it is pressed, which turns it on.
+    mixed: bool = false
+}
+
+/// A checkbox: the box, then `body` beside it.
 ///
-/// A click or Space sends `msg`. With `.None` it is disabled. Checked, the box is filled and
-/// shows a check mark; `Indeterminate`, it shows a dash. A screen reader hears its label and
-/// whether it is checked, or "mixed" for the dash. (`ui` has one role for checkbox and switch.)
+/// Checked, the box is filled and shows a check mark. A screen reader hears the words in `body` and
+/// whether it is checked, or "mixed". (`ui` has one role for checkbox and switch.)
 ///
 /// The box's border is the muted text colour, because the usual border colour has less than 3:1
 /// contrast on this background (`theme_tests` checks it).
-pub fn checkbox<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    label: str,
-    state: ui.kit.CheckState,
-    move msg: Option<Msg>,
-    t: Theme,
-) {
-    let live = msg is .Some(_)
-    v.row(key, choice_box(mut v, live, t)) { mut v =>
-        if msg is .Some(m) { v.on_click(m.clone()) }
-        v.describe_switch(state is .Checked)
-        v.describe(if live { 0u8 } else { ui.DISABLED }, if state is .Indeterminate { "$label, mixed" } else { label.clone() })
-        check_box(mut v, "box", state, t)
-        v.text("label", label, text_style(mut v, t, TEXT_MD, t.faces.text, t.ink))
-        v.decorative()
+@inline
+pub fn checkbox<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: CheckOpts = CheckOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, choice_box(mut v, o.live && !o.read_only, t, !o.live)) { mut v =>
+        let w = prim.holds<Msg, bool>(mut v, r, key, .Alone, o.value, o.start, (prim.Rules { live: o.live, read_only: o.read_only }).bits())
+        check_on(mut v, w, w.on() && !o.mixed, o.mixed || !w.on(), t)
+        check_box(mut v, "box", if o.mixed { .Indeterminate } else if w.on() { .Checked } else { .Unchecked }, t)
+        body(mut v)
     }
-    if move msg is .Some(m) { prim.toggle_keys(mut v, t.now.at == v.scope_id().child(key), m) }
+    if o.mixed { v.describe(if o.live { 0u8 } else { ui.DISABLED }, "mixed") }
 }
 
-/// A switch: the `label`, then a track with a knob that slides between its off and on ends.
-///
-/// A click or Space sends `msg`. With `.None` it is disabled. A screen reader hears a switch and
-/// whether it is on.
-pub fn switch<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Option<Msg>, t: Theme) {
-    let live = msg is .Some(_)
+/// A `checkbox` beside the words `label`.
+pub fn checkbox_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, label: str, r: prim.Root, t: Theme, o: CheckOpts = CheckOpts {}) {
+    let mixed = o.mixed
+    let live = o.live
+    checkbox(mut v, key, r, t, o) { mut v => body_text(mut v, "label", label, t) }
+    v.describe(if live { 0u8 } else { ui.DISABLED }, if mixed { "$label, mixed" } else { label.clone() })
+}
+
+/// What a press, Space and a screen reader have of the checkbox or switch `w`, whose row is open. A press
+/// gives it `to`.
+priv fn check_on<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, w: prim.Whole, on: bool, to: bool, t: Theme) {
+    let next = prim.Val.On { on: to }
+    if w.live() {
+        prim.presses_to(mut v, w, true, next)
+        if t.now.at == v.scope_id() { prim.toggle_keys(mut v, true, w.change<Msg>(next, .TriggerPress)) }
+    }
+    v.describe_switch(on)
+    if !w.live() { prim.idle(mut v, if w.bits & prim.VALUE_OFF != 0u32 { ui.DISABLED } else { ui.READ_ONLY }) }
+}
+
+/// A switch: `body`, then a track with a knob that slides between its off and on ends. A screen reader
+/// hears a switch and whether it is on.
+@inline
+pub fn switch<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: CheckOpts = CheckOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, choice_box(mut v, o.live && !o.read_only, t, !o.live)) { mut v =>
+        let w = prim.holds<Msg, bool>(mut v, r, key, .Alone, o.value, o.start, (prim.Rules { live: o.live, read_only: o.read_only }).bits())
+        check_on(mut v, w, w.on(), !w.on(), t)
+        body(mut v)
+        switch_track(mut v, w.on(), t)
+    }
+}
+
+/// A `switch` beside the words `label`.
+pub fn switch_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, label: str, r: prim.Root, t: Theme, o: CheckOpts = CheckOpts {}) {
+    switch(mut v, key, r, t, o) { mut v => body_text(mut v, "label", label, t) }
+}
+
+priv fn switch_track<Msg>(mut v: ui.View<Msg>, on: bool, t: Theme) {
     let track = v.style(ui.Style {
         bg: .Some(if on { t.accent } else { t.chosen() }),
         radius: std.f32.min(t.radius, SWITCH_H / 2.0),
         pad: ui.Insets.all(SPACE_1),
     })
     let knob = v.style(glides(TICK, ui.Style { bg: .Some(if on { t.accent_ink } else { t.muted }), radius: std.f32.min(t.radius, SWITCH_H / 2.0 - SPACE_1) }))
-    v.row(key, choice_box(mut v, live, t)) { mut v =>
-        if msg is .Some(m) { v.on_click(m.clone()) }
-        v.describe_switch(on)
-        v.describe(if live { 0u8 } else { ui.DISABLED }, label)
-        v.text("label", label, text_style(mut v, t, TEXT_MD, t.faces.text, t.ink))
-        v.decorative()
-        v.row("track", ui.Box {
-            style: track,
-            w: .Fixed { pt: SWITCH_W },
-            h: .Fixed { pt: SWITCH_H },
-            justify: if on { .End } else { .Start },
-        }) { mut v =>
-            v.rect("knob", ui.Box {
-                style: knob,
-                w: .Fixed { pt: SWITCH_H - SPACE_1 * 2.0 },
-                h: .Fixed { pt: SWITCH_H - SPACE_1 * 2.0 },
-            })
-        }
-        v.decorative()
+    v.row("track", ui.Box {
+        style: track,
+        w: .Fixed { pt: SWITCH_W },
+        h: .Fixed { pt: SWITCH_H },
+        justify: if on { .End } else { .Start },
+    }) { mut v =>
+        v.rect("knob", ui.Box {
+            style: knob,
+            w: .Fixed { pt: SWITCH_H - SPACE_1 * 2.0 },
+            h: .Fixed { pt: SWITCH_H - SPACE_1 * 2.0 },
+        })
     }
-    if move msg is .Some(m) { prim.toggle_keys(mut v, t.now.at == v.scope_id().child(key), m) }
+    v.decorative()
 }
 
 /// A radio is round, or square with the rest of a square theme.
 priv fn radio_radius(t: Theme, side: f32) -> f32 { if t.radius > 0.0 { side / 2.0 } else { 0.0 } }
 
-/// The options of `radio_group`: what a call may leave out, given by name at its end (`name: value`).
-/// Each is described at `radio_group`.
-@derive(Copy)
-pub struct RadioGroupOpts {
+/// What a component of which one item is chosen may leave out (`radio_group`, `segmented`). The value
+/// is a `str`: the key of the chosen item.
+pub struct OneOpts {
+    /// The chosen item, when the app keeps it. With none the root does, from `start`.
+    value: Option<str> = .None
+    /// What it is at first, while the root keeps it.
+    start: str = ""
+    /// Off, it is dimmed and takes no input.
     live: bool = true
+    /// It says which is chosen and takes the keyboard, and cannot be changed.
+    read_only: bool = false
 }
 
-/// A group of radio buttons named `name`, one per row. The one at index `at` is selected.
+/// Radio buttons named `name`, a `radio_group_item` each, of which one is chosen.
 ///
-/// The group is one Tab stop, on the selected radio. A click selects a radio (`pick` makes the
-/// message). With focus on a radio, Up and Down (and Left and Right) select the previous or next
-/// one and wrap around; Home and End select the first and last. Focus moves with the selection.
-/// With `live` false, the whole group is disabled.
-pub fn radio_group<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    name: str,
-    options: Vec<str>,
-    at: u64,
-    t: Theme,
-    pick: |u64| -> Msg,
-    o: RadioGroupOpts = RadioGroupOpts {},
-) {
-    let n = options.len()
+/// The group is one Tab stop, on the chosen radio. With the keyboard on a radio, the arrows choose the
+/// next or the one before and go round; Home and End choose the first and the last.
+@inline
+pub fn radio_group<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, o: OneOpts = OneOpts {}, body: |mut ui.View<Msg>| -> ()) {
     v.col(key, ui.Box { w: .Hug }) { mut v =>
+        let _ = prim.holds<Msg, str>(mut v, r, key, .Radios, o.value, o.start, (prim.Rules { firm: true, live: o.live, read_only: o.read_only }).bits())
         v.describe(0u8, name)
         prim.group(mut v)
-        for i in 0..n {
-            let on = i == at
-            let box = v.style(ui.Style {
-                bg: .Some(t.surface),
-                border: .Some(if on { t.accent } else { t.muted }),
-                border_w: HAIRLINE,
-                radius: radio_radius(t, CHECK_SIDE),
-            })
-            let dot = v.style(ui.Style { bg: .Some(t.accent), radius: radio_radius(t, 6.0) })
-            let said = options[i].clone()
-            let pos = i + 1
-            v.row_ix(i, choice_box(mut v, o.live, t)) { mut v =>
-                if o.live { v.on_click(pick(i)) }
-                v.describe_radio(on)
-                v.describe((if o.live { 0u8 } else { ui.DISABLED }), "$said, $pos of $n")
-                if on { prim.current(mut v) }
-                if o.live { prim.select_on_arrows(mut v, i, n, .Both, pick) }
-                v.row("box", ui.Box {
-                    style: box,
-                    w: .Fixed { pt: CHECK_SIDE },
-                    h: .Fixed { pt: CHECK_SIDE },
-                    align: .Center,
-                    justify: .Center,
-                }) { mut v =>
-                    if on { v.rect("dot", ui.Box { style: dot, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } }) }
-                }
-                v.decorative()
-                v.text("label", options[i], text_style(mut v, t, TEXT_MD, t.faces.text, t.ink))
-                v.decorative()
-            }
-            if o.live { prim.toggle_keys(mut v, t.now.at == v.scope_id().index(i), pick(i)) }
-        }
+        body(mut v)
     }
+}
+
+/// One radio of a `radio_group`, known by `key`: the round box, then `body` beside it.
+@inline
+pub fn radio_group_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: ItemOpts = ItemOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    let w = prim.piece_of(v, .Radios)
+    let can = o.live && w.bits & prim.VALUE_OFF == 0u32
+    v.row(key, choice_box(mut v, can && w.live(), t, !can)) { mut v =>
+        prim.chooses(mut v, r, w, key, can)
+        v.describe_radio(w.has(key))
+        radio_dot(mut v, w.has(key), t)
+        body(mut v)
+    }
+    if can { prim.chosen_by_keys(mut v, w, key, t.now.at == v.scope_id().child(key)) }
+}
+
+/// A `radio_group` of the words `options`; the key of each is its words.
+pub fn radio_group_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, options: Vec<str>, r: prim.Root, t: Theme, o: OneOpts = OneOpts {}) {
+    radio_group(mut v, key, name, r, o) { mut v =>
+        for i in 0..options.len() { radio_group_item(mut v, options[i], r, t) { mut v => body_text(mut v, "label", options[i], t) } }
+    }
+}
+
+priv fn radio_dot<Msg>(mut v: ui.View<Msg>, on: bool, t: Theme) {
+    let box = v.style(ui.Style {
+        bg: .Some(t.surface),
+        border: .Some(if on { t.accent } else { t.muted }),
+        border_w: HAIRLINE,
+        radius: radio_radius(t, CHECK_SIDE),
+    })
+    let dot = v.style(ui.Style { bg: .Some(t.accent), radius: radio_radius(t, 6.0) })
+    v.row("box", ui.Box {
+        style: box,
+        w: .Fixed { pt: CHECK_SIDE },
+        h: .Fixed { pt: CHECK_SIDE },
+        align: .Center,
+        justify: .Center,
+    }) { mut v =>
+        if on { v.rect("dot", ui.Box { style: dot, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } }) }
+    }
+    v.decorative()
 }

@@ -1,0 +1,243 @@
+namespace tasks
+
+// The date and the time input, the list at the caret, the hover card, and a select of several.
+
+priv fn mo_day(y: i32, m: u8, d: u8) -> std.time.Date { std.time.Date { year: y, month: std.time.Month(m), day: std.time.Day(d) } }
+
+priv fn mo_draw(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    let days = prim.Days { today: mo_day(2026, 10, 15), most: mo_day(2030, 1, 1) }
+    labelled(mut v, "field", "Birthday", t) { mut v => date_input(mut v, "day", "Birthday", days, s.root, t, live: s.way != "off", read_only: s.way == "read", start: if s.n > 0 { .Some(mo_day(2026, 1, 31)) } else { .None }) }
+    time_input(mut v, "time", "Meeting", s.root, t, start: .Some(prim.Clock.at(9, 30)), least: prim.Clock.at(9, 0))
+}
+
+priv fn mo_on(mut s: Kt, e: prim.RootMsg) {
+    if s.root.changed<Option<std.time.Date>>(e, "day") is .Some(d) {
+        s.did.push(if d is .Some(d) { "$d" } else { "none" })
+        if s.way == "no" { s.root.refuse() }
+    }
+    for k in ["day", "time"] { if s.root.left(e, k) { s.did.push("left $k") } }
+    if s.root.clip_ask {
+        s.root.clip_ask = false
+        s.root.pasted("4 March 2027")
+    }
+}
+
+priv fn mo_open(way: str = "", n: u64 = 0) -> probe.Page<Kt, Km> { k_open(Kt { draw: mo_draw, on: .Some(mo_on), way: way.clone(), n }) }
+priv fn mo_first() -> ui.Id { moment_field(k_page().child("field"), "day") }
+priv fn mo_at(p: probe.Page<Kt, Km>, i: u64) -> bool { p.scene.focused() == k_page().child("field").child("day").child("$i") }
+
+test "date input: typed through, it is told once; the keys go between its parts; a paste fills it" {
+    let p = mo_open()
+    k_focus(mut p, mo_first())
+    k_write(mut p, "0")
+    k_write(mut p, "2")
+    assert mo_at(p, 1) && k_value<Option<std.time.Date>>(p, "day") == .Some(.None)
+    k_write(mut p, "11")
+    for c in ["2", "0", "2", "6"] { k_write(mut p, c) }
+    assert p.app.state.did == ["2026-11-02"] && mo_at(p, 2)
+    // 2 November, and the day before it.
+    k_key(mut p, .Left)
+    k_key(mut p, .Left)
+    assert mo_at(p, 0)
+    k_key(mut p, .Down)
+    assert k_value<Option<std.time.Date>>(p, "day") == .Some(.Some(mo_day(2026, 11, 1)))
+    k_key(mut p, .Backspace)
+    assert k_value<Option<std.time.Date>>(p, "day") == .Some(.None)
+    k_key(mut p, .Char { ch: 'v' }, ui.Mods { cmd: true })
+    assert k_value<Option<std.time.Date>>(p, "day") == .Some(.Some(mo_day(2027, 3, 4))) && probe.shows(p.scene, "2027")
+    assert !p.app.state.root.refused("day")
+    // Too late to be chosen: said, and kept.
+    k_focus(mut p, mo_first().index(0))
+    k_focus(mut p, k_page().child("field").child("day").child("2"))
+    k_write(mut p, "2031")
+    assert p.app.state.root.refused("day")
+    // Tab goes on to the time: the keyboard left the date, and no part of it before.
+    assert !p.app.state.did.contains("left day")
+    k_key(mut p, .Tab)
+    assert p.scene.focused() == moment_field(k_page(), "time") && p.app.state.did.contains("left day")
+    p.app.state.root.give_to("day")
+    p.redraw()
+    k_rest(mut p)
+    assert mo_at(p, 0) && p.app.state.did.contains("left time")
+}
+
+test "date input: a refused date stays, one that is only read is walked, and one that is off is no stop" {
+    let p = mo_open("no", 1)
+    k_focus(mut p, mo_first())
+    k_key(mut p, .Up)
+    assert p.app.state.did.len() == 1 && k_value<Option<std.time.Date>>(p, "day") == .Some(.Some(mo_day(2026, 1, 31))) && probe.shows(p.scene, "31")
+    let q = mo_open("read", 1)
+    k_focus(mut q, mo_first())
+    k_key(mut q, .Up)
+    k_write(mut q, "2")
+    assert q.app.state.did.is_empty() && mo_at(q, 0)
+    k_key(mut q, .Right)
+    assert mo_at(q, 1)
+    let o = mo_open("off", 1)
+    k_key(mut o, .Tab)
+    assert o.scene.focused() == moment_field(k_page(), "time")
+}
+
+// ---- The list at the caret ----
+
+priv fn at_draw(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    textarea(mut v, "note", "Note", 260.0, s.root, t, start: s.way.clone())
+}
+
+priv fn at_over(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    trigger_menu_content(mut v, "people", "note", "@", s.root, t) { mut v =>
+        trigger_menu_item_of(mut v, "ada", "Ada Lovelace", s.root, t)
+        trigger_menu_item_of(mut v, "alan", "Alan Turing", s.root, t)
+        trigger_menu_item_of(mut v, "grace", "Grace Hopper", s.root, t)
+    }
+    trigger_menu_content(mut v, "do", "note", "/", s.root, t, first: true, clears: true) { mut v => trigger_menu_item_of(mut v, "today", "Today", s.root, t) }
+}
+priv fn at_on(mut s: Kt, e: prim.RootMsg) {
+    if s.root.took(e, "people") is .Some(k) { s.did.push(k) }
+    if s.root.took(e, "do") is .Some(k) { s.did.push(k) }
+}
+priv fn at_text(p: probe.Page<Kt, Km>) -> str { k_value<str>(p, "note") ?? "" }
+
+test "trigger menu: it opens at the caret, narrows, puts the name in the text, and Escape shuts it for that word" {
+    let p = k_open(Kt { draw: at_draw, over: .Some(at_over), on: .Some(at_on) })
+    let field = textarea_field(k_page(), "note")
+    k_focus(mut p, field)
+    k_write(mut p, "hi @")
+    assert probe.shows(p.scene, "Ada Lovelace") && probe.shows(p.scene, "Grace Hopper") && p.scene.focused() == field
+    k_write(mut p, "a")
+    k_key(mut p, .Down)
+    k_key(mut p, .Enter)
+    // The best match is first, and Down went on from it.
+    assert at_text(p) == "hi @Ada Lovelace " && p.app.state.did == ["ada"] && !probe.shows(p.scene, "Alan Turing")
+    // One undo takes the name out again.
+    k_key(mut p, .Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert at_text(p) == "hi @a"
+    k_key(mut p, .Escape)
+    assert !probe.shows(p.scene, "Ada Lovelace") && p.scene.focused() == field
+    k_write(mut p, "l")
+    assert !probe.shows(p.scene, "Alan Turing")
+    k_write(mut p, " @g")
+    assert probe.shows(p.scene, "Grace Hopper")
+    k_key(mut p, .Tab)
+    assert at_text(p) == "hi @al @Grace Hopper " && p.scene.focused() == field
+    // With nothing found the keys are the text's.
+    k_write(mut p, "@zz")
+    k_key(mut p, .Enter)
+    assert at_text(p) == "hi @al @Grace Hopper @zz\n"
+}
+
+test "trigger menu: a command counts only first in the text, and is taken out of it" {
+    let p = k_open(Kt { draw: at_draw, over: .Some(at_over), on: .Some(at_on) })
+    k_focus(mut p, textarea_field(k_page(), "note"))
+    k_write(mut p, "a /")
+    assert !probe.shows(p.scene, "Today")
+    k_key(mut p, .Char { ch: 'a' }, ui.Mods { cmd: true })
+    k_write(mut p, "/to")
+    assert probe.shows(p.scene, "Today")
+    k_key(mut p, .Enter)
+    assert at_text(p).is_empty() && p.app.state.did == ["today"]
+}
+
+// ---- The hover card ----
+
+priv fn hc_draw(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    hover_card_trigger(mut v, "ada", "Ada", s.root, t) { mut v => body_text(mut v, "name", "Ada", t) }
+    button(mut v, "other", "Other", .Some(Km.Do { what: "other" }), t)
+}
+
+priv fn hc_over(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    hover_card_content(mut v, "ada", "About Ada", s.root, t) { mut v => body_text(mut v, "about", "Wrote the first program", t) }
+}
+
+/// The pointer rests at the middle of `id` for `ms`.
+priv fn hc_rest(mut p: probe.Page<Kt, Km>, id: ui.Id, ms: i64) {
+    let at = p.scene.rect_of(id) ?? ui.Rect.zero()
+    p.move_to(at.x + at.w / 2.0, at.y + at.h / 2.0)
+    for _ in 0..ms / 20 { k_frame(mut p, prim.FrameIn { now: p.now_ns.to_i64() + 20000000 }) }
+}
+
+/// The pointer goes where neither the trigger nor the card is.
+priv fn hc_away(mut p: probe.Page<Kt, Km>, ms: i64) {
+    p.move_to(320.0, 460.0)
+    for _ in 0..ms / 20 { k_frame(mut p, prim.FrameIn { now: p.now_ns.to_i64() + 20000000 }) }
+}
+
+test "hover card: after the pointer rests, kept over the way to it, gone a moment after; a press keeps it" {
+    let p = k_open(Kt { draw: hc_draw, over: .Some(hc_over) })
+    let at = k_page().child("ada")
+    hc_rest(mut p, at, 500)
+    assert !p.app.state.root.is_open("ada")
+    hc_rest(mut p, at, 200)
+    assert p.app.state.root.is_open("ada") && probe.shows(p.scene, "Wrote the first program")
+    hc_away(mut p, 200)
+    assert p.app.state.root.is_open("ada")
+    hc_away(mut p, 200)
+    assert !p.app.state.root.is_open("ada")
+    k_focus(mut p, at)
+    k_key(mut p, .Enter)
+    assert p.app.state.root.is_open("ada")
+    hc_away(mut p, 600)
+    assert p.app.state.root.is_open("ada")
+    k_key(mut p, .Escape)
+    assert !p.app.state.root.is_open("ada")
+}
+
+// ---- Popups that can be refused, and a select of several ----
+
+priv fn rf_draw(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    dialog_trigger_of(mut v, "ask", "Ask", s.root, t)
+    select_trigger(mut v, "days", "Days", 200.0, s.root, t, many: true, starts: ["mon"], placeholder: "None")
+}
+
+priv fn rf_over(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    select_content(mut v, "days", s.root, t) { mut v =>
+        select_item(mut v, "mon", "Monday", s.root, t)
+        select_item(mut v, "tue", "Tuesday", s.root, t)
+        select_item(mut v, "wed", "Wednesday", s.root, t)
+    }
+    dialog_content(mut v, "ask", "Unsaved", s.root, t, .None, outside: true) { mut v =>
+        search_field(mut v, "find", "Find", s.root, t) { mut _v => }
+        dialog_close(mut v, "no", "Close", "ask", s.root, t)
+    }
+}
+priv fn rf_on(mut s: Kt, e: prim.RootMsg) {
+    if s.root.changed<bool>(e, "ask") is .Some(open) {
+        s.did.push("${if open { "open" } else { "shut" }} ${s.root.why()}")
+        if !open && s.way == "no" { s.root.refuse() }
+    }
+    if s.root.changed<Vec<str>>(e, "days") is .Some(days) { s.did.push(std.text.join(days, ",")) }
+}
+
+test "dialog: closing it is asked with its reason and can be refused; Escape empties a field in it first" {
+    let p = k_open(Kt { draw: rf_draw, over: .Some(rf_over), on: .Some(rf_on), way: "no" })
+    k_click(mut p, k_page().child("ask"))
+    assert p.app.state.root.is_open("ask") && p.app.state.did.len() == 1
+    let field = p.scene.focused()
+    k_write(mut p, "ab")
+    k_key(mut p, .Escape)
+    assert p.app.state.did.len() == 1 && p.scene.focused() == field && k_value<str>(p, "find") == .Some("")
+    k_key(mut p, .Escape)
+    assert p.app.state.root.is_open("ask") && p.app.state.did.len() == 2 && p.scene.focused() == field
+    // A press outside, let go inside, is no click there.
+    p.app.state.way = ""
+    p.drag(4.0, 4.0, 170.0, 240.0)
+    k_rest(mut p)
+    assert p.app.state.root.is_open("ask")
+    p.click_at(4.0, 4.0)
+    k_rest(mut p)
+    assert !p.app.state.root.is_open("ask") && p.app.state.did.len() == 3
+}
+
+test "select: several rows, chosen while the list stays open" {
+    let p = k_open(Kt { draw: rf_draw, over: .Some(rf_over), on: .Some(rf_on) })
+    k_focus(mut p, k_page().child("days"))
+    k_key(mut p, .Enter)
+    k_key(mut p, .Down)
+    k_key(mut p, .Enter)
+    assert p.app.state.root.menu("days").open() && k_value<Vec<str>>(p, "days") == .Some(["mon", "tue"])
+    k_key(mut p, .Up)
+    k_key(mut p, .Space)
+    assert k_value<Vec<str>>(p, "days") == .Some(["tue"])
+    k_key(mut p, .Escape)
+    assert !p.app.state.root.menu("days").open() && probe.shows(p.scene, "Tuesday")
+}

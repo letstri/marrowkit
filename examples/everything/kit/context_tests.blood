@@ -1,66 +1,62 @@
 namespace everything
 
 @derive(Eq)
-priv enum Cm { Press { i: u64 }, Menu { m: prim.ContextMsg }, Root { e: prim.RootMsg } }
+priv enum Cm { Press { i: u64 }, Root { e: prim.RootMsg } }
 
 impl prim.Rooted for Cm {
     fn root(e: prim.RootMsg) -> Cm { Cm.Root { e: e.clone() } }
     fn as_root(m: Cm) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
 }
 
-priv struct Cs { root: prim.Root = prim.Root {}, menu: prim.Context = prim.Context {}, did: Vec<str> = [], bare: bool = false }
+priv struct Cs { root: prim.Root = prim.Root {}, did: Vec<str> = [], bare: bool = false }
 
 priv fn c_root() -> ui.Id { ui.key("root") }
 priv fn c_row(i: u64) -> ui.Id { c_root().child("page").index(i) }
-priv fn c_panel() -> ui.Id { panel_id(c_root(), "context") }
+priv fn c_panel() -> ui.Id { panel_id(c_root(), prim.held_key(prim.HELD_CONTEXT)) }
 
 priv fn c_entries(on: str) -> Vec<prim.Entry> {
     if on == "page" { return [prim.Entry { label: "New file" }] }
-    [prim.Entry { label: "Share", disabled: true }, prim.Entry { label: "Open $on", shortcut: "↩" }, prim.Entry { label: "Copy" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
+    [prim.Entry { label: "Share", disabled: true }, prim.Entry { label: "Open $on", shortcut: [keys.of(.Enter)] }, prim.Entry { label: "Copy" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }]
 }
 
-priv fn c_lit(s: Cs) -> Option<u64> { if s.menu.menu.lit.is_empty() { .None } else { s.menu.menu.lit[0] } }
-
-priv fn c_layers(s: Cs) -> Vec<prim.Layer<Cm>> { prim.layers([context_layer(c_root(), "context", s.menu, { move m => Cm.Menu { m } })]) }
+priv fn c_lit(s: Cs) -> Option<u64> { if s.root.context.menu.lit.is_empty() { .None } else { s.root.context.menu.lit[0] } }
 
 impl ui.App<Cm> for Cs {
     fn draw(s: Cs, mut v: ui.View<Cm>) {
         let t = Theme.dark().rooted(s.root)
-        let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
         v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, c_layers(s), { move e => Cm.Root { e: e.clone() } })
+            prim.root(mut v, s.root, s.root.layers_held<Cm>(), { move e => Cm.Root { e } })
             v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_8) }) { mut v =>
                 for i in 0..2u64 {
                     list_row(mut v, i, Row { name: "File $i" }, .Some(Cm.Press { i }), 200.0, t)
-                    prim.context(mut v, "$i", s.menu, { move m => Cm.Menu { m } })
+                    context_menu_trigger(mut v, "$i", s.root)
                 }
             }
-            prim.context(mut v, "page", s.menu, { move m => Cm.Menu { m } })
-            if s.menu.open() { context_menu_with(mut v, "context", s.menu, c_entries(s.menu.target), vp, s.root, t, { move m => Cm.Menu { m } }) }
+            context_menu_trigger(mut v, "page", s.root)
+            context_menu_content(mut v, s.root, t) { mut v => menu_entries(mut v, c_entries(s.root.context.target), s.root, t) }
         }
     }
     fn on(mut s: Cs, m: Cm, mut c: ui.Cmds<Cm>) {
         match m {
             .Press { i } => s.did.push("press $i"),
-            .Menu { m } => {
-                let rows = c_entries(s.menu.target_of(m, s.root))
-                let did = context_on(mut s.menu, m.clone(), rows, mut s.root, c_root(), "context")
-                match did {
-                    .Took { target: on, at } => s.did.push("$on $at"),
-                    .Closed { .. } => s.did.push("closed"),
-                    _ => (),
+            .Root { e } => {
+                let was = s.root.context.open()
+                let _ = s.root.on(e.clone(), mut c)
+                if s.root.took_context(e) is .Some((thing, key)) {
+                    s.did.push("$thing $key")
+                } else if was && !s.root.context.open() {
+                    s.did.push("closed")
                 }
             }
-            .Root { e } => { let _ = s.root.on(e.clone(), mut c) }
         }
     }
 }
 
 priv fn c_looped(mut p: probe.Page<Cs, Cm>) {
     for _ in 0..6u64 {
-        let layers = c_layers(p.app.state)
+        let layers = p.app.state.root.held_layers<Cm>(p.scene)
         let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        for m in out.sends(layers, { move e => Cm.Root { e: e.clone() } }) { p.send(m.clone()) }
+        for m in out.sends(layers, { move e => Cm.Root { e } }) { p.send(m.clone()) }
         p.redraw()
     }
 }
@@ -82,9 +78,9 @@ test "context: a secondary press opens the menu of what is under it at the point
     let p = c_open(400.0, 400.0)
     let row = p.scene.rect_of(c_row(1)) ?? ui.Rect.zero()
     c_right(mut p, row.x + 50.0, row.y + 10.0)
-    assert p.app.state.menu.open() && p.app.state.menu.target == "1" && p.app.state.did.is_empty() && c_lit(p.app.state) is .None
+    assert p.app.state.root.context.open() && p.app.state.root.context.target == "1" && p.app.state.did.is_empty() && c_lit(p.app.state) is .None
     let at = p.scene.rect_of(c_panel()) ?? ui.Rect.zero()
-    assert at.x == std.f32.floor(row.x + 50.0) && at.y == std.f32.floor(row.y + 10.0) && p.scene.focused() == menu_home(c_root(), "context")
+    assert at.x == std.f32.floor(row.x + 50.0) && at.y == std.f32.floor(row.y + 10.0) && p.scene.focused() == menu_home(c_root(), prim.HELD_CONTEXT)
     // Down goes to the first that can be taken, and at its ends the highlight stays.
     p.key(.Down)
     c_looped(mut p)
@@ -97,7 +93,7 @@ test "context: a secondary press opens the menu of what is under it at the point
     assert c_lit(p.app.state) == .Some(4)
     p.key(.Enter)
     c_looped(mut p)
-    assert p.app.state.did == ["1 4"] && !p.app.state.menu.open()
+    assert p.app.state.did == ["1 Delete"] && !p.app.state.root.context.open()
 }
 
 test "context: Control with the left button asks as the right one does, and Control-click presses nothing" {
@@ -105,7 +101,7 @@ test "context: Control with the left button asks as the right one does, and Cont
     let row = p.scene.rect_of(c_row(0)) ?? ui.Rect.zero()
     p.press_with(row.x + 5.0, row.y + 5.0, .Left, ui.Mods { ctrl: true })
     c_looped(mut p)
-    assert p.app.state.menu.target == "0" && p.app.state.menu.open() && p.app.state.did.is_empty()
+    assert p.app.state.root.context.target == "0" && p.app.state.root.context.open() && p.app.state.did.is_empty()
 }
 
 test "context: the press may be held and let go on a row; let go where it went down it stays, off it all it closes" {
@@ -117,15 +113,15 @@ test "context: the press may be held and let go on a row; let go where it went d
         p.move_to(x, y)
         p.give_with(.Down { x, y }, .Right, ui.Mods {})
         c_looped(mut p)
-        assert p.app.state.menu.open() && c_lit(p.app.state) is .None
+        assert p.app.state.root.context.open() && c_lit(p.app.state) is .None
         p.now_ns += 300000000
-        let at = if to == 1 { p.scene.rect_of(menu_home(c_root(), "context").index(1)) ?? ui.Rect.zero() } else { ui.Rect.new(if to == 0 { x } else { 390.0 }, if to == 0 { y } else { 390.0 }, 0.0, 0.0) }
+        let at = if to == 1 { p.scene.rect_of(menu_home(c_root(), prim.HELD_CONTEXT).index(1)) ?? ui.Rect.zero() } else { ui.Rect.new(if to == 0 { x } else { 390.0 }, if to == 0 { y } else { 390.0 }, 0.0, 0.0) }
         let (px, py) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
         p.give_with(.Move { x: px, y: py }, .Right, ui.Mods {})
         if to == 1 { assert c_lit(p.app.state) == .Some(1) }
         p.give_with(.Up { x: px, y: py }, .Right, ui.Mods {})
         c_looped(mut p)
-        assert p.app.state.menu.open() == stays && p.app.state.did == (if to == 1 { ["1 1"] } else if to == 2 { ["closed"] } else { [] })
+        assert p.app.state.root.context.open() == stays && p.app.state.did == (if to == 1 { ["1 Open 1"] } else if to == 2 { ["closed"] } else { [] })
         if stays {
             p.key(.Escape)
             c_looped(mut p)
@@ -137,14 +133,14 @@ test "context: another secondary press goes to what is there; a press off it clo
     let p = c_open(400.0, 400.0)
     let (a, b) = (p.scene.rect_of(c_row(0)) ?? ui.Rect.zero(), p.scene.rect_of(c_row(1)) ?? ui.Rect.zero())
     c_right(mut p, a.x + 190.0, a.y + 25.0)
-    assert p.app.state.menu.target == "0"
+    assert p.app.state.root.context.target == "0"
     c_right(mut p, b.x + 10.0, b.y + 10.0)
-    assert p.app.state.menu.open() && p.app.state.menu.target == "1" && p.app.state.menu.x == b.x + 10.0 && p.app.state.did.is_empty()
+    assert p.app.state.root.context.open() && p.app.state.root.context.target == "1" && p.app.state.root.context.x == b.x + 10.0 && p.app.state.did.is_empty()
     c_right(mut p, 380.0, 380.0)
-    assert p.app.state.menu.target == "page" && p.app.state.menu.open() && p.app.state.did.is_empty()
+    assert p.app.state.root.context.target == "page" && p.app.state.root.context.open() && p.app.state.did.is_empty()
     p.click_at(a.x + 10.0, a.y + 10.0)
     c_looped(mut p)
-    assert !p.app.state.menu.open() && p.app.state.did == ["closed"]
+    assert !p.app.state.root.context.open() && p.app.state.did == ["closed"]
 }
 
 test "context: the keyboard opens it under what it is on with the first lit, and Escape gives the keyboard back" {
@@ -156,31 +152,31 @@ test "context: the keyboard opens it under what it is on with the first lit, and
         c_looped(mut p)
         let row = p.scene.rect_of(c_row(0)) ?? ui.Rect.zero()
         let at = p.scene.rect_of(c_panel()) ?? ui.Rect.zero()
-        assert p.app.state.menu.open() && p.app.state.menu.target == "0" && at.y == row.y + row.h && c_lit(p.app.state) == .Some(1)
+        assert p.app.state.root.context.open() && p.app.state.root.context.target == "0" && at.y == row.y + row.h && c_lit(p.app.state) == .Some(1)
         p.key(.Escape)
         c_looped(mut p)
-        assert !p.app.state.menu.open() && p.scene.focused() == c_row(0)
+        assert !p.app.state.root.context.open() && p.scene.focused() == c_row(0)
     }
     // Tab closes it, and so does the window going behind another.
     p.chord(.Enter, ui.Mods { ctrl: true })
     c_looped(mut p)
     p.tab()
     c_looped(mut p)
-    assert !p.app.state.menu.open()
+    assert !p.app.state.root.context.open()
     p.focus(c_row(0))
     c_looped(mut p)
     p.chord(.Enter, ui.Mods { ctrl: true })
     c_looped(mut p)
-    let layers = c_layers(p.app.state)
+    let layers = p.app.state.root.held_layers<Cm>(p.scene)
     let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), key: false }, layers, ui.Id.none())
-    for m in out.sends(layers, { move e => Cm.Root { e: e.clone() } }) { p.send(m.clone()) }
-    assert !p.app.state.menu.open()
+    for m in out.sends(layers, { move e => Cm.Root { e } }) { p.send(m.clone()) }
+    assert !p.app.state.root.context.open()
     // The row with the keyboard, which takes its own Enter, has its menu by the pointer too.
     p.focus(c_row(0))
     c_looped(mut p)
     let at = p.scene.rect_of(c_row(0)) ?? ui.Rect.zero()
     c_right(mut p, at.x + 5.0, at.y + 5.0)
-    assert p.app.state.menu.open() && p.app.state.menu.target == "0"
+    assert p.app.state.root.context.open() && p.app.state.root.context.target == "0"
     p.key(.Escape)
     c_looped(mut p)
     // Enter alone is still the row's.
@@ -194,7 +190,7 @@ test "context: it stays inside the window wherever it is asked for, however smal
         for (x, y) in [(2.0f32, 2.0f32), (w - 3.0, 2.0), (2.0, h - 3.0), (w - 3.0, h - 3.0)] {
             let p = c_open(w, h)
             c_right(mut p, x, y)
-            assert p.app.state.menu.open()
+            assert p.app.state.root.context.open()
             let at = p.scene.rect_of(c_panel()) ?? ui.Rect.zero()
             assert at.x >= 0.0 && at.y >= 0.0 && at.x + at.w <= w && at.y + at.h <= h
         }

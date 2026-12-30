@@ -14,9 +14,10 @@ namespace probe
 struct Face { ascent: f32, descent: f32, cap: f32, advance: f32 = 0.55 }
 
 /// Text measured as a window measures it: `own` for the faces an app registers, `icons` for the
-/// one face (`icon_face`) whose letters are icons, and San Francisco for the system's.
+/// one face (`icon_face`) whose letters are icons, and San Francisco for the system's. `FaceText {}` is the
+/// whole of it for an app with no font of its own.
 @derive(Copy)
-pub struct FaceText { own: Face, icons: Face = Face { ascent: 0.8, descent: 0.2, cap: 0.0, advance: 1.0 }, icon_face: u8 = 255u8 }
+pub struct FaceText { own: Face = SYSTEM, icons: Face = Face { ascent: 0.8, descent: 0.2, cap: 0.0, advance: 1.0 }, icon_face: u8 = 255u8 }
 
 priv const SYSTEM: Face = Face { ascent: 0.967, descent: 0.211, cap: 0.705 }
 
@@ -48,6 +49,10 @@ enum Off {
     Blurred
     /// Two controls whose tops or bottoms differ.
     Heights
+    /// A line that could not be looked at: it is clear, or has no size yet. Draw it as it is seen.
+    Unseen
+    /// The frame has no line with two things on it, so nothing was compared.
+    Nothing
 }
 
 /// The kind of fault in a word.
@@ -57,6 +62,8 @@ fn Off.word(o: Off) -> str {
         .Mark => "mark",
         .Blurred => "blurred",
         .Heights => "heights",
+        .Unseen => "unseen",
+        .Nothing => "nothing to compare",
     }
 }
 
@@ -65,6 +72,7 @@ pub struct Misaligned { off: Off, a: str, b: str, scale: f32, by: f32, at: ui.Re
 
 /// The fault as a line of a table.
 fn Misaligned.text(m: Misaligned) -> str {
+    if m.off is .Unseen | .Nothing { return if m.a.is_empty() { m.off.word() } else { "${m.off.word()}: ${m.a}" } }
     "${m.off.word()} @${m.scale.to_i64()}x: ${m.a} | ${m.b}: ${std.f32.round(m.by * 100.0) / 100.0} px"
 }
 
@@ -95,6 +103,8 @@ priv struct Stands {
     mid: f32,
     top: f32,
     cells: bool = false,
+    /// Its words are in a box of their own, in the middle of which they stand.
+    boxed: bool = false,
 }
 
 /// The device pixel a baseline at `y` points is drawn on.
@@ -102,16 +112,24 @@ priv fn snapped(y: f32, scale: f32) -> f32 { std.f32.round(y * scale) }
 
 /// Everything in the frame's rows that does not stand as it should. The outermost row of each line
 /// is judged as if it began on a whole point: where it begins is its page's or its scroll's to say.
-/// `meant` names the controls whose height differs from their neighbours' on purpose.
+/// `meant` names the controls whose height differs from their neighbours' on purpose, and the first
+/// words of a line that is meant to be clear.
+///
+/// It is never silent over what it did not see: a line that is clear is a fault (`Unseen`), and so is a
+/// frame in which nothing stands beside anything (`Nothing`).
 pub fn misaligned<Msg>(scene: ui.Scene<Msg>, t: FaceText, meant: [Meant]) -> Vec<Misaligned> {
     let d = scene.slab.v.decl
     let shown = scene.slab.shown
     let n = std.num.min(d.id.len(), shown.presented.len())
     let out: Vec<Misaligned> = []
+    let compared: u64 = 0
     // How far each node is moved to bring the outermost row it is in onto a whole point, and
     // whether it is in one.
     // Inside a scrolled page each line of a column is judged by itself, wherever the page brought it.
     let moved: Vec<(f32, bool, bool)> = []
+    // Which are clear, or in what is; and which are in a field's own box, where a button is smaller.
+    let clear: Vec<bool> = []
+    let in_field: Vec<bool> = []
     for i in 0..n {
         let up = d.parent[i]
         let r = shown.presented[i]
@@ -120,7 +138,13 @@ pub fn misaligned<Msg>(scene: ui.Scene<Msg>, t: FaceText, meant: [Meant]) -> Vec
         let dy = if row && !inside { std.f32.round(r.y) - r.y } else { by }
         let page = rolls || d.kind[i] is .Scroll
         moved.push((dy, (inside || row) && !(page && d.kind[i] is .Col { align: _ }), page))
-        if !row || r.w <= 0.0 || r.h <= 0.0 { continue }
+        clear.push(unseen(scene, i) || r.w <= 0.0 || r.h <= 0.0 || (up != ui.NO_NODE && clear[up.to_u64()]))
+        in_field.push((up != ui.NO_NODE && in_field[up.to_u64()]) || field_box(scene, i))
+        if !row { continue }
+        if clear[i] {
+            if !inside { unlooked(scene, i, meant, mut out) }
+            continue
+        }
         let found: Vec<Stands> = []
         let controls: Vec<(str, ui.Rect, u64)> = []
         let part: u64 = 0
@@ -136,7 +160,9 @@ pub fn misaligned<Msg>(scene: ui.Scene<Msg>, t: FaceText, meant: [Meant]) -> Vec
             moved[i] = (dy, false, true)
             continue
         }
+        if found.any(|x| x.part != found[0].part) || controls.any(|x| x.2 != controls[0].2) { compared += 1 }
         judge(found, r, mut out)
+        if in_field[i] { continue }
         for a in 0..controls.len() {
             for b in a + 1..controls.len() {
                 let (an, ar, ap) = controls[a]
@@ -151,7 +177,36 @@ pub fn misaligned<Msg>(scene: ui.Scene<Msg>, t: FaceText, meant: [Meant]) -> Vec
             }
         }
     }
+    if compared == 0 { out.push(Misaligned { off: .Nothing, a: "", b: "", scale: 1.0, by: 0.0, at: ui.Rect.zero() }) }
     out
+}
+
+/// Says that the line `i` was not looked at, by the first words in it. A line with none has nothing to say.
+priv fn unlooked<Msg>(scene: ui.Scene<Msg>, i: u64, meant: [Meant], mut out: Vec<Misaligned>) {
+    let d = scene.slab.v.decl
+    for k in i + 1..d.end[i].to_u64() {
+        if !(d.kind[k] is .Text | .Button) { continue }
+        let at = d.text_at[k].to_u64()
+        let text = std.text.from_utf8_lossy(d.bytes[at..at + d.text_len[k].to_u64()])
+        if text.trim().is_empty() { continue }
+        if !meant.any(|m| m.name == text) { out.push(Misaligned { off: .Unseen, a: "\"$text\"", b: "", scale: 1.0, by: 0.0, at: scene.slab.shown.presented[i] }) }
+        return
+    }
+}
+
+/// Holds the window that `app` draws, `w` by `h`, to `misaligned`, in the dark theme with motion off.
+/// Call it in the helper a test file opens its pages by: then a new view is held to it by its own first
+/// test, and nobody keeps a list of views.
+pub fn assert_level<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(app: S, w: f32, h: f32, t: FaceText, meant: [Meant]) needs { std.test.Asserts } {
+    let scene = ui.Scene.new<Msg>(w, h)
+    let shell = ui.Window.headless(.Dark)
+    scene.prefer(.Instant)
+    for _ in 0..WARM {
+        scene.invalidate()
+        let _ = scene.step(app, mut shell, t)
+    }
+    let off = table(misaligned(scene, t, meant))
+    if !off.is_empty() { std.test.fail_msg("not level:\n$off") }
 }
 
 /// The faults among what stands in one row.
@@ -171,7 +226,10 @@ priv fn judge(found: Vec<Stands>, r: ui.Rect, mut out: Vec<Misaligned>) {
             let line = snapped(b.base, scale)
             if a.size > 0.0 && a.cap > 0.0 {
                 let by = snapped(a.base, scale) - line
-                if by != 0.0 { out.push(Misaligned { off: .Words, a: "\"${a.name}\" ${a.size}", b: "\"${b.name}\" ${b.size}", scale, by, at: r }) }
+                // Words in a box of their own (a badge, a small button, a face's letters) stand in its middle,
+                // and so off the line of larger ones by half of what their capitals differ, to a whole pixel.
+                let free = if (a.boxed || b.boxed) && a.size != b.size { std.f32.abs(a.cap - b.cap) * scale / 2.0 + 1.0 } else { 0.0 }
+                if std.f32.abs(by) > free { out.push(Misaligned { off: .Words, a: "\"${a.name}\" ${a.size}", b: "\"${b.name}\" ${b.size}", scale, by, at: r }) }
                 continue
             }
             // Capitals as they are seen: whole pixels up from the baseline.
@@ -184,6 +242,18 @@ priv fn judge(found: Vec<Stands>, r: ui.Rect, mut out: Vec<Misaligned>) {
             if by < -0.5 * scale - 0.02 || by > over + 0.02 { out.push(Misaligned { off: .Mark, a: a.name.clone(), b: "\"${b.name}\" ${b.size}", scale, by: 0.0 - by, at: r }) }
         }
     }
+}
+
+/// Whether node `i` is the box of a field: seen, as tall as a control, with a text field in it.
+priv fn field_box<Msg>(scene: ui.Scene<Msg>, i: u64) -> bool {
+    let d = scene.slab.v.decl
+    let st = scene.slab.shown.style[i]
+    if scene.slab.shown.presented[i].h > FIELD_MOST || !(st.bg is .Some(_) || (st.border is .Some(_) && st.border_w > 0.0)) { return false }
+    for k in i + 1..d.end[i].to_u64() {
+        if d.id[k].is_none() { continue }
+        if node(scene, d.id[k]) is .Some(n) { if n.role == .TextField { return true } }
+    }
+    false
 }
 
 /// Whether node `i` is there for another state only (under the pointer, pressed): it is clear.
@@ -229,7 +299,7 @@ priv fn stand<Msg>(scene: ui.Scene<Msg>, t: FaceText, i: u64, part: u64, dy: f32
                 kids += 1
                 c = std.num.max(d.end[c].to_u64(), c + 1)
             }
-            if boxed && !worded && r.h <= BOX_MOST && r.h > 2.0 {
+            if boxed && !worded && r.h <= BOX_MOST && r.h > 2.0 && r.w > 2.0 {
                 let mid = r.y + r.h / 2.0 + dy
                 out.push(Stands { name: "box ${r.w}x${r.h}", part, base: mid, size: 0.0, cap: 0.0, mid, top: r.y + dy, cells: true })
                 return
@@ -243,10 +313,12 @@ priv fn stand<Msg>(scene: ui.Scene<Msg>, t: FaceText, i: u64, part: u64, dy: f32
                 return
             }
             c = i + 1
+            let from = out.len()
             while c < end {
                 stand(scene, t, c, part, dy, mut out)
                 c = std.num.max(d.end[c].to_u64(), c + 1)
             }
+            if boxed { for k in from..out.len() { out[k].boxed = true } }
         }
         .Spacer => {
             for rec in d.canvases {
@@ -279,6 +351,9 @@ priv fn alone<Msg>(scene: ui.Scene<Msg>, i: u64) -> bool {
 /// The tallest icon, and the tallest box without words, that is taken for a mark of its line.
 priv const MARK_MOST: f32 = 26.0
 priv const BOX_MOST: f32 = 20.0
+
+/// The tallest box round a text field that is taken for the field's own, and not for a card's.
+priv const FIELD_MOST: f32 = 44.0
 
 /// The outermost controls of node `i`, into `out`: each with its name and its box. A field's box is
 /// the outlined one around it. A text that takes a press has no box to compare, nor has a mark with

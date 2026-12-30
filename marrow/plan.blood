@@ -73,7 +73,7 @@ fn read_plan(text: str) -> Result<Plan, str> {
 
 /// Whether path is one of a file inside the bundle.
 priv fn inside_bundle(path: str) -> bool {
-    path.starts_with("Contents/") && !has_control(path) && !path.split("/").any(|x| x.is_empty() || x == "." || x == "..")
+    path.starts_with("Contents/") && one_line(path) && !path.split("/").any(|x| x.is_empty() || x == "." || x == "..")
 }
 
 /// Whether s is a commit's name.
@@ -87,16 +87,16 @@ priv fn plan_unsound(p: Plan) -> str {
     if mac && (p.app ?? "") != "${p.name}.app" { return "app: it is not the name with .app" }
     if !mac && (p.app is .Some(_) || p.dmg is .Some(_) || !p.sign.is_empty()) { return "app, dmg and sign are a Mac's" }
     if mac && !p.files.is_empty() { return "files: they are Linux's" }
-    if !only_has(p.version, ".-+") || !digit(p.version.byte(0)) || p.version.len() > 64 { return "version: it is not one" }
+    if !valid.is_alphanumeric(p.version, ".-+") || !digit(p.version.byte(0)) || p.version.len() > 64 { return "version: it is not one" }
     if !is_version(p.build) || p.build.contains(".") { return "build: it is not a whole number of at most nine digits" }
     if !p.min_os.is_empty() && !is_version(p.min_os) { return "minOs: it is not a version" }
-    if p.notes.len() > update.NOTES_MOST || has_control(p.notes.replace("\n", "")) {
+    if p.notes.len() > update.NOTES_MOST || !one_line(p.notes.replace("\n", "")) {
         return "notes: they are not plain text of at most ${update.NOTES_MOST} bytes"
     }
     if p.commit is .Some(c) && !is_commit(c) { return "commit: it is not one" }
-    if has_control("${p.made.system}${p.made.arch}${p.made.blood}") { return "made: it is not plain text" }
+    if !one_line("${p.made.system}${p.made.arch}${p.made.blood}") { return "made: it is not plain text" }
     for f in p.files {
-        if !only_has(f, "-_.+") || !starts_alnum(f) || !(f.ends_with(".AppImage") || f.ends_with(".deb")) {
+        if !valid.is_alphanumeric(f, "-_.+") || !starts_alnum(f) || !(f.ends_with(".AppImage") || f.ends_with(".deb")) {
             return "files: a name is not a package's"
         }
     }
@@ -108,17 +108,17 @@ priv fn plan_unsound(p: Plan) -> str {
         let last = i + 1 == p.sign.len()
         if last != (s.path == ".") { return "sign: the bundle, \".\", is signed once, and last" }
         if !last && !inside_bundle(s.path) { return "sign[$i].path: it is not a file of the bundle" }
-        if !only_has(s.identifier, "-_.") || !starts_alnum(s.identifier) { return "sign[$i].identifier: it is not a name" }
+        if !valid.is_alphanumeric(s.identifier, "-_.") || !starts_alnum(s.identifier) { return "sign[$i].identifier: it is not a name" }
         if last && s.identifier != p.id { return "sign: the bundle is signed under the application's id" }
         for j in 0..i { if p.sign[j].path == s.path { return "sign[$i].path: it is there twice" } }
         let held = held_by(s.entitlements) ?? return "sign[$i].entitlements: a value is not a boolean, a string or a list of strings"
-        let wrongs: Vec<Problem> = []
+        let wrongs: Vec<(str, valid.Why)> = []
         check_entitlements(mut wrongs, "sign[$i].entitlements", held)
-        if !wrongs.is_empty() { return "${wrongs[0].field}: ${wrongs[0].why}" }
+        if !wrongs.is_empty() { return "${wrongs[0].0}: ${told(wrongs[0].1)}" }
     }
     if mac && p.sign.is_empty() { return "sign: there is nothing to sign" }
     let wrongs = problems(app_of(p))
-    if !wrongs.is_empty() { return "${wrongs[0].field}: ${wrongs[0].why}" }
+    if !wrongs.is_empty() { return "${wrongs[0].0}: ${told(wrongs[0].1)}" }
     ""
 }
 

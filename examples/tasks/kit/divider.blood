@@ -1,37 +1,94 @@
 namespace tasks
 
-// The draggable divider between two panes. The behaviour (drag, keys, collapse) is
-// `prim.Divider`; this file is how it looks.
+// The draggable divider between two panes, and the pane it moves. The behaviour (drag, keys,
+// collapse) is `prim.Divider`; this file is how it looks and moves.
 
-/// The options of `divider`: what a call may leave out, given by name at its end (`name: value`).
-/// Each is described at `divider`.
+/// The pane that the divider `of` sizes, as it moves:
+///
+///     v.row("panes", …) { mut v =>
+///         divider_pane(mut v, "list", "edge", .Across, r, t, room: ROOM) { mut v, w => … }
+///         divider(mut v, "edge", "Width of the list", .Across, h, r, t, room: ROOM)
+///         v.col("page", ui.Box { w: .Fill }) { mut v => … }
+///     }
+///
+/// The two share the divider's key, its axis and its options. The width is the divider's value, an
+/// `f32` (0 while the pane is folded away).
+///
+/// The pane is exactly where the pointer or a key puts it. Pulled past its least or most it gives a
+/// little, and let go it springs back; folded and brought back it springs too, and turns round where it
+/// is. Its content is never laid out narrower than its least: it is cut instead. `body` gets the room it
+/// has, across or down; folded, it is not built, and the values in it stay.
+/// `axis`: the divider's.
+pub fn divider_pane<Msg: prim.Rooted>(mut v: ui.View<Msg>, key: str, of: str, axis: prim.Axis, r: prim.Root, t: Theme, o: DividerOpts = DividerOpts {}, body: |mut ui.View<Msg>, f32| -> ()) {
+    let d = r.edge_named(of, o.value, o.room.start)
+    let size = pane_size(mut v, key, d, t)
+    if size <= 0.0 {
+        prim.keeps(mut v, v.scope_id().child(key))
+        return
+    }
+    let inner = std.f32.max(size, o.room.least)
+    let across = axis == prim.Axis.Across
+    let (cut, whole): (ui.Sizing, ui.Sizing) = (.Fixed { pt: size }, .Fixed { pt: inner })
+    v.col(key, ui.Box {
+        style: v.style(ui.Style { clip_children: inner > size }),
+        w: if across { cut } else { .Fill },
+        h: if across { .Fill } else { cut },
+    }) { mut v => v.col("in", ui.Box { w: if across { whole } else { .Fill }, h: if across { .Fill } else { whole } }) { mut v => body(mut v, inner) } }
+}
+
+/// How large the pane of `d` is drawn now, in points: what `pane` uses, for an app that lays it out
+/// itself. `name` is one this scope has only once.
+fn pane_size<Msg>(mut v: ui.View<Msg>, name: str, d: prim.Divider, t: Theme) -> f32 {
+    let whole: f32 = if d.size > 0.0 { 1.0 } else { 0.0 }
+    let folding = goes(mut v, "$name folds", whole, BOUNCE) != whole
+    let size = goes(mut v, "$name size", d.size, if folding { BOUNCE } else { FOLLOWS })
+    let held = d.began is .Some(_)
+    let pull = if t.now.still { 0.0 } else { d.over * PANE_GIVES / (PANE_GIVES + std.f32.abs(d.over)) }
+    let gives = goes(mut v, "$name gives", pull, if held { FOLLOWS } else { BOUNCE })
+    if d.size <= 0.0 && !folding { return 0.0 }
+    std.f32.max(0.0, (if folding { size } else { d.size }) + (if held { pull } else { gives }))
+}
+
+/// The most a pane gives past its limits, however far it is pulled.
+priv const PANE_GIVES: f32 = 28.0
+
+/// What a `divider` and its `divider_pane` may leave out, given by name. Give both the same.
+///
+/// - `value` is what the app gives, `start` what it starts from (left out, `room.start`).
 pub struct DividerOpts {
+    /// What it is, when the app keeps it. With none the root does, from `start`.
+    value: Option<f32> = .None
+    /// The pane's least, its most, and whether it folds.
     room: prim.Room = prim.Room {}
+    /// The pane comes after its divider.
     far: bool = false
 }
 
-/// The divider between a pane and what is beside it, `length` long and `prim.SEAM_HIT` across, laid
-/// between them: a thin line, stronger while the keyboard is on it or it is dragged. The pane is
-/// `d.size` wide (0 folded away) within `room`,
-/// and comes before it, or after it when `far`; `axis` is `.Across` between panes side by side, `.Down` one over the other.
+/// The divider between a `divider_pane` and what is beside it, `length` long and `prim.SEAM_HIT` across:
+/// a thin line, stronger while the keyboard is on it or it is dragged. `axis` is `.Across` between panes
+/// side by side, `.Down` one over the other. `name` is what a screen reader hears ("Width of the list").
+///
 /// Dragged, it stops at the pane's least and most, and one that folds goes to nothing past half its least;
-/// a double click and Enter fold it and bring it back. The arrows along its way step it (Shift further), Home and End
-/// go to its ends, and Escape while it is dragged puts it back. `name` is what a screen reader hears ("Width of the list").
-pub fn divider<Msg: std.Clone>(
+/// a double click and Enter fold it and bring it back. The arrows along its way step it (Shift further),
+/// Home and End go to its ends, and Escape while it is dragged puts it back. `changed<f32>` tells of every
+/// step, `settled<f32>` once it is let go: the moment to save it.
+pub fn divider<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
-    d: prim.Divider,
     axis: prim.Axis,
     length: f32,
+    r: prim.Root,
     t: Theme,
-    wrap: |prim.DividerMsg| -> Msg,
     o: DividerOpts = DividerOpts {},
 ) {
     let across = axis == prim.Axis.Across
     let (w, h) = if across { (prim.SEAM_HIT, length) } else { (length, prim.SEAM_HIT) }
     let line = v.style(ui.Style { bg: .Some(t.line), corners: .Sharp })
     v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        let whole = prim.holds<Msg, f32>(mut v, r, key, .Resizable, o.value, o.room.start)
+        let d = r.edge_at(whole.id, whole.value)
+        let (id, room, far) = (whole.id, o.room, o.far)
         let look: u8 = if d.held is .Some(_) { 2 } else if t.now.at == v.scope_id().child("line") { 1 } else { 0 }
         if look == 0u8 {
             v.row("rest", ui.Box {
@@ -46,7 +103,7 @@ pub fn divider<Msg: std.Clone>(
             }) }
             v.decorative()
         } else { seam(mut v, "dots", w, h, !across, look, t) }
-        prim.divides(mut v, "line", name, d, o.room, axis, o.far, w, h, wrap)
+        prim.divides(mut v, "line", name, d, o.room, axis, o.far, w, h, { m => prim.Rooted.root<Msg>(prim.RootMsg.Edge { id, m, room, far }) })
     }
 }
 

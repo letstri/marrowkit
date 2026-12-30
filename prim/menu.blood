@@ -35,16 +35,22 @@ pub enum EntryKind {
 /// greater. So a row has one index however deeply it is nested.
 @derive(Eq, Show)
 pub struct Entry {
+    /// What the app knows the row by. Left out it is the label.
+    key: str = "",
     label: str = "",
     kind: EntryKind = EntryKind.Action,
-    /// The shortcut shown at the row's end, as text ("⌘C"). The app binds the key itself.
-    shortcut: str = "",
+    /// The keys shown at the row's end. They do what the row does, the menu shut too; a sequence is only shown (`keys.bind` hears it).
+    shortcut: Vec<keys.Chord> = [],
     /// The row cannot be chosen now.
     disabled: bool = false,
     /// The row does something destructive, and is drawn as a warning.
     destructive: bool = false,
     /// How deeply it is nested: 0 for the menu's own rows, 1 for a submenu's.
     depth: u64 = 0,
+    /// How tall it is, for a row that draws more than a line. 0: as tall as its kind.
+    h: f32 = 0.0,
+    /// Other words a search finds the row by.
+    words: str = "",
 }
 
 /// Whether the highlight can land on the row: it is enabled, and not a separator or a heading.
@@ -134,6 +140,10 @@ struct Menu {
     rest: Option<(u64, Resting)> = .None,
     /// A counter that gives each wait its number.
     rests: u64 = 0,
+    /// Which row to light once a frame has read the rows, of a menu that opened before one had.
+    start: Option<Start> = .None,
+    /// Its rows are checks of one value, and choosing one keeps it open (a select of several).
+    many: bool = false,
 }
 
 /// What the pointer resting does: opens the highlighted row's submenu, or highlights the row at
@@ -214,14 +224,8 @@ fn Menu.on(mut m: Menu, move e: MenuMsg, items: [Entry], mut r: Root) -> MenuDid
             if m.popup.open { return m.shut(why) }
             // The last frame did not see this press yet. Tell the root the pointer opened it.
             if down is .Some(_) { r.by_key = false }
-            let own = m.rows(items, 0)
-            let at: Option<u64> = match lit {
-                .None => .None,
-                .First => step_in(items, own, .None, true),
-                .Last => step_in(items, own, .None, false),
-                .At { i } => if i < items.len() && items[i].can_highlight() { .Some(i) } else { step_in(items, own, .None, true) },
-            }
-            m = Menu { popup: Popup { open: true, by: why }, from, lit: [at], seek: true, down, rests: m.rests }
+            m = Menu { popup: Popup { open: true, by: why }, from, lit: [.None], seek: true, down, rests: m.rests }
+            if items.is_empty() { m.start = .Some(lit) } else { m.starts(items, lit) }
             MenuDid.Opened { why }
         }
         MenuMsg.Close { why } => m.shut(why),
@@ -269,6 +273,17 @@ fn Menu.on(mut m: Menu, move e: MenuMsg, items: [Entry], mut r: Root) -> MenuDid
         }
         MenuMsg.Stay => MenuDid.Nothing,
     }
+}
+
+/// Lights the row a menu that opens starts from.
+fn Menu.starts(mut m: Menu, items: [Entry], lit: Start) {
+    let own = m.rows(items, 0)
+    m.lit = [match lit {
+        .None => Option<u64>.None,
+        .First => step_in(items, own, .None, true),
+        .Last => step_in(items, own, .None, false),
+        .At { i } => if i < items.len() && items[i].can_highlight() { .Some(i) } else { step_in(items, own, .None, true) },
+    }]
 }
 
 /// Closes the menu.
@@ -367,7 +382,7 @@ priv fn Menu.take(mut m: Menu, i: u64, items: [Entry], closes: bool) -> MenuDid 
         }
         return MenuDid.Nothing
     }
-    if closes || items[i].kind is EntryKind.Action { let _ = m.shut(.ItemPress) }
+    if (closes && !m.many) || items[i].kind is EntryKind.Action { let _ = m.shut(.ItemPress) }
     MenuDid.Took { at: i, why: .ItemPress }
 }
 
@@ -443,7 +458,7 @@ fn Menu.layer<Msg>(m: Menu, panels: Vec<ui.Id>, home: ui.Id, wrap: |move MenuMsg
     })
 }
 
-/// Makes the control just declared, `id`, the trigger of the menu `m`.
+/// Makes the control just declared, `id`, the trigger of the held menu `name`, whose state is `m`.
 ///
 /// The menu opens when a press goes down on it (hold, and release on a row to choose it), and by
 /// Enter, Space and the arrow keys. Also give the control an `on_click` that sends `Open`, for
@@ -451,22 +466,22 @@ fn Menu.layer<Msg>(m: Menu, panels: Vec<ui.Id>, home: ui.Id, wrap: |move MenuMsg
 ///
 /// For a select, pass `select` and the index of the chosen row in `chosen`: the list then opens on
 /// the chosen row, and typing letters chooses a row without opening it.
-fn menu_trigger<Msg>(
+fn menu_trigger<Msg: Rooted>(
     mut v: ui.View<Msg>,
+    name: str,
     m: Menu,
     id: ui.Id,
     chosen: Option<u64>,
     select: bool,
-    wrap: |move MenuMsg| -> Msg,
 ) {
     let (open, typed) = (m.popup.open, m.typed.clone())
-    hears(mut v, { move e => said(control_hears(e, open, typed, id, chosen, select), wrap) })
+    hears(mut v, { move e => menu_told<Msg>(control_hears(e, open, typed, id, chosen, select), name) })
 }
 
-/// Maps a reply that carries a `MenuMsg` to one that carries the app's message.
-priv fn said<Msg>(move r: ui.Reply<MenuMsg>, wrap: |move MenuMsg| -> Msg) -> ui.Reply<Msg> {
+/// Maps a reply that carries a `MenuMsg` to one that carries it to the held menu `name`.
+priv fn menu_told<Msg: Rooted>(move r: ui.Reply<MenuMsg>, name: str) -> ui.Reply<Msg> {
     match move r {
-        .Send(m) => ui.Reply.Send(wrap(move m)),
+        .Send(m) => ui.Reply.Send(menu_msg<Msg>(name, move m)),
         .Take => ui.Reply.Take,
         .Pass => ui.Reply.Pass,
     }
@@ -517,13 +532,13 @@ priv fn control_hears(
     }
 }
 
-/// Makes the box just declared the rows of the panel `level`.
+/// Makes the box just declared the rows of the panel `level` of the held menu `name`.
 ///
 /// The pointer highlights rows in it. In the first panel, which holds focus, the keys move the
 /// highlight.
-fn menu_rows<Msg>(mut v: ui.View<Msg>, m: Menu, level: u64, wrap: |move MenuMsg| -> Msg) {
+fn menu_rows<Msg: Rooted>(mut v: ui.View<Msg>, name: str, m: Menu, level: u64) {
     let (typed, rtl) = (m.typed.clone(), v.rtl())
-    hears(mut v, { move e => said(rows_hear(e, level, typed, rtl), wrap) })
+    hears(mut v, { move e => menu_told<Msg>(rows_hear(e, level, typed, rtl), name) })
 }
 
 /// The text an event types: text input, or a letter key with no modifier but Shift. Space counts

@@ -35,7 +35,7 @@ The app keeps where it is:
 ```blood file=examples/path/6-screens/app.blood line="nav: route"
 ```
 
-```blood file=examples/path/6-screens/app.blood line="Msg.Go { to } =>" until="Msg.Text { m }"
+```blood file=examples/path/6-screens/app.blood line="Msg.Go { to } =>" until="Msg.Add"
 ```
 
 ## Draw the one it is on
@@ -48,14 +48,14 @@ The app keeps where it is:
 ```blood file=examples/path/6-screens/app.blood region=heading
 ```
 
-## Copy and paste
+## What a screen keeps
 
-The note's text is a [`textarea`](/components/textarea). Copy and paste need the window, so `update` only asks the root, which does it after the frame; what was on the clipboard comes back as a message:
+A component's value lives as long as its place on screen. Another note is another place, so the note's text is your app's: give it as `value`, and take each change.
 
-```blood file=examples/path/6-screens/app.blood line="Msg.Text { m } =>" to="_ => ()"
+```blood file=examples/path/6-screens/note.blood line="textarea(mut v"
 ```
 
-```blood file=examples/path/6-screens/app.blood line="if e is prim.RootMsg.Pasted" to="}"
+```blood file=examples/path/6-screens/app.blood line="if r.changed<str>("
 ```
 
 ## Run it
