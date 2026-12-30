@@ -86,6 +86,16 @@ different. These public names changed, each because the old one misled or was no
 
 In the kit no name changed; `kit/` only follows `prim`'s names, so take the new `kit/` with the packages.
 
+In the kit, these changed how it looks, each by a pixel or two:
+
+- Words on one row stand on one baseline whatever their sizes, and an icon beside them on the middle of the capitals, at 1x as
+  at 2x. A style that names its own font says so with `pad: level(font)`; beside larger words, `level(font, their_size)`, as
+  `ink` and `lit_ink` do with their last parameter. `probe.misaligned` finds what does not, in a test.
+- One height a size: fields and number fields are `H_CONTROL` (28, they were 30) and the small icon button is `H_SM` (24, it was
+  22), as the buttons beside them. `H_ICON_SM` is gone: use `H_SM`.
+- A row of a list takes a checkbox (`Row.check`), and `check_box` draws the box alone.
+- An icon of the app's own font (`OWN`) stands in the middle of its box, where it stood in the corner.
+
 ### If you fetched it before 31 December 2026: one call
 
 What opens over the page is now one call where it is drawn, and the kit runs the window. An app that asks for

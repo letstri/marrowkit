@@ -29,7 +29,7 @@ const allows = (name: string) => {
 }
 
 /** The starter's files that show or prove the whole kit, which an app does not. */
-const LEFT_OUT = ["package.blood", "gallery.blood", "site.blood", "site_tests.blood", "specimens_tests.blood"]
+const LEFT_OUT = ["package.blood", "gallery.blood", "aligned_tests.blood", "site.blood", "site_tests.blood", "specimens_tests.blood"]
 
 /** A source with its comments and the words of its strings taken out; what a string works out stays. */
 const bare = (text: string) => text
