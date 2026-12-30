@@ -4,7 +4,7 @@
 
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Windows early; Blood 0.0.28.
 
-- **Packages**: `route`, `flow`, `async`, `form`, `valid`, `edit`, `keys`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
+- **Packages**: `route`, `flow`, `async`, `form`, `valid`, `edit`, `keys`, `chrome`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **Loading**: `async` keeps what an app loads in one cache, answers it on threads beside the window, and works with no window too:
   [how](https://marrowkit.com/packages/async).
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
@@ -37,6 +37,20 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **Shortcuts**: `keys` has one table of what an app does from the keyboard, sequences, and the person's own keys, and a shortcut is the same key on every
   layout, with nothing to write: [how](https://marrowkit.com/packages/keys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, a whole app to read, `panes`, tabs and splits, and `system`, a button for everything `native` does.
+
+### If you fetched it before 31 December 2026: light and dark
+
+- **`run` follows the system**: light or dark from the first frame, and the other as soon as the person changes it. An app was dark unless it said
+  otherwise. When the system increases contrast, borders and quiet words get stronger.
+- **`RunOpts.light`, `dark` and `scheme`** take the place of `RunOpts.theme`, and `turn.light`, `turn.dark` and `turn.scheme` that of `turn.theme`. One
+  look whatever the system is: `scheme: .Dark`.
+- **`scheme_of`** is the setting: System, Light, Dark. `run` hears it; to keep it, save `turn.scheme`.
+- **`theme_faults`** comes with the kit now, for a test of your own themes.
+- **A page on a Mac begins below the title bar.** It lay under the window's three buttons. For a page that is a `sidebar`, `RunOpts { to_top: true }` lets its
+  paper go up behind them, with `sidebar_bar` in line with them; what fills the sidebar is then `h - t.now.top` high.
+  With `native`'s title bar hidden or bare, give `run` `own_bar: true` on a Mac too.
+- **A new inner package, `chrome`**, is how `run` knows all this: `package.blood` takes it, as `marrow add` writes. `Desktop` holds what it needs.
+- **An outline** (a button, a badge, a segmented track) has the border of a field. The dot of a list in `markdown` is larger.
 
 ### If you fetched it before 31 December 2026: polish
 
