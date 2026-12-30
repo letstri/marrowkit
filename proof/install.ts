@@ -1,5 +1,5 @@
 import { cpSync, existsSync, readdirSync } from "node:fs"
-import { add, dep, draws, first, PACKAGES } from "../site/gen/layers.ts"
+import { add, dep, PACKAGES, whole } from "../site/gen/layers.ts"
 import { done, forget, holds, installed, join, ran, read, root, run, same, tmp, writeFileSync } from "./lib.ts"
 
 // The path of the site does what it says. Its pages (site/pages, those with a step) are followed in one folder in their order: every
@@ -65,8 +65,8 @@ for (const f of beside) follow(f)
 for (const name of PACKAGES) {
   const alone = join(tmp, "alone_" + name)
   run(["blood", "new", "alone_" + name], tmp, env)
-  if (draws(name)) run(["sh", "-c", "blood pkg add ui --allow-ffi --allow-callback=blood_ui_live_relayout_cb"], alone, env)
-  for (const n of [...first(name), name]) run(["sh", "-c", local(add(n))], alone, env)
+  // Every line its page gives, as it gives them.
+  for (const l of whole(name)) run(["sh", "-c", local(l)], alone, env)
   run(["blood", "check"], alone, env)
   const wrote = read(join(alone, "package.blood"))
   holds(name + " is added by the command on its page, which writes what it shows", [...here(dep(name)).matchAll(/"[^"]+"|\.\w+/g)].every(([w]) => wrote.includes(w)), wrote)

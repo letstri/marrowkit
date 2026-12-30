@@ -1,6 +1,6 @@
 import { items, type Item } from "./blood.ts"
 import { sources } from "./files.ts"
-import { add, dep, draws, first, OFFERED, repo } from "./layers.ts"
+import { add, dep, draws, first, OFFERED, repo, whole } from "./layers.ts"
 import { h, type Block, type Page } from "./page.ts"
 import { listed, reference } from "./reference.ts"
 
@@ -19,7 +19,7 @@ const LONG = "The line is long because Blood has no package registry yet: copy i
 /** What a package's page takes: how an app gets the package, and the way to all it has. */
 export const parts: Record<string, () => Block[]> = {
   ...Object.fromEntries(OFFERED.flatMap((name) => [
-    [`add ${name}`, () => [h("Add it"), { prose: `In your app's folder${draws(name) ? ", which has a window (Blood's `ui`)" : ""}. ${first(name).length ? `\`${name}\` stands on ${first(name).map((n) => `\`${n}\``).join(" and ")}, which calls C, and Blood has the app itself allow that: so it comes first, unless the app has it. ` : ""}${LONG}` }, { code: [...first(name), name].map(add).join("\n"), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" }]],
+    [`add ${name}`, () => [h("Add it"), { prose: `In your app's folder. ${whole(name).length > 1 ? `\`${name}\` stands on ${[...(draws(name) ? ["Blood's `ui`"] : []), ...first(name).map((n) => `\`${n}\``)].join(" and ")}, which ${whole(name).length > 2 ? "call" : "calls"} C, and Blood has the app itself allow that: so ${whole(name).length > 2 ? "they come" : "it comes"} first. A line for what the app has changes nothing. ` : ""}${whole(name).length > 1 ? LONG.replace("The line is", "The lines are").replace("copy it", "copy them") : LONG}` }, { code: whole(name).join("\n"), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" }]],
     [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],
     [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.\n- [Its document on GitHub](${repo}/blob/main/docs/${name.toUpperCase()}.md): how it is made, and what an app with a loop of its own needs of it.` }]],
   ])),

@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { SHARED, templates } from "./templates.ts"
-import { draws, layers, line as depOf, PACKAGES as LAYERED } from "../site/gen/layers.ts"
+import { draws, first, layers, line as depOf, PACKAGES as LAYERED } from "../site/gen/layers.ts"
 
 // What `marrow new` and `marrow add` copy into an app, in one archive: the kit, the templates and an index of
 // them. marrow carries the archive's SHA-256 (marrow/kit_sum.blood) and takes no other bytes, so the two go together: after
@@ -27,12 +27,6 @@ const caps = (name: string) => new RegExp(`name: "${name}"[^\\n]*caps: \\[([^\\]
 const allows = (name: string) => {
   const dep = depOf(name)
   return [dep.includes("allow_ffi: true") && "ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(dep)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => "callback:" + m[1])]
-}
-
-/** The packages of ours a package stands on that call C: Blood has the app itself allow that, so they are added before it. */
-const with_c = (name: string, seen = new Set<string>()): string[] => {
-  for (const [, on] of read(`${name}/package.blood`).split("test_deps")[0].matchAll(/name: "(\w+)"/g)) if (LAYERED.includes(on) && on !== name && !seen.has(on)) { seen.add(on); with_c(on, seen) }
-  return [...seen].filter((n) => allows(n).some(Boolean))
 }
 
 /** A source with its comments and the words of its strings taken out; what a string works out stays. */
@@ -99,7 +93,7 @@ export function contents(): Map<string, Buffer> {
   for (const f of kit) lines.push(`file ${f} ${needs.get(f)!.join(",") || "-"} ${PACKAGES.filter((p) => new RegExp(`(?<![\\w.])${p}\\.`).test(bare(read("kit/" + f)))).join(",") || "-"}`)
   for (const name of PACKAGES) {
     const ours = LAYERED.includes(name), line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line ?? (ours ? "inner: what others of MarrowKit stand on" : "Blood's own")
-    lines.push(`package ${name} ${ours ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", UNLISTED.includes(name) && "unlisted", ours && draws(name) && "window", ...(ours ? [...allows(name), ...with_c(name).map((n) => "after:" + n)] : [])].filter(Boolean).join(",") || "-"} ${line}`)
+    lines.push(`package ${name} ${ours ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", UNLISTED.includes(name) && "unlisted", ours && draws(name) && "window", ...(ours ? [...allows(name), ...first(name).map((n) => "after:" + n)] : [])].filter(Boolean).join(",") || "-"} ${line}`)
   }
   const shared = SHARED.map((f) => read("templates/" + f))
   for (const { name, line, source } of templates) {

@@ -64,8 +64,14 @@ export function add(name: string): string {
   const said = line(name), caps = /caps: \[([^\]]*)\]/.exec(said)?.[1].replace(/[. ]/g, "")
   return [`blood pkg add ${url} --path=${name} --branch=main`, caps && `--caps=${caps}`, said.includes("allow_ffi: true") && "--allow-ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(said)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => `--allow-callback=${m[1]}`), name === "probe" && "--test"].filter(Boolean).join(" ")
 }
-/** MarrowKit's packages that call C among those a package stands on. Blood has the app itself allow that, so each is added before it. */
+/** MarrowKit's packages that call C among those a package stands on. Blood has the app itself allow that, so each is added before it:
+    release/archive.ts says so to marrow in the same words, "after:". */
 export const first = (name: string) => under(name).filter((n) => line(n).includes("allow_ffi: true"))
+/** What gives a Blood program a window, as marrow says it to an app that has none. */
+const ADD_UI = /^priv const ADD_UI: str = "(.+)"$/m.exec(read("marrow/add.blood"))![1]
+/** Every line that brings a package into an app with nothing of MarrowKit, in marrow's order: the window where the package draws,
+    what calls C under it, then itself. A line for what the app has changes nothing. */
+export const whole = (name: string) => [...(draws(name) ? [ADD_UI] : []), ...[...first(name), name].map(add)]
 /** What it writes in `deps`. */
 export function dep(name: string): string {
   return line(name).replace(`"${name}"`, `"${name}", source: .Git { url: "${repo}", rev: "<commit>", path: "${name}" }`)
