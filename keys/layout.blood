@@ -1,0 +1,155 @@
+namespace keys
+
+// The keyboard the person types with. All of this file is for macOS, and goes once Blood does the first half itself.
+//
+// `ui` 0.0.26 names a key pressed with Command by the character it types, so on a Ukrainian keyboard Command-K is Command-л
+// and no app hears it. The system's own menus name it by the character the key has with Command held, which is k on every
+// layout that is not Latin. `ui` asks for the name in one place, `[NSEvent charactersByApplyingModifiers:0]`, and there
+// `named` answers as the menus do. macOS answers by the layout of that moment, so switching it needs nothing more.
+//
+// A letter pressed alone (j, or g then i) is text to macOS and stays what it types. `Layout` knows which Latin letter shares
+// its key, and `latin` binds both. On Linux `ui` already names a key held with Ctrl so, and a letter alone stays what it types.
+
+/// The calls to macOS. An app gives them once, in `main`: the kit's `Desktop` holds it.
+@target(os: "macos")
+pub extern service Keyboard {
+    priv fn get_class(name: std.ffi.CStr) -> u64 = "objc_getClass"
+    priv fn get_sel(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    priv fn send(obj: u64, sel: u64, a: u64) -> u64 = "objc_msgSend"
+    priv fn send_text(obj: u64, sel: u64) -> Option<str> = "objc_msgSend"
+    priv fn add_method(cls: u64, sel: u64, body: std.ffi.CFn<fn(u64, u64, u64) -> u64>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    priv fn method_of(cls: u64, sel: u64) -> u64 = "class_getInstanceMethod"
+    priv fn exchange(a: u64, b: u64) = "method_exchangeImplementations"
+    priv fn source() -> u64 = "TISCopyCurrentKeyboardLayoutInputSource"
+    priv fn equal(a: u64, b: u64) -> u8 = "CFEqual"
+    priv fn release(o: u64) = "CFRelease"
+    priv fn key_event(source: u64, code: u16, down: u8) -> u64 = "CGEventCreateKeyboardEvent"
+    priv fn set_flags(e: u64, flags: u64) = "CGEventSetFlags"
+    @c_symbol("keys_named")
+    priv fn named_body() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>
+}
+
+/// The bits of Shift and Command in an event's flags.
+const SHIFT: u64 = 1 << 17
+const COMMAND: u64 = 1 << 20
+
+/// The name of a key in a chord, of the characters it has on this layout: alone, with Command, and with Command and Shift.
+///
+/// `command` is whether Command is one of the keys held. With Control or Option alone a letter stays the one typed.
+fn chord_name(own: u32, cmd: u32, shifted: u32, command: bool) -> u32 {
+    if !command && plain(own) { return own }
+    // The digits of an AZERTY keyboard need Shift, and its menus take them without.
+    if !plain(cmd) && shifted >= '0' && shifted <= '9' { return shifted }
+    cmd
+}
+
+/// A letter or a digit of ASCII.
+priv fn plain(c: u32) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') }
+
+/// `[NSEvent charactersByApplyingModifiers:]`, in place of the system's: asked for a chord's key alone, it answers with the
+/// chord's name.
+@c_fn("keys_named")
+priv fn named(e: u64, _asked_as: u64, held: u64) -> u64 needs { Keyboard } {
+    let own = own_name()
+    let typed = Keyboard.send(e, own, held)
+    let flags = Keyboard.send(e, Keyboard.get_sel(c"modifierFlags"), 0)
+    // Command, Control or Option.
+    if held != 0 || flags & (COMMAND | 1 << 18 | 1 << 19) == 0 { return typed }
+    let cmd = Keyboard.send(e, own, COMMAND)
+    let shifted = Keyboard.send(e, own, COMMAND | SHIFT)
+    let (t, c, s) = (first_of(typed), first_of(cmd), first_of(shifted))
+    let name = chord_name(t, c, s, flags & COMMAND != 0)
+    if name == t || name == 0 { typed } else if name == c { cmd } else { shifted }
+}
+
+/// What the system's own method is called once `named` has its place.
+priv fn own_name() -> u64 needs { Keyboard } { Keyboard.get_sel(c"marrowkit_charactersByApplyingModifiers:") }
+
+/// The first character of an NSString, or 0.
+priv fn first_of(s: u64) -> u32 needs { Keyboard } {
+    if s == 0 { return 0 }
+    let text = Keyboard.send_text(s, Keyboard.get_sel(c"UTF8String")) ?? ""
+    if text.is_empty() { 0 } else { std.text.scalar_at(text, 0) }
+}
+
+/// Puts `named` in the place of the system's method, once in the life of the program.
+priv fn install() needs { Keyboard } {
+    let event = Keyboard.get_class(c"NSEvent")
+    if event == 0 || Keyboard.method_of(event, own_name()) != 0 { return }
+    if Keyboard.add_method(event, own_name(), Keyboard.named_body(), c"@@:Q") == 0 { return }
+    Keyboard.exchange(Keyboard.method_of(event, Keyboard.get_sel(c"charactersByApplyingModifiers:")), Keyboard.method_of(event, own_name()))
+}
+
+/// The keyboard's layout, kept by the loop of a window. The kit's `run` keeps it.
+struct Layout {
+    /// macOS's own object for the layout, kept while it is the one in use.
+    source: u64 = 0,
+    /// A character typed that is not Latin, and the Latin one its key has with Command held.
+    twins: Vec<(u32, u32)> = [],
+}
+
+/// Reads the layout again when the person switched it, and says whether it did. Call it once a turn of the loop, first before
+/// the first key: it is also what makes a shortcut right on every layout. An app on the kit's `run` calls nothing.
+fn Layout.follow(mut l: Layout) -> bool needs { Keyboard } {
+    if std.os.target() is .MacOs {
+        if l.source == 0 { install() }
+        let now = Keyboard.source()
+        if now == 0 { return false }
+        if l.source != 0 {
+            if Keyboard.equal(now, l.source) != 0 {
+                Keyboard.release(now)
+                return false
+            }
+            Keyboard.release(l.source)
+        }
+        l.source = now
+        let twins = twins_now()
+        let other = twins != l.twins
+        l.twins = twins
+        return other
+    }
+    false
+}
+
+/// The keys of a keyboard whose place is a character's: macOS numbers them from 0 to 50, with three that are not.
+const LAST_KEY: u16 = 50
+
+priv fn twins_now() -> Vec<(u32, u32)> needs { Keyboard } {
+    let out: Vec<(u32, u32)> = []
+    for code in 0..LAST_KEY + 1 {
+        for shift in [0u64, SHIFT] {
+            let typed = key_of(code, 0, shift)
+            if typed >= 128 { out.push((typed, key_of(code, 0, COMMAND | shift))) }
+        }
+    }
+    [p for p in out if p.1 > 32 && p.1 < 127]
+}
+
+/// The character `[NSEvent charactersByApplyingModifiers: held]` answers for the key `code` pressed with `flags`. The event
+/// is made to be asked and never sent.
+fn key_of(code: u16, flags: u64, held: u64) -> u32 needs { Keyboard } {
+    let made = Keyboard.key_event(0, code, 1)
+    if made == 0 { return 0 }
+    // Without this it has what the person holds at this moment.
+    Keyboard.set_flags(made, flags)
+    let event = Keyboard.send(Keyboard.get_class(c"NSEvent"), Keyboard.get_sel(c"eventWithCGEvent:"), made)
+    let c = first_of(Keyboard.send(event, Keyboard.get_sel(c"charactersByApplyingModifiers:"), held))
+    Keyboard.release(made)
+    c
+}
+
+/// Has every letter bound alone in this frame heard from the same key on a layout that is not Latin. Call it last in `draw`.
+fn latin<Msg>(mut v: ui.View<Msg>, l: Layout) {
+    if l.twins.is_empty() { return }
+    // The keys `ui` was given in this frame are its own list, and it has no call to bind one message twice.
+    for i in 0..v.decl.keys.len() {
+        let k = v.decl.keys[i]
+        let .Char { ch } = k.key else { continue }
+        if held(k.mods) { continue }
+        for t in l.twins {
+            if t.1 != ch { continue }
+            let key = ui.KeyIn.Char { ch: t.0 }
+            v.decl.keys.push(ui.engine.KeyBind { key, id: k.id.child("latin").index(key.hash()), ..k })
+        }
+    }
+}
