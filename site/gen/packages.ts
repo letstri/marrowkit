@@ -1,6 +1,6 @@
 import { items, type Item } from "./blood.ts"
 import { sources } from "./files.ts"
-import { add, dep, OFFERED, repo } from "./layers.ts"
+import { add, dep, draws, first, OFFERED, repo } from "./layers.ts"
 import { h, type Block, type Page } from "./page.ts"
 import { listed, reference } from "./reference.ts"
 
@@ -16,7 +16,7 @@ function fields(name: string): Item[] {
 /** What a package's page takes: how an app gets the package, and the way to all it has. */
 export const parts: Record<string, () => Block[]> = {
   ...Object.fromEntries(OFFERED.flatMap((name) => [
-    [`add ${name}`, () => [h("Add it"), { prose: "In your app's folder, run:" }, { code: add(name), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" }]],
+    [`add ${name}`, () => [h("Add it"), { prose: `In your app's folder${draws(name) ? ", which has a window (Blood's `ui`)" : ""}${first(name).length ? `. \`${name}\` stands on ${first(name).map((n) => `\`${n}\``).join(" and ")}, which calls C, and Blood has the app itself allow that: so it comes first, unless the app has it.` : ", run:"}` }, { code: [...first(name), name].map(add).join("\n"), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" }]],
     [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],
     [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.\n- [Its document on GitHub](${repo}/blob/main/docs/${name.toUpperCase()}.md): how it is made, and what an app with a loop of its own needs of it.` }]],
   ])),

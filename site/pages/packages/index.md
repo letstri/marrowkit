@@ -26,18 +26,20 @@ In your app's folder. This adds `route`; every library's page has its own comman
 
 {{adding route}}
 
-`package.blood` then names it, at the same version as the rest you have of MarrowKit, with what it may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
+`package.blood` then names it, with what it may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
 
 Your code then calls it by its name, with nothing to import: `route.History.new(…)`.
 
 ## In an app you have
 
-Any Blood app with a window will do; it needs nothing of MarrowKit first.
+Any Blood app will do; it needs nothing of MarrowKit first.
 
-- **A library**: `marrow add route`, as above.
-- **Components**: `marrow add button menu`. Their files go into `kit/`, with the libraries they stand on. An app that opens its own window is told the few lines its loop needs: [Behaviour](/packages/prim#connecting-it).
+- **A library**: Blood's own command, as above. Each library's page has its line.
+- **Components**: `marrow add button menu`, in an app with a window. Their files go into `kit/`, and the libraries they stand on come along. An app that opens its own window is told the few lines its loop needs: [Behaviour](/packages/prim#connecting-it).
 - **Building and releasing**: `marrow init` writes `ship.blood` and `./marrow`, and asks for the app's name and identifier. Then [Make it an application](/start/app).
 
 ## Known limits
+
+macOS on Apple silicon and Linux are whole. Windows is early: apps run, install and update there in our tests, and no person has used one yet.
 
 {{include docs/PACKAGES.md#Known limits}}

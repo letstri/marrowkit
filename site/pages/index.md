@@ -27,8 +27,6 @@ From an empty folder to an app that updates itself, read in order.
 
 ## Release
 
-Sign and deliver by hand, from your CI, or let [MarrowKit Release](/release) do it: you build the app, it signs it, makes the download and brings the next version to people who have it.
+By hand, from your CI, or [MarrowKit Release](/release) does the signing and the delivery.
 
-## Where it stands
-
-macOS on Apple silicon and Linux are whole. Windows is early: apps run, install and update there in our tests, and no person has used one yet. Everything is 0.x and may change; your app keeps the versions it pins until you update. [Known limits](/packages#known-limits)
+{{ship}}

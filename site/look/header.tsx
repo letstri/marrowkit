@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ComponentType, type CSSProperties, type ReactNode } from "react"
+import { lazy, Suspense, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react"
 import { Button } from "./button"
 import { Mark, type MarkName } from "./marks"
 import { NavigationMenuLink as BareLink } from "@ui-sdk/react/navigation-menu"
@@ -44,7 +44,7 @@ export function Header({ brand, doors, here, path, link: Link, children }: Props
                           {d.menu.links.map((l, i) => (
                             <li key={l.to}>
                               <NavigationMenuLink render={<Link to={l.to} />} current={l.to === path}>
-                                <span className={l.mark ? "menu-icon" : "menu-icon count"}>{l.mark ? <Mark name={l.mark} /> : i + 1}</span>
+                                <span aria-hidden className={l.mark ? "menu-icon" : "menu-icon count"}>{l.mark ? <Mark name={l.mark} /> : i + 1}</span>
                                 <span><span className="menu-name">{l.name}</span>{l.line && <span className="menu-line">{l.line}</span>}</span>
                               </NavigationMenuLink>
                             </li>
@@ -78,10 +78,13 @@ const Sheet = lazy(() => import("./sheet"))
 function Narrow(props: Omit<Props, "children">) {
   const [open, setOpen] = useState(false)
   const [asked, setAsked] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  // The keyboard goes back to the button as the sheet shuts: a browser that gives a pressed button no focus would leave it nowhere.
+  const change = (to: boolean) => { setOpen(to); if (!to) button.current?.focus() }
   return (
     <>
-      <Button variant="ghost" size="icon" className="bar-narrow icon-button" aria-label="Menu" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setAsked(true); setOpen(true) }}><Mark name="menu" /></Button>
-      {asked && <Suspense><Sheet {...props} open={open} onOpenChange={setOpen} /></Suspense>}
+      <Button ref={button} variant="ghost" size="icon" className="bar-narrow icon-button" aria-label="Menu" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setAsked(true); setOpen(true) }}><Mark name="menu" /></Button>
+      {asked && <Suspense><Sheet {...props} open={open} onOpenChange={change} /></Suspense>}
     </>
   )
 }

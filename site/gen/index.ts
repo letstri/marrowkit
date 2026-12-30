@@ -9,7 +9,6 @@ import { figure } from "./figures.ts"
 import { format, tokens } from "./format.ts"
 import { templates } from "../../release/templates.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
-import { add, OFFERED } from "./layers.ts"
 import { DOORS, doorOf, GITHUB, GROUPS, OUT } from "./nav.ts"
 import { written } from "./markdown.ts"
 import { lists, parts as takes } from "./packages.ts"
@@ -35,8 +34,14 @@ export function make() {
     ...takes, ...release,
     ...Object.fromEntries(DOORS[2].groups.slice(1).map((g) => [`components ${g.name}`, () => index(parts.filter((p) => p.section === g.name))])),
     // The libraries, as the bar's panel has them, each with the command that brings it.
-    libraries: later(() => [{ label: "The libraries", grid: DOORS[1].menu.links.map((l) => { const p = at(l.to); return { name: l.name ?? p.title, line: l.line, to: l.to, mark: l.mark, code: OFFERED.includes(p.code ?? "") ? add(p.code!) : l.to === "/components" ? "marrow add button" : l.to === "/system" ? add("native") : undefined } }) }]),
+    libraries: later(() => [{ label: "The libraries", grid: DOORS[1].menu.links.map((l) => { const p = at(l.to); return { name: l.name ?? p.title, line: l.line, to: l.to, mark: l.mark } }) }]),
     // The path's steps, each to its first page.
+    ship: later(() => [{ label: "From a build to people who have the app", grid: [
+      { name: "Build", line: "An application made of your app, by one command.", to: "/start/app", n: 1 },
+      { name: "Sign", line: "With your certificate, checked by Apple.", to: "/guides/release", n: 2 },
+      { name: "Release", line: "A download, and a link for your site.", to: "/release", n: 3 },
+      { name: "Update", line: "The next version reaches who has the app.", to: "/start/updates", n: 4 },
+    ] }]),
     steps: later(() => [{ label: "The path", grid: DOORS[0].groups.map((g, i) => ({ name: g.name, line: g.line!, to: pages.find((p) => p.section === g.name)!.path, n: i + 1 })) }]),
     ...Object.fromEntries(parts.map((p) => ["the " + p.path.split("/").at(-1), () => p.blocks])),
     templates: () => templates.flatMap(({ name, title, line }) => { const { light, dark } = all.templates.find((t) => t.name === name)!; return [h(title), { prose: line + "." }, { code: `marrow new my-app --template ${name}`, lang: "sh" }, { frame: title, light, dark, label: true }] as Block[] }),

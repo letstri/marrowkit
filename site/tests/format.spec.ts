@@ -60,8 +60,11 @@ test("every kind of word has its ink", () => {
 
 test("every ink is 4.5 to 1 on the paper of code, light and dark", () => {
   const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((n, c, i) => n + c * [0.2126, 0.7152, 0.0722][i], 0)
-  const papers = [...readFileSync(new URL("../.gen/tokens.css", import.meta.url), "utf8").matchAll(/--mk-color-surface: (#\w{6})/g)].map((m) => light(m[1]))
-  const inks = [...read("site/src/site.css").matchAll(/--(\w): light-dark\((#\w{6}), (#\w{6})\)/g)]
-  expect(inks.map((m) => m[1]).sort().join("")).toBe("acfknst")
-  for (const [, name, ...pair] of inks) pair.forEach((hex, dark) => { const [a, b] = [light(hex), papers[dark]].sort((x, y) => y - x); expect((a + 0.05) / (b + 0.05), name + " " + hex).toBeGreaterThan(4.5) })
+  // The look says its colours once for light, and for dark twice: as the system's, and as the one chosen.
+  const look = read("site/look/look.css"), papers = [...look.matchAll(/--card: (#\w{6})/g)].map((m) => light(m[1])), sets = [...look.matchAll(/^\s*(--ink-c: .*)$/gm)].map((m) => [...m[1].matchAll(/--ink-(\w): (#\w{6})/g)])
+  expect([papers.length, sets.length]).toEqual([3, 3])
+  sets.forEach((inks, i) => {
+    expect(inks.map((m) => m[1]).sort().join("")).toBe("acfknst")
+    for (const [, name, hex] of inks) { const [a, b] = [light(hex), papers[i]].sort((x, y) => y - x); expect((a + 0.05) / (b + 0.05), name + " " + hex).toBeGreaterThan(4.5) }
+  })
 })

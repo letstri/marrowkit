@@ -19,7 +19,7 @@ export function Search() {
   }, [])
   return (
     <>
-      <a className="find" href={at("/components")} aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog" onClick={(e) => { e.preventDefault(); window.__find.on = true; dispatchEvent(new Event(FIND)) }}>
+      <a className="find" aria-label="Search" href={at("/components")} aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog" onClick={(e) => { e.preventDefault(); window.__find.on = true; dispatchEvent(new Event(FIND)) }}>
         <Mark name="search" /><span>Search</span><kbd className="kbd" aria-hidden>⌘K</kbd>
       </a>
       {asked && <Suspense><Finder open={open} onOpenChange={setOpen} /></Suspense>}

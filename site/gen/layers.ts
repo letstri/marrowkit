@@ -51,8 +51,21 @@ export function line(name: string): string {
   return back.length ? said.replace("allow_ffi: true", `allow_ffi: true, allow_callbacks: [${back.join(", ")}]`) : said
 }
 export const draws = (name: string) => /name: "ui"/.test(read(`${name}/package.blood`))
-/** The command that brings one package, run in the app's folder. */
-export const add = (name: string) => `marrow add ${name}`
+/** MarrowKit's packages a package stands on, each before what stands on it. */
+function under(name: string, seen: string[] = []): string[] {
+  for (const [, on] of read(`${name}/package.blood`).split("test_deps")[0].matchAll(/name: "(\w+)"/g)) if (all.includes(on) && on !== name && !seen.includes(on)) { under(on, seen); seen.push(on) }
+  return seen
+}
+/** Blood's own command for one package, with what the app must allow it. */
+function one(name: string): string {
+  const said = line(name), caps = /caps: \[([^\]]*)\]/.exec(said)?.[1].replace(/[. ]/g, "")
+  return [`blood pkg add ${url} --path=${name} --branch=main`, caps && `--caps=${caps}`, said.includes("allow_ffi: true") && "--allow-ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(said)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => `--allow-callback=${m[1]}`), name === "probe" && "--test"].filter(Boolean).join(" ")
+}
+/** The command that brings one package, run in the app's folder: Blood's own. Components come by `marrow add`, which runs these for
+    what they stand on. */
+export const add = one
+/** MarrowKit's packages that call C among those a package stands on. Blood has the app itself allow that, so each is added before it. */
+export const first = (name: string) => under(name).filter((n) => line(n).includes("allow_ffi: true"))
 /** What it writes in `deps`. */
 export function dep(name: string): string {
   return line(name).replace(`"${name}"`, `"${name}", source: .Git { url: "${repo}", rev: "<commit>", path: "${name}" }`)

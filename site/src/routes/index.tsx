@@ -24,7 +24,7 @@ function Home() {
             <Link className={buttonVariants({ size: "lg" })} to={"/install" as string}>Start</Link>
             <Link className={buttonVariants({ variant: "outline", size: "lg" })} to={"/components" as string}>Components</Link>
           </div>
-          <p className="truth">{site.version} · macOS, Linux · Windows early · Blood {site.blood}</p>
+          <p className="truth">{site.version} · macOS, Linux · <Link to={"/packages" as string} hash="known-limits">Windows early</Link> · Blood {site.blood}</p>
         </div>
       </div>
       <Specimen />

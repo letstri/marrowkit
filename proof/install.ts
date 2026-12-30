@@ -1,5 +1,5 @@
 import { cpSync, existsSync, readdirSync } from "node:fs"
-import { add, dep, draws, PACKAGES } from "../site/gen/layers.ts"
+import { add, dep, draws, first, PACKAGES } from "../site/gen/layers.ts"
 import { done, forget, holds, installed, join, ran, read, root, run, same, tmp, writeFileSync } from "./lib.ts"
 
 // The path of the site does what it says. Its pages (site/pages, those with a step) are followed in one folder in their order: every
@@ -16,6 +16,8 @@ const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
 const kit = installed(url, rev)
 const env = Object.assign(kit.env, { BLOOD_TOOLCHAIN: pin })
 const here = (text: string) => text.replace(/url: "https:[^"]+", rev: "<commit>"/g, () => `url: "${url}", rev: "${rev}"`)
+/** Blood's command for a package as a page gives it, of this tree and not of what is published. */
+const local = (line: string) => line.replace(/^blood pkg add https:\S+ (--path=\w+) --branch=main/, (_, path) => `blood pkg add ${url} ${path} --rev=${rev}`)
 /** The installed marrow: in an app its own ./marrow, elsewhere the part that needs none. */
 function marrow(words: string[]) {
   const said = existsSync(join(at, "marrow")) ? ran(["./marrow", ...words], at, env) : kit.marrow(at, ...words)
@@ -26,7 +28,8 @@ let at = tmp, commands = 0
 /** Follows a page: its commands, the files it shows, and what it says they leave in dist. */
 function follow(name: string) {
   const page = read(join(root, "site/pages", name)).replaceAll("{{figure blood}}", pin)
-  for (const [, step, lang, file, text] of page.matchAll(/^\{\{files ([\w-]+)\}\}$|^```(\w+) typed=step(?: name=(\S+))?\n([^]*?)^```$/gm)) {
+  for (const [, step, lang, file, text, lib] of page.matchAll(/^\{\{files ([\w-]+)\}\}$|^```(\w+) typed=step(?: name=(\S+))?\n([^]*?)^```$|^\{\{adding (\w+)\}\}$/gm)) {
+    if (lib) { commands++; run(["sh", "-c", local(add(lib))], at, env); continue }
     if (step) { cpSync(join(root, "examples/path", step), at, { recursive: true }); continue }
     if (lang === "blood") { writeFileSync(join(at, file), text); continue }
     for (const line of text.trim().split("\n")) {
@@ -36,7 +39,7 @@ function follow(name: string) {
       else if (line.startsWith("marrow ")) { if (line.startsWith("marrow new ")) at = tmp; marrow(line.split(" ").slice(1)) }
       else if (line === "blood run" && /ui\.WindowHost|provide \{ Desktop/.test(read(join(at, "main.blood")))) { run(["blood", "check"], at, env); run(["blood", "build", "-o", join(tmp, "window")], at, env) }
       else {
-        const said = run(["sh", "-c", line], at, env)
+        const said = run(["sh", "-c", local(line)], at, env)
         if (line === "blood test") holds("the tests pass, and there are some", said.includes("failed=0") && /passed=[1-9]/.test(said), said)
         if (line === "blood run") holds("it prints what the page says", page.includes("It prints `" + said.trim() + "`"), said)
       }
@@ -63,8 +66,7 @@ for (const name of PACKAGES) {
   const alone = join(tmp, "alone_" + name)
   run(["blood", "new", "alone_" + name], tmp, env)
   if (draws(name)) run(["sh", "-c", "blood pkg add ui --allow-ffi --allow-callback=blood_ui_live_relayout_cb"], alone, env)
-  const said = kit.marrow(alone, ...add(name).split(" ").slice(1))
-  holds(add(name), said.code === 0, said.out)
+  for (const n of [...first(name), name]) run(["sh", "-c", local(add(n))], alone, env)
   run(["blood", "check"], alone, env)
   const wrote = read(join(alone, "package.blood"))
   holds(name + " is added by the command on its page, which writes what it shows", [...here(dep(name)).matchAll(/"[^"]+"|\.\w+/g)].every(([w]) => wrote.includes(w)), wrote)

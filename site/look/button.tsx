@@ -5,7 +5,7 @@ import { cn } from "./cn"
 
 // shadcn's button, in the look: the notched corner, one height for a size, colour for the one main action alone.
 const buttonVariants = cva(
-  "notch no-underline inline-flex shrink-0 cursor-default items-center justify-center text-xs font-medium whitespace-nowrap transition-colors outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "notch no-underline inline-flex shrink-0 cursor-default items-center justify-center text-xs font-medium whitespace-nowrap transition-colors select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {

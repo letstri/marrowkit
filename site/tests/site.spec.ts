@@ -28,8 +28,9 @@ const faint = (page: Page) => page.evaluate(() => {
     if (!walk.currentNode.textContent!.trim() || e.closest(".snap, [aria-hidden], [data-disabled], [disabled], script, style, .skip") || !e.checkVisibility({ opacityProperty: true })) continue
     const papers: string[] = []
     for (let at: Element | null = e; at; at = at.parentElement) {
-      papers.unshift(getComputedStyle(at).backgroundColor)
-      if (at.classList.contains("button")) papers.push(getComputedStyle(at, "::after").backgroundColor)
+      // A button's paper is drawn with its notched corners, over its background.
+      const own = getComputedStyle(at).getPropertyValue("--paper").trim()
+      papers.unshift(getComputedStyle(at).backgroundColor, ...(own && own !== "transparent" ? [own] : []))
     }
     const [paper, ink] = [over(papers), over([...papers, getComputedStyle(e).color])]
     const [a, b] = [light(paper), light(ink)].sort((x, y) => y - x)
@@ -110,12 +111,15 @@ test("a row that opens has one mark, which turns, and an address of one of its n
   await expect(page.locator(`.items details:has(> [id="${id}"])`)).toHaveAttribute("open", "")
 })
 
-test("a primary button has the kit's ink, in both themes", async ({ page }) => {
+test("the one blue on a page is its main button, in both themes", async ({ page }) => {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme })
     await page.goto("/")
     const link = page.getByRole("main").getByRole("link", { name: "Start", exact: true })
-    expect(await link.evaluate((e) => { const i = document.createElement("i"); i.style.color = "var(--mk-color-paper)"; e.after(i); const [a, b] = [getComputedStyle(e).color, getComputedStyle(i).color]; i.remove(); return a === b })).toBe(true)
+    // A button's paper is drawn with its notched corners, so it is asked by name.
+    const paper = (e: Element) => getComputedStyle(e).getPropertyValue("--paper").trim()
+    expect(await link.evaluate(paper)).toBe(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim()))
+    expect(await page.getByRole("main").getByRole("link", { name: "Components", exact: true }).evaluate(paper)).not.toBe(await link.evaluate(paper))
   }
 })
 
@@ -128,7 +132,7 @@ test("a chosen theme is there before the page is drawn, and kept", async ({ page
   await page.addInitScript(() => {
     new MutationObserver((_, o) => { if (document.querySelector("header")) { (window as { first?: string }).first = document.documentElement.dataset.theme; o.disconnect() } }).observe(document, { childList: true, subtree: true })
   })
-  await page.goto("/guides/state")
+  await page.goto("/start/state")
   expect(await page.evaluate(() => (window as { first?: string }).first)).toBe("dark")
   await expect(page.getByRole("button", { name: /^Theme: dark/ })).toBeVisible()
 })
@@ -144,15 +148,16 @@ test.describe("with JavaScript off", () => {
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto("/components/button")
     await expect(page.locator('[data-frame="button"]').getByText("Save", { exact: true }).filter({ visible: true })).toBeVisible()
-    // The menu has every section, and of the pages those of the one shown.
-    await page.getByText("Menu", { exact: true }).first().click()
-    const menu = page.getByRole("navigation", { name: "Menu" })
-    await expect(menu.getByRole("link", { name: "Card", exact: true })).toBeVisible()
-    await expect(menu.getByRole("link", { name: "Screens and Back", exact: true })).toHaveCount(0)
-    await menu.getByRole("link", { name: "Packages" }).click()
-    await page.getByText("Menu", { exact: true }).first().click()
-    await menu.getByRole("link", { name: "Screens and Back", exact: true }).click()
-    await expect(page.getByRole("heading", { level: 1, name: "Screens and Back" })).toBeVisible()
+    // With no sheet to open, the bar has every door as a link, and the door's pages stand under the page.
+    const bar = page.getByRole("navigation", { name: "Site" }), list = page.getByRole("navigation", { name: "Pages" })
+    await expect(bar.getByRole("link")).toHaveText(site.doors.map((d) => d.name))
+    await expect(page.getByRole("button", { name: "Menu" })).toBeHidden()
+    await expect(list.getByRole("link", { name: "Card", exact: true })).toBeVisible()
+    await expect(list.getByRole("link", { name: "Router", exact: true })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+    await bar.getByRole("link", { name: "Libraries" }).click()
+    await list.getByRole("link", { name: "Router", exact: true }).click()
+    await expect(page.getByRole("heading", { level: 1, name: "Router" })).toBeVisible()
   })
 })
 
@@ -169,11 +174,11 @@ test("previous and next go through a section and then into the next one", async 
     }
   }
   await page.goto("/packages/prim/all")
-  await expect(ways.getByRole("link")).toHaveText(["Previous How controls behave"])
+  await expect(ways.getByRole("link")).toHaveText(["Previous Behaviour"])
 })
 
 test("the path leads from its first page to its last, each to the next", async ({ page }) => {
-  const path = groups.filter((g) => ["Begin", "Build", "Release"].includes(g.name)).flatMap((g) => g.pages)
+  const path = site.side[0].groups.flatMap((g) => g.pages.filter((p) => !p.under))
   await page.goto(path[0].path)
   for (const [i, p] of path.entries()) {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(p.title)
@@ -194,7 +199,7 @@ test("one ring for every control: a pixel wide, two out, its corners in steps, a
   const picture = async (theme: "light" | "dark") => {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
     await page.goto("/components/button")
-    const door = page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Components" })
+    const door = page.locator(".bar-wide button.bar-door", { hasText: "Components" })
     const box = (await door.boundingBox())!
     for (let i = 0; i < 12 && !(await door.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press(tab(browserName))
     expect(await door.evaluate((e) => e.matches(":focus-visible"))).toBe(true)
@@ -210,7 +215,7 @@ test("one ring for every control: a pixel wide, two out, its corners in steps, a
   }
   for (const theme of ["light", "dark"] as const) expect(await picture(theme), theme).toEqual(["..####", ".#....", "#.....", "#....."])
   // Every kind of control has it, and an outline where the system's colours leave no shadow.
-  for (const [path, what] of [["/", ".find"], ["/packages", ".layers a"], ["/", ".src"], ["/components/button", ".side a"], ["/components/button", "summary:visible"], ["/components/button", "pre"], ["/cloud", ".doc a"]]) {
+  for (const [path, what] of [["/", ".find"], ["/", ".grid a"], ["/", ".src"], ["/", ".hero a"], ["/components/button", ".side a"], ["/components/button", "summary:visible"], ["/components/button", "pre"], ["/release", ".doc a"]]) {
     await page.goto(path)
     const at = page.locator(what).filter({ visible: true }).first()
     await page.keyboard.press(tab(browserName))
@@ -221,13 +226,13 @@ test("one ring for every control: a pixel wide, two out, its corners in steps, a
 })
 
 test("a page's links go without a load, and back returns", async ({ page }) => {
-  await page.goto("/guides/app")
+  await page.goto("/packages/probe")
   await page.evaluate(() => { (window as { same?: boolean }).same = true })
   await page.getByRole("main").getByRole("link", { name: "Test it" }).click()
   await expect(page.getByRole("heading", { level: 1, name: "Test it" })).toBeVisible()
   await expect(page).toHaveTitle("Test it · MarrowKit")
   await page.goBack()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A bigger app to read")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Testing")
   expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true)
 })
 
@@ -246,8 +251,8 @@ test("the search finds a component, a function and a word by the keyboard alone,
     ["radio group", "Radio group", /\/components\/radio-group$/],
     ["round_trips", /^route reference/, /\/packages\/route\/all#round-trips$/],
     ["route.Pattern", /^route reference/, /\/packages\/route\/all#pattern$/],
-    ["prim", /^How controls behave$/, /\/packages\/prim$/],
-    ["reactive", /^State$/, /\/guides\/state$/],
+    ["prim", /^Behaviour$/, /\/packages\/prim$/],
+    ["reactive", /^State and messages$/, /\/start\/state$/],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")
     const field = page.getByRole("combobox", { name: "Search" })
@@ -364,19 +369,27 @@ test("under a finger the bar has room for its menu on a phone, which closes by E
     await page.setViewportSize({ width, height: 800 })
     expect(await page.locator(".bar").evaluate((e) => e.scrollWidth - e.clientWidth), String(width)).toBeLessThanOrEqual(0)
   }
-  const open = page.locator(".menu summary"), menu = page.getByRole("navigation", { name: "Menu" })
+  const open = page.getByRole("button", { name: "Menu" }), menu = page.getByRole("dialog", { name: "Menu" })
+  await expect.poll(() => page.evaluate(() => Object.keys(document).some((k) => k.startsWith("__reactContainer")))).toBe(true)
   await open.click()
-  await expect(menu.getByRole("link")).toHaveText([...site.side, ...site.doors].map((s) => s.name))
+  // Every door is there: one with pages opens to them, one that leads out is a link.
+  await expect(menu.locator("summary, .sheet-out")).toHaveText(site.doors.map((d) => d.name))
   await page.keyboard.press("Escape")
   await expect(menu).toBeHidden()
   await expect(open).toBeFocused()
   await open.click()
-  await page.mouse.click(180, 700)
+  await expect(menu).toBeVisible()
+  await page.mouse.click(8, 700)
   await expect(menu).toBeHidden()
   await open.click()
-  await menu.getByRole("link", { name: "Cloud" }).click()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MarrowKit Cloud")
-  await expect(page.getByRole("main").getByRole("link", { name: "Open Cloud" })).toHaveAttribute("href", "https://cloud.marrowkit.com")
+  // The first door stands open on a page behind none.
+  await menu.getByRole("link", { name: "MarrowKit Release", exact: true }).click()
+  await expect(menu).toBeHidden()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MarrowKit Release")
+  await expect(page.getByRole("main").getByRole("link", { name: "Open MarrowKit Release" })).toHaveAttribute("href", "https://release.marrowkit.com")
+  // On a page behind a door, that door stands open at its page.
+  await open.click()
+  await expect(menu.getByRole("link", { name: "MarrowKit Release", exact: true })).toHaveAttribute("aria-current", "page")
   await phone.close()
 })
 
@@ -397,7 +410,7 @@ test("a label of a desktop frame stands in the middle of its button", async ({ p
 })
 
 test("Tab reaches every control of a page once, in order, each with a ring", async ({ page, browserName }) => {
-  for (const path of ["/", "/components/checkbox", "/start", "/start/components"]) {
+  for (const path of ["/", "/components/checkbox", "/install", "/start/components"]) {
     await page.goto(path, { waitUntil: "networkidle" })
     const stops = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a[href], button, input, summary, [tabindex='0']")].filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !(e as HTMLButtonElement).disabled).map((e, i) => { e.dataset.stop = String(i); return i }))
     const seen: number[] = []
@@ -454,7 +467,7 @@ test("page views are counted on the real site alone, with nothing kept", async (
   })
   await page.goto("https://marrowkit.com/?utm_source=a&secret=b")
   await expect.poll(() => sent.length).toBe(1)
-  await page.getByRole("navigation", { name: "Site" }).getByRole("link").first().click()
+  await page.getByRole("main").getByRole("link", { name: "Start", exact: true }).click()
   await expect.poll(() => sent.length).toBe(2)
   expect(sent.map((s) => [s.event, s.properties.$referring_domain])).toEqual([["$pageview", "$direct"], ["$pageview", "marrowkit.com"]])
   expect(sent[0].properties.utm_source).toBe("a")
@@ -505,4 +518,46 @@ test("in a reference a type stands over its methods", async ({ page }) => {
     })
     expect(wrong, path).toEqual([])
   }
+})
+
+test("the bar's menu opens under its door, by the pointer and by the keyboard, and leads to a page", async ({ page, browserName }) => {
+  const wrong = listen(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/", { waitUntil: "networkidle" })
+  const door = (name: string) => page.locator(".bar-wide button.bar-door", { hasText: name }), panel = page.locator(".menu-panel")
+  await door("Libraries").hover()
+  await expect(panel.getByRole("link", { name: /^Router/ })).toBeVisible()
+  // The panel is under the bar and inside the window, and going to the next door keeps it open with the other's links.
+  const [bar, box] = [(await page.locator(".bar").boundingBox())!, (await panel.boundingBox())!]
+  expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height - 2)
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(1440)
+  await door("Components").hover()
+  await expect(panel.getByRole("link", { name: /^Button/ })).toBeVisible()
+  await expect(panel.getByRole("link", { name: /^Router/ })).toBeHidden()
+  await page.mouse.move(700, 800)
+  await expect(panel).toBeHidden()
+  // By the keyboard: Enter opens, Escape shuts and gives the door the keyboard back, a link is followed by Enter.
+  await door("Docs").focus()
+  await page.keyboard.press("Enter")
+  await expect(panel.getByRole("link").first()).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(panel).toBeHidden()
+  await expect(door("Docs")).toBeFocused()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab")
+  expect(await page.evaluate(() => Boolean(document.activeElement!.closest(".menu-panel")))).toBe(true)
+  const to = await page.evaluate(() => (document.activeElement as HTMLAnchorElement).getAttribute("href"))
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(new RegExp(to + "$"))
+  await expect(panel).toBeHidden()
+  // The door of the page shown is marked, and one that leads out is a plain link.
+  await expect(door("Docs")).toHaveAttribute("data-here", "true")
+  await expect(page.locator(".bar-menu a.bar-door", { hasText: "Release" })).toHaveAttribute("href", "https://release.marrowkit.com")
+  expect(wrong).toEqual([])
+})
+
+test("an address that moved leads to where its page is now", async () => {
+  const { redirects } = JSON.parse(readFileSync(join(import.meta.dirname, "../vercel.json"), "utf8")) as { redirects: { source: string; destination: string }[] }
+  for (const from of ["/start", "/cloud", "/guides/state", "/guides/signing"]) expect(paths, from).toContain(redirects.find((r) => r.source === from)?.destination)
 })
