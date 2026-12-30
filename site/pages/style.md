@@ -25,7 +25,7 @@ Change a few values and the whole app follows. This is the look of a terminal, w
 ```blood file=examples/everything/looks.blood region=terminal_dark
 ```
 
-[The everything example](https://github.com/wannabespace/marrowkit/tree/main/examples/everything) shows the same screen in three looks. Every value and what it is for: [Colours and sizes](/components/theme).
+[The everything example](https://github.com/wannabespace/marrowkit/tree/main/examples/everything) shows the same screen in three looks. Every value and what it is for: [Colours and sizes](/components/theme). Light and dark, and a choice between them in your settings: [Themes](/style/themes).
 
 ## One component
 

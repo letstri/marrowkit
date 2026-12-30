@@ -16,13 +16,11 @@ the functions after it. Text sizes, spacing and heights are constants in the sam
 
 ## Light and dark
 
-There are two, `Theme.light()` and `Theme.dark()`. `run` draws the one the person has their system in, from the first frame, and the other as soon as they change it. When they ask the system for more contrast, borders and quiet words get stronger. You write nothing for it.
+There are two, `Theme.light()` and `Theme.dark()`, and `run` draws the one the person has their system in. Following the system, a choice in your settings and a look of your own are three short steps: [Themes](/style/themes).
 
-To let them choose in your settings, draw [`scheme_of`](/components/scheme). `run` hears it. The choice lasts until the app quits: to keep it, save `turn.scheme` in `each` and give it back as `RunOpts.scheme`. [Here is all of it](https://github.com/wannabespace/marrowkit/blob/main/docs/KIT.md#changing-the-look).
+## A whole look
 
-## A look of your own
-
-Begin with one of the two and change what you want: `Theme { accent: …, ..Theme.light() }`. Or write a whole one, as the everything example does. Give `run` one for light and one for dark, `RunOpts.light` and `RunOpts.dark`:
+Write every value, as the everything example does, and give `run` one for light and one for dark, `RunOpts.light` and `RunOpts.dark`:
 
 ```blood file=examples/everything/looks.blood region=terminal_dark
 ```
@@ -30,7 +28,7 @@ Begin with one of the two and change what you want: `Theme { accent: …, ..Them
 To change them while the app runs, set `turn.light` and `turn.dark` in `each`: the next frame is drawn in them. The
 [everything example](https://github.com/wannabespace/marrowkit/tree/main/examples/everything) switches between three.
 
-A look with a font of its own registers the file in `RunOpts.fonts` and names its slot in `faces`. `theme_faults` says what in a theme cannot be read: words on every background they lie on, and the ring round what has the keyboard. Hold yours to it in a test:
+A look with a font of its own registers the file in `RunOpts.fonts` and names its slot in `faces`. `theme_faults` says what in a theme cannot be read. Hold every look to it in a test:
 
 ```blood file=examples/everything/everything_tests.blood line="for i in 0..LOOKS.len() { for dark"
 ```
