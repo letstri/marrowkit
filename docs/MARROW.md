@@ -8,7 +8,7 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb; o
 
 ```sh
 marrow new notes     # a new app; --template, --name and --id, else it asks. --bare: one window, with none of the kit
-./marrow add table   # components, with the files and packages they need; with no name, the list
+./marrow add table   # components, with the files and packages they need; with no name, the list. A library: blood pkg add
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
 ./marrow workflow    # the GitHub workflow, written or written again: docs/GITHUB.md
@@ -63,7 +63,17 @@ is said to be missing until it is there.
 | was changed by you, and only comes along | keeps yours |
 | was changed by you, and you name it, or MarrowKit's is new | shows the difference and asks; with nobody to ask it writes nothing and ends with code 2 |
 
-`--force` writes MarrowKit's. A package goes by the same command, `marrow add route`, at that same commit.
+`--force` writes MarrowKit's.
+
+`marrow add` is for components alone. A library that one stands on comes along with it; one your own code calls (`route`, `form`, `native` and
+[the rest](PACKAGES.md#the-packages)) is added by Blood's own command, as Blood has no registry of packages yet:
+
+```sh
+blood pkg add https://github.com/wannabespace/marrowkit.git --path=route --branch=main
+```
+
+Some need more, such as `--caps` for what the library may reach. `marrow add route` adds nothing, ends with code 2 and prints the whole
+command for the library named, at the commit the app has MarrowKit from. With a component beside it, nothing of either is written.
 
 ## Adding it to an app
 

@@ -42,7 +42,7 @@ go. `caps` is what the app lets a package touch.
 | To | Do |
 |---|---|
 | use the components | `marrow add <name>…`; how they are called: [kit/README.md](KIT.md) |
-| take another package, or one alone | put its folder in `path` and its name in `name`; `snap` needs `caps: [.Fs]`; keep `ui` for `keys`, `prim`, `probe` and `snap` |
+| take another package, or one alone | `blood pkg add`, whole: `marrow add <package>` adds nothing and prints it. By hand, put its folder in `path` and its name in `name`; `snap` needs `caps: [.Fs]`; keep `ui` for `keys`, `prim`, `probe` and `snap` |
 | build and sign the app | `marrow init`, once: [marrow](MARROW.md#adding-it-to-an-app) |
 | build it on GitHub | [docs/GITHUB.md](GITHUB.md) |
 | have no window | leave out `keys`, `prim`, `ui` and `ui.app` |

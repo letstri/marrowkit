@@ -21,7 +21,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
 - **marrow's commands**: `marrow new` begins an app anywhere, from [a template](https://marrowkit.com/templates) of one short file, and `marrow init` gives marrow to one that exists; `marrow add` copies
-  components with what they need into any Blood app with a window, with nothing to set up first; `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the
+  components with what they need into any Blood app with a window, with nothing to set up first, and names Blood's own command for a library; `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the
   feed); `./marrow build --app` the application alone. `seal`, `notarize`, `package`, `pack` and `withdraw` are its single steps.
   `build` signs and notarizes by itself with the Developer ID of the keychain, or with the `APPLE_*` variables, else for this Mac alone.
   marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow `./marrow workflow` writes runs itself.
@@ -29,7 +29,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   the time a computer slept. `Updates.open`, `check`, `tick` and `wait_ms` now need `std.sys.Clock` beside what they needed.
 - **The system around an app**: `native` has windows kept where they were, the menu bar, context menus, the tray, notifications, the
   Dock's badge, secrets, files, links, start at login, shortcuts from anywhere and facts about the system, on a Mac and on Linux:
-  [how](https://marrowkit.com/system). An app draws its own title bar on both, with the kit's `title_bar`. It now needs `.Fs`, `.Net`, `.Clock`, `.Random` and C beside what it needed: `marrow add native` writes them.
+  [how](https://marrowkit.com/system). An app draws its own title bar on both, with the kit's `title_bar`. It now needs `.Fs`, `.Net`, `.Clock`, `.Random` and C beside what it needed: the command that `marrow add native` prints has them.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
 - **Rules**: `valid` says what is wrong with a value from outside, as a code and in words, and gives it back typed:
@@ -173,6 +173,7 @@ different. These public names changed, each because the old one misled or was no
 | `prim` | `switches(v, on)` | `v.describe_switch(on)` | Blood 0.0.26's `ui` does it for any node |
 | `prim` | `event_of(v)`, `v.on_input(…)`, `pass_on(v, was)` | `hears(v, …)` | one call adds a handler after the node's first (Blood 0.0.26) |
 | `marrow` | `./marrow sign`, `./marrow ci`, `./marrow rollback` | `./marrow seal`, `./marrow workflow`, `./marrow withdraw` | the old words are the installed `marrow`'s own, for MarrowKit Release. Run `./marrow launcher`, and `./marrow workflow --force` once |
+| `marrow` | `marrow add route`, or another library | `blood pkg add …`, which `marrow add route` prints whole | `marrow add` is for components alone, and brings what they stand on. A line that names a library writes nothing and ends with code 2; `marrow add --json` lists components alone |
 | `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
 | `edit` | `Editor.wrap(mark)` | `Editor.toggle_wrap(mark)` | it also removes the marks when they are there |
 | `edit` | `Editor.landed(delta)` | `Editor.sync_after(delta)`; `Editor.undo()` and `Editor.redo()` are new | says what it does; undo and redo no longer need the document's own call |
