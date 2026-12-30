@@ -30,7 +30,7 @@ grep -q ready "$XDG_RUNTIME_DIR/ready"
 # The person at the keyring: they type its password when its dialog comes up.
 (while :; do w=$(xdotool search --onlyvisible --class gcr-prompter 2>/dev/null | tail -1); [ -n "$w" ] && sleep 0.5 && xdotool windowfocus --sync "$w" type test && xdotool key Return && sleep 2; sleep 0.2; done) 2>/dev/null &
 hands=$!
-blood test native --timeout=120
+blood test native --timeout=120 --show-output
 kill "$hands"
 # The example in a real window. It is handed a file as a second copy would, which only its own turn can answer.
 blood pkg fetch >/dev/null
