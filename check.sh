@@ -283,6 +283,13 @@ example() {
         [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"
         if grep -q '<script' "$tmp/site-$name/index.html"; then die "a static page holds a script"; fi
     done
+    say "kit: every public thing says what it is, and every control's height is held"
+    run node release/said.ts
+    for f in $(grep -lE 'H_(XS|SM|CONTROL|LG)([^A-Z_]|$)|size\.h\(\)|\.metrics\(|toggle_h\(' kit/*.blood); do
+        c=$(basename "$f" .blood)
+        case $c in *_tests | theme) continue ;; esac
+        grep -qE "(file: \"$c\"|^    \(\"$c\",)" kit/level_tests.blood || die "kit/$c.blood names a control's height, and kit/level_tests.blood neither draws it in its row nor says why not"
+    done
     say "example: an app made by marrow new, and components copied into it by marrow add"
     run node release/archive.ts --check
     consumer

@@ -129,7 +129,7 @@ Leave a filter or a tab out of the key, or each is a new screen.
 
 ## Right to left
 
-`direction: .RightToLeft` on the window's root turns the arrows in groups, trees and menus, and `place_at` takes `v.rtl()`. A box placed in
+`Theme { rtl: true }` in the kit, or `direction: .RightToLeft` on the window's root without it, turns the arrows in groups, trees and menus, and `place_at` takes `v.rtl()`. A box placed in
 window points needs the style `prim.placed()`. A dock's panes are not mirrored.
 
 ## The parts alone

@@ -15,7 +15,7 @@ namespace myapp
 // a press outside, and a button with a tooltip that says "Saved" in a toast.
 
 @derive(Eq)
-pub enum Msg { Check, Saved, Kit { e: prim.RootMsg } }
+pub enum Msg { Saved, Kit { e: prim.RootMsg } }
 
 // The kit's components send their own messages in this one variant. Written once.
 impl prim.Rooted for Msg {
@@ -23,59 +23,80 @@ impl prim.Rooted for Msg {
     fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
 }
 
-// All the app keeps. It holds two small values and no text, so it is marked as one that copies.
-@derive(Copy)
-pub struct App { check: ui.kit.CheckState = ui.kit.CheckState.Unchecked, chosen: Option<u64> = .None }
-
-fn sizes() -> Vec<prim.Entry> { [prim.Entry { label: "Small" }, prim.Entry { label: "Medium" }, prim.Entry { label: "Large" }] }
-
-// `t` is the theme of this frame, `r` the kit's root: what is open over the page, and its toasts.
-fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
+// `t` is the theme of this frame, `r` the kit's root: it keeps the values of the components, what is
+// open over the page, and the toasts.
+fn draw(_a: (), mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
     v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
-        checkbox(mut v, "check", "Remember me", a.check, .Some(Msg.Check), t)
-        select(mut v, "size", "Size", sizes(), a.chosen, 180.0, r, t, placeholder: "Choose a size")
+        checkbox_of(mut v, "remember", "Remember me", r, t)
+        select_of(mut v, "size", "Size", ["Small", "Medium", "Large"], 180.0, r, t, start: "Medium")
         button(mut v, "save", "Save", .Some(Msg.Saved), t)
         tooltip(mut v, "Saves what you chose")
     }
-    // What opens over the page is declared after it.
-    select_menu(mut v, "size", sizes(), a.chosen, r, t)
 }
 
-fn update(mut a: App, move m: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
-    match move m {
-        Msg.Check => a.check = if a.check is .Checked { ui.kit.CheckState.Unchecked } else { ui.kit.CheckState.Checked },
-        Msg.Saved => {
-            r.toast("Saved", kind: .Success)
-        }
-        // What the kit's parts said: here, whether a row of the select was chosen.
-        Msg.Kit { e } => if r.took(e, "size", sizes()) is .Some(at) { a.chosen = .Some(at) },
-    }
+fn update(mut _a: (), move m: Msg, mut r: prim.Root, mut _c: ui.Cmds<Msg>) {
+    if m is .Saved { r.toast("Saved", kind: .Success, detail: r.value<str>("size") ?? "") }
 }
 
 pub fn main() -> u8 {
     // `run` opens the window and runs the loop.
-    provide { ui.WindowHost } { run("Kit", 480.0, 360.0, App {}, draw, update) }
+    provide { ui.WindowHost } { run("Kit", 480.0, 360.0, (), draw, update) }
 }
 ```
 
 `run_each` is `run` with work of your own once a turn: reading, writing, a timer. An app that has to run the window's loop itself
-connects the root by hand, as [prim's README](PRIM.md) shows, and calls the same components by their `_with` names, which
-take the value, the rectangles and the wrap that `run` otherwise holds.
+connects the root by hand, as [prim's README](PRIM.md) shows, and calls the same components.
+
+## Parts
+
+A component is made of its parts, and a part holds whatever you draw:
+
+| Name | What it is |
+|---|---|
+| `<component>` | the whole, with a block that holds the rest: `accordion`, `tabs`, `radio_group` |
+| `<component>_<part>` | a part: `trigger`, `content`, `item`, `group`, `label`, `separator`, `description`, `footer`, `close`, `empty` |
+| `<component>_of` | the short form, where a list of words says it all. It is written over the parts |
+
+A part finds its component by what it stands in: only the whole takes a name. What opens over the window is two halves by one
+key, the trigger in the page and the content after it, outside any scroll view: `ui` cannot draw a child anywhere but in its parent.
+
+## Values
+
+A component keeps its value in the root, from `start`, so an app that does not care writes no field, no message and no arm in `update`.
+
+| To | Write |
+|---|---|
+| read it, set it, begin again | `r.value<T>(key)`, `r.set(key, x)`, `r.forget(key)` |
+| hear of it, in `update` | `r.changed<T>(e, key)`, and `r.why()` for what changed it |
+| refuse it | `r.refuse()` |
+| keep it yourself | give the component `value: .Some(x)`, and take the new one from `r.changed` |
+
+It lives as long as `draw` calls for its place: also in a panel that is shut, a tab that is not shown and a row that is scrolled away.
+The first frame that calls for it no more (another screen, an `if` of yours) drops it. A key is one in the window.
+
+## Sizes
+
+Every control of a size is as tall as any other: 24, 28, 32 or 36 points. Say it once for all that stand side by side:
+
+    button_group(mut v, "bar", "Notes", t, size: .Sm) { mut v, move t =>
+        search_field(mut v, "find", "Find", r, t) { mut _v => }
+        button(mut v, "new", "New", .Some(Msg.New), t)
+    }
+
+`toolbar` is the same with one Tab stop. A size of the control's own wins, and `Theme.size` sets it for a whole window.
 
 ## What holds for every component
 
 - **It is unstyled behaviour with a look you own.** What it does (keys, focus, what a screen reader hears) is `prim`'s; how it looks
   is this folder's, which is yours: every colour, size, face and radius comes from `theme.blood` or the component's own file.
-- **It is a function**, generic over your message, which is `std.Clone`. The theme comes last among its values.
-- **What opens is two calls by one name**: the control where it stands, and its panel after the page, outside any scroll view.
-  `update` asks the root what was done: `r.took(e, name, rows)`, `r.answer(e, name)`. Escape, a press outside and the keyboard given
-  back are the root's.
+- **It is a function**, generic over your message. Its values come in one order: the view `v`; its `key`, one among its siblings; its
+  `name`, which a screen reader hears; its size `w`, `h`; the root `r`; the theme `t`; options by name; its block.
 - **A view writes no hover or press style.** A look that is missing is a new variant here, with all its states.
 - **One that takes a body is `@inline`**, and yours has to be too.
 
 ## Changing the look
 
-The look is one value of `Theme`: ten colours, a radius and the faces. Change the two in `theme.blood`, or write another and pass it
+The look is one value of `Theme`: ten colours, a radius, the faces, the size of the controls and the side it reads from. Change the two in `theme.blood`, or write another and pass it
 to `run` (`RunOpts.theme`) or, while the app runs, to `turn.theme`. Its tests hold each colour of words against what they lie on
 (WCAG), so an unreadable one fails there.
 

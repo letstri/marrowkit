@@ -24,6 +24,8 @@ struct MenuSeen {
     /// The node its control and its rows are one call with, when they are (`menu_of`, `select_of`):
     /// the root then draws its panel (`menus_own`).
     own: bool = false,
+    /// A hash of all they said, so that rows that stay the same are not read again.
+    hash: u64 = 0,
 }
 
 /// The kind of a mark that says a row of a menu, and of one that says where a run of its parts is.
@@ -87,7 +89,7 @@ fn pass_now<Msg>(v: ui.View<Msg>) -> Pass {
 
 /// What a part of a menu does in this run.
 enum Turned {
-    /// Only be read: `says_entry` in a node of its own.
+    /// Only be read: `says_entry`.
     Read,
     /// Draw the row at this index, in the panel `level`.
     Draw { at: u64, p: Pass },
@@ -98,6 +100,14 @@ enum Turned {
 /// Takes the next index for a row, and says what to do with it.
 fn row_turn<Msg>(mut v: ui.View<Msg>) -> Turned {
     let p = pass_now(v)
+    if p.only is .Some(i) && i != p.next {
+        // Nothing was drawn since its mark, so the mark itself goes on: a search has thousands of these.
+        let k = v.decl.marks.len() - 1
+        if v.decl.marks[k].extra == MARK_PASS {
+            v.decl.marks[k].aux1 += 1u32
+            return Turned.Skip
+        }
+    }
     let on = p
     on.next += 1
     passes(mut v, on)
@@ -138,16 +148,17 @@ priv fn kind_of_code(n: u32) -> EntryKind {
     }
 }
 
-/// Says that the open node stands for the row `e`, which changes the value of the component at the
-/// node `of`. Its shortcut runs it while the menu is shut. In a field a key with neither Command nor
-/// Control stays typing (`Root.typing`).
-fn says_entry<Msg: Rooted>(mut v: ui.View<Msg>, typing: bool, name: str, e: Entry, of: ui.Id = ui.Id.none()) {
+/// Says the row `e`, which changes the value of the component at the node `of`. It makes no node of its
+/// own. Its shortcut runs it while the menu is shut, but in a field (`typing`) a key with neither Command
+/// nor Control stays typing.
+fn says_entry<Msg: Rooted>(mut v: ui.View<Msg>, typing: bool, e: Entry, of: ui.Id = ui.Id.none()) {
     if v.open.is_empty() { return }
     let p = pass_now(v)
     let at = v.decl.bytes.len()
     v.decl.bytes.push_bytes("${hex16(of.bits)}${e.key}\0${e.label}\0${e.shortcut}\0${e.words}")
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark {
-        node: v.open[v.open.len() - 1],
+        // On the last node, so that the rows' marks stay in their order.
+        node: (v.decl.len() - 1).to_u32(),
         extra: MARK_ENTRY,
         flags: 0u8,
         value_at: at.to_u32(),
@@ -155,7 +166,20 @@ fn says_entry<Msg: Rooted>(mut v: ui.View<Msg>, typing: bool, name: str, e: Entr
         aux0: kind_code(e.kind) | (if e.disabled { 16u32 } else { 0u32 }) | (if e.destructive { 32u32 } else { 0u32 }) | (p.depth.to_u32() << 8u32),
         aux1: e.h.to_bits(),
     })
-    if !e.disabled && chord_of(e.shortcut) is .Some((key, mods)) && (!typing || mods.cmd || mods.ctrl || key is ui.KeyIn.F { .. }) { v.key(key, mods, Rooted.root<Msg>(RootMsg.Row { name: name.clone(), key: e.key.clone() })) }
+    if !e.disabled && chord_of(e.shortcut) is .Some((key, mods)) && (!typing || mods.cmd || mods.ctrl || key is ui.KeyIn.F { .. }) { v.key(key, mods, Rooted.root<Msg>(RootMsg.Row { name: piece_of(v, .MenuRows).key, key: e.key.clone() })) }
+}
+
+/// A hash of what `rows_in` reads.
+priv fn rows_hash(d: ui.engine.Decl, from: u64, to: u64) -> u64 {
+    let bytes: [u8] = d.bytes.view_of()
+    let h = std.hash.FNV_BASIS
+    for m in d.marks {
+        let node = m.node.to_u64()
+        if m.extra != MARK_ENTRY || node < from || node >= to { continue }
+        h = (h ^ (m.aux0.to_u64() << 32 | m.aux1.to_u64()) ^ m.value_len.to_u64().wrapping_mul(8191)).wrapping_mul(std.hash.FNV_PRIME)
+        h = std.hash.fnv1a_from(h, bytes[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()])
+    }
+    h
 }
 
 /// The rows said in the nodes `from..to` of a frame.
@@ -247,20 +271,34 @@ fn Root.entries_of(r: Root, name: str) -> Vec<Entry> {
     []
 }
 
+/// A hash of the rows of the menu `name`: another one means other rows.
+fn Root.rows_mark(r: Root, name: str) -> u64 {
+    for m in r.menus { if m.name == name { return m.hash } }
+    0
+}
+
 /// Reads the rows of every menu the frame just drawn has.
 fn Root.frame_menus(mut r: Root, d: ui.engine.Decl) -> bool {
     let bytes: [u8] = d.bytes.view_of()
     let out: Vec<MenuSeen> = []
+    let nodes: Vec<u64> = []
+    let same = true
     let kind = (PIECES.find_index(|p| p == Piece.MenuRows) ?? 0).to_u32()
     for m in d.marks {
         if m.extra != MARK_VALUE || m.aux0 & VALUE_KEEPS != 0u32 || m.aux0 & 255u32 != kind { continue }
         let words = bytes[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
         let node = m.node.to_u64()
-        let rows = rows_in(d, node, d.end[node].to_u64())
-        out.push(MenuSeen { name: std.text.from_utf8_lossy(words[0..words.find_index(|b| b == 0u8) ?? words.len()]).clone(), rows, own: m.aux0 & VALUE_MANY != 0u32 })
+        let n = out.len()
+        let hash = rows_hash(d, node, d.end[node].to_u64())
+        out.push(MenuSeen { name: std.text.from_utf8_lossy(words[0..words.find_index(|b| b == 0u8) ?? words.len()]).clone(), own: m.aux0 & VALUE_MANY != 0u32, hash })
+        if n >= r.menus.len() || r.menus[n].hash != hash || r.menus[n].name != out[n].name || r.menus[n].own != out[n].own { same = false }
+        nodes.push(node)
     }
-    let again = out != r.menus
-    r.menus = move out
+    let again = !same || out.len() != r.menus.len()
+    if again {
+        for n in 0..out.len() { out[n].rows = rows_in(d, nodes[n], d.end[nodes[n]].to_u64()) }
+        r.menus = move out
+    }
     // One opened before a frame had its rows is lit now, as it asked to be.
     for i in 0..r.held.len() {
         let .Some(start) = r.held[i].menu.start else { continue }
@@ -289,6 +327,10 @@ fn Root.menu_on(mut r: Root, name: str, move m: MenuMsg) {
     if did is MenuDid.Closed { why } {
         r.menu_change(name, false, why)
         if was is .Some(i) { r.let_go = .Some((i, r.held[i].clone())) }
+    }
+    if did is MenuDid.Took { why, .. } && !menu.open() && was is .Some(i) {
+        r.menu_change(name, false, why)
+        r.let_go = .Some((i, r.held[i].clone()))
     }
     r.held = [h.clone() for h in r.held if h.name != name || menu.open()]
     r.shut_menus = [x.clone() for x in r.shut_menus if x.0 != name]

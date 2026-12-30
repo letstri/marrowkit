@@ -12,6 +12,9 @@ order: 30
 - **Parts.** `accordion` holds `accordion_item`s, each a trigger and its content, and a part holds whatever you draw. Where a list of words says it all, `accordion_of` takes the list.
 - **It keeps its own value.** Write no field for it: read it with `r.value`, hear of it with `r.changed`. Give it a `value` and it is your app's.
 - **What opens is written twice**: its trigger in the page, its content after the page, by one key.
+- **A size is said once.** Controls side by side are one height: [`button_group`](/components/toolbar#button_group) takes the `size`, and what stands in it follows.
+
+What every one takes, in this order: the view `v`, a `key` that is one among its siblings, a `name` for a screen reader, a size `w` and `h` where it has one, the root `r`, the theme `t`, options by name, and its block.
 
 ## Which to use
 
