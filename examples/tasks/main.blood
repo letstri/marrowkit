@@ -5,31 +5,31 @@ namespace tasks
 /// The bundle identifier, which ship.blood gives the application too.
 pub const ID: str = "com.example.marrowkit-tasks"
 
-/// How long after a failure the file is read again.
-priv const RETRY: i64 = 10000000000
-
 pub fn main() -> u8 {
     // With `--site <folder>` it writes static pages and opens no window (site.blood).
     provide { std.sys.Host } { if site_asked() is .Some(code) { return code } }
     // An update is this program too, started again for a while (update).
     provide { std.sys.Host } { if update.asked() { return update.run() } }
-    provide { Desktop, std.sys.Host } {
+    provide { Desktop, std.sys.Host, std.sys.Threads.Live } {
         // A bundle cannot write beside itself: its tasks go to the person's Application Support.
         let store = if native.bundled() { native.support(ID) } else { STORE }
+        // What the app waits for is answered on threads beside the window (async).
+        let pool = async.Pool<Want, Vec<Task>> {}
         // Nothing is asked of the network until ship.blood names an address for updates.
         let updates = update.Updates.open(update.Settings {}, std.perf.now_ns().to_i64())
         // `run_each` opens the window and runs the loop; once a turn it does what `update`
         // cannot, which is to read and write.
-        let code = run_each("Tasks", 760.0, 640.0, App.new(), draw, update, { mut a, mut turn =>
+        let code = run_each("Tasks", 760.0, 640.0, App { store: store.clone(), ..App.new() }, draw, update, { mut a, mut turn =>
             turn.theme = if a.dark { Theme.dark() } else { Theme.light() }
             turn.wait_ms = 10000
             a.today = try { std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })?.date } catch { std.sys.IoError { .. } => a.today }
 
-            // Read the tasks once, and again a while after each failure. Write what changed.
-            if a.file.due(turn.now, std.i64.MAX, RETRY) {
-                a.file.ask(turn.now)
-                turn.sends.push(read_tasks(store))
-            }
+            // The tasks are read once. Write what changed.
+            a.data.want(Want.Tasks(a.store.clone()), turn.now)
+            turn.redraw = pool.turn(mut a.data, turn.now) { move job => job.run(answer) }
+            for _ in a.data.done { turn.sends.push(Msg.Read) }
+            turn.fds = pool.fds.clone()
+            turn.wake_at(a.data.due)
             if a.unsaved is .Some(list) {
                 if !write_tasks(store, list) { turn.sends.push(Msg.Unsaved) }
                 a.unsaved = .None
@@ -41,9 +41,10 @@ pub fn main() -> u8 {
                 a.answered = false
                 if updates.restart() { turn.quit = true } else { updates.dismiss() }
             }
-            // Sleep until something happens, or it is time to look for an update or read again.
+            // Sleep until something happens, or it is time to look for an update.
             turn.wait_ms = updates.wait_ms(turn.now, turn.wait_ms.to_i64()).to_u64()
         })
+        pool.close()
         updates.close()
         code
     }

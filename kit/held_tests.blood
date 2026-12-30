@@ -382,16 +382,14 @@ impl prim.Rooted for Wm {
     fn as_root(m: Wm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
 }
 
-priv struct Ws { root: prim.Root = prim.Root {}, price: flow.Resource<u64> = w_none(), retried: u64 = 0, since: i64 = 0 }
-
-priv fn w_none() -> flow.Resource<u64> { flow.Resource {} }
+priv struct Ws { root: prim.Root = prim.Root {}, data: async.Cache<u8, u64> = async.Cache {}, retried: u64 = 0, since: i64 = 0 }
 
 impl ui.App<Wm> for Ws {
     fn draw(s: Ws, mut v: ui.View<Wm>) {
         let t = Theme.dark().rooted(s.root)
         let node = host_under(mut v, s.root, t)
-        suspense(mut v, "price", s.price, Wm.Retry, s.root, t, SuspenseOpts { since: s.since }) { mut v =>
-            if s.price.value() is .Some(price) { v.text("p", "Price $price", text_style(mut v, t, TEXT_MD, t.faces.text, t.ink)) }
+        suspense(mut v, "price", s.data.state(0), Wm.Retry, s.root, t, SuspenseOpts { since: s.since }) { mut v =>
+            if s.data.get(0) is .Some(price) { v.text("p", "Price $price", text_style(mut v, t, TEXT_MD, t.faces.text, t.ink)) }
         }
         host_over(mut v, s.root, t)
         v.end(move node)
@@ -417,16 +415,16 @@ priv fn w_bars(p: probe.Page<Ws, Wm>) -> bool { p.scene.rect_of(ui.key("root").c
 test "suspense: blank for a moment, then bars that stay their least time, then the value; and it asks for the frame of each change" {
     let t0 = 5000 * MS
     let p = probe.open(Ws {}, 400.0, 300.0)
-    p.app.state.price.ask(t0)
+    let _ = p.app.state.data.ask(0, t0)
     w_at(mut p, t0 + 50 * MS)
     assert !w_bars(p) && !probe.shows(p.scene, "Price 42")
-    assert p.app.state.root.wake == t0 + flow.SUSPENSE_DELAY
+    assert p.app.state.root.wake == t0 + SUSPENSE_DELAY
     w_at(mut p, t0 + 200 * MS)
     assert w_bars(p)
-    p.app.state.price.resolve(42, t0 + 250 * MS)
+    p.app.state.data.give(0, .Ok(42), t0 + 250 * MS)
     w_at(mut p, t0 + 300 * MS)
     assert w_bars(p) && !probe.shows(p.scene, "Price 42")
-    assert p.app.state.root.wake == t0 + flow.SUSPENSE_DELAY + flow.SUSPENSE_HOLD
+    assert p.app.state.root.wake == t0 + SUSPENSE_DELAY + SUSPENSE_HOLD
     w_at(mut p, t0 + 600 * MS)
     assert !w_bars(p) && probe.shows(p.scene, "Price 42")
     assert p.app.state.root.wake == 0
@@ -435,8 +433,8 @@ test "suspense: blank for a moment, then bars that stay their least time, then t
 test "suspense: an answer that comes fast shows at once, with no bars before it" {
     let t0 = 5000 * MS
     let p = probe.open(Ws {}, 400.0, 300.0)
-    p.app.state.price.ask(t0)
-    p.app.state.price.resolve(7, t0 + 30 * MS)
+    let _ = p.app.state.data.ask(0, t0)
+    p.app.state.data.give(0, .Ok(7), t0 + 30 * MS)
     w_at(mut p, t0 + 40 * MS)
     assert !w_bars(p) && probe.shows(p.scene, "Price 7")
 }
@@ -444,31 +442,39 @@ test "suspense: an answer that comes fast shows at once, with no bars before it"
 test "suspense: a failure says why with Retry, and a value asked for again stays on screen" {
     let t0 = 5000 * MS
     let p = probe.open(Ws {}, 400.0, 300.0)
-    p.app.state.price.ask(t0)
-    p.app.state.price.fail("The server did not answer", t0 + 30 * MS)
+    let _ = p.app.state.data.ask(0, t0)
+    p.app.state.data.give(0, .Err(async.Failed { why: "The server did not answer" }), t0 + 30 * MS)
     w_at(mut p, t0 + 40 * MS)
     assert probe.shows(p.scene, "The server did not answer")
     assert p.click(ui.key("root").child("price").child("failed").child("retry"))
     assert p.app.state.retried == 1
-    p.app.state.price.ask(t0 + 100 * MS)
-    p.app.state.price.resolve(9, t0 + 110 * MS)
+    let _ = p.app.state.data.ask(0, t0 + 100 * MS)
+    p.app.state.data.give(0, .Ok(9), t0 + 110 * MS)
     w_at(mut p, t0 + 120 * MS)
     assert probe.shows(p.scene, "Price 9")
-    p.app.state.price.ask(t0 + 2000 * MS)
+    let _ = p.app.state.data.ask(0, t0 + 2000 * MS)
     w_at(mut p, t0 + 2500 * MS)
     assert probe.shows(p.scene, "Price 9") && !w_bars(p)
+    // The newer one takes its place at once, and one that failed leaves it there.
+    p.app.state.data.give(0, .Ok(10), t0 + 2520 * MS)
+    w_at(mut p, t0 + 2530 * MS)
+    assert probe.shows(p.scene, "Price 10") && !w_bars(p)
+    let _ = p.app.state.data.ask(0, t0 + 3000 * MS)
+    p.app.state.data.give(0, .Err(async.Failed { why: "Offline" }), t0 + 3500 * MS)
+    w_at(mut p, t0 + 3510 * MS)
+    assert probe.shows(p.scene, "Price 10") && !probe.shows(p.scene, "Offline")
 }
 
 test "suspense: on a screen shown before its data, bars at once and for their least time from then" {
     let t0 = 5000 * MS
     // The route waited a second, then showed the screen.
     let p = probe.open(Ws { since: t0 + 1000 * MS }, 400.0, 300.0)
-    p.app.state.price.ask(t0)
+    let _ = p.app.state.data.ask(0, t0)
     w_at(mut p, t0 + 1000 * MS)
     assert w_bars(p)
-    p.app.state.price.resolve(3, t0 + 1050 * MS)
+    p.app.state.data.give(0, .Ok(3), t0 + 1050 * MS)
     w_at(mut p, t0 + 1100 * MS)
     assert w_bars(p) && !probe.shows(p.scene, "Price 3")
-    w_at(mut p, t0 + 1000 * MS + flow.SUSPENSE_HOLD)
+    w_at(mut p, t0 + 1000 * MS + SUSPENSE_HOLD)
     assert !w_bars(p) && probe.shows(p.scene, "Price 3")
 }

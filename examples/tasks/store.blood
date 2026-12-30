@@ -5,16 +5,29 @@ namespace tasks
 /// The folder it is in, in the folder the app runs in.
 pub const STORE: str = ".tasks"
 
-/// Reads the tasks, as the message that says so. No file yet is no tasks; one that cannot be read,
-/// or holds something else, is a failure, so that nothing is written over it.
-pub fn read_tasks(dir: str) -> Msg needs { std.sys.Fs } {
+/// What the app asks of the world outside its window.
+@derive(Eq, Hash)
+pub enum Want {
+    /// The tasks in the file of this folder.
+    Tasks(str)
+}
+
+/// Answers it, on a thread of its own (async).
+pub fn answer(job: async.Job<Want, Vec<Task>>) -> Result<Vec<Task>, async.Failed> needs { std.sys.Fs } {
+    match job.key { .Tasks(dir) => read_tasks(dir) }
+}
+
+/// Reads the tasks. No file yet is no tasks; one that cannot be read, or holds something else, is a failure, so that nothing is
+/// written over it.
+pub fn read_tasks(dir: str) -> Result<Vec<Task>, async.Failed> needs { std.sys.Fs } {
     let path = "$dir/tasks.json"
-    try { Msg.Read { list: std.json.decode<Vec<Task>>(std.sys.Fs.read_text(path)?)? } } catch {
-        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => Msg.Read { list: [] },
-        std.sys.IoError { kind, .. } => Msg.Unread { why: kind.message() },
-        std.Malformed { .. } => Msg.Unread { why: "$path is not text" },
-        std.json.Bad { .. } => Msg.Unread { why: "$path is not a list of tasks" },
+    let why = try { return .Ok(std.json.decode<Vec<Task>>(std.sys.Fs.read_text(path)?)?) } catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => return .Ok([]),
+        std.sys.IoError { kind, .. } => kind.message(),
+        std.Malformed { .. } => "$path is not text",
+        std.json.Bad { .. } => "$path is not a list of tasks",
     }
+    .Err(async.Failed { why: "The tasks could not be read: $why" })
 }
 
 /// Writes the tasks, whole and in one step. Whether it could.
