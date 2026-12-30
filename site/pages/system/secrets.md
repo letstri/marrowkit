@@ -28,7 +28,7 @@ Only text is kept. Turn bytes into Base64 first. The answer prints as "Is", with
 
 ## What this protects from
 
-{{include native/README.md#Secrets}}
+{{include docs/NATIVE.md#Secrets}}
 
 ## Without a window
 

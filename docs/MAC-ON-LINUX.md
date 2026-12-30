@@ -29,7 +29,7 @@ Apple's, copied or converted, and no program of Apple's. Everything that needs o
 - **Four objects** of Blood's `ui`: `wayland_stubs.c`, `shell_mac.m`, `metal_mac.m`, `a11y_mac.m`, MIT, compiled on a Mac by Apple's compiler against
   Apple's SDK, as every Mac program is. Like any compiled program, they hold what the headers' macros and inline functions came to.
 - **One object** of ours, `mac/versions.c`: which macOS is running. It stands in for a function of Apple's static library, which is not taken.
-- **Stubs**: for each of 14 system libraries a text of a few lines in the format of LLVM's linker, with the library's path, two version numbers and the names of the functions,
+- **Stubs**: for each of 17 system libraries a text of a few lines in the format of LLVM's linker, with the library's path, two version numbers and the names of the functions,
   classes and constants *those objects and Blood's std call*. An executable has to state exactly these to run. `mac/pack.ts` does not read Apple's `.tbd` files and
   does not copy from them. It links a program of ours on the Mac and reads that program's own table of imports.
 - **The wrapper** `mac/cc.sh`, named `clang` there since Blood optimizes at link time only with a compiler so named, sums and a list of what was made from what.

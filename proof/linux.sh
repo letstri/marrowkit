@@ -32,7 +32,7 @@ mounts="--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfine
 mkdir "$work/image" "$work/out"
 chmod 777 "$work/out"
 cp "$root/proof/linux/Dockerfile" "$root/install.sh" "$work/image/"
-awk '/^pub const LINUX_TOOLS/ { on = 1; sub(/.*r#"/, "") } on && /^"#/ { exit } on' "$root/marrow/scripts.blood" > "$work/image/install-linux.sh"
+awk '/^const LINUX_TOOLS/ { on = 1; sub(/.*r#"/, "") } on && /^"#/ { exit } on' "$root/marrow/scripts.blood" > "$work/image/install-linux.sh"
 echo "linux: the machine it is built on: Ubuntu 22.04, Blood $blood"
 docker build -q -t "$image" --build-arg BLOOD="$blood" "$work/image" > /dev/null
 (cd "$root" && git ls-files -co --exclude-standard | grep -v '^site/' | COPYFILE_DISABLE=1 tar --no-xattrs -cf "$work/tree.tar" -T -)
