@@ -50,6 +50,10 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **The scroll bar** is one of ours on every system, thin and with no track, and shows only for the view under the pointer.
 - **Icons.** `xmark.circle.fill` is gone: a field clears with `xmark`, and a failed toast has the triangle.
 - A date or time field is as wide as its parts. A button that cannot be pressed fades as a whole.
+- **For the first screens of an app**: `sidebar_bar` is the bar over the page beside a sidebar, with its button and the page's name;
+  `switch_of(w:)` puts the words at the start and the switch at the end of a row; `textarea(bare: true)` is an editor's text, with no
+  box; `item(end: true)` is as wide as its words at the side where lines end, as one's own message is. A table's words are in the face of
+  words, and only figures in the digits'. The sidebar's button no longer looks pressed while the sidebar shows.
 
 ### If you fetched it before 31 December 2026: the look is yours
 
