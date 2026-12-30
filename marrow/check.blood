@@ -4,16 +4,18 @@ namespace marrow
 // `problems` (app.blood) and `check_files`, and `report_problems` prints each with its line in
 // ship.blood.
 
-/// Prints each problem with its line in ship.blood, then stops the command. Does nothing when
-/// the list is empty.
-priv fn report_problems(c: Ctx, found: Vec<Problem>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+/// Prints each problem with its line in ship.blood, then stops the command, with all of them for
+/// `--json`. Does nothing when the list is empty.
+priv fn report_problems(c: Ctx, found: Vec<(str, valid.Why)>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     if found.is_empty() { return }
     let text = read_or_empty("${c.dir}/ship.blood")
-    for p in found {
-        let n = line_of(text, p.field)
-        if n > 0 { say("ship.blood:${n}: ${p.field}: ${p.why}") } else { say("ship.blood: ${p.field}: ${p.why}") }
+    let list: Vec<str> = []
+    for (field, why) in found {
+        let n = line_of(text, field)
+        say("ship.blood${if n > 0 { ":$n" } else { "" }}: $field: ${told(why)}")
+        list.push("{\"field\": ${std.json.encode(field)}, \"line\": $n, \"code\": \"${code_of(why)}\", \"why\": ${std.json.encode(told(why))}}")
     }
-    fail Stop { why: "the description has ${found.len()} to mend (above)", code: 2 }
+    fail Stop { why: "the description has ${found.len()} to mend (above)", code: 2, problems: "[${std.text.join(list, ", ")}]" }
 }
 
 /// From a program's output, the rest of the first line that starts with `key`; "" when no line does.
@@ -41,8 +43,8 @@ priv fn has_before_build_hook(app: App) -> bool { app.hooks.any(|h| h.at == Step
 
 /// The problems with the files the description names: resources, helpers' files, the icon and
 /// the disk image's background.
-priv fn check_files(app: App, c: Ctx) -> Vec<Problem> needs { std.sys.Fs, std.sys.Process } {
-    let found: Vec<Problem> = []
+priv fn check_files(app: App, c: Ctx) -> Vec<(str, valid.Why)> needs { std.sys.Fs, std.sys.Process } {
+    let found: Vec<(str, valid.Why)> = []
     for i in 0..app.resources.len() {
         let from = app.resources[i].from.clone()
         if from.is_empty() { continue }
@@ -82,7 +84,7 @@ priv fn check_files(app: App, c: Ctx) -> Vec<Problem> needs { std.sys.Fs, std.sy
 }
 
 /// The problems with the icon at `path`. `name` is what the description calls it, for the messages.
-priv fn check_icon(name: str, path: str, mut found: Vec<Problem>) needs { std.sys.Fs, std.sys.Process } {
+priv fn check_icon(name: str, path: str, mut found: Vec<(str, valid.Why)>) needs { std.sys.Fs, std.sys.Process } {
     if name.is_empty() { return }
     if !exists(path) {
         report(mut found, "icon", "there is no ${name}")
@@ -122,7 +124,7 @@ priv fn check(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Std
     }
     if !has_before_build_hook(app) { for p in check_files(app, c) { found.push(p.clone()) } }
     report_problems(c, found)?
-    if !only_has(c.version, ".-+") || !digit(c.version.byte(0)) {
+    if !valid.is_alphanumeric(c.version, ".-+") || !digit(c.version.byte(0)) {
         fail Stop { why: "package.blood: version: \"${c.version}\" is not a version, as 1.2.0", code: 2 }
     }
     let given = flag_value(c.args, "--build-number")
