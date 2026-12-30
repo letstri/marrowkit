@@ -76,6 +76,12 @@ function Libraries {
   Step 'fetch' { blood pkg fetch }
   Step 'check' { blood check }
   foreach ($l in $libraries) { Step "test $l" { blood test $l --timeout=300 } }
+  Skip 'snap: a link in the way of a page' 'Blood makes no link on Windows: anomalyco/blood#1471'
+  Skip 'native: a second copy hands over what it was opened with' 'Blood has no Unix socket on Windows: anomalyco/blood#8125'
+  Skip 'native: notifications, badge' 'anomalyco/blood#350, #437'
+  Skip 'native: secrets' 'anomalyco/blood#351'
+  Skip 'native: the tray' 'anomalyco/blood#169'
+  Skip 'update' 'marrow makes no feed for Windows yet: only the reading of one is tested'
 }
 
 function Examples {
