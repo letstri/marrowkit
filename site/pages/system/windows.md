@@ -1,6 +1,6 @@
 ---
 title: Windows
-line: A window opens where it was left, stays on top, and asks before it closes.
+line: A window opens where it was left, asks before it closes, and can have a title bar of your own.
 section: The system
 order: 51
 ---
@@ -21,27 +21,47 @@ A window can send a message instead of closing: `ui`'s own `on_close`, which `ru
 ```blood file=examples/everything/app.blood region=close
 ```
 
-`mark_edited` puts the Mac's dot in the red button while there is something to save:
+`edited` puts the Mac's dot in the red button while there is something to save. What a window is, you say all at once, each time a part of it changes:
 
-```blood file=examples/everything/calls.blood region=mark_edited
+```blood file=examples/everything/calls.blood region=the_window
 ```
 
-## Over other apps
+`top` keeps it above the windows of other apps.
 
-```blood file=examples/everything/calls.blood region=keep_on_top
+## A title bar of your own
+
+Open the system with `native.open(ID, true)`, say that the bar is yours, and draw it with the [title bar](/components/title-bar) of the components:
+
+```blood file=examples/everything/calls.blood region=own_bar
 ```
 
-## Without a title strip
+On a Mac its own three buttons then stand in your bar, where you say. Linux gives none, and `system.look(WINDOW).buttons` tells you to draw them. With `.Bare` you draw them on a Mac too.
 
-Open the window with `ui`'s `Toolbar.None` and draw your own strip. Then say where the red button's middle is, from the window's top left. The other two follow it:
-
-```blood file=examples/everything/calls.blood region=move_lights
+```blood file=examples/everything/draw.blood line="title_bar(mut v"
 ```
 
-## The rest
+Each press is a message of yours, and `act` does it to the window:
 
-`front`, `minimise` and `hide` do that to a window or to the app. An app with several windows gives each an id of its own and names them all in `turn`.
+```blood file=examples/everything/draw.blood region=bar
+```
+
+```blood file=examples/everything/system.blood line=".Bar { act }"
+```
+
+| `act` | What the window does |
+|---|---|
+| `.Drag` | goes with the pointer until the button is let go |
+| `.DoubleClick` | what the person chose in System Settings for a title bar; on Linux it fills the screen |
+| `.Minimise`, `.Zoom`, `.FullScreen` | the last two also go back |
+| `.Close` | as its close button does, so an app that asks first is asked |
+| `.Front` | comes to the front, and the app with it |
+
+`system.look(WINDOW)` says how the window is now: whether it has the keyboard, is zoomed or in full screen, and how much room the system's buttons take. `update` hears `Changed` when that is another.
+
+An app with several windows gives each an id of its own and names them all in `turn`.
 
 ## On Linux
 
-The size is kept. The place is the desktop's to choose, and `top`, `lights`, `edited`, `front`, `minimise` and `hide` do nothing: `ui` hands over no window to do it with.
+The size is kept. The place is the desktop's to choose. The dot does nothing.
+
+The rest works through X11, which every usual desktop still takes: an app that draws its own bar has its windows opened that way, and so does every app on GNOME, which otherwise gives them no bar at all. On a desktop with Wayland alone nobody but the desktop may move a window, and `update` hears `Unavailable`: use the system's bar there.

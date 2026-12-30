@@ -15,14 +15,14 @@ blood run
 | Sections | What they are |
 | --- | --- |
 | 1 to 43 | the components, in the order of `sections.blood` |
-| 44 to 57 | the system (`native`): windows, menus, the tray, notifications, the Dock's icon, secrets, files, dropping, the clipboard, one copy and links, start at login, awake, a shortcut from anywhere, facts |
+| 44 to 58 | the system (`native`): windows, menus, the tray, notifications, the Dock's icon, secrets, files, dropping, the clipboard, one copy and links, start at login, awake, a shortcut from anywhere, facts, the title bar |
 
-The numbers stay: a new section goes to the end of its list.
+The numbers stay: a new section goes to the end of its list. Under a section's buttons stands how the thing is now, and what came back.
 
 Nothing touches your Mac before you press its button: the tray's icon, a notification, the
 keychain (one item, "token", which Drop it removes), the Trash (a file the example made itself, in
 the temporary folder), starting at login and the shortcut from anywhere are each a press. What
-it does by itself is what any app does: a File menu in the menu bar, and remembering where its
+it does by itself is what any app does: a title bar of its own, a File menu in the menu bar, and remembering where its
 window was.
 
 ## As an application
@@ -47,6 +47,7 @@ It is signed for this Mac alone. A section that needs it says so.
 | `app.blood` | the state, the messages, and `update` |
 | `draw.blood` | the screen: a function a group of sections, then what opens over the page |
 | `main.blood` | the window and its loop |
+| `tray.png` | the picture of the tray's icon, black on a clear ground |
 | `ship.blood`, `marrow` | what it is as an application, and the command that builds it |
 | `everything_tests.blood`, `system_tests.blood` | the tests (`probe`): each section draws, acts, and answers the keyboard |
 | `site.blood`, `site_tests.blood` | the first frame written as static HTML (`snap`); an app needs neither |
