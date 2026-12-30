@@ -1,6 +1,6 @@
 # The kit
 
-Components for Blood's `ui` as a folder you copy and own. It stands on `flow`, `edit`, `prim` and on Blood's `ui`, `motion` and `md`.
+Components for Blood's `ui` as a folder you copy and own. It stands on `async`, `edit`, `prim` and on Blood's `ui`, `motion` and `md`.
 Every component, with its picture and how to call it: https://marrowkit.com/components.
 
 ## Starting an app on it

@@ -45,4 +45,4 @@ its package: the AppImage runtime (https://github.com/AppImage/type2-runtime, MI
 
 ## The ideas
 
-The shapes of the packages were learned from other projects, and no code of theirs is here: Solid (`flow`), TanStack Router (`route`), Testing Library (`probe`), shadcn/ui (the kit as a folder you copy).
+The shapes of the packages were learned from other projects, and no code of theirs is here: TanStack Router (`route`), Testing Library (`probe`), shadcn/ui (the kit as a folder you copy).

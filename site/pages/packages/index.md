@@ -13,7 +13,8 @@ A package is ready-made code your app calls. Blood fetches it, and you never edi
 |---|---|---|
 | [How controls behave](/packages/prim): keyboard, menus, dragging | `prim` | the components bring it |
 | [Screens and Back](/packages/route) | `route` | from the second screen on |
-| [Waiting for something](/packages/flow): a file, a program, a server | `flow` | the components bring it |
+| [Loading data](/packages/async): a program, a server, a big file | `async` | the components bring it |
+| [Small files](/packages/flow) the app keeps | `flow` | when it keeps something |
 | [The app's own files](/packages/native): its pictures, sounds and fonts | `native` | once you build the app |
 | [The Mac or Linux around it](/system): menus, notifications, passwords, files | `native` | when the app needs one of them |
 | [Updates](/packages/update): the app updates itself | `update` | once other people have it |

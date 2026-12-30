@@ -8,19 +8,20 @@ step: yes
 
 Skip this page if your app keeps nothing and starts no other program.
 
-## Add the package
+## Add two packages
 
-`flow` does both.
+`flow` keeps files, `async` waits for things.
 
 ```sh typed=step
 marrow add flow
+marrow add async
 ```
 
 ## Keep something
 
 `flow.Kept` is a folder of small files. The notes are read once, before the window opens:
 
-```blood file=examples/path/5-files/main.blood line="let kept" until="let jobs"
+```blood file=examples/path/5-files/main.blood line="let kept" until="let pool"
 ```
 
 `run_each` is `run` with your own work once a turn. There `save` writes them if they changed:
@@ -35,19 +36,29 @@ marrow add flow
 
 ## Run something beside the window
 
-A long command would freeze the window if you waited for it. `flow.Jobs` starts it, and each turn of the loop asks whether it has ended:
+A long command would freeze the window if you waited for it. So the app asks, and a function answers on a thread beside the window:
 
-```blood file=examples/path/5-files/main.blood line="if a.backup == Backup.Asked" to="if jobs.poll"
+```blood file=examples/path/5-files/store.blood region=work
 ```
 
-The button shows that it is at work. `busy` also stops a second press:
+The button asks:
+
+```blood file=examples/path/5-files/app.blood line="Msg.Backup =>"
+```
+
+Each turn of the loop, the pool starts what was asked and brings what was answered:
+
+```blood file=examples/path/5-files/main.blood line="turn.redraw = pool.turn" to="turn.wake_at"
+```
+
+The button shows that it is at work:
 
 ```blood file=examples/path/5-files/app.blood line="let busy" to="button("
 ```
 
 ## Wait for something
 
-For what has to be fetched before it can be shown, [`flow.Resource`](/packages/flow) knows whether it is coming, here or failed, and [`suspense`](/components/suspense) draws each of those. Notes does not need it.
+What has to be fetched before it can be shown is asked the same way, and [`suspense`](/components/suspense) draws the waiting. [All `async` does](/packages/async). Notes does not need it.
 
 ## Run it
 

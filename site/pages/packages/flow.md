@@ -1,44 +1,29 @@
 ---
-title: Waiting for something
+title: Small files
 code: flow
-line: For what an app waits for: a file, a program, an answer from a server.
+line: For what an app keeps between two runs, written only when it changed.
 section: For your app
-order: 42
+order: 42.5
 ---
 
-In code this package is `flow`. You need it when something takes a while. [Suspense](/components/suspense) draws the waiting.
+In code this package is `flow`. A program or a server you wait for is [`async`](/packages/async).
 
 {{add flow}}
 
 ## A small example
 
-Ask for a price. While it is on its way, it is pending:
+A folder of small files. Read one as the app starts:
 
-```blood file=examples/small/waits.blood region=ask
+```blood file=examples/path/5-files/main.blood line="let kept" to="let found"
 ```
 
-When it has come, give it over, and it can be shown:
+Then save at every turn of the loop. Nothing is written while the text is the same:
 
-```blood file=examples/small/waits.blood region=comes
+```blood file=examples/path/5-files/main.blood line="if mine"
 ```
-
-Or say why it did not:
-
-```blood file=examples/small/waits.blood region=fails
-```
-
-## Main parts
-
-| Name | What it is for |
-|---|---|
-| [`Resource`](/packages/flow/all#resource) | a value that is coming, here or failed |
-| [`Jobs`](/packages/flow/all#jobs) | other programs run while the window goes on |
-| [`Kept`](/packages/flow/all#kept) | small files, written only when they change |
 
 ## Limits
 
-`flow` fetches nothing itself: your app does, and tells it what came. A `Kept` file that could not be written says nothing.
-
-{{include docs/FLOW.md#The three}}
+A file is read and written whole. One that could not be written says nothing.
 
 {{every flow}}

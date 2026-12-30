@@ -37,9 +37,9 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 
 ## Rules a change keeps
 
-1. **A package names nothing above it.** The order is `route`, `flow`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
+1. **A package names nothing above it.** The order is `route`, `flow`, `async`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
    (`ui.doc`), `prim` (`ui`, `ui.authority`, `ui.doc`, `edit`), `probe` (`ui`, `prim`), `snap` (`ui`, `ui.tokens`, `html`, `route`), then
-   the kit (`ui`, `motion`, `md`, `flow`, `prim`, `edit`). `prim` has no ink, font or radius of its
+   the kit (`ui`, `motion`, `md`, `async`, `prim`, `edit`). `prim` has no ink, font or radius of its
    own: a look is the kit's.
 2. **A sibling is named, never pathed.** `Dep { name: "edit" }`, with no `source`: Blood refuses
    a fetched package whose dependency is a path.

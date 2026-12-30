@@ -30,4 +30,5 @@ It asks for the name and the identifier, and writes `ship.blood` and `./marrow`.
 | Package | For |
 |---|---|
 | [`route`](/packages/route) | addresses, and the way back |
-| [`flow`](/packages/flow) | small files, other programs, what has to be fetched |
+| [`async`](/packages/async) | what is loaded from elsewhere, other programs |
+| [`flow`](/packages/flow) | small files |

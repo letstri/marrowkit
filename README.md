@@ -12,7 +12,7 @@ blood run
 ```
 
 - **Build.** [Components](kit): unstyled primitives, whose look is yours. [Router](route): screens with addresses, and the way back.
-  [Data](flow): what an app waits for, and the files it keeps.
+  [Async](async): what an app loads, beside the window. [Data](flow): the small files it keeps.
 - **The system.** [Native](native): menus, notifications, secrets, files.
 - **Test.** [Testing](probe): press, type and read a window with none open.
 - **Ship.** [CLI](marrow): starts an app, builds it, signs it. [Cloud](https://marrowkit.com/cloud): the same from a page.
