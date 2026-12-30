@@ -35,7 +35,8 @@ cp "$root/proof/linux/Dockerfile" "$root/install.sh" "$work/image/"
 awk '/^const LINUX_TOOLS/ { on = 1; sub(/.*r#"/, "") } on && /^"#/ { exit } on' "$root/marrow/scripts.blood" > "$work/image/install-linux.sh"
 echo "linux: the machine it is built on: Ubuntu 22.04, Blood $blood"
 docker build -q -t "$image" --build-arg BLOOD="$blood" "$work/image" > /dev/null
-(cd "$root" && git ls-files -co --exclude-standard | grep -v '^site/' | COPYFILE_DISABLE=1 tar --no-xattrs -cf "$work/tree.tar" -T -)
+# Of the site only what the kit's archive is made with.
+(cd "$root" && { git ls-files -co --exclude-standard | grep -v '^site/'; git ls-files site/gen site/package.json; } | COPYFILE_DISABLE=1 tar --no-xattrs -cf "$work/tree.tar" -T -)
 
 inside() { docker run --rm -i $mounts --tmpfs /other-disk:mode=1777,exec -v "$work:/work" "$image" sh -euc "mkdir ~/tree; cd ~/tree; tar -xf /work/tree.tar; $1"; }
 echo "linux: a stand-in released, signed and installed, and all that is done to stop its updates or to fool them"
