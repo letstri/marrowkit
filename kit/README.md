@@ -23,6 +23,8 @@ impl prim.Rooted for Msg {
     fn as_root(m: Msg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
 }
 
+// All the app keeps. It holds two small values and no text, so it is marked as one that copies.
+@derive(Copy)
 pub struct App { check: ui.kit.CheckState = ui.kit.CheckState.Unchecked, chosen: Option<u64> = .None }
 
 fn sizes() -> Vec<prim.Entry> { [prim.Entry { label: "Small" }, prim.Entry { label: "Medium" }, prim.Entry { label: "Large" }] }
