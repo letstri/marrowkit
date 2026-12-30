@@ -66,7 +66,9 @@ The last answer shows meanwhile. A failure that may pass, `Failed { why, again: 
 
 ## A program as it prints
 
-`job.lines` shows what came so far, as `Log` does above. When nobody waits any more, the program is stopped.
+`job.lines` shows what came so far, as `Log` does above. `data.forget` stops the program, and so does closing the app.
+
+An ask has a minute. For a longer one say so: `data.ask(q, now, limit_s: 600)`.
 
 ## A save that shows at once
 
