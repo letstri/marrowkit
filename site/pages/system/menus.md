@@ -7,31 +7,31 @@ order: 52
 
 An item has a title, a shortcut and the message it sends. One with a `depth` belongs to the submenu above it:
 
-```blood file=examples/system/calls.blood region=things
+```blood file=examples/everything/calls.blood region=things
 ```
 
 ## The menu bar
 
-```blood file=examples/system/calls.blood region=menu_bar
+```blood file=examples/everything/calls.blood region=menu_bar
 ```
 
 Your menus stand between the ones every Mac app has: the app's own, Edit with Copy and Paste, Window. You do not write those. Call `menus` again when an item changes, as when it gets a check mark.
 
 ## A context menu
 
-```blood file=examples/system/calls.blood region=context_menu
+```blood file=examples/everything/calls.blood region=menu_at_the_pointer
 ```
 
 It opens under the pointer. One message comes: the item's, or `closed` when nothing was chosen.
 
 ## The tray
 
-```blood file=examples/system/calls.blood region=show_tray
+```blood file=examples/everything/calls.blood region=show_tray
 ```
 
 With `press` a click on the icon is a message of its own, and the menu opens on a right click:
 
-```blood file=examples/system/calls.blood region=press_tray
+```blood file=examples/everything/calls.blood region=press_tray
 ```
 
 `no_tray` takes the icon away.

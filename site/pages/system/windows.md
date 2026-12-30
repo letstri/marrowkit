@@ -9,33 +9,33 @@ order: 51
 
 `frame` says where the window was when the app was last used. Give it the size for the first time:
 
-```blood file=examples/system/main.blood line="let at = a.system.frame"
+```blood file=examples/everything/main.blood line="let at = a.system.frame"
 ```
 
 Hand the answer to the window you open. Everything else is done for you: the place is kept as the window moves, and full screen comes back. A place on a display that is gone is not used.
 
 ## Ask before it closes
 
-A window can send a message instead of closing. This is `ui`'s own `on_close`; what you answer is yours:
+A window can send a message instead of closing: `ui`'s own `on_close`, which `run_each` turns on with `RunOpts { ask_close: true }` and hands to `update` as `CloseAsked`. What you answer is yours:
 
-```blood file=examples/system/app.blood region=close
+```blood file=examples/everything/app.blood region=close
 ```
 
 `mark_edited` puts the Mac's dot in the red button while there is something to save:
 
-```blood file=examples/system/calls.blood region=mark_edited
+```blood file=examples/everything/calls.blood region=mark_edited
 ```
 
 ## Over other apps
 
-```blood file=examples/system/calls.blood region=keep_on_top
+```blood file=examples/everything/calls.blood region=keep_on_top
 ```
 
 ## Without a title strip
 
 Open the window with `ui`'s `Toolbar.None` and draw your own strip. Then say where the red button's middle is, from the window's top left. The other two follow it:
 
-```blood file=examples/system/calls.blood region=move_lights
+```blood file=examples/everything/calls.blood region=move_lights
 ```
 
 ## The rest

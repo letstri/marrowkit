@@ -5,7 +5,7 @@ section: The system
 order: 57
 ---
 
-```blood file=examples/system/calls.blood region=greeting
+```blood file=examples/everything/calls.blood region=greeting
 ```
 
 `system.facts` is always as it is now. When any of it changes `update` hears `Changed`, and the window is drawn again.

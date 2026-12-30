@@ -7,17 +7,17 @@ order: 55
 
 ## Choose files to open
 
-```blood file=examples/system/calls.blood region=ask_for_notes
+```blood file=examples/everything/calls.blood region=ask_for_notes
 ```
 
 Leave `kinds` out for any file, and say `folders: true` for a folder. The paths are then in `system.files`; there are none when the person changed their mind:
 
-```blood file=examples/system/app.blood region=answers
+```blood file=examples/everything/system.blood region=answers
 ```
 
 ## Choose where to save
 
-```blood file=examples/system/calls.blood region=ask_where
+```blood file=examples/everything/calls.blood region=ask_where
 ```
 
 You get the path and write the file yourself.
@@ -28,27 +28,27 @@ Give the window `drops: true`. `update` then hears `Dropped` with the paths and 
 
 ## A file in other hands
 
-```blood file=examples/system/calls.blood region=with_a_file
+```blood file=examples/everything/calls.blood region=with_a_file
 ```
 
 The first shows it in Finder, the second opens it as a double click would, the third puts it in Open Recent. `trash` moves it to the Trash, from where it can come back:
 
-```blood file=examples/system/calls.blood region=throw_away
+```blood file=examples/everything/calls.blood region=throw_away
 ```
 
 A web address opens in the browser. Any other kind of address is refused:
 
-```blood file=examples/system/calls.blood region=read_more
+```blood file=examples/everything/calls.blood region=read_more
 ```
 
 ## The clipboard
 
 `ui` has text. Files and pictures are here:
 
-```blood file=examples/system/calls.blood region=copy_it
+```blood file=examples/everything/calls.blood region=copy_it
 ```
 
-```blood file=examples/system/calls.blood region=paste_it
+```blood file=examples/everything/calls.blood region=paste_it
 ```
 
 A picture is the bytes of a PNG file, in `system.picture`.

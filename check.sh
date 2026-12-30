@@ -288,6 +288,9 @@ ship() {
     [ "$(plutil -extract CFBundleShortVersionString raw "$made/Contents/Info.plist")" = "$version" ] || die "the bundle is not version $version"
     # Out of its folder it still finds what it carries.
     (cd / && "$made/Contents/MacOS/tasks" --where) | grep -q "^bundled=true resources=$made/Contents/Resources/ fonts=true$" || die "the bundle does not find its fonts"
+    # The screen of everything, which shows what only an application can do, is one too.
+    run examples/everything/marrow build --app --dist "$tmp/dist-everything"
+    (cd / && "$tmp/dist-everything/Everything.app/Contents/MacOS/everything" --where) | grep -q "^bundled=true fonts=$tmp/dist-everything/Everything.app/Contents/Resources/fonts/ found=true$" || die "the bundle of examples/everything does not find its fonts"
     # What people download holds that same bundle: the zip, and the disk image with its layout.
     (cd "$dist" && run shasum -a 256 -c SHA256SUMS.txt)
     mkdir "$tmp/unzipped"

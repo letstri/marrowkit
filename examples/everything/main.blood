@@ -1,9 +1,68 @@
 namespace everything
 
-// The window. Run it from the repository's root, where `fonts/` is.
+// The window and its loop. `blood run` starts it, here or from the repository's root.
+
+// sample: main
+pub const ID: str = "com.example.marrowkit-everything"
+/// The window's number for `native`: an app with one window has one number.
+pub const WINDOW: u64 = 0
 
 pub fn main() -> u8 {
-    // With `--site <folder>` it writes its first frame as a static page and opens no window.
-    provide { std.sys.Host } { if site_asked() is .Some(code) { return code } }
-    provide { ui.WindowHost } { run("Everything", 1100.0, 760.0, App {}, draw, update) }
+    // Asked for its static page or where its files are, it opens no window (below).
+    provide { std.sys.Host } { if asked() is .Some(code) { return code } }
+    provide { std.sys.Host, native.Desk } {
+        // A second copy hands over what it was opened with, and ends.
+        if !native.first(ID) { return 0 }
+        provide { ui.WindowHost } {
+            let a = App { system: native.open(ID), file: a_file() }
+            a.system.window(WINDOW, native.Window { drops: true })
+            menu_bar(mut a)
+            let at = a.system.frame(WINDOW, 1100.0, 760.0)
+            // `run_each` opens the window and runs the loop. Once a turn the system is asked what
+            // it has to say, and what it says goes to `update` as messages.
+            run_each("Everything", at.w, at.h, move a, draw, update, { mut a, mut turn =>
+                let shown = native.Shown { id: WINDOW, handle: turn.handle, w: turn.w, h: turn.h }
+                for m in native.turn(mut a.system, [shown], heard) { turn.sends.push(m.clone()) }
+                turn.fds = a.system.fds()
+                turn.light = !a.system.facts.dark
+                if a.leaving {
+                    a.system.close()
+                    turn.quit = true
+                }
+            }, RunOpts { x: at.x, y: at.y, ask_close: true, fonts: fonts() })
+        }
+    }
+}
+// end
+
+/// Where the fonts are: in the application's own files, or in the repository when it is run
+/// from its source, from this folder or from the root.
+priv fn fonts() -> str needs { std.sys.Host } {
+    if native.bundled() { return "${native.resources()}fonts/" }
+    let here = try { std.sys.Fs.exists("fonts/${FACES[0].1}")? } catch { std.sys.IoError { .. } => false }
+    if here { "fonts/" } else { "../../fonts/" }
+}
+
+/// With `--site <folder>` it writes its first frame as a static page (site.blood), with `--where`
+/// it says where its files are; an app needs neither.
+priv fn asked() -> Option<u8> needs { std.sys.Host } {
+    if site_asked() is .Some(code) { return .Some(code) }
+    where_asked()
+}
+
+/// With --where it prints where its files are and whether its fonts are there, and opens no
+/// window: how a build is checked to find what it carries.
+priv fn where_asked() -> Option<u8> needs { std.sys.Host } {
+    if !std.os.args().contains("--where") { return .None }
+    let dir = fonts()
+    let found = try { std.sys.Fs.exists("$dir${FACES[0].1}")? } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("bundled=${native.bundled()} fonts=$dir found=$found\n"))?; true } catch { std.sys.IoError { .. } => false }
+    .Some(if found { 0 } else { 1 })
+}
+
+/// A file to try things on, made anew each time. When it could not be made, the buttons that need it say so.
+priv fn a_file() -> str needs { std.sys.Fs, std.sys.Env } {
+    let path = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/MarrowKit example.txt".replace("//", "/")
+    let _ = try { std.sys.Fs.write_atomic(path, std.bytes.of_str("Made by the example of MarrowKit, to be thrown away."))?; true } catch { std.sys.IoError { .. } => false }
+    path
 }

@@ -19,7 +19,7 @@ that calls nothing loads nothing.
 | the app | `first`, `at_login`, `awake`, `shortcut`, `no_shortcut` |
 | facts | `System.facts` |
 
-[examples/system](../examples/system) calls each of them, with the whole loop in its `main.blood`.
+[examples/everything](../examples/everything) calls each of them, a button each (`calls.blood`), with the loop in its `main.blood`.
 
 ## Its own files
 
