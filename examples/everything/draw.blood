@@ -13,8 +13,10 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
     let at = key_of(a.only)
     let system = system_sections()
     sidebar(mut v, "side", "Components", a.side, v.width(), h, r, t, { mut v, w =>
-        sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }], at, w, h, r, t) { k, i =>
-            if k == 0 { side_row(i) } else { SideRow { key: key_of(SECTIONS.len() + i + 1), row: Row { name: system[i].name.clone(), end: "${SECTIONS.len() + i + 1}" } } }
+        sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }, SideSection { key: "forms", label: "Forms", n: FORMS.len() }], at, w, h, r, t) { k, i =>
+            if k == 0 { return side_row(i) }
+            let n = if k == 1 { SECTIONS.len() + i + 1 } else { number_of(FORMS[i].key) }
+            SideRow { key: key_of(n), row: Row { name: if k == 1 { system[i].name.clone() } else { FORMS[i].name.clone() }, end: "$n" } }
         }
     }, { mut v, w =>
         v.scroll("page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }) { mut v =>
@@ -26,6 +28,8 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
             panes(mut v, a, r, t)
             rest(mut v, a, r, t)
             for i in 0..system.len() { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
+            section(mut v, "signup", a.only, t) { mut v => sign_draw(mut v, a.sign, W, t) }
+            section(mut v, "server", a.only, t) { mut v => server_draw(mut v, a.server, 420.0, t) }
         }
     })
 
@@ -43,6 +47,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
         dialog_actions(mut v) { mut v => button(mut v, "done", "Done", .Some(Msg.Done), t) }
     }
     confirm(mut v, "sure", "Delete the note?", r, t, ConfirmOpts { text: "It cannot be brought back.", yes: "Delete", destructive: true })
+    confirm(mut v, "unsent", "Close without sending?", r, t, ConfirmOpts { text: "What you typed in the forms will be lost.", yes: "Close", destructive: true })
     command_dialog(mut v, "find", a.find, "Type a command", r, t)
     menu(mut v, "path", crumb_entries(a.path), r, t)
     dock_over(mut v, r, a.tiles, H_CONTROL, "", t, { move e => Msg.Dock { e } })
@@ -63,12 +68,12 @@ priv fn viewer_said(_act: ViewerAct) -> Msg { Msg.Viewer }
 /// others draw nothing.
 @inline
 priv fn section(mut v: ui.View<Msg>, key: str, only: u64, t: Theme, body: |mut ui.View<Msg>| -> ()) {
-    let n = number_of(key)
+    let (n, s) = (number_of(key), section_of(key))
     if only == 0 || only == n {
         v.col(key, ui.Box { w: .Fill, gap: SPACE_3 }) { mut v =>
             prim.held_ids(mut v, key, .Parts, [("p", v.scope_id())])
-            v.text("head", "$n  ${SECTIONS[n - 1].name}", ink(mut v, TEXT_SM, SANS_MEDIUM, t.muted))
-            v.text_box("see", SECTIONS[n - 1].see, .Fill, .Hug, ink(mut v, TEXT_SM, SANS, t.muted))
+            v.text("head", "$n  ${s.name}", ink(mut v, TEXT_SM, SANS_MEDIUM, t.muted))
+            v.text_box("see", s.see, .Fill, .Hug, ink(mut v, TEXT_SM, SANS, t.muted))
             body(mut v)
         }
     }
@@ -120,10 +125,11 @@ priv fn fields(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
         }
     }
     section(mut v, "labelled", a.only, t) { mut v =>
-        let bad = a.city.contains("1")
+        let error = a.town.error((), city_wrong(a.city))
+        let refused = !error.is_empty()
         v.col("room", ui.Box { w: .Fixed { pt: W } }) { mut v =>
-            labelled(mut v, "city", "City", t, hint: "Type a digit to see the error", error: if bad { "A city has no digits" } else { "" }) { mut v =>
-                text_field(mut v, "field", a.city, .None, t, { move s => Msg.City { s } }, name: "City", refused: bad) { mut _v => }
+            labelled(mut v, "city", "City", t, hint: "Type a digit, then leave the field", error: error) { mut v =>
+                text_field(mut v, "field", a.city, .None, t, { move s => Msg.City { s } }, name: "City", refused: refused) { mut v => prim.on_leave(mut v, Msg.CityLeft) }
             }
         }
     }
@@ -136,6 +142,15 @@ priv fn fields(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     section(mut v, "combobox", a.only, t) { mut v => combobox(mut v, "bird", "Bird", a.bird, 240.0, t, placeholder: "Pick a bird") }
     section(mut v, "date", a.only, t) { mut v => date_picker(mut v, "due", "Due", a.due, 240.0, t, placeholder: "8 October 2026") }
     section(mut v, "calendar", a.only, t) { mut v => calendar(mut v, "stay", a.stay, prim.DateWords {}, t, { m => Msg.Stay { m } }) }
+}
+
+/// What is wrong with a city, as a form reads it.
+fn city_wrong(city: str) -> Vec<((), str)> {
+    let wrong: Vec<((), str)> = []
+    let digit = false
+    for n in 0..10u64 { if city.contains("$n") { digit = true } }
+    form.say(mut wrong, (), if digit { "A city has no digits." } else { "" })
+    wrong
 }
 
 priv fn openers(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {

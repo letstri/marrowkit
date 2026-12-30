@@ -16,6 +16,8 @@ pub enum Msg {
     Density { i: u64 }
     Name { s: str }
     City { s: str }
+    /// The city was left: its error may show.
+    CityLeft
     Copies { e: prim.NumberMsg }
     Note { m: prim.LinesMsg }
     Volume { m: prim.SliderMsg }
@@ -42,6 +44,9 @@ pub enum Msg {
     Price { how: u64 }
     Answer { i: u64 }
     Viewer
+    /// The two forms (forms.blood).
+    Sign { m: SignMsg }
+    Server { m: ServerMsg }
     /// What the kit's own parts say.
     Kit { e: prim.RootMsg }
 
@@ -97,6 +102,8 @@ pub struct App {
     density: u64 = 1,
     name: str = "",
     city: str = "",
+    /// When the city's error shows. A form of one field names it with nothing.
+    town: form.Form<()> = form.Form {},
     copies: prim.Number = prim.Number.of(1.0),
     note: prim.Lines = prim.Lines {},
     volume: prim.Slider = prim.Slider.of(40.0),
@@ -122,6 +129,8 @@ pub struct App {
     price: flow.Resource<u64> = no_price(),
     answer: Option<u64> = .None,
     viewing: bool = false,
+    sign: Signing = Signing {},
+    server: Serving = Serving {},
 }
 
 pub fn file_rows() -> Vec<prim.Entry> {
@@ -163,7 +172,11 @@ pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) 
         Msg.Style { i } => a.style[i] = !a.style[i],
         Msg.Density { i } => a.density = i,
         Msg.Name { s } => a.name = s,
-        Msg.City { s } => a.city = s,
+        Msg.City { s } => {
+            a.town.edit(())
+            a.city = s
+        }
+        Msg.CityLeft => a.town.leave(()),
         Msg.Copies { e } => { let _ = a.copies.on(e, COPIES, mut r, mut c, { e => Msg.Copies { e } }) }
         // A control that keeps its own state is found by the section it was drawn in.
         Msg.Note { m } => { let _ = textarea_on(mut a.note, m, mut r, r.part("textarea", "p"), "note") }
@@ -208,6 +221,8 @@ pub fn update(mut a: App, move msg: Msg, mut r: prim.Root, mut c: ui.Cmds<Msg>) 
         }
         Msg.Answer { i } => a.answer = .Some(i),
         Msg.Viewer => a.viewing = !a.viewing,
+        Msg.Sign { m } => sign_update(mut a.sign, move m, mut r, mut c),
+        Msg.Server { m } => server_update(mut a.server, move m, mut r),
         Msg.Kit { e } => a.kit(e, mut r),
         // Everything else is the system's.
         other => system_update(mut a, move other, mut c),
@@ -219,8 +234,15 @@ priv fn App.kit(mut a: App, e: prim.RootMsg, mut r: prim.Root) {
     // sample: close
     // The window asks before it closes (`RunOpts.ask_close`).
     if e is prim.RootMsg.CloseAsked {
-        if a.edited { say(mut a, .Windows, "There are changes that are not saved") } else { a.leaving = true }
+        if a.edited {
+            say(mut a, .Windows, "There are changes that are not saved")
+        } else if a.sign.form.dirty() || a.server.form.dirty() {
+            r.open("unsent")
+        } else {
+            a.leaving = true
+        }
     }
+    if r.answer(e, "unsent") == .Some(1) { a.leaving = true }
     // end
     // The sidebar's rows are the sections.
     if r.side(e, "side", mut a.side, ROW_H) is prim.SidebarDid.Took { key } { a.only = if key == "all" { 0 } else { number_of(key) } }

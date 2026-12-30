@@ -16,8 +16,9 @@ blood run
 | --- | --- |
 | 1 to 43 | the components, in the order of `sections.blood` |
 | 44 to 57 | the system (`native`): windows, menus, the tray, notifications, the Dock's icon, secrets, files, dropping, the clipboard, one copy and links, start at login, awake, a shortcut from anywhere, facts |
+| 58 and 59 | two forms (`form`): a sign-up, and one with a list that grows |
 
-The numbers stay: a new section goes to the end of its list.
+The numbers stay: a new section goes to the end of the last list.
 
 Nothing touches your Mac before you press its button: the tray's icon, a notification, the
 keychain (one item, "token", which Drop it removes), the Trash (a file the example made itself, in
@@ -43,12 +44,13 @@ It is signed for this Mac alone. A section that needs it says so.
 | --- | --- |
 | `sections.blood` | the components' sections, and the kit's files that have none, each with why |
 | `system.blood` | the system's sections, with what each button and each answer does |
+| `forms.blood` | the two forms, whole: fields, values, what is wrong, messages, drawing |
 | `calls.blood`, `alone.blood` | every call to `native`, a function each; the site's pages show them |
 | `app.blood` | the state, the messages, and `update` |
 | `draw.blood` | the screen: a function a group of sections, then what opens over the page |
 | `main.blood` | the window and its loop |
 | `ship.blood`, `marrow` | what it is as an application, and the command that builds it |
-| `everything_tests.blood`, `system_tests.blood` | the tests (`probe`): each section draws, acts, and answers the keyboard |
+| `everything_tests.blood`, `system_tests.blood`, `forms_tests.blood` | the tests (`probe`): each section draws, acts, and answers the keyboard |
 | `site.blood`, `site_tests.blood` | the first frame written as static HTML (`snap`); an app needs neither |
 | `kit/` | its own copy of the kit, as any app has |
 

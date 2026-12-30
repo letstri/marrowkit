@@ -19,7 +19,7 @@ const LAYERS: Omit<Layer, "on">[] = [
   { id: "components", name: "Components", line: "Buttons, menus, tables, drawn. You copy the files and own them.", only: "you want controls that are finished", parts: [{ name: "All components", code: "kit", to: "/components", line: "a folder in your app" }] },
   { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging"), pkg("edit", "a text with a caret and undo")] },
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [
-    pkg("flow", "what has to be waited for"), pkg("route", "screens, and the way back"),
+    pkg("flow", "what has to be waited for"), pkg("route", "screens, and the way back"), pkg("form", "when an error shows"),
   ] },
   { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("probe", "presses, types and reads"), pkg("snap", "draws a screen to a file")] },
   { id: "blood", name: "Blood", line: "The language, its windows and its drawing. Not ours.", parts: [{ name: "Windows and drawing", code: "ui", to: "https://github.com/anomalyco/blood", line: "a package of Blood" }] },
