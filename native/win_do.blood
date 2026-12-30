@@ -12,22 +12,22 @@ priv fn win_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, mut o: Own<Msg>, id:
         }
         .Bar => lacks(mut o, "menus", mut out)
         .Tray => win_tray(here, o.tray)
-        .Act { id: window, name } => {
-            let at = win_shown(windows, window)
-            match name { "hide:" => lacks(mut o, "hide", mut out), "miniaturize:" => win_minimise(at), _ => win_front(at) }
-        }
+        .Act { id: window, what } => win_act(win_shown(windows, window), what)
         .Notify { n } => match win_note(id, n) {
             0 => remember(mut o.notes, n)
-            1 => event(mut out, .NotShown { id: n.id.clone(), why: "only an installed app can show notifications" })
-            _ => event(mut out, .NotShown { id: n.id.clone(), why: "notifications are turned off for this app" })
+            1 => event(mut out, .NotShown { id: n.id.clone(), why: "only an installed app can show notifications", settings: false })
+            _ => event(mut out, .NotShown { id: n.id.clone(), why: "notifications are turned off for this app", settings: true })
         }
+        // Its page lists the apps, and has none of its own for one.
+        .NoteSettings => { let _ = Desk.win_open(0, wide("open"), wide("ms-settings:notifications"), 0, 0, 1) }
         .TakeBack { id: note } => { win_take_back(id, note); forget(mut o.notes, note) }
         .Badge { text } => win_badge(win_shown(windows, 0), text)
         .Progress { done } => win_progress(win_shown(windows, 0), done)
-        .Attention => win_flash(win_shown(windows, 0))
-        .KeepSecret { name, text, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_keep(id, name, text) })
-        .ReadSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_secret(id, name) })
-        .DropSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_drop(id, name) })
+        .Attention { insist } => win_flash(win_shown(windows, 0), insist)
+        // The Credential Manager is open while the person is logged in, so there is nothing to ask.
+        .KeepSecret { name, text, send: m, .. } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_keep(id, name, text) })
+        .ReadSecret { name, send: m, .. } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_secret(id, name) })
+        .DropSecret { name, send: m, .. } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_drop(id, name) })
         .OpenFiles { pick, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), files: win_pick(win_shown(windows, pick.window), pick.kinds, .None, pick.several, pick.folders) })
         .SaveFile { save, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), files: win_pick(win_shown(windows, save.window), save.kinds, .Some(save.name.clone()), false, false) })
         .File { act, path } => if !win_file(act, path) { event(mut out, .Failed { what: file_word(act).clone(), with: path.clone() }) }
@@ -87,30 +87,40 @@ priv fn win_hear<Msg: std.Clone + std.Storable>(mut o: Own<Msg>, id: str, window
 priv fn win_given<Msg: std.Clone + std.Storable>(mut o: Own<Msg>, id: str, move g: Given, mut out: Turn<Msg>) {
     let rest = Given { files: g.files.clone() }
     for l in g.links {
-        if note_pressed(id, l) is .Some(p) { send(mut out, pressed(o.notes, p.0, p.1)) } else { rest.links.push(l.clone()) }
+        if note_link(id, l) is .Some(p) { note_pressed(mut o, p.0, p.1, "", mut out) } else { rest.links.push(l.clone()) }
     }
     if !rest.files.is_empty() || !rest.links.is_empty() { event(mut out, told_opened(move rest)) }
 }
 
-/// Does to each open window what `System.window` said.
-priv fn win_windows(mut known: Vec<Known>, windows: [Shown], here: u64) needs { Desk } {
+/// Does to each open window what `System.window` said, and sees how it is now. Answers whether one of them is not as it was.
+priv fn win_windows(mut known: Vec<Known>, windows: [Shown], here: u64) -> bool needs { Desk } {
+    let changed = false
     for w in windows {
-        for i in 0..known.len() {
-            let want = known[i].want
-            if known[i].id != w.id || (known[i].handle == w.handle && known[i].done == .Some(want)) { continue }
-            let at = w.handle
-            if at == 0 { continue }
-            let was = if known[i].handle == w.handle { known[i].done ?? Window {} } else { Window {} }
-            // Above all others (-1) or among them (-2), and nothing else of it changes (0x13).
-            if want.top != was.top { let _ = Desk.win_place(at, if want.top { 0xFFFF_FFFF_FFFF_FFFF } else { 0xFFFF_FFFF_FFFF_FFFE }, 0, 0, 0, 0, 0x13) }
-            if want.drops != was.drops {
-                if want.drops { let _ = Desk.win_before(at, Desk.win_drop_body(), 2, here) }
-                Desk.win_drops(at, if want.drops { 1 } else { 0 })
-            }
-            known[i].handle = w.handle
-            known[i].done = .Some(want)
+        let at = w.handle
+        let i: u64 = 0
+        while i < known.len() && known[i].id != w.id { i += 1 }
+        if at == 0 || i == known.len() { continue }
+        if known[i].handle != at {
+            known[i].handle = at
+            known[i].done = .None
+            if known[i].want.keep && known[i].frame is .Some(f) { win_back(at, f) }
         }
+        let want = known[i].want
+        if known[i].done != .Some(want) { win_dress(at, want, known[i].done ?? Window {}, here); known[i].done = .Some(want) }
+        let now = win_state(at, bar_of(want))
+        if known[i].look != .Some(now) { known[i].look = .Some(now); changed = true }
+        known[i].frame = win_place_of(at, now, known[i].frame)
     }
+    changed
+}
+priv fn win_dress(at: u64, want: Window, was: Window, here: u64) needs { Desk } {
+    // Above all others (-1) or among them (-2), and nothing else of it changes (0x13).
+    if want.top != was.top { let _ = Desk.win_place(at, if want.top { 0xFFFF_FFFF_FFFF_FFFF } else { 0xFFFF_FFFF_FFFF_FFFE }, 0, 0, 0, 0, 0x13) }
+    if want.drops != was.drops {
+        if want.drops { let _ = Desk.win_before(at, Desk.win_drop_body(), 2, here) }
+        Desk.win_drops(at, if want.drops { 1 } else { 0 })
+    }
+    if bar_of(want) != bar_of(was) && !(bar_of(want) is .Shown) { let _ = win_bar(at, bar_of(want) is .Hidden { .. }) }
 }
 
 /// The window `id` as Windows knows it, or the first one that is open.
@@ -286,20 +296,20 @@ priv const AS_BMP: str = "557cf400-1a04-11d3-9a73-0000f81ef32e"
 
 // ---- The taskbar
 
-priv fn bar_of() -> u64 needs { Desk } {
+priv fn taskbar() -> u64 needs { Desk } {
     let bar = com_new("56fdf344-fd6d-11d0-958a-006097c9a090", "ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf")
     let _ = com(bar, 3, [])
     bar
 }
 priv fn win_progress(at: u64, done: Option<f32>) needs { Desk } {
-    let bar = bar_of()
+    let bar = taskbar()
     // Nothing (0), or a bar that grows (2).
     let _ = com(bar, 10, [at, if done is .Some(_) { 2 } else { 0 }])
     if done is .Some(d) { let _ = com(bar, 9, [at, (std.num.clamp(d, 0.0, 1.0) * 1000.0).to_u64(), 1000]) }
     com_drop(bar)
 }
 priv fn win_badge(at: u64, text: str) needs { Desk } {
-    let bar = bar_of()
+    let bar = taskbar()
     let icon = if text.is_empty() { 0 } else { win_disc(text) }
     let words = placed_text(text)
     let _ = com(bar, 18, [at, icon, words])
@@ -307,12 +317,12 @@ priv fn win_badge(at: u64, text: str) needs { Desk } {
     if icon != 0 { let _ = Desk.win_icon_drop(icon) }
     com_drop(bar)
 }
-/// Its button in the taskbar flashes (2) until the app is in front (12), if it is not.
-priv fn win_flash(at: u64) needs { Desk } {
+/// Its button in the taskbar flashes (2) three times and stays lit, or with `insist` until the app is in front (12).
+priv fn win_flash(at: u64, insist: bool) needs { Desk } {
     let b: Vec<u8> = Vec.filled(32, 0u8)
     poke(mut b, 0, 32, 4)
     poke(mut b, 8, at, 8)
-    poke(mut b, 16, 14, 4)
+    poke(mut b, 16, if insist { 14 } else { 2 }, 4)
     poke(mut b, 20, 3, 4)
     if Desk.win_in_front() != at { let _ = Desk.win_flash(b) }
 }
@@ -327,7 +337,8 @@ priv fn xml(s: str) -> str { s.replace("&", "&amp;").replace("<", "&lt;").replac
 /// A notification as Windows takes it. A press opens a link of the app's own, which works after the app has ended too.
 priv fn note_xml<Msg>(id: str, n: Note<Msg>) -> str {
     let link = "$id:note/${std.enc.hex_str(std.bytes.of_str(n.id))}"
-    let out = "<toast activationType=\"protocol\" launch=\"${xml(link)}\"><visual><binding template=\"ToastGeneric\"><text>${xml(n.title)}</text><text>${xml(n.text)}</text></binding></visual>"
+    let picture = if n.picture.is_empty() { "" } else { "<image placement=\"appLogoOverride\" src=\"${xml(back(n.picture))}\"/>" }
+    let out = "<toast activationType=\"protocol\" launch=\"${xml(link)}\"><visual><binding template=\"ToastGeneric\"><text>${xml(n.title)}</text><text>${xml(n.text)}</text>$picture</binding></visual>"
     if !n.buttons.is_empty() {
         out.push("<actions>")
         for i in 0..n.buttons.len() { out.push("<action activationType=\"protocol\" content=\"${xml(n.buttons[i].title)}\" arguments=\"${xml("$link/$i")}\"/>") }
@@ -338,7 +349,7 @@ priv fn note_xml<Msg>(id: str, n: Note<Msg>) -> str {
     out
 }
 /// The notification, and its button, that the link `l` is a press on.
-priv fn note_pressed(id: str, l: str) -> Option<(str, Option<i64>)> {
+priv fn note_link(id: str, l: str) -> Option<(str, Option<i64>)> {
     let head = "$id:note/"
     if !l.starts_with(head) { return .None }
     let p = l[head.len()..l.len()].clone().split("/")
@@ -370,10 +381,14 @@ priv fn win_note<Msg>(id: str, n: Note<Msg>) -> u64 needs { Desk } {
     let words = rt_text(note_xml(id, n))
     let _ = com(reads, 6, [words])
     let _ = Desk.win_rt_drop(words)
-    let makes = rt_maker("Windows.UI.Notifications.ToastNotification", "04124b20-82c6-4229-b109-fd9ed4662b53")
     let doc = com_as(page, "f7f3a506-1e87-42d6-bcfb-b8c809fa5494")
-    let note = com_gives(makes, 6, [doc])
-    let named = com_as(note, "9dfb9fd1-143a-490e-90bf-b9fba7132de7")
+    // One to come is of a kind of its own, and Windows shows it whether the app runs or not.
+    let later = n.after_s > 0
+    let makes = if later { rt_maker("Windows.UI.Notifications.ScheduledToastNotification", "e7bed191-0bb9-4189-8394-31761b476fd7") } else { rt_maker("Windows.UI.Notifications.ToastNotification", "04124b20-82c6-4229-b109-fd9ed4662b53") }
+    let when: u64 = 0
+    Desk.win_now(mut when)
+    let note = if later { com_gives(makes, 6, [doc, when + n.after_s.to_u64() * 10_000_000]) } else { com_gives(makes, 6, [doc]) }
+    let named = com_as(note, if later { NOTE_LATER } else { "9dfb9fd1-143a-490e-90bf-b9fba7132de7" })
     let tag = rt_text(note_tag(n.id))
     let _ = com(named, 6, [tag])
     let _ = Desk.win_rt_drop(tag)
@@ -385,25 +400,50 @@ priv fn win_note<Msg>(id: str, n: Note<Msg>) -> u64 needs { Desk } {
     let who = rt_text(id)
     let shows = com_gives(all, 7, [who])
     let _ = Desk.win_rt_drop(who)
+    // A new one takes the place of one still to come, which Windows does by itself only for those it has shown.
+    win_no_later(shows, n.id)
     // Its setting: 0 is that they are on. The first one an app shows is what makes the setting.
     let off = com_gives(shows, 8, []) & 0xFFFF_FFFF
-    let well = off == 0 && note != 0 && com(shows, 6, [note]) >= 0
+    let well = off == 0 && note != 0 && com(shows, if later { 9 } else { 6 }, [note]) >= 0
     for x in [reads, makes, doc, named, note, page, all, shows] { com_drop(x) }
     if well { 0 } else { 2 }
 }
 
-priv fn win_take_back(id: str, note: str) needs { Desk } {
-    let all = rt_maker("Windows.UI.Notifications.ToastNotificationManager", "7ab93c52-0e48-4750-ba9d-1a4113981847")
-    let list = com_gives(all, 6, [])
-    let tag = rt_text(note_tag(note))
-    let who = rt_text(id)
-    let group = rt_text(NOTE_GROUP)
-    let _ = com(list, 8, [tag, group, who])
-    let _ = Desk.win_rt_drop(group)
-    let _ = Desk.win_rt_drop(tag)
-    let _ = Desk.win_rt_drop(who)
+/// The second face of a notification to come, which has its tag.
+priv const NOTE_LATER: str = "a66ea09c-31b4-43b0-b5dd-7a40e85363b1"
+
+/// Drops the notifications to come that are known by `note`, "" for all.
+priv fn win_no_later(shows: u64, note: str) needs { Desk } {
+    let list = com_gives(shows, 11, [])
+    for i in 0..com_gives(list, 7, []) & 0xFFFF_FFFF {
+        let one = com_gives(list, 6, [i])
+        let named = com_as(one, NOTE_LATER)
+        let tag = com_gives(named, 7, [])
+        if note.is_empty() || rt_said(tag) == note_tag(note) { let _ = com(shows, 10, [one]) }
+        let _ = Desk.win_rt_drop(tag)
+        com_drop(named)
+        com_drop(one)
+    }
     com_drop(list)
-    com_drop(all)
+}
+
+/// Takes the notification `note` away, or all of the app's for "", shown or still to come.
+priv fn win_take_back(id: str, note: str) needs { Desk } {
+    let who = rt_text(id)
+    let all = rt_maker("Windows.UI.Notifications.ToastNotificationManager", "50ac103f-d235-4598-bbef-98fe4d1a3ad4")
+    let shows = com_gives(all, 7, [who])
+    win_no_later(shows, note)
+    let keeps = rt_maker("Windows.UI.Notifications.ToastNotificationManager", "7ab93c52-0e48-4750-ba9d-1a4113981847")
+    let list = com_gives(keeps, 6, [])
+    if note.is_empty() { let _ = com(list, 12, [who]) } else {
+        let tag = rt_text(note_tag(note))
+        let group = rt_text(NOTE_GROUP)
+        let _ = com(list, 8, [tag, group, who])
+        let _ = Desk.win_rt_drop(group)
+        let _ = Desk.win_rt_drop(tag)
+    }
+    let _ = Desk.win_rt_drop(who)
+    for x in [list, keeps, shows, all] { com_drop(x) }
 }
 
 // ---- Secrets, by the Credential Manager
@@ -514,8 +554,6 @@ priv fn win_file(act: FileAct, path: str) -> bool needs { Desk, std.sys.Fs } {
             given_back(list)
             well && !is_there(path)
         }
-        // 3 is a path.
-        .Recent => { if there { Desk.win_recent(3, w) }; there }
     }
 }
 

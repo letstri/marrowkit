@@ -15,6 +15,8 @@ A package is ready-made code your app calls. Blood fetches it, and you never edi
 | [Screens and Back](/packages/route) | `route` | from the second screen on |
 | [Waiting for something](/packages/flow): a file, a program, a server | `flow` | the components bring it |
 | [Forms](/packages/form): errors at the right time | `form` | once a form has two fields and a button |
+| [Checking what comes in](/packages/valid): typed text, a file, an argument | `valid` | once a value comes from outside |
+| [Keyboard shortcuts](/packages/keys), on every layout | `keys` | the components bring it |
 | [The app's own files](/packages/native): its pictures, sounds and fonts | `native` | once you build the app |
 | [The Mac or Linux around it](/system): menus, notifications, passwords, files | `native` | when the app needs one of them |
 | [Updates](/packages/update): the app updates itself | `update` | once other people have it |

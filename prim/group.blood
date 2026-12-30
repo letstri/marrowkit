@@ -150,7 +150,7 @@ fn Root.entry(r: Root, g: u64) -> ui.Id {
 /// The node Tab moves focus to (Shift+Tab with `back`), counting each group as one stop and
 /// wrapping past the last.
 ///
-/// None when the frame has no group: then `ui`'s own Tab is right as it is.
+/// None when the frame has no group and no `pointer_only` surface: then `ui`'s own Tab is right as it is.
 fn Root.tab_to(r: Root, back: bool) -> ui.Id {
     let n = r.stops.len()
     let from = if r.going.is_none() { r.focus.at } else { r.going }
@@ -212,7 +212,9 @@ fn Root.regroup<Msg>(mut r: Root, scene: ui.Scene<Msg>, focused: ui.Id, layers: 
     // Is the top layer a non-modal panel next to the page (a popover, a menu)?
     let top_is_panel = !layers.is_empty() && !layers[layers.len() - 1].scope.modal && !layers[layers.len() - 1].scope.apart
     if !top_is_panel { r.page_stops = all.clone() }
-    r.stops = if !layers.is_empty() || all.any(|s| s.group != 0) { all } else { [] }
+    // `ui`'s own Tab stops at a surface that only takes the pointer.
+    let catches = scene.slab.v.decl.marks.any(|m| m.extra == MARK_PRIM && m.aux0 & CATCHES != 0u32)
+    r.stops = if !layers.is_empty() || catches || all.any(|s| s.group != 0) { all } else { [] }
     if top_is_panel { r.uncover(scene) }
     r.hung = ui.Id.none()
     r.backs = []
@@ -310,3 +312,12 @@ priv fn Root.uncover<Msg>(mut r: Root, scene: ui.Scene<Msg>) {
 
 /// How many groups' last-focused items are remembered.
 priv const GROUPS_KEPT: u64 = 64
+
+/// Swaps Left and Right when the layout is right to left, so code after it can treat Right as
+/// "forward" and Left as "back" whichever way the page reads.
+fn rtl_key(key: ui.KeyIn, rtl: bool) -> ui.KeyIn {
+    if !rtl { return key }
+    if key is ui.KeyIn.Left { return ui.KeyIn.Right }
+    if key is ui.KeyIn.Right { return ui.KeyIn.Left }
+    key
+}

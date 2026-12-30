@@ -1,0 +1,186 @@
+namespace keys
+
+// A shortcut as a value: how it is written in code, kept in a file, read by a person and bound in a view.
+//
+// A shortcut means the key that has this character with Command held, on whatever keyboard the person types with. What makes
+// that true is in layout.blood; here nothing knows of it.
+
+/// One press: a key and what is held with it.
+///
+/// `cmd` is the system's command key: Command on a Mac, Ctrl elsewhere, as `ui` reports it.
+@derive(Copy, Eq, Hash, Show)
+pub struct Chord { key: ui.KeyIn, mods: ui.Mods = ui.Mods {} }
+
+/// The key of the character `c`: `keys.ch('k', cmd: true)`.
+///
+/// Alone it is the character typed (`keys.ch('?')`, `keys.ch('G')`); with a command key held it is the key that has it.
+pub fn ch(c: u32, m: ui.Mods = ui.Mods {}) -> Chord requires c > 32 requires c != 127 { Chord { key: .Char { ch: c }, mods: m } }
+
+/// A key that has a name: `keys.of(.Escape)`, `keys.of(.F { n: 6 }, shift: true)`.
+pub fn of(key: ui.KeyIn, m: ui.Mods = ui.Mods {}) -> Chord { Chord { key, mods: m } }
+
+/// Whether a command key is held: the chord is then no text a field would take.
+fn held(m: ui.Mods) -> bool { m.cmd || m.ctrl || m.opt }
+
+/// One way to write each chord. With a command key held a capital is its letter with Shift;
+/// with none, a character says for itself whether Shift types it.
+fn canon(c: Chord) -> Chord {
+    let .Char { ch } = c.key else { return c }
+    if held(c.mods) {
+        if ch >= 'A' && ch <= 'Z' { return Chord { key: .Char { ch: ch + 32 }, mods: ui.Mods { shift: true, ..c.mods } } }
+        return c
+    }
+    let up = if c.mods.shift && ch >= 'a' && ch <= 'z' { ch - 32 } else { ch }
+    Chord { key: .Char { ch: up } }
+}
+
+fn same(a: Vec<Chord>, b: Vec<Chord>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if canon(a[i]) != canon(b[i]) { return false } }
+    true
+}
+
+/// Whether `a` is the start of the longer `b`.
+priv fn begins(a: Vec<Chord>, b: Vec<Chord>) -> bool { a.len() < b.len() && same(a, [b[i] for i in 0..a.len()]) }
+
+/// The keys that have a name, as a file and a native menu write them.
+const NAMES: [(str, ui.KeyIn); 15] = [
+    ("enter", ui.KeyIn.Enter), ("tab", ui.KeyIn.Tab), ("escape", ui.KeyIn.Escape), ("space", ui.KeyIn.Space),
+    ("backspace", ui.KeyIn.Backspace), ("delete", ui.KeyIn.Delete), ("insert", ui.KeyIn.Insert),
+    ("up", ui.KeyIn.Up), ("down", ui.KeyIn.Down), ("left", ui.KeyIn.Left), ("right", ui.KeyIn.Right),
+    ("home", ui.KeyIn.Home), ("end", ui.KeyIn.End), ("pageup", ui.KeyIn.PageUp), ("pagedown", ui.KeyIn.PageDown),
+]
+
+priv fn key_text(key: ui.KeyIn) -> str {
+    for n in NAMES { if n.1 == key { return n.0.clone() } }
+    match key {
+        ui.KeyIn.F { n } => "f$n",
+        ui.KeyIn.Char { ch } => std.text.from_scalar(ch),
+        _ => "",
+    }
+}
+
+priv fn chord_text(c0: Chord) -> str {
+    let c = canon(c0)
+    let key = c.key
+    let m = c.mods
+    // A capital typed alone is its letter with Shift.
+    if key is .Char { ch } && ch >= 'A' && ch <= 'Z' {
+        key = ui.KeyIn.Char { ch: ch + 32 }
+        m = ui.Mods { shift: true }
+    }
+    let out = ""
+    if m.ctrl { out.push("ctrl+") }
+    if m.opt { out.push("alt+") }
+    if m.shift { out.push("shift+") }
+    if m.cmd { out.push("cmd+") }
+    out.push(key_text(key))
+    out
+}
+
+/// Keys as a file keeps them and `native` takes them: `shift+cmd+k`, a sequence as `g i`, none as "".
+pub fn text(ks: Vec<Chord>) -> str { std.text.join([chord_text(c) for c in ks], " ") }
+
+priv fn read_chord(s: str) -> Option<Chord> {
+    let c = Chord { key: ui.KeyIn.Space }
+    let rest = s.clone()
+    while true {
+        // In `cmd++` the last "+" is the key itself.
+        let cut = rest.find("+") ?? break
+        if cut == 0 || cut + 1 == rest.len() { break }
+        c = match rest[0..cut].clone() {
+            "cmd" => Chord { key: c.key, mods: ui.Mods { cmd: true, ..c.mods } },
+            "alt" => Chord { key: c.key, mods: ui.Mods { opt: true, ..c.mods } },
+            "ctrl" => Chord { key: c.key, mods: ui.Mods { ctrl: true, ..c.mods } },
+            "shift" => Chord { key: c.key, mods: ui.Mods { shift: true, ..c.mods } },
+            _ => return .None,
+        }
+        rest = rest[cut + 1..rest.len()].clone()
+    }
+    for n in NAMES { if n.0 == rest { return .Some(Chord { key: n.1, mods: c.mods }) } }
+    if rest.len() > 1 && rest.starts_with("f") {
+        let n = rest[1..rest.len()].parse_u64() ?? return .None
+        return if n >= 1 && n <= 12 { .Some(Chord { key: .F { n: n.to_u8() }, mods: c.mods }) } else { .None }
+    }
+    if std.text.char_count(rest) != 1 { return .None }
+    let ch = std.text.scalar_at(rest, 0)
+    // A capital is written `shift+g`; Shift with a sign typed alone is the sign it types.
+    if ch >= 'A' && ch <= 'Z' { return .None }
+    if c.mods.shift && !held(c.mods) && !(ch >= 'a' && ch <= 'z') { return .None }
+    .Some(canon(Chord { key: .Char { ch }, mods: c.mods }))
+}
+
+/// Reads what `text` wrote. `.None` for what is no shortcut (`cmd+shfit+k`, `shift+/`, `K`).
+fn read(s: str) -> Option<Vec<Chord>> {
+    let out: Vec<Chord> = []
+    for part in s.split(" ") { if !part.is_empty() { out.push(read_chord(part)?) } }
+    .Some(out)
+}
+
+priv fn key_label(key: ui.KeyIn, mac: bool) -> str {
+    match key {
+        .Tab => if mac { "⇥" } else { "Tab" },
+        .Enter => if mac { "↩" } else { "Enter" },
+        .Escape => if mac { "⎋" } else { "Esc" },
+        .Backspace => if mac { "⌫" } else { "Backspace" },
+        .Delete => if mac { "⌦" } else { "Delete" },
+        .Insert => "Insert",
+        .Space => "Space",
+        .Home => "Home",
+        .End => "End",
+        .PageUp => "Page Up",
+        .PageDown => "Page Down",
+        .Left => "←",
+        .Right => "→",
+        .Up => "↑",
+        .Down => "↓",
+        .Char { ch } => std.text.ascii_upper_str(std.text.from_scalar(ch)),
+        .F { n } => "F$n",
+        .Hotkey { .. } => "",
+    }
+}
+
+/// `label` as a given system writes it: `mac` for the Mac's, else Windows' and Linux's.
+fn label_on(mac: bool, ks: Vec<Chord>) -> str {
+    let all: Vec<str> = []
+    for c0 in ks {
+        let c = canon(c0)
+        let m = c.mods
+        if c.key is .Char { ch } && ch >= 'A' && ch <= 'Z' { m = ui.Mods { shift: true } }
+        let out = ""
+        if mac {
+            if m.ctrl { out.push("⌃") }
+            if m.opt { out.push("⌥") }
+            if m.shift { out.push("⇧") }
+            if m.cmd { out.push("⌘") }
+        } else {
+            if m.ctrl { out.push("Super+") }
+            if m.cmd { out.push("Ctrl+") }
+            if m.opt { out.push("Alt+") }
+            if m.shift { out.push("Shift+") }
+        }
+        out.push(key_label(c.key, mac))
+        all.push(out)
+    }
+    std.text.join(all, " ")
+}
+
+/// Keys as the person reads them on this system: "⇧⌘K" on a Mac, "Ctrl+Shift+K" elsewhere, a sequence as "G I", none as "".
+///
+/// Say it wherever a shortcut is shown, and in a control's name, which a screen reader reads.
+pub fn label(ks: Vec<Chord>) -> str {
+    let said = label_on(std.os.target() == .MacOs, ks)
+    if std.os.target() == .Windows { said.replace("Super+", "Win+") } else { said }
+}
+
+/// Sends `msg` when `c` is pressed: in the window, or in the container it is declared in while a dialog covers the rest.
+///
+/// A field that is typed in keeps its letters and its own keys. The first one declared for a key is the one that hears it.
+///
+///     keys.on(mut v, keys.ch('k', cmd: true), Msg.Search)
+pub fn on<Msg: std.Clone>(mut v: ui.View<Msg>, c0: Chord, msg: Msg) {
+    let c = canon(c0)
+    v.key(c.key, c.mods, msg.clone())
+    // A character typed alone may need Shift or not: which is the keyboard's to say.
+    if c.key is .Char { .. } && !held(c.mods) { v.key(c.key, ui.Mods { shift: true }, msg.clone()) }
+}

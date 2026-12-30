@@ -1,0 +1,86 @@
+namespace small
+
+// A mail program's shortcuts, with no components: what the page of `keys` shows, and its tests.
+
+// sample: table
+pub enum KeyMsg { Search, Inbox, Archive, Keys { m: keys.MapMsg } }
+
+pub struct Mail { keys: keys.Map = keys.Map {}, picked: Option<u64> = .None, did: str = "" }
+
+/// All this window does from the keyboard.
+pub fn actions(a: Mail) -> Vec<keys.Action<KeyMsg>> {
+    [
+        keys.Action { id: "search", title: "Search", keys: [keys.ch('k', cmd: true)], send: .Some(KeyMsg.Search) },
+        keys.Action { id: "inbox", title: "Go to Inbox", keys: [keys.ch('g'), keys.ch('i')], send: .Some(KeyMsg.Inbox) },
+        // With no letter picked there is nothing to archive, and E does nothing.
+        keys.Action { id: "archive", title: "Archive", keys: [keys.ch('e')], send: if a.picked is .Some(_) { .Some(KeyMsg.Archive) } else { .None } },
+    ]
+}
+// end
+
+pub fn mail_draw(a: Mail, mut v: ui.View<KeyMsg>) {
+    // sample: bind
+    keys.bind(mut v, actions(a), a.keys, { move m => KeyMsg.Keys { m } })
+    // end
+    // sample: hint
+    v.button("search", "Search ${a.keys.hint(actions(a), "search")}", KeyMsg.Search)
+    // end
+}
+
+pub fn mail_update(mut a: Mail, move msg: KeyMsg, mut c: ui.Cmds<KeyMsg>) {
+    match move msg {
+        KeyMsg.Search => a.did = "search"
+        KeyMsg.Inbox => a.did = "inbox"
+        KeyMsg.Archive => a.did = "archive"
+        // sample: update
+        KeyMsg.Keys { m } => {
+            let all = actions(a)
+            let changed = a.keys.on(move m, all, mut c, { move m => KeyMsg.Keys { m } })
+            if changed { a.did = a.keys.file() }    // the text of a file: keep it where your app keeps things
+        }
+        // end
+    }
+}
+
+// sample: one
+/// One key, with no table.
+pub fn one_key(mut v: ui.View<KeyMsg>) { keys.on(mut v, keys.ch('f', cmd: true), KeyMsg.Search) }
+// end
+
+impl ui.App<KeyMsg> for Mail {
+    fn draw(a: Mail, mut v: ui.View<KeyMsg>) { v.col("root", ui.Box {}) { mut v => mail_draw(a, mut v); one_key(mut v) } }
+    fn on(mut a: Mail, msg: KeyMsg, mut c: ui.Cmds<KeyMsg>) { mail_update(mut a, msg.clone(), mut c) }
+}
+
+test "the table's keys do its actions, one key at a time or two, and what cannot be done does nothing" {
+    let p: probe.Page<Mail, KeyMsg> = probe.open(Mail {}, 300.0, 200.0)
+    p.chord(.Char { ch: 'k' }, ui.Mods { cmd: true })
+    assert p.app.state.did == "search"
+    p.key(.Char { ch: 'g' })
+    p.key(.Char { ch: 'i' })
+    assert p.app.state.did == "inbox"
+    p.key(.Char { ch: 'e' })
+    assert p.app.state.did == "inbox"
+    p.chord(.Char { ch: 'f' }, ui.Mods { cmd: true })
+    assert p.app.state.did == "search"
+}
+
+test "what the person changed is a file, and comes back from it" {
+    let a = Mail {}
+    // sample: file
+    a.keys.set("search", [keys.ch('p', cmd: true, shift: true)])
+    let text = a.keys.file()
+    // and the next time the app starts
+    let again = keys.Map {}
+    again.load(text)
+    assert again.of(actions(a)[0]) == [keys.ch('p', cmd: true, shift: true)]
+    // end
+    assert text == "search\tshift+cmd+p\n"
+}
+
+// sample: clashes
+test "no two actions have the same keys, and none has the system's" {
+    let a = Mail { picked: .Some(1) }
+    for x in actions(a) { assert a.keys.refuses(actions(a), x.id, x.keys) == "" }
+}
+// end

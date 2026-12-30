@@ -49,14 +49,14 @@ function Parts($from, [string]$kind) {
   $c = if ($kind) { [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::$kind) } else { [Windows.Automation.Condition]::TrueCondition }
   $from.FindAll([Windows.Automation.TreeScope]::Descendants, $c)
 }
-# By its own name, or by the words drawn within it, wherever those stand in the tree.
+# By its own name, by the words the kit gives it as a value, which Windows has as its help text, or by the words drawn within it.
 function Named([string]$kind, [string]$name) {
   foreach ($i in 1..10) {
     $all = @(Parts $script:page $kind); $words = @(Parts $script:page 'Text' | Where-Object { $_.Current.Name -eq $name } | ForEach-Object { $_.Current.BoundingRectangle })
-    foreach ($e in $all) { $b = $e.Current.BoundingRectangle; if ($e.Current.Name -eq $name -or @($words | Where-Object { $b.Contains($_) }).Count) { return $e } }
+    foreach ($e in $all) { $b = $e.Current.BoundingRectangle; if ($e.Current.Name -eq $name -or $e.Current.HelpText -eq $name -or @($words | Where-Object { $b.Contains($_) }).Count) { return $e } }
     Start-Sleep -Milliseconds 300
   }
-  throw "nothing of the kind $kind is named $name; there are: $(@($all | ForEach-Object { "'$($_.Current.Name)' $($_.Current.BoundingRectangle)" }) -join '; '); its words: $($words -join '; ')"
+  throw "nothing of the kind $kind is named $name; there are: $(@($all | ForEach-Object { "'$($_.Current.Name)' '$($_.Current.HelpText)' $($_.Current.BoundingRectangle)" }) -join '; '); its words: $($words -join '; ')"
 }
 function Value-Of($e) { $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
 function Toggled($e) { "$($e.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }

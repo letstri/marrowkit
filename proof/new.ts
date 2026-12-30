@@ -141,10 +141,14 @@ fn draw(_w: u64, times: u64, mut v: ui.View<u64>) { v.label("$times") }
 const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => !/^\.(git|blood)\//.test(f)).sort().map((f) => [f, /\.(blood|lock)$/.test(f) ? read(join(dir, f)) : ""])
 
 const hand = windowed(tmp, "by_hand", hello)
-run(["blood", "toolchain", "use", "0.0.25"], hand, env)
+// Another Blood is stood in for by its answer, since Blood installs none older than itself on a machine that has it not.
+const other_blood = join(tmp, "other-blood")
+mkdirSync(other_blood)
+writeFileSync(join(other_blood, "blood"), `#!/bin/sh\n[ "$*" != --version ] || { echo "blood 0.0.25"; exit; }\nexec '${run(["sh", "-c", "command -v blood"]).trim()}' "$@"\n`, { mode: 0o755 })
+env.PATH = other_blood + ":" + process.env.PATH
 const stale = marrow(hand, "add", "button")
+delete env.PATH
 holds("an app on another Blood is told so, and nothing is changed", stale.code === 2 && stale.out.includes(`made with Blood ${pin}, and this app runs 0.0.25`) && stale.out.includes(`next: blood toolchain use ${pin}`) && !existsSync(join(hand, "kit")), stale.out)
-run(["blood", "toolchain", "use", pin], hand, env)
 const first = marrow(hand, "add", "button", "dialog")
 holds("an app of blood new gets components", first.code === 0 && read(join(hand, "kit/button.blood")).startsWith("namespace by_hand\n") && !existsSync(join(hand, "ship.blood")), first.out)
 holds("they are of the commit marrow is of", read(join(hand, "package.lock")).includes(rev))

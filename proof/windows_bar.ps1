@@ -120,13 +120,29 @@ function TitleBar {
     Pull ($o.L + 400) ($o.T + 20) 30 20
     Same 'it is dragged' (([Win]::Outer($h)).L - $o.L) 30
   }
+  Step 'to the system''s bar while it runs, at the same place, and back' {
+    $o = [Win]::Outer($h); Tell 'system'; Start-Sleep 2
+    $w = [IntPtr][long]([regex]::Match((Now), 'hwnd=(\d+)').Groups[1].Value); $n = [Win]::Outer($w)
+    Told 'shown=true top=0.0 right=0.0 buttons=false'
+    $edge = [Win]::Inner($w).T - $n.T; if ($edge -lt 25 -or $edge -gt 40) { throw "the page begins $edge under the top" }
+    Same 'its place' "$($n.L),$($n.T)" "$($o.L),$($o.T)"; Shot (Join-Path $out 'live-system.png')
+    Tell 'own'; Start-Sleep 2; $script:h = [IntPtr][long]([regex]::Match((Now), 'hwnd=(\d+)').Groups[1].Value)
+    Told 'shown=false top=44.0 right=138.0 buttons=false'
+    $n = [Win]::Outer($h); Same 'the page' ([Win]::Inner($h)) $n; Same 'its place' "$($n.L),$($n.T)" "$($o.L),$($o.T)"; Shot (Join-Path $out 'live-own.png')
+  }
   Step 'the screen alone, and back' {
     Tell 'own'; Tell 'zoom'; Tell 'zoom'; $o = [Win]::Outer($h); Tell 'full'; Told 'full=true'; Shot (Join-Path $out 'own-full.png'); Tell 'full'; Told 'full=false'; Same 'where it was' ([Win]::Outer($h)) $o
   }
   Step 'minimised, to the front, closed' {
     Tell 'minimise'; Same 'small' ([Win]::IsIconic($h)) 'True'
     Tell 'front'; Same 'small' ([Win]::IsIconic($h)) 'False'; Same 'in front' ([Win]::GetForegroundWindow() -eq $h) 'True'
-    Tell 'close'; Start-Sleep 2; $app.Refresh(); Same 'ended' $app.HasExited 'True'
+    $script:last = [Win]::Outer($h); Tell 'close'; Start-Sleep 2; $app.Refresh(); Same 'ended' $app.HasExited 'True'
+  }
+  Step 'opened again, it is where it was' {
+    $o = $script:last; Remove-Item (Join-Path $env:BAR 'now') -ErrorAction Ignore
+    $p = Start-Process $exe -ArgumentList 'own', 'dark' -PassThru; Start-Sleep 6
+    $w = [IntPtr][long]([regex]::Match((Now), 'hwnd=(\d+)').Groups[1].Value); $n = [Win]::Outer($w); $p | Stop-Process -Force
+    Same 'its place' "$n" "$o"
   }
   Step 'light' {
     Remove-Item (Join-Path $env:BAR 'now') -ErrorAction Ignore

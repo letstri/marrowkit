@@ -3,7 +3,7 @@ namespace tasks
 // The entry that runs an app: the window, the loop, and everything the kit needs wired.
 //
 //     pub fn main() -> u8 {
-//         provide { ui.WindowHost } { run("Notes", 480.0, 520.0, App {}, draw, update) }
+//         provide { Desktop } { run("Notes", 480.0, 520.0, App {}, draw, update) }
 //     }
 //
 // `run` opens the window, keeps the `prim.Root` (focus, the ring, the
@@ -13,6 +13,10 @@ namespace tasks
 // is all of it in order.
 //
 // Read `run`, then `run_each`, then `host_on`, `host_under` and `host_over`.
+
+/// What `run` needs of the system: a window, and the keyboard the person types with, by which a shortcut is the same key
+/// on every layout.
+pub bundle Desktop = { ui.WindowHost, keys.Keyboard }
 
 /// What `run` can be told besides the app.
 pub struct RunOpts {
@@ -31,6 +35,8 @@ pub struct RunOpts {
     /// The close button only asks: the app hears `prim.RootMsg.CloseAsked` (to ask about unsaved
     /// changes, say) and ends the loop itself with `Turn.quit`. Left false, the button closes.
     ask_close: bool = false
+    /// The window opens with the app's own title bar (`Turn.own_bar`).
+    own_bar: bool = false
 }
 
 /// The app's state with what the entry keeps beside it.
@@ -49,6 +55,11 @@ struct Hosted<S, Msg> {
     batch: u64 = 0,
     /// File descriptors the loop also wakes for (`Turn.fds`).
     fds: Vec<i32> = [],
+    /// The layout of the keyboard, read again when the person switches it.
+    keyboard: keys.Layout = keys.Layout {},
+    /// Whether the app draws the title bar, and the window's size for one that opens anew.
+    own_bar: bool = false,
+    size: ui.Size = ui.Size { w: 0.0, h: 0.0 },
 }
 
 /// What the app's own code does once a turn (`run_each`), and what it asks of the loop.
@@ -79,12 +90,15 @@ pub struct Turn<Msg> {
     /// a later turn says otherwise.
     still: bool = false,
     bars: bool = false,
+    /// The app draws the title bar itself (`native.System.title_bar`, any but `.Shown`). Windows gives a window its frame as it
+    /// opens, so there another value here opens the window anew, at the same size. Elsewhere it changes nothing.
+    own_bar: bool = false,
     /// The look. It starts as `RunOpts.theme`; write another here to change it while the app runs.
     theme: Theme,
 }
 
-/// The one window's id.
-priv const RUN_WINDOW: u64 = 0
+/// The one window's id. A window of Windows with the app's own title bar is another one than that with the system's.
+priv fn run_window(own_bar: bool) -> u64 { if own_bar && std.os.target() is .Windows { 1 } else { 0 } }
 
 /// Runs an app in one window until it is closed. Returns 0, or 2 when the window did not open.
 ///
@@ -101,7 +115,7 @@ pub fn run<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> (),
     on: |mut S, move Msg, mut prim.Root, mut ui.Cmds<Msg>| -> (),
     o: RunOpts = RunOpts {},
-) -> u8 needs { ui.WindowHost } {
+) -> u8 needs { Desktop } {
     run_each(title, w, h, move state, { a, mut v, t, r => draw(a, mut v, t, r) }, { mut a, move m, mut rr, mut c => on(mut a, move m, mut rr, mut c) }, { mut _a, mut _turn => () }, o)
 }
 
@@ -117,18 +131,19 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     on: |mut S, move Msg, mut prim.Root, mut ui.Cmds<Msg>| -> (),
     each: |mut S, mut Turn<Msg>| -> (),
     o: RunOpts = RunOpts {},
-) -> u8 needs { ui.WindowHost } {
+) -> u8 needs { Desktop } {
     let r = ui.app.Runner.open<u64, Msg>()
     defer r.close()
     for f in o.fonts { r.font(f.0, f.1) }
-    let host = Hosted<S, Msg> { app: move state, theme: o.theme, base: o.theme }
+    let host = Hosted<S, Msg> { app: move state, theme: o.theme, base: o.theme, own_bar: o.own_bar, size: ui.Size { w, h } }
+    let _ = host.keyboard.follow()
     let pasted: Option<str> = .None
     // Each turn: `next` draws, and hands what the person did to `host_on`. Messages found after
     // the last frame come in by a timer that is due at once, so `on` is called in one place.
     while r.next(mut host, { hh, mut sh =>
         let origin: Option<ui.app.Point> = if o.x is .Some(x) && o.y is .Some(y) { .Some(ui.app.Point { x, y }) } else { .None }
-        let kind = ui.app.WindowKind.Standard { initial_size: ui.Size { w, h }, initial_origin: origin, close: if o.ask_close { .Ask } else { .Close } }
-        sh.window_with(RUN_WINDOW, title, ui.app.WindowSpec { kind, theme: if hh.base.is_dark() { .Dark } else { .Light } })
+        let kind = ui.app.WindowKind.Standard { initial_size: hh.size, initial_origin: origin, toolbar: if run_window(hh.own_bar) == 1 { .Unified {} } else { .None }, close: if o.ask_close { .Ask } else { .Close } }
+        sh.window_with(run_window(hh.own_bar), title, ui.app.WindowSpec { kind, theme: if hh.base.is_dark() { .Dark } else { .Light } })
         if o.ask_close { sh.on_close(prim.Rooted.root<Msg>(prim.RootMsg.CloseAsked)) }
         if !hh.pending.is_empty() { sh.at("kit", hh.batch, prim.Rooted.root<Msg>(prim.RootMsg.Deliver { batch: hh.batch })) }
         // A descriptor that can be read only wakes the loop: `each` then does the reading.
@@ -138,20 +153,27 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         let root = host_under(mut v, hh.root, hh.theme)
         draw(hh.app, mut v, hh.theme, hh.root)
         host_over(mut v, hh.root, hh.theme)
+        keys.latin(mut v, hh.keyboard)
         v.end(move root)
     }, { mut hh, move m, mut c => host_on(mut hh, move m, mut c, { mut a, move m2, mut rr, mut c2 => on(mut a, move m2, mut rr, mut c2) }) }) {
         let now = std.perf.now_ns().to_i64()
         // The app's own work.
-        let size = r.window(RUN_WINDOW) ?? ui.WindowInfo {}
-        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(RUN_WINDOW), w: size.w, h: size.h, fds: host.fds.clone(), theme: host.base, still: host.root.still, bars: host.root.scrolls.always }
+        let window = run_window(host.own_bar)
+        let size = r.window(window) ?? ui.WindowInfo {}
+        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(window), w: size.w, h: size.h, fds: host.fds.clone(), theme: host.base, own_bar: host.own_bar, still: host.root.still, bars: host.root.scrolls.always }
         pasted = .None
         each(mut host.app, mut turn)
         host.fds = turn.fds.clone()
         host.base = turn.theme
         host.root.scrolls.always = turn.bars
+        host.own_bar = turn.own_bar
+        if run_window(host.own_bar) != window {
+            if size.w > 0.0 && size.h > 0.0 { host.size = ui.Size { w: size.w, h: size.h } }
+            r.wake_now()
+        }
 
         // The root reads the frame: where the keyboard is, what closes, what a screen reader is told.
-        let .Some(ix) = r.find_slot(RUN_WINDOW) else { continue }
+        let .Some(ix) = r.find_slot(window) else { continue }
         let out = prim.FrameOut {}
         let layers: Vec<prim.Layer<Msg>> = []
         if move r.take_slot(ix) is .Some(lw) {
@@ -177,11 +199,12 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
             host.batch += 1
             r.wake_now()
         }
-        if out.again || turn.redraw || pasted is .Some(_) { r.invalidate(RUN_WINDOW) }
+        let switched = host.keyboard.follow()
+        if out.again || turn.redraw || switched || pasted is .Some(_) { r.invalidate(window) }
         // Something drawn asked for a frame at a time of its own (`prim.wake_at`).
         let wait = out.wait_ms(turn.wait_ms)
         if host.root.wake > 0 {
-            if host.root.wake <= now { r.invalidate(RUN_WINDOW) }
+            if host.root.wake <= now { r.invalidate(window) }
             wait = std.num.min(wait, (std.num.max(host.root.wake - now, 0) / 1000000).to_u64() + 1)
         }
         r.set_idle_wait_ms(wait)
@@ -219,6 +242,7 @@ fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, Msg>
     let root = host_under(mut v, h.root, h.theme)
     draw(h.app, mut v, h.theme, h.root)
     host_over(mut v, h.root, h.theme)
+    keys.latin(mut v, h.keyboard)
     v.end(move root)
 }
 

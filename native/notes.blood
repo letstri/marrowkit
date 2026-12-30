@@ -9,25 +9,36 @@ pub struct Note<Msg> {
     title: str = "",
     text: str = "",
     sound: bool = false,
+    /// The path of a picture shown beside the text. "" for none.
+    picture: str = "",
+    /// How many seconds from now it is shown, also when the app has ended by then.
+    /// On Linux it is shown only while the app still runs.
+    after_s: u32 = 0,
     /// The message sent when it is pressed. The app comes to the front first.
     press: Option<Msg> = .None,
-    /// Up to four buttons under it.
+    /// Up to four buttons under it. One that takes a reply opens a field to write in.
     buttons: Vec<Button<Msg>> = [],
 }
 
 /// A button of a notification.
 pub struct Button<Msg> {
     title: str = "",
+    /// It takes an answer in words, which is `System.reply` while `send` is in `update`. A Mac's; elsewhere it is a plain button.
+    reply: bool = false,
     send: Msg,
 }
 
-/// Shows a notification. The first one asks the person whether the app may, and macOS asks it once.
-/// One that is not shown comes back as `Event.NotShown`.
+/// Shows a notification. The first one asks the person whether the app may, and macOS asks it once, in a banner that is easy to
+/// miss. One that is not shown comes back as `Event.NotShown`, which says why, and whether `note_settings` is the way out.
 ///
-/// On a Mac only a packaged app can: one run from source gets `NotShown`.
+/// One pressed after the app was started again, or that started it, has no message here any more: it is `Event.NotePressed`.
+/// On a Mac only a packaged app can show them: one run from source gets `NotShown`.
 pub fn System.notify<Msg>(mut s: System<Msg>, move n: Note<Msg>) { ask_for(mut s, .Notify { n: move n }) }
 
-/// Takes a notification away, shown or waiting in the list.
+/// Opens the page of the system's settings where the person allows this app's notifications.
+pub fn System.note_settings<Msg>(mut s: System<Msg>) { ask_for(mut s, .NoteSettings) }
+
+/// Takes a notification away, shown, waiting in the list or still to come. "" takes all of the app's away.
 pub fn System.take_back<Msg>(mut s: System<Msg>, id: str) { ask_for(mut s, .TakeBack { id: id.clone() }) }
 
 /// Shows a few characters on the app's icon in the Dock, "" for none.
@@ -36,8 +47,9 @@ pub fn System.badge<Msg>(mut s: System<Msg>, text: str) { ask_for(mut s, .Badge 
 /// Shows on the app's icon how much of something is done, from 0.0 to 1.0. `.None` takes it away.
 pub fn System.progress<Msg>(mut s: System<Msg>, done: Option<f32>) { ask_for(mut s, .Progress { done }) }
 
-/// Has the icon in the Dock bounce once, when another app is in front.
-pub fn System.attention<Msg>(mut s: System<Msg>) { ask_for(mut s, .Attention) }
+/// Has the icon in the Dock bounce once, or with `insist` until the person comes. The app in front has their attention
+/// already, and for it nothing happens. On Windows its button in the taskbar flashes, and on Linux the app is marked in the dock or the list of windows.
+pub fn System.attention<Msg>(mut s: System<Msg>, insist: bool = false) { ask_for(mut s, .Attention { insist }) }
 
 /// Remembers `n` as shown, so that a press finds its message. The newest 64 are remembered.
 priv fn remember<Msg: std.Clone + std.Storable>(mut notes: Vec<Note<Msg>>, n: Note<Msg>) {
@@ -47,7 +59,7 @@ priv fn remember<Msg: std.Clone + std.Storable>(mut notes: Vec<Note<Msg>>, n: No
 }
 priv fn forget<Msg>(mut notes: Vec<Note<Msg>>, id: str) {
     let i: u64 = 0
-    while i < notes.len() { if notes[i].id == id { drop_at(mut notes, i) } else { i += 1 } }
+    while i < notes.len() { if id.is_empty() || notes[i].id == id { drop_at(mut notes, i) } else { i += 1 } }
 }
 
 /// The message of a press on the notification `id`: its own, or that of the button `button`.
@@ -60,6 +72,15 @@ priv fn pressed<Msg: std.Clone + std.Storable>(notes: [Note<Msg>], id: str, butt
     .None
 }
 
+/// A notification was pressed, on its button `button` or beside them. `reply` is what was written.
+priv fn note_pressed<Msg: std.Clone + std.Storable>(mut o: Own<Msg>, id: str, button: Option<i64>, reply: str, mut out: Turn<Msg>) {
+    if !o.notes.any(|n| n.id == id) {
+        event(mut out, .NotePressed { id: id.clone(), button: if button is .Some(b) && b >= 0 { .Some(b.to_u64()) } else { .None }, reply: reply.clone() })
+        return
+    }
+    if pressed(o.notes, id, button) is .Some(m) { o.answers.push(Answer<Msg> { send: move m, reply: reply.clone() }) }
+}
+
 /// macOS's centre of notifications, or 0 for a program that is not a packaged app, which it would stop.
 priv fn note_center() -> u64 needs { Desk } {
     if msg(msg(class("NSBundle"), "mainBundle"), "bundleIdentifier") == 0 { return 0 }
@@ -69,13 +90,49 @@ priv fn note_center() -> u64 needs { Desk } {
     c
 }
 
-/// Asks whether the app may show notifications. The answer comes as `answer`, and `mac_note` follows.
+// A notification is shown in three steps, each answered later: what the person allows is read ("settings"); if they were never
+// asked, they are ("answer"); then it is handed over, and macOS says what was wrong with it ("added").
+
+/// Reads what the person allows. False where there is nobody to ask.
 priv fn mac_ask_note(number: u64) -> bool needs { Desk } {
     let c = note_center()
     if c == 0 { return false }
-    // A badge (1), a sound (2) and a banner (4).
-    let _ = ask(c, "requestAuthorizationWithOptions:completionHandler:", With { a: 7, b: block(number) })
+    tell(c, "getNotificationSettingsWithCompletionHandler:", block(number, "settings"))
     true
+}
+
+/// Goes on with the notification `n` once macOS answered `step`. Answers whether it is done with, shown or not.
+priv fn mac_note_step<Msg>(n: Note<Msg>, number: u64, step: str, said: u64, mut tried: bool, mut out: Turn<Msg>) -> bool needs { Desk } {
+    let c = note_center()
+    if step == "added" {
+        // Nothing is said when all is well, else the reason in words.
+        if said != 0 { event(mut out, .NotShown { id: n.id.clone(), why: text_of(said), settings: false }) }
+        return true
+    }
+    let status = number_of(said)
+    if step == "answer" && status == 0 {
+        // No is also what comes when macOS did not ask at all. The settings tell the two apart.
+        tried = true
+        tell(c, "getNotificationSettingsWithCompletionHandler:", block(number, "settings"))
+        return false
+    }
+    // 0 is that the person was never asked, 1 that they said no, and more that they said yes in one way or another.
+    if step == "settings" && status == 0 && !tried {
+        // A badge (1), a sound (2) and a banner (4).
+        let _ = ask(c, "requestAuthorizationWithOptions:completionHandler:", With { a: 7, b: block(number) })
+        return false
+    }
+    if step == "settings" && status < 2 {
+        event(mut out, .NotShown { id: n.id.clone(), why: if status == 1 { "notifications are not allowed for this app" } else { "macOS did not ask whether the app may" }, settings: true })
+        return true
+    }
+    mac_note(n, block(number, "added"))
+    false
+}
+
+priv fn mac_note_settings(id: str) needs { Desk } {
+    let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=$id"
+    tell(msg(class("NSWorkspace"), "sharedWorkspace"), "openURL:", msg(class("NSURL"), "URLWithString:", ns(page)))
 }
 
 /// What is handed to macOS for a notification: its request.
@@ -85,26 +142,44 @@ priv fn mac_request<Msg>(n: Note<Msg>) -> u64 needs { Desk } {
     tell(c, "setBody:", ns(n.text))
     if n.sound { tell(c, "setSound:", msg(class("UNNotificationSound"), "defaultSound")) }
     if !n.buttons.is_empty() { tell(c, "setCategoryIdentifier:", ns(kind_of_buttons(n))) }
-    ask(class("UNNotificationRequest"), "requestWithIdentifier:content:trigger:", With { a: ns(n.id), b: c })
+    if !n.picture.is_empty() {
+        let one = mac_attached(n.picture)
+        if one != 0 { tell(c, "setAttachments:", msg(class("NSArray"), "arrayWithObject:", one)) }
+    }
+    let later = if n.after_s == 0 { 0 } else { ask(class("UNTimeIntervalNotificationTrigger"), "triggerWithTimeInterval:repeats:", With { r: NsRect { x: n.after_s.to_f64() } }) }
+    ask(class("UNNotificationRequest"), "requestWithIdentifier:content:trigger:", With { a: ns(n.id), b: c, c: later })
+}
+
+/// The picture at `path` as a notification takes it, or 0. macOS moves the file it is given, so it is given a copy.
+priv fn mac_attached(path: str) -> u64 needs { Desk } {
+    let files = msg(class("NSFileManager"), "defaultManager")
+    let name = text_of(msg(msg(class("NSUUID"), "UUID"), "UUIDString"))
+    let copy = "${text_of(msg(msg(files, "temporaryDirectory"), "path"))}/$name.${text_of(msg(ns(path), "pathExtension"))}"
+    if ask(files, "copyItemAtPath:toPath:error:", With { a: ns(path), b: ns(copy) }) & 0xFF == 0 { return 0 }
+    ask(class("UNNotificationAttachment"), "attachmentWithIdentifier:URL:options:error:", With { a: ns(name), b: file_url(copy) })
 }
 
 /// macOS knows buttons as a kind of notification, named here by their titles.
 priv fn kind_of_buttons<Msg>(n: Note<Msg>) -> str {
     let out = "buttons"
-    for b in n.buttons { out.push("\n${b.title}") }
+    for b in n.buttons { out.push("\n${if b.reply { "reply " } else { "" }}${b.title}") }
     out
 }
 
 priv fn mac_buttons<Msg>(n: Note<Msg>) -> u64 needs { Desk } {
     let all = list()
     for i in 0..n.buttons.len() {
-        // 4 is UNNotificationActionOptionForeground: the app comes to the front.
-        tell(all, "addObject:", ask(class("UNNotificationAction"), "actionWithIdentifier:title:options:", With { a: ns("$i"), b: ns(n.buttons[i].title), c: 4 }))
+        let title = ns(n.buttons[i].title)
+        // 4 is UNNotificationActionOptionForeground: the app comes to the front. A reply leaves the person where they are.
+        tell(all, "addObject:", if n.buttons[i].reply {
+            let name = "actionWithIdentifier:title:options:textInputButtonTitle:textInputPlaceholder:"
+            Desk.send_event(class("UNTextInputNotificationAction"), sel(name), ns("$i"), title, 0, title, ns(""), 0, 0.0, 0.0, 0.0, 0.0)
+        } else { ask(class("UNNotificationAction"), "actionWithIdentifier:title:options:", With { a: ns("$i"), b: title, c: 4 }) })
     }
     ask(class("UNNotificationCategory"), "categoryWithIdentifier:actions:intentIdentifiers:options:", With { a: ns(kind_of_buttons(n)), b: all, c: list() })
 }
 
-priv fn mac_note<Msg>(n: Note<Msg>) needs { Desk } {
+priv fn mac_note<Msg>(n: Note<Msg>, done: u64) needs { Desk } {
     let c = note_center()
     if !n.buttons.is_empty() {
         let kinds = kept("kinds")
@@ -112,11 +187,16 @@ priv fn mac_note<Msg>(n: Note<Msg>) needs { Desk } {
         tell(kinds, "setObject:forKey:", mac_buttons(n), ns(kind_of_buttons(n)))
         tell(c, "setNotificationCategories:", msg(class("NSSet"), "setWithArray:", msg(kinds, "allValues")))
     }
-    tell(c, "addNotificationRequest:withCompletionHandler:", mac_request(n))
+    tell(c, "addNotificationRequest:withCompletionHandler:", mac_request(n), done)
 }
 
 priv fn mac_take_back(id: str) needs { Desk } {
     let c = note_center()
+    if id.is_empty() {
+        tell(c, "removeAllDeliveredNotifications")
+        tell(c, "removeAllPendingNotificationRequests")
+        return
+    }
     let ids = msg(class("NSArray"), "arrayWithObject:", ns(id))
     tell(c, "removeDeliveredNotificationsWithIdentifiers:", ids)
     tell(c, "removePendingNotificationRequestsWithIdentifiers:", ids)

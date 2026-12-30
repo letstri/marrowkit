@@ -1,0 +1,148 @@
+namespace valid
+
+// Rules for values that come from outside: typed text, a file, an argument, an answer of a server.
+//
+// A rule is a function that gives the value, typed, or fails with `Why`: the reason as a code.
+// `words` says a reason in English. There is no schema: the shape of the data is the app's own
+// struct, and Blood's types, `@derive(std.Json)` and `match` already say it.
+//
+// Read in this order: `Why` and `words`; the rules (`text`, `whole`, `real`, `within`, `one_of`,
+// `is_alphanumeric`); then `take` and `in_words`, which gather every reason of a struct at once,
+// each under the app's own name for the field.
+
+/// Why a value was refused. No rule here puts the value in it.
+@derive(Eq, Show)
+pub enum Why {
+    /// Nothing was given where something has to be.
+    Needed,
+    /// Text of fewer than `least` characters, or more than `most`.
+    Short { least: u64 },
+    Long { most: u64 },
+    /// Text that holds a control character.
+    NotPlain,
+    /// Text that is not a number, where one was asked for.
+    NotNumber,
+    /// A number under `least`, or over `most`. Each is the bound as text.
+    Low { least: str },
+    High { most: str },
+    /// Not one of `these`.
+    NotOf { these: Vec<str> },
+    /// A reason in the app's own words. Keep a secret that was refused out of them.
+    Said(str),
+}
+
+/// A reason in English, as a sentence a person can read under a field.
+///
+/// For other words, or another language, the app has a function of its own that answers the reasons
+/// it wants to say differently and hands the rest to this one.
+pub fn words(w: Why) -> str {
+    match w {
+        .Needed => "This is needed.",
+        .Short { least } => if least == 1 { "At least 1 character." } else { "At least $least characters." },
+        .Long { most } => if most == 1 { "At most 1 character." } else { "At most $most characters." },
+        .NotPlain => "Plain text only, with no control characters.",
+        .NotNumber => "That is not a number.",
+        .Low { least } => "At least $least.",
+        .High { most } => "At most $most.",
+        .NotOf { these } => "One of: ${std.text.join(these, ", ")}.",
+        .Said(s) => s.clone(),
+    }
+}
+
+/// How long text may be, in characters. `lines` lets it hold line breaks and tabs. With `trim`
+/// the spaces round it are not counted and not given back.
+@derive(Copy)
+pub struct Text { least: u64 = 1, most: u64 = 1024, lines: bool = false, trim: bool = true }
+
+/// Text of a length, with no control character: `text(name, least: 3, most: 20)`.
+///
+/// It needs something unless `least` is 0. Text longer than four bytes a character of `most` is
+/// refused before it is read.
+pub fn text(s: str, o: Text = Text {}) -> str fails { Why } {
+    let t = if o.trim { s.trim() } else { s.clone() }
+    if t.len() > o.most.saturating_mul(4) { fail .Long { most: o.most } }
+    if t.is_empty() && o.least > 0 { fail .Needed }
+    let n = 0u64
+    for c in t.chars() {
+        if (c < 32 && !(o.lines && (c == 10 || c == 9 || c == 13))) || (c >= 127 && c < 160) { fail .NotPlain }
+        n += 1
+    }
+    if n < o.least { fail .Short { least: o.least } }
+    if n > o.most { fail .Long { most: o.most } }
+    t
+}
+
+/// A whole number typed as text, from `least` to `most`: digits alone, with spaces round them.
+pub fn whole(s: str, least: u64, most: u64) -> u64 fails { Why } {
+    let t = typed(s)?
+    for i in 0..t.len() { if !std.text.is_ascii_digit(t.byte(i)) { fail .NotNumber } }
+    let n = try { std.num.parse_u64(t)? } catch { std.Malformed { .. } => fail .NotNumber, std.Overflow { .. } => fail .High { most: "$most" } }
+    within(n, least, most)?
+}
+
+/// A number typed as text, from `least` to `most`: "0.5", "-2", "1e3". Never NaN or infinite.
+pub fn real(s: str, least: f64, most: f64) -> f64 fails { Why } {
+    let t = typed(s)?
+    let x = try { std.num.parse_f64(t)? } catch { std.Malformed { .. } => fail .NotNumber }
+    if !std.f64.is_finite(x) { fail .NotNumber }
+    within(x, least, most)?
+}
+
+/// The text of a number, trimmed. No number a person types is longer than 64 bytes.
+priv fn typed(s: str) -> str fails { Why } {
+    let t = s.trim()
+    if t.is_empty() { fail .Needed }
+    if t.len() > 64 { fail .NotNumber }
+    t
+}
+
+/// A number that is one already, from `least` to `most`: a value of a file, a length, a count.
+pub fn within<T: std.Ord + std.Show + std.Clone>(n: T, least: T, most: T) -> T fails { Why } {
+    // Asked this way round, NaN is refused.
+    if !(n >= least) { fail .Low { least: bound("$least") } }
+    if !(n <= most) { fail .High { most: bound("$most") } }
+    n.clone()
+}
+
+/// A bound as a person writes it: "1", not "1.0".
+priv fn bound(s: str) -> str { if s.ends_with(".0") { s[0..s.len() - 2].clone() } else { s.clone() } }
+
+/// Which of `these` the text is, counted from 0.
+pub fn one_of(s: str, these: [str]) -> u64 fails { Why } {
+    for i in 0..these.len() { if these[i] == s { return i } }
+    let all: Vec<str> = []
+    for t in these { all.push(t.clone()) }
+    fail .NotOf { these: all }
+}
+
+/// Whether text is ASCII letters, digits and the ASCII marks of `more` alone, and not empty:
+/// `is_alphanumeric(name, "-_")`.
+pub fn is_alphanumeric(s: str, more: str) -> bool {
+    let bytes: [u8] = s
+    let marks: [u8] = more
+    !bytes.is_empty() && bytes.all(|b| std.text.is_ascii_alnum(b) || marks.any(|m| m == b))
+}
+
+/// The value of a rule, or `or` with the reason noted in `wrong` under the field's name.
+///
+/// Every field of a struct is read this way, so all that is wrong is found at once, and the struct
+/// is whole either way. The reasons stand in the order the fields are written. A rule of another
+/// library is gathered the same: `W` is whatever it fails with.
+///
+///     port: valid.take(mut wrong, Field.Port, try valid.whole(v.port, 1, 65535), 0),
+pub fn take<F: std.Clone, T, W>(mut wrong: Vec<(F, W)>, k: F, move r: Result<T, W>, move or: T) -> T {
+    match r {
+        .Ok(v) => v,
+        .Err(w) => {
+            wrong.push((k.clone(), w))
+            or
+        }
+    }
+}
+
+/// The reasons in English, each still under its field: the list `form` takes.
+pub fn in_words<F: std.Clone>(wrong: Vec<(F, Why)>) -> Vec<(F, str)> {
+    let out: Vec<(F, str)> = []
+    for w in wrong { out.push((w.0.clone(), words(w.1))) }
+    out
+}

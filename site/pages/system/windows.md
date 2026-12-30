@@ -1,6 +1,6 @@
 ---
 title: Windows
-line: A window opens where it was left, stays on top, and asks before it closes.
+line: A window opens where it was left, asks before it closes, and can have a title bar of your own.
 section: The system
 order: 51
 ---
@@ -21,27 +21,60 @@ A window can send a message instead of closing: `ui`'s own `on_close`, which `ru
 ```blood file=examples/everything/app.blood region=close
 ```
 
-`mark_edited` puts the Mac's dot in the red button while there is something to save:
+`edited` puts the Mac's dot in the red button while there is something to save. What a window is, you say all at once, each time a part of it changes:
 
-```blood file=examples/everything/calls.blood region=mark_edited
+```blood file=examples/everything/calls.blood region=the_window
 ```
 
-## Over other apps
+`top` keeps it above the windows of other apps.
 
-```blood file=examples/everything/calls.blood region=keep_on_top
+## The title bar
+
+Three ways, for every window of the app. Say which as you open the system, before the window is there:
+
+```blood file=examples/everything/main.blood line="let a = App { system: native.open"
 ```
 
-## Without a title strip
+| | What is seen at the top |
+|---|---|
+| `.Shown` | the system's bar, as in any app. It is so when you say nothing |
+| `.Hidden { h, x }` | your page up to the edge, with the three buttons over it: a Mac's own at the left, on Linux at the right |
+| `.Bare { h }` | your page alone |
 
-Open the window with `ui`'s `Toolbar.None` and draw your own strip. Then say where the red button's middle is, from the window's top left. The other two follow it:
+Write another to `system.title_bar` at any time, and the window has it at once:
 
-```blood file=examples/everything/calls.blood region=move_lights
+```blood file=examples/everything/calls.blood region=hide_bar
 ```
 
-## The rest
+A window still has to be moved. Draw the kit's [title bar](/components/title-bar) at the top, `h` points high: it drags the window, and what you put on it can be pressed.
 
-`front`, `minimise` and `hide` do that to a window or to the app. An app with several windows gives each an id of its own and names them all in `turn`.
+```blood file=examples/everything/draw.blood line="title_bar(mut v"
+```
+
+For a sidebar that goes up to the edge, start the row at its top with `window_grip`, which does the same, and leave `look.left` points free for a Mac's buttons. `system.look(WINDOW)` tells `top`, `left`, `right`, and with `buttons` that you draw the three yourself, as the kit's bar does.
+
+Each press is a message of yours, and `act` does it to the window:
+
+```blood file=examples/everything/draw.blood region=bar
+```
+
+```blood file=examples/everything/system.blood line=".Bar { act }"
+```
+
+| `act` | What the window does |
+|---|---|
+| `.Drag` | goes with the pointer until the button is let go |
+| `.DoubleClick` | what the person chose in System Settings for a title bar; on Linux it fills the screen |
+| `.Minimise`, `.Zoom`, `.FullScreen` | the last two also go back |
+| `.Close` | as its close button does, so an app that asks first is asked |
+| `.Front` | comes to the front, and the app with it |
+
+`system.look(WINDOW)` also says whether the window has the keyboard, is zoomed or in full screen. `update` hears `Changed` when that is another.
+
+An app with several windows gives each an id of its own and names them all in `turn`.
 
 ## On Linux
 
-The size is kept. The place is the desktop's to choose, and `top`, `lights`, `edited`, `front`, `minimise` and `hide` do nothing: `ui` hands over no window to do it with.
+The size is kept. The place is the desktop's to choose. The dot does nothing.
+
+The rest works through X11, which every usual desktop still takes: an app opened with a hidden bar has its windows opened that way, and so does every app on GNOME, which otherwise gives them no bar at all. On a desktop with Wayland alone your app cannot move, minimise or zoom its window, and `update` hears `Unavailable`. It keeps the desktop's bar there, and `look` says so. Full screen and closing still work, with `cmds.fullscreen()` and `cmds.quit()`.

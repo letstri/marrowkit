@@ -1,0 +1,278 @@
+namespace native
+
+// Secrets on Linux. They are kept by the desktop's own store, the Secret Service (GNOME Keyring, KWallet), and in Flatpak and
+// Snap in a file of the app's, sealed with a secret the desktop's portal gives that app alone.
+//
+// The store has no notion of an app: whatever runs as the person may read what is in one that is open. So a secret kept `apart`
+// goes to a store of the app's own, which is open only while it is used.
+//
+// They go over the person's own bus as they are ("plain" below): no other person can listen to it, and a program of this
+// person's that could may ask the store for the secret itself.
+
+priv const SECRETS: str = "org.freedesktop.secrets"
+priv const SECRETS_AT: str = "/org/freedesktop/secrets"
+priv const COLLECTION: str = "org.freedesktop.Secret.Collection"
+
+priv fn store_of(member: str, move body: Vec<Var>) -> Mail { call(far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), member, move body) }
+priv fn paths_var(all: [str]) -> Var { .List { of: "o", items: [Var.Path { s: p.clone() } for p in all] } }
+
+/// What the store knows a secret by.
+priv fn secret_name(id: str, name: str) -> Var {
+    .List { of: "{ss}", items: [Var.Pair { kv: [text_var("app"), text_var(id)] }, .Pair { kv: [text_var("name"), text_var(name)] }] }
+}
+
+/// A secret as the store has it. `path` is "" when there is none.
+priv struct Stored {
+    path: str = "",
+    locked: bool = false,
+    /// The store of the app's own it is in, or "" for the one every app uses.
+    own: str = "",
+}
+
+/// The secrets by this name, one in the app's own store first: another program can put one by the same name in the other.
+/// `.None` when nothing answers.
+priv fn secrets_held(mut b: Bus, id: str, name: str) -> Option<Vec<Stored>> needs { std.sys.Net, std.sys.Clock } {
+    let m = asked_of(mut b, store_of("SearchItems", [secret_name(id, name)]))?
+    let own: Vec<Stored> = []
+    let rest: Vec<Stored> = []
+    for i in 0..2u64 {
+        for path in words_of(nth_var(m, i)) {
+            let ring = path[0..path.rfind("/") ?? 0].clone()
+            let mine = label_of(mut b, ring) == id
+            let h = Stored { path: path.clone(), locked: i == 1, own: if mine { ring } else { "" } }
+            if mine { own.push(move h) } else { rest.push(move h) }
+        }
+    }
+    own.append_move(move rest)
+    .Some(move own)
+}
+
+priv fn label_of(mut b: Bus, ring: str) -> str needs { std.sys.Net, std.sys.Clock } {
+    if property(mut b, far(SECRETS, ring, COLLECTION), "Label") is .Some(v) { word_of(v) } else { "" }
+}
+
+/// The app's own store, "" when it has none. It goes by the app's identifier, which is what the person reads in its dialog.
+priv fn own_ring(mut b: Bus, id: str) -> str needs { std.sys.Net, std.sys.Clock } {
+    let all = property(mut b, far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), "Collections") ?? return ""
+    for ring in words_of(all) { if label_of(mut b, ring) == id { return ring.clone() } }
+    ""
+}
+/// The store every app uses, "" when the person has never made one.
+priv fn common_ring(mut b: Bus) -> Option<str> needs { std.sys.Net, std.sys.Clock } {
+    let at = word_of(nth_var(asked_of(mut b, store_of("ReadAlias", [text_var("default")]))?, 0))
+    .Some(if at == "/" { "" } else { at })
+}
+priv fn is_locked(mut b: Bus, ring: str) -> bool needs { std.sys.Net, std.sys.Clock } { property(mut b, far(SECRETS, ring, COLLECTION), "Locked") is .Some(v) && count_of(v) == 1 }
+/// Locks a store of the app's own after its use.
+priv fn lock_ring(mut b: Bus, ring: str) needs { std.sys.Net, std.sys.Clock } { if !ring.is_empty() { let _ = asked_of(mut b, store_of("Lock", [paths_var([ring.clone()])])) } }
+
+priv fn secret_session(mut b: Bus) -> str needs { std.sys.Net, std.sys.Clock } {
+    if asked_of(mut b, store_of("OpenSession", [text_var("plain"), any(text_var(""))])) is .Some(m) { word_of(nth_var(m, 1)) } else { "" }
+}
+
+/// Opens the person's bus for one thing asked of the store.
+@inline
+priv fn on_bus<R>(f: (mut Bus) -> R from { f }) -> R needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let b = person_bus()
+    let got = f(mut b)
+    bus_close(mut b)
+    move got
+}
+
+priv fn linux_secret(id: str, name: str) -> Secret needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } { on_bus() { mut b => secret_read(mut b, id, name) } }
+priv fn secret_read(mut b: Bus, id: str, name: str) -> Secret needs { std.sys.Net, std.sys.Clock } {
+    let all = secrets_held(mut b, id, name) ?? return .Unavailable
+    if all.is_empty() { return .Absent }
+    if all[0].locked { return .Locked }
+    let session = secret_session(mut b)
+    let m = asked_of(mut b, call(far(SECRETS, all[0].path, "org.freedesktop.Secret.Item"), "GetSecret", [Var.Path { s: session }]))
+    lock_ring(mut b, all[0].own)
+    if move m is .Some(m) && nth_var(m, 0) is .Struct { items } && items.len() > 2 && items[2] is .Bytes { b: bytes } { text_kept(bytes) } else { .Refused }
+}
+
+/// One that is no text was not kept by `keep_secret`, and is not given with some of it lost.
+priv fn text_kept(bytes: [u8]) -> Secret { try { .Is { text: std.text.from_utf8_slice(bytes)? } } catch { std.Malformed { .. } => .Refused } }
+
+priv fn linux_keep(id: str, name: str, text: str, apart: bool) -> Secret needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    on_bus() { mut b => secret_put(mut b, id, name, text, apart) }
+}
+priv fn secret_put(mut b: Bus, id: str, name: str, text: str, apart: bool) -> Secret needs { std.sys.Net, std.sys.Clock } {
+    let had = secrets_held(mut b, id, name) ?? return .Unavailable
+    // One that is kept apart stays so: only dropping it first undoes that.
+    let own = apart || had.any(|h| !h.own.is_empty())
+    // One in the other store would be left there to read, so it has to go too.
+    if had.any(|h| h.locked) { return .Locked }
+    let into = if own { own_ring(mut b, id) } else { common_ring(mut b) ?? return .Unavailable }
+    // None yet is one the person has to choose a password for, which only a dialog of the store's can ask (`secret_unlock`).
+    if into.is_empty() || is_locked(mut b, into) { return .Locked }
+    let session = secret_session(mut b)
+    let about: Vec<Var> = [pair("org.freedesktop.Secret.Item.Label", text_var("$id: $name")), pair("org.freedesktop.Secret.Item.Attributes", secret_name(id, name))]
+    let secret: Var = .Struct { items: [Var.Path { s: session }, .Bytes { b: [] }, .Bytes { b: std.bytes.of_str(text) }, text_var("text/plain; charset=utf8")] }
+    let done = asked_of(mut b, call(far(SECRETS, into, COLLECTION), "CreateItem", [dict(move about), move secret, .Bool { on: true }]))
+    // A second name is a dialog that has to be answered first. It is not shown, and nothing was kept.
+    let came: Secret = if move done is .Some(d) { if word_of(nth_var(d, 0)) == "/" { .Locked } else { .Kept } } else { .Refused }
+    if own {
+        if came is .Kept { for h in had { if h.own.is_empty() && !(secret_gone(mut b, h.path) is .Dropped) { came = .Refused } } }
+        lock_ring(mut b, into)
+    }
+    came
+}
+
+priv fn linux_drop(id: str, name: str) -> Secret needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } { on_bus() { mut b => secret_drop(mut b, id, name) } }
+priv fn secret_drop(mut b: Bus, id: str, name: str) -> Secret needs { std.sys.Net, std.sys.Clock } {
+    let all = secrets_held(mut b, id, name) ?? return .Unavailable
+    if all.any(|h| h.locked) { return .Locked }
+    let came: Secret = .Dropped
+    for h in all {
+        let one = secret_gone(mut b, h.path)
+        if !(one is .Dropped) { came = move one }
+        lock_ring(mut b, h.own)
+    }
+    came
+}
+priv fn secret_gone(mut b: Bus, path: str) -> Secret needs { std.sys.Net, std.sys.Clock } {
+    let m = asked_of(mut b, call(far(SECRETS, path, "org.freedesktop.Secret.Item"), "Delete", [])) ?? return .Refused
+    if word_of(nth_var(m, 0)) == "/" { .Dropped } else { .Locked }
+}
+
+/// Has the store ask the person to unlock what the secret `name` needs, or to choose a password for a store that is not there yet.
+/// `.None` when it does not ask, else the name of its question, "" when none was needed. The question belongs to the connection it
+/// was asked on.
+priv fn secret_unlock(mut b: Bus, id: str, name: str, apart: bool) -> Option<str> needs { std.sys.Net, std.sys.Clock } {
+    let had = secrets_held(mut b, id, name)?
+    let own = apart || had.any(|h| !h.own.is_empty())
+    let into = if had.find(|h| h.locked) is .Some(h) { h.path[0..h.path.rfind("/") ?? 0].clone() } else if own { own_ring(mut b, id) } else { common_ring(mut b)? }
+    let made = store_of("CreateCollection", [dict([pair("$COLLECTION.Label", text_var(if own { id } else { "Default keyring" }))]), text_var(if own { "" } else { "default" })])
+    let got = asked_of(mut b, if into.is_empty() { move made } else { store_of("Unlock", [paths_var([into])]) })?
+    let question = word_of(nth_var(got, 1))
+    if question == "/" { return .Some("") }
+    let _ = asked_of(mut b, call(far(SECRETS, question, "org.freedesktop.Secret.Prompt"), "Prompt", [text_var("")]))?
+    .Some(question)
+}
+
+/// Does what was asked of a secret. With `ask` a store that is locked is unlocked first, and the wish is done again. Answers the
+/// number its answer will be known by, or 0 when it is done.
+priv fn linux_secret_wish<Msg: std.Clone>(w: Wish<Msg>, tried: bool, mut o: Own<Msg>, id: str) -> u64 needs { Desk, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    // What is waited for: a question of the store's, or the portal's word.
+    let waits: Option<str> = .None
+    if o.linux.boxed && o.linux.own_secret.is_empty() && !tried {
+        waits = own_secret_asked(mut o.linux)
+        o.linux.boxed = waits is .Some(_)
+    }
+    let boxed = o.linux.boxed
+    let key = o.linux.own_secret.clone()
+    if waits is .None {
+        let (name, ask, own, came) = match w {
+            .KeepSecret { name, text, ask, own, send: _ } => (name.clone(), ask, own, if boxed { box_keep(key, id, name, text) } else { linux_keep(id, name, text, own) })
+            .ReadSecret { name, ask, send: _ } => (name.clone(), ask, false, if boxed { box_read(key, id, name) } else { linux_secret(id, name) })
+            .DropSecret { name, ask, send: _ } => (name.clone(), ask, false, if boxed { box_drop(id, name) } else { linux_drop(id, name) })
+            _ => return 0
+        }
+        if ask && !tried && !boxed && came is .Locked { waits = secret_unlock(mut o.linux.bus, id, name, own) }
+        if waits is .None {
+            let m = match w { .KeepSecret { send: m, .. } => m.clone(), .ReadSecret { send: m, .. } => m.clone(), .DropSecret { send: m, .. } => m.clone(), _ => return 0 }
+            o.answers.push(Answer<Msg> { send: move m, secret: move came })
+            return 0
+        }
+    }
+    o.next += 1
+    o.linux.asking.push(Slip { name: waits ?? "", number: o.next - 1 })
+    o.next - 1
+}
+
+/// Has the wishes that waited for the question `name` done again.
+priv fn secret_answered<Msg>(mut s: System<Msg>, name: str) {
+    for q in s.own.linux.asking {
+        if q.name != name { continue }
+        for i in 0..s.asked.len() { if s.asked[i].number == q.number { again(mut s.asked[i]) } }
+    }
+    s.own.linux.asking = [q.clone() for q in s.own.linux.asking if q.name != name]
+}
+
+// In a sandbox: the portal gives the app a secret of its own, the same each time, and each of the app's is a file sealed with it.
+
+/// Whether this is Flatpak or Snap.
+priv fn sandboxed() -> bool needs { std.sys.Env, std.sys.Fs } {
+    if !(std.sys.Env.var("SNAP") ?? "").is_empty() { return true }
+    try { std.sys.Fs.exists("/.flatpak-info")? } catch { std.sys.IoError { .. } => false }
+}
+
+/// Asks the portal for the app's secret, which it writes into a pipe. Answers what its word will be known by, or `.None` where
+/// there is no such portal.
+priv fn own_secret_asked(mut l: Linux) -> Option<str> needs { Desk, std.sys.Net, std.sys.Clock } {
+    // One that was asked and has not answered is waited for.
+    if l.pipe >= 0 { for q in l.asking { if q.name.starts_with(PORTAL_AT) { return .Some(q.name.clone()) } } }
+    let ends: [i32; 2] = [-1; 2]
+    // O_NONBLOCK and O_CLOEXEC.
+    if Desk.pipe(mut ends, 0x8_0800) != 0 { return .None }
+    let serial = bus_hand(mut l.bus, portal("Secret", "RetrieveSecret", [Var.Handle, dict([])]), ends[1])
+    std.sys.Net.close_quiet(std.os.from_raw(ends[1]))
+    if serial != 0 && bus_answer(mut l.bus, serial) is .Some(m) && m.kind is .Answer {
+        l.pipe = ends[0]
+        return .Some(word_of(nth_var(m, 0)))
+    }
+    std.sys.Net.close_quiet(std.os.from_raw(ends[0]))
+    .None
+}
+
+/// Takes the app's secret out of the pipe, now that the portal said it is there.
+priv fn own_secret_given(mut l: Linux, well: bool) needs { Desk, std.sys.Net } {
+    if l.pipe < 0 { return }
+    let b: [u8; 4096] = [0; 4096]
+    let n = if well { Desk.read(l.pipe, mut b) } else { 0 }
+    // Fewer than sixteen bytes are no secret to seal with.
+    if n >= 16 { l.own_secret = b[0..n.to_u64()].to_vec() }
+    std.mem.volatile_zero(mut b)
+    std.sys.Net.close_quiet(std.os.from_raw(l.pipe))
+    l.pipe = -1
+}
+
+/// The file of the secret `name`, which is not named there in the clear.
+priv fn box_file(id: str, name: str) -> str needs { std.sys.Env } { "${support(id)}/secrets/${std.enc.hex_str_in(std.crypto.sha256(std.bytes.of_str(name)), .Lower)}" }
+
+/// What seals the app's files, out of the secret the portal gave it.
+priv fn box_key(own: [u8]) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    let _ = try { std.crypto.hkdf_sha256_expand_into(std.crypto.sha256(own), std.bytes.of_str("secrets of an app of native"), mut out)?; true } catch { std.crypto.HkdfError.OutputTooLong => false }
+    out
+}
+
+/// The bytes of a file: twelve drawn for it alone, then `text` sealed. The name is sealed with it, so that one file does not pass for another.
+priv fn sealed(own: [u8], once: [u8; 12], name: str, text: str) -> Option<Vec<u8>> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(once)
+    try { std.crypto.chacha20_poly1305_seal(box_key(own), once, std.bytes.of_str(name), std.bytes.of_str(text), mut out)?; .Some(out.into_vec()) } catch { std.crypto.AeadSealError.InputTooLong => .None }
+}
+priv fn unsealed(own: [u8], name: str, b: [u8]) -> Option<Vec<u8>> {
+    if b.len() < 28 { return .None }
+    let once: [u8; 12] = [0; 12]
+    for i in 0..12u64 { once[i] = b[i] }
+    let out = std.bytes.Bytes.new()
+    try { std.crypto.chacha20_poly1305_open(box_key(own), once, std.bytes.of_str(name), b[12..b.len()], mut out)?; .Some(out.into_vec()) } catch { std.crypto.AeadOpenError.BadTag => .None, std.crypto.AeadOpenError.InputTooLong => .None }
+}
+
+priv fn box_keep(own: [u8], id: str, name: str, text: str) -> Secret needs { std.sys.Random, std.sys.Env, std.sys.Fs } {
+    if own.is_empty() { return .Locked }
+    let file = box_file(id, name)
+    try {
+        let drawn = std.sys.Random.bytes(12)?
+        let once: [u8; 12] = [0; 12]
+        for i in 0..12u64 { once[i] = drawn[i] }
+        let bytes = sealed(own, once, name, text) ?? return .Refused
+        std.sys.Fs.make_dir_all(file[0..file.rfind("/") ?? 0].clone())?
+        std.sys.Fs.write_atomic(file, bytes)?
+        .Kept
+    } catch { std.sys.IoError { .. } => .Refused, std.os.Errno { .. } => .Refused }
+}
+priv fn box_read(own: [u8], id: str, name: str) -> Secret needs { std.sys.Env, std.sys.Fs } {
+    let file = box_file(id, name)
+    let there = try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false }
+    if !there { return .Absent }
+    if own.is_empty() { return .Locked }
+    let b = try { std.sys.Fs.read_regular_bounded(file, 1 << 20)?.into_vec() } catch { std.sys.IoError { .. } => return .Refused }
+    if unsealed(own, name, b) is .Some(text) { text_kept(text) } else { .Refused }
+}
+priv fn box_drop(id: str, name: str) -> Secret needs { std.sys.Env, std.sys.Fs } {
+    let file = box_file(id, name)
+    try { if std.sys.Fs.exists(file)? { std.sys.Fs.remove(file)? }; .Dropped } catch { std.sys.IoError { .. } => .Refused }
+}

@@ -1,39 +1,49 @@
 namespace everything
 
 // The screen: the sections' list at the side, and every section on one page that scrolls, the
-// kit's first and then the system's. What
+// kit's first, then the system's, then the keyboard's. What
 // opens over the page is declared last, after it.
 
 /// How wide a component is drawn where it takes a width.
 priv const W: f32 = 320.0
 
 pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
-    v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Msg.Commands)
-    let h = v.height()
+    keys.bind(mut v, actions(a), a.keys, { move m => Msg.Keys { m } })
+    let look = a.system.look(WINDOW)
+    let h = v.height() - look.top
     let at = key_of(a.only)
     let system = system_sections()
-    sidebar(mut v, "side", "Components", a.side, v.width(), h, r, t, { mut v, w =>
-        sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }, SideSection { key: "forms", label: "Forms", n: FORMS.len() }], at, w, h, r, t) { k, i =>
-            if k == 0 { return side_row(i) }
-            let n = if k == 1 { SECTIONS.len() + i + 1 } else { number_of(FORMS[i].key) }
-            SideRow { key: key_of(n), row: Row { name: if k == 1 { system[i].name.clone() } else { FORMS[i].name.clone() }, end: "$n" } }
+    v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // A Mac's own bar lies over the page, whose top is left to it.
+        if look.shown { v.spacer("bar", .Fill, .Fixed { pt: look.top }) } else {
+            title_bar(mut v, "bar", "Everything", bar_sends(look), look.top, t, { mut _v => () }, left: look.left, right: look.right, buttons: look.buttons, key: look.key, zoomed: look.zoomed || look.full)
         }
-    }, { mut v, w =>
-        scroll_area(mut v, "page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }, r, t) { mut v =>
-            // The look of everything here (looks.blood).
-            segments(mut v, "look", "Look", LOOKS, a.look, W, t) { i => Msg.Look { i } }
-            choices(mut v, a, t)
-            fields(mut v, a, r, t)
-            openers(mut v, a, r, t)
-            folds(mut v, a, r, t)
-            lists(mut v, a, r, t)
-            panes(mut v, a, r, t)
-            rest(mut v, a, r, t)
-            for i in 0..system.len() { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
-            section(mut v, "signup", a.only, t) { mut v => sign_draw(mut v, a.sign, W, t) }
-            section(mut v, "server", a.only, t) { mut v => server_draw(mut v, a.server, 420.0, t) }
-        }
-    })
+        sidebar(mut v, "side", "Components", a.side, v.width(), h, r, t, { mut v, w =>
+            sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }, SideSection { key: "forms", label: "Forms", n: FORMS.len() }, SideSection { key: "later", label: "The keyboard", n: LATER.len() }], at, w, h, r, t) { k, i =>
+                if k == 0 { return side_row(i) }
+                let key = if k == 1 { "$SYSTEM_KEY${i + 1}" } else if k == 2 { FORMS[i].key.clone() } else { LATER[i].key.clone() }
+                let name = if k == 1 { system[i].name.clone() } else { section_of(key).name }
+                SideRow { key: key.clone(), row: Row { name, end: "${number_of(key)}" } }
+            }
+        }, { mut v, w =>
+            scroll_area(mut v, "page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }, r, t) { mut v =>
+                // The look of everything here (looks.blood).
+                segments(mut v, "look", "Look", LOOKS, a.look, W, t) { i => Msg.Look { i } }
+                choices(mut v, a, t)
+                fields(mut v, a, r, t)
+                openers(mut v, a, r, t)
+                folds(mut v, a, r, t)
+                lists(mut v, a, r, t)
+                panes(mut v, a, r, t)
+                rest(mut v, a, r, t)
+                for i in 0..SYSTEM_FIRST { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
+                section(mut v, "signup", a.only, t) { mut v => sign_draw(mut v, a.sign, W, t) }
+                section(mut v, "server", a.only, t) { mut v => server_draw(mut v, a.server, 420.0, t) }
+                for i in SYSTEM_FIRST..system.len() { system_section(mut v, a, system[i], number_of("$SYSTEM_KEY${i + 1}"), t) }
+                section(mut v, "shortcuts", a.only, t) { mut v => shortcuts_draw(mut v, a, 420.0, t) }
+            }
+        })
+    }
 
     // What opens over the page, each by the name its control has.
     select_menu(mut v, "paper", paper_rows(), a.paper, r, t)
@@ -50,11 +60,25 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
     }
     confirm(mut v, "sure", "Delete the note?", r, t, ConfirmOpts { text: "It cannot be brought back.", yes: "Delete", destructive: true })
     confirm(mut v, "unsent", "Close without sending?", r, t, ConfirmOpts { text: "What you typed in the forms will be lost.", yes: "Close", destructive: true })
+    confirm(mut v, "leave", "Close without saving?", r, t, ConfirmOpts { text: "The changes that are not saved are lost.", yes: "Close", destructive: true })
     command_dialog(mut v, "find", a.find, "Type a command", r, t)
     menu(mut v, "path", crumb_entries(a.path), r, t)
     dock_over(mut v, r, a.tiles, H_CONTROL, "", t, { move e => Msg.Dock { e } })
     if a.viewing { image_viewer(mut v, "viewer", Viewing { caption: "plan.png", note: "There is no picture here: this is the viewer alone" }, v.width(), v.height(), 0.0, viewer_said, t) }
 }
+
+// sample: bar
+/// What the title bar's presses do to the window. In full screen the middle button leaves it.
+priv fn bar_sends(look: native.Look) -> TitleBarSends<Msg> {
+    TitleBarSends<Msg> {
+        drag: Msg.Bar { act: .Drag },
+        double_click: Msg.Bar { act: .DoubleClick },
+        minimise: Msg.Bar { act: .Minimise },
+        zoom: Msg.Bar { act: if look.full { .FullScreen } else { .Zoom } },
+        close: Msg.Bar { act: .Close },
+    }
+}
+// end
 
 /// The sidebar's row `i`: everything first, then a row a section with its number.
 priv fn side_row(i: u64) -> SideRow {
@@ -95,6 +119,8 @@ priv fn system_section(mut v: ui.View<Msg>, a: App, s: SystemSection, n: u64, t:
                 for i in line * 4..std.num.min(line * 4 + 4, s.buttons.len()) { button(mut v, "do-$i", named(s.buttons[i].0), .Some(Msg.Press { what: s.buttons[i].1 }), t, kind: .Outline, size: .Sm) }
             }
         }
+        let now = now_of(a, s.part)
+        if !now.is_empty() { v.text_box("now", now, .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.muted)) }
         let came = came(a, s.part)
         for i in 0..came.len() { v.text_box("came-$i", came[i], .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.ink)) }
     }
@@ -146,7 +172,7 @@ priv fn fields(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     section(mut v, "calendar", a.only, t) { mut v => calendar(mut v, "stay", a.stay, prim.DateWords {}, t, { m => Msg.Stay { m } }) }
 }
 
-/// What is wrong with a city, as a form reads it.
+/// What is wrong with a city, as a form reads it. One field and one rule of its own: `form.say` is enough.
 fn city_wrong(city: str) -> Vec<((), str)> {
     let wrong: Vec<((), str)> = []
     let digit = false
@@ -172,7 +198,7 @@ priv fn openers(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
         }
     }
     section(mut v, "command", a.only, t) { mut v =>
-        button(mut v, "find", "Commands ${prim.chord(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true })}", .Some(Msg.Commands), t, kind: .Outline)
+        button(mut v, "find", "Commands ${a.keys.hint(actions(a), "commands")}", .Some(Msg.Commands), t, kind: .Outline)
     }
     section(mut v, "toasts", a.only, t) { mut v => button(mut v, "save", "Save", .Some(Msg.Save), t) }
     section(mut v, "tooltip", a.only, t) { mut v =>
@@ -216,7 +242,7 @@ priv fn lists(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     let room = ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 130.0 } }
     section(mut v, "rows", a.only, t) { mut v =>
         v.col("rows", ui.Box { w: .Fixed { pt: W } }) { mut v =>
-            list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, keys: with_cmd(49) }, .Some(Msg.Pressed { name: "Row 1" }), W, t)
+            list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, shortcut: [keys.ch('1', cmd: true)] }, .Some(Msg.Pressed { name: "Row 1" }), W, t)
             list_row(mut v, 1, Row { name: "Another", detail: "a detail", end: "3 files" }, .Some(Msg.Pressed { name: "Row 2" }), W, t)
             list_row(mut v, 2, Row { name: "One that cannot be taken", live: false }, .None, W, t)
         }

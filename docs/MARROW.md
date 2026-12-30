@@ -122,7 +122,7 @@ built, as `ship.blood:<line>: <field>: <why>`, its place named down to the item:
 test "the README's refusals" {
     let app = App { name: "Notes", id: "notes", schemes: ["my notes"] }
     let found = problems(app)
-    assert found.len() == 2 && found[0].field == "id" && found[1].field == "schemes[0]"
+    assert found.len() == 2 && found[0].0 == "id" && found[1].0 == "schemes[0]"
 }
 ```
 

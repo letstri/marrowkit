@@ -114,6 +114,8 @@ function DeskPart {
       Ask 'notify two'; Start-Sleep 1; Shot (Join-Path $out 'desk-note.png'); $l = & $seen; $l; if ($l -notlike '1*A &lt;title&gt; &amp; more*') { throw 'Windows has no such notification' }
       Start-Process "${who}:note/74776f"; Hears 'note pressed'; Start-Process "${who}:note/74776f/0"; Hears 'note reply'
       Ask 'takeback two'; $l = & $seen; if ($l.Trim() -ne '0') { throw "it is there still: $l" }; 'and it is taken back'
+      Ask 'later four'; Ask 'later five'; Ask 'takeback five'; $l = & $seen; if ($l.Trim() -ne '0') { throw "shown too soon: $l" }; Start-Sleep 9; $l = & $seen; $l; if ($l -notlike '1*Later*') { throw 'of two to come, one taken back, not one was shown' }
+      Ask 'later six'; Ask 'takeback'; Start-Sleep 9; $l = & $seen; if ($l.Trim() -ne '0') { throw "all were taken back, and there is: $l" }; 'shown when due, and all taken back'
     } finally { Remove-Item $app, $kind -Recurse -Force }
   }
   Step 'closed, it leaves nothing' {
