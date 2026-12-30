@@ -37,6 +37,17 @@ The site is set in them, from the npm package `geist`: Copyright (c) 2023 Vercel
 basement.studio, under the SIL Open Font License, Version 1.1. No app gets them: the components are drawn in the
 system's fonts.
 
+## Skills for an agent that works on this repository
+
+`.agents/skills/` holds instructions that a coding agent reads when it works on the components' look and motion. They are
+others' text, kept as it came, each folder with its own `LICENSE`. No package, archive, template or app gets them: they are
+no part of `kit/` or of any package here.
+
+- `emil-design-eng`, `improve-animations`, `choreograph`, `gestures`, `ask-sonner`, `animation-vocabulary`, `apple-design`,
+  `break-ui`: Copyright (c) 2026 Emil Kowalski, MIT License.
+- `impeccable`: https://github.com/pbakaus/impeccable, by Paul Bakaus, Apache License, Version 2.0, with its
+  `NOTICE.md` beside it. Only its instructions are here: the program it can download is not, and nothing here fetches it.
+
 ## What a Linux package holds
 
 Nothing of these is in this repository. `marrow` fetches them, each held to its SHA-256, when an app is built for Linux, and they go into

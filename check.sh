@@ -56,8 +56,9 @@ private() {
     apps='(^|[^A-Za-z])Fina[l]([^A-Za-z]|$)|fina[l]-ui|Fina[l]Marks|~/\.fina[l]|^namespace fina[l]$|[b]loomkit|[-]-bk-'
     makers='claud[e]|code[x]|opena[i]|antigravit[y]|gro[k]|anthropi[c]|postho[g]'
     person='/Users/[A-Za-z]|[/]private/tmp|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z]+'
-    # Every file Git has or would take. The installer is another's text.
-    git ls-files -co --exclude-standard | while IFS= read -r f; do [ ! -f "$f" ] || printf '%s\n' "$f"; done > "$tmp/files"
+    # Every file Git has or would take. The installer is another's text, and so are the skills an
+    # agent reads to work here (THIRD_PARTY_NOTICES.md): they name whom they like, and no app gets them.
+    git ls-files -co --exclude-standard | grep -v '^\.agents/skills/' | while IFS= read -r f; do [ ! -f "$f" ] || printf '%s\n' "$f"; done > "$tmp/files"
     grep -vxE 'install\.sh' "$tmp/files" > "$tmp/ours"
     found() { # <list> <what> <grep flags...>
         list=$1; what=$2; shift 2
