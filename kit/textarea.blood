@@ -3,22 +3,25 @@ namespace app
 // The multi-line text field. It grows with its content between a least and a most number of
 // lines, then scrolls. `TextareaOpts` holds its options; `textarea` draws it.
 
-/// What a `textarea` call may leave out, given by name at its end:
-/// `textarea(mut v, "note", "Note", a.note, 320.0, a.root, t, send, placeholder: "Write here", most: 16)`.
+/// What a `textarea` may leave out.
 ///
+/// - `value`: the text, when the app keeps it. With none the root does, from `start`.
 /// - `placeholder`: shown while it is empty.
 /// - `least` and `most`: how many lines it shows. It grows between them with what it holds,
 ///   then scrolls.
 /// - `refused`: what it holds is invalid.
-/// - `enter`: what Enter does.
-/// - `how`: written in, only read, or off.
+/// - `enter`: what Enter does. The one that submits is told by `r.took(e, key)`.
+/// - `read_only`: it can be selected and copied, not changed.
 pub struct TextareaOpts {
-    placeholder: str = "",
-    least: u64 = 3,
-    most: u64 = 8,
-    refused: bool = false,
-    enter: prim.Enter = .Line,
-    how: prim.Use = .Write,
+    value: Option<str> = .None
+    start: str = ""
+    placeholder: str = ""
+    least: u64 = 3
+    most: u64 = 8
+    refused: bool = false
+    enter: prim.Enter = .Line
+    live: bool = true
+    read_only: bool = false
 }
 
 /// How far its words sit in from its top and foot.
@@ -27,24 +30,29 @@ pub const TEXTAREA_PAD: f32 = SPACE_3
 /// A line of a textarea.
 pub const TEXTAREA_LINE_H: f32 = 20.0
 
-/// What was written in `a`, `w` wide in the `Outline` field's box, keyed `key`. Put it in `labelled` for its
-/// label, its help or its error; a count of what it holds is the app's own words there. `r` is the root its
-/// scroll view is read by.
+/// A field of several lines, `w` wide, announced as `name`. The value is its text, a `str`.
+///
+///     textarea(mut v, "note", "Note", 320.0, r, t, placeholder: "Write here", most: 16)
+///
+/// Put it in `labelled` for its label, its help or its error; a count of what it holds is the app's own
+/// words there.
 pub fn textarea<Msg: prim.Rooted>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
-    a: prim.Lines,
     w: f32,
     r: prim.Root,
     t: Theme,
-    send: |move prim.LinesMsg| -> Msg,
     o: TextareaOpts = TextareaOpts {},
 ) {
     let under = v.scope_id()
-    let home = textarea_field(under, key)
-    let focused = t.now.at == home && o.how != .Off
-    let off = o.how == .Off
+    let (id, home) = (under.child(key), textarea_field(under, key))
+    let how: prim.Use = if !o.live { .Off } else if o.read_only { .Read } else { .Write }
+    let given: Option<prim.Val> = if o.value is .Some(s) { .Some(prim.Val.Key { key: s.clone() }) } else { .None }
+    let start = prim.Val.Key { key: o.start.clone() }
+    let a = r.lines_at(id, given ?? r.kept(id, key) ?? start.clone())
+    let focused = t.now.at == home && how != .Off
+    let off = how == .Off
     let inner = w - HAIRLINE * 2.0
     let room = inner - FIELD_INSET * 2.0
     let font = ui.Font.sized(TEXT_MD, t.faces.text)
@@ -58,12 +66,13 @@ pub fn textarea<Msg: prim.Rooted>(
         text: text_style(mut v, t, TEXT_MD, t.faces.text, words),
         hint: text_style(mut v, t, TEXT_MD, t.faces.text, if off { t.dimmed(t.muted) } else { t.muted }),
         selection: v.style(ui.Style { bg: .Some(t.selected()), corners: .Sharp }),
-        caret: v.style(ui.Style { bg: .Some(if o.how == .Write { t.caret() } else { ui.Color.clear() }), corners: .Sharp }),
+        caret: v.style(ui.Style { bg: .Some(if how == .Write { t.caret() } else { ui.Color.clear() }), corners: .Sharp }),
     }
     let surface = field_surface(t, .Outline, focused, o.refused)
     let box = v.style(if off { ui.Style { hover_border: surface.border, ..surface } } else { surface })
     let hint = prim.ellipsize(mut v, o.placeholder, font, room)
     v.col(key, ui.Box { style: box, w: .Fixed { pt: w }, h: .Fixed { pt: h + HAIRLINE * 2.0 } }) { mut v =>
+        let _ = prim.holds_val(mut v, r, key, .Write, given, start, 0u32)
         scroll_area(mut v, "view", ui.Box { w: .Fill, h: .Fixed { pt: h } }, r, t) { mut v =>
             v.stack("field", ui.Box { w: .Fill, min_h: least }) { mut v =>
                 // Where the caret's line is, for the scroll view to follow.
@@ -80,27 +89,22 @@ pub fn textarea<Msg: prim.Rooted>(
             }
             if off { prim.disabled(mut v) } else {
                 let composing = !a.e.composing.is_empty()
-                let (enter, how) = (o.enter, o.how)
+                let enter = o.enter
                 prim.hears(mut v, { move e =>
                     let ev = ui.InputEvent { x: e.x - FIELD_INSET, y: e.y - TEXTAREA_PAD, ..e }
                     if prim.lines_input(l, ev, enter, how, composing) is .Some(m) {
-                        ui.Reply.Send(send(move m))
+                        ui.Reply.Send(prim.Rooted.root<Msg>(prim.RootMsg.Write { id, m }))
                     } else {
                         ui.Reply.Pass
                     }
                 })
                 prim.editor_mark(mut v, a.e)
             }
-            prim.writes(mut v, if name.is_empty() { o.placeholder } else { name }, a.e.text, match o.how { .Write => 0u8, .Read => ui.READ_ONLY, .Off => ui.DISABLED })
+            prim.writes(mut v, if name.is_empty() { o.placeholder } else { name }, a.e.text, match how { .Write => 0u8, .Read => ui.READ_ONLY, .Off => ui.DISABLED })
         }
     }
+    prim.held_ids(mut v, key, .Parts, [("v", id.child("view").child("list")), ("l", home.child("at").child("line"))])
 }
 
 /// What has the keyboard while textarea `key` under `under` does.
 pub fn textarea_field(under: ui.Id, key: str) -> ui.Id { under.child(key).child("view").child("list").child("field") }
-
-/// Does what `m` says to textarea `key` under `under`, for `update`, the caret kept in sight.
-pub fn textarea_on(mut a: prim.Lines, m: prim.LinesMsg, mut r: prim.Root, under: ui.Id, key: str) -> prim.LinesDid {
-    let field = textarea_field(under, key)
-    a.on(m, mut r, under.child(key).child("view").child("list"), field.child("at").child("line"))
-}

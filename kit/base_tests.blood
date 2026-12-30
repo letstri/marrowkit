@@ -4,7 +4,7 @@ namespace app
 // pressed and keyed as a person would.
 
 @derive(Eq)
-priv enum Bm { Flip, Menu { e: prim.MenuMsg }, Ask { e: prim.PopupMsg }, Text { s: str }, Row { i: u64 }, Form { on: bool }, Inner { e: prim.MenuMsg }, Root { e: prim.RootMsg } }
+priv enum Bm { Flip, Text { s: str }, Row { i: u64 }, Root { e: prim.RootMsg } }
 
 impl prim.Rooted for Bm {
     fn root(e: prim.RootMsg) -> Bm { Bm.Root { e: e.clone() } }
@@ -17,9 +17,7 @@ priv struct Bs {
     mixed: bool = false,
     on: bool = false,
     radio: str = "Small",
-    menu: prim.Menu = prim.Menu {},
     taken: Vec<u64> = [],
-    ask: prim.Popup = prim.Popup {},
     yes: u64 = 0,
     no: u64 = 0,
     rows: Vec<u64> = [],
@@ -30,9 +28,6 @@ priv struct Bs {
     /// The menu's entries: the usual, sixty actions, or none that can be taken.
     kind: Entries = Entries.Usual,
     count: u64 = 10000,
-    /// A dialog with a select in it, whose menu opens over the dialog.
-    form: bool = false,
-    inner: prim.Menu = prim.Menu {},
 }
 
 @derive(Copy, Eq)
@@ -58,36 +53,36 @@ priv fn b_entries() -> Vec<prim.Entry> {
 /// The row lit in the innermost panel.
 priv fn b_lit(m: prim.Menu) -> Option<u64> { if m.lit.is_empty() { .None } else { m.lit[m.lit.len() - 1] } }
 
+priv fn b_tall() -> f32 {
+    let h: f32 = PANEL_PAD * 2.0
+    for e in b_entries() { h += entry_h(e) }
+    h
+}
+
 priv fn b_root() -> ui.Id { ui.key("root") }
 
 /// The safe answer of its confirmation.
-priv fn b_no() -> ui.Id { dialog_id(b_root(), "sure").child("actions").child("no") }
-
-priv fn b_layers(s: Bs) -> Vec<prim.Layer<Bm>> {
-    let form = prim.Popup { open: s.form }
-    prim.layers([
-        menu_layer(s.menu, b_root(), "menu", { move e => Bm.Menu { e } }),
-        s.ask.layer(.Dialog, dialog_id(b_root(), "sure"), ui.Id.none(), { e => Bm.Ask { e } }),
-        form.layer(.Dialog, dialog_id(b_root(), "form"), ui.Id.none(), { _e => Bm.Form { on: false } }),
-        menu_layer(s.inner, b_root(), "inner", { move e => Bm.Inner { e } }),
-    ])
-}
+priv fn b_no() -> ui.Id { b_card("sure").child("actions").child("no") }
+priv fn b_card(key: str) -> ui.Id { dialog_id(b_root(), prim.held_key(key)) }
+priv fn b_menu(s: Bs) -> prim.Menu { s.root.menu("select") }
+priv fn b_inner(s: Bs) -> prim.Menu { s.root.menu("pick") }
 
 priv fn b_draw(s: Bs, mut v: ui.View<Bm>) {
     let t = Theme.dark().rooted(s.root)
     let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        prim.root(mut v, s.root, b_layers(s), { move e => Bm.Root { e: e.clone() } })
+        prim.root(mut v, s.root, s.root.layers_held<Bm>(), { move e => Bm.Root { e: e.clone() } })
         v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_3, pad: ui.Insets.all(SPACE_4), justify: if s.low { .End } else { .Start } }) { mut v =>
             if s.bare {
-                select_with(mut v, "select", "File", s.menu, b_shown(s), .None, 160.0, t, { move e => Bm.Menu { e } }, placeholder: "Choose…")
+                select_trigger(mut v, "select", "File", 160.0, s.root, t, placeholder: "Choose…")
                 return
             }
             checkbox_of(mut v, "check", "Remember me", s.root, t, value: .Some(s.check), mixed: s.mixed, live: !s.off)
             switch_of(mut v, "switch", "Notifications", s.root, t, value: .Some(s.on))
             radio_group_of(mut v, "radio", "Size", ["Small", "Medium", "Large"], s.root, t, value: .Some(s.radio.clone()))
-            select_with(mut v, "select", "File", s.menu, b_shown(s), .None, 160.0, t, { move e => Bm.Menu { e } }, placeholder: "Choose…")
-            button(mut v, "ask", "Delete…", .Some(Bm.Ask { e: .Toggle }), t, kind: .Outline)
+            select_trigger(mut v, "select", "File", 160.0, s.root, t, placeholder: "Choose…")
+            button(mut v, "ask", "Delete…", .Some(opens_msg<Bm>(v, "ask", "sure", .Dialog)), t, kind: .Outline)
+            prim.anchor(mut v)
             tooltip(mut v, "Deletes it for good")
             labelled(mut v, "name", "Name", t, hint: "As on your card", error: if s.off { "A name is needed" } else { "" }) { mut v =>
                 text_field(mut v, "f", "", .None, t, { move x => Bm.Text { s: x } }, placeholder: "Name", refused: s.off) { mut _v => }
@@ -98,11 +93,10 @@ priv fn b_draw(s: Bs, mut v: ui.View<Bm>) {
             rule(mut v, "rule", 0.0, t)
             virtual_list(mut v, "many", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 90.0 } }, s.root, s.count, 200.0, t) { mut v, i => list_row(mut v, i, Row { name: "Row $i" }, .Some(Bm.Row { i }), 200.0, t) }
         }
-        select_menu_with(mut v, "menu", s.menu, b_shown(s), .None, vp, s.root, t, { move e => Bm.Menu { e } })
-        confirm_with(mut v, "sure", "Delete the file?", s.ask, t, { e => Bm.Ask { e } }, text: "It cannot be brought back.", yes: "Delete", destructive: true)
-        dialog_with(mut v, "form", "Settings", prim.Popup { open: s.form }, .None, t, { _e => Bm.Form { on: false } }) { mut v => select_with(mut v, "pick", "Size", s.inner, b_entries(), .Some(2), 160.0, t, { move e => Bm.Inner { e } }) }
-        prim.over(mut v, s.root, b_layers(s), { move e => Bm.Root { e: e.clone() } })
-        select_menu_with(mut v, "inner", s.inner, b_entries(), .Some(2), vp, s.root, t, { move e => Bm.Inner { e } })
+        select_content(mut v, "select", s.root, t) { mut v => menu_entries(mut v, b_shown(s), s.root, t) }
+        confirm(mut v, "sure", "Delete the file?", s.root, t, text: "It cannot be brought back.", yes: "Delete", destructive: true)
+        dialog_content(mut v, "form", "Settings", s.root, t, .None) { mut v => select_trigger(mut v, "pick", "Size", 160.0, s.root, t, start: "Open") }
+        select_content(mut v, "pick", s.root, t) { mut v => menu_entries(mut v, b_entries(), s.root, t) }
         toasts(mut v, "toasts", s.root, t, { move e => Bm.Root { e: e.clone() } })
         tip_layer(mut v, s.root, vp, t)
         if s.root.ring_at is .Some(at) { focus_ring(mut v, at, t) }
@@ -116,18 +110,18 @@ priv fn b_heard(mut s: Bs, move msg: Bm, move cmds: ui.Cmds<Bm>) -> ui.Cmds<Bm> 
             if s.root.changed<bool>(e, "check") is .Some(on) { s.check = on }
             if s.root.changed<bool>(e, "switch") is .Some(on) { s.on = on }
             if s.root.changed<str>(e, "radio") is .Some(k) { s.radio = k }
+            if s.root.took(e, "select") is .Some(k) {
+                let at = b_shown(s).find_index(|x| x.label == k) ?? 99
+                s.taken.push(at)
+                // Delete… asks first, as the menu goes.
+                if s.kind == Entries.Usual && at == 5 { s.root.open("sure") }
+            }
+            if s.root.took(e, "pick") is .Some(k) { s.taken.push(b_entries().find_index(|x| x.label == k) ?? 99) }
+            if s.root.answer(e, "sure") is .Some(yes) { if yes == 1 { s.yes += 1 } else { s.no += 1 } }
         }
         Bm.Flip => (),
-        Bm.Menu { e } => if s.menu.on(e.clone(), b_shown(s), mut s.root) is prim.MenuDid.Took { at, .. } {
-            s.taken.push(at)
-            // Delete… asks first, as the menu goes.
-            if s.kind == Entries.Usual && at == 5 { s.ask.open = true }
-        },
-        Bm.Ask { e } => if s.ask.on(e) is prim.PopupDid.Closed { value, .. } { if value == 1 { s.yes += 1 } else { s.no += 1 } },
         Bm.Text { s: _ } => (),
         Bm.Row { i } => s.rows.push(i),
-        Bm.Form { on } => s.form = on,
-        Bm.Inner { e } => if s.inner.on(e.clone(), b_entries(), mut s.root) is prim.MenuDid.Took { at, .. } { s.taken.push(at) },
     }
     move cmds
 }
@@ -148,7 +142,7 @@ priv fn b_sized(width: f32, height: f32) -> (ui.Scene<Bm>, ui.Window, Bs) {
 priv fn b_turn(mut w: ui.Scene<Bm>, mut sh: ui.Window, mut s: Bs, now: i64) -> prim.FrameOut {
     w.invalidate()
     probe.step(mut w, mut sh, s, probe.WARM, b_draw)
-    let layers = b_layers(s)
+    let layers = s.root.held_layers(w)
     let o = s.root.frame(mut w, prim.FrameIn { now }, layers, ui.Id.none())
     for m in o.sends(layers, { move e => Bm.Root { e: e.clone() } }) { ui.dispatch_with(mut w, mut s, m.clone(), b_draw, b_heard) }
     w.invalidate()
@@ -220,32 +214,32 @@ test "base: a menu opens under its select with the keyboard, moves by arrows and
     w.input_with(mut s, .Focus { id: sel }, b_draw, b_heard)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_key(mut w, mut s, .Enter)
-    assert s.menu.open() && b_lit(s.menu) == .Some(1)
+    assert b_menu(s).open() && b_lit(b_menu(s)) == .Some(1)
     let o = b_turn(mut w, mut sh, mut s, 0)
-    assert o.focus.ask == menu_home(b_root(), "menu") && w.focused() == menu_home(b_root(), "menu")
+    assert o.focus.ask == menu_home(b_root(), "select") && w.focused() == menu_home(b_root(), "select")
     let _ = b_turn(mut w, mut sh, mut s, 0)
     assert s.root.ring.is_none()
-    let (a, p) = (w.rect_of(sel) ?? ui.Rect.zero(), w.rect_of(panel_id(b_root(), "menu")) ?? ui.Rect.zero())
+    let (a, p) = (w.rect_of(sel) ?? ui.Rect.zero(), w.rect_of(panel_id(b_root(), prim.held_key("select"))) ?? ui.Rect.zero())
     if SELECT_OVER {
         // The first row that can be taken lies over the control.
-        let row = w.rect_of(menu_home(b_root(), "menu").index(1)) ?? ui.Rect.zero()
+        let row = w.rect_of(menu_home(b_root(), "select").index(1)) ?? ui.Rect.zero()
         assert std.f32.abs(row.y + row.h / 2.0 - a.y - a.h / 2.0) <= 0.5 && p.x <= a.x && p.x + p.w >= a.x + a.w
     } else { assert p.x == a.x && p.y == a.y + a.h + POP_GAP && p.w == 160.0 }
     b_key(mut w, mut s, .Down)
-    assert b_lit(s.menu) == .Some(2)
+    assert b_lit(b_menu(s)) == .Some(2)
     b_key(mut w, mut s, .Down)
-    assert b_lit(s.menu) == .Some(5)
+    assert b_lit(b_menu(s)) == .Some(5)
     b_key(mut w, mut s, .Down)
-    assert b_lit(s.menu) == .Some(5)
+    assert b_lit(b_menu(s)) == .Some(5)
     b_key(mut w, mut s, .Home)
-    assert b_lit(s.menu) == .Some(1)
+    assert b_lit(b_menu(s)) == .Some(1)
     b_key(mut w, mut s, .Char { ch: 'd' })
-    assert b_lit(s.menu) == .Some(5)
+    assert b_lit(b_menu(s)) == .Some(5)
     b_key(mut w, mut s, .Char { ch: 'p' })
-    assert b_lit(s.menu) == .Some(5)
+    assert b_lit(b_menu(s)) == .Some(5)
     b_key(mut w, mut s, .Home)
     b_key(mut w, mut s, .Enter)
-    assert s.taken == [1] && !s.menu.open()
+    assert s.taken == [1] && !b_menu(s).open()
     let back = b_turn(mut w, mut sh, mut s, 0)
     assert back.focus.ask == sel && w.focused() == sel
     // Tab closes it and goes on from what it opened from.
@@ -254,29 +248,29 @@ test "base: a menu opens under its select with the keyboard, moves by arrows and
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_key(mut w, mut s, .Tab)
     for _ in 0..3u64 { let _ = b_turn(mut w, mut sh, mut s, 0) }
-    assert !s.menu.open() && s.taken == [1] && s.root.ring == b_page().child("ask")
+    assert !b_menu(s).open() && s.taken == [1] && s.root.ring == b_page().child("ask")
     w.input_with(mut s, .Focus { id: sel }, b_draw, b_heard)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     // Escape and a press outside close it and take nothing; the press reaches nothing under it.
     b_key(mut w, mut s, .Enter)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_key(mut w, mut s, .Escape)
-    assert !s.menu.open() && s.taken == [1]
+    assert !b_menu(s).open() && s.taken == [1]
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_click(mut w, mut s, sel)
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    assert s.menu.open()
+    assert b_menu(s).open()
     b_click(mut w, mut s, b_page().child("switch"))
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    assert !s.menu.open() && !s.on
+    assert !b_menu(s).open() && !s.on
     // A press on a row takes it; a disabled row takes nothing.
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_click(mut w, mut s, sel)
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    b_click(mut w, mut s, menu_home(b_root(), "menu").index(3))
-    assert s.menu.open() && s.taken == [1]
-    b_click(mut w, mut s, menu_home(b_root(), "menu").index(2))
-    assert !s.menu.open() && s.taken == [1, 2]
+    b_click(mut w, mut s, menu_home(b_root(), "select").index(3))
+    assert b_menu(s).open() && s.taken == [1]
+    b_click(mut w, mut s, menu_home(b_root(), "select").index(2))
+    assert !b_menu(s).open() && s.taken == [1, 2]
 }
 
 test "base: a confirmation is modal, opens on its safe button, and Escape answers no" {
@@ -286,14 +280,14 @@ test "base: a confirmation is modal, opens on its safe button, and Escape answer
     w.input_with(mut s, .Focus { id: ask }, b_draw, b_heard)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_key(mut w, mut s, .Enter)
-    assert s.ask.open
+    assert s.root.is_open("sure")
     let o = b_turn(mut w, mut sh, mut s, 0)
     assert o.focus.ask == no && w.focused() == no
     let _ = b_turn(mut w, mut sh, mut s, 0)
     // Escape is the dialog's own key (its scrim gates the window's): it answers no, and the
     // keyboard goes back to the button that asked.
     b_key(mut w, mut s, .Escape)
-    assert !s.ask.open && s.no == 1 && s.yes == 0
+    assert !s.root.is_open("sure") && s.no == 1 && s.yes == 0
     let back = b_turn(mut w, mut sh, mut s, 0)
     assert back.focus.ask == ask && w.focused() == ask
     // Enter on the safe button right after it opens answers no too.
@@ -303,19 +297,19 @@ test "base: a confirmation is modal, opens on its safe button, and Escape answer
     assert again.focus.ask == no && w.focused() == no
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_key(mut w, mut s, .Enter)
-    assert !s.ask.open && s.no == 2
+    assert !s.root.is_open("sure") && s.no == 2
     // A press on the page behind reaches nothing; focus sent outside comes back.
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_click(mut w, mut s, ask)
-    assert s.ask.open
+    assert s.root.is_open("sure")
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_click(mut w, mut s, b_page().child("switch"))
-    assert !s.on && s.ask.open
+    assert !s.on && s.root.is_open("sure")
     w.input_with(mut s, .Focus { id: b_page().child("check") }, b_draw, b_heard)
     let kept = b_turn(mut w, mut sh, mut s, 0)
     assert kept.focus.ask == no
-    b_click(mut w, mut s, dialog_id(b_root(), "sure").child("actions").child("yes"))
-    assert s.yes == 1 && !s.ask.open
+    b_click(mut w, mut s, b_card("sure").child("actions").child("yes"))
+    assert s.yes == 1 && !s.root.is_open("sure")
 }
 
 test "base: a tooltip shows once the pointer has rested on its control, and goes with the pointer or a press" {
@@ -419,38 +413,38 @@ test "base: a virtual list of ten thousand rows builds only those in view, where
 
 test "base: a menu over a dialog closes alone, by Escape and by a press on the dialog, and the dialog after it" {
     let (w, sh, s) = b_open()
-    let pick = dialog_id(b_root(), "form").child("pick")
-    s.form = true
+    let pick = b_card("form").child("pick")
+    s.root.open("form")
     let _ = b_turn(mut w, mut sh, mut s, 0)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     assert w.focused() == pick
     b_key(mut w, mut s, .Enter)
-    assert s.inner.open() && b_lit(s.inner) == .Some(2)
+    assert b_inner(s).open() && b_lit(b_inner(s)) == .Some(2)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    assert w.focused() == menu_home(b_root(), "inner")
+    assert w.focused() == menu_home(b_root(), "pick")
     b_key(mut w, mut s, .Down)
-    assert b_lit(s.inner) == .Some(5)
+    assert b_lit(b_inner(s)) == .Some(5)
     b_key(mut w, mut s, .Escape)
-    assert !s.inner.open() && s.form
+    assert !b_inner(s).open() && s.root.is_open("form")
     let back = b_turn(mut w, mut sh, mut s, 0)
     assert back.focus.ask == pick && w.focused() == pick
     b_key(mut w, mut s, .Enter)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     // At the card's far corner, which the list does not lie over.
-    let card = w.rect_of(dialog_id(b_root(), "form")) ?? ui.Rect.zero()
+    let card = w.rect_of(b_card("form")) ?? ui.Rect.zero()
     let (x, y) = (card.x + card.w - 4.0, card.y + 4.0)
     for e in [ui.Input.Move { x, y }, .Down { x, y }, .Up { x, y }] { w.input_with(mut s, e, b_draw, b_heard) }
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    assert !s.inner.open() && s.form && s.taken.is_empty()
+    assert !b_inner(s).open() && s.root.is_open("form") && s.taken.is_empty()
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_click(mut w, mut s, pick)
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    b_click(mut w, mut s, menu_home(b_root(), "inner").index(1))
-    assert s.taken == [1] && s.form
+    b_click(mut w, mut s, menu_home(b_root(), "pick").index(1))
+    assert s.taken == [1] && s.root.is_open("form")
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_key(mut w, mut s, .Escape)
-    assert !s.form
+    assert !s.root.is_open("form")
 }
 
 test "base: a menu's action that asks first opens its confirmation, and the keyboard returns to what opened the menu" {
@@ -463,7 +457,7 @@ test "base: a menu's action that asks first opens its confirmation, and the keyb
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_key(mut w, mut s, .End)
     b_key(mut w, mut s, .Enter)
-    assert s.taken == [5] && !s.menu.open() && s.ask.open
+    assert s.taken == [5] && !b_menu(s).open() && s.root.is_open("sure")
     let _ = b_turn(mut w, mut sh, mut s, 0)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     assert w.focused() == b_no()
@@ -477,16 +471,16 @@ test "base: a menu opened low in the window stays in it, and one taller than the
     s.bare = true
     s.low = true
     let sel = b_page().child("select")
-    let panel = panel_id(b_root(), "menu")
+    let panel = panel_id(b_root(), prim.held_key("select"))
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_click(mut w, mut s, sel)
     let _ = b_turn(mut w, mut sh, mut s, 0)
     let (a, p) = (w.rect_of(sel) ?? ui.Rect.zero(), w.rect_of(panel) ?? ui.Rect.zero())
-    let rows = w.rect_of(menu_home(b_root(), "menu")) ?? ui.Rect.zero()
-    assert p.h == menu_height(b_entries()) && rows.h + PANEL_PAD * 2.0 == p.h
+    let rows = w.rect_of(menu_home(b_root(), "select")) ?? ui.Rect.zero()
+    assert p.h == b_tall() && rows.h + PANEL_PAD * 2.0 == p.h
     assert if SELECT_OVER { p.y + p.h <= 640.0 - prim.PLACE_EDGE } else { p.y + p.h + POP_GAP == a.y }
     // Sixty actions: the panel stays in the window, and End and Home bring their rows into it.
-    s.menu = prim.Menu {}
+    s.root.held = []
     s.kind = Entries.Many
     s.low = false
     let _ = b_turn(mut w, mut sh, mut s, 0)
@@ -496,9 +490,9 @@ test "base: a menu opened low in the window stays in it, and one taller than the
     assert tall.y >= prim.PLACE_EDGE && tall.y + tall.h <= 640.0 - prim.PLACE_EDGE
     for (k, i) in [(ui.KeyIn.End, 59u64), (ui.KeyIn.Home, 0u64), (ui.KeyIn.PageDown, 59u64)] {
         b_key(mut w, mut s, k)
-        assert b_lit(s.menu) == .Some(i)
+        assert b_lit(b_menu(s)) == .Some(i)
         for _ in 0..12u64 { let _ = b_turn(mut w, mut sh, mut s, 0) }
-        let row = w.rect_of(menu_home(b_root(), "menu").index(i)) ?? ui.Rect.zero()
+        let row = w.rect_of(menu_home(b_root(), "select").index(i)) ?? ui.Rect.zero()
         assert row.h == ROW_H && row.y >= tall.y && row.y + row.h <= tall.y + tall.h
     }
 }
@@ -510,13 +504,13 @@ test "base: a menu with nothing to take opens with nothing lit, and only Escape 
     b_click(mut w, mut s, b_page().child("select"))
     let _ = b_turn(mut w, mut sh, mut s, 0)
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    assert s.menu.open() && b_lit(s.menu) is .None && w.focused() == menu_home(b_root(), "menu")
+    assert b_menu(s).open() && b_lit(b_menu(s)) is .None && w.focused() == menu_home(b_root(), "select")
     for k in [ui.KeyIn.Down, ui.KeyIn.Up, ui.KeyIn.End, ui.KeyIn.Enter, ui.KeyIn.Space, ui.KeyIn.Char { ch: 'p' }] {
         b_key(mut w, mut s, k)
-        assert s.menu.open() && b_lit(s.menu) is .None && s.taken.is_empty()
+        assert b_menu(s).open() && b_lit(b_menu(s)) is .None && s.taken.is_empty()
     }
     b_key(mut w, mut s, .Escape)
-    assert !s.menu.open()
+    assert !b_menu(s).open()
 }
 
 test "base: a row that holds a menu opens it beside itself, its first row in line, on the side with room; what is on and open is told" {
@@ -526,19 +520,19 @@ test "base: a row that holds a menu opens it beside itself, its first row in lin
         let _ = b_turn(mut w, mut sh, mut s, 0)
         b_click(mut w, mut s, b_page().child("select"))
         for _ in 0..3u64 { let _ = b_turn(mut w, mut sh, mut s, 0) }
-        let rows = menu_home(b_root(), "menu")
+        let rows = menu_home(b_root(), "select")
         assert probe.node(w, rows.index(0)) is .Some(on) && on.checked() && probe.node(w, rows.index(1)) is .Some(no) && !no.checked()
         for _ in 0..3u64 { b_key(mut w, mut s, .Down) }
         b_key(mut w, mut s, .Right)
         for _ in 0..3u64 { let _ = b_turn(mut w, mut sh, mut s, 0) }
-        assert s.menu.lit == [.Some(2), .Some(3)]
-        let (row, first) = (w.rect_of(rows.index(2)) ?? ui.Rect.zero(), w.rect_of(submenu_rows(b_root(), "menu", 1).index(3)) ?? ui.Rect.zero())
+        assert b_menu(s).lit == [.Some(2), .Some(3)]
+        let (row, first) = (w.rect_of(rows.index(2)) ?? ui.Rect.zero(), w.rect_of(submenu_rows(b_root(), "select", 1).index(3)) ?? ui.Rect.zero())
         assert first.h == ROW_H && first.y == row.y
         assert if width > 300.0 { first.x >= row.x + row.w } else { first.x + first.w <= width }
         assert probe.node(w, rows.index(2)) is .Some(open) && (open.flags & ui.EXPANDED) != 0u8
         // A press in it is inside the menu, and takes its row.
-        b_click(mut w, mut s, submenu_rows(b_root(), "menu", 1).index(4))
-        assert s.taken == [4] && !s.menu.open()
+        b_click(mut w, mut s, submenu_rows(b_root(), "select", 1).index(4))
+        assert s.taken == [4] && !b_menu(s).open()
     }
 }
 
@@ -552,15 +546,15 @@ test "base: a menu, a confirmation and a toast stay inside a window as small as 
     let _ = b_turn(mut w, mut sh, mut s, 0)
     s.root.toast("Could not upload", kind: .Error, detail: "The server did not answer.")
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    let shown: Vec<ui.Id> = [panel_id(b_root(), "menu"), card_of(1)]
-    s.menu = prim.Menu {}
+    let shown: Vec<ui.Id> = [panel_id(b_root(), prim.held_key("select")), card_of(1)]
+    s.root.held = []
     for at in shown {
         let r = w.rect_of(at) ?? ui.Rect.zero()
         assert r.w > 0.0 && r.x >= inside.x && r.y >= inside.y && r.x + r.w <= inside.w && r.y + r.h <= inside.h
     }
-    s.ask.open = true
+    s.root.open("sure")
     let _ = b_turn(mut w, mut sh, mut s, 0)
-    let card = dialog_id(b_root(), "sure")
+    let card = b_card("sure")
     let r = w.rect_of(card) ?? ui.Rect.zero()
     assert r.x >= 0.0 && r.x + r.w <= 280.0 && r.y >= 0.0 && r.y + r.h <= 240.0
     for k in ["no", "yes"] {
@@ -661,9 +655,9 @@ priv fn fed_page(c: Fed, mut v: ui.View<Bm>) {
                 checkbox_of(mut v, "check", s, prim.Root {}, t, mixed: true)
                 switch_of(mut v, "switch", s, prim.Root {}, t, start: true)
                 radio_group_of(mut v, "radio", s, [s.clone(), "B"], prim.Root {}, t)
-                select_with(mut v, "select", s, prim.Menu {}, [prim.Entry { label: s.clone() }], .Some(0), 200.0, t, { move e => Bm.Menu { e } })
+                select_of(mut v, "select", s, [s.clone()], 200.0, prim.Root {}, t, start: s.clone())
                 badge(mut v, "badge", s, .Failed, t)
-                labelled(mut v, "field", s, t, hint: s.clone()) { mut v => select_with(mut v, "f", s, prim.Menu {}, [], .None, 200.0, t, { move e => Bm.Menu { e } }, placeholder: s.clone()) }
+                labelled(mut v, "field", s, t, hint: s.clone()) { mut v => select_of(mut v, "f", s, [], 200.0, prim.Root {}, t, placeholder: s.clone()) }
                 labelled(mut v, "wrong", "Name", t, error: s.clone()) { mut _v => }
                 progress(mut v, "prog", s, 7.5, 200.0, t)
                 v.col("empty", ui.Box { w: .Fill, h: .Fixed { pt: 220.0 } }) { mut v => empty_state(mut v, "e", s, t, symbol: "folder", text: fed_words(k)) { mut _v => } }
@@ -728,7 +722,7 @@ test "base: a control that cannot be pressed is still a button to a screen reade
         v.col("col", ui.Box {}) { mut v =>
             button(mut v, "save", "Save", Option<Bm>.None, t)
             button(mut v, "shut", "Close", Option<Bm>.None, t, symbol: "xmark", kind: .Ghost, size: .Icon)
-            select_with(mut v, "file", "File", prim.Menu {}, [], .None, 160.0, t, { move e => Bm.Menu { e } }, placeholder: "Choose…")
+            select_of(mut v, "file", "File", [], 160.0, prim.Root {}, t, placeholder: "Choose…")
             list_row(mut v, 0, Row { name: "Off", live: false }, Option<Bm>.None, 200.0, t)
         }
     })
@@ -813,25 +807,27 @@ test "base: long words in a menu, a confirmation and a toast stay inside them" {
             let d = ui.Scene.open<Bm>(64u64, width, 640.0)
             let s = fed_words(k)
             let r = prim.Root { rects: [(ui.key("from").bits, ui.Rect.new(20.0, 20.0, 100.0, 28.0))] }
+            r.open("sure")
+            r.open_menu("long", ui.key("from"))
             r.toast(s, kind: .Error, detail: s.clone(), action: if k == 1 { s.clone() } else { "" })
             let c = ConfirmOpts { text: s.clone(), yes: s.clone(), no: s.clone() }
             for _ in 0..2u64 {
                 let _ = d.step_with(0u64, mut sh, ui.OutlineText {}, |_a, mut v| {
                     let t = Theme.dark()
                     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                        confirm_with(mut v, "sure", s, prim.Popup { open: true }, t, { e => Bm.Ask { e } }, c)
-                        menu_with(mut v, "menu", prim.Menu { popup: prim.Popup { open: true }, from: ui.key("from"), lit: [.None] }, [prim.Entry { label: s.clone(), shortcut: "⇧⌘O" }], ui.Rect.new(0.0, 0.0, width, 640.0), r, 180.0, t, { move e => Bm.Menu { e } })
+                        confirm(mut v, "sure", s, r, t, c)
+                        menu_content(mut v, "long", r, t) { mut v => menu_item_of(mut v, "one", s, r, t, shortcut: "⇧⌘O") }
                         toasts(mut v, "toasts", r, t, { move e => Bm.Root { e: e.clone() } })
                     }
                 })
             }
             assert fed_faces(d)
             let root = ui.key("root")
-            let card = d.rect_of(dialog_id(root, "sure")) ?? ui.Rect.zero()
-            let (title, text) = (d.rect_of(dialog_id(root, "sure").child("title")) ?? ui.Rect.zero(), d.rect_of(dialog_id(root, "sure").child("text")) ?? ui.Rect.zero())
+            let card = d.rect_of(dialog_id(root, prim.held_key("sure"))) ?? ui.Rect.zero()
+            let (title, text) = (d.rect_of(dialog_id(root, prim.held_key("sure")).child("title")) ?? ui.Rect.zero(), d.rect_of(dialog_id(root, prim.held_key("sure")).child("text")) ?? ui.Rect.zero())
             assert card.x >= 0.0 && card.x + card.w <= width && title.h < 24.0 && title.x + title.w <= card.x + card.w && text.x + text.w <= card.x + card.w
             for b in ["no", "yes"] {
-                let at = d.rect_of(dialog_id(root, "sure").child("actions").child(b)) ?? ui.Rect.zero()
+                let at = d.rect_of(dialog_id(root, prim.held_key("sure")).child("actions").child(b)) ?? ui.Rect.zero()
                 assert at.w > 0.0 && at.x >= card.x && at.x + at.w <= card.x + card.w + 0.5
             }
             let toast = d.rect_of(card_of(1)) ?? ui.Rect.zero()
@@ -865,12 +861,12 @@ test "base: under Reduce Motion nothing of the set draws from the clock" {
 }
 
 priv fn off_page(live: bool, mut v: ui.View<Bm>) {
-    let items: Vec<prim.Entry> = if live { b_entries() } else { [] }
+    let items: Vec<str> = if live { ["New"] } else { [] }
     v.col("page", ui.Box {}) { mut v =>
         radio_group_of(mut v, "radio", "Size", ["Small", "Large"], prim.Root {}, Theme.dark(), start: "Small", live: live)
         radio_group_of(mut v, "none", "Size", [], prim.Root {}, Theme.dark())
         switch_of(mut v, "switch", "On", prim.Root {}, Theme.dark(), start: true, live: live)
-        select_with(mut v, "select", "File", prim.Menu {}, items, .None, 160.0, Theme.dark(), { move e => Bm.Menu { e } }, placeholder: "Choose…")
+        select_of(mut v, "select", "File", items, 160.0, prim.Root {}, Theme.dark(), placeholder: "Choose…")
     }
 }
 
@@ -885,11 +881,11 @@ test "base: in a window narrower than their edges a toast and a confirmation are
     assert fit_window(320.0, 20.0, 16.0) == 0.0 && fit_window(320.0, 280.0, 16.0) == 248.0 && fit_window(320.0, 900.0, 16.0) == 320.0
     let (w, sh, s) = b_sized(20.0, 240.0)
     s.bare = true
-    s.ask.open = true
+    s.root.open("sure")
     s.root.toast("Could not upload", kind: .Error, detail: "The server did not answer.")
     let _ = b_turn(mut w, mut sh, mut s, 0)
     let toast = card_of(1)
-    let card = dialog_id(b_root(), "sure")
+    let card = b_card("sure")
     for id in [toast, toast.child("in").child("words"), card, card.child("actions")] {
         let r = w.rect_of(id) ?? { assert false; return }
         assert r.w >= 0.0 && r.h >= 0.0
@@ -932,20 +928,26 @@ test "base: Blood's own list takes no wheel and calls its rows items; the kit's 
     assert (w.rect_of(list.index(0)) ?? ui.Rect.zero()).y < first.y
 }
 
+/// Three choices of a select and a line, the one at `on` chosen.
+priv fn o_items(on: Option<u64>) -> Vec<prim.Entry> {
+    [prim.Entry { key: "$i", label: "Row $i", kind: if i == 2 { .Rule } else { .Radio { on: on == .Some(i) } } } for i in 0..4u64]
+}
+
 test "base: a list over its control has the chosen row there and its words where the control's are, and near an edge moves inside" {
-    let items = [prim.Entry { label: "One" }, prim.Entry { label: "Two" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Three" }]
+    let items = o_items(.None)
     let rows: Vec<u64> = [0, 1, 2, 3]
     let (vp, at) = (ui.Rect.new(0.0, 0.0, 400.0, 400.0), ui.Rect.new(100.0, 200.0, 160.0, H_CONTROL))
-    let h = menu_height(items)
+    let h: f32 = PANEL_PAD * 2.0
+    for e in items { h += entry_h(e) }
     let mid = at.y + at.h / 2.0
     let tops: f32 = HAIRLINE + PANEL_PAD + ROW_H / 2.0
-    let first = over_box(items, rows, .Some(0), at, 200.0, h, vp, false)
-    let last = over_box(items, rows, .Some(3), at, 200.0, h, vp, false)
+    let first = over_box(o_items(.Some(0)), rows, at, 200.0, h, vp, false)
+    let last = over_box(o_items(.Some(3)), rows, at, 200.0, h, vp, false)
     assert first.y + tops == mid && first.y - last.y == ROW_H * 2.0 + entry_h(items[2]) && first.x == last.x
-    assert over_box(items, rows, .None, at, 200.0, h, vp, false) == first
+    assert over_box(items, rows, at, 200.0, h, vp, false) == first
     for (x, y) in [(0.0f32, 0.0f32), (300.0, 0.0), (0.0, 380.0), (300.0, 380.0)] {
         for rtl in [false, true] {
-            let b = over_box(items, rows, .Some(1), ui.Rect.new(x, y, 100.0, H_CONTROL), 200.0, h, vp, rtl)
+            let b = over_box(o_items(.Some(1)), rows, ui.Rect.new(x, y, 100.0, H_CONTROL), 200.0, h, vp, rtl)
             assert b.x >= prim.PLACE_EDGE && b.y >= prim.PLACE_EDGE && b.x + b.w <= 400.0 - prim.PLACE_EDGE && b.y + b.h <= 400.0 - prim.PLACE_EDGE
         }
     }
@@ -997,5 +999,5 @@ test "base: a click on a select opens its list and leaves it open, though the li
     let _ = b_turn(mut w, mut sh, mut s, 0)
     b_click(mut w, mut s, b_page().child("select"))
     for _ in 0..3u64 { let _ = b_turn(mut w, mut sh, mut s, 0) }
-    assert s.menu.open() && s.taken.is_empty()
+    assert b_menu(s).open() && s.taken.is_empty()
 }

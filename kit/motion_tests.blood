@@ -16,7 +16,7 @@ priv fn m_turn(mut w: ui.Scene<Bm>, mut sh: ui.Window, mut s: Bs, ms: u64) -> pr
     w.now_ns = w.now_ns + ms * 1000000
     w.invalidate()
     probe.step(mut w, mut sh, s, 1, b_draw)
-    let layers = b_layers(s)
+    let layers = s.root.held_layers(w)
     let still = w.motion.pref is .Reduced
     let o = s.root.frame(mut w, prim.FrameIn { now: w.now_ns.to_i64(), still }, layers, ui.Id.none())
     if !o.focus.ask.is_none() { w.input_with(mut s, .Focus { id: o.focus.ask }, b_draw, b_heard) }
@@ -40,7 +40,7 @@ priv fn m_at(w: ui.Scene<Bm>, id: ui.Id, rest: f32) -> (f32, f32) { ((w.rect_of(
 /// it only fades, and under it elsewhere.
 priv fn m_menu(w: ui.Scene<Bm>) -> (f32, f32) {
     let at = w.rect_of(b_page().child("select")) ?? ui.Rect.zero()
-    if SELECT_OVER { (over_box(b_entries(), [0, 1, 2, 3, 4, 5], .None, at, 160.0, menu_height(b_entries()), ui.Rect.new(0.0, 0.0, 480.0, 640.0), false).y, 0.0) } else { (at.y + H_CONTROL + POP_GAP, -RISE) }
+    if SELECT_OVER { (over_box(b_entries(), [0, 1, 2, 3, 4, 5], at, 160.0, b_tall(), ui.Rect.new(0.0, 0.0, 480.0, 640.0), false).y, 0.0) } else { (at.y + H_CONTROL + POP_GAP, -RISE) }
 }
 
 priv fn near(a: f32, b: f32, by: f32) -> bool { std.f32.abs(a - b) <= by }
@@ -48,12 +48,12 @@ priv fn near(a: f32, b: f32, by: f32) -> bool { std.f32.abs(a - b) <= by }
 test "motion: a menu the pointer opens comes from its control, whole and sharp together, and goes at once" {
     let (w, sh, s) = m_open(.Full)
     let sel = b_page().child("select")
-    let menu = panel_id(b_root(), "menu")
+    let menu = panel_id(b_root(), prim.held_key("select"))
     let (below, rise) = m_menu(w)
     m_press(mut w, mut sh, mut s, sel)
     let _ = m_turn(mut w, mut sh, mut s, 0)
     let (dy, a) = m_at(w, menu, below)
-    assert s.menu.open() && a < 0.05 && near(dy, rise, 0.1)
+    assert b_menu(s).open() && a < 0.05 && near(dy, rise, 0.1)
     // Each frame nearer and more solid, with nothing of it over its place.
     let was = (dy, a)
     for ms in [16u64, 16, 32, 64] {
@@ -62,11 +62,11 @@ test "motion: a menu the pointer opens comes from its control, whole and sharp t
         assert (now.0 > was.0 || now.0 == 0.0) && now.0 <= 0.0 && (now.1 > was.1 || now.1 == 1.0)
         was = now
     }
-    assert near(was.1, 1.0, 0.01) && near(was.0, 0.0, 0.05) && w.focused() == menu_home(b_root(), "menu")
+    assert near(was.1, 1.0, 0.01) && near(was.0, 0.0, 0.05) && w.focused() == menu_home(b_root(), "select")
     let _ = m_turn(mut w, mut sh, mut s, 1000)
     assert m_at(w, menu, below) == (0.0, 1.0)
     b_key(mut w, mut s, .Escape)
-    assert !s.menu.open() && w.rect_of(menu) is .None && !w.wants_frame()
+    assert !b_menu(s).open() && w.rect_of(menu) is .None && !w.wants_frame()
 }
 
 test "motion: a press on a menu's row one frame after it opened takes that row" {
@@ -74,9 +74,9 @@ test "motion: a press on a menu's row one frame after it opened takes that row" 
     m_press(mut w, mut sh, mut s, b_page().child("select"))
     let _ = m_turn(mut w, mut sh, mut s, 0)
     let _ = m_turn(mut w, mut sh, mut s, 8)
-    assert probe.alpha(w, panel_id(b_root(), "menu")) < 0.3
-    m_press(mut w, mut sh, mut s, menu_home(b_root(), "menu").index(1))
-    assert s.taken == [1] && !s.menu.open()
+    assert probe.alpha(w, panel_id(b_root(), prim.held_key("select"))) < 0.3
+    m_press(mut w, mut sh, mut s, menu_home(b_root(), "select").index(1))
+    assert s.taken == [1] && !b_menu(s).open()
 }
 
 test "motion: a menu a key opens is there on its first frame and gone on the frame it closes" {
@@ -84,19 +84,19 @@ test "motion: a menu a key opens is there on its first frame and gone on the fra
     w.input_with(mut s, .Focus { id: b_page().child("select") }, b_draw, b_heard)
     let _ = m_turn(mut w, mut sh, mut s, 0)
     b_key(mut w, mut s, .Enter)
-    let menu = panel_id(b_root(), "menu")
+    let menu = panel_id(b_root(), prim.held_key("select"))
     let rest = (w.rect_of(menu) ?? ui.Rect.zero()).y
     assert m_at(w, menu, rest) == (0.0, 1.0) && !w.wants_frame()
     let _ = m_turn(mut w, mut sh, mut s, 16)
     assert m_at(w, menu, rest) == (0.0, 1.0)
     b_key(mut w, mut s, .Escape)
-    assert !s.menu.open() && w.rect_of(menu) is .None && !w.wants_frame()
+    assert !b_menu(s).open() && w.rect_of(menu) is .None && !w.wants_frame()
 }
 
 test "motion: a menu closed while it comes leaves nothing, and opened again comes whole" {
     let (w, sh, s) = m_open(.Full)
     let sel = b_page().child("select")
-    let menu = panel_id(b_root(), "menu")
+    let menu = panel_id(b_root(), prim.held_key("select"))
     m_press(mut w, mut sh, mut s, sel)
     let _ = m_turn(mut w, mut sh, mut s, 0)
     let _ = m_turn(mut w, mut sh, mut s, 32)
@@ -105,7 +105,7 @@ test "motion: a menu closed while it comes leaves nothing, and opened again come
     let _ = m_turn(mut w, mut sh, mut s, 0)
     m_press(mut w, mut sh, mut s, sel)
     let _ = m_turn(mut w, mut sh, mut s, 0)
-    assert s.menu.open() && probe.alpha(w, menu) < 0.05
+    assert b_menu(s).open() && probe.alpha(w, menu) < 0.05
     for _ in 0..2u64 { let _ = m_turn(mut w, mut sh, mut s, 500) }
     assert probe.alpha(w, menu) == 1.0 && !w.wants_frame()
 }
@@ -117,7 +117,7 @@ test "motion: under Reduce Motion a menu only fades, at its place from its first
     m_press(mut w, mut sh, mut s, sel)
     let _ = m_turn(mut w, mut sh, mut s, 0)
     let _ = m_turn(mut w, mut sh, mut s, 32)
-    let (dy, a) = m_at(w, panel_id(b_root(), "menu"), below)
+    let (dy, a) = m_at(w, panel_id(b_root(), prim.held_key("select")), below)
     assert dy == 0.0 && near(a, 0.50, 0.05)
 }
 
@@ -125,13 +125,13 @@ test "motion: a confirmation and its scrim fade in together over a window still 
     let (w, sh, s) = m_open(.Full)
     m_press(mut w, mut sh, mut s, b_page().child("ask"))
     let _ = m_turn(mut w, mut sh, mut s, 0)
-    let card = dialog_id(b_root(), "sure")
+    let card = b_card("sure")
     let place = w.rect_of(card)
     let _ = m_turn(mut w, mut sh, mut s, 32)
-    assert s.ask.open && near(probe.alpha(w, card), 0.50, 0.05) && probe.alpha(w, b_root().child("sure")) == probe.alpha(w, card) && w.rect_of(card) == place
+    assert s.root.is_open("sure") && near(probe.alpha(w, card), 0.50, 0.05) && probe.alpha(w, b_root().child(prim.held_key("sure"))) == probe.alpha(w, card) && w.rect_of(card) == place
     // It has the keyboard by now: Escape says no while it is still coming.
     b_key(mut w, mut s, .Escape)
-    assert s.no == 1 && !s.ask.open
+    assert s.no == 1 && !s.root.is_open("sure")
     assert !w.wants_frame()
     m_press(mut w, mut sh, mut s, b_page().child("check"))
     assert s.check

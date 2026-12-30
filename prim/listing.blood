@@ -345,6 +345,36 @@ fn list_item<Msg>(
     })
 }
 
+/// A list's kind as bits of its mark, and back: how its rows know it.
+const LIST_MANUAL: u32 = 65536u32
+const LIST_OPENS: u32 = 131072u32
+const LIST_TREE: u32 = 262144u32
+
+fn list_bits(k: ListKind) -> u32 { (if k.manual { LIST_MANUAL } else { 0u32 }) | (if k.opens { LIST_OPENS } else { 0u32 }) | (if k.tree { LIST_TREE } else { 0u32 }) }
+
+fn kind_of_list(bits: u32) -> ListKind {
+    ListKind { several: bits & VALUE_MANY != 0u32, manual: bits & LIST_MANUAL != 0u32, opens: bits & LIST_OPENS != 0u32, tree: bits & LIST_TREE != 0u32 }
+}
+
+fn item_bits(live: bool, open: Option<bool>) -> u32 { (if live { 0u32 } else { VALUE_OFF }) | (if open is .Some(o) { VALUE_HOLDS | (if o { VALUE_OPEN } else { 0u32 }) } else { 0u32 }) }
+
+/// How many branches of a tree are open round what is declared now.
+fn branches_round<Msg>(v: ui.View<Msg>) -> u64 { pieces_round(v, .Branch) }
+
+/// Makes the row just declared the row `key` of the list `w`, whose rows are what the last frame drew.
+fn list_row_of<Msg: Rooted>(mut v: ui.View<Msg>, r: Root, w: Whole, key: str, live: bool, twist: f32) {
+    let (l, kind, rows) = (r.rows_at(w.id, w.value), kind_of_list(w.bits), r.list_rows(w.id))
+    let items = [x.item() for x in rows]
+    let at = items.find_index(|x| x.key == ui.key(key).bits)
+    let it = if at is .Some(i) { items[i].clone() } else { Item { key: ui.key(key).bits, disabled: !live } }
+    let (id, view) = (w.id, w.id.child("rows").child("list"))
+    let state = ui.SELECTABLE | (if w.has(key) { ui.SELECTED } else { 0u8 }) | (if it.open == .Some(true) { ui.EXPANDED } else { 0u8 }) | (if live { 0u8 } else { ui.DISABLED })
+    v.describe(state, if at is .Some(i) { "${it.label}, ${it.said(i, items.len())}" } else { "" })
+    // The press is a screen reader's: the pointer's own is `list_item`'s, which knows Shift and Command.
+    if live { v.on_click(Rooted.root<Msg>(RootMsg.List { id, m: ListMsg { row: it.key, act: .Press { extend: false, add: false, twice: false } }, kind, view })) }
+    list_item(mut v, l, it, at is .Some(i) && i == l.place(items.view_of()), kind, twist) { move m => Rooted.root<Msg>(RootMsg.List { id, m, kind, view }) }
+}
+
 /// The action an input event on a row stands for.
 fn list_action(e: ui.InputEvent, it: Item, kind: ListKind, typed: Typeahead, twist: f32, rtl: bool) -> Option<ListAct> {
     let (extend, add) = (e.mods.shift, e.mods.cmd || e.mods.ctrl)

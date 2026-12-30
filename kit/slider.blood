@@ -8,30 +8,78 @@ pub const SLIDER_H: f32 = 20.0
 pub const SLIDER_RAIL: f32 = PROGRESS_H
 pub const SLIDER_THUMB: f32 = 14.0
 
-/// The options of `slider`: what a call may leave out, given by name at its end (`name: value`).
-/// Each is described at `slider`.
+/// What a `slider` call may leave out, given by name at its end.
+///
+/// - `value` is what the app gives, `start` what it starts from when the app gives none.
+/// - `steps`: its least, its most and its step, 0 to 100 by one if left out.
+/// - `says` puts a value in words for a screen reader ("40 percent"); left out, it is the number.
+/// - The rail has a tick at each of `marks`.
+/// - `live: false` disables it; `read_only` shows a value that cannot be changed.
 pub struct SliderOpts {
+    value: Option<f64> = .None
+    start: f64 = 0.0
+    steps: prim.Steps = prim.PERCENT
+    says: Option<fn(f64) -> str> = .None
     marks: Vec<f64> = []
-    how: prim.Use = prim.Use.Write
+    live: bool = true
+    read_only: bool = false
 }
 
-/// A slider of `s` along `scale`, `w` wide: one thumb, or two for a range, each named in `names` ("Least
-/// price", "Most price") and heard by a screen reader with its value as `says` puts it ("40 percent"). At
-/// `marks` its rail has a tick. The value is the app's to write beside it, in `labelled`'s hint or a row.
-pub fn slider<Msg>(
+/// What a `slider_range` call may leave out: as `SliderOpts`, with the two ends as the value (left out,
+/// it starts from the whole of `steps`), and `gap`, the least they keep between them.
+pub struct SliderRangeOpts {
+    value: Option<(f64, f64)> = .None
+    start: Option<(f64, f64)> = .None
+    gap: f64 = 0.0
+    steps: prim.Steps = prim.PERCENT
+    says: Option<fn(f64) -> str> = .None
+    marks: Vec<f64> = []
+    live: bool = true
+    read_only: bool = false
+}
+
+/// A slider, `w` wide, `name` to a screen reader. Its value is an `f64`: `changed` tells of every step
+/// of a drag, and `settled` once, when the thumb or the key is let go.
+///
+///     slider(mut v, "volume", "Volume", 200.0, r, t, start: 40.0)
+///     Msg.Kit { e } => if r.settled<f64>(e, "volume") is .Some(x) { save(x) }
+///
+/// The arrows move the thumb a step, with Shift or by Page Up and Page Down ten; Home and End go to
+/// the ends; Escape while it is dragged puts it back.
+pub fn slider<Msg: prim.Rooted>(mut v: ui.View<Msg>, key: str, name: str, w: f32, r: prim.Root, t: Theme, o: SliderOpts = SliderOpts {}) {
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
+        let whole = prim.holds<Msg, f64>(mut v, r, key, .Slider, o.value, o.start, prim.value_bits(false, false, o.live, o.read_only))
+        slider_in(mut v, whole, [name.clone()], 0.0, o.steps, o.says, o.marks, w, r, t)
+    }
+}
+
+/// A slider of two thumbs, `least` and `most` to a screen reader ("Least price"): its value is an
+/// `(f64, f64)`. Neither thumb goes past the other.
+pub fn slider_range<Msg: prim.Rooted>(mut v: ui.View<Msg>, key: str, least: str, most: str, w: f32, r: prim.Root, t: Theme, o: SliderRangeOpts = SliderRangeOpts {}) {
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
+        let whole = prim.holds<Msg, (f64, f64)>(mut v, r, key, .Slider, o.value, o.start ?? (o.steps.least, o.steps.most), prim.value_bits(false, false, o.live, o.read_only))
+        slider_in(mut v, whole, [least.clone(), most.clone()], o.gap, o.steps, o.says, o.marks, w, r, t)
+    }
+}
+
+/// The rail, the ticks and the thumbs of the slider `whole`, in its open node.
+priv fn slider_in<Msg: prim.Rooted>(
     mut v: ui.View<Msg>,
-    key: str,
+    whole: prim.Whole,
     names: Vec<str>,
-    s: prim.Slider,
+    gap: f64,
     scale: prim.Steps,
+    says: Option<fn(f64) -> str>,
+    marks: Vec<f64>,
     w: f32,
+    r: prim.Root,
     t: Theme,
-    says: |f64| -> str,
-    send: |move prim.SliderMsg| -> Msg,
-    o: SliderOpts = SliderOpts {},
 ) {
+    let s = r.slider_at(whole.id, whole.value)
+    s.gap = gap
+    let (id, fixed) = (whole.id, whole.bits & prim.VALUE_FIXED != 0u32)
+    let off = whole.bits & prim.VALUE_OFF != 0u32
     let rtl = v.rtl()
-    let off = o.how == .Off
     let run = std.f32.max(1.0, w - SLIDER_THUMB)
     let two = s.at.len() > 1
     let ink_on = if off { t.dimmed(t.muted) } else { t.accent }
@@ -39,7 +87,6 @@ pub fn slider<Msg>(
     let done = v.style(ui.Style { bg: .Some(ink_on), corners: .Sharp })
     let tick = v.style(ui.Style { bg: .Some(t.muted), corners: .Sharp })
     let knob = v.style(ui.Style { bg: .Some(t.surface), border: .Some(ink_on), border_w: HAIRLINE, radius: if t.radius > 0.0 { SLIDER_THUMB / 2.0 } else { 0.0 } })
-    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
         v.stack("line", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.row("rail", ui.Box {
                 w: .Fill,
@@ -52,9 +99,9 @@ pub fn slider<Msg>(
                 v.spacer("lead", .Fixed { pt: from }, .Fixed { pt: 0.0 })
                 v.rect("d", ui.Box { style: done, w: .Fixed { pt: std.f32.max(0.0, to - from) }, h: .Fixed { pt: SLIDER_RAIL } })
             }
-            for i in 0..o.marks.len() {
+            for i in 0..marks.len() {
                 v.row_at("mark", i, ui.Box { w: .Fill, h: .Fill, align: .End }) { mut v =>
-                    v.spacer("lead", .Fixed { pt: slider_at(scale, run, o.marks[i]) + SLIDER_THUMB / 2.0 }, .Fixed { pt: 0.0 })
+                    v.spacer("lead", .Fixed { pt: slider_at(scale, run, marks[i]) + SLIDER_THUMB / 2.0 }, .Fixed { pt: 0.0 })
                     v.rect("tick", ui.Box { style: tick, w: .Fixed { pt: HAIRLINE }, h: .Fixed { pt: SPACE_2 } })
                 }
             }
@@ -67,6 +114,7 @@ pub fn slider<Msg>(
             v.row_at("part", i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.spacer("lead", .Fixed { pt: a }, .Fixed { pt: 0.0 })
                 v.stack("thumb", ui.Box { w: .Fixed { pt: b - a }, h: .Fill }) { mut v =>
+                    prim.holds_item(mut v, .Item, "$i")
                     v.row("at", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
                         v.spacer("lead", .Fixed { pt: std.f32.max(0.0, slider_at(scale, run, s.at[i]) - a) }, .Fixed { pt: 0.0 })
                         v.rect("knob", ui.Box { style: knob, w: .Fixed { pt: SLIDER_THUMB }, h: .Fixed { pt: SLIDER_THUMB } })
@@ -77,16 +125,15 @@ pub fn slider<Msg>(
                     let start = if rtl { w - b } else { a }
                     prim.hears(mut v, { move e =>
                         if s.input(i, scale, e, start, w, SLIDER_THUMB, rtl) is .Some(m) {
-                            if o.how == .Read { ui.Reply.Take } else { ui.Reply.Send(send(move m)) }
+                            if fixed { ui.Reply.Take } else { ui.Reply.Send(prim.Rooted.root<Msg>(prim.RootMsg.Slide { id, m, on: scale, gap })) }
                         } else { ui.Reply.Pass }
                     })
                 }
                 let (lo, hi) = s.bounds(i, scale)
-                v.describe(match o.how { .Write => 0u8, .Read => ui.READ_ONLY, .Off => ui.DISABLED }, "${if i < names.len() { names[i].clone() } else { "" }}, ${says(s.at[i])}")
+                v.describe(if off { ui.DISABLED } else if fixed { ui.READ_ONLY } else { 0u8 }, "${names[i]}, ${if says is .Some(f) { f(s.at[i]) } else { prim.number_text(s.at[i]) }}")
                 v.describe_range(s.at[i].to_f32(), lo.to_f32(), hi.to_f32(), true, true)
             }
         }
-    }
 }
 
 /// Where a thumb's near edge is for value `x`, its run `run` points.
@@ -94,15 +141,3 @@ priv fn slider_at(scale: prim.Steps, run: f32, x: f64) -> f32 { std.f32.floor(sc
 
 /// What has the keyboard while thumb `i` of slider `key` under `under` does.
 pub fn slider_thumb(under: ui.Id, key: str, i: u64) -> ui.Id { under.child(key).child("part").index(i).child("thumb") }
-
-/// Does what `m` says to slider `key` under `under`, for `update`.
-pub fn slider_on(
-    mut s: prim.Slider,
-    m: prim.SliderMsg,
-    scale: prim.Steps,
-    mut r: prim.Root,
-    under: ui.Id,
-    key: str,
-) -> prim.SliderDid {
-    s.on(m, scale, mut r, [slider_thumb(under, key, 0), slider_thumb(under, key, 1)])
-}

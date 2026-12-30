@@ -35,9 +35,11 @@ pub enum EntryKind {
 /// greater. So a row has one index however deeply it is nested.
 @derive(Eq, Show)
 pub struct Entry {
+    /// What the app knows the row by. Left out it is the label.
+    key: str = "",
     label: str = "",
     kind: EntryKind = EntryKind.Action,
-    /// The shortcut shown at the row's end, as text ("⌘C"). The app binds the key itself.
+    /// The shortcut shown at the row's end, as text ("⌘C"). It does what the row does, the menu shut too.
     shortcut: str = "",
     /// The row cannot be chosen now.
     disabled: bool = false,
@@ -45,6 +47,10 @@ pub struct Entry {
     destructive: bool = false,
     /// How deeply it is nested: 0 for the menu's own rows, 1 for a submenu's.
     depth: u64 = 0,
+    /// How tall it is, for a row that draws more than a line. 0: as tall as its kind.
+    h: f32 = 0.0,
+    /// Other words a search finds the row by.
+    words: str = "",
 }
 
 /// Whether the highlight can land on the row: it is enabled, and not a separator or a heading.
@@ -134,6 +140,8 @@ struct Menu {
     rest: Option<(u64, Resting)> = .None,
     /// A counter that gives each wait its number.
     rests: u64 = 0,
+    /// Which row to light once a frame has read the rows, of a menu that opened before one had.
+    start: Option<Start> = .None,
 }
 
 /// What the pointer resting does: opens the highlighted row's submenu, or highlights the row at
@@ -214,14 +222,8 @@ fn Menu.on(mut m: Menu, move e: MenuMsg, items: [Entry], mut r: Root) -> MenuDid
             if m.popup.open { return m.shut(why) }
             // The last frame did not see this press yet. Tell the root the pointer opened it.
             if down is .Some(_) { r.by_key = false }
-            let own = m.rows(items, 0)
-            let at: Option<u64> = match lit {
-                .None => .None,
-                .First => step_in(items, own, .None, true),
-                .Last => step_in(items, own, .None, false),
-                .At { i } => if i < items.len() && items[i].can_highlight() { .Some(i) } else { step_in(items, own, .None, true) },
-            }
-            m = Menu { popup: Popup { open: true, by: why }, from, lit: [at], seek: true, down, rests: m.rests }
+            m = Menu { popup: Popup { open: true, by: why }, from, lit: [.None], seek: true, down, rests: m.rests }
+            if items.is_empty() { m.start = .Some(lit) } else { m.starts(items, lit) }
             MenuDid.Opened { why }
         }
         MenuMsg.Close { why } => m.shut(why),
@@ -269,6 +271,17 @@ fn Menu.on(mut m: Menu, move e: MenuMsg, items: [Entry], mut r: Root) -> MenuDid
         }
         MenuMsg.Stay => MenuDid.Nothing,
     }
+}
+
+/// Lights the row a menu that opens starts from.
+fn Menu.starts(mut m: Menu, items: [Entry], lit: Start) {
+    let own = m.rows(items, 0)
+    m.lit = [match lit {
+        .None => Option<u64>.None,
+        .First => step_in(items, own, .None, true),
+        .Last => step_in(items, own, .None, false),
+        .At { i } => if i < items.len() && items[i].can_highlight() { .Some(i) } else { step_in(items, own, .None, true) },
+    }]
 }
 
 /// Closes the menu.

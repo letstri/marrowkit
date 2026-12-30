@@ -29,18 +29,26 @@ pub enum Val {
     /// The keys of several items.
     Keys { keys: Vec<str> },
     Num { n: f64 },
+    /// No number, no day: an empty field.
+    Empty,
     /// The two ends of a range.
     Range { from: f64, to: f64 },
+    Day { d: std.time.Date },
+    Days { from: std.time.Date, to: std.time.Date },
+    /// Seconds from midnight.
+    Clock { s: u64 },
 }
 
-/// A type a component's value can be: `bool`, `str`, `Vec<str>`, `f64`, `f32`, `(f64, f64)`.
+/// A type a component's value can be: `bool`, `str`, `Vec<str>`, `f64`, `f32`, `(f64, f64)`, and those
+/// that can be empty: `Option<f64>`, `Option<Date>`, `Option<(Date, Date)>`, `Option<Clock>`.
 pub trait Value {
     fn of(v: Val) -> Option<Self>
     fn val(v: Self) -> Val
 }
 
 impl Value for bool {
-    fn of(v: Val) -> Option<bool> { if v is Val.On { on } { .Some(on) } else { .None } }
+    /// Of a width it is whether there is one: a sidebar's.
+    fn of(v: Val) -> Option<bool> { if v is Val.On { on } { .Some(on) } else if v is Val.Num { n } { .Some(n > 0.0) } else { .None } }
     fn val(v: bool) -> Val { Val.On { on: v } }
 }
 
@@ -52,6 +60,12 @@ impl Value for str {
 impl Value for Vec<str> {
     fn of(v: Val) -> Option<Vec<str>> { if v is Val.Keys { keys } { .Some(keys.clone()) } else { .None } }
     fn val(v: Vec<str>) -> Val { Val.Keys { keys: v.clone() } }
+}
+
+/// The rows of a table, by their numbers.
+impl Value for Vec<u64> {
+    fn of(v: Val) -> Option<Vec<u64>> { if v is Val.Keys { keys } { .Some([std.num.parse_u64(k) catch { _ => 0 } for k in keys]) } else { .None } }
+    fn val(v: Vec<u64>) -> Val { Val.Keys { keys: ["$n" for n in v] } }
 }
 
 impl Value for f64 {
@@ -67,6 +81,32 @@ impl Value for (f64, f64) {
 impl Value for f32 {
     fn of(v: Val) -> Option<f32> { if v is Val.Num { n } { .Some(n.to_f32()) } else { .None } }
     fn val(v: f32) -> Val { Val.Num { n: v.to_f64() } }
+}
+
+impl Value for Option<f64> {
+    fn of(v: Val) -> Option<Option<f64>> { if v is Val.Num { n } { .Some(.Some(n)) } else if v is Val.Empty { .Some(.None) } else { .None } }
+    fn val(v: Option<f64>) -> Val { if v is .Some(n) { Val.Num { n } } else { Val.Empty } }
+}
+
+impl Value for Option<std.time.Date> {
+    fn of(v: Val) -> Option<Option<std.time.Date>> { if v is Val.Day { d } { .Some(.Some(d)) } else if v is Val.Empty { .Some(.None) } else { .None } }
+    fn val(v: Option<std.time.Date>) -> Val { if v is .Some(d) { Val.Day { d } } else { Val.Empty } }
+}
+
+impl Value for Option<(std.time.Date, std.time.Date)> {
+    fn of(v: Val) -> Option<Option<(std.time.Date, std.time.Date)>> { if v is Val.Days { from, to } { .Some(.Some((from, to))) } else if v is Val.Empty { .Some(.None) } else { .None } }
+    fn val(v: Option<(std.time.Date, std.time.Date)>) -> Val { if v is .Some((from, to)) { Val.Days { from, to } } else { Val.Empty } }
+}
+
+/// A time of day, in seconds from midnight.
+@derive(Copy, Eq, Show)
+pub struct Clock { s: u64 }
+
+pub fn Clock.at(h: u64, m: u64, s: u64 = 0) -> Clock { Clock { s: h * 3600 + m * 60 + s } }
+
+impl Value for Option<Clock> {
+    fn of(v: Val) -> Option<Option<Clock>> { if v is Val.Clock { s } { .Some(.Some(Clock { s })) } else if v is Val.Empty { .Some(.None) } else { .None } }
+    fn val(v: Option<Clock>) -> Val { if v is .Some(c) { Val.Clock { s: c.s } } else { Val.Empty } }
 }
 
 /// The payload kind of the marks this file leaves on nodes (`ui.engine.Mark.extra`).
@@ -87,24 +127,37 @@ enum Piece {
     Toggles,
     Select,
     Menu,
+    MenuRows,
     MenuSub,
     Popover,
     Dialog,
     Listbox,
-    Tree,
+    /// A row of a tree that holds others; its value is whether they show.
+    Branch,
     Command,
     Combobox,
     Field,
     Slider,
     Number,
     Resizable,
+    Month,
+    Date,
+    Write,
+    Table,
+    Sidebar,
+    Moment,
+    /// Rows a search found: its key is what was typed.
+    Found,
+    /// A line of text.
+    Text,
 }
 
 /// The parts in the order of the number their mark has.
-priv const PIECES: [Piece; 21] = [
+priv const PIECES: [Piece; 30] = [
     Piece.Alone, Piece.Fold, Piece.Accordion, Piece.Item, Piece.Tabs, Piece.Segments, Piece.Radios, Piece.Toggles,
-    Piece.Select, Piece.Menu, Piece.MenuSub, Piece.Popover, Piece.Dialog, Piece.Listbox, Piece.Tree, Piece.Command,
+    Piece.Select, Piece.Menu, Piece.MenuRows, Piece.MenuSub, Piece.Popover, Piece.Dialog, Piece.Listbox, Piece.Branch, Piece.Command,
     Piece.Combobox, Piece.Field, Piece.Slider, Piece.Number, Piece.Resizable,
+    Piece.Month, Piece.Date, Piece.Write, Piece.Table, Piece.Sidebar, Piece.Moment, Piece.Found, Piece.Text,
 ]
 
 /// What a component says of itself besides its value, as bits.
@@ -119,6 +172,13 @@ const VALUE_FIRM: u32 = 2048u32
 const VALUE_FIXED: u32 = 4096u32
 /// A mark that says a place is kept though nothing of it is drawn (`keeps`).
 priv const VALUE_KEEPS: u32 = 8192u32
+/// What is typed is the value itself (an autocomplete).
+const VALUE_FREE: u32 = 16384u32
+/// The app searches: every row that it draws is shown.
+const VALUE_ALL: u32 = 32768u32
+/// An item that holds others (a branch of a tree), and whether they show.
+const VALUE_HOLDS: u32 = 65536u32
+const VALUE_OPEN: u32 = 131072u32
 
 /// A component as its parts find it.
 @derive(Eq, Show)
@@ -219,18 +279,24 @@ fn value_bits(many: bool, firm: bool, live: bool, read_only: bool = false) -> u3
 /// Marks the open node as the outermost of the component `key`, and returns it with its value:
 /// `given` when the app gives one, else what the root keeps, else `start`. Call it first in the node.
 fn holds<Msg, T: Value>(mut v: ui.View<Msg>, r: Root, key: str, part: Piece, given: Option<T>, start: T, bits: u32 = 0u32) -> Whole {
+    holds_val(mut v, r, key, part, if given is .Some(x) { .Some(Value.val<T>(x)) } else { .None }, Value.val<T>(start), bits)
+}
+
+/// `holds`, for a component whose value is of more than one type.
+fn holds_val<Msg>(mut v: ui.View<Msg>, r: Root, key: str, part: Piece, given: Option<Val>, start: Val, bits: u32) -> Whole {
     let id = v.scope_id()
-    let (value, own) = if given is .Some(x) { (Value.val<T>(x), VALUE_GIVEN) } else { (r.kept(id, key) ?? Value.val<T>(start), 0u32) }
+    let (value, own) = if given is .Some(x) { (x.clone(), VALUE_GIVEN) } else { (r.kept(id, key) ?? start.clone(), 0u32) }
     let w = Whole { id, key: key.clone(), value, bits: bits | own }
     marks_part(mut v, part, w.bits, key, w.value)
     w
 }
 
 /// Marks the open node as an item of a component, for the parts inside it.
-fn holds_item<Msg>(mut v: ui.View<Msg>, part: Piece, key: str, bits: u32 = 0u32) { marks_part(mut v, part, bits, key, Val.On { on: false }) }
+/// `level`: how deeply it is nested, in a tree.
+fn holds_item<Msg>(mut v: ui.View<Msg>, part: Piece, key: str, bits: u32 = 0u32, level: u64 = 0) { marks_part(mut v, part, bits, key, Val.On { on: false }, level) }
 
 /// The words are the key, a zero byte, then the value: a letter for its type and what it is.
-priv fn marks_part<Msg>(mut v: ui.View<Msg>, part: Piece, bits: u32, key: str, value: Val) {
+priv fn marks_part<Msg>(mut v: ui.View<Msg>, part: Piece, bits: u32, key: str, value: Val, level: u64 = 0) {
     if v.open.is_empty() { return }
     let at = v.decl.bytes.len()
     v.decl.bytes.push_bytes(key)
@@ -248,6 +314,10 @@ priv fn marks_part<Msg>(mut v: ui.View<Msg>, part: Piece, bits: u32, key: str, v
                 v.decl.bytes.push_bytes("\0")
             }
         }
+        Val.Empty => v.decl.bytes.push_bytes("e"),
+        Val.Day { d } => v.decl.bytes.push_bytes("d${hex16(date_bits(d))}"),
+        Val.Days { from, to } => v.decl.bytes.push_bytes("D${hex16(date_bits(from))}${hex16(date_bits(to))}"),
+        Val.Clock { s } => v.decl.bytes.push_bytes("c${hex16(s)}"),
         Val.Num { n } => v.decl.bytes.push_bytes("n${hex16(n.to_bits())}"),
         Val.Range { from, to } => v.decl.bytes.push_bytes("r${hex16(from.to_bits())}${hex16(to.to_bits())}"),
     }
@@ -259,8 +329,13 @@ priv fn marks_part<Msg>(mut v: ui.View<Msg>, part: Piece, bits: u32, key: str, v
         value_at: at.to_u32(),
         value_len: (v.decl.bytes.len() - at).to_u32(),
         aux0: kind | bits,
+        aux1: level.to_u32(),
     })
 }
+
+priv fn date_bits(d: std.time.Date) -> u64 { ((d.year.to_i64() + 100000).to_u64() << 16) | (d.month.to_u64() << 8) | d.day.to_u64() }
+
+priv fn date_from(n: u64) -> std.time.Date { day_of((n >> 16).to_i64() - 100000, (n >> 8) & 255, n & 255) ?? FIRST_DAY }
 
 /// Reads the value that `marks_part` wrote.
 priv fn val_of(words: [u8]) -> Val {
@@ -277,6 +352,10 @@ priv fn val_of(words: [u8]) -> Val {
         }
         return Val.Keys { keys }
     }
+    if words[0] == 101u8 { return Val.Empty }
+    if words[0] == 100u8 && rest.len() == 16 { return Val.Day { d: date_from(hex_of(rest)) } }
+    if words[0] == 68u8 && rest.len() == 32 { return Val.Days { from: date_from(hex_of(rest[0..16])), to: date_from(hex_of(rest[16..])) } }
+    if words[0] == 99u8 && rest.len() == 16 { return Val.Clock { s: hex_of(rest) } }
     if words[0] == 110u8 && rest.len() == 16 { return Val.Num { n: f64.from_bits(hex_of(rest)) } }
     if words[0] == 114u8 && rest.len() == 32 { return Val.Range { from: f64.from_bits(hex_of(rest[0..16])), to: f64.from_bits(hex_of(rest[16..])) } }
     Val.On { on: rest.len() == 1 && rest[0] == 49u8 }
@@ -298,18 +377,44 @@ fn piece_of<Msg>(v: ui.View<Msg>, part: Piece) -> Whole {
         while i > 0 && marks[i - 1].node == node {
             i -= 1
             if marks[i].extra != MARK_VALUE || marks[i].aux0 & 255u32 != kind || marks[i].aux0 & VALUE_KEEPS != 0u32 { continue }
-            let bytes: [u8] = v.decl.bytes.view_of()
-            let words = bytes[marks[i].value_at.to_u64()..marks[i].value_at.to_u64() + marks[i].value_len.to_u64()]
-            let cut = words.find_index(|b| b == 0u8) ?? words.len()
-            return Whole {
-                id: v.decl.id[node.to_u64()],
-                key: std.text.from_utf8_lossy(words[0..cut]).clone(),
-                value: val_of(words[std.num.min(cut + 1, words.len())..]),
-                bits: marks[i].aux0,
-            }
+            return whole_of(v, marks[i])
         }
     }
     Whole {}
+}
+
+/// How many components of the kind `part` are open round what is declared now.
+fn pieces_round<Msg>(v: ui.View<Msg>, part: Piece) -> u64 {
+    let kind = (PIECES.find_index(|p| p == part) ?? 0).to_u32()
+    let n = 0u64
+    for m in v.decl.marks { if m.extra == MARK_VALUE && m.aux0 & VALUE_KEEPS == 0u32 && m.aux0 & 255u32 == kind && v.open.contains(m.node) { n += 1 } }
+    n
+}
+
+/// The component a mark says.
+priv fn whole_of<Msg>(v: ui.View<Msg>, m: ui.engine.Mark) -> Whole {
+    let bytes: [u8] = v.decl.bytes.view_of()
+    let words = bytes[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
+    let cut = words.find_index(|b| b == 0u8) ?? words.len()
+    Whole {
+        id: v.decl.id[m.node.to_u64()],
+        key: std.text.from_utf8_lossy(words[0..cut]).clone(),
+        value: val_of(words[std.num.min(cut + 1, words.len())..]),
+        bits: m.aux0,
+    }
+}
+
+/// The component `key` of the kind `part`, among those declared so far in this frame.
+fn piece_named<Msg>(v: ui.View<Msg>, part: Piece, key: str) -> Option<Whole> {
+    let kind = (PIECES.find_index(|p| p == part) ?? 0).to_u32()
+    let bytes: [u8] = v.decl.bytes.view_of()
+    let want: [u8] = key
+    for m in v.decl.marks {
+        if m.extra != MARK_VALUE || m.aux0 & VALUE_KEEPS != 0u32 || m.aux0 & 255u32 != kind { continue }
+        let words = bytes[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
+        if words.len() > want.len() && words[want.len()] == 0u8 && words[0..want.len()] == want { return .Some(whole_of(v, m)) }
+    }
+    .None
 }
 
 /// Says that the place `id` is kept though nothing of it is drawn now: a closed panel, the tab that
@@ -327,13 +432,17 @@ fn keeps<Msg>(mut v: ui.View<Msg>, id: ui.Id) {
 }
 
 /// A value the root keeps, or that it last saw the app give.
-@derive(Eq, Show)
 struct Kept {
     /// The component's outermost node, or none for a value set before the component is drawn.
     id: ui.Id,
     key: str,
     value: Val,
+    part: Piece = Piece.Alone,
     given: bool = false,
+    /// What it says of itself (`VALUE_FREE` and the like).
+    bits: u32 = 0u32,
+    /// What the component is in the middle of (`inner.blood`): a drag, a half typed number.
+    inner: Inner = Inner.None,
     /// The nodes round it, the innermost first. An id says where a node is, so they never change.
     round: Vec<ui.Id> = [],
     /// The number of the last frame that drew it.
@@ -349,6 +458,11 @@ struct Member {
     key: str,
     /// It cannot be used now.
     off: bool,
+    /// In a tree: how deeply it is nested, whether it is open when it holds others, and the node
+    /// that holds it and those.
+    level: u64 = 0,
+    open: Option<bool> = .None,
+    round: ui.Id = ui.Id.none(),
     /// The words in it, for its place among the others to be told with, and for typing to find.
     words: str,
 }
@@ -400,7 +514,7 @@ fn Root.changes(mut r: Root, id: ui.Id, key: str, move value: Val, why: Why, giv
     if !given {
         if at is .Some(i) { r.values[i].value = value.clone() } else { r.values.push(Kept { id, key: key.clone(), value: value.clone() }) }
     }
-    r.change = .Some(Change { id, key: key.clone(), value, was, why, given })
+    r.change.push(Change { id, key: key.clone(), value, was, why, given })
 }
 
 /// What the component `key` changed to, when `e` is the message that changed it. Ask in `update`:
@@ -410,25 +524,31 @@ fn Root.changes(mut r: Root, id: ui.Id, key: str, move value: Val, why: Why, giv
 /// An app that gives the component its value takes the new one here, or leaves it and so refuses.
 /// `T` is the component's own type (each component says which). `.None` for any other.
 pub fn Root.changed<T: Value>(r: Root, _e: RootMsg, key: str) -> Option<T> {
-    let c = r.change?
-    if c.key != key { return .None }
-    Value.of<T>(c.value)
+    for c in r.change { if c.key == key { return Value.of<T>(c.value) } }
+    .None
 }
 
 /// Why the change that `changed` tells of was asked for.
-pub fn Root.why(r: Root) -> Option<Why> { .Some((r.change?).why) }
+pub fn Root.why(r: Root) -> Option<Why> { if r.change.is_empty() { .None } else { .Some(r.change[0].why) } }
 
 /// Takes back the change that `changed` tells of, of a value the root keeps. Nothing was drawn yet,
 /// so the person sees nothing move.
 pub fn Root.refuse(mut r: Root) {
-    let .Some(c) = r.change.clone() else { return }
-    r.change = .None
-    if c.given { return }
-    if c.was is .Some(was) {
-        if r.values.find_index(|x| x.id == c.id) is .Some(i) { r.values[i].value = was.clone() }
-    } else {
-        r.values = [x.clone() for x in r.values if x.id != c.id]
+    let asked = r.change.clone()
+    r.change = []
+    for c in asked {
+        if c.given { continue }
+        let .Some(i) = r.values.find_index(|x| x.id == c.id) else { continue }
+        if c.was is .Some(was) { r.values[i].value = was.clone() }
+        r.values[i].inner = Inner.None
     }
+}
+
+/// What the component `key` was set to, when `e` ends what the person was doing to it: the thumb was
+/// let go, the number was entered. `changed` tells of every step on the way.
+pub fn Root.settled<T: Value>(r: Root, _e: RootMsg, key: str) -> Option<T> {
+    let (of, value) = r.done?
+    if of == key { Value.of<T>(value) } else { .None }
 }
 
 /// The value the component `key` has: what the root keeps, or what the app last gave it. `.None`
@@ -475,20 +595,22 @@ fn Root.frame_values<Msg>(mut r: Root, scene: ui.Scene<Msg>) -> bool {
         let id = d.id[mk.node.to_u64()]
         let node = mk.node.to_u64()
         while !round.is_empty() && d.end[round[round.len() - 1]].to_u64() <= node { round.truncate(round.len() - 1) }
+        if PIECES[part.to_u64()] is Piece.Menu | Piece.MenuRows | Piece.Found { continue }
         if PIECES[part.to_u64()] is Piece.Item {
             if round.is_empty() { continue }
             let words = bytes[mk.value_at.to_u64()..mk.value_at.to_u64() + mk.value_len.to_u64()]
             let cut = words.find_index(|b| b == 0u8) ?? words.len()
-            items.push(Member { of: d.id[round[round.len() - 1]], id, key: std.text.from_utf8_lossy(words[0..cut]).clone(), off: mk.aux0 & VALUE_OFF != 0u32, words: words_in(d, node) })
+            items.push(Member { of: d.id[round[round.len() - 1]], id, key: std.text.from_utf8_lossy(words[0..cut]).clone(), off: mk.aux0 & VALUE_OFF != 0u32, level: mk.aux1.to_u64(), open: if mk.aux0 & VALUE_HOLDS != 0u32 { .Some(mk.aux0 & VALUE_OPEN != 0u32) } else { .None }, round: if d.parent[node] == ui.NO_NODE { ui.Id.none() } else { d.id[d.parent[node].to_u64()] }, words: words_in(d, node) })
             continue
         }
         // A control in an item (a checkbox in a tab's words) is not what the items are of.
-        if !(PIECES[part.to_u64()] is Piece.Alone) { round.push(node) }
+        if !(PIECES[part.to_u64()] is Piece.Alone | Piece.Branch) { round.push(node) }
         let given = mk.aux0 & VALUE_GIVEN != 0u32
         let at = r.values.find_index(|c| c.id == id)
         // One that is the root's own is as the root has it: only a given one is read again.
         if at is .Some(i) && !given && !r.values[i].round.is_empty() {
             r.values[i].seen = r.frames
+            r.values[i].bits = mk.aux0
             seen += 1
             continue
         }
@@ -498,17 +620,21 @@ fn Root.frame_values<Msg>(mut r: Root, scene: ui.Scene<Msg>) -> bool {
         if at is .Some(i) {
             if given || r.values[i].given { r.values[i].value = move value }
             r.values[i].given = given
+            r.values[i].bits = mk.aux0
+            r.values[i].part = PIECES[part.to_u64()]
             r.values[i].seen = r.frames
             if r.values[i].round.is_empty() { r.values[i].round = round_of(d, mk.node) }
         } else {
             let key = std.text.from_utf8_lossy(words[0..cut]).clone()
             // One that was set before it was drawn is this one from now on.
             r.values = [c.clone() for c in r.values if !(c.id.is_none() && c.key == key)]
-            r.values.push(Kept { id, key, value, given, round: round_of(d, mk.node), seen: r.frames })
+            r.values.push(Kept { id, key, value, part: PIECES[part.to_u64()], given, bits: mk.aux0, round: round_of(d, mk.node), seen: r.frames })
         }
         seen += 1
     }
-    let again = items != r.items
+    let menus = r.frame_menus(d)
+    let finds = r.frame_finders()
+    let again = menus || finds || items != r.items
     r.items = move items
     if seen == r.values.len() { return again }
     let kept: Vec<ui.Id> = [ui.Id { bits: mk.value_at.to_u64() | (mk.value_len.to_u64() << 32) } for mk in d.marks if mk.extra == MARK_VALUE && mk.aux0 & VALUE_KEEPS != 0u32]

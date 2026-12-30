@@ -1,0 +1,629 @@
+namespace prim
+
+// What a component is in the middle of, which is no value of its own: how far the thumb was from where
+// it was grabbed, the digits typed so far, which row of an open list is lit.
+//
+// The root keeps it beside the component's value (`Kept.inner`), from the first message that needs it
+// until the component's place is gone. `draw` reads it (`Root.slider_at` and the like), always with the
+// value the component has now: so a value the app gives, or refuses to change, is the one drawn.
+//
+// Read `Inner`, then one component's three functions: what `draw` reads, what a message does, and what
+// it tells.
+
+/// What the root keeps of a component besides its value.
+enum Inner {
+    None,
+    Slide { s: Slider },
+    Count { n: Number },
+    Month { c: Calendar },
+    Date { p: DatePicker },
+    Edge { d: Divider },
+    Rows { l: Listing },
+    Combo { c: Combo },
+    Command { c: Command },
+    Table { t: Table },
+    Side { s: Sidebar },
+    Write { a: Lines },
+}
+
+/// What a message to a list came to, worked out where its rows are known.
+@derive(Eq)
+struct ListTurn {
+    l: Listing,
+    /// The keys of the rows chosen now.
+    keys: Vec<str> = [],
+    /// The row that was opened, or "".
+    took: str = "",
+    /// The branches to open or shut, by their nodes.
+    folds: Vec<ui.Id> = [],
+    open: bool = false,
+    /// All that is under them too.
+    deep: bool = false,
+    why: Why = .ItemPress,
+}
+
+fn Root.kept_at(r: Root, id: ui.Id) -> Option<u64> { if id.is_none() { .None } else { r.values.find_index(|c| c.id == id) } }
+
+/// The component `key` of the kind `part`: the first one drawn.
+fn Root.kept_named(r: Root, key: str, part: Piece) -> Option<u64> { r.values.find_index(|c| c.key == key && c.part == part && !c.id.is_none()) }
+
+/// Gives the component at `i` the value `to`, as `changes` does.
+priv fn Root.turn(mut r: Root, i: u64, move to: Val, why: Why) {
+    let (id, key, given) = (r.values[i].id, r.values[i].key.clone(), r.values[i].given)
+    r.changes(id, key, move to, why, given)
+}
+
+priv fn Root.settle(mut r: Root, i: u64, move v: Val) { r.done = .Some((r.values[i].key.clone(), v)) }
+
+/// The keyboard left a control: what was typed in a date field is read, as Enter does.
+fn Root.inner_left(mut r: Root, moved: FocusMove) {
+    for i in 0..r.values.len() {
+        if r.values[i].part != Piece.Date { continue }
+        let Inner.Date { p } = r.values[i].inner else { continue }
+        let field = r.part(r.values[i].key, "f")
+        if field.is_none() || moved.from != field || moved.to == field { continue }
+        let p = p.clone()
+        if p.value is .None && p.text.is_empty() { continue }
+        let _ = p.commit()
+        r.date_is(i, move p, .FocusOut)
+    }
+}
+
+/// A press in a combobox's field opens its list, with every row in it.
+fn Root.inner_pressed(mut r: Root, field: ui.Id) {
+    for i in 0..r.values.len() {
+        if r.values[i].part != Piece.Combobox || r.part(r.values[i].key, "f") != field || field.is_none() { continue }
+        let Inner.Combo { c } = r.values[i].inner else { continue }
+        if c.open || c.free { continue }
+        let c = c.clone()
+        c.heard(RootMsg.Field { field }, field)
+        r.values[i].inner = Inner.Combo { c }
+    }
+}
+
+// ---- Slider ----
+
+/// The slider at the node `id`, whose value is `at`.
+fn Root.slider_at(r: Root, id: ui.Id, at: Val) -> Slider {
+    let s = Slider {}
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Slide { s: was } { s = was.clone() }
+    s.at = match at { Val.Num { n } => [n], Val.Range { from, to } => [from, to], _ => [0.0] }
+    s
+}
+
+priv fn Slider.val(s: Slider) -> Val { if s.at.len() > 1 { Val.Range { from: s.at[0], to: s.at[1] } } else { Val.Num { n: s.at[0] } } }
+
+fn Root.slide_on(mut r: Root, id: ui.Id, m: SliderMsg, g: Steps, gap: f64) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let s = r.slider_at(id, r.values[i].value)
+    s.gap = gap
+    let homes = [x.id for x in r.items_of(id)]
+    let did = s.on(m, g, mut r, homes)
+    let to = s.val()
+    r.values[i].inner = Inner.Slide { s }
+    if did == .Change { r.turn(i, to.clone(), match m { .Step { .. } => .StepKey, .Press { .. } => .TrackPress, .Undo => .EscapeKey, _ => .Drag }) }
+    if did == .Commit { r.settle(i, to) }
+}
+
+// ---- Number ----
+
+/// The number field at the node `id`, whose value is `at`.
+fn Root.number_at(r: Root, id: ui.Id, at: Val) -> Number {
+    let to: Option<f64> = if at is Val.Num { n } { .Some(n) } else { .None }
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Count { n } {
+        let n = n.clone()
+        if !n.typed || n.value != to {
+            n.value = to
+            n.text = if to is .Some(v) { number_text(v) } else { "" }
+        }
+        return n
+    }
+    if to is .Some(v) { Number.of(v) } else { Number {} }
+}
+
+fn Root.count_on<Msg: Rooted>(mut r: Root, id: ui.Id, m: NumberMsg, g: Steps, mut c: ui.Cmds<Msg>) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let n = r.number_at(id, r.values[i].value)
+    let did = n.on(m, g, mut r, mut c, { m => Rooted.root<Msg>(RootMsg.Count { id, m: m.clone(), on: g }) })
+    let to = if n.value is .Some(v) { Val.Num { n: v } } else { Val.Empty }
+    r.values[i].inner = Inner.Count { n }
+    if r.values[i].value != to { r.turn(i, to.clone(), match m { .Type { .. } | .Keep => .InputChange, .Step { .. } => .StepKey, _ => .TriggerPress }) }
+    if did == .Commit { r.settle(i, to) }
+}
+
+// ---- Divider ----
+
+/// The divider at the node `id`, whose pane is `at` wide.
+fn Root.edge_at(r: Root, id: ui.Id, at: Val) -> Divider {
+    let size: f32 = if at is Val.Num { n } { n.to_f32() } else { 0.0 }
+    let d = Divider { size }
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Edge { d: was } { d = was }
+    d.size = size
+    d
+}
+
+/// The divider `key`, for the pane it sizes: `given` when the app gives its value, else what the root
+/// keeps, else `start`.
+fn Root.edge_named(r: Root, key: str, given: Option<f32>, start: f32) -> Divider {
+    let at = r.kept_named(key, .Resizable)
+    let size = given ?? (r.value<f32>(key) ?? start)
+    if at is .Some(i) { r.edge_at(r.values[i].id, Val.Num { n: size.to_f64() }) } else { Divider { size } }
+}
+
+fn Root.edge_on(mut r: Root, id: ui.Id, m: DividerMsg, room: Room, far: bool) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let d = r.edge_at(id, r.values[i].value)
+    let did = d.on(m, room, far)
+    let to = Val.Num { n: d.size.to_f64() }
+    r.values[i].inner = Inner.Edge { d }
+    if r.values[i].value != to { r.turn(i, to.clone(), match m { .Step { .. } => .HandleKey, .Fold => .HandlePress, .Undo => .EscapeKey, _ => .Drag }) }
+    if did == .Commit { r.settle(i, to) }
+}
+
+// ---- Calendar and date picker ----
+
+/// The days it was last given.
+fn Calendar.days(c: Calendar) -> Days { Days { today: c.today, least: c.least, most: c.most, off_days: c.off_days.clone(), off_week: c.off_week.clone(), starts: c.starts } }
+
+/// Which days a calendar offers: from `least` to `most`, without `off_days` and the days of the week
+/// `off_week` (0 is Monday). `today` is marked, and shown first. A week begins on the day `starts`.
+@derive(Eq, Show)
+pub struct Days {
+    today: std.time.Date,
+    least: std.time.Date = FIRST_DAY,
+    most: std.time.Date = LAST_DAY,
+    off_days: Vec<std.time.Date> = [],
+    off_week: Vec<u64> = [],
+    starts: u64 = 0,
+}
+
+/// The calendar at the node `id`, which offers `days` and whose value is `at`.
+fn Root.month_at(r: Root, id: ui.Id, at: Val, range: bool, days: Days) -> Calendar {
+    let (from, to): (Option<std.time.Date>, Option<std.time.Date>) = match at {
+        Val.Day { d } => (.Some(d), .None),
+        Val.Days { from, to } => (.Some(from), .Some(to)),
+        _ => (.None, .None),
+    }
+    let c = Calendar { day: from ?? days.today, today: days.today }
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Month { c: was } { c = was.clone() }
+    c.offers(days, range, from, to)
+    c
+}
+
+/// Gives the calendar the days it offers and the ones chosen.
+priv fn Calendar.offers(mut c: Calendar, days: Days, range: bool, from: Option<std.time.Date>, to: Option<std.time.Date>) {
+    c.today = days.today
+    c.least = days.least
+    c.most = days.most
+    c.off_days = days.off_days.clone()
+    c.off_week = days.off_week.clone()
+    c.starts = days.starts
+    c.range = range
+    c.from = from
+    c.to = to
+    c.day = c.near(c.day)
+}
+
+fn Root.month_on(mut r: Root, id: ui.Id, m: CalendarMsg, on: Days, range: bool) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let c = r.month_at(id, r.values[i].value, range, on)
+    let did = c.on(m, r.dates.clone(), mut r)
+    let to = match (c.from, c.to) {
+        (.Some(from), .Some(to)) => if c.range { Val.Days { from, to } } else { Val.Day { d: from } },
+        (.Some(d), .None) => if c.range { Val.Empty } else { Val.Day { d } },
+        _ => Val.Empty,
+    }
+    r.values[i].inner = Inner.Month { c }
+    if did == .Picked { r.turn(i, to, .ItemPress) }
+}
+
+/// The date picker at the node `id`.
+fn Root.date_at(r: Root, id: ui.Id, at: Val, days: Days) -> DatePicker {
+    let to: Option<std.time.Date> = if at is Val.Day { d } { .Some(d) } else { .None }
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Date { p } {
+        let p = p.clone()
+        if p.value != to { p.set(to) }
+        let (from, till) = (p.cal.from, p.cal.to)
+        p.cal.offers(days, false, from, till)
+        return p
+    }
+    let c = Calendar { day: to ?? days.today, today: days.today }
+    c.offers(days, false, to, .None)
+    DatePicker.new(c, to, r.dates)
+}
+
+fn Root.date_on(mut r: Root, name: str, m: DateMsg, on: Days) {
+    let .Some(i) = r.kept_named(name, .Date) else { return }
+    // One that only closes it says no days.
+    let days = if on.today == FIRST_DAY && r.values[i].inner is Inner.Date { p } { p.cal.days() } else { on.clone() }
+    let p = r.date_at(r.values[i].id, r.values[i].value, days)
+    let why: Why = match m { .Commit => .InputChange, _ => .ItemPress }
+    let _ = p.on(m.clone(), mut r)
+    r.date_is(i, move p, why)
+}
+
+/// The date picker `name` while its calendar is open.
+fn Root.date_open(r: Root, name: str) -> Option<DatePicker> {
+    let i = r.kept_named(name, .Date)?
+    if r.values[i].inner is Inner.Date { p } && p.open { .Some(p.clone()) } else { .None }
+}
+
+/// Whether what is typed in the date field `key` names no day that can be picked.
+pub fn Root.refused(r: Root, key: str) -> bool {
+    let .Some(i) = r.kept_named(key, .Date) else { return false }
+    r.values[i].inner is Inner.Date { p } && p.refused
+}
+
+priv fn Root.date_is(mut r: Root, i: u64, move p: DatePicker, why: Why) {
+    let to = if p.value is .Some(d) { Val.Day { d } } else { Val.Empty }
+    r.values[i].inner = Inner.Date { p }
+    if r.values[i].value != to { r.turn(i, to, why) }
+}
+
+// ---- A list ----
+
+/// A list's row as its messages need it. `of` is the node of the branch it opens.
+@derive(Eq, Show)
+struct ListRow { key: str, label: str, off: bool = false, level: u64 = 0, open: Option<bool> = .None, of: ui.Id = ui.Id.none() }
+
+fn ListRow.item(x: ListRow) -> Item { Item { key: ui.key(x.key).bits, label: x.label.clone(), disabled: x.off, level: x.level, open: x.open } }
+
+/// The rows of the list at the node `id`, as the last frame drew them.
+fn Root.list_rows(r: Root, id: ui.Id) -> Vec<ListRow> { [ListRow { key: x.key.clone(), label: x.words.clone(), off: x.off, level: x.level, open: x.open, of: x.round } for x in r.items if x.of == id] }
+
+/// What the message `m` comes to in the list `l`, whose value is `keys` and whose rows are `rows`.
+fn list_turn(l: Listing, keys: Vec<str>, rows: [ListRow], m: ListMsg, kind: ListKind) -> ListTurn {
+    let l = l.clone()
+    let did = l.on(m, [x.item() for x in rows], kind)
+    let now: Vec<str> = []
+    for k in l.chosen {
+        if rows.find_index(|x| ui.key(x.key).bits == k) is .Some(i) { now.push(rows[i].key.clone()) }
+        else if keys.find_index(|x| ui.key(x).bits == k) is .Some(i) { now.push(keys[i].clone()) }
+    }
+    let to = ListTurn { l, keys: now, why: if m.act is ListAct.Press { .. } | ListAct.Twist { Why.ItemPress } else { Why.ListNavigation } }
+    match did {
+        .Took { key } => if rows.find_index(|x| ui.key(x.key).bits == key) is .Some(i) { to.took = rows[i].key.clone() },
+        .Fold { keys: its, open, deep } => {
+            to.open = open
+            to.deep = deep
+            to.folds = [x.of for x in rows if its.contains(ui.key(x.key).bits)]
+        }
+        _ => (),
+    }
+    to
+}
+
+/// Applies a message to the list at the node `id`, which `view` scrolls.
+fn Root.list_on(mut r: Root, id: ui.Id, m: ListMsg, kind: ListKind, view: ui.Id) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let l = r.rows_at(id, r.values[i].value)
+    let was = l.at
+    let rows = r.list_rows(id)
+    let keys = Value.of<Vec<str>>(r.values[i].value) ?? []
+    let to = list_turn(l, keys, rows.view_of(), m, kind)
+    if to.l.at != was && to.l.seek && to.l.at is .Some(k) {
+        for x in r.items { if x.of == id && ui.key(x.key).bits == k { r.reveal(view, x.id); break } }
+    }
+    r.rows_on(id, to)
+}
+
+/// The list at the node `id`, whose value is `at`, with its rows `items`.
+fn Root.rows_at(r: Root, id: ui.Id, at: Val) -> Listing {
+    let l = Listing {}
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Rows { l: was } { l = was.clone() }
+    let keys: Vec<str> = match at { Val.Keys { keys } => keys.clone(), Val.Key { key } => if key.is_empty() { [] } else { [key.clone()] }, _ => [] }
+    l.chosen = [ui.key(k).bits for k in keys]
+    l
+}
+
+fn Root.rows_on(mut r: Root, id: ui.Id, move to: ListTurn) {
+    let .Some(i) = r.kept_at(id) else { return }
+    r.values[i].inner = Inner.Rows { l: to.l.clone() }
+    let one = r.values[i].value is Val.Key { .. }
+    let now = if one { Val.Key { key: if to.keys.is_empty() { "" } else { to.keys[0].clone() } } } else { Val.Keys { keys: to.keys.clone() } }
+    if r.values[i].value != now { r.turn(i, now, to.why) }
+    for k in 0..r.values.len() {
+        let c = r.values[k]
+        // Under a branch that was never open there is nothing yet: those start as they start.
+        let its = to.folds.contains(c.id) || (to.deep && c.part == Piece.Branch && c.round.any(|x| to.folds.contains(x)))
+        if its { r.turn(k, Val.On { on: to.open }, to.why) }
+    }
+    if !to.took.is_empty() { r.taken = .Some((r.values[i].key.clone(), to.took.clone())) }
+}
+
+// ---- Combobox and command menu ----
+
+/// The rows of the list `name` as what a finder searches: each with the heading it stands under. With
+/// `page`, those the row of that key opens.
+fn Root.finds_of(r: Root, name: str, page: str = "") -> Vec<Find> {
+    let out: Vec<Find> = []
+    for m in r.menus {
+        if m.name != name { continue }
+        let (from, deep) = (0u64, 0u64)
+        if !page.is_empty() {
+            let .Some(at) = m.rows.find_index(|x| x.entry.key == page && x.entry.kind is EntryKind.Submenu) else { continue }
+            from = at + 1
+            deep = m.rows[at].entry.depth + 1
+        }
+        let group = ""
+        for i in from..m.rows.len() {
+            let e = m.rows[i].entry
+            if e.depth < deep { break }
+            if e.depth > deep { continue }
+            if e.kind is EntryKind.Label | EntryKind.Rule {
+                group = e.label.clone()
+                continue
+            }
+            out.push(Find { key: e.key.clone(), label: e.label.clone(), words: if e.words.is_empty() { [] } else { [e.words.clone()] }, group: group.clone(), off: e.disabled, chord: chord_of(e.shortcut), row: i, h: e.h })
+        }
+    }
+    out
+}
+
+/// The combobox at the node `id`, whose value is `at`: the keys chosen, or with `free` the text itself.
+fn Root.combo_at(r: Root, id: ui.Id, name: str, at: Val, free: bool) -> Combo {
+    let c = Combo {}
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Combo { c: was } { c = was.clone() } else { c.list.set(r.finds_of(name)) }
+    c.free = free
+    c.many = at is Val.Keys { .. }
+    if free {
+        c.picks = []
+        c.typed = .Some(if at is Val.Key { key } { key.clone() } else { "" })
+        return c
+    }
+    let keys: Vec<str> = match at { Val.Keys { keys } => keys.clone(), Val.Key { key } => if key.is_empty() { [] } else { [key.clone()] }, _ => [] }
+    let picks: Vec<Find> = []
+    for k in keys {
+        if c.list.items.find_index(|x| x.key == k) is .Some(n) { picks.push(c.list.items[n].clone()) }
+        else if c.picks.find_index(|x| x.key == k) is .Some(n) { picks.push(c.picks[n].clone()) }
+        else { picks.push(Find { key: k.clone(), label: k.clone() }) }
+    }
+    c.picks = picks
+    c
+}
+
+fn Root.combo_on(mut r: Root, name: str, m: ComboMsg) {
+    let .Some(i) = r.kept_named(name, .Combobox) else { return }
+    let free = r.values[i].bits & VALUE_FREE != 0u32
+    let c = r.combo_at(r.values[i].id, name, r.values[i].value, free)
+    let (field, rows) = (r.part(name, "f"), r.part(name, "r"))
+    let did = c.on(m, mut r, field, rows)
+    let to: Option<Val> = if free {
+        // What is chosen is written in the field, and stays there to be changed.
+        if did is .Picked { .Some(Val.Key { key: if c.picks.is_empty() { "" } else { c.picks[0].label.clone() } }) } else if did is .Typed { text } {
+            c.list.at = .None
+            .Some(Val.Key { key: text.clone() })
+        } else { .None }
+    } else if did is .Picked {
+        let keys = [p.key.clone() for p in c.picks]
+        .Some(if c.many { Val.Keys { keys } } else { Val.Key { key: if keys.is_empty() { "" } else { keys[0].clone() } } })
+    } else { .None }
+    if free && m is .Clear { to = .Some(Val.Key { key: "" }) }
+    let why: Why = match m { .Typed { .. } => .InputChange, .Clear => .ClearPress, _ => .ItemPress }
+    let asks = did is .Typed { .. }
+    let said = if did is .Typed { text } { text.clone() } else { "" }
+    r.values[i].inner = Inner.Combo { c }
+    if to is .Some(v) && r.values[i].value != v { r.turn(i, v, why) }
+    if asks { r.typed = .Some((name.clone(), said)) }
+}
+
+/// What was typed in the combobox, the autocomplete, the command menu or the trigger menu `name`, when
+/// `e` is the message that typed it: for an app that searches somewhere else, and then draws the rows it
+/// found.
+pub fn Root.searched(r: Root, _e: RootMsg, name: str) -> Option<str> {
+    let (of, text) = r.typed?
+    if of == name { .Some(text.clone()) } else { .None }
+}
+
+/// The command menu `name`. `id` is its node.
+fn Root.command_at(r: Root, id: ui.Id, name: str) -> Command {
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Command { c } { return c.clone() }
+    let c = Command {}
+    c.list.set(r.finds_of(name))
+    c
+}
+
+fn Root.command_on(mut r: Root, name: str, m: CommandMsg) {
+    let .Some(i) = r.kept_named(name, .Command) else { return }
+    let c = r.command_at(r.values[i].id, name)
+    let did = c.on(m, mut r, r.part(name, "r"))
+    match did {
+        .Took { key } => {
+            let page = r.finds_of(name, key)
+            if !page.is_empty() {
+                let title = if c.list.items.find_index(|x| x.key == key) is .Some(n) { c.list.items[n].label.clone() } else { "" }
+                c.push(title, move page)
+            } else {
+                r.taken = .Some((name.clone(), key.clone()))
+                if r.is_open(name) { let _ = r.hold(name, PopupMsg.Close { why: .ItemPress }, .Dialog, ui.Id.none()) }
+            }
+        }
+        .Closed { why } => { let _ = r.hold(name, PopupMsg.Close { why }, .Dialog, ui.Id.none()) }
+        .Typed { text } => r.typed = .Some((name.clone(), text.clone())),
+        .Nothing => (),
+    }
+    if r.kept_named(name, .Command) is .Some(k) { r.values[k].inner = Inner.Command { c } }
+}
+
+/// Whether Escape in the open command menu `name` has something to undo before it closes: what was
+/// typed, or a page.
+fn Root.command_goes_back(r: Root, name: str) -> bool {
+    let .Some(i) = r.kept_named(name, .Command) else { return false }
+    r.values[i].inner is Inner.Command { c } && (!c.list.text.is_empty() || !c.back.is_empty())
+}
+
+/// The combobox `name` while its list is open. One that only suggests shows no empty list.
+fn Root.combo_open(r: Root, name: str) -> Option<Combo> {
+    let i = r.kept_named(name, .Combobox)?
+    if !(r.values[i].inner is Inner.Combo { c } && c.open) { return .None }
+    let c = r.combo_at(r.values[i].id, name, r.values[i].value, r.values[i].bits & VALUE_FREE != 0u32)
+    if c.free && c.list.hits.is_empty() { .None } else { .Some(c) }
+}
+
+/// Gives each combobox and command menu the rows the last frame read. Returns whether any are new.
+fn Root.frame_finders(mut r: Root) -> bool {
+    let again = false
+    for i in 0..r.values.len() {
+        let part = r.values[i].part
+        if part != Piece.Combobox && part != Piece.Command { continue }
+        let (key, id, bits) = (r.values[i].key.clone(), r.values[i].id, r.values[i].bits)
+        if part == Piece.Combobox {
+            let c = r.combo_at(id, key, r.values[i].value, bits & VALUE_FREE != 0u32)
+            c.list.all = bits & VALUE_ALL != 0u32
+            let finds = r.finds_of(key)
+            if r.values[i].inner is Inner.None || c.list.items != finds {
+                c.list.best = false
+                c.list.set(move finds)
+                r.values[i].inner = Inner.Combo { c }
+                again = true
+            }
+        } else {
+            let c = r.command_at(id, key)
+            c.list.all = bits & VALUE_ALL != 0u32
+            let finds = r.finds_of(key)
+            let deep = !c.back.is_empty()
+            let was = if deep { c.back[0].items.clone() } else { c.list.items.clone() }
+            if r.values[i].inner is Inner.None || was != finds {
+                if deep { c.back[0].items = move finds } else { c.list.set(move finds) }
+                r.values[i].inner = Inner.Command { c }
+                again = true
+            }
+        }
+    }
+    again
+}
+
+// ---- Table ----
+
+/// The table at the node `id`, which shows the rows `order`.
+fn Root.table_at(r: Root, id: ui.Id, at: Val, order: [u64], picks: Picks) -> Table {
+    let t = Table {}
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Table { t: was } { t = was.clone() }
+    t.picks = picks
+    t.picked = Value.of<Vec<u64>>(at) ?? []
+    if t.order.view_of() != order { t.show(order.to_vec()) }
+    t
+}
+
+fn Root.table_on(mut r: Root, id: ui.Id, m: TableMsg, order: Vec<u64>, picks: Picks, row_h: f32) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let key = r.values[i].key.clone()
+    // A press on a heading says nothing of the rows.
+    let order = if m is .Sort { .. } && r.values[i].inner is Inner.Table { t: was } { was.order.clone() } else { order.clone() }
+    let t = r.table_at(id, r.values[i].value, order.view_of(), picks)
+    let did = t.on(m, mut r, r.part(key, "r"), row_h)
+    let (sort, row, picked) = (t.sort, t.row(), Value.val<Vec<u64>>(t.picked))
+    r.values[i].inner = Inner.Table { t }
+    match did {
+        .Pick => r.turn(i, picked, match m { .Step { .. } => .ListNavigation, _ => .ItemPress }),
+        .Sort => r.sorts = .Some((key, sort)),
+        .Open => if row is .Some(n) { r.taken = .Some((key, "$n")) },
+        .Nothing => (),
+    }
+}
+
+/// How the table `key` is sorted now: by which column, and whether down.
+pub fn Root.sort_of(r: Root, key: str) -> Option<(u64, bool)> {
+    if r.kept_named(key, .Table) is .Some(i) && r.values[i].inner is Inner.Table { t } { t.sort } else { .None }
+}
+
+/// What the table `key` was asked to be sorted by, when `e` asked: `.Some(.None)` is the rows' own order.
+pub fn Root.sorted(r: Root, _e: RootMsg, key: str) -> Option<Option<(u64, bool)>> {
+    let (of, sort) = r.sorts?
+    if of == key { .Some(sort) } else { .None }
+}
+
+// ---- Sidebar ----
+
+/// The sidebar at the node `id`. Its value is its width, below 0 while it is hidden, or whether it is
+/// open. `room` are its limits, where they are known.
+fn Root.side_at(r: Root, id: ui.Id, at: Val, room: Option<Room>) -> Sidebar {
+    let w: f32 = if at is Val.Num { n } { std.f64.abs(n).to_f32() } else { 0.0 }
+    let open = Value.of<bool>(at) ?? true
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Side { s: was } {
+        let s = was.clone()
+        if room is .Some(x) { s.room = x }
+        // A width the app set from outside.
+        if w > 0.0 && !r.values[i].given && w != s.w() { s.edge = Sidebar.of(w, s.room, open).edge }
+        if open != s.open() { let _ = s.edge.on(.Fold, s.room, false) }
+        return s
+    }
+    let limits = room ?? SIDE_ROOM
+    Sidebar.of(if w > 0.0 { w } else { limits.start }, limits, open)
+}
+
+/// The sidebar `name`, for its button and its rows, which are not in it for certain.
+fn Root.side_named(r: Root, name: str) -> Sidebar { if r.kept_named(name, .Sidebar) is .Some(i) { r.side_at(r.values[i].id, r.values[i].value, .None) } else { Sidebar {} } }
+
+/// What stands for a sidebar's width and whether it is open.
+fn side_val(w: f32, open: bool) -> Val { Val.Num { n: if open { w.to_f64() } else { -w.to_f64() } } }
+
+fn Root.side_on(mut r: Root, name: str, m: SidebarMsg, room: Option<Room>, row_h: f32) {
+    let .Some(i) = r.kept_named(name, .Sidebar) else { return }
+    let s = r.side_at(r.values[i].id, r.values[i].value, room)
+    let list = r.part(name, "r")
+    let did = s.on(m, mut r, list, row_h)
+    let to = side_val(s.w(), s.open())
+    r.values[i].inner = Inner.Side { s }
+    match did {
+        .Took { key } => r.taken = .Some((name.clone(), key.clone())),
+        .Aside { key } => r.beside = .Some((name.clone(), key.clone())),
+        _ => (),
+    }
+    if r.values[i].value == to { return }
+    r.turn(i, to.clone(), match m { .Edge { .. } => .Drag, _ => .TriggerPress })
+    if did is .Changed { r.settle(i, to) }
+}
+
+/// The row whose button at its end was pressed, when `e` pressed it: a row of the sidebar `name`.
+pub fn Root.took_aside(r: Root, _e: RootMsg, name: str) -> Option<str> {
+    let (of, key) = r.beside?
+    if of == name { .Some(key.clone()) } else { .None }
+}
+
+// ---- Text of several lines ----
+
+/// The text area at the node `id`, which holds the text `at`.
+fn Root.lines_at(r: Root, id: ui.Id, at: Val) -> Lines {
+    let text = if at is Val.Key { key } { key.clone() } else { "" }
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Write { a } {
+        if a.e.text == text { return a.clone() }
+        // Another text than the person's own: the app gave it.
+        let a = a.clone()
+        a.e.set(text)
+        return a
+    }
+    Lines.of(text)
+}
+
+fn Root.write_on(mut r: Root, id: ui.Id, m: LinesMsg) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let a = r.lines_at(id, r.values[i].value)
+    let key = r.values[i].key.clone()
+    let (view, line) = (r.part(key, "v"), r.part(key, "l"))
+    let did = a.on(m, mut r, view, line)
+    let to = Val.Key { key: a.text() }
+    r.values[i].inner = Inner.Write { a }
+    match did {
+        .Copy { text, .. } => r.clip_out = .Some(text.clone()),
+        .Paste => {
+            r.clip_ask = true
+            r.pastes = id
+        }
+        .Submit => r.taken = .Some((key, "submit")),
+        _ => (),
+    }
+    if r.values[i].value != to { r.turn(i, to, .InputChange) }
+}
+
+/// Puts the clipboard's `text` where it was asked for.
+fn Root.pasted(mut r: Root, text: str) {
+    let id = r.pastes
+    r.pastes = ui.Id.none()
+    let .Some(i) = r.kept_at(id) else { return }
+    let a = r.lines_at(id, r.values[i].value)
+    a.paste(text)
+    let to = Val.Key { key: a.text() }
+    r.values[i].inner = Inner.Write { a }
+    r.turn(i, to, .InputChange)
+}

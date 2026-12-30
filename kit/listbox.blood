@@ -1,81 +1,157 @@
 namespace app
 
-// A list a person goes about in by keyboard, and a tree, whose rows hold others. Both are one Tab stop.
+// A list a person goes about in by keyboard, and a tree, whose rows hold others. Both are one Tab
+// stop, and their value is a `Vec<str>`: the keys of the chosen rows.
+//
+//     listbox(mut v, "files", "Files", 240.0, r, t, several: true) { mut v =>
+//         listbox_group(mut v, "Notes", t) { mut v =>
+//             listbox_item(mut v, "a", r, t) { mut v => body_text(mut v, "name", "a.md", t) }
+//         }
+//     }
+//     tree(mut v, "places", "Places", 240.0, r, t) { mut v =>
+//         tree_branch(mut v, "home", "Home", r, t, start: true) { mut v =>
+//             tree_item(mut v, "notes", "Notes", r, t)
+//         }
+//     }
 
 /// How far in a level of a tree lies.
 pub const TREE_STEP: f32 = SPACE_6
 
-/// A list named `name` of `items` in the order shown, `w` wide in box `b`, scrolled by `r`: the chosen
-/// filled. The arrows go from row to row and choose it, a letter goes to the next row
-/// that starts so, Page Up and Page Down go ten, Home and End to the ends; with `kind.several`
-/// Shift goes on choosing to there, and Command+A all. Only the rows in view are built, and the one
-/// the keyboard is on. `wrap`'s message is `listing.on`'s. A screen reader hears a row's words, and
-/// "2 of 7".
-pub fn listbox<Msg: prim.Rooted + std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    name: str,
-    b: ui.Box,
-    l: prim.Listing,
-    items: [prim.Item],
-    kind: prim.ListKind,
-    r: prim.Root,
-    w: f32,
-    t: Theme,
-    wrap: |move prim.ListMsg| -> Msg,
-) {
-    let (n, at) = (items.len(), l.place(items))
+/// What a `listbox` or a `tree` may leave out, given by name at its end.
+pub struct ListboxOpts {
+    /// The chosen rows, when the app keeps them. With none the root does, from `start`.
+    value: Option<Vec<str>> = .None
+    start: Vec<str> = []
+    /// Shift and Command choose more than one, and Command+A all.
+    several: bool = false
+    /// The arrows only move; Space or a press turns a row on or off, and a check mark shows it.
+    manual: bool = false
+    /// Enter and a double click open a row: `took` tells which.
+    opens: bool = false
+    /// How tall it is before it scrolls. With none it is as tall as its rows.
+    h: Option<f32> = .None
+    live: bool = true
+    /// Rows that cannot be chosen, by their keys (`listbox_of`).
+    off: Vec<str> = []
+}
+
+fn ListboxOpts.kind(o: ListboxOpts, tree: bool) -> prim.ListKind { prim.ListKind { several: o.several, manual: o.manual, opens: o.opens, tree } }
+
+/// A list named `name`, `w` wide, of the `listbox_item`s it holds. The arrows go from row to row and
+/// choose it, a letter goes to the next row that starts so, Page Up and Page Down go ten, Home and End
+/// to the ends. A screen reader hears a row's words, and "2 of 7".
+pub fn listbox<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, w: f32, r: prim.Root, t: Theme, o: ListboxOpts = ListboxOpts {}, body: |mut ui.View<Msg>| -> ()) { list_of_rows(mut v, key, name, w, false, r, t, o, body) }
+
+/// A list whose rows hold others: of `tree_item`s and `tree_branch`es. Right opens a branch, then goes
+/// into it; Left shuts it, then goes out to the one that holds it; with Option all under it too, and *
+/// opens every branch beside it.
+pub fn tree<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, w: f32, r: prim.Root, t: Theme, o: ListboxOpts = ListboxOpts {}, body: |mut ui.View<Msg>| -> ()) { list_of_rows(mut v, key, name, w, true, r, t, o, body) }
+
+priv fn list_of_rows<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, w: f32, tree: bool, r: prim.Root, t: Theme, o: ListboxOpts, body: |mut ui.View<Msg>| -> ()) {
+    let kind = o.kind(tree)
     v.col(key, ui.Box { w: .Fixed { pt: w } }) { mut v =>
+        let _ = prim.holds<Msg, Vec<str>>(mut v, r, key, .Listbox, o.value, o.start, prim.value_bits(o.several, false, o.live) | prim.list_bits(kind))
         v.describe(0u8, name)
         prim.group(mut v)
-        virtual_list(mut v, "rows", b, r, n, w, t, keep: l.keeps(items)) { mut v, i =>
-            let it = items[i]
+        scroll_area(mut v, "rows", ui.Box { w: .Fill, h: if o.h is .Some(h) { .Fixed { pt: h } } else { .Hug } }, r, t) { mut v => body(mut v) }
+    }
+}
+
+/// A row of a `listbox`, known by `key`: what `body` draws.
+@inline
+pub fn listbox_item<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: ItemOpts = ItemOpts {}, body: |mut ui.View<Msg>| -> ()) { list_line(mut v, key, "", .None, 0, o.live, r, t, body) }
+
+/// A row of a `listbox` that is the words `name`.
+pub fn listbox_item_of<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: ItemOpts = ItemOpts {}) { listbox_item(mut v, key, r, t, live: o.live) { mut v => list_name(mut v, name, t) } }
+
+/// Rows of a `listbox` under the heading `name`.
+@inline
+pub fn listbox_group<Msg: std.Storable>(mut v: ui.View<Msg>, name: str, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    v.col(name, ui.Box { w: .Fill }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: ROW_H }, align: .Center, pad: ui.Insets { left: MENU_ROW_PAD, right: MENU_ROW_PAD } }) { mut v => v.text("name", name, text_style(mut v, t, TEXT_SM, t.faces.strong, t.muted)) }
+        body(mut v)
+    }
+}
+
+/// A row of a `tree` that holds no others.
+pub fn tree_item<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: ItemOpts = ItemOpts {}) {
+    let deep = prim.branches_round(v)
+    list_line(mut v, key, "", .None, deep, o.live, r, t) { mut v => list_name(mut v, name, t) }
+}
+
+/// What a `tree_branch` may leave out. Its value is a `bool`: whether what it holds shows.
+pub struct TreeBranchOpts {
+    value: Option<bool> = .None
+    start: bool = false
+    live: bool = true
+}
+
+/// A row of a `tree` named `name` that holds others, which `body` declares. Shut, they are not built;
+/// what is open in them stays.
+@inline
+pub fn tree_branch<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: TreeBranchOpts = TreeBranchOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    let deep = prim.branches_round(v)
+    v.col(key, ui.Box { w: .Fill }) { mut v =>
+        let open = prim.holds<Msg, bool>(mut v, r, key, .Branch, o.value, o.start, prim.value_bits(false, false, o.live)).on()
+        let symbol = if open { "chevron.down" } else if v.rtl() { "chevron.left" } else { "chevron.right" }
+        list_line(mut v, key, symbol, .Some(open), deep, o.live, r, t) { mut v => list_name(mut v, name, t) }
+        if open { v.col("in", ui.Box { w: .Fill }) { mut v => body(mut v) } } else { prim.keeps(mut v, v.scope_id()) }
+    }
+}
+
+priv fn list_name<Msg>(mut v: ui.View<Msg>, name: str, t: Theme) { v.text_box("name", name, .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.ink)) }
+
+/// The row `key` of the list it stands in.
+fn list_line<Msg: prim.Rooted + std.Storable>(mut v: ui.View<Msg>, key: str, symbol: str, open: Option<bool>, level: u64, live: bool, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    let w = prim.piece_of(v, .Listbox)
+    let kind = prim.kind_of_list(w.bits)
+    let on = w.has(key)
+    let live = live && w.live()
+    let indent = level.to_f32() * TREE_STEP + if kind.tree && open is .None { ROW_ICON_W } else { 0.0 }
+    v.row(if open is .None { key } else { "row" }, ui.Box {
+        style: v.style(ui.Style { opacity: if live { 1.0 } else { t.dim() }, ..row_surface(t, live, on) }),
+        w: .Fill,
+        min_h: ROW_H,
+        gap: ROW_GAP,
+        align: .Center,
+        pad: ui.Insets { left: MENU_ROW_PAD + indent, right: MENU_ROW_PAD },
+    }) { mut v =>
+        prim.holds_item(mut v, .Item, key, prim.item_bits(live, open), level)
+        if !symbol.is_empty() { icon(mut v, "chevron", symbol, t.muted, pt: 10.0) }
+        v.row("in", ui.Box { w: .Fill, align: .Center, gap: ROW_GAP }) { mut v => body(mut v) }
+        if kind.manual && on { icon(mut v, "on", "checkmark", t.ink, box: 12.0, pt: 11.0, weight: 2) }
+    }
+    prim.list_row_of(mut v, r, w, key, live, if open is .Some(_) { MENU_ROW_PAD + indent + ROW_ICON_W } else { 0.0 })
+}
+
+/// A `listbox` in one call, of the words `options`, whose keys they are. Only the rows in view are
+/// built, and the one the keyboard is on, so there can be thousands; `h` says how tall it is.
+pub fn listbox_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, options: Vec<str>, w: f32, r: prim.Root, t: Theme, o: ListboxOpts = ListboxOpts {}) {
+    let (n, kind) = (options.len(), o.kind(false))
+    v.col(key, ui.Box { w: .Fixed { pt: w } }) { mut v =>
+        let whole = prim.holds<Msg, Vec<str>>(mut v, r, key, .Listbox, o.value, o.start, prim.value_bits(o.several, false, o.live))
+        let rows = [prim.ListRow { key: x.clone(), label: x.clone(), off: !o.live || o.off.contains(x) } for x in options]
+        let items = [x.item() for x in rows]
+        let l = r.rows_at(whole.id, whole.value)
+        let (id, keys, at) = (whole.id, prim.Value.of<Vec<str>>(whole.value) ?? [], l.place(items.view_of()))
+        v.describe(0u8, name)
+        prim.group(mut v)
+        let b = ui.Box { w: .Fill, h: if o.h is .Some(h) { .Fixed { pt: h } } else { .Fixed { pt: n.to_f32() * ROW_H } } }
+        virtual_list(mut v, "rows", b, r, n, w, t, keep: l.keeps(items.view_of())) { mut v, i =>
+            let it = items[i].clone()
             let on = l.has(it.key)
-            let indent = it.level.to_f32() * TREE_STEP + if kind.tree && it.open is .None { ROW_ICON_W } else { 0.0 }
-            let symbol = match it.open {
-                .Some(true) => "chevron.down",
-                .Some(false) => if v.rtl() { "chevron.left" } else { "chevron.right" },
-                .None => "",
-            }
-            let state = ui.SELECTABLE | (if on { ui.SELECTED } else { 0u8 }) | (if it.open == .Some(true) { ui.EXPANDED } else { 0u8 })
-            let row = Row {
+            let press = prim.ListMsg { row: it.key, act: .Press { extend: false, add: false, twice: false } }
+            list_row(mut v, it.key, Row {
                 name: it.label.clone(),
                 end_said: it.said(i, n),
-                symbol,
-                indent,
-                state,
+                state: ui.SELECTABLE | (if on { ui.SELECTED } else { 0u8 }),
                 lit: on,
                 loose: true,
                 listed: true,
                 live: !it.disabled,
                 checked: kind.manual && on,
-            }
-            // The press is a screen reader's: the pointer's own is `list_item`'s, which knows Shift and Command.
-            list_row(mut v, it.key, row, .Some(wrap(prim.ListMsg { row: it.key, act: .Press {
-                extend: false,
-                add: false,
-                twice: false,
-            } })), w, t)
-            prim.list_item(mut v, l, it, i == at, kind, if it.open is .Some(_) { MENU_ROW_PAD + indent + ROW_ICON_W } else { 0.0 }, wrap)
+            }, .Some(prim.Rooted.root<Msg>(prim.RootMsg.Rows { id, to: prim.list_turn(l, keys, rows.view_of(), press, kind) })), w, t)
+            prim.list_item(mut v, l, it, i == at, kind, 0.0) { move m => prim.Rooted.root<Msg>(prim.RootMsg.Rows { id, to: prim.list_turn(l, keys, rows.view_of(), m, kind) }) }
         }
     }
-}
-
-/// A `listbox` whose rows hold others: `items` are those that show, each with its `level` and, when it holds some,
-/// whether it is `open`. Right opens a row, then goes into it; Left shuts it, then goes out to the one that holds it; with
-/// Option all under it too, and * opens every row beside it. What is open is the app's: `prim.ListDid.Fold` says what to change.
-pub fn tree<Msg: prim.Rooted + std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    name: str,
-    b: ui.Box,
-    l: prim.Listing,
-    items: [prim.Item],
-    kind: prim.ListKind,
-    r: prim.Root,
-    w: f32,
-    t: Theme,
-    wrap: |move prim.ListMsg| -> Msg,
-) {
-    listbox(mut v, key, name, b, l, items, prim.ListKind { tree: true, ..kind }, r, w, t, wrap)
 }

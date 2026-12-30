@@ -122,8 +122,6 @@ pub struct Root {
     faults: Vec<str> = [],
     /// The held popup the message being applied closed, and the value it closed with (`Root.answer`).
     shut: Option<(str, u64)> = .None,
-    /// The held menu the message being applied is for, until `Root.took` has applied it.
-    asked: Option<str> = .None,
     /// Closed menus that still hold something: letters typed on a shut select (`Root.menu`).
     shut_menus: Vec<(str, Menu)> = [],
     /// The context menu the root holds: the thing it is for, where it opened, its menu.
@@ -139,8 +137,26 @@ pub struct Root {
     values: Vec<Kept> = [],
     /// The items of components, as the last frame drew them.
     items: Vec<Member> = [],
+    /// The rows of each menu, as the last frame's parts said them.
+    menus: Vec<MenuSeen> = [],
+    /// The row the message being applied chose, by its menu's key and its own.
+    taken: Option<(str, str)> = .None,
     /// The change the message being applied made (`Root.changed`).
-    change: Option<Change> = .None,
+    change: Vec<Change> = [],
+    /// The component whose value has settled, and at what (`Root.settled`).
+    done: Option<(str, Val)> = .None,
+    /// What was typed to search in the component of this name (`Root.searched`).
+    typed: Option<(str, str)> = .None,
+    /// How the table of this key is to be sorted now (`Root.sorted`).
+    sorts: Option<(str, Option<(u64, bool)>)> = .None,
+    /// The row whose own button was pressed, by its list's name and its key (`Root.took_aside`).
+    beside: Option<(str, str)> = .None,
+    /// The text area that asked for the clipboard.
+    pastes: ui.Id = ui.Id.none(),
+    /// What a label that was pressed is the label of, until the next frame (`RootMsg.Label`).
+    label: ui.Id = ui.Id.none(),
+    /// How dates are written and read here: the names of months and days, and their order.
+    dates: DateWords = DateWords {},
     /// How many frames `frame_values` has read.
     frames: u64 = 0,
     /// What the root's message being applied did (`Root.on`'s answer), for `Root.date`.
@@ -522,6 +538,11 @@ priv fn Root.frame_scrolls<Msg>(mut r: Root, mut scene: ui.Scene<Msg>, f: FrameI
     // A page scroll that a key asked for goes first.
     if r.page is .Some(to) { r.scroll_page(scene, to) }
     // Which of the root's keys the app binds itself: the root then leaves those alone.
+    if !r.label.is_none() {
+        let to = r.first_in(scene, r.label)
+        r.label = ui.Id.none()
+        if !to.is_none() { r.give(to) }
+    }
     let keys = first_marked(scene, KEYS, ui.Id.none())
     let bound = [i for i in 0..ROOT_KEYS.len() if key_bound(scene, ROOT_KEYS[i].0, ui.Mods { shift: ROOT_KEYS[i].1 }, keys)]
     if bound != r.bound {
@@ -997,20 +1018,30 @@ pub enum RootMsg {
     /// The component `key` at the node `id` asks for another value (`value.blood`). `given`: the
     /// app gives it its value, so the root keeps none.
     Change { id: ui.Id, key: str, value: Val, why: Why, given: bool },
+    /// The shortcut of the row `key` of the menu `name` was pressed.
+    Row { name: str, key: str },
     /// An arrow key in the component at the node `id`, on its item `from` (`walks`).
     Walk { id: ui.Id, from: str, key: ui.KeyIn, given: bool },
-    /// For the menu or the select the root holds by `name`. `Root.took` applies it, in `update`,
-    /// since only the app knows the menu's entries.
+    /// For the menu or the select the root holds by `name`.
     Menu { name: str, m: MenuMsg },
-    /// A context menu was asked for. `Root.context_took` applies it, in `update`.
+    /// A context menu was asked for.
     Context { m: ContextMsg },
-    /// For the combobox, the date picker or the command menu `name`, whose state the app keeps:
-    /// `Root.combo`, `Root.date` and `Root.command` pass them on, in `update`.
+    /// What the person does in the component `name`, or in the one at the node `id`: the root keeps
+    /// what it is in the middle of (`inner.blood`).
     Combo { name: str, m: ComboMsg },
-    Date { name: str, m: DateMsg },
+    Date { name: str, m: DateMsg, on: Days },
     Command { name: str, m: CommandMsg },
-    /// For the sidebar `name`: `Root.side` passes it on.
-    Side { name: str, m: SidebarMsg },
+    Side { name: str, m: SidebarMsg, room: Option<Room>, row_h: f32 },
+    Slide { id: ui.Id, m: SliderMsg, on: Steps, gap: f64 },
+    Count { id: ui.Id, m: NumberMsg, on: Steps },
+    Month { id: ui.Id, m: CalendarMsg, on: Days, range: bool },
+    Edge { id: ui.Id, m: DividerMsg, room: Room, far: bool },
+    Rows { id: ui.Id, to: ListTurn },
+    List { id: ui.Id, m: ListMsg, kind: ListKind, view: ui.Id },
+    Table { id: ui.Id, m: TableMsg, order: Vec<u64>, picks: Picks, row_h: f32 },
+    Write { id: ui.Id, m: LinesMsg },
+    /// The label of what is in the node `id` was pressed: its first control gets the keyboard.
+    Label { id: ui.Id },
     /// The clipboard's text, after `Root.paste` asked for it.
     Pasted { text: str },
     /// The entry that runs the app hands `update` the messages it found after the last frame.
@@ -1034,34 +1065,52 @@ enum RootDid {
 ///
 /// It requests the focus the root wants from `ui`, moves focus where Tab or an arrow key goes,
 /// keeps a scroll key for the next frame, and applies a press, a scrollbar drag or a dismissal.
-fn Root.on<Msg>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid {
+fn Root.on<Msg: Rooted>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid {
     r.shut = .None
     r.did = RootDid.Nothing
-    r.change = .None
+    r.change = []
+    r.done = .None
+    r.taken = .None
+    r.typed = .None
+    r.sorts = .None
+    r.beside = .None
     match move e {
         RootMsg.Focus { update } => {
             r.did = r.apply_focus(update, mut cmds)
+            if update.moved is .Some(moved) { r.inner_left(moved) }
             return r.did
         }
-        RootMsg.Field { .. } => (),
+        RootMsg.Field { field } => r.inner_pressed(field),
         RootMsg.Off => r.off = true,
         RootMsg.Press { p } => r.press(p),
         RootMsg.Scroll { list, m } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].on(m) },
         RootMsg.Untoast { id } => r.drop_toast(id),
         RootMsg.ToastAct { id, .. } => r.drop_toast(id),
         RootMsg.Untip => r.tip.reset(),
-        RootMsg.Popup { name, m, kind, trigger } => { let _ = r.hold(name, m, kind, trigger) },
+        RootMsg.Popup { name, m, kind, trigger } => {
+            if m is PopupMsg.Close { why: Why.EscapeKey, .. } && r.command_goes_back(name) { r.command_on(name, .Escape) } else { let _ = r.hold(name, m, kind, trigger) }
+        }
         RootMsg.Change { id, key, value, why, given } => r.changes(id, key, value, why, given),
         RootMsg.Walk { id, from, key, given } => r.walk(id, from, key, given),
-        RootMsg.Menu { name, .. } => r.asked = .Some(name),
-        RootMsg.Context { .. } => r.asked = .Some(HELD_CONTEXT),
-        RootMsg.Combo { name, .. } => r.asked = .Some(name),
-        RootMsg.Date { name, .. } => r.asked = .Some(name),
-        RootMsg.Command { name, .. } => r.asked = .Some(name),
-        RootMsg.Side { name, .. } => r.asked = .Some(name),
+        RootMsg.Menu { name, m } => r.menu_on(name, m),
+        RootMsg.Context { m } => r.context_on(m, r.entries_of(HELD_CONTEXT)),
+        RootMsg.Row { name, key } => r.took_row(name, key, .Shortcut),
+        RootMsg.Combo { name, m } => r.combo_on(name, m),
+        RootMsg.Date { name, m, on } => r.date_on(name, m, on),
+        RootMsg.Command { name, m } => r.command_on(name, m),
+        RootMsg.Side { name, m, room, row_h } => r.side_on(name, m, room, row_h),
+        RootMsg.Slide { id, m, on, gap } => r.slide_on(id, m, on, gap),
+        RootMsg.Count { id, m, on } => r.count_on(id, m, on, mut cmds),
+        RootMsg.Month { id, m, on, range } => r.month_on(id, m, on, range),
+        RootMsg.Edge { id, m, room, far } => r.edge_on(id, m, room, far),
+        RootMsg.Rows { id, to } => r.rows_on(id, to),
+        RootMsg.List { id, m, kind, view } => r.list_on(id, m, kind, view),
+        RootMsg.Table { id, m, order, picks, row_h } => r.table_on(id, m, order, picks, row_h),
+        RootMsg.Write { id, m } => r.write_on(id, m),
+        RootMsg.Label { id } => r.label = id,
         RootMsg.Deliver { .. } => (),
         RootMsg.Wake => (),
-        RootMsg.Pasted { .. } => (),
+        RootMsg.Pasted { text } => r.pasted(text),
         RootMsg.CloseAsked => (),
     }
     RootDid.Nothing
