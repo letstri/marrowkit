@@ -1,0 +1,652 @@
+namespace native
+
+// What an app asks of Windows, done.
+
+/// Does one wish. A menu and a file panel hold the turn while they are open: Windows goes on drawing the app's windows meanwhile.
+priv fn win_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, mut o: Own<Msg>, id: str, windows: [Shown], mut out: Turn<Msg>) needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let here = hub(id)
+    match w {
+        .Popup { p } => {
+            let picked = sent(p.items, win_menu(p.items, win_shown(windows, p.window), p.at))
+            send(mut out, if picked is .Some(_) { move picked } else { p.closed.clone() })
+        }
+        .Bar => lacks(mut o, "menus", mut out)
+        .Tray => win_tray(here, o.tray)
+        .Act { id: window, name } => {
+            let at = win_shown(windows, window)
+            match name { "hide:" => lacks(mut o, "hide", mut out), "miniaturize:" => win_minimise(at), _ => win_front(at) }
+        }
+        .Notify { n } => match win_note(id, n) {
+            0 => remember(mut o.notes, n)
+            1 => event(mut out, .NotShown { id: n.id.clone(), why: "only an installed app can show notifications" })
+            _ => event(mut out, .NotShown { id: n.id.clone(), why: "notifications are turned off for this app" })
+        }
+        .TakeBack { id: note } => { win_take_back(id, note); forget(mut o.notes, note) }
+        .Badge { text } => win_badge(win_shown(windows, 0), text)
+        .Progress { done } => win_progress(win_shown(windows, 0), done)
+        .Attention => win_flash(win_shown(windows, 0))
+        .KeepSecret { name, text, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_keep(id, name, text) })
+        .ReadSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_secret(id, name) })
+        .DropSecret { name, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), secret: win_drop(id, name) })
+        .OpenFiles { pick, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), files: win_pick(win_shown(windows, pick.window), pick.kinds, .None, pick.several, pick.folders) })
+        .SaveFile { save, send: m } => o.answers.push(Answer<Msg> { send: m.clone(), files: win_pick(win_shown(windows, save.window), save.kinds, .Some(save.name.clone()), false, false) })
+        .File { act, path } => if !win_file(act, path) { event(mut out, .Failed { what: file_word(act).clone(), with: path.clone() }) }
+        .CopyFiles { paths } => if !win_copy_files(here, paths) { event(mut out, .Failed { what: "copy", with: std.text.join(paths, "\n") }) }
+        .CopyPicture { png } => if !win_copy_picture(here, png) { event(mut out, .Failed { what: "copy", with: "a picture" }) }
+        .PasteFiles { send: m } => o.answers.push(Answer<Msg> { send: m.clone(), files: win_pasted(here) { files_in(Desk.win_board_get(15)) } })
+        .PastePicture { send: m } => o.answers.push(Answer<Msg> { send: m.clone(), picture: win_pasted(here) { win_picture() } })
+        .AtLogin { on } => if !win_login(id, on) { event(mut out, .Failed { what: "at login", with: "" }) }
+        // The machine stays awake (1), until this is said again (0x8000_0000).
+        .Awake { why } => { let _ = Desk.win_awake(if why is .Some(_) { 0x8000_0001 } else { 0x8000_0000 }) }
+        .Shortcut { keys, send: message } => {
+            let i: u64 = 0
+            while i < o.keys.len() { if o.keys[i].keys == keys { let _ = Desk.win_key_drop(here, o.keys[i].number.to_i32()); drop_at(mut o.keys, i) } else { i += 1 } }
+            if message is .Some(m) {
+                let k = win_chord(keys) ?? (0u32, 0u32)
+                if k.1 != 0 && Desk.win_key_add(here, o.next.to_i32(), k.0, k.1) != 0 {
+                    o.keys.push(Key { keys: keys.clone(), number: o.next, ref: 0, send: m.clone() })
+                    o.next += 1
+                } else { event(mut out, .Failed { what: "shortcut", with: keys.clone() }) }
+            }
+        }
+    }
+}
+
+/// Makes messages of what Windows told.
+priv fn win_hear<Msg: std.Clone + std.Storable>(mut o: Own<Msg>, id: str, windows: [Shown], mut out: Turn<Msg>) needs { Desk } {
+    let here = hub(id)
+    let first = win_shown(windows, 0)
+    prop_set(here, "wake", first)
+    for h in hub_heard(here) {
+        if h.kind == H_TRAY {
+            let t = o.tray ?? continue
+            if h.a == 1 && t.press is .Some(m) { send(mut out, .Some(m.clone())); continue }
+            // The menu closes with a press beside it only while its window is in front.
+            let _ = Desk.win_to_front(here)
+            send(mut out, sent(t.items, win_menu(t.items, here, .None)))
+        } else if h.kind == H_KEY {
+            for k in o.keys { if k.number == h.a { send(mut out, .Some(k.send.clone())) } }
+        } else if h.kind == H_OPENED {
+            win_front(first)
+            win_given(mut o, id, given(h.text.split("\n"), ""), mut out)
+        } else if h.kind == H_POWER {
+            event(mut out, if h.a == 4 { Event.Slept } else { Event.Woke })
+        } else if h.kind == H_BAR {
+            win_tray(here, o.tray)
+        } else if h.kind == H_DROP {
+            for w in windows {
+                if win_window(w.handle) != h.a { continue }
+                let scale = win_scale(h.a)
+                event(mut out, .Dropped { window: w.id, files: [f.clone() for f in h.text.split("\n")], x: (h.b & 0xFFFF_FFFF).to_f32() / scale, y: (h.b >> 32).to_f32() / scale })
+            }
+        }
+    }
+}
+
+/// What the app was opened with. A press on a notification comes as a link of the app's own: the installer has Windows open those with it.
+priv fn win_given<Msg: std.Clone + std.Storable>(mut o: Own<Msg>, id: str, move g: Given, mut out: Turn<Msg>) {
+    let rest = Given { files: g.files.clone() }
+    for l in g.links {
+        if note_pressed(id, l) is .Some(p) { send(mut out, pressed(o.notes, p.0, p.1)) } else { rest.links.push(l.clone()) }
+    }
+    if !rest.files.is_empty() || !rest.links.is_empty() { event(mut out, told_opened(move rest)) }
+}
+
+/// Does to each open window what `System.window` said.
+priv fn win_windows(mut known: Vec<Known>, windows: [Shown], here: u64) needs { Desk } {
+    for w in windows {
+        for i in 0..known.len() {
+            let want = known[i].want
+            if known[i].id != w.id || (known[i].handle == w.handle && known[i].done == .Some(want)) { continue }
+            let at = win_window(w.handle)
+            if at == 0 { continue }
+            let was = if known[i].handle == w.handle { known[i].done ?? Window {} } else { Window {} }
+            // Above all others (-1) or among them (-2), and nothing else of it changes (0x13).
+            if want.top != was.top { let _ = Desk.win_place(at, if want.top { 0xFFFF_FFFF_FFFF_FFFF } else { 0xFFFF_FFFF_FFFF_FFFE }, 0, 0, 0, 0, 0x13) }
+            if want.drops != was.drops {
+                if want.drops { let _ = Desk.win_before(at, Desk.win_drop_body(), 2, here) }
+                Desk.win_drops(at, if want.drops { 1 } else { 0 })
+            }
+            known[i].handle = w.handle
+            known[i].done = .Some(want)
+        }
+    }
+}
+
+/// The window `id` as Windows knows it, or the first one that is open.
+priv fn win_shown(windows: [Shown], id: u64) -> u64 needs { Desk } {
+    for w in windows { if w.id == id { return win_window(w.handle) } }
+    if windows.is_empty() { 0 } else { win_window(windows[0].handle) }
+}
+priv fn win_scale(at: u64) -> f32 needs { Desk } { let d = Desk.win_dpi(at); if d == 0 { 1.0 } else { d.to_f32() / 96.0 } }
+
+// ---- Menus and the tray
+
+/// A shortcut as Windows writes it in a menu. `cmd` is Ctrl there, as in `ui`, and `ctrl` the key with the Windows sign.
+priv fn win_keys(keys: str) -> str {
+    let c = chord(keys) ?? return ""
+    let out = ""
+    for m in [(20u64, "Ctrl+"), (18, "Win+"), (19, "Alt+"), (17, "Shift+")] { if c.held & (1u64 << m.0) != 0 { out.push(m.1) } }
+    out.push(match c.name { "escape" => "Esc", "delete" => "Del", "pageup" => "Page Up", "pagedown" => "Page Down", _ => if c.name.len() == 1 { std.text.upper(c.name) } else { "${std.text.upper(c.name[0..1])}${c.name[1..c.name.len()]}" } })
+    out
+}
+
+/// A menu of `items` from `first` on, those of `depth` and deeper. Answers it and the first item that is not in it.
+priv fn win_fill<Msg>(items: [Item<Msg>], first: u64, depth: u64) -> (u64, u64) needs { Desk } {
+    let menu = Desk.win_menu_new()
+    let i = first
+    while i < items.len() && items[i].depth >= depth {
+        let at = i
+        let title = items[at].title.replace("&", "&&")
+        let keys = win_keys(items[at].keys)
+        if !keys.is_empty() { title.push("\t$keys") }
+        // Grey is 1, a check mark 8, a menu of its own 0x10, a line 0x800.
+        let how: u32 = match items[at].kind { .Rule => 0x800, .Check { on } => if on { 8 } else { 0 }, .Action => 0 }
+        i += 1
+        let opens = i < items.len() && items[i].depth > depth
+        if items[at].disabled || (!opens && how == 0 && items[at].send is .None) { how |= 1 }
+        let what = at + 1
+        if opens {
+            let sub = win_fill(items, i, depth + 1)
+            what = sub.0
+            i = sub.1
+            how |= 0x10
+        }
+        let _ = Desk.win_menu_add(menu, how, what, wide(title))
+    }
+    (menu, i)
+}
+
+/// Opens a menu and waits for it. Answers the item's number, or one past the last for none.
+priv fn win_menu<Msg>(items: [Item<Msg>], at: u64, where: Option<(f32, f32)>) -> u64 needs { Desk } {
+    let menu = win_fill(items, 0, 0).0
+    let p: u64 = 0
+    let _ = Desk.win_where(mut p)
+    if where is .Some(w) {
+        let scale = win_scale(at)
+        p = (w.0 * scale).to_u64() | (w.1 * scale).to_u64() << 32
+        let _ = Desk.win_without(at, mut p)
+    }
+    // It answers what was chosen (0x100), tells the window nothing (0x80), and hears both buttons (2).
+    let chose = Desk.win_menu_open(menu, 0x182, (p & 0xFFFF_FFFF).to_u32(), (p >> 32).to_u32(), at, 0)
+    let _ = Desk.win_menu_drop(menu)
+    if chose == 0 { items.len() } else { chose.to_u64() - 1 }
+}
+
+/// Shows, changes or takes away the icon at the taskbar's end.
+priv fn win_tray<Msg>(here: u64, tray: Option<Tray<Msg>>) needs { Desk } {
+    // NOTIFYICONDATAW: its size, the window, the icon's number, what of it counts, the message, the picture, the words.
+    let b: Vec<u8> = Vec.filled(976, 0u8)
+    poke(mut b, 0, 976, 4)
+    poke(mut b, 8, here, 8)
+    poke(mut b, 16, 1, 4)
+    if tray is .Some(t) {
+        poke(mut b, 20, 7, 4)
+        poke(mut b, 24, 0x8001, 4)
+        let was = prop(here, "icon")
+        let icon = if t.icon.is_empty() { 0 } else { win_icon(t.icon) }
+        poke(mut b, 32, if icon != 0 { icon } else { win_own_icon() }, 8)
+        poke_text(mut b, 40, if t.tip.is_empty() { t.title } else { t.tip }, 128)
+        // It is changed (1), or added (0) where there is none.
+        if Desk.win_tray_tell(1, b) == 0 { let _ = Desk.win_tray_tell(0, b) }
+        prop_set(here, "icon", icon)
+        if was != 0 { let _ = Desk.win_icon_drop(was) }
+    } else { let _ = Desk.win_tray_tell(2, b) }
+}
+
+/// The program's own icon, which `package.blood` gives it as its first, or the one Windows has for any program.
+priv fn win_own_icon() -> u64 needs { Desk } {
+    let own = Desk.win_icon_of(Desk.win_module(0), 1)
+    if own != 0 { own } else { Desk.win_icon_of(0, 32512) }
+}
+
+// ---- Pictures, by GDI+
+
+/// Runs `body` with GDI+ ready.
+@inline
+priv fn drawing<R>(body: () -> R from { body }) -> R needs { Desk } {
+    let token: u64 = 0
+    let _ = Desk.gdip_begin(mut token, [1, 0, 0], 0)
+    defer Desk.gdip_end(token)
+    body()
+}
+
+/// An icon of the picture at `path`, or 0.
+priv fn win_icon(path: str) -> u64 needs { Desk } {
+    drawing() {
+        let image: u64 = 0
+        let small: u64 = 0
+        let icon: u64 = 0
+        // 49 is the width of a small icon at this scale.
+        let side = std.num.max(Desk.win_measure(49), 16).to_u32()
+        if Desk.gdip_file(wide(back(path)), mut image) != 0 { return 0 }
+        if Desk.gdip_small(image, side, side, mut small, 0, 0) == 0 { let _ = Desk.gdip_icon(small, mut icon); let _ = Desk.gdip_drop(small) }
+        let _ = Desk.gdip_drop(image)
+        icon
+    }
+}
+
+/// A red disc with a few characters in white, for the corner of the app's button in the taskbar.
+priv fn win_disc(text: str) -> u64 needs { Desk } {
+    drawing() {
+        let (image, g, red, white, family, font, middle, icon) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+        // 32 by 32, with a clear ground (0x26200A).
+        if Desk.gdip_new(32, 32, 0, 0x26200A, 0, mut image) != 0 { return 0 }
+        let _ = Desk.gdip_on(image, mut g)
+        let _ = Desk.gdip_smooth(g, 4)
+        let _ = Desk.gdip_words_smooth(g, 3)
+        let _ = Desk.gdip_fill(0xFFD1_3438, mut red)
+        let _ = Desk.gdip_fill(0xFFFF_FFFF, mut white)
+        let _ = Desk.gdip_disc(g, red, 0, 0, 31, 31)
+        let _ = Desk.gdip_family(wide("Segoe UI"), 0, mut family)
+        let n = std.text.char_count(text)
+        // Bold (1), in pixels (2).
+        let _ = Desk.gdip_font(family, if n < 2 { 22.0 } else if n == 2 { 17.0 } else { 12.0 }, 1, 2, mut font)
+        let _ = Desk.gdip_line(0x5000, 0, mut middle)
+        let _ = Desk.gdip_line_across(middle, 1)
+        let _ = Desk.gdip_line_down(middle, 1)
+        let w = wide(text)
+        let _ = Desk.gdip_words(g, w, (w.len() - 1).to_i32(), font, [-4.0, 0.0, 40.0, 32.0], middle, white)
+        let _ = Desk.gdip_icon(image, mut icon)
+        let _ = Desk.gdip_line_drop(middle)
+        let _ = Desk.gdip_font_drop(font)
+        let _ = Desk.gdip_family_drop(family)
+        let _ = Desk.gdip_fill_drop(red)
+        let _ = Desk.gdip_fill_drop(white)
+        let _ = Desk.gdip_on_drop(g)
+        let _ = Desk.gdip_drop(image)
+        icon
+    }
+}
+
+/// The picture in `bytes` as another kind: `kind` is GDI+'s for a PNG or a BMP. Empty when it is no picture.
+priv fn win_as(bytes: [u8], kind: str) -> Vec<u8> needs { Desk } {
+    drawing() {
+        let from = Desk.win_stream_of(bytes, bytes.len().to_u32())
+        let to: u64 = 0
+        let image: u64 = 0
+        let out: Vec<u8> = []
+        let _ = Desk.win_stream(0, 1, mut to)
+        if from != 0 && to != 0 && Desk.gdip_stream(from, mut image) == 0 {
+            if Desk.gdip_save(image, to, guid(kind), 0) == 0 {
+                // Where the writing ended is how much there is.
+                let n = com_gives(to, 5, [0, 1])
+                let held: u64 = 0
+                if Desk.win_stream_held(to, mut held) >= 0 { out = bytes_at(Desk.win_held(held), n); let _ = Desk.win_let_go(held) }
+            }
+            let _ = Desk.gdip_drop(image)
+        }
+        com_drop(from)
+        com_drop(to)
+        out
+    }
+}
+priv const AS_PNG: str = "557cf406-1a04-11d3-9a73-0000f81ef32e"
+priv const AS_BMP: str = "557cf400-1a04-11d3-9a73-0000f81ef32e"
+
+// ---- The taskbar
+
+priv fn bar_of() -> u64 needs { Desk } {
+    let bar = com_new("56fdf344-fd6d-11d0-958a-006097c9a090", "ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf")
+    let _ = com(bar, 3, [])
+    bar
+}
+priv fn win_progress(at: u64, done: Option<f32>) needs { Desk } {
+    let bar = bar_of()
+    // Nothing (0), or a bar that grows (2).
+    let _ = com(bar, 10, [at, if done is .Some(_) { 2 } else { 0 }])
+    if done is .Some(d) { let _ = com(bar, 9, [at, (std.num.clamp(d, 0.0, 1.0) * 1000.0).to_u64(), 1000]) }
+    com_drop(bar)
+}
+priv fn win_badge(at: u64, text: str) needs { Desk } {
+    let bar = bar_of()
+    let icon = if text.is_empty() { 0 } else { win_disc(text) }
+    let words = placed_text(text)
+    let _ = com(bar, 18, [at, icon, words])
+    given_back(words)
+    if icon != 0 { let _ = Desk.win_icon_drop(icon) }
+    com_drop(bar)
+}
+/// Its button in the taskbar flashes (2) until the app is in front (12), if it is not.
+priv fn win_flash(at: u64) needs { Desk } {
+    let b: Vec<u8> = Vec.filled(32, 0u8)
+    poke(mut b, 0, 32, 4)
+    poke(mut b, 8, at, 8)
+    poke(mut b, 16, 14, 4)
+    poke(mut b, 20, 3, 4)
+    if Desk.win_in_front() != at { let _ = Desk.win_flash(b) }
+}
+
+// ---- Notifications
+
+/// Whether the installer told Windows of the app: its name, and that its links open it.
+priv fn win_installed(id: str) -> bool needs { Desk } { !win_text(WIN_USER, "Software\\Classes\\AppUserModelId\\$id", "DisplayName").is_empty() }
+
+priv fn xml(s: str) -> str { s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+
+/// A notification as Windows takes it. A press opens a link of the app's own, which works after the app has ended too.
+priv fn note_xml<Msg>(id: str, n: Note<Msg>) -> str {
+    let link = "$id:note/${std.enc.hex_str(std.bytes.of_str(n.id))}"
+    let out = "<toast activationType=\"protocol\" launch=\"${xml(link)}\"><visual><binding template=\"ToastGeneric\"><text>${xml(n.title)}</text><text>${xml(n.text)}</text></binding></visual>"
+    if !n.buttons.is_empty() {
+        out.push("<actions>")
+        for i in 0..n.buttons.len() { out.push("<action activationType=\"protocol\" content=\"${xml(n.buttons[i].title)}\" arguments=\"${xml("$link/$i")}\"/>") }
+        out.push("</actions>")
+    }
+    if !n.sound { out.push("<audio silent=\"true\"/>") }
+    out.push("</toast>")
+    out
+}
+/// The notification, and its button, that the link `l` is a press on.
+priv fn note_pressed(id: str, l: str) -> Option<(str, Option<i64>)> {
+    let head = "$id:note/"
+    if !l.starts_with(head) { return .None }
+    let p = l[head.len()..l.len()].clone().split("/")
+    let b = std.bytes.of_str(p[0])
+    let name: Vec<u8> = []
+    let i: u64 = 0
+    while i + 1 < b.len() { name.push((hex(b[i]) ?? 0) * 16 + (hex(b[i + 1]) ?? 0)); i += 2 }
+    .Some((std.text.from_utf8_lossy(name), if p.len() > 1 { whole(p[1]) } else { .None }))
+}
+/// What Windows knows a notification by: 64 characters at most, so a long id is cut and summed.
+priv fn note_tag(name: str) -> str {
+    let b = std.bytes.of_str(name)
+    if b.len() <= 32 { return std.enc.hex_str(b) }
+    let sum: u64 = 0xCBF2_9CE4_8422_2325
+    for x in b { sum = (sum ^ x.to_u64()).wrapping_mul(0x100_0000_01B3) }
+    "${std.enc.hex_str(b[0..20])}$sum"
+}
+
+/// 0 is shown, 1 that the app is not installed, 2 that Windows or the person does not let it.
+priv fn win_note<Msg>(id: str, n: Note<Msg>) -> u64 needs { Desk } {
+    if !win_installed(id) { return 1 }
+    let kind = rt_text("Windows.Data.Xml.Dom.XmlDocument")
+    let page: u64 = 0
+    let _ = Desk.win_rt_new(kind, mut page)
+    let _ = Desk.win_rt_drop(kind)
+    let reads = com_as(page, "6cd0e74e-ee65-4489-9ebf-ca43e87ba637")
+    let words = rt_text(note_xml(id, n))
+    let _ = com(reads, 6, [words])
+    let _ = Desk.win_rt_drop(words)
+    let makes = rt_maker("Windows.UI.Notifications.ToastNotification", "04124b20-82c6-4229-b109-fd9ed4662b53")
+    let doc = com_as(page, "f7f3a506-1e87-42d6-bcfb-b8c809fa5494")
+    let note = com_gives(makes, 6, [doc])
+    let named = com_as(note, "9dfb9fd1-143a-490e-90bf-b9fba7132de7")
+    let tag = rt_text(note_tag(n.id))
+    let _ = com(named, 6, [tag])
+    let _ = Desk.win_rt_drop(tag)
+    let all = rt_maker("Windows.UI.Notifications.ToastNotificationManager", "50ac103f-d235-4598-bbef-98fe4d1a3ad4")
+    let who = rt_text(id)
+    let shows = com_gives(all, 7, [who])
+    let _ = Desk.win_rt_drop(who)
+    // Its setting: 0 is that they are on. The first one an app shows is what makes the setting.
+    let off = com_gives(shows, 8, []) & 0xFFFF_FFFF
+    let well = off == 0 && note != 0 && com(shows, 6, [note]) >= 0
+    for x in [reads, makes, doc, named, note, page, all, shows] { com_drop(x) }
+    if well { 0 } else { 2 }
+}
+
+priv fn win_take_back(id: str, note: str) needs { Desk } {
+    let all = rt_maker("Windows.UI.Notifications.ToastNotificationManager", "7ab93c52-0e48-4750-ba9d-1a4113981847")
+    let list = com_gives(all, 6, [])
+    let tag = rt_text(note_tag(note))
+    let who = rt_text(id)
+    // Its group is none, which is how the runtime writes an empty text.
+    let _ = com(list, 8, [tag, 0, who])
+    let _ = Desk.win_rt_drop(tag)
+    let _ = Desk.win_rt_drop(who)
+    com_drop(list)
+    com_drop(all)
+}
+
+// ---- Secrets, by the Credential Manager
+
+/// The most it keeps in one secret, in bytes.
+priv const WIN_SECRET_MOST: u64 = 2560
+
+priv fn win_keep(id: str, name: str, text: str) -> Secret needs { Desk } {
+    let raw = std.bytes.of_str(text)
+    if raw.len() > WIN_SECRET_MOST { return .Refused }
+    let target = placed_text("$id/$name")
+    let who = placed_text(name)
+    let held = placed(raw)
+    // CREDENTIALW: a generic one (1), kept on this machine for this person (2).
+    let b: Vec<u8> = Vec.filled(80, 0u8)
+    poke(mut b, 4, 1, 4)
+    poke(mut b, 8, target, 8)
+    poke(mut b, 32, raw.len(), 4)
+    poke(mut b, 40, held, 8)
+    poke(mut b, 48, 2, 4)
+    poke(mut b, 72, who, 8)
+    let well = Desk.win_cred_write(b, 0) != 0
+    Desk.win_put(held, Vec.filled(raw.len(), 0u8))
+    for x in [target, who, held] { given_back(x) }
+    if well { .Kept } else { .Refused }
+}
+priv fn win_secret(id: str, name: str) -> Secret needs { Desk } {
+    let at: u64 = 0
+    if Desk.win_cred_read(wide("$id/$name"), 1, 0, mut at) == 0 || at == 0 { return .Absent }
+    let bytes = bytes_at(number_at(at + 40), number_at(at + 32) & 0xFFFF_FFFF)
+    Desk.win_cred_free(at)
+    let text = std.text.from_utf8_lossy(bytes)
+    std.mem.volatile_zero(mut bytes)
+    Secret.Is { text }
+}
+priv fn win_drop(id: str, name: str) -> Secret needs { Desk } { let _ = Desk.win_cred_drop(wide("$id/$name"), 1, 0); .Dropped }
+
+// ---- Files
+
+/// Windows' own panel. `save` is the name it suggests, for one that saves. No path is that it was cancelled.
+priv fn win_pick(at: u64, kinds: [str], save: Option<str>, several: bool, folders: bool) -> Vec<str> needs { Desk } {
+    let saves = save is .Some(_)
+    let d = if saves { com_new("c0b4e2f3-ba21-4773-8dba-335ec946eb8b", "84bccd23-5fde-4cdb-aea4-af64b83d78ab") } else { com_new("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7", "d57c7288-d4ad-4768-be02-9d969532d960") }
+    if d == 0 { return [] }
+    let mine: Vec<u64> = []
+    // Files alone (0x40), several (0x200), folders (0x20), and before a file is replaced it asks (2).
+    let _ = com(d, 9, [com_gives(d, 10, []) & 0xFFFF_FFFF | 0x40 | (if several { 0x200 } else { 0 }) | (if folders { 0x20 } else { 0 }) | (if saves { 2 } else { 0 })])
+    if !kinds.is_empty() && !folders {
+        let ends = std.text.join(["*.$k" for k in kinds], ";")
+        let words = placed_text(ends)
+        let raw = std.bytes.Bytes.new()
+        raw.push_u64_le(words)
+        raw.push_u64_le(words)
+        let list = placed(raw)
+        let end = placed_text(kinds[0])
+        let _ = com(d, 4, [1, list])
+        if saves { let _ = com(d, 22, [end]) }
+        mine = [words, list, end]
+    }
+    if save is .Some(name) { let words = placed_text(name); let _ = com(d, 15, [words]); mine.push(words) }
+    let out: Vec<str> = []
+    if com(d, 3, [at]) >= 0 {
+        if saves { let one = com_gives(d, 20, []); out.push(item_path(one)); com_drop(one) } else {
+            let all = com_gives(d, 27, [])
+            for i in 0..com_gives(all, 7, []) & 0xFFFF_FFFF { let one = com_gives(all, 8, [i]); out.push(item_path(one)); com_drop(one) }
+            com_drop(all)
+        }
+    }
+    com_drop(d)
+    for x in mine { given_back(x) }
+    [p.clone() for p in out if !p.is_empty()]
+}
+/// The path of a thing in the shell, "" for one that is no file.
+priv fn item_path(one: u64) -> str needs { Desk } {
+    // 0x8005_8000 is SIGDN_FILESYSPATH.
+    let at = com_gives(one, 5, [0x8005_8000])
+    let p = forth(text_at(at))
+    if at != 0 { Desk.win_com_free(at) }
+    p
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false } }
+
+priv fn win_file(act: FileAct, path: str) -> bool needs { Desk, std.sys.Fs } {
+    let there = is_there(path)
+    let w = wide(back(path))
+    // More than 32 is that it went well.
+    match act {
+        .Browse => browsable(path) && Desk.win_open(0, wide("open"), wide(path), 0, 0, 1) > 32
+        .Open => there && Desk.win_open(0, wide("open"), w, 0, 0, 1) > 32
+        .Reveal => {
+            let id: u64 = 0
+            if !there || Desk.win_item(w, 0, mut id, 0, 0) < 0 || id == 0 { return false }
+            let well = Desk.win_reveal(id, 0, 0, 0) >= 0
+            Desk.win_com_free(id)
+            well
+        }
+        .Trash => {
+            if !there { return false }
+            // The list of files ends with a second zero, which `placed` leaves.
+            let list = placed_text(back(path))
+            let b: Vec<u8> = Vec.filled(56, 0u8)
+            poke(mut b, 8, 3, 4)
+            poke(mut b, 16, list, 8)
+            // To the bin (0x40), asking nothing (0x10) but where there is no bin and the file would be gone (0x4000), with no window of its own (0x404).
+            poke(mut b, 32, 0x4454, 2)
+            let well = Desk.win_shell_do(mut b) == 0 && b[36] == 0
+            given_back(list)
+            well && !is_there(path)
+        }
+        // 3 is a path.
+        .Recent => { if there { Desk.win_recent(3, w) }; there }
+    }
+}
+
+// ---- The clipboard
+
+/// Opens the clipboard for `body`. Another app may have it for a moment.
+@inline
+priv fn board_open(here: u64) -> bool needs { Desk } {
+    for _i in 0..50 { if Desk.win_board(here) != 0 { return true }; Desk.win_sleep(10) }
+    false
+}
+@inline
+priv fn win_pasted<R: std.Default>(here: u64, body: () -> R from { body }) -> R needs { Desk } {
+    if !board_open(here) { return R.default() }
+    defer { let _ = Desk.win_board_close() }
+    body()
+}
+/// Puts `bytes` on the clipboard as the kind `kind`. They are Windows' from then on.
+priv fn board_put(kind: u32, bytes: [u8]) -> bool needs { Desk } {
+    // 2 is memory that may move, which the clipboard asks for.
+    let held = Desk.win_alloc(2, bytes.len())
+    Desk.win_put(Desk.win_held(held), bytes)
+    let _ = Desk.win_let_go(held)
+    Desk.win_board_set(kind, held) != 0
+}
+priv fn win_copy_files(here: u64, paths: [str]) -> bool needs { Desk } {
+    // DROPFILES: the list begins after its 20 bytes, and is wide.
+    let b: Vec<u8> = Vec.filled(20, 0u8)
+    b[0] = 20
+    b[16] = 1
+    for p in paths { for x in wide_bytes(back(p)) { b.push(x) } }
+    b.push(0)
+    b.push(0)
+    if !board_open(here) { return false }
+    let _ = Desk.win_board_empty()
+    let well = board_put(15, b)
+    let _ = Desk.win_board_close()
+    well
+}
+priv fn win_copy_picture(here: u64, png: [u8]) -> bool needs { Desk } {
+    let bmp = win_as(png, AS_BMP)
+    if bmp.len() < 54 || !board_open(here) { return false }
+    let _ = Desk.win_board_empty()
+    // As a PNG for those who keep what is clear in it, and for the rest as 8, which is a BMP without the head of its file.
+    let _ = board_put(Desk.win_kind(wide("PNG")), png)
+    let well = board_put(8, bmp[14..bmp.len()])
+    let _ = Desk.win_board_close()
+    well
+}
+priv fn board_bytes(kind: u32) -> Vec<u8> needs { Desk } {
+    let held = Desk.win_board_get(kind)
+    if held == 0 { return [] }
+    let out = bytes_at(Desk.win_held(held), Desk.win_size(held))
+    let _ = Desk.win_let_go(held)
+    out
+}
+/// The picture on the clipboard as a PNG.
+priv fn win_picture() -> Vec<u8> needs { Desk } {
+    let png = board_bytes(Desk.win_kind(wide("PNG")))
+    if !png.is_empty() { return png }
+    let dib = board_bytes(8)
+    if dib.len() < 40 { [] } else { win_as(bmp_of(dib), AS_PNG) }
+}
+/// A BMP's file of the picture the clipboard has: its head, which says where the colours of the points begin.
+priv fn bmp_of(dib: [u8]) -> Vec<u8> {
+    let head = std.bytes.load_u32_le(dib, 0)
+    let deep = std.bytes.load_u16_le(dib, 14).to_u32()
+    let kind = std.bytes.load_u32_le(dib, 16)
+    let used = std.bytes.load_u32_le(dib, 32)
+    // Three masks follow a head of 40, and a table of colours one of 8 bits a point or fewer.
+    let masks: u32 = if head == 40 && kind == 3 { 12 } else { 0 }
+    let table: u32 = if used != 0 { used * 4 } else if deep <= 8 { (1u32 << deep) * 4 } else { 0 }
+    let b: Vec<u8> = Vec.filled(14, 0u8)
+    b[0] = 0x42
+    b[1] = 0x4D
+    poke(mut b, 2, dib.len() + 14, 4)
+    poke(mut b, 10, (14 + head + masks + table).to_u64(), 4)
+    for x in dib { b.push(x) }
+    b
+}
+
+// ---- Starting with the machine, and shortcuts
+
+priv const WIN_RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+/// Where the Task Manager and Settings write that the person turned it off: its first byte is odd then.
+priv const WIN_RUN_OFF: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
+
+/// A text in the registry, or "".
+priv fn win_text(root: u64, key: str, name: str) -> str needs { Desk } {
+    let into: Vec<u16> = Vec.filled(2048, 0u16)
+    let size: u32 = 4096
+    if Desk.win_reg_text(root, wide(key), wide(name), 2, 0, mut into, mut size) != 0 { "" } else { narrow(into) }
+}
+priv fn win_login(id: str, on: bool) -> bool needs { Desk, std.sys.Env, std.sys.Process } {
+    if !on { let _ = Desk.win_reg_drop(WIN_USER, wide(WIN_RUN), wide(id)); return true }
+    let me = try { exe()? } catch { std.sys.IoError { .. } => return false }
+    let words = wide("\"${back(me)}\"")
+    let _ = Desk.win_reg_drop(WIN_USER, wide(WIN_RUN_OFF), wide(id))
+    Desk.win_reg_set(WIN_USER, wide(WIN_RUN), wide(id), 1, words, (words.len() * 2).to_u32()) == 0
+}
+priv fn win_at_login(id: str) -> bool needs { Desk } {
+    if win_text(WIN_USER, WIN_RUN, id).is_empty() { return false }
+    let said: Vec<u16> = Vec.filled(16, 0u16)
+    let size: u32 = 32
+    // 8 is a value of plain bytes.
+    Desk.win_reg_text(WIN_USER, wide(WIN_RUN_OFF), wide(id), 8, 0, mut said, mut size) != 0 || said[0] & 1 == 0
+}
+
+/// The facts, with what is the app's own among them.
+priv fn win_facts_of(id: str) -> Facts needs { Desk } {
+    let f = win_facts()
+    f.at_login = win_at_login(id)
+    let power: Vec<u8> = Vec.filled(12, 0u8)
+    // Its first byte is 0 while it runs on its battery.
+    if Desk.win_power(mut power) != 0 { f.battery = power[0] == 0 }
+    let how: u32 = 0
+    f.online = Desk.win_online(mut how, 0) != 0
+    let c: Vec<u8> = Vec.filled(16, 0u8)
+    c[0] = 16
+    if Desk.win_setting(0x42, 16, mut c, 0) != 0 { f.contrast = c[4] & 1 == 1 }
+    f
+}
+
+/// A shortcut as Windows takes it: the keys held (Alt 1, Ctrl 2, Shift 4, Windows 8), said once however long it is held (0x4000), and the key.
+/// One with no key held but Shift is refused: it would take that key from every app.
+priv fn win_chord(keys: str) -> Option<(u32, u32)> {
+    let c = chord(keys) ?? return .None
+    let held: u32 = 0
+    for m in [(20u64, 2u32), (18, 8), (19, 1), (17, 4)] { if c.held & (1u64 << m.0) != 0 { held |= m.1 } }
+    if held == 0 || held == 4 { return .None }
+    let b = std.bytes.of_str(c.name)
+    if b.len() == 1 && (b[0] >= 97 && b[0] <= 122) { return .Some((held | 0x4000, (b[0] - 32).to_u32())) }
+    if b.len() == 1 && (b[0] >= 48 && b[0] <= 57) { return .Some((held | 0x4000, b[0].to_u32())) }
+    for k in WIN_KEYS { if k.0 == c.name { return .Some((held | 0x4000, k.1)) } }
+    .None
+}
+priv const WIN_KEYS: [(str, u32); 37] = [
+    ("enter", 0x0D), ("tab", 0x09), ("escape", 0x1B), ("space", 0x20), ("backspace", 0x08), ("delete", 0x2E), ("up", 0x26), ("down", 0x28), ("left", 0x25), ("right", 0x27),
+    ("home", 0x24), ("end", 0x23), ("pageup", 0x21), ("pagedown", 0x22), ("f1", 0x70), ("f2", 0x71), ("f3", 0x72), ("f4", 0x73), ("f5", 0x74), ("f6", 0x75), ("f7", 0x76), ("f8", 0x77),
+    ("f9", 0x78), ("f10", 0x79), ("f11", 0x7A), ("f12", 0x7B), (";", 0xBA), ("=", 0xBB), (",", 0xBC), ("-", 0xBD), (".", 0xBE), ("/", 0xBF), ("`", 0xC0), ("[", 0xDB), ("\\", 0xDC), ("]", 0xDD), ("'", 0xDE),
+]

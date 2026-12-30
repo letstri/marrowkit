@@ -1,0 +1,86 @@
+namespace native
+
+// What `ui` has for its windows, for a test that opens none: a program with a window links `ui`'s own.
+@export("blood_win_hwnd_for_host")
+pub fn no_window(_handle: u64) -> u64 { 0 }
+@export("blood_win_set_titlebar")
+pub fn no_title_bar(_at: u64, _h: f32, _how: u32, _rects: u64, _n: u32) -> u32 { 0 }
+
+test "a text goes to Windows and back whole" {
+    for s in ["", "plain", "Größe 見本", "a 🙂 b"] { assert narrow(wide(s)) == s }
+    assert wide("🙂") == [0xD83D, 0xDE42, 0] && back("C:/a/b") == "C:\\a\\b" && forth("C:\\a") == "C:/a"
+    assert guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf")[0..8].to_vec() == [0x91, 0xFB, 0x1A, 0xEA, 0x28, 0x9E, 0x86, 0x4B] && guid("no") == Vec.filled(16, 0u8)
+}
+
+test "a shortcut is Windows' in a menu, and for the whole desk it needs a key held" {
+    assert win_keys("cmd+shift+n") == "Ctrl+Shift+N" && win_keys("ctrl+alt+pageup") == "Win+Alt+Page Up" && win_keys("f5") == "F5" && win_keys("") == ""
+    assert win_chord("cmd+shift+space") == .Some((0x4006u32, 0x20u32)) && win_chord("alt+7") == .Some((0x4001u32, 0x37u32))
+    assert win_chord("shift+a") is .None && win_chord("a") is .None && win_chord("cmd+é") is .None
+}
+
+test "a press on a notification is a link of the app's, and finds it" {
+    let n = Note<u8> { id: "a/b & c", title: "<1>", text: "\"x\"", press: .Some(1), buttons: [Button<u8> { title: "Yes & no", send: 2 }] }
+    let x = note_xml("com.example.a", n)
+    assert x.contains("<text>&lt;1&gt;</text>") && x.contains("content=\"Yes &amp; no\"") && x.contains("<audio silent=\"true\"/>")
+    let link = "com.example.a:note/612f6220262063"
+    assert x.contains("launch=\"$link\"") && x.contains("arguments=\"$link/0\"")
+    assert note_pressed("com.example.a", link) == .Some(("a/b & c", .None)) && note_pressed("com.example.a", "$link/0") == .Some(("a/b & c", .Some(0)))
+    assert note_pressed("com.example.a", "tasks://note/61") is .None && note_tag("é".repeat(80)).len() <= 64
+}
+
+test "a picture from the clipboard says where its points begin" {
+    let dib: Vec<u8> = Vec.filled(60, 0u8)
+    poke(mut dib, 0, 40, 4)
+    poke(mut dib, 14, 32, 2)
+    poke(mut dib, 16, 3, 4)
+    let b = bmp_of(dib)
+    assert b.len() == 74 && b[0] == 0x42 && b[10] == 66
+}
+
+test "a file's address names its disk" {
+    assert given(["file:///C:/a%20b.txt", "file:///home/a"], "").files == ["C:/a b.txt", "/home/a"]
+}
+
+test "Windows keeps a secret, and a value that starts the app, for as long as asked" {
+    if std.os.target() is .Windows {
+        provide { std.sys.Host, Desk } {
+            let id = "com.example.native-test"
+            assert drop_secret(id, "token") == .Dropped && secret(id, "token") == .Absent
+            assert keep_secret(id, "token", "один 🙂") == .Kept && secret(id, "token") == Secret.Is { text: "один 🙂" }
+            assert keep_secret(id, "token", "two") == .Kept && secret(id, "token") == Secret.Is { text: "two" } && secret("com.example.other", "token") == .Absent
+            assert keep_secret(id, "long", "x".repeat(2561)) == .Refused && drop_secret(id, "token") == .Dropped && secret(id, "token") == .Absent
+            assert !win_at_login(id) && win_login(id, true) && win_at_login(id) && win_login(id, false) && !win_at_login(id)
+        }
+    }
+}
+
+test "what is copied on Windows is pasted: files, and a picture that keeps its points" {
+    if std.os.target() is .Windows {
+        provide { std.sys.Host, Desk } {
+            let here = hub("com.example.native-test")
+            assert here != 0 && hub("com.example.native-test") == here
+            let files = ["C:/a/one.txt", "C:/ü/два.txt"]
+            assert win_copy_files(here, files) && win_pasted(here) { files_in(Desk.win_board_get(15)) } == files
+            // Two points: red, and blue. As a BMP it is made by hand, and Windows makes the PNG.
+            let dib: Vec<u8> = Vec.filled(48, 0u8)
+            for p in [(0u64, 40u64), (4, 2), (8, 1), (12, 1 | 32 << 16), (40, 0xFFFF_0000), (44, 0xFF00_00FF)] { poke(mut dib, p.0, p.1, 4) }
+            let png = win_as(bmp_of(dib), AS_PNG)
+            assert png.len() > 60 && png[1..4].to_vec() == [0x50, 0x4E, 0x47]
+            assert win_copy_picture(here, png) && win_pasted(here) { win_picture() } == png
+            assert win_pasted(here) { board_bytes(8) }.len() >= 46
+            assert win_icon("C:/no/such.png") == 0 && win_disc("3") != 0
+        }
+    }
+}
+
+test "Windows' hidden window hears, and nothing is heard twice" {
+    if std.os.target() is .Windows {
+        provide { std.sys.Host, Desk } {
+            let here = hub("com.example.native-test")
+            hub_note(here, Heard { kind: H_KEY, a: 7, b: 0, text: "" })
+            hub_note(here, Heard { kind: H_OPENED, a: 0, b: 1, text: "C:/a\nnotes://3" })
+            let all = hub_heard(here)
+            assert all.len() == 2 && all[0].a == 7 && all[1].text == "C:/a\nnotes://3" && hub_heard(here).is_empty()
+        }
+    }
+}

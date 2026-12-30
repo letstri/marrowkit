@@ -43,7 +43,7 @@ pub fn System.fds<Msg>(s: System<Msg>) -> Vec<i32> { [b for b in [s.own.linux.bu
 /// of what the app did not ask for.
 pub fn turn<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown], hear: fn(move Event) -> Option<Msg>) -> Vec<Msg> needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
     let out = Turn<Msg> { hear }
-    if !s.own.given.files.is_empty() || !s.own.given.links.is_empty() { event(mut out, told_opened(std.mem.replace(mut s.own.given, Given {}))) }
+    if !(std.os.target() is .Windows) && (!s.own.given.files.is_empty() || !s.own.given.links.is_empty()) { event(mut out, told_opened(std.mem.replace(mut s.own.given, Given {}))) }
     let i: u64 = 0
     if std.os.target() is .MacOs {
         let pool = msg(class("NSAutoreleasePool"), "new")
@@ -60,14 +60,23 @@ pub fn turn<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown],
         // 1 is the left button: a window being moved is written once it is let go.
         if msg(class("NSEvent"), "pressedMouseButtons") & 1 == 0 { keep_frames(mut s.own, s.id) }
         tell(pool, "drain")
+    } else if std.os.target() is .Windows {
+        for w in windows { sized(mut s.own.windows, w) }
+        win_windows(mut s.own.windows, windows, hub(s.id))
+        if !windows.is_empty() { win_given(mut s.own, s.id, std.mem.replace(mut s.own.given, Given {}), mut out) }
+        // What is asked for while a menu or a panel is open waits for the next turn.
+        for a in std.mem.replace(mut s.asked, []) { win_do(a.wish, mut s.own, s.id, windows, mut out) }
+        win_hear(mut s.own, s.id, windows, mut out)
+        // Windows tells a window that its settings changed, and the turn that follows reads them.
+        changed(mut s.facts, win_facts_of(s.id), mut out)
+        keep_frames(mut s.own, s.id)
     } else {
         for w in windows { sized(mut s.own.windows, w) }
         while i < s.asked.len() {
             if s.asked[i].number == 0 { s.asked[i].number = linux_do(s.asked[i].wish, mut s.own, s.id, mut out) }
             if s.asked[i].number == 0 { drop_at(mut s.asked, i) } else { i += 1 }
         }
-        // Windows tells a window that its settings changed, and the turn that follows reads them.
-        if std.os.target() is .Windows { changed(mut s.facts, win_facts(), mut out) } else { linux_hear(mut s, mut out) }
+        linux_hear(mut s, mut out)
         keep_frames(mut s.own, s.id)
     }
     s.files = []
@@ -85,7 +94,7 @@ pub fn turn<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown],
 
 /// Lets go of the system, after the last turn. What the app had in it goes with the program: its
 /// tray, its shortcuts and what kept the machine awake.
-pub fn System.close<Msg>(mut s: System<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Net } {
+pub fn System.close<Msg>(mut s: System<Msg>) needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Net } {
     keep_frames(mut s.own, s.id)
-    if !(std.os.target() is .MacOs) { linux_close(mut s.own.linux) }
+    if std.os.target() is .Windows { win_tray<Msg>(hub(s.id), .None) } else if std.os.target() is .Linux { linux_close(mut s.own.linux) }
 }

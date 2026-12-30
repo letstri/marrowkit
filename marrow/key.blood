@@ -107,7 +107,7 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
             }
         }
         let folder = path[0..path.rfind("/") ?? 0].clone()
-        let _ = sh(["mkdir", "-p", "-m", "700", folder], "")?
+        own_folder(folder)?
         say("  > write ${path}")
         // From the system's own randomness.
         let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(capture(["sh", "-c", "head -c 32 /dev/urandom | base64"], "").trim()), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => [] }
@@ -139,6 +139,14 @@ priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.
     say("For GitHub, in the environment \"release\": gh secret set MARROW_LINUX_KEY --env release < ${path}")
 }
 
+/// Makes a folder for this person alone. On Windows it is theirs by where it is, and Git's `mkdir` can give it no mode.
+priv fn own_folder(at: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let words: Vec<str> = ["mkdir", "-p"]
+    if !on_windows() { words.push("-m"); words.push("700") }
+    words.push(at.clone())
+    let _ = sh(words, "")?
+}
+
 /// Signs `words` with the key at `path` and returns the signature in base64, after checking it
 /// the way an installed app checks it.
 priv fn signature(
@@ -149,7 +157,7 @@ priv fn signature(
 ) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let work = "${c.dist}/.marrow/sign"
     let _ = sh(["rm", "-rf", work.clone()], "")?
-    let _ = sh(["mkdir", "-p", "-m", "700", work.clone()], "")?
+    own_folder(work)?
     write_file("${work}/words", words)?
     let _ = sh(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", path.clone(), "-in", "${work}/words", "-out", "${work}/signature"], "")?
     let raw = try { std.sys.Fs.read("${work}/signature")? } catch { std.sys.IoError { .. } => fail Stop { why: "openssl gave no signature" } }

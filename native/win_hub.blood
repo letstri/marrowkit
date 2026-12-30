@@ -1,0 +1,159 @@
+namespace native
+
+// A window of this package's that nobody sees. Windows tells an app of a press in the tray, of a shortcut, of sleep and of a second
+// copy by a message to a window, and `ui`'s windows are `ui`'s. What is told is written down in the window's own properties, since a
+// Blood package has no globals, and `turn` reads it.
+
+/// What was told: its kind, a number or two, and a text.
+priv struct Heard { kind: u64, a: u64, b: u64, text: str }
+priv const H_TRAY: u64 = 1
+priv const H_KEY: u64 = 2
+priv const H_OPENED: u64 = 3
+priv const H_POWER: u64 = 4
+priv const H_BAR: u64 = 5
+priv const H_DROP: u64 = 6
+
+priv fn hub_name(id: str) -> str { "marrow $id" }
+
+/// The hub of this program, made once.
+priv fn hub(id: str) -> u64 needs { Desk } {
+    if std.os.target() is .Windows {
+        let name = wide(hub_name(id))
+        let had = Desk.win_find(name, 0)
+        if had != 0 && owner(had) == Desk.win_self() { return had }
+        // 2 is that this thread's objects are this thread's.
+        let _ = Desk.win_com(0, 2)
+        let _ = Desk.win_app_id(wide(id))
+        let held = placed_text(hub_name(id))
+        let _ = Desk.win_class([0, Desk.win_hub_body().raw(), 0, Desk.win_module(0), 0, 0, 0, 0, held])
+        given_back(held)
+        Desk.win_make(0, name, name, 0, 0, 0, 0, 0, 0, 0, Desk.win_module(0), 0)
+    } else { 0 }
+}
+priv fn owner(at: u64) -> u32 needs { Desk } { let pid: u32 = 0; let _ = Desk.win_owner(at, mut pid); pid }
+
+priv fn prop(at: u64, name: str) -> u64 needs { Desk } { Desk.win_prop(at, wide(name)) }
+priv fn prop_set(at: u64, name: str, n: u64) needs { Desk } { if n == 0 { let _ = Desk.win_prop_drop(at, wide(name)) } else { let _ = Desk.win_prop_set(at, wide(name), n) } }
+
+/// Writes down what was told, and wakes the loop of `ui`'s window, which looks at its screen again when Windows' settings change.
+priv fn hub_note(at: u64, h: Heard) needs { Desk } {
+    let raw = std.bytes.Bytes.new()
+    let words = std.bytes.of_str(h.text)
+    for n in [h.kind, h.a, h.b, words.len()] { raw.push_u64_le(n) }
+    for b in words { raw.push_byte(b) }
+    let i = prop(at, "last") + 1
+    prop_set(at, "told $i", placed(raw))
+    prop_set(at, "last", i)
+    let to = prop(at, "wake")
+    if to != 0 { let _ = Desk.win_post(to, 0x1A, 0, 0) }
+}
+
+/// What was told since the last call, oldest first.
+priv fn hub_heard(at: u64) -> Vec<Heard> needs { Desk } {
+    let out: Vec<Heard> = []
+    let last = prop(at, "last")
+    for i in prop(at, "read")..last {
+        let block = prop(at, "told ${i + 1}")
+        let n = number_at(block + 24)
+        out.push(Heard { kind: number_at(block), a: number_at(block + 8), b: number_at(block + 16), text: std.text.from_utf8_lossy(bytes_at(block + 32, n)) })
+        prop_set(at, "told ${i + 1}", 0)
+        given_back(block)
+    }
+    prop_set(at, "read", last)
+    out
+}
+
+/// What Windows tells the hub.
+@c_fn("native_win_hub")
+priv fn hub_told(at: u64, what: u32, a: u64, b: u64) -> u64 needs { Desk } {
+    if std.os.target() is .Windows {
+        // The tray's own message: the left button, or the right one, let go.
+        if what == 0x8001 {
+            if b & 0xFFFF == 0x202 { hub_note(at, Heard { kind: H_TRAY, a: 1, b: 0, text: "" }) }
+            if b & 0xFFFF == 0x205 { hub_note(at, Heard { kind: H_TRAY, a: 2, b: 0, text: "" }) }
+            return 0
+        }
+        if what == 0x312 { hub_note(at, Heard { kind: H_KEY, a, b: 0, text: "" }); return 0 }
+        // Another copy of the app hands over what it was opened with: how much, and where.
+        if what == 0x4A {
+            let n = number_at(b + 8) & 0xFFFF_FFFF
+            if number_at(b) != HANDED || n > 1 << 20 { return 0 }
+            hub_note(at, Heard { kind: H_OPENED, a: 0, b: 0, text: std.text.from_utf8_lossy(bytes_at(number_at(b + 16), n)) })
+            return 1
+        }
+        // The machine is about to sleep (4), or has woken (18).
+        if what == 0x218 && (a == 4 || a == 18) { hub_note(at, Heard { kind: H_POWER, a, b: 0, text: "" }); return 1 }
+        // The taskbar was made anew, and knows no icon.
+        if what >= 0xC000 && what == Desk.win_message(wide("TaskbarCreated")) { hub_note(at, Heard { kind: H_BAR, a: 0, b: 0, text: "" }); return 0 }
+        Desk.win_default(at, what, a, b)
+    } else { 0 }
+}
+/// What marks a message as this package's.
+priv const HANDED: u64 = 0x6D61_7272_6F77
+
+/// Hears of files let go over a window of `ui`'s. `to` is the hub.
+@c_fn("native_win_drop")
+priv fn drop_told(at: u64, what: u32, a: u64, b: u64, id: u64, to: u64) -> u64 needs { Desk } {
+    let _ = id
+    if std.os.target() is .Windows {
+        if what != 0x233 { return Desk.win_next(at, what, a, b) }
+        let p: u64 = 0
+        let _ = Desk.win_dropped_at(a, mut p)
+        hub_note(to, Heard { kind: H_DROP, a: at, b: p, text: std.text.join(files_in(a), "\n") })
+        Desk.win_dropped(a)
+        0
+    } else { 0 }
+}
+
+/// The paths in a list of files as Windows hands it over.
+priv fn files_in(list: u64) -> Vec<str> needs { Desk } {
+    if list == 0 { return [] }
+    let out: Vec<str> = []
+    for i in 0..Desk.win_file(list, 0xFFFF_FFFF, .None, 0) {
+        let w: Vec<u16> = Vec.filled(Desk.win_file(list, i, .None, 0).to_u64() + 1, 0u16)
+        let n = w.len().to_u32()
+        let _ = Desk.win_file_into(list, i, mut w, n)
+        out.push(forth(narrow(w)))
+    }
+    out
+}
+
+/// Whether this is the only copy of the app. When it is not, the other one is given `args` and comes to the front.
+priv fn win_first(id: str, args: [str]) -> bool needs { Desk, std.sys.Clock } {
+    let lock = Desk.win_lock(0, 0, wide("Local\\marrow $id"))
+    // 0x102 is that another holds it. A copy that ended without letting go holds nothing.
+    if lock == 0 || Desk.win_wait(lock, 0) != 0x102 { let _ = hub(id); return true }
+    // The other one may be starting still.
+    for _i in 0..50 {
+        let at = Desk.win_find(wide(hub_name(id)), 0)
+        if at != 0 {
+            let words = placed(std.bytes.of_str(std.text.join([a.clone() for a in args], "\n")))
+            let n: u64 = 0
+            for a in args { n += a.len() + 1 }
+            let raw = std.bytes.Bytes.new()
+            for x in [HANDED, if n == 0 { 0 } else { n - 1 }, words] { raw.push_u64_le(x) }
+            let letter = placed(raw)
+            // Only the program in front may have another come to the front, and this one was just opened by the person.
+            let _ = Desk.win_may_front(owner(at))
+            let said: u64 = 0
+            let _ = Desk.win_ask(at, 0x4A, 0, letter, 2, 10000, mut said)
+            given_back(letter)
+            given_back(words)
+            return false
+        }
+        std.time.sleep(std.time.millis(100))
+    }
+    false
+}
+
+/// What a program of Windows was started with, whole: a path from another folder means nothing to the copy that runs.
+priv fn win_args() -> Vec<str> needs { Desk, std.sys.Env } {
+    let out: Vec<str> = []
+    for a in std.os.args() {
+        if a.is_empty() || a.starts_with("-") || is_link(a) { out.push(a.clone()); continue }
+        let into: Vec<u16> = Vec.filled(4096, 0u16)
+        let n = Desk.win_whole(wide(back(a)), 4096, mut into, 0)
+        out.push(if n == 0 || n >= 4096 { a.clone() } else { forth(narrow(into)) })
+    }
+    out
+}

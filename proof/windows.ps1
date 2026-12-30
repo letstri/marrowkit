@@ -1,6 +1,6 @@
 # MarrowKit on Windows, a part at a time. .github/workflows/windows.yml runs it; on a Windows machine it is the same:
 #   pwsh -File proof/windows.ps1 setup      Blood of workspace.blood, by its SHA-256, and Visual Studio's C tools (a runner only)
-#   pwsh -File proof/windows.ps1 libraries | examples | window | titlebar | marrow | update
+#   pwsh -File proof/windows.ps1 libraries | examples | window | titlebar | marrow | update | desk
 # What a command says is in out/<part>/, a file a command. Every one is run, and then the part fails if any did.
 param([Parameter(Mandatory)][string]$Part)
 $ErrorActionPreference = 'Stop'
@@ -77,10 +77,6 @@ function Libraries {
   Step 'check' { blood check }
   foreach ($l in $libraries) { Step "test $l" { blood test $l --timeout=300 } }
   Skip 'snap: a link in the way of a page' 'Blood makes no link on Windows: anomalyco/blood#1471'
-  Skip 'native: a second copy hands over what it was opened with' 'Blood has no Unix socket on Windows: anomalyco/blood#8125'
-  Skip 'native: notifications, badge' 'anomalyco/blood#350, #437'
-  Skip 'native: secrets' 'anomalyco/blood#351'
-  Skip 'native: the tray' 'anomalyco/blood#169'
 }
 
 function Examples {
@@ -173,6 +169,7 @@ function Packed([string]$dist, [string]$title, [string]$program, [string]$label)
 
 . (Join-Path $PSScriptRoot 'windows_bar.ps1')
 . (Join-Path $PSScriptRoot 'windows_update.ps1')
+. (Join-Path $PSScriptRoot 'windows_desk.ps1')
 switch ($Part) {
   'setup' { Setup; exit 0 }
   'libraries' { Libraries }
@@ -180,6 +177,7 @@ switch ($Part) {
   'window' { Window }
   'marrow' { Marrow }
   'update' { Update }
+  'desk' { DeskPart }
   'titlebar' { TitleBar }
   default { throw "no part $Part" }
 }

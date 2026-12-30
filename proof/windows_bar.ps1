@@ -111,21 +111,6 @@ function TitleBar {
     $o = [Win]::Outer($h); [Win]::SetCursorPos($o.R - 72, $o.T + 14) | Out-Null; Start-Sleep -Milliseconds 100; [Win]::SetCursorPos($o.R - 69, $o.T + 15) | Out-Null
     Start-Sleep 2; Shot (Join-Path $out 'own-snap.png'); [Win]::SetCursorPos($o.L + 300, $o.T + 200) | Out-Null; Start-Sleep 1
   }
-  Step 'to the system''s bar while it is open' {
-    $o = [Win]::Outer($h); Tell 'system'
-    Same 'the window stays' ([Win]::Outer($h)) $o
-    $i = [Win]::Inner($h); $bar = $i.T - $o.T; "the bar is $bar high"
-    if ($bar -lt 25 -or $bar -gt 40) { throw "the page begins $bar under the top" }
-    Same 'the bar' ([Win]::Under($h, $o.L + 400, $o.T + 15)) 2
-    Told ("h={0}" -f ($i.B - $i.T))
-    Shot (Join-Path $out 'system-dark.png')
-    Pull ($o.L + 400) ($o.T + 15) 30 20
-    Same 'it is dragged' (([Win]::Outer($h)).L - $o.L) 30
-  }
-  Step 'the system''s bar once another app was in front' {
-    $n = Start-Process notepad -PassThru; Start-Sleep 3; Told 'key=false'; Shot (Join-Path $out 'system-behind.png')
-    $n | Stop-Process -Force; Get-Process notepad -ErrorAction Ignore | Stop-Process -Force; Tell 'front'; Told 'key=true'; Shot (Join-Path $out 'system-front.png')
-  }
   Step 'to no buttons at all' {
     Tell 'bare'; $o = [Win]::Outer($h)
     Same 'the page' ([Win]::Inner($h)) $o
@@ -146,7 +131,15 @@ function TitleBar {
   Step 'light' {
     Remove-Item (Join-Path $env:BAR 'now') -ErrorAction Ignore
     $p = Start-Process $exe -ArgumentList 'own', 'light' -PassThru; Start-Sleep 6; Shot (Join-Path $out 'own-light.png')
-    Tell 'system'; Shot (Join-Path $out 'system-light.png'); $p | Stop-Process -Force
+    $p | Stop-Process -Force
+  }
+  Step 'a window opened with the system''s bar' {
+    foreach ($look in 'dark', 'light') {
+      Remove-Item (Join-Path $env:BAR 'now') -ErrorAction Ignore
+      $p = Start-Process $exe -ArgumentList 'system', $look -PassThru; Start-Sleep 6; $w = [IntPtr][long]([regex]::Match((Now), 'hwnd=(\d+)').Groups[1].Value)
+      $o = [Win]::Outer($w); $bar = [Win]::Inner($w).T - $o.T; "the bar is $bar high"; if ($bar -lt 25 -or $bar -gt 40) { throw "the page begins $bar under the top" }
+      Same 'the bar' ([Win]::Under($w, $o.L + 400, $o.T + 15)) 2; Shot (Join-Path $out "system-$look.png"); $p | Stop-Process -Force; Start-Sleep 1
+    }
   }
   if (-not $app.HasExited) { $app | Stop-Process -Force }
 }

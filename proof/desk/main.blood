@@ -1,0 +1,88 @@
+namespace desk
+
+// A window that asks Windows for all that `native` has, for proof/windows_desk.ps1. A word in the file "do" of its folder ($DESK) is
+// asked for, and a line for each message that came stands in "said" there.
+
+@derive(Eq, Show)
+enum Msg { Said { what: str } }
+
+struct Page { last: str = "" }
+
+priv const ID: str = "com.example.desk"
+priv const WINDOW: u64 = 1
+
+priv fn said(what: str) -> Msg { Msg.Said { what: what.clone() } }
+priv fn heard(move e: native.Event) -> Option<Msg> { if e is .Changed { .None } else { .Some(Msg.Said { what: "$e" }) } }
+
+priv fn things() -> Vec<native.Item<Msg>> {
+    [
+        native.item("New & old", "cmd+n", said("picked new")),
+        native.rule(),
+        native.check("Checked", "", true, said("picked checked")),
+        native.Item<Msg> { title: "More" },
+        native.Item<Msg> { title: "Deep", depth: 1, send: .Some(said("picked deep")) },
+        native.Item<Msg> { title: "Grey", depth: 1, disabled: true, send: .Some(said("picked grey")) },
+    ]
+}
+
+priv fn asked(mut s: native.System<Msg>, word: str, dir: str) {
+    let cut = word.find(" ") ?? word.len()
+    let rest = if cut < word.len() { word[cut + 1..word.len()].clone() } else { "" }
+    match word[0..cut].clone() {
+        "notify" => s.notify(native.Note<Msg> { id: rest, title: "A <title> & more", text: "Its words", press: .Some(said("note pressed")), buttons: [native.Button<Msg> { title: "Reply", send: said("note reply") }] })
+        "takeback" => s.take_back(rest)
+        "badge" => s.badge(rest)
+        "progress" => s.progress(if rest.is_empty() { .None } else { .Some(0.6) })
+        "attention" => s.attention()
+        "tray" => s.tray(native.Tray<Msg> { title: "Desk", tip: "Desk's tip", icon: rest, items: things() })
+        "traypress" => s.tray(native.Tray<Msg> { title: "Desk", tip: "Desk's tip", items: things(), press: .Some(said("tray pressed")) })
+        "notray" => s.no_tray()
+        "popup" => s.popup(native.Popup<Msg> { window: WINDOW, items: things(), at: .Some((60.0, 60.0)), closed: .Some(said("menu closed")) })
+        "open" => s.open_files(native.Pick { window: WINDOW, kinds: ["txt"], several: true }, said("files"))
+        "folder" => s.open_files(native.Pick { window: WINDOW, folders: true }, said("files"))
+        "save" => s.save_file(native.Save { window: WINDOW, name: "notes", kinds: ["txt"] }, said("files"))
+        "login" => s.at_login(rest == "on")
+        "awake" => s.awake(if rest == "on" { .Some("a test") } else { .None })
+        "shortcut" => s.shortcut(rest, said("shortcut"))
+        "noshortcut" => s.no_shortcut(rest)
+        "top" => s.window(WINDOW, native.Window { top: rest == "on", drops: true })
+        "front" => s.front(WINDOW)
+        "minimise" => s.minimise(WINDOW)
+        "trash" => s.trash(rest)
+        "browse" => s.browse(rest)
+        "menus" => s.menus([])
+        _ => {}
+    }
+}
+
+priv fn read(path: str) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text(path)?.trim().clone() } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" } }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, native.Desk, ui.WindowHost } {
+        if !native.first(ID) { return 7 }
+        let dir = std.sys.Env.var("DESK") ?? "."
+        let system = native.open<Msg>(ID)
+        system.window(WINDOW, native.Window { drops: true })
+        let r = ui.app.Runner.open<u64, Msg>()
+        defer r.close()
+        let page = Page {}
+        let all = ""
+        let told = ""
+        while r.next(mut page, { _p, mut sh =>
+            sh.window_with(WINDOW, "Desk", ui.app.WindowSpec { kind: ui.app.WindowKind.Standard { initial_size: ui.Size { w: 640.0, h: 400.0 } } })
+        }, { _w, p, mut v => v.text("last", "Last: ${p.last}", v.style(ui.Style {})) }, { mut p, move m, mut _c => if m is .Said { what } { p.last = what.clone() } }) {
+            r.set_idle_wait_ms(50)
+            let word = read("$dir/do")
+            if !word.is_empty() { asked(mut system, word, dir); let _ = try { std.sys.Fs.remove("$dir/do")?; true } catch { std.sys.IoError { .. } => false } }
+            let handle = r.window_handle(WINDOW)
+            for m in native.turn(mut system, [native.Shown { id: WINDOW, handle }], heard) {
+                if m is .Said { what } { all.push("$what"); if what == "files" { all.push(" ${std.text.join(system.files, " | ")}") }; all.push("\n") }
+            }
+            let f = system.facts
+            let now = "hwnd=${native.win_window(handle)} login=${f.at_login} battery=${f.battery} online=${f.online} contrast=${f.contrast}\n$all"
+            if now != told { let _ = try { std.sys.Fs.write_atomic("$dir/said", std.bytes.of_str(now))?; true } catch { std.sys.IoError { .. } => false }; told = now }
+        }
+        system.close()
+    }
+    0
+}
