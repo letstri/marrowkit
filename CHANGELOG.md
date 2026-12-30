@@ -34,6 +34,20 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   layout, with nothing to write: [how](https://marrowkit.com/packages/keys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, an app to start from, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
+### If you fetched it before 31 December 2026: polish
+
+- **The theme is neutral.** `Theme.light()` and `Theme.dark()` have no blue: the main button is ink on paper, as shadcn/ui's default,
+  and the radius is 8. A look with a colour is a `Theme` of your own: `examples/everything/looks.blood` has a Mac's, with the system's accent.
+  `Theme.frost` is new: how much of the page shows, blurred, through a menu, a popover or a toast.
+- **Motion.** `POP`, `RISE` and `opens` are gone: a menu, a select, a combobox, a popover, a date picker and a hover card are there on their
+  first frame. `comes(soft, s)` is the short fade of a dialog and a tooltip. `STACK` is the toasts' spring. `panel` takes no `rise`.
+- **Toasts** move as Sonner's: one comes up from the edge, those before slip behind it, they spread under the pointer, one that goes is
+  drawn going, and a drag to the side dismisses. `RootMsg.ToastSwipe` is new; nothing to call.
+- **A wrong value** has the danger colour for its border and a soft ring of it outside, on buttons and every field.
+- **The scroll bar** is one of ours on every system, thin and with no track, and shows only for the view under the pointer.
+- **Icons.** `xmark.circle.fill` is gone: a field clears with `xmark`, and a failed toast has the triangle.
+- A date or time field is as wide as its parts. A button that cannot be pressed fades as a whole.
+
 ### If you fetched it before 31 December 2026: the look is yours
 
 The kit is unstyled: every component keeps what it does and takes its look from one `Theme`, which starts plain and near the

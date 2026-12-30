@@ -14,7 +14,7 @@ toasts use the state machines of `ui.kit` as they are.
 
 ## Hugeicons
 
-https://hugeicons.com, the free set (Stroke Rounded), from the npm package `@hugeicons/core-free-icons` 4.5.2. The lines of twenty-two
+https://hugeicons.com, the free set (Stroke Rounded), from the npm package `@hugeicons/core-free-icons` 4.5.2. The lines of twenty-one
 of its icons are in `kit/icon.blood`, which is copied into an app. Its licence:
 
 MIT License. Copyright (c) 2025 Hugeicons
