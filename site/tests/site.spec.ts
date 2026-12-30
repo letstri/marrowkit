@@ -183,11 +183,11 @@ test("the path leads from its first page to its last, each to the next", async (
 
 test("a step of the path marks the lines that are new since the one before, and copies as plain code", async ({ page }) => {
   await page.goto("/start/screens")
-  await page.getByText("The whole of main.blood").click()
+  await page.getByText("The whole of app.blood").click()
   const file = page.locator("details[open]")
   await expect(file.locator("pre ins").first()).toBeVisible()
-  await expect(file.locator("ins", { hasText: "clipboard_read" })).toHaveCount(1)
-  await expect(file.locator("ins", { hasText: "pub fn main" })).toHaveCount(0)
+  await expect(file.locator("ins", { hasText: "route.History" })).toHaveCount(1)
+  await expect(file.locator("ins", { hasText: "impl prim.Rooted" })).toHaveCount(0)
 })
 
 test("one ring for every control: a pixel wide, two out, its corners in steps, and nothing moves for it", async ({ page, browserName }) => {
