@@ -232,7 +232,8 @@ test "secrets are kept in a keychain, which a test makes for itself" {
             provide { std.mem.Arena } { assert Desk.keychain_file(std.ffi.CStr.from_str(file) ?? c"", mut chain) == 0 }
             keep("keychain", chain)
             let id = "com.marrowkit.native.test"
-            assert mac_secret(id, "token") == .Absent && mac_drop(id, "token") == .Dropped
+            // One that another build kept can be dropped too.
+            assert mac_drop(id, "token") == .Dropped && mac_secret(id, "token") == .Absent
             assert mac_keep(id, "token", "päss word") == .Kept
             let got = mac_secret(id, "token")
             assert got == .Is { text: "päss word" } && "$got" == "Is"
@@ -242,6 +243,11 @@ test "secrets are kept in a keychain, which a test makes for itself" {
             for text in ["", "a\0b", long] { assert mac_keep(id, "odd", text) == .Kept && mac_secret(id, "odd") == .Is { text: text.clone() } }
             assert mac_drop(id, "odd") == .Dropped && mac_secret(id, "odd") == .Absent
             assert mac_secret(id, "other") == .Absent && mac_secret("com.example.other", "token") == .Absent
+            // What another build kept, signed ad hoc, is another app's to macOS: it is not read, and keeping it anew works.
+            let before = mac_secret(id, "left")
+            if before == .Refused { dbg("kept by another build") }
+            assert before == .Absent || before == .Refused || before == .Is { text: "left" }
+            assert mac_keep(id, "left", "left") == .Kept && mac_secret(id, "left") == .Is { text: "left" }
             assert Desk.keychain_lock(chain) == 0
             // Locked, it says so, and what is there stays there.
             assert mac_secret(id, "token") == .Locked && mac_keep(id, "token", "three") == .Locked
@@ -302,5 +308,41 @@ test "a turn does what was asked and tells what macOS told, one answer at a time
             tell(board(), "releaseGlobally")
         }
         s.close()
+    }
+}
+
+test "the icon in the menu bar has a picture and a place on a screen" {
+    // It asks for a room in the person's menu bar, clear and for a moment, so only when told to: NATIVE_TRAY is the picture's path.
+    let icon = provide { std.sys.Host } { std.sys.Env.var("NATIVE_TRAY") ?? "" }
+    assert icon.is_empty() || icon.ends_with(".png")
+    if !(std.os.target() is .MacOs) || icon.is_empty() { return }
+    provide { Desk } {
+        pooled() {
+            unseen()
+            // 1 is NSApplicationActivationPolicyAccessory: an app that is never in front has no place in the menu bar.
+            tell(app(), "setActivationPolicy:", 1)
+            tell(app(), "finishLaunching")
+            mac_tray(.Some(Tray<str> { icon, items: [item("Quit", "", "quit")] }))
+            let it = kept("tray")
+            let b = msg(it, "button")
+            let _ = ask(b, "setAlphaValue:", With { r: NsRect { x: 0.0 } })
+            let image = msg(b, "image")
+            let size = rect_of(image, "alignmentRect")
+            assert image != 0 && yes(image, "isTemplate") && size.w == 18.0 && size.h == 18.0 && count(msg(msg(it, "menu"), "itemArray")) == 1
+            let f = NsRect {}
+            for _ in 0..20 {
+                tell(msg(class("NSRunLoop"), "currentRunLoop"), "runUntilDate:", soon())
+                f = rect_of(msg(b, "window"), "frame")
+                if msg(msg(b, "window"), "screen") != 0 && f.w > 0.0 { break }
+            }
+            dbg(f)
+            let screen = rect_of(msg(msg(b, "window"), "screen"), "frame")
+            assert yes(it, "isVisible") && f.w >= 18.0 && f.h >= 18.0 && f.x >= screen.x && f.x + f.w <= screen.x + screen.w && f.y + f.h >= screen.y + screen.h - 60.0
+            // With neither a picture nor a word it is the app's own icon, not an empty place.
+            mac_tray(.Some(Tray<str> {}))
+            assert msg(b, "image") != 0 && !yes(msg(b, "image"), "isTemplate")
+            mac_tray(Option<Tray<str>>.None)
+            assert kept("tray") == 0
+        }
     }
 }
