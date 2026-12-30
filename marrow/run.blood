@@ -134,11 +134,11 @@ priv fn run_command(
         "build" => {
             if args.contains("--app") {
                 build(app, c)?
-                say("made ${bundle(app, c)}${if linux { "" } else { ", signed ad hoc: it opens on this Mac only" }}")
+                say("made ${bundle(app, c)}${if c.makes != .Mac { "" } else { ", signed ad hoc: it opens on this Mac only" }}")
             } else {
                 build_all(app, c, who, profile)?
                 let signed = if who == "-" { "none" } else if linux { "key" } else if plan.certificate { "variables" } else { "keychain" }
-                tell("{\"built\":\"${if linux { "linux" } else { "mac" }}-${facts(app, c).arch}\",\"signed\":\"$signed\",\"notarized\":${!profile.is_empty()}}")
+                tell("{\"built\":\"${c.makes.name()}-${facts(app, c).arch}\",\"signed\":\"$signed\",\"notarized\":${!profile.is_empty()}}")
             }
         },
         "pack" => pack(app, c)?,
@@ -150,6 +150,10 @@ priv fn run_command(
             notarize_mac(app, c, profile)?
         },
         "package" => {
+            if c.makes == .Windows {
+                package_windows(app, c)?
+                return summary_windows(app, c)?
+            }
             if linux { package_linux(app, c)? } else { package_mac(app, c, who, profile)? }
             summary(app, c, if linux { "-" } else { who }, profile)?
         },
@@ -179,6 +183,8 @@ priv fn doctor_command(app: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Pro
     let for_mac = target_system(args)? == .Mac
     let fine = if for_mac && on_linux() {
         doctor_here(context(args)?)?
+    } else if on_windows() {
+        doctor_windows()
     } else if on_linux() {
         doctor_linux(key_path(app, context(args)?))
     } else {
@@ -205,6 +211,10 @@ priv fn require_buildable(c: Ctx) needs { std.sys.Fs } fails { Stop } {
 ///
 /// What people install by, `rollback`'s feed, is believed from a Developer ID alone.
 priv fn plan_for(app: App, c: Ctx, verb: str) -> Signing needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    if c.makes == .Windows {
+        if verb is "pack" | "sign" | "notarize" | "rollback" { fail Stop { why: "marrow $verb is not made for Windows yet", code: 2 } }
+        return Signing {}
+    }
     if c.makes == .Linux { return Signing { who: key_path(app, c) } }
     if !(verb is "build" | "sign" | "notarize" | "package" | "rollback" | "config") || c.args.contains("--app") { return Signing {} }
     if verb == "notarize" { return plan_check(c)? }
@@ -238,6 +248,11 @@ priv fn build_all(
     if c.makes == .Mac && on_linux() && who != "-" { let _ = maker(c, who)? }
     say("== build")
     build(app, c)?
+    if c.makes == .Windows {
+        say("== package")
+        package_windows(app, c)?
+        return summary_windows(app, c)?
+    }
     if linux {
         say("== package")
         package_linux(app, c)?
@@ -287,13 +302,17 @@ priv fn package_mac(
 priv fn require_system(app: App, c: Ctx) fails { Stop } {
     let here = c.makes
     if app.systems.contains(here) { return }
-    let (name, field) = if here == .Mac { ("macOS", ".Mac") } else { ("Linux", ".Linux") }
+    let field = in_ship(here)
+    let name = match here { .Mac => "macOS", .Linux => "Linux", .Windows => "Windows" }
     fail Stop {
         why: "ship.blood does not say that this app is for $name",
         code: 2,
-        next: "add it there: systems: [${std.text.join(app.systems.map(|s| if s == .Mac { ".Mac" } else { ".Linux" }), ", ")}, $field]",
+        next: "add it there: systems: [${std.text.join(app.systems.map(|s| in_ship(s)), ", ")}, $field]",
     }
 }
+
+/// A system as ship.blood writes it.
+priv fn in_ship(s: System) -> str { match s { .Mac => ".Mac", .Linux => ".Linux", .Windows => ".Windows" } }
 
 /// What a release is made of, the feed's signature apart.
 priv fn release_files(app: App, f: Facts) -> Vec<str> {
@@ -342,6 +361,10 @@ priv fn config(app: App, c: Ctx, plan: Signing) needs { std.sys.Fs, std.sys.Proc
     say("version    ${f.version} (${f.build})")
     say("program    ${c.exe}, from ${c.entry}")
     say("bundle     ${bundle(app, c)}")
+    if f.system == .Windows {
+        say("files      ${artifact(app, f, "zip")}, ${sums_name(f)}")
+        return say("signs with nothing yet, and the program's icon is package.blood's: windows: Windows { icon: \"app.ico\" }")
+    }
     let files = release_files(app, f)
     say("files      ${files[0]}, ${files[1]}")
     say("feed       ${feed_name(app, f)}")

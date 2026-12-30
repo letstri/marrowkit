@@ -11,16 +11,17 @@ $out = Join-Path $root "out/$Part"
 New-Item -ItemType Directory -Force $out | Out-Null
 $script:rows = @()
 
-# Runs a command in a folder, keeps what it says, and goes on whatever came of it.
-function Step([string]$Name, [scriptblock]$Do, [string]$In = $root) {
+# Runs a command in a folder, keeps what it says, and goes on whatever came of it. One that takes too long is ended.
+function Step([string]$Name, [scriptblock]$Do, [string]$In = $root, [int]$Minutes = 10) {
   $log = Join-Path $out ("{0}.log" -f ($Name -replace '[^A-Za-z0-9.-]+', '-'))
   $clock = [Diagnostics.Stopwatch]::StartNew()
   Write-Host "::group::$Name"
   Push-Location $In
   $global:LASTEXITCODE = 0
+  $end = Start-ThreadJob { Start-Sleep ($using:Minutes * 60); Get-Process blood*, cohort*, everything*, clang*, lld* -ErrorAction Ignore | Stop-Process -Force; 'ended' }
   try { & $Do 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log | Out-Host; $ok = $LASTEXITCODE -eq 0; $said = "exit $LASTEXITCODE" }
   catch { "$_" | Tee-Object -FilePath $log -Append | Out-Host; $ok = $false; $said = "$_" }
-  finally { Pop-Location }
+  finally { Pop-Location; if (Receive-Job $end) { $ok = $false; $said = "ended after $Minutes minutes" }; Remove-Job $end -Force }
   Write-Host '::endgroup::'
   $took = '{0:n0} s' -f $clock.Elapsed.TotalSeconds
   $last = (Get-Content $log -ErrorAction Ignore | Where-Object { $_.Trim() } | Select-Object -Last 1)
@@ -91,10 +92,16 @@ function Window {
   Step 'build' { blood build examples/everything -o $exe }
   Step 'its static page' { & $exe --site (Join-Path $out 'site'); if (-not (Test-Path (Join-Path $out 'site/index.html'))) { throw 'no page' } }
   Step 'drawn with no window' { & $exe --headless-render (Join-Path $out 'headless.png') --frames 30 }
-  Step 'a window on the screen' {
-    $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $out 'window.err') -RedirectStandardOutput (Join-Path $out 'window.txt')
+  foreach ($look in 'light', 'dark') { OnScreen $exe $look }
+  Step 'what it links' { & (Get-ChildItem "$env:VCToolsInstallDir/bin/Hostx64/x64/dumpbin.exe") /nologo /dependents $exe }
+}
+# Opens a program with Windows light or dark, looks at the screen, and sees that it still runs.
+function OnScreen([string]$exe, [string]$look, [string]$label = $look) {
+  Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' AppsUseLightTheme ([int]($look -eq 'light')) -Type DWord
+  Step "a window on the screen, $label" {
+    $p = Start-Process $exe -PassThru -WorkingDirectory (Split-Path $exe)
     Start-Sleep 12
-    Shot (Join-Path $out 'screen.png')
+    Shot (Join-Path $out "screen-$label.png")
     $p.Refresh()
     if ($p.HasExited) { throw "it ended by itself, exit $($p.ExitCode)" }
     "window: '$($p.MainWindowTitle)' $($p.MainWindowHandle), $([math]::Round($p.WorkingSet64 / 1MB)) MB"
@@ -112,8 +119,51 @@ function Shot([string]$To) {
 }
 
 function Marrow {
+  $everything = Join-Path $root 'examples/everything'
   Step 'fetch' { blood pkg fetch }
-  Step 'config' { blood run everything.ship.main -- config } (Join-Path $root 'examples/everything')
+  Step 'doctor' { blood run everything.ship.main -- doctor } $everything
+  Step 'config' { blood run everything.ship.main -- config } $everything
+  Step 'build' { blood run everything.ship.main -- build --dist "$($out -replace '\\', '/')/dist" } $everything 20
+  Packed (Join-Path $out 'dist') 'Everything' 'everything' 'packed'
+
+  # The installed marrow: what makes an app where there is none (marrow/outside.blood), of this very commit.
+  $work = Join-Path $env:RUNNER_TEMP 'work'; $boot = Join-Path $work 'boot'
+  New-Item -ItemType Directory -Force $boot | Out-Null
+  Step 'the kit''s archive' { node release/archive.ts; git diff --exit-code marrow/kit_sum.blood }
+  $caps = 'caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio]'
+  @"
+Package {
+    name: "boot"
+    version: "0.1.0"
+    entry: "boot.main"
+    toolchain: "$pinned"
+    deps: [Dep { name: "marrow", source: .Git { url: "https://github.com/$env:GITHUB_REPOSITORY", rev: "$env:GITHUB_SHA", path: "marrow" }, $caps }]
+    grants: [Grant { via: ["marrow", "update"], $caps }]
+}
+"@ | Set-Content (Join-Path $boot 'package.blood')
+  "namespace boot`n`npub fn main() -> u8 {`n    provide { std.sys.Host } { marrow.outside() }`n}`n" | Set-Content -NoNewline (Join-Path $boot 'main.blood')
+  $env:MARROW_KIT = 'file:///' + ((Join-Path $root 'dist/kit') -replace '\\', '/')
+  $env:MARROW_FROM = $work
+  Step 'boot' { blood pkg lock } $boot
+  foreach ($kind in 'starter', 'bare') {
+    $app = "my_$kind"; $at = Join-Path $work $app
+    $more = if ($kind -eq 'bare') { @('--bare') } else { @() }
+    Step "new, $kind" { blood run -- new $app --name "My $kind" --id "com.example.$kind" @more } $boot
+    Step "check, $kind" { blood check } $at
+    Step "build, $kind" { cmd /c marrow.cmd build } $at 20
+    Packed (Join-Path $at 'dist') "My $kind" $app $kind
+  }
+}
+# The zip as a person has it: unpacked elsewhere, opened with nothing of the build around it.
+function Packed([string]$dist, [string]$title, [string]$program, [string]$label) {
+  $to = Join-Path $env:RUNNER_TEMP "unzipped/$label"
+  Step "its zip, $label" {
+    $zip = Get-ChildItem $dist -Filter *.zip | Select-Object -First 1
+    Expand-Archive $zip.FullName $to -Force
+    Copy-Item $zip.FullName $out -Force
+    Get-ChildItem $to -Recurse -File | ForEach-Object { '{0,10} {1}' -f $_.Length, $_.FullName.Substring($to.Length) }
+  }
+  OnScreen "$to/$title/current/$program.exe" 'light' $label
 }
 
 switch ($Part) {

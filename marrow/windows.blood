@@ -1,0 +1,97 @@
+namespace marrow
+
+// A Windows application: a folder that runs where it is put, and a zip of it. Nothing of it is signed yet, it has no
+// installer and no feed, so an app made so does not update itself.
+//
+// The steps are the words the other systems' are (mkdir, cp, rm): Git for Windows brings those, and Blood fetches
+// packages with git, so whoever can build here has them. They stand on the PATH of Git Bash; marrow.cmd finds them for the rest.
+
+/// Whether marrow is running on Windows.
+priv fn on_windows() -> bool { std.os.target() == .Windows }
+
+/// A path with the slashes the rest of marrow writes: Windows takes both.
+priv fn slashes(path: str) -> str { path.replace("\\", "/") }
+
+/// Whether `path` is whole: from /, or on Windows from a drive.
+fn is_whole(path: str) -> bool { path.starts_with("/") || (path.len() > 2 && path.byte(1) == 58 && (path.byte(2) == 47 || path.byte(2) == 92)) }
+
+/// The folder `dir` by its whole path, "" when there is none. Git's pwd says D:/work only when asked for Windows' own way.
+priv fn whole_path(dir: str) -> str needs { std.sys.Process } { capture(if on_windows() { ["pwd", "-W"] } else { ["pwd", "-P"] }, dir).trim().clone() }
+
+/// Where the program and what goes with it are: a folder an update can put another in place of.
+priv fn windows_home(app: App, c: Ctx) -> str { "${bundle(app, c)}/current" }
+
+/// Says in a program's own header that it has a window, so that Explorer opens no console with it. Blood links
+/// every program for a console (anomalyco/blood#4796). `.None` when `exe` is no program of Windows.
+fn windowed(move exe: Vec<u8>) -> Option<Vec<u8>> {
+    let out = exe
+    if out.len() < 64 || out[0] != 77 || out[1] != 90 { return .None }
+    let at = out[60].to_u64() + out[61].to_u64() * 256 + out[62].to_u64() * 65536 + out[63].to_u64() * 16777216
+    if at + 94 > out.len() || out[at] != 80 || out[at + 1] != 69 { return .None }
+    // Its Subsystem: 3 is a console, 2 a window.
+    out[at + 92] = 2
+    out[at + 93] = 0
+    .Some(out)
+}
+
+/// build, on Windows: the program compiled for release in `<Name>/current`, with its helpers, its resources and the
+/// C runtime it is linked to, which a new Windows does not have (anomalyco/blood#1470).
+priv fn build_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let b = bundle(app, c)
+    let at = windows_home(app, c)
+    let stage = "${c.dist}/.marrow"
+    let _ = sh(["rm", "-rf", b, stage.clone()], "")?
+    let _ = sh(["mkdir", "-p", stage.clone(), "${at}/resources"], "")?
+    compile(app, c, c.entry, ["-o", "${stage}/${c.exe}.exe"])?
+    let exe = try { std.sys.Fs.read("${stage}/${c.exe}.exe")? } catch { std.sys.IoError { .. } => fail Stop { why: "blood made no ${stage}/${c.exe}.exe" } }
+    let seen = windowed(move exe) ?? fail Stop { why: "${stage}/${c.exe}.exe is no program of Windows" }
+    say("  > write ${at}/${c.exe}.exe, which opens no console")
+    try { std.sys.Fs.write_atomic("${at}/${c.exe}.exe", seen)? } catch { std.sys.IoError { .. } => fail Stop { why: "${at}/${c.exe}.exe cannot be written" } }
+    for i in 0..app.helpers.len() {
+        let h = app.helpers[i]
+        if h.file.is_empty() { compile_helper(app, c, i, "${at}/${h.name}.exe")? } else { let _ = sh(["cp", "${c.dir}/${h.file}", "${at}/${h.name}.exe"], "")? }
+    }
+    copy_resources(app, c, "${at}/resources")?
+    let from = slashes(env("VCToolsRedistDir"))
+    if from.is_empty() { fail Stop { why: "VCToolsRedistDir is not set, so Visual Studio's C runtime, which the app needs beside it, is not found", code: 2, next: "run it in a Developer PowerShell for Visual Studio" } }
+    let found = files_matching(from, "x64/Microsoft.VC*.CRT/vcruntime140*.dll")
+    if found.is_empty() { fail Stop { why: "${from} has no vcruntime140.dll", code: 2 } }
+    let base = if from.ends_with("/") { from } else { "$from/" }
+    for f in found { let _ = sh(["cp", "${base}x64/$f", "${at}/"], "")? }
+    run_hooks(app, c, Step.AfterBundle)?
+}
+
+/// package, on Windows: the zip and its checksum. Windows' own tar writes a zip.
+priv fn package_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let f = facts(app, c)
+    if !exists("${windows_home(app, c)}/${c.exe}.exe") { fail Stop { why: "there is no ${bundle(app, c)}: build first", code: 2 } }
+    let zip = artifact(app, f, "zip")
+    let _ = sh(["rm", "-f", "${c.dist}/$zip"], "")?
+    let _ = sh(["${slashes(env("SystemRoot"))}/System32/tar.exe", "-a", "-c", "-f", zip.clone(), app.name.clone()], c.dist)?
+    let _ = summed_files(c, f, [zip])?
+    run_hooks(app, c, Step.AfterPackage)?
+}
+
+/// What a person is told once the zip is made.
+priv fn summary_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let f = facts(app, c)
+    say("== made, in ${c.dist}")
+    say(read("${c.dist}/${sums_name(f)}")?.trim())
+    say("NOT SIGNED: Windows warns of it when it is downloaded, and Smart App Control may refuse it. It opens from current/${c.exe}.exe on Windows 10 or 11, x86-64. It does not update itself.")
+}
+
+/// Prints what a build on Windows needs, and whether it is there.
+priv fn doctor_windows() -> bool needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let ok = true
+    for t in [("blood", "the compiler", "the zip of its release"), ("clang", "links the program", "LLVM's installer"), ("lld-link", "links the program", "LLVM's installer"), ("git", "fetches packages, and counts commits", "Git for Windows"), ("cp", "copies files", "Git for Windows: its usr/bin on the PATH")] {
+        if capture(["where", t.0.clone()], "").trim().is_empty() {
+            say("MISSING  ${t.0}: ${t.1}. Get it: ${t.2}")
+            ok = false
+        } else { say("ok       ${t.0}: ${t.1}") }
+    }
+    if env("VCToolsRedistDir").is_empty() {
+        say("MISSING  Visual Studio's C tools: run this in a Developer PowerShell for Visual Studio, or get its Build Tools with C++")
+        ok = false
+    } else { say("ok       Visual Studio's C tools") }
+    ok
+}

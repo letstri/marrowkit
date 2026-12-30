@@ -1,0 +1,65 @@
+namespace native
+
+// What Windows says of itself, asked of its registry and its settings with no file of C. The menus, the
+// tray, the notifications and the secrets of Windows are not here yet: each of those is `Unavailable`.
+
+priv const WIN_USER: u64 = 0x80000001
+priv const WIN_MACHINE: u64 = 0x80000002
+priv const WIN_THEMES: std.ffi.CStr = c"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+
+/// A number in the registry, or `none` when there is no such value.
+priv fn win_number(root: u64, key: std.ffi.CStr, name: std.ffi.CStr, none: u32) -> u32 needs { Desk } {
+    let out: u64 = 0
+    let size: u32 = 4
+    // 16 is RRF_RT_REG_DWORD: a value of another kind is refused.
+    if Desk.registry(root, key, name, 16, 0, mut out, mut size) == 0 { (out & 0xFFFF_FFFF).to_u32() } else { none }
+}
+
+/// Seven letters of a text in the registry, which is as many as a build's number needs.
+priv fn win_word(root: u64, key: std.ffi.CStr, name: std.ffi.CStr) -> str needs { Desk } {
+    let out: u64 = 0
+    let size: u32 = 8
+    if Desk.registry(root, key, name, 2, 0, mut out, mut size) != 0 { return "" }
+    letters_of(out)
+}
+
+/// The letters in the bytes of `n`, the lowest first, up to a zero.
+priv fn letters_of(n: u64) -> str {
+    let out: Vec<u8> = []
+    let rest = n
+    while rest & 0xFF != 0 {
+        out.push((rest & 0xFF).to_u8())
+        rest = rest >> 8
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The name of the Windows whose build is `build`: 11 begins at 22000, and calls itself 10 where programs ask.
+priv fn win_name(build: str) -> str { if (whole(build) ?? 0) >= 22000 { "Windows 11" } else { "Windows 10" } }
+
+/// 0xAABBGGRR, as Windows keeps a colour.
+priv fn win_colour(c: u32) -> (u8, u8, u8) { ((c & 0xFF).to_u8(), ((c >> 8) & 0xFF).to_u8(), ((c >> 16) & 0xFF).to_u8()) }
+
+priv fn win_facts() -> Facts needs { Desk } {
+    let build = win_word(WIN_MACHINE, c"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", c"CurrentBuildNumber")
+    let tag = [0u16 for _ in 0..85]
+    let _ = Desk.locale(mut tag[..])
+    // A locale's name is in plain letters.
+    let place = language_of(std.text.from_utf8_lossy([(c & 0xFF).to_u8() for c in tag if c != 0]))
+    // 0x1042 asks whether what is in a window may move, and 0 is that it may not.
+    let moves: u32 = 1
+    let _ = Desk.setting(0x1042, 0, mut moves, 0)
+    let colour = win_number(WIN_USER, c"Software\\Microsoft\\Windows\\DWM", c"AccentColor", 0)
+    Facts {
+        name: win_name(build),
+        version: if build.is_empty() { "" } else { "10.0.$build" },
+        processor: match std.os.host_arch_raw() { .Some(.Aarch64) => "arm64", .Some(.X86_64) => "x86_64", _ => "" },
+        language: place.0,
+        country: place.1,
+        dark: win_number(WIN_USER, WIN_THEMES, c"AppsUseLightTheme", 1) == 0,
+        accent: if colour == 0 { .None } else { .Some(win_colour(colour)) },
+        still: moves == 0,
+        // 0 is that the person has turned "Automatically hide scrollbars" off.
+        scroll_bars: win_number(WIN_USER, c"Control Panel\\Accessibility", c"DynamicScrollbars", 1) == 0,
+    }
+}
