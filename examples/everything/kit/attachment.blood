@@ -18,7 +18,7 @@ pub const FILE_ICON: f32 = 32.0
 pub enum PlayMark { None, Middle, Corner }
 
 /// Draws the still of a file in a space of `w` by `h`. The image `id` (at most `iw` by `ih`) is
-/// fitted and centred. While there is no image, the file's icon (`icon`) is shown, or else the
+/// fitted and centred. While there is no image, the file's icon (`thumb`) is shown, or else the
 /// glyph `glyph`. With `card` it has the outline of a card. `play` puts a play mark on it. The mark
 /// is not a control: a click anywhere on the still opens the file.
 pub fn file_still<Msg>(
@@ -27,7 +27,7 @@ pub fn file_still<Msg>(
     id: ui.ImageId,
     iw: f32,
     ih: f32,
-    icon: ui.ImageId,
+    thumb: ui.ImageId,
     glyph: str,
     w: f32,
     h: f32,
@@ -36,9 +36,9 @@ pub fn file_still<Msg>(
     t: Theme,
 ) {
     let frame = v.style(ui.Style {
-        border: if card { .Some(t.hairline) } else { .None },
+        border: if card { .Some(t.line) } else { .None },
         border_w: if card { HAIRLINE } else { 0.0 },
-        radius: NOTCH_RADIUS,
+        radius: t.radius,
         clip_children: true,
     })
     v.stack(key, ui.Box { style: frame, w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
@@ -46,10 +46,10 @@ pub fn file_still<Msg>(
             if id != ui.ImageId.none() && iw > 0.0 && ih > 0.0 {
                 let (fw, fh) = still_fit(iw, ih, w, h, card)
                 v.image_styled("image", ui.Size { w: fw, h: fh }, id, ui.StyleId.none())
-            } else if icon != ui.ImageId.none() {
-                v.image_styled("icon", ui.Size { w: FILE_ICON, h: FILE_ICON }, icon, ui.StyleId.none())
+            } else if thumb != ui.ImageId.none() {
+                v.image_styled("icon", ui.Size { w: FILE_ICON, h: FILE_ICON }, thumb, ui.StyleId.none())
             } else {
-                v.system_symbol_styled("glyph", glyph, FILE_ICON, 24.0, 1u8, .StyleInk, v.style(ui.Style { color: .Some(t.muted) }))
+                icon(mut v, "glyph", glyph, t.muted, box: FILE_ICON, pt: 24.0)
             }
         }
         play_mark(mut v, play, t)
@@ -61,7 +61,7 @@ pub fn file_still<Msg>(
 /// because a click on what is under it opens the file.
 pub fn play_mark<Msg>(mut v: ui.View<Msg>, at: PlayMark, t: Theme) {
     if at == .None { return }
-    let disc = v.style(ui.Style { bg: .Some(t.body), radius: NOTCH_RADIUS })
+    let disc = v.style(ui.Style { bg: .Some(t.paper), radius: t.radius })
     let corner = at == .Corner
     let (side, box, pt) = if corner { (H_SM, 12.0f32, 10.0f32) } else { (40.0f32, 18.0f32, 16.0f32) }
     v.col("over", ui.Box {
@@ -78,7 +78,7 @@ pub fn play_mark<Msg>(mut v: ui.View<Msg>, at: PlayMark, t: Theme) {
             align: .Center,
             justify: .Center,
         }) { mut v =>
-            v.system_symbol_styled("mark", "play.fill", box, pt, 1u8, .StyleInk, v.style(ui.Style { color: .Some(t.fg) }))
+            icon(mut v, "mark", "play.fill", t.ink, box: box, pt: pt)
             v.decorative()
         }
     }
@@ -96,7 +96,8 @@ pub fn still_fit(iw: f32, ih: f32, w: f32, h: f32, card: bool) -> (f32, f32) {
     (std.f32.floor(iw * k2), std.f32.floor(ih * k2))
 }
 
-/// Draws a file chip, `w` wide. It has the file's icon (`icon`, or the glyph `glyph`), its name,
+/// Draws a file chip, `w` wide. It has the file's icon (the picture `thumb`, or the icon named
+/// `glyph`), its name,
 /// and below the name `detail` (the kind, the size, or why the file is not shown). Then come two
 /// buttons. The first is `open`, with its icon and label: Open, or Run page for a web page. The
 /// second is `other`, with its icon and label: Show in Finder, or Copy Path for a file on another
@@ -105,7 +106,7 @@ pub fn still_fit(iw: f32, ih: f32, w: f32, h: f32, card: bool) -> (f32, f32) {
 pub fn file_chip<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
-    icon: ui.ImageId,
+    thumb: ui.ImageId,
     glyph: str,
     name: str,
     detail: str,
@@ -120,10 +121,10 @@ pub fn file_chip<Msg: std.Clone>(
     t: Theme,
 ) {
     let live = body is .Some(_)
-    let box = v.style(ui.Style { border: .Some(t.hairline), border_w: HAIRLINE, ..chip_surface(t, live, false) })
-    let strong = ink(mut v, TEXT_MD, SANS_MEDIUM, t.fg)
-    let quiet = ink(mut v, TEXT_SM, SANS, t.muted)
-    let label = ui.Font.sized(TEXT_SM, SANS_MEDIUM)
+    let box = v.style(ui.Style { border: .Some(t.line), border_w: HAIRLINE, ..flat_surface(t, live, false) })
+    let strong = text_style(mut v, t, TEXT_MD, t.faces.strong, t.ink)
+    let quiet = text_style(mut v, t, TEXT_SM, t.faces.text, t.muted)
+    let label = ui.Font.sized(TEXT_SM, t.faces.strong)
     let sm = ButtonSize.Sm.metrics()
     let open_w = if open is .Some(_) {
         sm.pad * 2.0 + sm.glyph_box + BUTTON_GAP + std.f32.ceil(v.measure_text(open_words, label)) + SPACE_2
@@ -146,20 +147,20 @@ pub fn file_chip<Msg: std.Clone>(
     }) { mut v =>
         if move body is .Some(m) { v.on_click(move m) }
         v.describe(0u8, "$name, $detail")
-        if icon != ui.ImageId.none() {
-            v.image_styled("icon", ui.Size { w: FILE_ICON, h: FILE_ICON }, icon, ui.StyleId.none())
+        if thumb != ui.ImageId.none() {
+            v.image_styled("icon", ui.Size { w: FILE_ICON, h: FILE_ICON }, thumb, ui.StyleId.none())
         } else {
-            v.system_symbol_styled("icon", glyph, FILE_ICON, 24.0, 1u8, .StyleInk, v.style(ui.Style { color: .Some(t.muted) }))
+            icon(mut v, "icon", glyph, t.muted, box: FILE_ICON, pt: 24.0)
         }
         v.col("words", ui.Box { w: .Fill, h: .Fixed { pt: FILE_CHIP_H }, justify: .Center, gap: SPACE_1 }) { mut v =>
-            v.text("name", prim.ellipsize(mut v, name, ui.Font.sized(TEXT_MD, SANS_MEDIUM), words), strong)
-            v.text("detail", prim.ellipsize(mut v, detail, ui.Font.sized(TEXT_SM, SANS), words), quiet)
+            v.text("name", prim.ellipsize(mut v, name, ui.Font.sized(TEXT_MD, t.faces.strong), words), strong)
+            v.text("detail", prim.ellipsize(mut v, detail, ui.Font.sized(TEXT_SM, t.faces.text), words), quiet)
         }
         v.row("acts", ui.Box { w: .Hug, gap: SPACE_2, align: .Center }) { mut v =>
             if move open is .Some(m) {
-                button_as(mut v, "open", open_glyph, "", 0, open_words, "", .Ghost, .Sm, State {}, .Some(move m), t)
+                button_as(mut v, "open", open_glyph, open_words, "", .Ghost, .Sm, State {}, .Some(move m), t)
             }
-            if !other.is_empty() { button_as(mut v, "other", other_glyph, "", 0, other, "", .Ghost, .Sm, State {}, other_msg, t) }
+            if !other.is_empty() { button_as(mut v, "other", other_glyph, other, "", .Ghost, .Sm, State {}, other_msg, t) }
         }
     }
 }
@@ -171,7 +172,7 @@ pub fn file_chip<Msg: std.Clone>(
 pub fn file_card<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
-    icon: ui.ImageId,
+    thumb: ui.ImageId,
     glyph: str,
     name: str,
     detail: str,
@@ -182,9 +183,9 @@ pub fn file_card<Msg: std.Clone>(
     move other_msg: Option<Msg>,
     t: Theme,
 ) {
-    let frame = v.style(ui.Style { border: .Some(t.hairline), border_w: HAIRLINE, radius: NOTCH_RADIUS, clip_children: true })
-    let strong = ink(mut v, TEXT_MD, SANS_MEDIUM, t.fg)
-    let quiet = ink(mut v, TEXT_SM, SANS, t.muted)
+    let frame = v.style(ui.Style { border: .Some(t.line), border_w: HAIRLINE, radius: t.radius, clip_children: true })
+    let strong = text_style(mut v, t, TEXT_MD, t.faces.strong, t.ink)
+    let quiet = text_style(mut v, t, TEXT_SM, t.faces.text, t.muted)
     let room = std.f32.max(0.0, w - SPACE_4 * 2.0)
     v.col(key, ui.Box {
         style: frame,
@@ -195,14 +196,14 @@ pub fn file_card<Msg: std.Clone>(
         gap: SPACE_2,
     }) { mut v =>
         v.describe(0u8, "$name, $detail")
-        if icon != ui.ImageId.none() {
-            v.image_styled("icon", ui.Size { w: FILE_ICON, h: FILE_ICON }, icon, ui.StyleId.none())
+        if thumb != ui.ImageId.none() {
+            v.image_styled("icon", ui.Size { w: FILE_ICON, h: FILE_ICON }, thumb, ui.StyleId.none())
         } else {
-            v.system_symbol_styled("icon", glyph, FILE_ICON, 24.0, 1u8, .StyleInk, v.style(ui.Style { color: .Some(t.muted) }))
+            icon(mut v, "icon", glyph, t.muted, box: FILE_ICON, pt: 24.0)
         }
-        v.text("name", prim.ellipsize(mut v, name, ui.Font.sized(TEXT_MD, SANS_MEDIUM), room), strong)
-        v.text("detail", prim.ellipsize(mut v, detail, ui.Font.sized(TEXT_SM, SANS), room), quiet)
-        if !other.is_empty() { button_as(mut v, "other", other_glyph, "", 0, other, "", .Ghost, .Sm, State {}, other_msg, t) }
+        v.text("name", prim.ellipsize(mut v, name, ui.Font.sized(TEXT_MD, t.faces.strong), room), strong)
+        v.text("detail", prim.ellipsize(mut v, detail, ui.Font.sized(TEXT_SM, t.faces.text), room), quiet)
+        if !other.is_empty() { button_as(mut v, "other", other_glyph, other, "", .Ghost, .Sm, State {}, other_msg, t) }
     }
 }
 
@@ -230,14 +231,14 @@ pub fn audio_bar<Msg: std.Clone>(
     send: |move prim.SliderMsg| -> Msg,
 ) {
     let rtl = v.rtl()
-    let box = v.style(ui.Style { border: .Some(t.hairline), border_w: HAIRLINE, ..chip_surface(t, true, false) })
-    let strong = ink(mut v, TEXT_MD, SANS_MEDIUM, t.fg)
-    let quiet = ink(mut v, TEXT_SM, SANS_TABULAR, t.muted)
-    let time_w = std.f32.ceil(v.measure_text(time, ui.Font.sized(TEXT_SM, SANS_TABULAR))) + 1.0
+    let box = v.style(ui.Style { border: .Some(t.line), border_w: HAIRLINE, ..flat_surface(t, true, false) })
+    let strong = text_style(mut v, t, TEXT_MD, t.faces.strong, t.ink)
+    let quiet = text_style(mut v, t, TEXT_SM, t.faces.digits, t.muted)
+    let time_w = std.f32.ceil(v.measure_text(time, ui.Font.sized(TEXT_SM, t.faces.digits))) + 1.0
     let words = std.f32.max(0.0, w - SPACE_4 * 3.0 - ButtonSize.Icon.metrics().h - HAIRLINE * 2.0)
     let track = std.f32.max(0.0, words - time_w - SPACE_3)
-    let rail = v.style(ui.Style { bg: .Some(t.hairline), corners: .Sharp })
-    let done = v.style(ui.Style { bg: .Some(t.fg), corners: .Sharp })
+    let rail = v.style(ui.Style { bg: .Some(t.line), corners: .Sharp })
+    let done = v.style(ui.Style { bg: .Some(t.ink), corners: .Sharp })
     v.row(key, ui.Box {
         style: box,
         w: .Fixed { pt: w },
@@ -250,7 +251,7 @@ pub fn audio_bar<Msg: std.Clone>(
         v.describe(0u8, "$name, $time")
         button(mut v, "play", if playing { "Pause" } else { "Play" }, .Some(move toggle), t, symbol: if playing { "pause.fill" } else { "play.fill" }, kind: .Outline, size: .Icon)
         v.col("words", ui.Box { w: .Fill, h: .Fixed { pt: FILE_CHIP_H }, justify: .Center, gap: SPACE_1 }) { mut v =>
-            v.text("name", prim.ellipsize(mut v, name, ui.Font.sized(TEXT_MD, SANS_MEDIUM), words), strong)
+            v.text("name", prim.ellipsize(mut v, name, ui.Font.sized(TEXT_MD, t.faces.strong), words), strong)
             v.row("line", ui.Box { w: .Fill, gap: SPACE_3, align: .Center }) { mut v =>
                 // The scrubber: a thin rail, with the part already played in the text colour,
                 // inside a taller area that takes the press.

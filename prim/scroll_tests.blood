@@ -40,7 +40,12 @@ test "the scroller shows around a movement and while dragged" {
     assert s.follow && s.to is .Some(_)
 }
 
-@derive(Copy) priv enum Sm { Scroller { m: ScrollMsg } }
+priv enum Sm { Root { e: RootMsg } }
+
+impl Rooted for Sm {
+    fn root(e: RootMsg) -> Sm { Sm.Root { e: e.clone() } }
+    fn as_root(m: Sm) -> Option<RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
+}
 
 @derive(Copy) priv struct Long { at: Scrolled = Scrolled {} }
 
@@ -48,10 +53,10 @@ impl ui.App<Sm> for Long {
     fn draw(s: Long, mut v: ui.View<Sm>) {
         v.stack("all", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.scroll("long", ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("tall", .Fill, .Fixed { pt: 2000.0 }) }
-            scroller(mut v, "scroller", s.at, ui.Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }, 3.0, { m => Sm.Scroller { m } })
+            scroller(mut v, "scroller", ui.key("all").child("long"), s.at, ui.Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }, 3.0)
         }
     }
-    fn on(mut s: Long, m: Sm, mut _c: ui.Cmds<Sm>) { if m is Sm.Scroller { m: it } { s.at.on(it) } }
+    fn on(mut s: Long, m: Sm, mut _c: ui.Cmds<Sm>) { if m is .Root { e } && e is RootMsg.Scroll { m: it, .. } { s.at.on(it) } }
 }
 
 /// `s` as the frame at `now` milliseconds left it, one more drawn when it changed.
@@ -86,6 +91,32 @@ test "a press on the track pages toward it, again and again while it is held, un
     assert top <= 90.0 && top + h >= 90.0
     scene.input(mut s, .Up { x: 295.0, y: 90.0 })
     assert s.at.track is .None
+}
+
+test "the pointer on a visible scrollbar keeps it, wider; always visible, it needs no scroll first" {
+    let (s, scene, shell) = (Long {}, ui.Scene.new<Sm>(300.0, 200.0), ui.Window.headless(.Dark))
+    scene.prefer(.Instant)
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    let thumb = ui.key("all").child("scroller").child("bar").child("room").child("thumb")
+    let _ = at_ms(mut s, mut scene, mut shell, 1000)
+    assert scene.rect_of(thumb) is .None
+    s.at.moved = 1000000000
+    let _ = at_ms(mut s, mut scene, mut shell, 1001)
+    assert (scene.rect_of(thumb) ?? ui.Rect.zero()).w == BAR_W
+    scene.input(mut s, .Move { x: 295.0, y: 10.0 })
+    let _ = at_ms(mut s, mut scene, mut shell, 1002)
+    assert s.at.over && (scene.rect_of(thumb) ?? ui.Rect.zero()).w == BAR_WIDE
+    // It stays as long as the pointer does, then goes a while after.
+    let _ = at_ms(mut s, mut scene, mut shell, 9000)
+    assert s.at.shown
+    scene.input(mut s, .Move { x: 100.0, y: 10.0 })
+    let _ = at_ms(mut s, mut scene, mut shell, 9001)
+    assert s.at.shown && !s.at.over
+    let _ = at_ms(mut s, mut scene, mut shell, 9001 + SCROLLER_LINGER / 1000000)
+    assert !s.at.shown
+    s.at.always = true
+    let _ = at_ms(mut s, mut scene, mut shell, 60000)
+    assert s.at.shown && !(scene.rect_of(thumb) is .None)
 }
 
 test "Escape puts back what a drag of the thumb moved" {

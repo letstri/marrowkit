@@ -6,7 +6,7 @@ order: 9
 step: yes
 ---
 
-Until now the app ran from its folder. An application runs from anywhere, so it has to carry its fonts and keep its notes in a place of their own.
+Until now the app ran from its folder. An application runs from anywhere, so it has to keep its notes in a place of their own.
 
 ## Add a package
 
@@ -18,12 +18,9 @@ marrow add native
 
 ## Find its files
 
-`main.blood` asks where the notes go, and where the fonts are:
+`main.blood` asks where the notes go:
 
 ```blood file=examples/path/8-pack/main.blood line="let kept = flow.Kept"
-```
-
-```blood file=examples/path/8-pack/main.blood line="}, RunOpts"
 ```
 
 `ID` is what macOS knows the app by. Use an address of yours turned around, and never change it once people have the app:

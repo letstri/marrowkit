@@ -15,10 +15,10 @@ Components are files you copy into your app. They are yours from then on: to cha
 In the app's folder, or in any folder inside it:
 
 ```sh typed=step
-marrow add button text-field menu dialog page toaster focus-ring
+marrow add button text-field menu dialog list scroll-area toaster focus-ring
 ```
 
-Their files are in `kit/` now, their letters in `fonts/`, and what they need came along. `marrow add` alone lists all there are.
+Their files are in `kit/` now, and what they need came along. `marrow add` alone lists all there are.
 
 Run it again whenever you want one more. A file you have changed is never written over without asking.
 
@@ -27,11 +27,11 @@ Run it again whenever you want one more. A file you have changed is never writte
 ```blood file=examples/path/3-components/app.blood line='v.row("add"' until="menu_button("
 ```
 
-A button takes a message, or `.None` when it cannot be pressed. `t` is the theme, `Theme.dark()` or `Theme.light()`.
+A button takes a message, or `.None` when it cannot be pressed. `t` is the theme, all the colours in one value, yours to change: [Colours and themes](/components/theme).
 
 ## Run it with the kit
 
-`main.blood` becomes one call. `run` opens the window, loads the kit's fonts and runs the loop:
+`main.blood` becomes one call. `run` opens the window and runs the loop:
 
 ```blood file=examples/path/3-components/main.blood line="pub fn main" to="}"
 ```

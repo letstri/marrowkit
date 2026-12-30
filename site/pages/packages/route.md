@@ -33,14 +33,18 @@ The screens are your own list. For each you say its address, and which screen an
 |---|---|
 | [`Route`](/packages/route/all#route) | what your list of screens has to say: its address, and which one an address is |
 | [`History`](/packages/route/all#history) | where the app is and where it was |
-| [`Pattern`](/packages/route/all#pattern), [`pick`](/packages/route/all#pick) | reads an address such as `/notes/:id` |
+| [`Pattern`](/packages/route/all#pattern) | reads an address such as `/notes/:id` |
 | [`Search`](/packages/route/all#search) | what stands after `?` in an address |
 | [`Location`](/packages/route/all#location), [`href`](/packages/route/all#href) | an address taken apart, and put together |
 | [`Guard`](/packages/route/all#guard) | says who may go where |
 | [`round_trips`](/packages/route/all#round-trips) | for a test: an address leads back to its screen |
 
+## Rules worth knowing
+
+{{include docs/ROUTE.md#Rules worth knowing}}
+
 ## Limits
 
-{{include route/README.md#Not here}}
+{{include docs/ROUTE.md#Not here}}
 
 {{every route}}

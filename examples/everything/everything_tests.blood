@@ -133,11 +133,11 @@ test "the save button raises a toast" {
 
 /// A section in a state that can be compared and put back, for probe to walk.
 @derive(Copy, Eq)
-priv struct Shown { n: u64 }
+priv struct Shown { n: u64, look: u64, dark: bool }
 
 impl ui.App<Msg> for Shown {
     fn draw(s: Shown, mut v: ui.View<Msg>) {
-        let h: Hosted<App, Msg> = hosted(App { only: s.n })
+        let h: Hosted<App, Msg> = hosted(App { only: s.n, look: s.look }, look(s.look, s.dark))
         hosted_draw(h, mut v, draw)
     }
     // What a press does to a section is the tests' above; the walk needs the page to stay.
@@ -149,7 +149,18 @@ impl ui.App<Msg> for Shown {
 /// selection are dragged, a number's arrow repeats while held, a list's row is taken on the press.
 priv const ON_PRESS: Vec<str> = ["number", "textarea", "slider", "select", "calendar", "menu", "breadcrumb", "listbox", "tree", "table", "divider", "dock", "markdown"]
 
-test "every section answers the keyboard and the pointer as people expect" {
+/// The sections with a form: a press anywhere takes the keyboard from their field, which says so.
+priv const FORM_KEYS: Vec<str> = ["labelled", "signup", "server"]
+
+test "every section answers the keyboard and the pointer as people expect, in every look" {
+    let faults = ""
+    // Each look once, the second in its light half.
+    for l in 0..LOOKS.len() { faults = "$faults${walked_in(l, l != 1)}" }
+    assert faults == ""
+}
+
+/// What the walk of every section finds in the look `l`, a line a section; "" is nothing.
+priv fn walked_in(l: u64, dark: bool) -> str {
     let faults = ""
     let keys = [s.key.clone() for s in SECTIONS]
     for s in FORMS { keys.push(s.key.clone()) }
@@ -159,11 +170,21 @@ test "every section answers the keyboard and the pointer as people expect" {
         let _ = hosted_frame(mut at.app.state, mut at.scene, 0)
         let drags: Vec<ui.Id> = [ui.key("root").child("side").child("hold").child("pane").child("grip")]
         if ON_PRESS.contains(key) { drags.push(at.app.state.root.part(key, "p")) }
-        // A press anywhere in a form takes the keyboard from the field that had it, which says so.
-        if key == "signup" || key == "server" { drags.push(at.app.state.root.part(key, "p")) }
-        let p = probe.open(Shown { n: number_of(key) }, 1100.0, 760.0)
+        if FORM_KEYS.contains(key) { drags.push(ui.key("root")) }
+        let p = probe.open(Shown { n: number_of(key), look: l, dark }, 1100.0, 760.0)
         let walked = p.walk(probe.Model { drags })
-        if walked.report() != "" { faults = "$faults$key: ${walked.report()}\n" }
+        if walked.report() != "" { faults = "$faults${LOOKS[l]}, $key: ${walked.report()}\n" }
     }
-    assert faults == ""
+    faults
+}
+
+test "every look can be read and seen, light and dark" {
+    for i in 0..LOOKS.len() { for dark in [false, true] { assert std.text.join(theme_faults(look(i, dark)), ", ") == "" } }
+}
+
+test "the switch of looks changes what every component is drawn with" {
+    let p = page_of("button")
+    p.click_on(.RadioButton, "Terminal, 2 of 3")
+    assert p.app.state.app.look == 1
+    assert look(1, true).radius == 0.0 && look(1, true).faces.text == ui.FACE_MONO
 }

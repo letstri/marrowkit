@@ -89,7 +89,7 @@ const asked = typed(join(tmp, "boot"), ["blood", "run", "--", "new", "small", "-
 holds("the name and the identifier are asked for", asked.code === 0 && read(join(tmp, "small/ship.blood")).includes('name: "Small One", id: "com.example.small-one"'), asked.out)
 const small = join(tmp, "small")
 const menu = ran(["./marrow", "add", "menu", "suspense", "markdown"], small, env)
-holds("an app with no component gets them, and the packages", menu.code === 0 && ["prim", "flow", "motion", "md"].every((p) => read(join(small, "package.blood")).includes(`name: "${p}"`)) && menu.out.includes("ship.blood says: resources:"), menu.out)
+holds("an app with no component gets them, and the packages", menu.code === 0 && ["prim", "flow", "motion", "md"].every((p) => read(join(small, "package.blood")).includes(`name: "${p}"`)), menu.out)
 run(["blood", "check"], small, env)
 
 // Where the components come from.
@@ -146,7 +146,7 @@ const stale = marrow(hand, "add", "button")
 holds("an app on another Blood is told so, and nothing is changed", stale.code === 2 && stale.out.includes(`made with Blood ${pin}, and this app runs 0.0.25`) && stale.out.includes(`next: blood toolchain use ${pin}`) && !existsSync(join(hand, "kit")), stale.out)
 run(["blood", "toolchain", "use", pin], hand, env)
 const first = marrow(hand, "add", "button", "dialog")
-holds("an app of blood new gets components", first.code === 0 && read(join(hand, "kit/button.blood")).startsWith("namespace by_hand\n") && existsSync(join(hand, "fonts")) && !existsSync(join(hand, "ship.blood")), first.out)
+holds("an app of blood new gets components", first.code === 0 && read(join(hand, "kit/button.blood")).startsWith("namespace by_hand\n") && !existsSync(join(hand, "ship.blood")), first.out)
 holds("they are of the commit marrow is of", read(join(hand, "package.lock")).includes(rev))
 holds("what only a person can put in is said", first.out.includes("Once, by hand: open the window with the kit's run") && first.out.includes("App {}, draw, update)") && existsSync(join(hand, "kit/run.blood")), first.out)
 run(["blood", "check"], hand, env)

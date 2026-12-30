@@ -2,8 +2,6 @@
 
 Says what is wrong with a value from outside, and gives it back typed. In code it is `valid`.
 
-Works in: any Blood program (a server, a command line, an app).
-
 ```blood
 namespace serving
 
@@ -30,5 +28,7 @@ test "every reason at once, as a code and in words" {
 ```
 
 There is no schema: your struct is the schema. JSON is read by Blood's own `std.json`, and the rules go over what it read.
+
+Works in: any Blood program (a server, a command line, an app).
 
 [A form, a settings file, a command, your own rules and words](https://marrowkit.com/packages/valid)

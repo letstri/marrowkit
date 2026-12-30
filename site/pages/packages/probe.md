@@ -33,7 +33,15 @@ For this, say once in your tests which functions draw and change your app:
 | [`Page.get`](/packages/probe/all#page-get) | finds a control, or fails the test and says what is there |
 | [`Page.advance`](/packages/probe/all#page-advance), [`Page.settle`](/packages/probe/all#page-settle) | let time pass |
 | [`Page.assert_model`](/packages/probe/all#page-assert-model) | tries every control by the pointer and the keyboard |
-| [`contrast`](/packages/probe/all#contrast) | whether words read on their background |
+| [`misaligned`](/packages/probe/all#misaligned) | what does not stand on one line with the rest |
+
+## What a page does
+
+{{include docs/PROBE.md#What a page does}}
+
+## The interaction model
+
+{{include docs/PROBE.md#The interaction model}}
 
 ## Limits
 

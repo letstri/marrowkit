@@ -20,25 +20,39 @@ Three buttons in one group: Tab stops at them once, and the arrows go from one t
 
 ## Connecting it
 
-{{include prim/README.md#Connecting it: one value and three calls}}
+{{include docs/PRIM.md#Connecting it: one value and three calls}}
 
 ## Main parts
 
 | Name | What it is for |
 |---|---|
 | [`Root`](/packages/prim/all#root) | what an app keeps: focus, the ring, tooltips, toasts |
-| [`Popup`](/packages/prim/all#popup), [`layers`](/packages/prim/all#layers) | what opens over the page, and what closes it |
-| [`group`](/packages/prim/all#group), [`picks`](/packages/prim/all#picks) | several controls on one Tab stop, with the arrows inside |
-| [`Menu`](/packages/prim/all#menu), [`Context`](/packages/prim/all#context) | a menu under a button, or at the pointer |
+| [`group`](/packages/prim/all#group), [`current`](/packages/prim/all#current) | several controls on one Tab stop, with the arrows inside |
+| [`Entry`](/packages/prim/all#entry) | a row of a menu, a select or a context menu |
 | [`Listing`](/packages/prim/all#listing), [`Table`](/packages/prim/all#table) | rows to choose from |
-| [`Finder`](/packages/prim/all#finder), [`Typeahead`](/packages/prim/all#typeahead) | a list narrowed or found by typing |
-| [`Selection`](/packages/prim/all#selection) | text selected across rows |
+| [`Combo`](/packages/prim/all#combo), [`Command`](/packages/prim/all#command) | a list narrowed by typing |
 | [`Number`](/packages/prim/all#number), [`Slider`](/packages/prim/all#slider), [`Steps`](/packages/prim/all#steps) | a value changed in steps |
 | [`Tiles`](/packages/prim/all#tiles), [`Dock`](/packages/prim/all#dock) | tabs and panes that are dragged: [how](/components/dock) |
-| [`Sprung`](/packages/prim/all#sprung) | a value that moves on a spring |
+| [`screen`](/packages/prim/all#screen), [`heading`](/packages/prim/all#heading) | where the keyboard goes when the screen changes |
+
+## Groups: one Tab stop, arrows inside
+
+{{include docs/PRIM.md#Groups: one Tab stop, arrows inside}}
+
+## Scrolling and screens
+
+{{include docs/PRIM.md#Scrolling and screens}}
+
+## Values
+
+{{include docs/PRIM.md#Values}}
+
+## Right to left
+
+{{include docs/PRIM.md#Right to left}}
 
 ## Limits
 
-{{include prim/README.md#Limits}}
+{{include docs/PRIM.md#Limits}}
 
 {{every prim}}

@@ -1,0 +1,102 @@
+namespace app
+
+// How far something is, and how much there is of something: a progress bar and a meter.
+
+/// The height of a progress bar.
+pub const PROGRESS_H: f32 = 4.0
+
+/// Draws a progress bar, `w` wide, named `name`. The fraction `share` (from 0 to 1) of it is filled
+/// with the accent, on a quiet background, and it animates from its current width to each new value.
+/// When `share` is below 0 the progress is
+/// unknown, and a band moves along the bar instead (it stands still under Reduce Motion). A screen
+/// reader announces the name and the percentage, or "in progress".
+pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, name: str, share: f32, w: f32, t: Theme) {
+    v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: PROGRESS_H } }) { mut v =>
+        if !(share >= 0.0) {
+            v.describe(0u8, "$name, in progress")
+            band(mut v, w, t)
+        } else {
+            let s = std.f32.min(1.0, share)
+            let pct = std.f32.floor(s * 100.0 + 0.5).to_f64().to_u64()
+            v.describe(0u8, "$name, $pct percent")
+            v.describe_range(s, 0.0, 1.0)
+            bar(mut v, s, w, t)
+        }
+    }
+}
+
+/// The options of `meter`: what a call may leave out, given by name at its end (`name: value`).
+/// Each is described at `meter`.
+pub struct MeterOpts {
+    least: f32 = 0.0
+    most: f32 = 100.0
+    words: str = ""
+}
+
+/// Draws how much there is of something that has a maximum, such as disk space or the share of a
+/// plan that is used. `value` lies between `least` and `most`. It looks like `progress`. A screen
+/// reader reads it as `words` ("12 of 20 GB used"); show the same words next to it, or in its
+/// `labelled`. For something that is in progress, use `progress`.
+pub fn meter<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    name: str,
+    value: f32,
+    w: f32,
+    t: Theme,
+    o: MeterOpts = MeterOpts {},
+) {
+    let share = if o.most > o.least { std.f32.min(1.0, std.f32.max(0.0, (value - o.least) / (o.most - o.least))) } else { 0.0 }
+    v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: PROGRESS_H } }) { mut v =>
+        v.describe(0u8, "$name, ${o.words}")
+        v.describe_range(value, o.least, o.most)
+        bar(mut v, share, w, t)
+    }
+}
+
+/// A bar `w` wide with the fraction `share` of it filled, which animates to each new value.
+priv fn bar<Msg>(mut v: ui.View<Msg>, share: f32, w: f32, t: Theme) {
+    v.row("bar", ui.Box { style: bar_track(mut v, t), w: .Fixed { pt: w }, h: .Fixed { pt: PROGRESS_H } }) { mut v =>
+        v.rect("fill", ui.Box {
+            style: v.style(glides(SWIFT, ui.Style { bg: .Some(t.accent), radius: bar_radius(t) })),
+            w: .Fixed { pt: filled(share, w) },
+            h: .Fixed { pt: PROGRESS_H },
+        })
+        v.spring_size()
+    }
+    v.decorative()
+}
+
+priv fn bar_radius(t: Theme) -> f32 { std.f32.min(t.radius, PROGRESS_H / 2.0) }
+
+priv fn bar_track<Msg>(mut v: ui.View<Msg>, t: Theme) -> ui.StyleId { v.style(ui.Style { bg: .Some(t.chosen()), radius: bar_radius(t), clip_children: true }) }
+
+/// How much of `w` is filled, in whole points: some of it for any share above none.
+priv fn filled(share: f32, w: f32) -> f32 { if share > 0.0 { std.f32.max(2.0, std.f32.round(std.f32.min(1.0, share) * w)) } else { 0.0 } }
+
+/// A bar that stands still: a row's share of a whole (`Row.share`).
+fn gauge<Msg>(mut v: ui.View<Msg>, key: str, share: f32, w: f32, color: ui.Color, t: Theme) {
+    v.row(key, ui.Box { style: bar_track(mut v, t), w: .Fixed { pt: w }, h: .Fixed { pt: PROGRESS_H } }) { mut v =>
+        v.rect("fill", ui.Box { style: v.style(ui.Style { bg: .Some(color), radius: bar_radius(t) }), w: .Fixed { pt: filled(share, w) }, h: .Fixed { pt: PROGRESS_H } })
+    }
+    v.decorative()
+}
+
+/// How long the band of a progress of unknown length takes to cross its bar, and how much of it it is.
+priv const BAND_NS: u64 = 1400000000
+priv const BAND_SHARE: f32 = 0.3
+
+priv fn band<Msg>(mut v: ui.View<Msg>, w: f32, t: Theme) {
+    v.stack("band", ui.Box { style: bar_track(mut v, t), w: .Fixed { pt: w }, h: .Fixed { pt: PROGRESS_H } }) { mut v =>
+        if t.now.still { v.canvas_static("run", ui.Size { w, h: PROGRESS_H }, |mut c| { band_at(mut c, w, t.accent, 0.5) }) }
+        else { v.canvas("run", ui.Size { w, h: PROGRESS_H }, |mut c, _| { band_at(mut c, w, t.accent, (c.t_ns % BAND_NS).to_f32() / BAND_NS.to_f32()) }) }
+    }
+    v.decorative()
+}
+
+priv fn band_at(mut c: ui.canvas.Ctx, w: f32, color: ui.Color, at: f32) {
+    let long = w * BAND_SHARE
+    let x = at * (w + long) - long
+    let (a, b) = (std.f32.max(0.0, x), std.f32.min(w, x + long))
+    if b > a { c.line(ui.canvas.Pt.new(a, PROGRESS_H / 2.0), ui.canvas.Pt.new(b, PROGRESS_H / 2.0), ui.canvas.StrokeStyle { width: PROGRESS_H, ink: color }) }
+}

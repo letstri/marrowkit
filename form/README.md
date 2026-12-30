@@ -1,23 +1,25 @@
-# form
+# MarrowKit Form
 
-Shows the right error at the right time. You keep the values and say what is wrong; `form` remembers what was typed, left and sent. It draws nothing.
+Shows each error at the right time. You keep the values and say what is wrong; it remembers what was typed, left and sent.
 
 ```blood
 namespace joining
 
 @derive(Copy, Eq)
-pub enum Field { Name, Email }
+pub enum Field { Name }
 
-pub struct Join { name: str = "", email: str = "", form: form.Form<Field> = form.Form {} }
-
-pub fn wrong(a: Join) -> Vec<(Field, str)> {
-    let w: Vec<(Field, str)> = []
-    form.say(mut w, Field.Name, if a.name.is_empty() { "A name is needed." } else { "" })
-    form.say(mut w, Field.Email, if a.email.contains("@") { "" } else { "An email has an @." })
-    w
+pub fn main() -> u8 {
+    let join = form.Form<Field> {}
+    let wrong: Vec<(Field, str)> = [(Field.Name, "A name is needed.")]
+    join.edit(.Name)
+    let typing = join.error(.Name, wrong)
+    join.leave(.Name)
+    if typing.is_empty() && !join.error(.Name, wrong).is_empty() { 0 } else { 1 }
 }
 ```
 
-Tell it `edit` and `leave`, draw `a.form.error(.Name, wrong(a))`, and send on `a.form.submit(wrong(a))`.
+It needs nothing else, and no window.
 
-[The whole form, step by step](https://marrowkit.com/packages/form)
+Works in: any Blood program.
+
+[How to use it](https://marrowkit.com/packages/form)

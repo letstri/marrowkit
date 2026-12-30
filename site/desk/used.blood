@@ -57,8 +57,8 @@ priv enum Umsg {
     Text { m: MarkdownMsg }
     // in: toggles
     Style { i: u64 }
-    // in: tile
-    Tile { i: u64 }, Density { i: u64 }
+    // in: segments
+    Density { i: u64 }
     // in: ask
     Answer { i: u64 }
     // in: virtual-list
@@ -130,8 +130,8 @@ priv struct Used {
     text: Markdown = Markdown.of("A text with **strong** words."),
     // in: toggles
     style: Vec<bool> = [false, false, false],
-    // in: tile
-    tile: u64 = 0, density: u64 = 1,
+    // in: segments
+    density: u64 = 1,
     // in: ask
     answer: Option<u64> = .None,
     // in: suspense
@@ -211,13 +211,13 @@ priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
                     prim.group(mut v)
                     let n = a.tabs.len()
                     for i in 0..n {
-                        tab(mut v, a.tabs[i], Tab { title: a.tabs[i].clone(), shown: i == a.tab, n: i + 1, of: n }, tab_width(mut v, a.tabs[i]), Umsg.Tab { i }, Umsg.CloseTab { i }, t)
+                        tab(mut v, a.tabs[i], Tab { title: a.tabs[i].clone(), shown: i == a.tab, n: i + 1, of: n }, tab_width(mut v, a.tabs[i], t), Umsg.Tab { i }, Umsg.CloseTab { i }, t)
                         prim.select_on_arrows(mut v, i, n, .Across, { to => Umsg.Tab { i: to } })
                     }
                 }
                 // in: tabbed
                 tabbed(mut v, "panels", "Settings", ["General", "Advanced"], a.panel, 280.0, t, { i => Umsg.Panel { i } }) { mut v =>
-                    v.text("says", "Panel ${a.panel + 1}", ink(mut v, TEXT_BODY, SANS, t.fg))
+                    v.text("says", "Panel ${a.panel + 1}", text_style(mut v, t, TEXT_LG, t.faces.text, t.ink))
                 }
                 // in: menu
                 menu_button(mut v, "file", "File", r, t)
@@ -231,7 +231,7 @@ priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
                 // in: sidebar
                 sidebar(mut v, "side", "Shelves", a.side, v.width(), 400.0, r, t, { mut v, w =>
                     sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", label: "Shelves", n: 1 }], a.shelf, w, 400.0, r, t) { _k, _i => SideRow { key: "today", row: Row { name: "Today" } } }
-                }, { mut v, _w => v.text("title", a.shelf, ink(mut v, TEXT_BODY, SANS, t.fg)) })
+                }, { mut v, _w => v.text("title", a.shelf, text_style(mut v, t, TEXT_LG, t.faces.text, t.ink)) })
                 // in: slider
                 slider(mut v, "volume", ["Volume"], a.volume, prim.PERCENT, 240.0, t, { x => "${x.to_i64()} percent" }, { move m => Umsg.Volume { m } })
                 // in: textarea
@@ -257,17 +257,17 @@ priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
                 }
                 // in: dock
                 dock(mut v, "dock", r, a.tiles, prim.Area { w: v.width(), h: 320.0 }, t, { move e => Umsg.Dock { e } }, { key => key.clone() }) { mut v, move key, _w, _h =>
-                    v.text("says", key, ink(mut v, TEXT_BODY, SANS, t.fg))
+                    v.text("says", key, text_style(mut v, t, TEXT_LG, t.faces.text, t.ink))
                 }
                 // in: shown
                 audio_bar(mut v, "sound", "Interview", "3:04", 300.0, a.playing, a.sound, SOUND, Umsg.Play, Umsg.Play, t, { move m => Umsg.Seek { m } })
                 // in: accordion
                 accordion(mut v, "faq", ["Paying", "Sending"], a.parts, 300.0, t, { i => Umsg.Part { i } }) { mut v, i, _w =>
-                    v.text("says", ["By card.", "In two days."][i], ink(mut v, TEXT_MD, SANS, t.muted))
+                    v.text("says", ["By card.", "In two days."][i], text_style(mut v, t, TEXT_MD, t.faces.text, t.muted))
                 }
                 // in: collapsible
                 collapsible(mut v, "more", "Advanced", a.more, 300.0, t, .Some(Umsg.More)) { mut v, _w =>
-                    v.text("says", "What few need.", ink(mut v, TEXT_MD, SANS, t.muted))
+                    v.text("says", "What few need.", text_style(mut v, t, TEXT_MD, t.faces.text, t.muted))
                 }
                 // in: breadcrumb
                 breadcrumb(mut v, "path", a.path, 320.0, r, t) { i => Umsg.Go { i } }
@@ -275,18 +275,11 @@ priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
                 markdown(mut v, "text", a.text, 480.0, r, t, { m => Umsg.Text { m: m.clone() } })
                 // in: toggles
                 toggles(mut v, "style", "Style", ["Bold", "Italic", "Underline"], a.style.clone(), 240.0, t, { i => Umsg.Style { i } })
-                // in: tile
-                v.row("tiles", ui.Box { gap: TILE_GAP }) { mut v =>
-                    prim.group(mut v)
-                    for i in 0..2u64 {
-                        tile(mut v, i, ["Plain", "Dotted"][i], i == a.tile, Umsg.Tile { i }, 96.0, t)
-                        prim.select_on_arrows(mut v, i, 2, .Both, { to => Umsg.Tile { i: to } })
-                    }
-                }
+                // in: segments
                 segments(mut v, "density", "Density", ["Low", "Medium", "High"], a.density, 240.0, t, { i => Umsg.Density { i } })
                 // in: suspense
                 suspense(mut v, "price", a.price, Umsg.Again, r, t) { mut v =>
-                    v.text("says", "${a.price.value() ?? 0}", ink(mut v, TEXT_BODY, SANS, t.fg))
+                    v.text("says", "${a.price.value() ?? 0}", text_style(mut v, t, TEXT_LG, t.faces.text, t.ink))
                 }
                 // in: ask
                 ask_card(mut v, "ask", Ask<Umsg> { pages: [AskPage { question: "Which goes first?", choices: ["The core", "The screens"] }] }, 300.0, t) { _page, i => Umsg.Answer { i } }
@@ -406,8 +399,7 @@ priv fn used_update(mut a: Used, move m: Umsg, mut r: prim.Root, mut c: ui.Cmds<
         },
         // in: toggles
         Umsg.Style { i } => a.style[i] = !a.style[i],
-        // in: tile
-        Umsg.Tile { i } => a.tile = i,
+        // in: segments
         Umsg.Density { i } => a.density = i,
         // in: ask
         Umsg.Answer { i } => a.answer = .Some(i),

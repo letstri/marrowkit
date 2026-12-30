@@ -68,4 +68,4 @@ A test needs no system. `native.idle(ID)` is one that does nothing. Put the answ
 
 ## Limits
 
-{{include native/README.md#Limits}}
+{{include docs/NATIVE.md#Limits}}

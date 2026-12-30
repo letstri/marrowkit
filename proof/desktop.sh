@@ -25,7 +25,6 @@ grep -q ready "$XDG_RUNTIME_DIR/ready"
 blood test native --timeout=60
 # The example in a real window. It is handed a file as a second copy would, which only its own turn can answer.
 blood pkg fetch >/dev/null
-# It finds its fonts from the repository's root.
 blood build examples/everything -o "$XDG_RUNTIME_DIR/everything" >/dev/null
 xvfb-run -a "$XDG_RUNTIME_DIR/everything" &
 for _ in $(seq 100); do gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.NameHasOwner com.example.marrowkit-everything | grep -q true && break; sleep 0.1; done

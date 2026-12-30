@@ -10,7 +10,7 @@ import { after, done, forget, holds, installed, join, mkdirSync, ran, read, root
 const [url, rev] = process.argv.slice(2)
 if (!url || !rev) throw new Error("proof/bare.ts needs a repository's address and a commit")
 const { env, marrow } = installed(url, rev)
-const readme = read(join(root, "marrow/README.md"))
+const readme = read(join(root, "docs/MARROW.md"))
 const section = readme.split("## Adding it to an app\n")[1]?.split("\n## ")[0] ?? ""
 const steps = [...section.matchAll(/^```(?:sh|blood fragment)\n([^]*?)^```$/gm)].map((m) => m[1].trim().split("\n"))
 same("the README's way is one command, and by hand two lines", steps.map((s) => s.length), [1, 2])
