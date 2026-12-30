@@ -57,7 +57,7 @@ A component is made of its parts, and a part holds whatever you draw:
 | `<component>_<part>` | a part: `trigger`, `content`, `item`, `group`, `label`, `separator`, `description`, `footer`, `close`, `empty` |
 | `<component>_of` | the short form, where a list of words says it all. It is written over the parts |
 
-A part finds its component by what it stands in: only the whole takes a name. What opens over the window is two halves by one
+Plain words in a part are `body_text`: they are in the size, face and place of the kit's own. A part finds its component by what it stands in: only the whole takes a name. What opens over the window is two halves by one
 key, the trigger in the page and the content after it, outside any scroll view: `ui` cannot draw a child anywhere but in its parent.
 
 ## Values
