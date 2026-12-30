@@ -12,7 +12,7 @@
 #              and builds
 #   example    each example with a package.blood (examples/path is the site's path, which ship follows): its copy of the kit is the kit, every component that acts stands on its bench (the table of
 #              behaviours in probe), it checks, tests, lints and builds, writes
-#              its pages as static HTML, and an app started from it as its README says checks and tests
+#              its pages as static HTML; an app made by marrow new checks and tests, before and after marrow add
 #   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
 #              back with the system's own tools; the path of site/pages is followed step by step, from an empty folder to an application; a
 #              Blood app with nothing of the kit is built, packaged, signed ad hoc and opened; then
@@ -66,8 +66,8 @@ private() {
     # The README alone names the app that shows what all this is for.
     grep -vx 'README\.md' "$tmp/files" > "$tmp/unnamed"
     found "$tmp/unnamed" "another application's name" -IE -e "$apps"
-    # The site counts its page views with one of them, and its headers let the browser ask it.
-    grep -vxE 'site/(src/count\.ts|host\.ts|vercel\.json)' "$tmp/files" > "$tmp/unmade"
+    # The site counts its page views with one of them, its headers let the browser ask it, and a page says that marrow does too.
+    grep -vxE 'site/(src/count\.ts|host\.ts|vercel\.json|pages/statistics\.md)' "$tmp/files" > "$tmp/unmade"
     found "$tmp/unmade" "a maker's name" -IiE -e "$makers"
     found "$tmp/ours" "a person's folder or address" -IE -e "$person"
     # Fonts and pictures too: a build can leave its folder in them.
@@ -261,29 +261,14 @@ example() {
         run blood run "$name.main" -- --site "$tmp/site-$name"
         [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"
         if grep -q '<script' "$tmp/site-$name/index.html"; then die "a static page holds a script"; fi
-
-        # Its copy in another namespace, the README's manifest with motion and html more, and the
-        # commands of that section's last block, which take the gallery and the pages out.
-        say "example: an app started from $e as its README says"
-        consumer
-        to=$tmp/start-$name
-        mkdir "$to"
-        cp "$e"/*.blood "$to/"
-        kit_into "$to/kit" "$app"
-        for f in "$to"/*.blood; do sed "1s/^namespace $name/namespace $app/" "$f" > "$tmp/with" && cp "$tmp/with" "$f"; done
-        cp "$tmp/app/package.blood" "$to/package.blood"
-        awk '/^## / { here = $0 == "## Starting from it" } /^```text$/ { if (here) { out = ""; on = 1; next } } /^```$/ { on = 0 } on { out = out $0 "\n" } END { printf "%s", out }' "$e/README.md" > "$tmp/leaner"
-        grep -q '^rm ' "$tmp/leaner" || die "$e/README.md does not say how to leave its gallery and pages out"
-        cd "$to"
-        with motion ui.app
-        with html motion
-        with md motion
-        run sh -e "$tmp/leaner"
-        as_app blood pkg lock
-        as_app blood check
-        as_app blood test
-        cd "$root"
     done
+    say "example: an app made by marrow new, and components copied into it by marrow add"
+    run node release/archive.ts --check
+    consumer
+    export BLOOD_PKG_CACHE="$tmp/cache"
+    run node proof/new.ts "file://$tmp/repo" "$rev"
+    tail -1 "$tmp/log"
+    unset BLOOD_PKG_CACHE
 }
 
 ship() {
@@ -327,6 +312,8 @@ ship() {
 
     say "ship: every field of the description, and every mistake in it"
     run node proof/ship.ts
+    tail -1 "$tmp/log"
+    run node proof/sign.ts
     tail -1 "$tmp/log"
 
     say "ship: an application that updates itself, and all that is done to stop it or to fool it"

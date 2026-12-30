@@ -4,11 +4,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
+import { archive } from "../release/archive.ts"
 
 // What both proofs stand on: a folder of their own, the stand-in app in it, and commands that say what they did.
 
 export const root = fileURLToPath(new URL("..", import.meta.url))
 export const tmp = realpathSync(mkdtempSync(join(tmpdir(), "marrow-proof-")))
+
+// Nothing here is signed by who sits at this Mac: a build that is told no one is ad hoc, and asks no keychain.
+for (const name of Object.keys(process.env)) if (name.startsWith("APPLE_")) delete process.env[name]
+process.env.APPLE_SIGNING_IDENTITY = "-"
 
 /** Has Launch Services forget the applications made here: macOS notes some of them by itself. Gives what it still keeps. */
 export function forget(): string[] {
@@ -56,7 +61,7 @@ export const elsewhere = process.env.MARROW_PROOF_LINUX ?? ""
 export function released(words: string[], cwd: string, p12 = ""): Ran {
   if (sealer && words[0] === "build" && !words.includes("--app")) return sealedRelease(words.slice(1), cwd, p12)
   if (!elsewhere) return ran(["./marrow", ...words], cwd)
-  return ran(["sh", elsewhere, tmp, cwd, "./marrow", ...words, "--for", "macos", ...(p12 ? ["--identity", p12, "--password-file", p12 + ".password"] : [])], cwd)
+  return ran(["sh", elsewhere, tmp, cwd, "./marrow", ...words, "--for", "macos"], cwd, p12 ? { APPLE_CERTIFICATE: p12, APPLE_CERTIFICATE_PASSWORD: read(p12 + ".password").trim() } : {})
 }
 
 /** marrow-seal in a container with nothing of the project, whose way in MARROW_PROOF_SEAL is (proof/seal.sh). */
@@ -108,4 +113,27 @@ export function stand(): string {
   return app
 }
 export const read = (f: string) => readFileSync(f, "utf8")
-export { join, mkdirSync, writeFileSync, rmSync }
+export { archive, join, mkdirSync, writeFileSync, rmSync }
+
+/** The part of the installed marrow that is Blood: what it runs where there is no project (marrow/outside.blood), of the packages at
+ *  url and rev, with the kit's archive of this tree served by its own name. Gives the way to call it from a folder. */
+export function installed(url: string, rev: string): { env: Record<string, string>; marrow: (from: string, ...words: string[]) => Ran } {
+  const { bytes, sum } = archive()
+  mkdirSync(join(tmp, "served"), { recursive: true })
+  writeFileSync(join(tmp, "served", sum + ".tar"), bytes)
+  const env = { BLOOD_PKG_ALLOW_LOCAL: "1", MARROW_KIT: "file://" + join(tmp, "served"), XDG_CACHE_HOME: join(tmp, "cache") }
+  const boot = join(tmp, "boot"), caps = "caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio]"
+  mkdirSync(boot)
+  writeFileSync(join(boot, "package.blood"), `Package {
+    name: "boot"
+    version: "0.1.0"
+    entry: "boot.main"
+    ${/toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0]}
+    deps: [Dep { name: "marrow", source: .Git { url: "${url}", rev: "${rev}", path: "marrow" }, ${caps} }]
+    grants: [Grant { via: ["marrow", "update"], ${caps} }]
+}
+`)
+  writeFileSync(join(boot, "main.blood"), "namespace boot\n\npub fn main() -> u8 { provide { std.sys.Host } { marrow.outside() } }\n")
+  run(["blood", "pkg", "lock"], boot, env)
+  return { env, marrow: (from, ...words) => ran(["blood", "run", "--", ...words], boot, { ...env, MARROW_FROM: from }) }
+}

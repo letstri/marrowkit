@@ -9,10 +9,10 @@ order: 72
 
 ## The command
 
-In your app's folder, which has `./marrow` since [Make it an application](/start/app):
+In your app's folder, which has `./marrow` from `marrow new` or `marrow init`:
 
 ```sh typed=once
-./marrow ci
+marrow ci
 ```
 
 It writes `.github/workflows/build.yml` and the script it needs. Commit and push them.

@@ -1,134 +1,339 @@
 namespace marrow
 
-// marrow add: gives marrow to an app that exists.
-//
-// `add` is the command. The delicate part is editing the app's package.blood without rewriting
-// it: `with_item` puts one item into a list field by finding the field's own brackets
-// (lines.blood reads the tokens), and leaves every other byte as the person wrote it.
+// marrow add: components of the kit, copied into the app with the files, the fonts and the packages they need, and packages of
+// MarrowKit at the commit marrow is of. The components are the app's own from then on. kit/kit.lock keeps the sum of each file as it was given, by which a file a person changed is known from
+// one nobody did.
 
-/// The capabilities marrow needs, as a manifest writes them.
-priv const CAPS: str = "caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio]"
+priv const KIT_LOCK: str = "kit/kit.lock"
 
-/// The manifest `text` with `item` put first in the list field `field_name`. A manifest
-/// without that field gets it, before its closing brace. Returns "" when the text does not
-/// read as a manifest.
-///
-/// The item goes right after the field's "[": on a line of its own when the list is written
-/// over several lines, else on the same line, before what is there.
-pub fn with_item(text: str, field_name: str, item: str) -> str {
-    let toks = tokens(text)
-    if field(toks, 0, field_name) is .Some(i) {
-        if i + 2 >= toks.len() || toks[i + 2].text != "[" { return "" }
-        let at = toks[i + 2].end
-        let line = text[at..at + (text[at..text.len()].find("\n") ?? text.len() - at)].trim().clone()
-        let put_in = if line.is_empty() || line.starts_with("//") {
-            "\n        $item"
-        } else if line.starts_with("]") {
-            item.clone()
-        } else {
-            "$item, "
-        }
-        return "${text[0..at]}${put_in}${text[at..text.len()]}"
-    }
-    // Before the brace that closes it, the last of all.
-    let last = toks.len()
-    if last == 0 || toks[last - 1].text != "}" { return "" }
-    "${text[0..toks[last - 1].end - 1].trim_end()}\n    ${field_name}: [${item}]\n}\n"
+/// What gives a Blood program a window.
+priv const ADD_UI: str = "blood pkg add ui --allow-ffi --allow-callback=blood_ui_live_relayout_cb && blood pkg add ui.app --allow-ffi"
+priv const LOOP_PAGE: str = "https://marrowkit.com/start/components#the-window-s-loop"
+
+/// A file to be put in the app: its path there, what it would hold, and how that compares with what is there.
+priv struct Put { path: str, bytes: Vec<u8>, standing: Standing = Standing.Absent }
+
+priv fn sum_of_bytes(bytes: Vec<u8>) -> str { "${std.hash.xxh64(bytes, 0)}" }
+
+/// kit.lock: the archive these are of, then each file with its sum.
+priv fn kit_lock(files: Vec<(str, str)>) -> str {
+    let all = files.clone()
+    all.sort_by_key(|f| f.0.clone())
+    let out = "# Written by marrow add: each file as MarrowKit gave it, so that one you changed is known.\nkit $KIT_SUM\n"
+    for f in all { out.push("${f.1} ${f.0}\n") }
+    out
 }
 
-/// Whether a manifest names `package` among its dependencies.
-pub fn depends_on(manifest: str, package: str) -> bool { strip_comments_and_spaces(manifest).contains("Dep{name:\"${package}\"") }
-
-/// add: gives marrow to a Blood app that has none. It adds the dependency and its grant to the
-/// manifest, and writes ship.blood, ./marrow, the lock and the workflow. Whatever of these the
-/// app already has is left as it is, so running it twice changes nothing more.
-priv fn add(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let folder = target_folder(c, "add", "marrow add <folder> --id <com.example.name>")?
-    let dir = capture(["pwd", "-P"], folder).trim().clone()
-    if dir.is_empty() || !exists("$dir/package.blood") {
-        fail Stop {
-            why: "$folder has no package.blood: marrow add is for an app that exists",
-            code: 2,
-            next: "marrow new <folder> makes a new one",
-        }
+/// The files kit.lock names, each with its sum.
+priv fn locked(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for line in text.lines() {
+        let words = line.split(" ")
+        if words.len() == 2 && words[0] != "kit" { out.push((words[1].clone(), words[0].clone())) }
     }
-    let _ = require_window(dir)?
-    // The other app's context, read the same way as this one's.
-    let target = context(["--in", dir.clone()])?
-    let ship = "$dir/ship.blood"
-    let has_ship = exists(ship)
-    let title = flag_value(c.args, "--name")
-    if title.is_empty() { title = target.exe.clone() }
-    let id = flag_value(c.args, "--id")
-    if !has_ship {
-        if id.is_empty() {
-            fail Stop {
-                why: "the application needs an identifier, which is never changed later",
-                code: 2,
-                next: "the same command with --id <com.example.name>",
+    out
+}
+
+/// How `there`, a file on disk (.None for none), compares with `ours`, given the sum kit.lock has of it ("" for none).
+priv fn standing_of(there: Option<Vec<u8>>, ours: Vec<u8>, given: str) -> Standing {
+    let .Some(have) = there else { return .Absent }
+    if have == ours { return .Same }
+    if given == sum_of_bytes(have) { return .Older }
+    if given == sum_of_bytes(ours) { .Kept } else { .Changed }
+}
+
+/// The kit's files `names` and the fonts, as an app whose files are in the namespace `space` has them.
+priv fn kit_files(kit: Kit, names: Vec<str>, space: str) -> Vec<Put> {
+    let out: Vec<Put> = []
+    for n in names {
+        let text = std.bytes.Bytes.into_str_lossy(std.bytes.Bytes.from_vec(kit_bytes(kit, "kit/$n")))
+        let rest = text.find("\n") ?? 0
+        out.push(Put { path: "kit/$n", bytes: std.bytes.of_str("namespace $space${text[rest..text.len()]}") })
+    }
+    for f in kit.files { if f.path.starts_with("fonts/") { out.push(Put { path: f.path.clone(), bytes: f.bytes.clone() }) } }
+    out
+}
+
+/// Writes `files` in the app at `dir`.
+priv fn put_files(dir: str, files: Vec<Put>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    if files.is_empty() { return }
+    let words: Vec<str> = ["chmod", "644"]
+    for folder in ["kit", "fonts"] {
+        let names = files.filter(|f| f.path.starts_with("$folder/")).map(|f| f.path[folder.len() + 1..f.path.len()].clone())
+        if !names.is_empty() { say("  + $folder/: ${std.text.join(names, ", ")}") }
+    }
+    for f in files {
+        let to = "$dir/${f.path}"
+        let _ = capture(["mkdir", "-p", to[0..to.rfind("/") ?? 0].clone()], "")
+        if !f.path.starts_with("kit/") && !f.path.starts_with("fonts/") { say("  + ${f.path}") }
+        try { std.sys.Fs.write_atomic(to, f.bytes)? } catch { std.sys.IoError { .. } => fail Stop { why: "$to cannot be written" } }
+        words.push(to)
+    }
+    let _ = capture(words, "")
+}
+
+/// Something `add` can bring: a component and the kit's file it is in, or a package, whose `file` is "".
+priv struct Offer { name: str, file: str = "", does: str }
+
+priv fn offers(kit: Kit) -> Vec<Offer> {
+    let out = said_of(kit, "component").map(|l| Offer { name: l[0].clone(), file: l[1].clone(), does: std.text.join(l.slice(2, l.len()), " ") })
+    out.sort_by_key(|o| o.name.clone())
+    for l in said_of(kit, "package") {
+        if l[1] == "kit" { out.push(Offer { name: l[0].clone(), does: std.text.join(l.slice(4, l.len()), " ") }) }
+    }
+    out
+}
+
+/// What can be added, a line each; what the app has is marked.
+priv fn list_offers(kit: Kit, dir: str, json: bool) needs { std.sys.Fs, std.sys.Stdio } {
+    let manifest = read_or_empty("$dir/package.blood")
+    let all = offers(kit)
+    let here = all.map(|o| if o.file.is_empty() { depends_on(manifest, o.name) } else { exists("$dir/kit/${o.file}") })
+    if json {
+        let items: Vec<str> = []
+        for i in 0..all.len() {
+            items.push("{\"name\":${std.json.encode(all[i].name)},\"kind\":\"${if all[i].file.is_empty() { "package" } else { "component" }}\",\"here\":${here[i]},\"does\":${std.json.encode(all[i].does)}}")
+        }
+        return say("{\"ok\": true, \"offers\": [${std.text.join(items, ",")}]}")
+    }
+    say("marrow add <name>… copies components into this app, with what they need. * is here already.\n")
+    for i in 0..all.len() {
+        if all[i].file.is_empty() && i > 0 && !all[i - 1].file.is_empty() { say("\nPackages, for an app's own code:\n") }
+        let left = "${if here[i] { "*" } else { " " }} ${all[i].name}"
+        for _ in left.len()..18 { left.push(" ") }
+        say("$left${all[i].does}")
+    }
+    say("\nEach component in a picture, with its code: https://marrowkit.com/components")
+}
+
+/// What the words after `add` name, a hyphen as good as an underscore.
+priv fn asked_for(kit: Kit, args: Vec<str>) -> Vec<Offer> fails { Stop } {
+    let known = offers(kit)
+    let out: Vec<Offer> = []
+    for a in args.slice(1, args.len()) {
+        if a.starts_with("--") { continue }
+        let name = a.lower().replace("-", "_")
+        let at = known.find_index(|o| o.name == name) ?? {
+            let near = nearest(name, known.map(|o| o.name.clone()))
+            fail Stop { why: "there is no component or package $a", code: 2, next: if near.is_empty() { "marrow add, which lists them" } else { "marrow add $near, if that is what you mean; marrow add lists them all" } }
+        }
+        out.push(known[at].clone())
+    }
+    out
+}
+
+/// The one of `names` that takes the fewest letters changed, put in or left out to become `word`; "" when none is near.
+pub fn nearest(word: str, names: Vec<str>) -> str {
+    let best = ""
+    let least = word.len() / 3 + 1
+    for name in names {
+        // How far each beginning of `name` is from the part of `word` read so far.
+        let row: Vec<u64> = []
+        for i in 0..name.len() + 1 { row.push(i) }
+        for i in 0..word.len() {
+            let corner = row[0]
+            row[0] = i + 1
+            for j in 0..name.len() {
+                let same = if word.byte(i) == name.byte(j) { corner } else { corner + 1 }
+                corner = row[j + 1]
+                row[j + 1] = std.num.min(same, std.num.min(row[j], row[j + 1]) + 1)
             }
         }
-        if breaks_string(title) { fail Stop { why: NOT_IN_SOURCE.clone(), code: 2 } }
-        for p in problems(App { name: title.clone(), id: id.clone() }) { fail Stop { why: "${p.field}: ${p.why}", code: 2 } }
+        if row[name.len()] <= least && (best.is_empty() || row[name.len()] < least) {
+            least = row[name.len()]
+            best = name.clone()
+        }
     }
-    let top = capture(["git", "rev-parse", "--show-toplevel"], dir).trim().clone()
-    if top.is_empty() { top = dir.clone() }
-    let _ = placed(dir, top)?
+    best
+}
 
-    add_dependency(dir, top, source(c)?)?
-    if !has_ship { write_file(ship, BARE_SHIP.replace("{pkg}", target.exe).replace("{title}", title).replace("{id}", id))? }
-    let local = strip_comments_and_spaces(read("$dir/package.blood")?).contains("url:\"file://")
-    write_launcher(dir, target.exe, local)?
-    let ignored = read_or_empty("$dir/.gitignore")
-    if !ignored.split("\n").contains("dist/") && capture(["git", "check-ignore", "dist"], dir).trim().is_empty() {
-        write_file("$dir/.gitignore", "${ignored}${if ignored.is_empty() || ignored.ends_with("\n") { "" } else { "\n" }}dist/\n")?
+/// add in an app that has no ./marrow: `from` is its folder, and MarrowKit is the one the package at `boot` has.
+priv fn add_from(boot: str, from: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    if !exists("$from/package.blood") {
+        let kit = kit()?
+        if asked_for(kit, args)?.is_empty() { return list_offers(kit, from, args.contains("--json")) }
+        fail no_app(from)
     }
-    lock_packages(dir, local)?
-    let file = ci([System.Mac], dir, top, "$dir/dist/.marrow/ci", false)?
+    let c = context(["--in", from.clone()])?
+    c.args = args.clone()
+    add(c, boot)?
+}
+
+/// Why nothing can be added in `dir`, where there is no app, and the way to one.
+priv fn no_app(dir: str) -> Stop needs { std.sys.Process } {
+    let below = capture(["find", ".", "-maxdepth", "4", "-name", "package.blood", "-not", "-path", "*/.*/*"], dir).trim().split("\n").filter(|l| l.starts_with("./"))
+    let folders = below.map(|l| l[2..l.len() - 14].clone())
+    folders.sort_by_key(|f| f.clone())
+    if folders.is_empty() { return Stop { why: "there is no Blood app in $dir, nor around it", code: 2, next: "marrow new <folder> makes one" } }
+    Stop { why: "$dir is no app itself. It holds ${std.text.join(folders, ", ")}", code: 2, next: "cd ${folders[0]}, then the same command" }
+}
+
+/// Offers to pin the Blood that MarrowKit is made with, in an app that runs another.
+priv fn right_blood(c: Ctx, kit: Kit) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let wanted = said_of(kit, "blood")[0][0].clone()
+    let words = capture(["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE", "blood", "--version"], c.dir).trim().split(" ")
+    if words.contains(wanted) || words.len() < 2 { return }
+    let why = "MarrowKit is made with Blood $wanted, and this app runs ${words[1]}"
+    if !someone(c.args) { fail Stop { why, code: 2, next: "blood toolchain use $wanted, in ${c.dir}" } }
+    if yes("$why. Have the app use $wanted, by blood toolchain use $wanted?")? { run_blood(["blood", "toolchain", "use", wanted], c.dir, false)? }
+}
+
+/// add: the components and packages named, or with none the list of them. `boot` is the package whose MarrowKit is added where
+/// the app has none; "" for an app that has marrow itself.
+priv fn add(c: Ctx, boot: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let kit = kit()?
+    let asked = asked_for(kit, c.args)?
+    if asked.is_empty() { return list_offers(kit, c.dir, c.args.contains("--json")) }
+    let draws = said_of(kit, "package").filter(|p| list_of(p[3]).contains("window")).map(|p| p[0].clone())
+    if asked.any(|a| !a.file.is_empty() || draws.contains(a.name)) && !depends_on(read("${c.dir}/package.blood")?, "ui") {
+        fail Stop {
+            why: "${c.exe} has no window: Blood's ui is not among the packages in ${c.dir}/package.blood",
+            code: WINDOWLESS,
+            cause: NO_WINDOW.clone(),
+            next: "marrow new <folder> makes an app with one; to give this one a window, first: $ADD_UI",
+        }
+    }
+    right_blood(c, kit)?
+    let lock_text = read_or_empty("${c.dir}/$KIT_LOCK")
+    let given = locked(lock_text)
+    let first = asked.filter(|a| !a.file.is_empty()).map(|a| a.file.clone())
+    let packages = asked.filter(|a| a.file.is_empty()).map(|a| a.name.clone())
+    if first.is_empty() {
+        add_packages(c, kit, packages, boot)?
+        return tell_added(asked)
+    }
+    // The files of one kit go together: those of another are brought to this one along with what is asked for.
+    let wanted = first.clone()
+    if !lock_text.is_empty() && !lock_text.contains("\nkit $KIT_SUM\n") {
+        for f in given { if f.0.starts_with("kit/") && !kit_bytes(kit, f.0).is_empty() { wanted.push(f.0[4..f.0.len()].clone()) } }
+    }
+    let names = with_needs(kit, wanted)
+    let files = kit_files(kit, names, c.entry[0..c.entry.rfind(".") ?? c.entry.len()].clone())
+    for i in 0..files.len() {
+        let there: Option<Vec<u8>> = try { Option.Some(std.sys.Fs.read("${c.dir}/${files[i].path}")?) } catch { std.sys.IoError { .. } => .None }
+        let sum = for g in given { if g.0 == files[i].path { break g.1.clone() } } else { "" }
+        files[i].standing = standing_of(there, files[i].bytes, sum)
+        // One asked for by name is asked about even where MarrowKit's has not changed: it may be wanted back.
+        if files[i].standing == .Kept && first.any(|f| files[i].path == "kit/$f") { files[i].standing = .Changed }
+    }
+    let kept = settle(c, mut files)?
+
+    for l in said_of(kit, "file") { if names.contains(l[0]) { packages.append_cloned(list_of(l[2])) } }
+    let space = c.entry[0..c.entry.rfind(".") ?? c.entry.len()].clone()
+    add_packages(c, kit, packages, boot)?
+    put_files(c.dir, files.filter(|f| f.standing == .Absent || f.standing == .Older || f.standing == .Changed))?
+    let sums = given.filter(|g| !files.any(|f| f.path == g.0))
+    for f in files { sums.push((f.path.clone(), sum_of_bytes(f.bytes))) }
+    let text = kit_lock(sums)
+    if text != lock_text { put_text("${c.dir}/$KIT_LOCK", text)? }
+    tell_added(asked)
+
     say("")
-    say("$title has marrow. There, in $dir:")
-    say("  ./marrow build      dist/${if has_ship { "<Name>" } else { title.clone() }}.app, its zip and its disk image, for this Mac")
-    say("  ship.blood          what the application is: its icon, resources, hooks; blood show marrow.App lists every field")
-    ci_next(dir, file)
+    for path in kept { say("kept as you have it: $path") }
+    for a in asked {
+        if !a.file.is_empty() { say("${a.name} is in kit/${a.file}. How to call it: https://marrowkit.com/components/${a.name.replace("_", "-")}") }
+    }
+    wire(c.dir, space, kit, packages.contains("prim"))?
+    if exists("${c.dir}/ship.blood") && !strip_comments_and_spaces(read_or_empty("${c.dir}/ship.blood")).contains("from:\"fonts\"") {
+        say("For the application to carry the fonts, ship.blood says: resources: [marrow.Res { from: \"fonts\", to: \"fonts\" }]")
+    }
 }
 
-/// Adds marrow to the manifest in `dir`: the dependency, fetched from `from`, and the grant
-/// that lets marrow and update use the file system, processes and the rest. Nothing when the
-/// manifest already depends on marrow.
-///
-/// Blood reads the grants of a workspace from workspace.blood, so in a workspace the grant
-/// goes there. An app that names `update` as a dependency itself needs no grant for it.
-priv fn add_dependency(dir: str, top: str, from: Source) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let manifest = read("$dir/package.blood")?
-    if depends_on(manifest, "marrow") { return }
-    let dep = "Dep { name: \"marrow\", source: .Git { url: \"${from.url}\", rev: \"${from.rev}\", path: \"${from.path}marrow\" }, $CAPS }"
-    let grant = "Grant { via: [\"marrow\", \"update\"], $CAPS }"
-    let with_dep = with_item(manifest, "deps", dep)
-    let workspace = workspace_of(dir, top)
-    let has_grant = depends_on(manifest, "update")
-    // The file that takes the grant, with the grant in it: the workspace's, else the manifest.
-    let with_grant = if has_grant {
-        ""
-    } else {
-        with_item(if workspace.is_empty() { with_dep.clone() } else { read(workspace)? }, "grants", grant)
-    }
-    if with_dep.is_empty() || (!has_grant && with_grant.is_empty()) {
-        fail Stop { why: "package.blood does not read as a manifest: marrow/README.md says the two lines it needs", code: 2 }
-    }
-    write_file("$dir/package.blood", if workspace.is_empty() && !has_grant { with_grant.clone() } else { with_dep })?
-    if !workspace.is_empty() && !has_grant { write_file(workspace, with_grant)? }
-    say("  + $dep")
-    if !has_grant { say("  + $grant") }
+/// The app's own sources that hold `text`, a line each as grep gives them: the path in the app, the line's number, the line.
+priv fn lines_with(dir: str, text: str) -> Vec<str> needs { std.sys.Process } {
+    capture(["grep", "-rnF", "--include=*.blood", "--exclude-dir=kit", "--exclude-dir=.blood", "--exclude-dir=.git", "-e", text.clone(), "."], dir).split("\n").filter(|l| !l.is_empty())
 }
 
-/// The workspace.blood of the workspace `dir` is in, looking no higher than `top`; "" when
-/// there is none.
-priv fn workspace_of(dir: str, top: str) -> str needs { std.sys.Fs } {
-    let at = dir.clone()
-    while !at.is_empty() {
-        if exists("$at/workspace.blood") { return "$at/workspace.blood" }
-        if at == top { break }
-        at = at[0..at.rfind("/") ?? 0].clone()
+/// What a window with components needs once: the fonts, put in after the one line that opens it, where that is plain, and the loop
+/// that follows the keyboard, which only a person can write and is pointed to.
+priv fn wire(dir: str, space: str, kit: Kit, moves: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let fonts = said_of(kit, "fonts").map(|l| std.text.join(l, " "))
+    let has_fonts = fonts.is_empty() || !lines_with(dir, "FACES").is_empty()
+    let opens = lines_with(dir, "ui.app.Runner.open")
+    if !has_fonts && opens.len() == 1 {
+        let parts = opens[0].split(":")
+        let file = "$dir/${parts[0]}"
+        let line = opens[0][parts[0].len() + parts[1].len() + 2..opens[0].len()].clone()
+        let name = line.trim().split(" ")
+        let text = read(file)?
+        if name.len() > 3 && name[0] == "let" && name[2] == "=" && line.trim().ends_with("()") && text.starts_with("namespace $space\n") && text.split(line).len() == 2 {
+            let indent = line[0..line.find("let") ?? 0].clone()
+            let put_in = fonts[0].replace(" r.font(", " ${name[1]}.font(")
+            put_text(file, text.replace(line, "$line\n$indent$put_in"))?
+            say("  + ${parts[0][2..parts[0].len()]}: $put_in")
+            has_fonts = true
+        }
     }
-    ""
+    let loops = said_of(kit, "loop")
+    let has_loop = !moves || loops.is_empty() || !lines_with(dir, loops[0][0]).is_empty()
+    if has_fonts && has_loop { return }
+    say("Once, by hand: ${if has_fonts { "the keyboard needs" } else if has_loop { "the fonts need" } else { "the fonts and the keyboard need" }} a few lines where the window opens: $LOOP_PAGE")
+}
+
+priv fn tell_added(asked: Vec<Offer>) needs { std.sys.Fs, std.sys.Env } { tell("{\"added\":${std.json.encode(asked.map(|a| a.name.clone()))}}") }
+
+/// Shows each file a person changed beside the kit's, and asks which to take. Those kept are marked so and given back by name.
+/// Stops, with nothing written, when nobody is there to ask; `--force` takes the kit's.
+priv fn settle(c: Ctx, mut files: Vec<Put>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let person = someone(c.args)
+    let changed: Vec<str> = []
+    for i in 0..files.len() {
+        if files[i].standing != .Changed || c.args.contains("--force") { continue }
+        let f = files[i].clone()
+        let ours = capture(["mktemp"], "").trim().clone()
+        let _ = try { std.sys.Fs.write_atomic(ours, f.bytes)?; true } catch { std.sys.IoError { .. } => false }
+        let lines = difference("${c.dir}/${f.path}", ours)
+        let _ = capture(["rm", "-f", ours], "")
+        say("${f.path} is not as MarrowKit gave it. What MarrowKit's would take from it (-) and bring (+):")
+        say(lines)
+        if person && yes("Write MarrowKit's over yours?")? { continue }
+        files[i].standing = .Kept
+        changed.push(f.path.clone())
+    }
+    if !person && !changed.is_empty() {
+        fail Stop {
+            why: "nothing was written: ${std.text.join(changed, ", ")} ${if changed.len() == 1 { "holds" } else { "hold" }} changes of yours (above)",
+            code: 2,
+            next: "commit yours, then the same command with --force writes MarrowKit's in its place",
+        }
+    }
+    for f in files { if f.standing == .Kept && !changed.contains(f.path) { changed.push(f.path.clone()) } }
+    changed
+}
+
+/// Adds the packages of `wanted` that the app does not have, with Blood's own command: MarrowKit's at the commit marrow is of.
+priv fn add_packages(c: Ctx, kit: Kit, wanted: Vec<str>, boot: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let added: Vec<str> = []
+    for p in said_of(kit, "package") {
+        if !wanted.contains(p[0]) || depends_on(read("${c.dir}/package.blood")?, p[0]) { continue }
+        let words: Vec<str> = ["blood", "pkg", "add"]
+        let local = false
+        if p[1] == "kit" {
+            let from = if boot.is_empty() { source(c.dir)? } else { source_beside(c.dir, source(boot)?) }
+            local = from.url.starts_with("file://")
+            for w in [from.url.clone(), "--path=${from.path}${p[0]}", "--rev=${from.rev}"] { words.push(w.clone()) }
+            if p[2] != "-" { words.push("--caps=${p[2]}") }
+            for w in list_of(p[3]) {
+                if w == "test" { words.push("--test") } else if w == "ffi" { words.push("--allow-ffi") } else if w.starts_with("callback:") { words.push("--allow-callback=${w[9..w.len()]}") }
+            }
+        } else { words.push(p[0].clone()) }
+        let cmd = command(blood_words(words, local), c.dir)
+        cmd.stderr = std.sys.Stream.MergeStdout
+        try { let _ = std.sys.Process.run(cmd)? } catch {
+            std.sys.IoError { .. } => fail Stop { why: "blood could not be started" },
+            std.sys.Nonzero { output } => fail Stop { why: "${p[0]} was not added: ${output.stdout.trim()}", next: "the same command again, once that is put right" },
+        }
+        added.push(p[0].clone())
+    }
+    if !added.is_empty() { say("  + packages: ${std.text.join(added, ", ")}") }
+}
+
+/// Runs `blood`, which the one that runs this has told of its own version: that word is taken back, for the project's own pin.
+priv fn run_blood(words: Vec<str>, dir: str, local: bool) needs { std.sys.Process, std.sys.Stdio } fails { Stop } { run_live(blood_words(words, local), dir)? }
+
+priv fn blood_words(words: Vec<str>, local: bool) -> Vec<str> {
+    let all: Vec<str> = ["/usr/bin/env", "-u", "BLOOD_TOOLCHAIN_ACTIVE"]
+    if local { all.push("BLOOD_PKG_ALLOW_LOCAL=1") }
+    for w in words { all.push(w.clone()) }
+    all
 }

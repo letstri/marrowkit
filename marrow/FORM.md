@@ -38,4 +38,13 @@ nothing else of the file:
   the last word: one that links none of AppKit, Cocoa and SwiftUI, on Linux neither X11 nor Wayland, is `none`, and no bundle is laid out. A helper or a tool
   inside an app's bundle is not asked. A window that comes from another package needs `ui.app` named in the app's own `deps` too.
 
+- With `MARROW_TOLD` set to a file's path, what came of a command is written at the end of that file, a line of JSON for each fact, for a caller that
+  `./marrow` took the place of. Only these, with no name, path or text of the app in them:
+
+  ```text
+  {"added":["dialog","table"]}                                              components and packages, by MarrowKit's names
+  {"built":"mac-arm64","signed":"keychain","notarized":true}                signed: none, keychain, variables; for Linux none or key
+  {"ended":"build","code":0}                                                last: the command and its exit code
+  ```
+
 `./marrow launcher` writes the file again as the pinned version has it, and any command says when it is another's.

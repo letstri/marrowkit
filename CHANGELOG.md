@@ -6,18 +6,19 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 
 - **Packages**: `rx`, `route`, `flow`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **The kit**: the components at https://marrowkit.com/components, in a dark and a light theme.
-- **Shipping**: `./marrow release` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
+- **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow ci` writes a GitHub workflow that does the same.
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `update` takes an AppImage by it:
   [Shipping](docs/SHIPPING.md#linux). `prim.chord_on` names shortcuts as the system does.
-- **macOS from Linux**: `marrow release --for macos` makes, signs, notarizes and packages the macOS app there, with parts made once on a Mac and
+- **macOS from Linux**: `marrow build --for macos` makes, signs, notarizes and packages the macOS app there, with parts made once on a Mac and
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
-- **marrow's commands**: `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the feed, signed and
-  notarized when told who signs); `./marrow build --app` the application alone. `sign`, `notarize`, `package`, `pack` and `rollback`
-  are its single steps. marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow
-  `./marrow ci` writes runs itself. There is no `./marrow dev`: it is `blood run`.
+- **marrow's commands**: `marrow new` begins an app anywhere and `marrow init` gives marrow to one that exists; `marrow add` copies
+  components with what they need into any Blood app with a window, with nothing to set up first; `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the
+  feed); `./marrow build --app` the application alone. `sign`, `notarize`, `package`, `pack` and `rollback` are its single steps.
+  `build` signs and notarizes by itself with the Developer ID of the keychain, or with the `APPLE_*` variables, else for this Mac alone.
+  marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow `./marrow ci` writes runs itself.
 - **Updates**: a look that reaches nobody is tried again after 5, 15 and 30 minutes, and the six hours between looks count
   the time a computer slept. `Updates.open`, `check`, `tick` and `wait_ms` now need `std.sys.Clock` beside what they needed.
 - **Examples**: `tasks`, an app to start from, and `panes`, tabs and splits.
@@ -54,10 +55,6 @@ different. These public names changed, each because the old one misled or was no
 | `kit` | file `marks.blood` | `kbd.blood`, `separator.blood`, `scroll_area.blood`, `focus_ring.blood` | one subject a file, each with its page; the functions keep their names |
 | `prim` | `switches(v, on)` | `v.describe_switch(on)` | Blood 0.0.26's `ui` does it for any node |
 | `prim` | `event_of(v)`, `v.on_input(…)`, `pass_on(v, was)` | `hears(v, …)` | one call adds a handler after the node's first (Blood 0.0.26) |
-| `marrow` | `./marrow release` | `./marrow build` | the same word here and in MarrowKit Cloud; `release` now stops with exit 2 and says so |
-| `marrow` | `./marrow build` | `./marrow build --app` | `build` is the whole now |
-| `marrow` | `./marrow publish` | `gh release create v<version> --draft dist/<files>` | it only wrapped that; `publish` stops with exit 2 and says so |
-| `marrow` | `./marrow dev` | `blood run` | what `blood` does, marrow does not do again; `dev` stops with exit 2 and says so |
 | `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
 | `edit` | `Editor.wrap(mark)` | `Editor.toggle_wrap(mark)` | it also removes the marks when they are there |
 | `edit` | `Editor.landed(delta)` | `Editor.sync_after(delta)`; `Editor.undo()` and `Editor.redo()` are new | says what it does; undo and redo no longer need the document's own call |

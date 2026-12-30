@@ -5,13 +5,8 @@ Every component, with its picture and how to call it: https://marrowkit.com/comp
 
 ## Starting an app on it
 
-One command does all of this: [a new app](../README.md#a-new-app). By hand:
-
-1. From a clone, copy `kit/` and `fonts/` into the app. No package holds them, so `blood pkg lock` brings neither.
-2. Write `package.blood` as [the README](../README.md#in-an-app-that-exists) has it, with `Dep { name: "motion", source: .Blood }` and
-   `Dep { name: "md", source: .Blood }` after `ui.app`.
-3. Give the files your namespace: `sed -i '' '1s/^namespace .*/namespace myapp/' kit/*.blood`.
-4. Put this in `main.blood`, then `blood pkg lock` and `blood run` from the app's folder, where it finds `fonts`.
+`marrow new myapp` makes [a new app](../README.md#a-new-app) on it. In an app you have, `marrow add button checkbox menu toaster` copies
+the files with the fonts and the packages they need, and `main.blood` is then as this:
 
 ```blood
 namespace myapp

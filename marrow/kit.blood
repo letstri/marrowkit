@@ -1,0 +1,176 @@
+namespace marrow
+
+// The kit's archive: the components, their fonts and the starter of the very MarrowKit this marrow is of.
+//
+// The archive is named by its SHA-256, which stands in kit_sum.blood, and is taken only with that sum. So it does not matter
+// who serves it, and a project that pins a commit always gets the same files. It is kept in the person's cache, and its sum is
+// looked at again each time. release/archive.ts makes it and says what its index holds.
+
+/// Where the archive is served, `<sum>.tar` under it. MARROW_KIT names another place, for a machine with no way there.
+priv const KIT_HOST: str = "https://dl.marrowkit.com/kit/"
+
+/// The archive, read: its files by their paths, and its index.
+priv struct Kit { files: Vec<Packed>, index: Vec<Vec<str>> }
+
+/// A file of the archive.
+priv struct Packed { path: str, bytes: Vec<u8> }
+
+/// The bytes of the file at `path`. The index names no file that is not there (`read_kit`).
+priv fn kit_bytes(kit: Kit, path: str) -> Vec<u8> {
+    for f in kit.files { if f.path == path { return f.bytes.clone() } }
+    []
+}
+
+/// The index's lines that begin with `word`, each without it.
+priv fn said_of(kit: Kit, word: str) -> Vec<Vec<str>> { kit.index.filter(|l| l[0] == word).map(|l| l.slice(1, l.len())) }
+
+/// A list as the index writes it: its items between commas, "-" for none.
+priv fn list_of(text: str) -> Vec<str> { if text == "-" { [] } else { text.split(",") } }
+
+/// `files` of the kit and every other file they name, by their names, in order.
+priv fn with_needs(kit: Kit, files: Vec<str>) -> Vec<str> {
+    let table = said_of(kit, "file")
+    let out: Vec<str> = []
+    let left = files.clone()
+    let i = 0u64
+    while i < left.len() {
+        let f = left[i].clone()
+        i += 1
+        if out.contains(f) { continue }
+        for l in table { if l[0] == f { left.append_cloned(list_of(l[1])) } }
+        out.push(f)
+    }
+    out.sort_by_key(|f| f.clone())
+    out
+}
+
+/// The files of a ustar that holds plain files alone. `.Err` for anything else in it: a link, a folder, a path that is not
+/// one of a kit's, a length past its end.
+pub fn read_ustar(all: Vec<u8>) -> Result<Vec<(str, Vec<u8>)>, str> {
+    let out: Vec<(str, Vec<u8>)> = []
+    let at = 0u64
+    while at + RECORD <= all.len() && all[at] != 0 {
+        let end = 0u64
+        while end < 100 && all[at + end] != 0 { end += 1 }
+        let name = try { std.bytes.to_str(all.slice(at, at + end))? } catch { std.Malformed { .. } => return .Err("a name in it is not text") }
+        if all[at + 156] != 48 || all[at + 345] != 0 || !kit_path(name) { return .Err("it holds $name, which a kit does not") }
+        let len = 0u64
+        for i in 124..135u64 {
+            let b = all[at + i]
+            if b < 48 || b > 55 { return .Err("the length of $name is not a number") }
+            len = len * 8 + (b - 48).to_u64()
+        }
+        at += RECORD
+        if len > all.len() - at { return .Err("it ends within $name") }
+        out.push((name, all.slice(at, at + len)))
+        at += (len + RECORD - 1) / RECORD * RECORD
+        if at > all.len() { return .Err("it ends early") }
+    }
+    if out.is_empty() { .Err("it holds nothing") } else { .Ok(out) }
+}
+
+/// Whether `path` is one an archive of the kit may hold: a file right in one of its three folders, or its index.
+priv fn kit_path(path: str) -> bool {
+    if path == "index" { return true }
+    let parts = path.split("/")
+    parts.len() == 2 && (parts[0] == "kit" || parts[0] == "fonts" || parts[0] == "starter") && only_has(parts[1], "_-.") && !parts[1].starts_with(".")
+}
+
+/// The archive of this marrow, from the cache or fetched into it.
+priv fn kit() -> Kit needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let cache = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
+    if !cache.starts_with("/") {
+        cache = "${std.sys.Env.var("HOME") ?? fail Stop { why: "HOME is not set, so there is no place for what is fetched", code: 2 }}/.cache"
+    }
+    let file = "$cache/marrow/$KIT_SUM.tar"
+    if sha256(file) != KIT_SUM { fetch_kit("$cache/marrow", file)? }
+    let bytes = try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => fail Stop { why: "$file cannot be read" } }
+    match read_kit(bytes) {
+        .Ok(k) => k,
+        .Err(why) => fail Stop { why: "$file is not a kit marrow can read: $why" },
+    }
+}
+
+/// Puts the archive at `file`, in `folder`, once its sum is right.
+priv fn fetch_kit(folder: str, file: str) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let host = std.sys.Env.var("MARROW_KIT") ?? KIT_HOST
+    if !host.ends_with("/") { host.push("/") }
+    let url = "$host$KIT_SUM.tar"
+    let _ = capture(["mkdir", "-p", folder.clone()], "")
+    let part = capture(["mktemp", "$folder/kit.XXXXXX"], "").trim().clone()
+    if part.is_empty() { fail Stop { why: "$folder cannot be written" } }
+    say("Fetching the components, this once")
+    let cmd = command(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "--max-filesize", "50000000", "-o", part.clone(), url.clone()], "")
+    cmd.stderr = std.sys.Stream.MergeStdout
+    // With --retry some versions of curl end with 0 after an error they printed.
+    let why = try { std.sys.Process.run(cmd)?.stdout.trim().clone() } catch {
+        std.sys.IoError { .. } => "curl could not be started",
+        std.sys.Nonzero { output } => output.stdout.trim().clone(),
+    }
+    if why.is_empty() && sha256(part) == KIT_SUM {
+        let _ = capture(["mv", "-f", part, file.clone()], "")
+        return
+    }
+    let _ = capture(["rm", "-f", part], "")
+    // A server's own no: the rest is a network that may be back in a minute.
+    if why.contains("error: 404") {
+        fail Stop { why: "the components of this commit of MarrowKit are not served: $url", code: 2, next: "pin a commit of a release in package.blood: github.com/wannabespace/marrowkit/releases" }
+    }
+    if !why.is_empty() { fail Stop { why: "the components could not be fetched: $why", code: 4, next: "the same command again" } }
+    fail Stop { why: "what $url gave is not the kit this marrow names, so none of it was used", code: 4 }
+}
+
+/// A file's SHA-256 in small hexadecimal letters, "" when it cannot be read.
+priv fn sha256(file: str) -> str needs { std.sys.Process } {
+    let out = capture(if on_linux() { ["sha256sum", file.clone()] } else { ["shasum", "-a", "256", file.clone()] }, "")
+    if out.len() < 64 { "" } else { out[0..64].clone() }
+}
+
+/// The archive's bytes as a `Kit`, every file its index names there.
+priv fn read_kit(bytes: Vec<u8>) -> Result<Kit, str> {
+    let files = match read_ustar(bytes) {
+        .Ok(l) => l.map(|f| Packed { path: f.0.clone(), bytes: f.1.clone() }),
+        .Err(why) => return .Err(why),
+    }
+    let kit = Kit { files, index: [] }
+    let text = try { std.bytes.to_str(kit_bytes(kit, "index"))? } catch { std.Malformed { .. } => return .Err("its index is not text") }
+    for line in text.lines() {
+        let words = line.split(" ")
+        // As many words as its kind has; a component's last is a sentence.
+        let least = match words[0] { "blood" | "starter" | "fonts" | "loop" => 2, "file" | "component" => 4, "package" => 6, _ => return .Err("its index says $line") }
+        if words.len() < least { return .Err("its index says $line") }
+        kit.index.push(words)
+    }
+    let named = said_of(kit, "component").map(|l| l[1].clone())
+    for l in said_of(kit, "file") {
+        named.push(l[0].clone())
+        named.append_cloned(list_of(l[1]))
+    }
+    for f in named { if !kit.files.any(|x| x.path == "kit/$f") { return .Err("it has no $f") } }
+    if said_of(kit, "blood").len() != 1 || said_of(kit, "starter").len() != 1 { return .Err("its index is not whole") }
+    .Ok(kit)
+}
+
+/// Where a project's MarrowKit is from: its repository, the commit, and the folder in it that holds the packages ("" or with a
+/// slash at its end).
+priv struct Source { url: str, rev: str, path: str }
+
+/// Where the project in `dir` has marrow from, by its lock: what else it takes of MarrowKit is of the same commit.
+priv fn source(dir: str) -> Source needs { std.sys.Fs } fails { Stop } {
+    let lock = read_or_empty("$dir/package.lock")
+    for part in lock.split("LockedDep {") {
+        if quoted(part, "name") != "marrow" { continue }
+        let path = quoted(part, "path")
+        let from = Source { url: quoted(part, "url"), rev: quoted(part, "commit"), path: path[0..path.len() - std.num.min(path.len(), 6)].clone() }
+        if !from.url.is_empty() && !from.rev.is_empty() && path.ends_with("marrow") { return from }
+    }
+    fail Stop { why: "$dir/package.lock does not say which commit marrow is from", code: 2, next: "blood pkg lock, in $dir" }
+}
+
+/// Where an app in `dir` with no marrow takes MarrowKit from: the commit of what it has of the repository of `ours`, else `ours`.
+priv fn source_beside(dir: str, ours: Source) -> Source needs { std.sys.Fs } {
+    for part in read_or_empty("$dir/package.lock").split("LockedDep {") {
+        if quoted(part, "url") == ours.url && !quoted(part, "commit").is_empty() { return Source { url: ours.url.clone(), rev: quoted(part, "commit"), path: ours.path.clone() } }
+    }
+    ours.clone()
+}

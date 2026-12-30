@@ -422,7 +422,8 @@ test("Tab reaches every control of a page once, in order, each with a ring", asy
 test("code that is wider than its room says so, and scrolls by the keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 })
   await page.goto("/components/button", { waitUntil: "networkidle" })
-  const wide = page.locator("pre.scroll").first()
+  const all = page.locator("pre.scroll")
+  const wide = all.nth(await all.evaluateAll((of) => of.findIndex((e) => e.scrollWidth > e.clientWidth)))
   expect(await wide.evaluate((e) => [e.scrollWidth > e.clientWidth, getComputedStyle(e).backgroundImage.includes("gradient"), e.tabIndex])).toEqual([true, true, 0])
   await wide.focus()
   await expect(async () => { await page.keyboard.press("ArrowRight"); expect(await wide.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0) }).toPass()

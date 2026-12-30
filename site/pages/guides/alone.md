@@ -5,19 +5,27 @@ section: Advanced
 order: 23
 ---
 
-Every command of [the path](/start) adds one thing to the folder you are in, so it works in an app you have already.
-
 ## You want the components
 
-[Get them](/start/components#get-them), with your app's name in place of `notes`. The window's loop needs [a few lines](/start/components#the-window-s-loop) after each drawing.
+It can be any Blood app with a window. With [`marrow` installed](/install), in the app's folder:
 
-## You want to build and release an app you have
+```sh typed=once
+marrow add button dialog
+```
 
-It can be any Blood app with a window. Its `package.blood` needs a `version`, and Blood has to be pinned: `blood toolchain use {{figure blood}}`. Then add `update` and `marrow`, write `ship.blood` and build: [Make it an application](/start/app).
+There is nothing to set up first. The files get your app's own name at their top, and the packages they need go into `package.blood`. Where your window is opened by `ui.app.Runner`, the fonts are loaded there too. [A few more lines](/start/components#the-window-s-loop) in that loop, written once, are yours to put in: `marrow add` says when they are missing.
+
+## You want to build and release it
+
+```sh typed=once
+marrow init
+```
+
+It asks for the name and the identifier, and writes `ship.blood` and `./marrow`. From there `marrow build` [builds it](/start/app#build-it).
 
 ## You want one package
 
-Its page has the command. These need no window, so they work in any Blood program:
+`marrow add` and its name. These need no window, so they work in any Blood program:
 
 | Package | For |
 |---|---|

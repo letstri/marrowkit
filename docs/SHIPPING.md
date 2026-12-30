@@ -6,15 +6,16 @@ made on Linux, from its program to the notarized disk image, when it has no C or
 
 ## Signed or not
 
-| | `./marrow build` | `./marrow build --profile <name>` |
+| | `./marrow build`, no certificate there | with a Developer ID and something to ask Apple with |
 |---|---|---|
 | Signed | for this Mac alone ("ad hoc") | by your Developer ID, and checked by Apple ("notarized") |
 | On the Mac that built it | opens | opens |
 | On another Mac | refused, until its owner allows it in System Settings, Privacy & Security, Open Anyway | opens |
 | Updates itself | no | yes |
-| Needs | nothing | the [Apple Developer Program](https://developer.apple.com/programs/enroll), and once `xcrun notarytool store-credentials <name>` |
+| Needs | nothing | the [Apple Developer Program](https://developer.apple.com/programs/enroll); `./marrow doctor` says what of it is there |
 
-Helpers are signed first, then the bundle, then the disk image. A check that fails stops the release.
+Helpers are signed first, then the bundle, then the disk image. A check that fails stops the release. Which certificate is taken, from the keychain or from
+variables: [Sign it and give it to people](https://marrowkit.com/guides/release#where-a-signature-comes-from).
 
 ## How an update reaches people
 
@@ -142,3 +143,13 @@ and a window on x86_64. There, in an emulator, the stand-in went through all of 
 - A window takes its name for the desktop from its title as it opens. An app whose first title is not its `name` stands in the dock without its icon.
 - A URL or a document the system opens the app with is handed over as an argument; Blood's `ui` gives no event for it.
 - The AppImage makes no entry in the menu by itself; the .deb does.
+
+## The kit's archive
+
+`marrow new` and `marrow add` copy from one file: the components, the fonts, the starter and a list of what each needs. `node release/archive.ts` makes it from this
+tree, `dist/kit/<its SHA-256>.tar`, the same bytes each time, and writes that sum into `marrow/kit_sum.blood`. marrow takes no other bytes, so whoever serves the
+file is trusted with nothing, and an app gets the components of the very commit its `package.lock` names.
+
+Before a commit of MarrowKit is one that apps are begun with, its archive is served as `https://dl.marrowkit.com/kit/<sum>.tar`, for good: apps that pin the
+commit ask for it as long as they live. Until then `marrow add` there says that the components cannot be fetched. `MARROW_KIT` names another place, a folder as
+`file:///…/dist/kit` too, to try one that is not served.

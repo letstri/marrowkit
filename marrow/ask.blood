@@ -1,0 +1,34 @@
+namespace marrow
+
+// Questions to the person at the terminal. Whether there is one is asked first: a script, an agent and a machine that
+// builds are never waited for.
+
+/// Whether a person is there to answer: both ends are a terminal, and neither `--json` nor CI says otherwise.
+priv fn someone(args: Vec<str>) -> bool needs { std.sys.Stdio, std.sys.Env } {
+    !args.contains("--json") && (std.sys.Env.var("CI") ?? "").is_empty() && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
+}
+
+/// Asks `what` and gives the line typed, or `else_` for an empty one. Stops when the input ends, as with Control-D.
+priv fn ask(what: str, else_: str) -> str needs { std.sys.Stdio } fails { Stop } {
+    let shown = "$what${if else_.is_empty() { "" } else { " [$else_]" }}: "
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(shown))?; true } catch { std.sys.IoError { .. } => false }
+    // A byte at a time: what is typed ahead is the next question's.
+    let line = std.bytes.Bytes.new()
+    while true {
+        let from = line.len()
+        let n = try { std.sys.Stdio.read_in_max(mut line, 1)? } catch { std.sys.IoError { .. } => 0 }
+        if n == 0 {
+            say("")
+            fail Stop { why: "nothing was answered, so nothing was done", code: 2 }
+        }
+        if line.byte(from) == 10 { break }
+    }
+    let text = std.bytes.Bytes.into_str_lossy(move line).trim().clone()
+    if text.is_empty() { else_.clone() } else { text }
+}
+
+/// Asks something a yes answers; anything else is a no.
+priv fn yes(what: str) -> bool needs { std.sys.Stdio } fails { Stop } {
+    let said = ask("$what (y/N)", "")?.lower()
+    said == "y" || said == "yes"
+}

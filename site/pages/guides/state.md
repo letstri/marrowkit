@@ -12,7 +12,7 @@ Most apps do not need this: Notes sorts its list at every drawing, and nobody ca
 ```sh typed=step
 blood new hello
 cd hello
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=rx --branch=main
+marrow add rx
 ```
 
 In `main.blood`:

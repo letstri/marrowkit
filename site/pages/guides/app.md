@@ -7,21 +7,13 @@ order: 24
 
 ## Get it
 
-This is the one place that needs MarrowKit's own repository:
-
-```sh typed=once
-git clone https://github.com/wannabespace/marrowkit.git
-cd marrowkit
-blood pkg fetch
-```
-
 ```sh typed=step
-examples/tasks/marrow new ../todo --name Todo --id com.example.todo
-cd ../todo
+marrow new todo
+cd todo
 blood run
 ```
 
-A task list opens. The new app has the components, every package, `ship.blood` and a workflow for GitHub already.
+A task list opens. It has the components it uses, their packages, `ship.blood` and a workflow for GitHub already.
 
 ```text typed=tree
 main.blood       opens the window

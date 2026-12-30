@@ -236,9 +236,9 @@ const zipAsks = () => asks.filter((a) => a.at.endsWith(".zip"))
   await quit(m)
   same("and nothing was asked for", zipAsks(), [])
 }
-for (const [what, words, expect] of [["with no --identity", ["rollback", "42", "--to", join(one, FEED)], "there is no Developer ID"], ["of a build that is not above", ["rollback", "41", "--to", join(one, FEED), "--identity", "Stand-in Maker"], "is not above 41"]] as const) {
+for (const [what, words, expect] of [["with no --identity", ["rollback", "42", "--to", join(one, FEED)], "Developer ID Application to sign with, and there is none"], ["of a build that is not above", ["rollback", "41", "--to", join(one, FEED), "--identity", "Stand-in Maker"], "is not above 41"]] as const) {
   // With no identity named one is looked for: in the keychain made here, which holds no Developer ID.
-  const r = ran(["./marrow", ...words, "--dist", join(tmp, "back"), "--keychain", keychain], tree)
+  const r = ran(["./marrow", ...words, "--dist", join(tmp, "back"), "--keychain", keychain], tree, { APPLE_SIGNING_IDENTITY: "" })
   holds("a rollback " + what + " is refused", r.code === 2 && r.out.includes(expect), r.out)
 }
 {

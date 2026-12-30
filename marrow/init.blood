@@ -1,0 +1,118 @@
+namespace marrow
+
+// marrow init: gives marrow to an app that exists.
+//
+// `init` is the command. The delicate part is editing the app's package.blood without rewriting
+// it: `with_item` puts one item into a list field by finding the field's own brackets
+// (lines.blood reads the tokens), and leaves every other byte as the person wrote it.
+
+/// The capabilities marrow needs, as a manifest writes them.
+priv const CAPS: str = "caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio]"
+
+/// The manifest `text` with `item` put first in the list field `field_name`. A manifest
+/// without that field gets it, before its closing brace. Returns "" when the text does not
+/// read as a manifest.
+///
+/// The item goes right after the field's "[": on a line of its own when the list is written
+/// over several lines, else on the same line, before what is there.
+pub fn with_item(text: str, field_name: str, item: str) -> str {
+    let toks = tokens(text)
+    if field(toks, 0, field_name) is .Some(i) {
+        if i + 2 >= toks.len() || toks[i + 2].text != "[" { return "" }
+        let at = toks[i + 2].end
+        let line = text[at..at + (text[at..text.len()].find("\n") ?? text.len() - at)].trim().clone()
+        let put_in = if line.is_empty() || line.starts_with("//") {
+            "\n        $item"
+        } else if line.starts_with("]") {
+            item.clone()
+        } else {
+            "$item, "
+        }
+        return "${text[0..at]}${put_in}${text[at..text.len()]}"
+    }
+    // Before the brace that closes it, the last of all.
+    let last = toks.len()
+    if last == 0 || toks[last - 1].text != "}" { return "" }
+    "${text[0..toks[last - 1].end - 1].trim_end()}\n    ${field_name}: [${item}]\n}\n"
+}
+
+/// Whether a manifest names `package` among its dependencies.
+pub fn depends_on(manifest: str, package: str) -> bool { strip_comments_and_spaces(manifest).contains("Dep{name:\"${package}\"") }
+
+/// init: gives marrow to a Blood app that has none, in the folder named, else the one the person stands in. It adds the
+/// dependency and its grant to the manifest, and writes ship.blood, ./marrow, the lock and the workflow. Whatever of these the
+/// app already has is left as it is, so running it twice changes nothing more.
+priv fn init(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let folder = if c.args.len() < 2 || c.args[1].starts_with("--") { std.sys.Env.var("MARROW_FROM") ?? c.dir } else { target_folder(c, "marrow init")? }
+    let dir = capture(["pwd", "-P"], folder).trim().clone()
+    if dir.is_empty() || !exists("$dir/package.blood") {
+        fail Stop { why: "$folder has no package.blood: marrow init is for an app that exists", code: 2, next: "marrow new <folder> makes a new one" }
+    }
+    let _ = require_window(dir)?
+    // The app's own context, read the same way as this one's.
+    let target = context(["--in", dir.clone()])?
+    let ship = "$dir/ship.blood"
+    let has_ship = exists(ship)
+    let top = capture(["git", "rev-parse", "--show-toplevel"], dir).trim().clone()
+    if top.is_empty() { top = dir.clone() }
+    let _ = placed(dir, top)?
+    let new = if has_ship { NewApp { pkg: target.exe.clone(), title: "", id: "" } } else { named(c.args, target.exe)? }
+
+    add_dependency(dir, top, source(c.dir)?)?
+    if !has_ship { write_file(ship, BARE_SHIP.replace("{pkg}", target.exe).replace("{title}", new.title).replace("{id}", new.id))? }
+    let local = strip_comments_and_spaces(read("$dir/package.blood")?).contains("url:\"file://")
+    write_launcher(dir, target.exe, local)?
+    let ignored = read_or_empty("$dir/.gitignore")
+    if !ignored.split("\n").contains("dist/") && capture(["git", "check-ignore", "dist"], dir).trim().is_empty() {
+        write_file("$dir/.gitignore", "${ignored}${if ignored.is_empty() || ignored.ends_with("\n") { "" } else { "\n" }}dist/\n")?
+    }
+    run_blood(["blood", "pkg", "lock"], dir, local)?
+    let file = ci([System.Mac], dir, top, "$dir/dist/.marrow/ci", false)?
+    say("")
+    say("The app has marrow. There, in $dir:")
+    say("  ./marrow build      dist/${if has_ship { "<Name>" } else { new.title.clone() }}.app, its zip and its disk image, for this Mac")
+    say("  ./marrow add        lists the components it can have")
+    say("  ship.blood          what the application is: its icon, resources, hooks; blood show marrow.App lists every field")
+    ci_next(dir, file)
+}
+
+/// Adds marrow to the manifest in `dir`: the dependency, fetched from `from`, and the grant
+/// that lets marrow and update use the file system, processes and the rest. Nothing when the
+/// manifest already depends on marrow.
+///
+/// Blood reads the grants of a workspace from workspace.blood, so in a workspace the grant
+/// goes there. An app that names `update` as a dependency itself needs no grant for it.
+priv fn add_dependency(dir: str, top: str, from: Source) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let manifest = read("$dir/package.blood")?
+    if depends_on(manifest, "marrow") { return }
+    let dep = "Dep { name: \"marrow\", source: .Git { url: \"${from.url}\", rev: \"${from.rev}\", path: \"${from.path}marrow\" }, $CAPS }"
+    let grant = "Grant { via: [\"marrow\", \"update\"], $CAPS }"
+    let with_dep = with_item(manifest, "deps", dep)
+    let workspace = workspace_of(dir, top)
+    let has_grant = depends_on(manifest, "update")
+    // The file that takes the grant, with the grant in it: the workspace's, else the manifest.
+    let with_grant = if has_grant {
+        ""
+    } else {
+        with_item(if workspace.is_empty() { with_dep.clone() } else { read(workspace)? }, "grants", grant)
+    }
+    if with_dep.is_empty() || (!has_grant && with_grant.is_empty()) {
+        fail Stop { why: "package.blood does not read as a manifest: marrow/README.md says the two lines it needs", code: 2 }
+    }
+    write_file("$dir/package.blood", if workspace.is_empty() && !has_grant { with_grant.clone() } else { with_dep })?
+    if !workspace.is_empty() && !has_grant { write_file(workspace, with_grant)? }
+    say("  + $dep")
+    if !has_grant { say("  + $grant") }
+}
+
+/// The workspace.blood of the workspace `dir` is in, looking no higher than `top`; "" when
+/// there is none.
+priv fn workspace_of(dir: str, top: str) -> str needs { std.sys.Fs } {
+    let at = dir.clone()
+    while !at.is_empty() {
+        if exists("$at/workspace.blood") { return "$at/workspace.blood" }
+        if at == top { break }
+        at = at[0..at.rfind("/") ?? 0].clone()
+    }
+    ""
+}
