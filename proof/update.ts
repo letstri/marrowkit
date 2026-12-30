@@ -752,6 +752,13 @@ const disk = (name: string, size: string, fs: string) => {
   tell(m, "check")
   await says(m, "not enough room on the disk", "a disk already full")
   same("is found before anything is asked for", zipAsks(), [])
+  // Not even the news of a release can be written.
+  tell(m, "dismiss")
+  await sleep(300)
+  writeFileSync(join(m.home, "stand/log"), "")
+  fill(-Infinity)
+  tell(m, "check")
+  await says(m, "not enough room on the disk", "a disk full to the last byte")
   rmSync(join(at, "filler"))
   // Room for the zip and not for what it holds.
   fill(good.zip ? served[good.zip].length + (1 << 20) : 0)
