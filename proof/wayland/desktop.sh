@@ -19,7 +19,7 @@ gnome*)
     [ "$1" = kde ] && x=--xwayland || x=''
     Xvfb :99 -screen 0 1600x1200x24 >/dev/null 2>&1 &
     for _ in $(seq 100); do DISPLAY=:99 xdpyinfo >/dev/null 2>&1 && break; sleep 0.05; done
-    kwin_wayland --x11-display :99 --width 1600 --height 1200 $x -- sh /tree/proof/wayland/app.sh >/tmp/log 2>&1 & ;;
+    kwin_wayland --x11-display :99 --width 1600 --height 1200 $x /tree/proof/wayland/app.sh >/tmp/log 2>&1 & ;;
 esac
 for _ in $(seq 900); do [ -e /tmp/came ] && break; sleep 0.1; done
 [ ! -e /tmp/said ] || sed "s/^/$1: /" /tmp/said
