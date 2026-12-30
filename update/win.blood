@@ -213,8 +213,8 @@ priv fn win_env() -> Vec<str> needs { std.sys.Env } {
 fn version_in(said: str) -> str {
     let end = said.rfind("]") ?? return ""
     let from = (said[0..end].rfind(" ") ?? return "") + 1
-    let said = said[from..end].clone()
-    let n = said.split(".")
+    let number = said[from..end].clone()
+    let n = number.split(".")
     if n.len() < 3 || !digits(n[0]) || !digits(n[1]) || !digits(n[2]) { return "" }
     "${n[0]}.${n[1]}.${n[2]}"
 }
@@ -229,7 +229,7 @@ fn room_in(said: str) -> u64 {
 
 priv fn win_room(h: Here) -> u64 needs { std.sys.Process, std.sys.Env } {
     let cmd = command([shell(), "/d", "/c", "dir", "/-c"])
-    std.sys.in_dir(mut cmd, h.dir.clone())
+    std.sys.in_dir(mut cmd, h.dir)
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return 0 }
     room_in(out.stdout)
 }
@@ -254,12 +254,18 @@ fn placed(path: str, name: str) -> Option<str> {
     .Some(std.text.join(p.slice(2, p.len()), "/"))
 }
 
+/// The zip in `data`, or what is wrong with it.
+priv fn unzipped(data: [u8], o: zip.Options) -> Result<zip.Archive, str> { try { .Ok(zip.Archive.from_bytes_with(data, o)?) } catch { _e => .Err("it cannot be read") } }
+/// What the file `i` of a zip holds, or what is wrong with it.
+priv fn unzipped_at(all: zip.Archive, i: u64, o: zip.Options) -> Result<Vec<u8>, str> { try { .Ok(zip.Archive.bytes_at(all, i, o)?) } catch { _e => .Err("it cannot be read") } }
+
 /// `unpack`, on Windows: the zip holds `<Name>/current`, which is put as "fresh/current". Windows' own tar cannot read a name with a
 /// letter that is not in the machine's code page.
-priv fn win_unpack(h: Here, rule: str, f: Feed, from: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+priv fn win_unpack(h: Here, rule: str, f: Feed, from: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let most = 4 * ZIP_MOST
     let o = zip.Options { max_archive_bytes: ZIP_MOST, max_entry_bytes: most, max_inflated_bytes: most, max_inflate_bytes: most }
-    let all = try { zip.Archive.from_bytes_with(std.sys.Fs.read(from)?, o)? } catch { std.sys.IoError { .. } => return ODD.clone(), _ => return ODD.clone() }
+    let bytes = try { std.sys.Fs.read(from)? } catch { std.sys.IoError { .. } => return ODD.clone() }
+    let .Ok(all) = unzipped(bytes, o) else { return ODD.clone() }
     let files = zip.Archive.entries(all)
     if files.is_empty() { return ODD.clone() }
     let name = files[0].path.split("/")[0].clone()
@@ -274,11 +280,12 @@ priv fn win_unpack(h: Here, rule: str, f: Feed, from: str) -> str needs { std.sy
         let rest = placed(files[i].path, name) ?? continue
         if rest.is_empty() { continue }
         let to = "${new}/current/${rest}"
+        let .Ok(inside) = unzipped_at(all, i, o) else { return ODD.clone() }
         let wrote = try {
             std.sys.Fs.make_dir_all(to[0..to.rfind("/") ?? 0])?
-            std.sys.Fs.write(to, zip.Archive.bytes_at(all, i, o)?)?
+            std.sys.Fs.write(to, inside)?
             true
-        } catch { std.sys.IoError { .. } => false, _ => return ODD.clone() }
+        } catch { std.sys.IoError { .. } => false }
         if !wrote { return if room(h) < size { NO_ROOM.clone() } else { ODD.clone() } }
     }
     let app = laid(h, "fresh")
