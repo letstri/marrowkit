@@ -64,4 +64,4 @@ An app with several windows gives each an id of its own and names them all in `t
 
 The size is kept. The place is the desktop's to choose. The dot does nothing.
 
-The rest works through X11, which every usual desktop still takes: an app that draws its own bar has its windows opened that way, and so does every app on GNOME, which otherwise gives them no bar at all. On a desktop with Wayland alone nobody but the desktop may move a window, and `update` hears `Unavailable`: use the system's bar there.
+The rest works through X11, which every usual desktop still takes: an app that draws its own bar has its windows opened that way, and so does every app on GNOME, which otherwise gives them no bar at all. On a desktop with Wayland alone your app cannot move, minimise or zoom its window, and `update` hears `Unavailable`: use the system's bar there. Full screen and closing still work, with `cmds.fullscreen()` and `cmds.quit()`.

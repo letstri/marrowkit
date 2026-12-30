@@ -55,14 +55,26 @@ on Linux. It protects a secret from other people who use the computer, from some
 a file left where it should not be. On a Mac another program that asks for it has to be allowed by the person first. It does
 not protect it from a program that runs as the person on Linux, where any may ask the keyring for anything once it is open;
 nor, on either, from one that reads your app's memory or its screen, nor from the person. The name an item is under is not secret.
-`native` puts the text in no file, log, error or argument of a program, and where there is no store it keeps nothing.
+`native` puts the text in no log, error or argument of a program, and where there is no store it keeps nothing.
+
+On Linux there are two ways to more:
+
+- `Store.Own` keeps a secret in a keyring of your app's own, whose password the person types each time it is used. Another
+  program cannot read it but in the instant your app does, or by having the person type the password for it: the dialog does not
+  say who asks. One that is ticked to open by itself protects no more than the shared one.
+- In Flatpak and Snap nothing has to be chosen: each secret is a file of your app's, sealed with a key the Secret portal gives
+  to that app alone. No other app in a sandbox gets either. A program outside one can still get both.
+
+KWallet can also ask which app may open a wallet, but believes whatever name a program gives, so it is not used.
 
 ## Limits
 
 - What the system lacks is said once, as `Event.Unavailable`, and the app goes on. On Linux that is the menu bar, `popup`, and
   files and pictures on the clipboard.
-- On Linux a window is moved, minimised, kept on top and marked through X11, which `open` chooses where it is needed and there. With
-  Wayland alone these are `Unavailable`.
+- On Linux a window is moved, minimised, zoomed, kept on top, marked and read through X11, which `open` chooses where it is needed
+  and there: under Wayland that is XWayland. With Wayland alone these are `Unavailable`, since `ui` 0.0.26 asks none of them of the
+  desktop. Full screen and closing are `ui`'s there, `cmds.fullscreen` and `cmds.quit`.
+- On Linux a notification with `after_s` comes only while the app runs.
 - On a Mac notifications, links, files that open the app and starting at login need the packaged app.
 - Its tests stand in for the system, and on Linux for the desktop. How a menu, a panel or a notification looks is for your eye.
 - Windows is not supported.

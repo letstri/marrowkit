@@ -44,4 +44,4 @@ A Mac hides an icon that has no room beside the camera, and one the person turne
 
 ## On Linux
 
-There is no menu bar and no `popup`: use the components [`menu`](/components/menu) and [`context_menu`](/components/context-menu). The tray works where the desktop has one, as KDE does; GNOME needs an extension for it.
+There is no menu bar and no `popup`: use the components [`menu`](/components/menu) and [`context_menu`](/components/context-menu). The tray works where the desktop has one, as KDE and Ubuntu do. GNOME alone has none: `update` hears `Unavailable` with `tray`, and the icon comes by itself once the person turns on an extension for tray icons (AppIndicator). Until then keep your window open rather than hide it, and offer the same items in it.

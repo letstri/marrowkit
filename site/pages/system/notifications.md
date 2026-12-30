@@ -55,4 +55,6 @@ Only a packaged app can show notifications. One run from its source hears `NotSh
 
 ## On Linux
 
-Notifications work on every usual desktop. The badge and the progress show in docks that know them, as Ubuntu's, and only a number can be a badge. No desktop says whether it showed them. A reply is a plain button there, and one for later answers `NotShown`. `attention` marks the window in the list of windows, through X11 ([windows](/system/windows#on-linux)).
+Notifications work on every usual desktop. The badge and the progress show in docks that know them, as Ubuntu's, and only a number can be a badge. No desktop says whether it showed them. A reply is a plain button there. `attention` marks the window in the list of windows, through X11 ([windows](/system/windows#on-linux)).
+
+One for later is shown only while your app still runs: nothing there shows one for an app that has ended without leaving its text for others to read.

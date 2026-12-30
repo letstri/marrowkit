@@ -43,4 +43,13 @@ It is the login keychain. Your app is known by its signature, so sign it with th
 
 ## On Linux
 
-It is the desktop's keyring, GNOME's or KDE's. A server or a small window manager often has none, and the answer is `Unavailable`.
+It is the desktop's keyring, GNOME's or KDE's, which any program of the person's can read while it is open. For a secret worth a question, keep it in a keyring of your app's own:
+
+```blood file=examples/everything/calls.blood region=keep_apart
+```
+
+The person chooses its password the first time, and types it at each later use, so read it once and hold it while your app runs. It stays there until you drop it.
+
+In Flatpak and Snap your app needs no permission for the keyring: each secret is a file of its own, sealed for that app.
+
+A server or a small window manager often has none, and the answer is `Unavailable`.

@@ -21,14 +21,15 @@ export DISPLAY=:99
 Xvfb :99 -screen 0 1600x1200x24 >/dev/null 2>&1 &
 for _ in $(seq 100); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.05; done
 openbox >/dev/null 2>&1 &
-for bus in "$DBUS_SESSION_BUS_ADDRESS" "$DBUS_SYSTEM_BUS_ADDRESS"; do dbus-daemon --session --fork --address="$bus" >/dev/null; done
+# The third is a desktop with nothing on it.
+for bus in "$DBUS_SESSION_BUS_ADDRESS" "$DBUS_SYSTEM_BUS_ADDRESS" "unix:path=$XDG_RUNTIME_DIR/bare"; do dbus-daemon --session --fork --address="$bus" >/dev/null; done
 printf test | gnome-keyring-daemon --unlock --components=secrets --daemonize >/dev/null 2>&1
 export NATIVE_DESKTOP=$XDG_RUNTIME_DIR/heard
 python3 proof/desktop/desktop.py "$NATIVE_DESKTOP" >"$XDG_RUNTIME_DIR/ready" &
 for _ in $(seq 100); do grep -q ready "$XDG_RUNTIME_DIR/ready" && break; sleep 0.05; done
 grep -q ready "$XDG_RUNTIME_DIR/ready"
-# The person at the keyring: they type its password when its dialog comes up.
-(while :; do w=$(xdotool search --onlyvisible --class gcr-prompter 2>/dev/null | tail -1); [ -n "$w" ] && sleep 0.5 && xdotool windowfocus --sync "$w" type test && xdotool key Return && sleep 2; sleep 0.2; done) 2>/dev/null &
+# The person at the keyring: they type its password when its dialog comes up, and twice for a keyring that is new.
+(while :; do w=$(xdotool search --onlyvisible --class gcr-prompter 2>/dev/null | tail -1); [ -n "$w" ] && sleep 0.5 && xdotool windowfocus --sync "$w" type test && { xdotool getwindowname "$w" | grep -q Unlock || xdotool key Tab type test; } && xdotool key Return && sleep 2; sleep 0.2; done) 2>/dev/null &
 hands=$!
 blood test native --timeout=120
 kill "$hands"
