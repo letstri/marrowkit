@@ -4,12 +4,12 @@
 
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.26.
 
-- **Packages**: `route`, `flow`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
+- **Packages**: `route`, `flow`, `edit`, `keys`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow ci` writes a GitHub workflow that does the same.
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `update` takes an AppImage by it:
-  [Shipping](docs/SHIPPING.md#linux). `prim.chord_on` names shortcuts as the system does.
+  [Shipping](docs/SHIPPING.md#linux).
 - **macOS from Linux**: `marrow build --for macos` makes, signs, notarizes and packages the macOS app there, with parts made once on a Mac and
   nothing of Apple's: [how](docs/MAC-ON-LINUX.md).
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
@@ -24,6 +24,8 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **The system around an app**: `native` has windows kept where they were, the menu bar, context menus, the tray, notifications, the
   Dock's badge, secrets, files, links, start at login, shortcuts from anywhere and facts about the system, on a Mac and on Linux:
   [how](https://marrowkit.com/system). It now needs `.Fs`, `.Net`, `.Clock` and C beside what it needed: `marrow add native` writes them.
+- **Shortcuts**: `keys` has one table of what an app does from the keyboard, sequences, and the person's own keys, and a shortcut is the same key on every
+  layout, with nothing to write: [how](https://marrowkit.com/packages/keys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, an app to start from, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
 ### If you fetched it before 31 December 2026: the look is yours
@@ -124,7 +126,7 @@ different. These public names changed, each because the old one misled or was no
 | `prim` | `picks`, `steps_out`, `goes` | `select_on_arrows`, `arrows_leave_field`, `arrow_target` | says what the arrows do |
 | `prim` | `Typed { going }`, `Typed.goes`, `TYPE_REST` | `Typeahead { active }`, `Typeahead.find`, `TYPEAHEAD_RESET` | type-to-select has a name |
 | `prim` | `opens`, `Entry.takes()`, `Entry.keys`, `Entry.off`, `Item.off` | `menu_trigger`, `Entry.can_highlight()`, `Entry.shortcut`, `Entry.disabled`, `Item.disabled` | the usual words |
-| `prim` | files `focus.blood`, `root.blood` | also `shortcut.blood`, `geometry.blood`, `mark.blood`, `caret.blood`, `placement.blood` | one subject a file; nothing to change in an app |
+| `prim` | files `focus.blood`, `root.blood` | also `geometry.blood`, `mark.blood`, `caret.blood`, `placement.blood` | one subject a file; nothing to change in an app |
 
 In the kit no name changed; `kit/` only follows `prim`'s names, so take the new `kit/` with the packages.
 
@@ -154,7 +156,7 @@ none of it sees no `Root.frame`, `prim.root`, `prim.over` nor a list of layers. 
    }
    ```
 
-2. `main` is `provide { ui.WindowHost } { run("Notes", 480.0, 520.0, App {}, draw, update) }`; `run_each` is the
+2. `main` is `provide { Desktop } { run("Notes", 480.0, 520.0, App {}, draw, update) }`; `run_each` is the
    same with your own work once a turn (reading, writing, a timer). Take `prim.Root` out of your state.
 3. `draw(a, mut v, t, r)` gets the theme and the root; `update(mut a, move msg, mut r, mut c)` gets the root.
 4. One arm, `Msg.Kit { e } => …`, asks the root what was done: `r.took(e, "sort", rows)`, `r.answer(e, "sure")`.
@@ -171,6 +173,12 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `hosted`, `hosted_draw`, `hosted_frame`, `host_on` over `Hosted<App, Msg>` | the loop is written once |
 | `kit` | copy and paste done in your loop | `r.clipboard(text)`, `r.paste()`, answered by `prim.RootMsg.Pasted { text }` | `update` can ask for both |
 | `prim` | | `Rooted`, `RootMsg.Side`, `RootMsg.Pasted`, `wake_at(mut v, at)`, `Root.now()` | new: what the one call stands on |
+| `prim` | `chord(key, mods)`, `chord_on`, `key_names`, `mods_bits` | `keys.label(ks)` | shortcuts are the package `keys`; every one shown anywhere is written by the one `label` |
+| `prim` | `menu_key`, `all_key`, `copy_key`, `quote_key`, `c_key` | `keys.on(mut v, keys.ch('c', cmd: true), msg)` | they named the letters of one Ukrainian layout by hand; now every layout is right by itself |
+| `prim` | `Find { chord: .Some((key, mods)) }`, `Entry { shortcut: "⌘N" }` | `shortcut: [keys.ch('n', cmd: true)]` in both | the keys themselves: they are written for each system, and bound where the component binds them |
+| `kit` | `Row { keys: "⌘N" }` | `Row { shortcut: [keys.ch('n', cmd: true)] }` | the same |
+| `kit` | `provide { ui.WindowHost } { run(…) }` | `provide { Desktop } { run(…) }` | `run` also reads the keyboard's layout; `package.blood` takes `keys` |
+| `keys` | | the package: `ch`, `of`, `on`, `label`, `text`, `Action`, `bind`, `Map`; `shortcut_field`, `shortcut_on` in the kit | new |
 | `flow` | | `Resource.value()` | new: the value, once it is there |
 | `rx` | the package: `Reactor`, `Signal`, `Memo`, `Effect`, `Stamp` | none | an app's state is a plain struct, and what is worked out from it a plain field set where the data changes ([State](https://marrowkit.com/guides/state)). Take `rx` out of `package.blood`; an app that used `Stamp` to tell whether to draw again keeps a copy of its thirty lines |
 | `route` | `History.hold`, `land`, `held` | `History.wait(to, coming, now)`, `settle(coming, now)`, `waiting()`, with `wait_due()`, `early_at()` and `WAIT_DELAY` | a screen that waits for its data: the old one stays a second, then the new one shows what it waits for |

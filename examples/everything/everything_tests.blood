@@ -131,6 +131,30 @@ test "the save button raises a toast" {
     assert probe.shows(p.scene, "Saved") && probe.shows(p.scene, "A moment ago")
 }
 
+test "a shortcut and a sequence do their action, and a changed one is right wherever it is shown" {
+    let p = page_of("shortcuts")
+    turns(mut p)
+    p.write("g")
+    assert p.app.state.app.keys.pending == [keys.ch('g')] && probe.shows(p.scene, "G and then…")
+    p.write("i")
+    assert p.app.state.app.did == "In Inbox" && probe.shows(p.scene, "In Inbox")
+    p.click_on(.Button, "Commands, ${keys.label([keys.ch('k', cmd: true)])}")
+    turns(mut p)
+    p.chord(.Char { ch: 'j' }, ui.Mods { cmd: true })
+    turns(mut p)
+    assert !p.app.state.app.find.open && probe.shows(p.scene, "commands\tcmd+j")
+    p.send(Msg.Only { n: number_of("command") })
+    p.redraw()
+    assert probe.shows(p.scene, "Commands ${keys.label([keys.ch('j', cmd: true)])}")
+    p.chord(.Char { ch: 'j' }, ui.Mods { cmd: true })
+    assert p.app.state.app.find.open
+}
+
+test "nothing of the window's table is the system's own, or another action's" {
+    let a = App {}
+    for x in actions(a) { assert a.keys.refuses(actions(a), x.id, x.keys) == "" }
+}
+
 /// A section in a state that can be compared and put back, for probe to walk.
 @derive(Copy, Eq)
 priv struct Shown { n: u64, look: u64, dark: bool }
@@ -159,14 +183,15 @@ test "every section answers the keyboard and the pointer as people expect, in ev
 /// What the walk of every section finds in the look `l`, a line a section; "" is nothing.
 priv fn walked_in(l: u64, dark: bool) -> str {
     let faults = ""
-    for i in 0..SECTIONS.len() {
-        let key = SECTIONS[i].key
+    let every = [s.key.clone() for s in SECTIONS]
+    for s in LATER { every.push(s.key.clone()) }
+    for key in every {
         // Where the section is, as the root read it from a frame of the app.
         let at = page_of(key)
         let _ = hosted_frame(mut at.app.state, mut at.scene, 0)
         let drags: Vec<ui.Id> = [ui.key("root").child("side").child("hold").child("pane").child("grip")]
         if ON_PRESS.contains(key) { drags.push(at.app.state.root.part(key, "p")) }
-        let p = probe.open(Shown { n: i + 1, look: l, dark }, 1100.0, 760.0)
+        let p = probe.open(Shown { n: number_of(key), look: l, dark }, 1100.0, 760.0)
         let walked = p.walk(probe.Model { drags })
         if walked.report() != "" { faults = "$faults${LOOKS[l]}, $key: ${walked.report()}\n" }
     }

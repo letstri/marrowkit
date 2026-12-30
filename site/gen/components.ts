@@ -15,7 +15,7 @@ const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replac
 /** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
 const CALLED: Record<string, [string, string?]> = {
   ask: ["Question card"], command: ["Command palette"], divider: ["Dragged divider"], dock: ["Tabs in panes"], field: ["Form field"], listbox: ["List to choose from"],
-  motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], icon: ["Icons"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], suspense: ["Suspense", "What stands in the place of something still coming, and what is shown when it fails."],
+  motion: ["Animation", "What moves in the components, how fast, and what Reduce Motion stops."], icon: ["Icons"], row: ["List row"], preview: ["Small table"], attachment: ["File or picture"], shortcut: ["Shortcut field"], suspense: ["Suspense", "What stands in the place of something still coming, and what is shown when it fails."],
   tabbed: ["Tabs with panels"], theme: ["Colours and themes", "Every colour, size and font the components use, in dark and light, and how to change one."], toaster: ["Toasts"], toggles: ["Toggle buttons"], viewer: ["Image viewer"], "virtual-list": ["Very long list"],
 }
 

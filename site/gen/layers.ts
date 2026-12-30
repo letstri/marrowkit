@@ -21,7 +21,7 @@ const LAYERS: Omit<Layer, "on">[] = [
   ] },
   { id: "app", name: "Your app", line: "Your state and your screens.", parts: [{ name: "Notes", to: "/start", line: "the app the path builds" }] },
   { id: "components", name: "Components", line: "Buttons, menus, tables, drawn. You copy the files and own them.", only: "you want controls that are finished", parts: [{ name: "All components", code: "kit", to: "/components", line: "a folder in your app" }] },
-  { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging")] },
+  { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging"), pkg("keys", "shortcuts, the same on every keyboard")] },
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [
     pkg("flow", "what has to be waited for"), pkg("route", "screens, and the way back"),
   ] },

@@ -65,6 +65,8 @@ priv enum Umsg {
     Row { i: u64 }
     // in: suspense
     Again
+    // in: shortcut
+    Archive, Keys { m: keys.MapMsg }
     // end
     Kit { e: prim.RootMsg }
 }
@@ -136,12 +138,14 @@ priv struct Used {
     answer: Option<u64> = .None,
     // in: suspense
     price: flow.Resource<u64> = asked(),
+    // in: shortcut
+    keys: keys.Map = keys.Map {},
     // end
 }
 
 // at: Beside them
 // in: menu
-priv fn file_rows() -> Vec<prim.Entry> { [prim.Entry { label: "New", shortcut: "⌘N" }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }] }
+priv fn file_rows() -> Vec<prim.Entry> { [prim.Entry { label: "New", shortcut: [keys.ch('n', cmd: true)] }, prim.Entry { kind: .Rule }, prim.Entry { label: "Delete", destructive: true }] }
 priv fn papers() -> Vec<prim.Entry> { [prim.Entry { label: "A4" }, prim.Entry { label: "Letter" }] }
 // in: context-menu
 priv fn acts(_on: str) -> Vec<prim.Entry> { [prim.Entry { label: "Open" }, prim.Entry { label: "Delete", destructive: true }] }
@@ -171,6 +175,9 @@ priv fn from_today_on() -> prim.DatePicker { prim.DatePicker.new(prim.Calendar {
 // in: suspense
 /// Not there yet. The loop asks for it while `price.due(…)` says so, and answers with `resolve` or `fail`.
 priv fn asked() -> flow.Resource<u64> { flow.Resource {} }
+// in: shortcut
+/// All the window does from the keyboard.
+priv fn actions() -> Vec<keys.Action<Umsg>> { [keys.Action { id: "archive", title: "Archive", keys: [keys.ch('e', cmd: true)], send: .Some(Umsg.Archive) }] }
 // in: calendar, date-picker
 priv fn today() -> std.time.Date { std.time.Date { year: 2026, month: std.time.Month(10), day: std.time.Day(8) } }
 // end
@@ -182,6 +189,9 @@ priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
                 checkbox(mut v, "remember", "Remember me", a.remember, .Some(Umsg.Check), t)
                 // in: switch
                 switch(mut v, "online", "Online", a.online, .Some(Umsg.Online), t)
+                // in: shortcut
+                keys.bind(mut v, actions(), a.keys, { move m => Umsg.Keys { m } })
+                for x in actions() { shortcut_field(mut v, x.id, x, a.keys, t, { move m => Umsg.Keys { m } }) }
                 // in: radio-group
                 radio_group(mut v, "size", "Size", ["Small", "Medium", "Large"], a.size, t, { i => Umsg.Size { i } })
                 // in: text-field
@@ -237,7 +247,7 @@ priv fn used_draw(a: Used, mut v: ui.View<Umsg>, t: Theme, r: prim.Root) {
                 // in: textarea
                 textarea(mut v, "note", "Note", a.note, 320.0, r, t, { move m => Umsg.Note { m } }, enter: .CmdSubmits)
                 // in: command
-                v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Umsg.Commands)
+                keys.on(mut v, keys.ch('k', cmd: true), Umsg.Commands)
                 // in: combobox
                 combobox(mut v, "bird", "Bird", a.bird, 240.0, t, ComboboxOpts { placeholder: "Pick a bird" })
                 // in: table
@@ -355,6 +365,10 @@ priv fn used_update(mut a: Used, move m: Umsg, mut r: prim.Root, mut c: ui.Cmds<
         },
         // in: tabbed
         Umsg.Panel { i } => a.panel = i,
+        // in: shortcut
+        Umsg.Archive => { let _ = r.toast(.Success, "Archived", "") }
+        // It is true when the person changed one: keep a.keys.file() then, and give it to a.keys.load() as the app starts.
+        Umsg.Keys { m } => { let _ = shortcut_on(mut a.keys, move m, actions(), mut r, mut c, { move m => Umsg.Keys { m } }) }
         // in: slider
         Umsg.Volume { m } => { let _ = slider_on(mut a.volume, m, prim.PERCENT, mut r, page, "volume") }
         // in: textarea

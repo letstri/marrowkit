@@ -1,20 +1,22 @@
 namespace everything
 
 // The screen: the sections' list at the side, and every section on one page that scrolls, the
-// kit's first and then the system's. What
+// kit's first, then the system's, then the keyboard's. What
 // opens over the page is declared last, after it.
 
 /// How wide a component is drawn where it takes a width.
 priv const W: f32 = 320.0
 
 pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
-    v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, Msg.Commands)
+    keys.bind(mut v, actions(a), a.keys, { move m => Msg.Keys { m } })
     let h = v.height()
     let at = key_of(a.only)
     let system = system_sections()
     sidebar(mut v, "side", "Components", a.side, v.width(), h, r, t, { mut v, w =>
-        sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }], at, w, h, r, t) { k, i =>
-            if k == 0 { side_row(i) } else { SideRow { key: key_of(SECTIONS.len() + i + 1), row: Row { name: system[i].name.clone(), end: "${SECTIONS.len() + i + 1}" } } }
+        sidebar_list(mut v, "list", "side", a.side, [SideSection { key: "all", n: SECTIONS.len() + 1 }, SideSection { key: "system", label: "The system", n: system.len() }, SideSection { key: "later", label: "The keyboard", n: LATER.len() }], at, w, h, r, t) { k, i =>
+            if k == 0 { return side_row(i) }
+            let n = if k == 1 { SECTIONS.len() + i + 1 } else { number_of(LATER[i].key) }
+            SideRow { key: key_of(n), row: Row { name: if k == 1 { system[i].name.clone() } else { LATER[i].name.clone() }, end: "$n" } }
         }
     }, { mut v, w =>
         scroll_area(mut v, "page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: SPACE_8, pad: ui.Insets.all(SPACE_8) }, r, t) { mut v =>
@@ -28,6 +30,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
             panes(mut v, a, r, t)
             rest(mut v, a, r, t)
             for i in 0..system.len() { system_section(mut v, a, system[i], SECTIONS.len() + i + 1, t) }
+            section(mut v, "shortcuts", a.only, t) { mut v => shortcuts_draw(mut v, a, 420.0, t) }
         }
     })
 
@@ -65,12 +68,12 @@ priv fn viewer_said(_act: ViewerAct) -> Msg { Msg.Viewer }
 /// others draw nothing.
 @inline
 priv fn section(mut v: ui.View<Msg>, key: str, only: u64, t: Theme, body: |mut ui.View<Msg>| -> ()) {
-    let n = number_of(key)
+    let (n, s) = (number_of(key), section_of(key))
     if only == 0 || only == n {
         v.col(key, ui.Box { w: .Fill, gap: SPACE_3 }) { mut v =>
             prim.held_ids(mut v, key, .Parts, [("p", v.scope_id())])
-            v.text("head", "$n  ${SECTIONS[n - 1].name}", text_style(mut v, t, TEXT_SM, t.faces.strong, t.muted))
-            v.text_box("see", SECTIONS[n - 1].see, .Fill, .Hug, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted))
+            v.text("head", "$n  ${s.name}", text_style(mut v, t, TEXT_SM, t.faces.strong, t.muted))
+            v.text_box("see", s.see, .Fill, .Hug, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted))
             body(mut v)
         }
     }
@@ -157,7 +160,7 @@ priv fn openers(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
         }
     }
     section(mut v, "command", a.only, t) { mut v =>
-        button(mut v, "find", "Commands ${prim.chord(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true })}", .Some(Msg.Commands), t, kind: .Outline)
+        button(mut v, "find", "Commands ${a.keys.hint(actions(a), "commands")}", .Some(Msg.Commands), t, kind: .Outline)
     }
     section(mut v, "toasts", a.only, t) { mut v => button(mut v, "save", "Save", .Some(Msg.Save), t) }
     section(mut v, "tooltip", a.only, t) { mut v =>
@@ -201,7 +204,7 @@ priv fn lists(mut v: ui.View<Msg>, a: App, r: prim.Root, t: Theme) {
     let room = ui.Box { w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 130.0 } }
     section(mut v, "rows", a.only, t) { mut v =>
         v.col("rows", ui.Box { w: .Fixed { pt: W } }) { mut v =>
-            list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, keys: "⌘1" }, .Some(Msg.Pressed { name: "Row 1" }), W, t)
+            list_row(mut v, 0, Row { name: "The one lit", detail: "a detail", lit: true, shortcut: [keys.ch('1', cmd: true)] }, .Some(Msg.Pressed { name: "Row 1" }), W, t)
             list_row(mut v, 1, Row { name: "Another", detail: "a detail", end: "3 files" }, .Some(Msg.Pressed { name: "Row 2" }), W, t)
             list_row(mut v, 2, Row { name: "One that cannot be taken", live: false }, .None, W, t)
         }
