@@ -8,7 +8,13 @@ function Pack-Part {
   $manifest = Get-Content -Raw (Join-Path $at 'package.blood')
   $git = { git -c user.name=proof -c user.email=proof@localhost @args }
   "dist/`nbuild/`n.blood/`n" | Set-Content (Join-Path $tree '.gitignore') -NoNewline
-  Step 'the stand-in is a repository' { git init -q -b main .; git config core.autocrlf false; git config core.safecrlf false; git add -A; & $git commit -qm 'the stand-in' } $tree
+  Step 'the stand-in is a repository' { git init -q -b main .; git config core.autocrlf false; git config core.safecrlf false } $tree
+  Step 'its ./marrow is a program on every system' {
+    blood run stand.ship.main -- launcher
+    if ($LASTEXITCODE) { throw 'it was not written' }
+    git add -A $tree; & $git commit -qm 'the stand-in'
+    Is 'its mode in git' ((git ls-files -s marrow) -split ' ')[0] '100755'
+  } $at 15
   foreach ($r in @('41', '0.1.0'), @('42', '0.1.1')) {
     $to = Join-Path $env:RUNNER_TEMP "packed-$($r[0])"
     $manifest -replace 'version: "0.1.0"', "version: `"$($r[1])`"" | Set-Content (Join-Path $at 'package.blood') -NoNewline
