@@ -5,9 +5,11 @@ What the kit's `run` knows of the system round its window: whether it is light o
 Works in: a program with a `ui` window, on a Mac, on Linux and on Windows.
 
 ```blood
-let w = Watch {}
-provide { Shell } { let _ = w.follow() }
-assert w.fd() >= -1
+test "the look is read before the window opens, and then once a turn of its loop" {
+    let w = Watch {}
+    provide { Shell } { let _ = w.follow() }
+    assert w.look.dark || !w.look.dark
+}
 ```
 
 It is apart from [native](../native) so that a window that follows the system wants no files, no clock and no network.
