@@ -61,6 +61,8 @@ different. These public names changed, each because the old one misled or was no
 | `native` | `no_tray()`, `no_shortcut(keys)` | `tray(.None)`, `shortcut(keys, .None)`; else `tray(.Some(…))`, `shortcut(keys, .Some(…))` | one call each, as `awake` and `progress` |
 | `native` | `recent(path)` | gone | only an app with an Open Recent menu of its own could use it |
 | `native` | `Event.NotShown { id, why }` | `Event.NotShown { id, why, settings }` | says when `note_settings` is the way out |
+| `native` | `keep_secret(name, text, send, ask)` | one more, `store`: `.Shared` or `.Own` | `.Own` is a keyring of the app's own on Linux, which asks for its password at each use |
+| `native` | `turn(…)` | it needs `std.sys.Random` too | it seals the secrets of an app in Flatpak or Snap |
 | `prim` | `switches(v, on)` | `v.describe_switch(on)` | Blood 0.0.26's `ui` does it for any node |
 | `prim` | `event_of(v)`, `v.on_input(…)`, `pass_on(v, was)` | `hears(v, …)` | one call adds a handler after the node's first (Blood 0.0.26) |
 | `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
