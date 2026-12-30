@@ -1,0 +1,111 @@
+namespace chrome
+
+// The two halves that can be asked here: a Mac's names, and the words of the bus. A window's top is held by
+// proof/chrome.sh, and the desktop of Linux by proof/desktop.sh.
+
+test "an appearance says in its name whether it is dark and whether its contrast is increased" {
+    assert named("NSAppearanceNameAqua") == Look {} && named("") == Look {}
+    assert named("NSAppearanceNameDarkAqua") == Look { dark: true }
+    assert named("NSAppearanceNameAccessibilityAqua") == Look { contrast: true }
+    assert named("NSAppearanceNameAccessibilityDarkAqua") == Look { dark: true, contrast: true }
+}
+
+test "the system is asked, and a second time it is no other" {
+    provide { Shell } {
+        let w = Watch {}
+        assert !w.follow() && w.begun
+        assert !w.follow()
+    }
+}
+
+test "only a Mac's page that goes up to the edge lies under a bar" {
+    provide { Shell } {
+        assert bar_room(false) == 0.0
+        if std.os.target() is .MacOs { assert bar_room(true) >= 22.0 && bar_room(true) <= 40.0 } else { assert bar_room(true) == 0.0 }
+        // A window that is not there is left alone.
+        let f = Frame {}
+        f.fit(77, true, (0.0, 0.0, 0.0))
+        assert f.top == 0.0
+    }
+}
+
+test "the bus is where the session says" {
+    assert address_path("unix:path=/run/user/1000/bus,guid=ab", "/run/user/1000") == "/run/user/1000/bus"
+    assert address_path("", "/run/user/7") == "/run/user/7/bus"
+    assert address_path("unix:abstract=/tmp/x", "/run/user/7") == "" && address_path("", "") == ""
+}
+
+/// An answer to the call `to`: the number `n` in two wrappings, as the portal gives it.
+priv fn answer(to: u32, n: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for b in [108u8, 2, 1, 1] { out.push_byte(b) }
+    for x in [12u32, 9, 0] { out.push_u32_le(x) }
+    for b in [5u8, 1, 117, 0] { out.push_byte(b) }
+    out.push_u32_le(to)
+    for b in [8u8, 1, 103, 0, 1, 118, 0] { out.push_byte(b) }
+    out.put_u32_le(12, (out.len() - 16).to_u32())
+    pad(mut out, 8)
+    for b in [1u8, 118, 0, 1, 117, 0, 0, 0] { out.push_byte(b) }
+    out.push_u32_le(n)
+    out.into_vec()
+}
+
+test "an answer is told by the number of its call, and cut short it is no message" {
+    let m = answer(7, 1)
+    assert length(m) == Length.Whole { n: m.len() } && answers(m) == 7
+    assert std.bytes.load_u32_le(m, m.len() - 4) == 1
+    for n in 0..m.len() { assert length(m[0..n]) == Length.Part }
+    let other = m.clone()
+    other[0] = 66
+    assert length(other) == Length.Bad
+    // A field that says it is longer than the message is read no further.
+    let long = m.clone()
+    long[18] = 115
+    long[21] = 255
+    assert answers(long) == 0
+}
+
+test "a call has its fields, and its texts after them" {
+    let c = call(3, Far { to: "a.b", path: "/a", face: "a.b" }, "Read", ["x", "yy"]).into_vec()
+    assert length(c) == Length.Whole { n: c.len() } && answers(c) == 0 && says(c, "Read") && !says(c, "Write")
+    assert std.bytes.load_u32_le(c, 8) == 3 && c.len() % 8 == 7
+}
+
+test "the bus's own words end where its messages begin" {
+    assert words_end(std.bytes.of_str("DATA\r\nOK 12ab\r\nl")) == .Some(15)
+    assert words_end(std.bytes.of_str("DATA\r\nOK 12")) is .None
+}
+
+/// Follows until the look is `to`, as a loop does that sleeps on the descriptor.
+priv fn until(mut w: Watch, to: Look) -> bool needs { Shell } {
+    for _ in 0..20u64 {
+        if w.look == to { return true }
+        if w.fd() < 0 || !line_ready(w.fd(), 500) { return false }
+        let _ = w.follow()
+    }
+    false
+}
+
+// Only in proof/desktop.sh, on a desktop that is played (NATIVE_DESKTOP).
+test "a desktop of Linux says how it looks, and says it again when the person changes it" {
+    provide { Shell } {
+        if !(std.os.target() is .Linux) || (Shell.env(c"NATIVE_DESKTOP") ?? "").is_empty() { return }
+        let w = Watch {}
+        let _ = w.follow()
+        assert w.fd() >= 0 && w.look == Look {}
+        let hand = Far { to: "org.freedesktop.portal.Desktop", path: "/org/freedesktop/portal/desktop", face: "com.example.Hand" }
+        for (name, value, look) in [("color-scheme", "1", Look { dark: true }), ("contrast", "1", Look { dark: true, contrast: true }), ("contrast", "0", Look { dark: true }), ("color-scheme", "2", Look {}), ("color-scheme", "0", Look {})] {
+            line_call(mut w.line, hand, "Set", [name.clone(), value.clone()])
+            // The answer to the hand comes first.
+            assert until(mut w, look)
+        }
+        // A new window has it from the start.
+        line_call(mut w.line, hand, "Set", ["color-scheme", "1"])
+        assert until(mut w, Look { dark: true })
+        let next = Watch {}
+        let _ = next.follow()
+        assert next.look == Look { dark: true }
+        line_call(mut w.line, hand, "Set", ["color-scheme", "0"])
+        assert until(mut w, Look {})
+    }
+}

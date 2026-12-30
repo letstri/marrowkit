@@ -15,7 +15,7 @@ heard = open(sys.argv[1], "w", buffering=1)
 PORTAL = "org.freedesktop.portal."
 DESKTOP = "/org/freedesktop/portal/desktop"
 APP = "com.example.notes"
-state = {"dark": 0, "battery": False, "network": 70, "handles": 0}
+state = {"dark": 0, "battery": False, "network": 70, "handles": 0, "contrast": 0}
 
 
 def plain(v):
@@ -77,6 +77,17 @@ class Portal(dbus.service.Object):
     @method(PORTAL + "Settings", "as", "a{sa{sv}}")
     def ReadAll(self, names):
         return {"org.freedesktop.appearance": {"color-scheme": dbus.UInt32(state["dark"]), "accent-color": dbus.Struct((1.0, 0.0, 0.2), signature="ddd")}}
+
+    @method(PORTAL + "Settings", "ss", "v")
+    def Read(self, space, name):
+        # As the portal has it, in one wrapping more than is needed.
+        return dbus.UInt32(state["dark" if name == "color-scheme" else name], variant_level=2)
+
+    @method("com.example.Hand", "ss", "")
+    def Set(self, name, value):
+        """The person changes a setting."""
+        state["dark" if name == "color-scheme" else name] = int(value)
+        tell(person, DESKTOP, PORTAL + "Settings", "SettingChanged", "ssv", "org.freedesktop.appearance", name, dbus.UInt32(int(value)))
 
     @method(PORTAL + "FileChooser", "ssa{sv}", "o")
     def OpenFile(self, parent, title, how):

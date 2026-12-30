@@ -28,6 +28,9 @@ pub struct SideRow {
     aside: str = ""
 }
 
+/// What a Mac's three buttons take of a window's top, from its left edge.
+const LIGHTS: f32 = 78.0
+
 /// The padding around a sidebar's rows.
 const SIDE_PAD: f32 = SPACE_2
 
@@ -54,6 +57,9 @@ pub struct SidebarOpts {
 /// keys move it, Home and End go to its limits, and Enter or a double click hides the sidebar and shows
 /// it again. In a window too narrow for both it opens over the page. While hidden, none of it is drawn,
 /// and the values in it stay.
+///
+/// In a window whose page goes up to a Mac's edge (`RunOpts.to_top`) `side` begins below the three buttons, on the same paper:
+/// what fills it is `h - t.now.top` high.
 @inline
 pub fn sidebar<Msg: prim.Rooted + std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
@@ -117,7 +123,7 @@ pub fn sidebar<Msg: prim.Rooted + std.Clone + std.Storable>(
                         v.decorative()
                     }
                     if shown {
-                        v.col("side", ui.Box { w: .Fixed { pt: inner - HAIRLINE }, h: .Fill }) { mut v => side(mut v, inner - HAIRLINE) }
+                        v.col("side", ui.Box { w: .Fixed { pt: inner - HAIRLINE }, h: .Fill, pad: ui.Insets { top: if h >= v.height() { t.now.top } else { 0.0 } } }) { mut v => side(mut v, inner - HAIRLINE) }
                         v.row("edge", ui.Box {
                             w: .Fill,
                             h: .Fill,
@@ -190,18 +196,27 @@ pub fn sidebar_page<Msg>(mut v: ui.View<Msg>, key: str, at: str, body: |mut ui.V
 
 /// The button that hides and shows the sidebar `of`, for a title bar. `w` is the page's width. To do the
 /// same from a shortcut: `r.set("side", !(r.value<bool>("side") ?? true))`.
-pub fn sidebar_button<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, of: str, name: str, w: f32, r: prim.Root, t: Theme) {
+pub fn sidebar_button<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, of: str, name: str, w: f32, r: prim.Root, t: Theme) { sidebar_toggle(mut v, key, of, name, w, r, t, .Icon) }
+
+priv fn sidebar_toggle<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, of: str, name: str, w: f32, r: prim.Root, t: Theme, size: ButtonSize) {
     let s = r.side_named(of)
     let shown = s.shown(w)
-    button(mut v, key, if shown { "Hide $name" } else { "Show $name" }, .Some(side_msg<Msg>(of, prim.SidebarMsg.Toggle { narrow: s.narrow(w) }, .None)), t, symbol: "sidebar.left", kind: .Ghost, size: .Icon)
+    button(mut v, key, if shown { "Hide $name" } else { "Show $name" }, .Some(side_msg<Msg>(of, prim.SidebarMsg.Toggle { narrow: s.narrow(w) }, .None)), t, symbol: "sidebar.left", kind: .Ghost, size: size)
 }
 
 /// The bar over the page beside the sidebar `of`: the button that hides and shows it, then `title`, which says
 /// what the page is and is a heading to a screen reader. `name` is what the sidebar holds ("notes"), `w` the
 /// window's width.
 pub fn sidebar_bar<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, of: str, name: str, title: str, w: f32, r: prim.Root, t: Theme) {
-    v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: H_BAR }, gap: SPACE_4, align: .Center, pad: ui.Insets { left: SPACE_4, right: SPACE_8 } }) { mut v =>
-        sidebar_button(mut v, "toggle", of, name, w, r, t)
+    // On a Mac whose page goes up to the edge it is in line with the window's three buttons, and beside them where the
+    // sidebar is not under them. It keeps clear of them by the motion the sidebar comes and goes with.
+    let s = r.side_named(of)
+    let beside = s.shown(w) && !s.narrow(w)
+    let top = t.now.top
+    let clear = goes(mut v, "clear", if top > 0.0 && !beside { LIGHTS } else { SPACE_4 }, BOUNCE)
+    let pad = if v.rtl() { ui.Insets { left: SPACE_4, right: if top > 0.0 { LIGHTS } else { SPACE_8 } } } else { ui.Insets { left: clear, right: SPACE_8 } }
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: H_BAR }, gap: SPACE_4, align: .Center, pad: ui.Insets { bottom: if top > 0.0 { std.f32.max(0.0, H_BAR - top) } else { 0.0 }, ..pad } }) { mut v =>
+        sidebar_toggle(mut v, "toggle", of, name, w, r, t, if top > 0.0 { .IconSm } else { .Icon })
         v.text("title", title, text_style(mut v, t, TEXT_MD, t.faces.strong, t.ink))
         v.describe_heading()
     }

@@ -262,3 +262,44 @@ test "sidebar: a page that is not shown is not built, and what was set in it is 
     k_rest(mut p)
     assert k_value<bool>(p, "on one") == .Some(true)
 }
+
+/// A window whose page is a sidebar, `way` its state: "mac" goes up to the edge of a Mac's.
+priv fn bar_draw(s: Kt, mut v: ui.View<Km>, plain: Theme) {
+    let t = Theme { now: Now { top: if s.way == "mac" { 32.0 } else { 0.0 }, ..plain.now }, ..plain }
+    sidebar(mut v, "side", "Notes", s.w, S_H, s.root, t, { mut v, w =>
+        sidebar_list(mut v, "list", "side", [SideSection { key: "all", n: s.n }], "a0", w, S_H - t.now.top, s.root, t) { _k, i => SideRow { key: "a$i", row: Row { name: "Note $i" } } }
+    }, { mut v, _w => sidebar_bar(mut v, "side", "notes", "Groceries", s.w, s.root, t) })
+}
+priv fn bar_open(way: str, w: f32) -> probe.Page<Kt, Km> { k_open(Kt { draw: bar_draw, w, n: 100, way: way.clone(), bare: true }, w, S_H) }
+priv fn bar_at() -> ui.Id { sidebar_main(k_page(), "side").child("bar") }
+priv fn bar_toggle(p: probe.Page<Kt, Km>) -> ui.Rect { p.scene.rect_of(bar_at().child("toggle")) ?? ui.Rect.zero() }
+
+test "sidebar_bar: its button hides and shows the sidebar, and its title is a heading beside it" {
+    let p = bar_open("", 800.0)
+    assert (p.scene.rect_of(bar_at()) ?? ui.Rect.zero()).h == H_BAR
+    assert probe.shows(p.scene, "Groceries") && probe.describe(p.scene, bar_at().child("title")).contains("heading")
+    let shown = bar_toggle(p)
+    assert shown.h == H_CONTROL && shown.y + shown.h / 2.0 == H_BAR / 2.0 && shown.x == s_w(p) + SPACE_4
+    p.click(p.get(.Button, "Hide notes").id)
+    k_rest(mut p)
+    assert !s_shows(p) && bar_toggle(p).x == SPACE_4
+    p.click(p.get(.Button, "Show notes").id)
+    k_rest(mut p)
+    assert s_shows(p)
+}
+
+test "sidebar_bar: under a Mac's three buttons it is in line with them and never below them" {
+    let p = bar_open("mac", 800.0)
+    let top = 32.0f32
+    // The paper of the sidebar goes up to the edge, and what is on it begins below.
+    let side = p.scene.rect_of(k_side().child("hold").child("pane")) ?? ui.Rect.zero()
+    let list = p.scene.rect_of(s_under().child("list")) ?? ui.Rect.zero()
+    assert side.y == 0.0 && list.y == top && list.y + list.h == S_H
+    let on = bar_toggle(p)
+    assert on.y + on.h / 2.0 == top / 2.0 && on.x == s_w(p) + SPACE_4
+    // With no sidebar under them, or one that lies over a narrow page, the bar's own button is beside them.
+    p.click(p.get(.Button, "Hide notes").id)
+    k_rest(mut p)
+    assert bar_toggle(p).x == LIGHTS && bar_toggle(p).y == on.y
+    assert bar_toggle(bar_open("mac", 360.0)).x == LIGHTS
+}

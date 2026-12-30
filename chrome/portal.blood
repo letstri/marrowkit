@@ -1,0 +1,220 @@
+namespace chrome
+
+// The look on Linux: what the desktop's portal says, over the bus of the person's session. The bus's own language is
+// spoken here, no more of it than two questions and one signal need, so an app needs no library for it.
+//
+// The questions are asked at once and answered whenever the desktop likes: one that is slow to start does not
+// hold the window back for longer than `SOON`, and its answer is a change like any other.
+
+/// The line to the bus.
+priv struct Line {
+    fd: i32 = -1,
+    /// What came and is no whole message yet.
+    part: Vec<u8> = [],
+    serial: u32 = 0,
+    /// The numbers of the last two questions.
+    dark: u32 = 0,
+    contrast: u32 = 0,
+    /// How many of them wait for an answer.
+    open: u64 = 0,
+}
+
+/// How long the window waits for the first answers, in ms.
+priv const SOON: i32 = 500
+
+priv fn portal_look(mut l: Line, first: bool, was: Look) -> Look needs { Shell } {
+    let look = was
+    if first {
+        l = line_open(address_path(Shell.env(c"DBUS_SESSION_BUS_ADDRESS") ?? "", Shell.env(c"XDG_RUNTIME_DIR") ?? ""))
+        if l.fd < 0 { return look }
+        line_ask(mut l)
+        let until = std.perf.now_ns() + SOON.to_u64() * 1_000_000
+        while l.fd >= 0 && l.open > 0 {
+            let now = std.perf.now_ns()
+            if now >= until || !line_ready(l.fd, ((until - now) / 1_000_000 + 1).to_i32()) { break }
+            line_read(mut l, mut look)
+        }
+        return look
+    }
+    if l.fd >= 0 && line_ready(l.fd, 0) { line_read(mut l, mut look) }
+    look
+}
+
+/// The socket an address such as `unix:path=/run/user/1000/bus,guid=…` names, or the usual one of the session.
+priv fn address_path(address: str, session: str) -> str {
+    for one in address.split(";") {
+        if !one.starts_with("unix:") { continue }
+        for part in one["unix:".len()..one.len()].clone().split(",") { if part.starts_with("path=") { return part["path=".len()..part.len()].clone() } }
+    }
+    if session.is_empty() || !address.is_empty() { "" } else { "$session/bus" }
+}
+
+/// Connects, and says hello. The socket itself says who this is, so nothing is told.
+priv fn line_open(path: str) -> Line needs { Shell } {
+    // A path of a socket has 107 bytes at most.
+    if path.is_empty() || path.len() > 107 { return Line {} }
+    // AF_UNIX, and SOCK_STREAM with SOCK_CLOEXEC.
+    let fd = Shell.socket(1, 1 | 0o2000000, 0)
+    if fd < 0 { return Line {} }
+    let to = std.bytes.Bytes.new()
+    to.push_byte(1)
+    to.push_byte(0)
+    to.push_str(path)
+    to.push_byte(0)
+    let l = Line { fd }
+    if Shell.connect(fd, to, to.len().to_u32()) != 0 { line_close(mut l); return l }
+    line_put(mut l, std.bytes.of_str("\0AUTH EXTERNAL\r\nDATA\r\nBEGIN\r\n"))
+    // Its words are two lines, DATA and OK; what follows is messages.
+    while l.fd >= 0 {
+        if words_end(l.part) is .Some(end) { l.part = l.part[end..l.part.len()].to_vec(); break }
+        if !line_ready(l.fd, SOON) || !line_take(mut l) { line_close(mut l) }
+    }
+    let bus = Far { to: "org.freedesktop.DBus", path: "/org/freedesktop/DBus", face: "org.freedesktop.DBus" }
+    line_call(mut l, bus, "Hello", [])
+    line_call(mut l, bus, "AddMatch", ["type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged',arg0='org.freedesktop.appearance'"])
+    l
+}
+
+/// Where the words of the bus end: after the line that begins with OK.
+priv fn words_end(b: [u8]) -> Option<u64> {
+    let from: u64 = 0
+    for i in 0..b.len() {
+        if b[i] != 10 { continue }
+        if i > from + 1 && b[from] == 79 && b[from + 1] == 75 { return .Some(i + 1) }
+        from = i + 1
+    }
+    .None
+}
+
+priv fn line_close(mut l: Line) needs { Shell } {
+    if l.fd >= 0 { let _ = Shell.close(l.fd) }
+    l = Line {}
+}
+
+/// Whether something has come within `ms`. A line that is gone is ready too, and then reads nothing.
+priv fn line_ready(fd: i32, ms: i32) -> bool needs { Shell } {
+    // C's `pollfd`: the descriptor, then what is asked of it, POLLIN.
+    let one: Vec<u64> = [fd.cast_unsigned().to_u64() | 1 << 32]
+    Shell.poll(mut one, 1, ms) > 0
+}
+
+/// Takes what has come. False when the line is gone.
+priv fn line_take(mut l: Line) -> bool needs { Shell } {
+    let into: Vec<u8> = Vec.filled(4096, 0u8)
+    let n = Shell.take(l.fd, mut into, 0)
+    if n <= 0 { return false }
+    l.part.append_move(into[0..n.to_u64()].to_vec())
+    true
+}
+
+priv fn line_put(mut l: Line, bytes: [u8]) needs { Shell } {
+    // MSG_NOSIGNAL: a bus that is gone is an answer, and not the end of the program.
+    if l.fd >= 0 && Shell.put(l.fd, bytes, 0x4000) != bytes.len().to_i64() { line_close(mut l) }
+}
+
+priv fn line_ask(mut l: Line) needs { Shell } {
+    l.dark = line_setting(mut l, "color-scheme")
+    l.contrast = line_setting(mut l, "contrast")
+    l.open = 2
+}
+priv fn line_setting(mut l: Line, name: str) -> u32 needs { Shell } {
+    let portal = Far { to: "org.freedesktop.portal.Desktop", path: "/org/freedesktop/portal/desktop", face: "org.freedesktop.portal.Settings" }
+    line_call(mut l, portal, "Read", ["org.freedesktop.appearance", name.clone()])
+    l.serial
+}
+
+priv fn line_read(mut l: Line, mut look: Look) needs { Shell } {
+    if !line_take(mut l) { line_close(mut l); return }
+    while l.fd >= 0 {
+        let n = match length(l.part) { .Whole { n } => n, .Part => return, .Bad => { line_close(mut l); return } }
+        let m = l.part[0..n].to_vec()
+        l.part = l.part[n..l.part.len()].to_vec()
+        // 2 is an answer, 3 an error and 4 a signal.
+        let to = answers(m)
+        if to != 0 && (to == l.dark || to == l.contrast) {
+            l.open = if l.open > 0 { l.open - 1 } else { 0 }
+            // The answer is one number, however it is wrapped, so it is what the message ends with.
+            let n = if m[1] == 2 { std.bytes.load_u32_le(m, m.len() - 4) } else { 0 }
+            if to == l.dark { look.dark = n == 1 } else { look.contrast = n == 1 }
+        }
+        if m[1] == 4 && says(m, "SettingChanged") { line_ask(mut l) }
+    }
+}
+
+// Messages.
+
+/// Where a call goes: the service, its object, and which of the object's faces.
+priv struct Far { to: str, path: str, face: str }
+
+/// Sends a call with texts for its arguments.
+priv fn line_call(mut l: Line, there: Far, member: str, args: Vec<str>) needs { Shell } {
+    l.serial += 1
+    line_put(mut l, call(l.serial, there, member, args))
+}
+
+priv fn call(serial: u32, there: Far, member: str, args: Vec<str>) -> std.bytes.Bytes {
+    let body = std.bytes.Bytes.new()
+    for a in args { put_text(mut body, a) }
+    let out = std.bytes.Bytes.new()
+    // "l" for the byte order, a call, no flags, the protocol's version; the last number is the length of the fields.
+    for b in [108u8, 1, 0, 1] { out.push_byte(b) }
+    for n in [body.len().to_u32(), serial, 0] { out.push_u32_le(n) }
+    // A field is its number, its type and its value: "o" the path, "s" the rest.
+    for f in [(1u8, 111u8, there.path.clone()), (2, 115, there.face.clone()), (3, 115, member.clone()), (6, 115, there.to.clone())] {
+        pad(mut out, 8)
+        for b in [f.0, 1, f.1, 0] { out.push_byte(b) }
+        put_text(mut out, f.2)
+    }
+    if !args.is_empty() {
+        // The types of the body: "s" for each. Its own type is "g", whose length is one byte.
+        pad(mut out, 8)
+        for b in [8u8, 1, 103, 0, args.len().to_u8()] { out.push_byte(b) }
+        for _ in args { out.push_byte(115) }
+        out.push_byte(0)
+    }
+    out.put_u32_le(12, (out.len() - 16).to_u32())
+    pad(mut out, 8)
+    out.push_bytes(body)
+    out
+}
+
+priv fn pad(mut out: std.bytes.Bytes, step: u64) { while out.len() % step != 0 { out.push_byte(0) } }
+priv fn put_text(mut out: std.bytes.Bytes, s: str) {
+    pad(mut out, 4)
+    out.push_u32_le(s.len().to_u32())
+    out.push_str(s)
+    out.push_byte(0)
+}
+
+@derive(Copy, Eq, Show)
+priv enum Length { Part, Bad, Whole { n: u64 } }
+
+/// How long the message at the start of `b` is. One of the other byte order, or past a megabyte, is not the bus's.
+priv fn length(b: [u8]) -> Length {
+    if b.len() < 16 { return .Part }
+    let n = (16 + std.bytes.load_u32_le(b, 12).to_u64() + 7) / 8 * 8 + std.bytes.load_u32_le(b, 4).to_u64()
+    if b[0] != 108 || n > 1 << 20 { return .Bad }
+    if b.len() < n { .Part } else { .Whole { n } }
+}
+
+/// The number of the call that the message `m` answers, or 0. Fields are read no further than they go.
+priv fn answers(m: [u8]) -> u32 {
+    let end = std.num.min(16 + std.bytes.load_u32_le(m, 12).to_u64(), m.len())
+    let at: u64 = 16
+    while at + 8 <= end {
+        let (field, kind) = (m[at], m[at + 2])
+        if m[at + 1] != 1 { return 0 }
+        let size = if kind == 103 { m[at + 4].to_u64() + 6 } else if kind == 117 { 8 } else { std.bytes.load_u32_le(m, at + 4).to_u64() + 9 }
+        if at + size > end { return 0 }
+        if field == 5 && kind == 117 { return std.bytes.load_u32_le(m, at + 4) }
+        at = (at + size + 7) / 8 * 8
+    }
+    0
+}
+
+/// Whether the text `word` stands in the message.
+priv fn says(m: [u8], word: str) -> bool {
+    let w = std.bytes.of_str(word)
+    for i in 0..m.len() { if i + w.len() <= m.len() && m[i..i + w.len()] == w { return true } }
+    false
+}
