@@ -24,14 +24,18 @@ priv fn four_numbers(version: str) -> str {
     std.text.join(n, ".")
 }
 
-/// Puts the app's folder aside, which Windows allows only once nothing runs from it: the person is asked to close the app.
-priv fn freed(name: str, what: str) -> str {
+/// Puts the app's folder aside once none of its programs runs, and asks the person to close the app until then. Windows lets a folder be
+/// renamed under a running program, but not that program be written to, so each is opened as if to write.
+priv fn freed(name: str, what: str, programs: Vec<str>) -> str {
+    let tried = ""
+    for p in programs { tried.push("  $${If} $${FileExists} \"$$INSTDIR\\current\\$p.exe\"\n    FileOpen $$0 \"$$INSTDIR\\current\\$p.exe\" a\n    $${If} $${Errors}\n      Goto open\n    $${EndIf}\n    FileClose $$0\n  $${EndIf}\n") }
     "  again:
   ClearErrors
-  $${If} $${FileExists} \"$$INSTDIR\\current\\*.*\"
+$tried  $${If} $${FileExists} \"$$INSTDIR\\current\\*.*\"
     RMDir /r \"$$INSTDIR\\previous\"
     Rename \"$$INSTDIR\\current\" \"$$INSTDIR\\previous\"
     $${If} $${Errors}
+      open:
       MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"$name is open. Close it to $what it.\" /SD IDCANCEL IDRETRY again
       SetErrorLevel 2
       Quit
@@ -48,6 +52,8 @@ fn nsis_script(app: App, f: Facts, from: str, icon: str, out: str, signer: str) 
     let run = "$$INSTDIR\\current\\${f.exe}.exe"
     let maker = nsis_text(if app.linux.maker.is_empty() { app.name.clone() } else { app.linux.maker.split("<")[0].trim().clone() })
     let least = f.min_os.split(".")
+    let programs: Vec<str> = [f.exe.clone()]
+    for h in app.helpers { programs.push(h.name.clone()) }
     let kinds = ""
     let gone = ""
     for s in app.schemes {
@@ -64,7 +70,7 @@ fn nsis_script(app: App, f: Facts, from: str, icon: str, out: str, signer: str) 
     }
     let list = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$id"
     let pictured = if icon.is_empty() { "" } else { "Icon \"${backslashes(icon)}\"\nUninstallIcon \"${backslashes(icon)}\"\n" }
-    let signed = if signer.is_empty() { "" } else { "!uninstfinalize '\"${backslashes(signer)}\" \"%1\"' = 0\n" }
+    let signed = if signer.is_empty() { "" } else { "!uninstfinalize 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"${backslashes(signer)}\" \"%1\"' = 0\n" }
     "Unicode true
 ManifestDPIAware true
 ManifestSupportedOS all
@@ -105,7 +111,7 @@ Function .onInit
 FunctionEnd
 
 Section
-${freed(name, "install")}  SetOutPath \"$$INSTDIR\\current\"
+${freed(name, "install", programs)}  SetOutPath \"$$INSTDIR\\current\"
   File /r \"${backslashes(from)}\\*.*\"
   SetOutPath \"$$INSTDIR\"
   RMDir /r \"$$INSTDIR\\previous\"
@@ -170,7 +176,7 @@ Function .onInstFailed
 FunctionEnd
 
 Section Uninstall
-${freed(name, "remove")}  SetOutPath \"$$TEMP\"
+${freed(name, "remove", programs)}  SetOutPath \"$$TEMP\"
   RMDir /r \"$$INSTDIR\\previous\"
   Delete \"$$INSTDIR\\uninstall.exe\"
   RMDir \"$$INSTDIR\"

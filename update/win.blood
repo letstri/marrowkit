@@ -13,7 +13,7 @@ namespace update
 const LIST: str = "files"
 const SEALED: str = "seal"
 
-const NO_SYSTEM: str = "Updates need curl.exe and tar.exe, which Windows brings, and one of them is not there."
+const NO_SYSTEM: str = "Updates need curl.exe, which Windows brings, and it is not there."
 
 priv fn windows() -> bool { std.os.target() == .Windows }
 
@@ -239,34 +239,45 @@ priv fn may_change(above: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     made
 }
 
-/// How many bytes the files of a zip take, by `tar -tv` of it. `.None` when it holds something that is no file and no folder.
-fn weight_of(said: str) -> Option<u64> {
-    let all = 0u64
-    for line in said.split("\n") {
-        if line.trim().is_empty() { continue }
-        if !line.starts_with("-") && !line.starts_with("d") { return .None }
-        let w = line.trim().split(" ").filter(|x| !x.is_empty())
-        if w.len() < 6 { return .None }
-        all += std.num.min(std.num.parse_u64(w[4]) ?? return .None, 4 * ZIP_MOST)
+/// What of a zip that holds `<Name>/current` lies under "current", or "" for a folder's own entry. `.None` for a name that would be written
+/// anywhere else, or that Windows has another meaning for.
+fn placed(path: str, name: str) -> Option<str> {
+    let p = path.split("/")
+    if p.len() < 3 || p[0] != name || p[1] != "current" || path.contains("\\") || path.contains(":") { return .None }
+    for i in 0..p.len() {
+        if p[i].is_empty() && i == p.len() - 1 { return .Some("") }
+        if p[i].is_empty() || p[i].ends_with(".") || p[i].ends_with(" ") || std.bytes.of_str(p[i]).any(|b| b < 32) { return .None }
     }
-    .Some(all)
+    .Some(std.text.join(p.slice(2, p.len()), "/"))
 }
 
-/// `unpack`, on Windows: the zip holds `<Name>/current`, which is put as "fresh/current".
-priv fn win_unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let tar = system32("tar.exe")
-    let (code, said) = ran([tar.clone(), "-tvf", zip.clone()])
-    if code != 0 { return ODD.clone() }
-    let size = weight_of(said) ?? return ODD.clone()
-    if size > 4 * ZIP_MOST { return ODD.clone() }
+/// `unpack`, on Windows: the zip holds `<Name>/current`, which is put as "fresh/current". Windows' own tar cannot read a name with a
+/// letter that is not in the machine's code page.
+priv fn win_unpack(h: Here, rule: str, f: Feed, from: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let most = 4 * ZIP_MOST
+    let o = zip.Options { max_archive_bytes: ZIP_MOST, max_entry_bytes: most, max_inflated_bytes: most, max_inflate_bytes: most }
+    let all = try { zip.Archive.from_bytes_with(std.sys.Fs.read(from)?, o)? } catch { std.sys.IoError { .. } => return ODD.clone(), _ => return ODD.clone() }
+    let files = zip.Archive.entries(all)
+    if files.is_empty() { return ODD.clone() }
+    let name = files[0].path.split("/")[0].clone()
+    let size = 0u64
+    for e in files { size += e.uncompressed_size; if placed(e.path, name) is .None { return ODD.clone() } }
     if room(h) < size { return NO_ROOM.clone() }
     let new = "${h.dir}/fresh"
     gone(new)
-    let made = try { std.sys.Fs.create_dir_mode(new, 448)?; std.sys.Fs.create_dir_mode("${new}/zip", 448)?; true } catch { std.sys.IoError { .. } => false }
-    if !made || !does([tar, "-xf", zip.clone(), "-C", "${new}/zip"]) { return if room(h) < size { NO_ROOM.clone() } else { ODD.clone() } }
-    let top = listed("${new}/zip")
-    if top.len() != 1 || listed("${new}/zip/${top[0]}") != ["current"] || !moved_soon("${new}/zip/${top[0]}/current", "${new}/current") { return ODD.clone() }
-    gone("${new}/zip")
+    let made = try { std.sys.Fs.create_dir_mode(new, 448)?; true } catch { std.sys.IoError { .. } => false }
+    if !made { return ODD.clone() }
+    for i in 0..files.len() {
+        let rest = placed(files[i].path, name) ?? continue
+        if rest.is_empty() { continue }
+        let to = "${new}/current/${rest}"
+        let wrote = try {
+            std.sys.Fs.make_dir_all(to[0..to.rfind("/") ?? 0])?
+            std.sys.Fs.write(to, zip.Archive.bytes_at(all, i, o)?)?
+            true
+        } catch { std.sys.IoError { .. } => false, _ => return ODD.clone() }
+        if !wrote { return if room(h) < size { NO_ROOM.clone() } else { ODD.clone() } }
+    }
     let app = laid(h, "fresh")
     if app.is_empty() { return ODD.clone() }
     if sealed(h, app, rule, Of { version: f.version.clone(), build: f.build.clone() }) { "" } else { UNSIGNED.clone() }

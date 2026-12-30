@@ -72,15 +72,12 @@ pub fn main() -> u8 {
     Step "release $version, build $number, which is $how" { blood run stand.ship.main -- build --build-number $number --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/'); Get-ChildItem $dist | ForEach-Object { '{0,9} {1}' -f $_.Length, $_.Name } } $at 15
   }
   Release '41' '0.1.0'; Release '42' '0.1.1'; Release '43' '0.1.2' 'crash'; Release '44' '0.1.3'
-  Step 'the zip has every file by its name, as Windows'' own tar reads it' {
-    $from = Join-Path $env:RUNNER_TEMP 'stand-41'; $into = Join-Path $env:RUNNER_TEMP 'stand-read'; $tar = "$env:SystemRoot\System32\tar.exe"
+  Step 'the zip has every file by its name' {
+    $from = Join-Path $env:RUNNER_TEMP 'stand-41'; $into = Join-Path $env:RUNNER_TEMP 'stand-read'
     New-Item -ItemType Directory -Force $into | Out-Null; $zip = (Get-Item "$from/*.zip").FullName
-    & $tar --version
-    foreach ($way in @(), @('--options', 'zip:hdrcharset=UTF-8')) { Push-Location $from; & $tar -a @way -c -f "$into/by-tar.zip" 'Stand In'; "tar that writes [$way] ends with 0x$('{0:x}' -f $LASTEXITCODE)"; Pop-Location }
-    & $tar -tvf $zip; if ($LASTEXITCODE -ne 0) { throw "tar cannot list it: 0x$('{0:x}' -f $LASTEXITCODE)" }
-    & $tar -xf $zip -C $into; if ($LASTEXITCODE -ne 0) { throw "tar cannot read it: 0x$('{0:x}' -f $LASTEXITCODE)" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $into)
     $names = { param($top) (Get-ChildItem (Join-Path $top 'Stand In') -Recurse -File -Force | ForEach-Object { $_.FullName.Substring("$top".Length) } | Sort-Object) -join "`n" }
-    Is 'its files' (& $names $into) (& $names $from); $global:LASTEXITCODE = 0
+    Is 'its files' (& $names $into) (& $names $from)
   }
   $of = @{}; foreach ($n in 41..44) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
   $feed = 'latest-windows-x64.json'
@@ -88,6 +85,14 @@ pub fn main() -> u8 {
   $setup = { param($n) (Get-ChildItem $of[$n] -Filter *.exe | Select-Object -First 1).FullName }
   $mine = Join-Path $env:APPDATA "$id\mine.txt"; New-Item -ItemType Directory -Force (Split-Path $mine) | Out-Null; 'mine' | Set-Content $mine
 
+  Step 'the host is there, and is asked as the updater asks it' {
+    Serve $of['42']; Start-Sleep 2; "it runs: $(-not $net.HasExited)"; $curl = "$env:SystemRoot\System32\curl.exe"
+    $words = '-q', '--fail', '--location', '--max-redirs', '5', '--proto', '=http', '--proto-redir', '=http', '--connect-timeout', '20', '--speed-limit', '1', '--speed-time', '60', '--max-filesize', '1000000', '--output', (Join-Path $env:RUNNER_TEMP 'asked.json'), '--url', "http://127.0.0.1:$port/$feed", '--max-time', '60'
+    & $curl @words; "with all of the environment: $LASTEXITCODE"
+    $few = [Diagnostics.ProcessStartInfo]::new($curl); $words | ForEach-Object { $few.ArgumentList.Add($_) }; $few.UseShellExecute = $false; $few.RedirectStandardError = $true
+    foreach ($n in @($few.Environment.Keys)) { if ($n -notin 'SystemRoot', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA') { [void]$few.Environment.Remove($n) } }
+    $p = [Diagnostics.Process]::Start($few); $p.StandardError.ReadToEnd(); $p.WaitForExit(); Is 'with the updater''s' $p.ExitCode 0; $global:LASTEXITCODE = 0
+  }
   Step 'it installs for the person alone' {
     $r = Start-Process (& $setup '41') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0
     Is 'build' (Build-Of) 41
@@ -162,8 +167,8 @@ pub fn main() -> u8 {
   # A stand-in for the company that signs: a certificate made here, which this runner is told to trust.
   $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=A maker for a test' -CertStoreLocation Cert:\CurrentUser\My
   $trusted = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine'); $trusted.Open('ReadWrite'); $trusted.Add($cert); $trusted.Close()
-  $signer = Join-Path $env:RUNNER_TEMP 'a signer.cmd'
-  "@powershell.exe -NoProfile -Command `"`$s = Set-AuthenticodeSignature -LiteralPath '%~1' -HashAlgorithm SHA256 -Certificate (Get-Item Cert:\CurrentUser\My\$($cert.Thumbprint)); if (`$s.Status -ne 'Valid') { exit 1 }`"" | Set-Content $signer
+  $signer = Join-Path $env:RUNNER_TEMP 'a signer.ps1'
+  "param(`$file)`n`$s = Set-AuthenticodeSignature -LiteralPath `$file -HashAlgorithm SHA256 -Certificate (Get-Item Cert:\CurrentUser\My\$($cert.Thumbprint))`nif (`$s.Status -ne 'Valid') { `$s.StatusMessage; exit 1 }" | Set-Content $signer
   $env:MARROW_WINDOWS_SIGNER = $signer -replace '\\', '/'; Release '45' '0.1.4'; $env:MARROW_WINDOWS_SIGNER = ''; $of['45'] = Join-Path $env:RUNNER_TEMP 'stand-45'
   Step 'with a signer, the app, its installer and its uninstaller have the certificate''s signature' {
     $r = Start-Process (& $setup '45') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0
