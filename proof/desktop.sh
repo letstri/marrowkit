@@ -41,7 +41,10 @@ blood build examples/everything -o "$XDG_RUNTIME_DIR/everything" >/dev/null
 app=$!
 for _ in $(seq 100); do gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.NameHasOwner com.example.marrowkit-everything | grep -q true && break; sleep 0.1; done
 sleep 1
-[ "$(gdbus call --session --timeout 2 -d com.example.marrowkit-everything -o /com/example/marrowkit_everything -m org.freedesktop.Application.Open "[\"file:///tmp/a.md\"]" "{}")" = "()" ] && echo "desktop: the window took a file from another copy"
-grep -q "^0 - - 1100 760" ~/.local/share/com.example.marrowkit-everything/windows && echo "desktop: the window is kept as it was"
+# proved <what> <command...>: the command holds within ten seconds.
+proved() { what=$1; shift; for _ in $(seq 50); do if "$@" 2>/dev/null; then echo "desktop: $what"; return; fi; sleep 0.2; done; echo "desktop: not so: $what" >&2; exit 1; }
+taken() { [ "$(gdbus call --session --timeout 2 -d com.example.marrowkit-everything -o /com/example/marrowkit_everything -m org.freedesktop.Application.Open "[\"file:///tmp/a.md\"]" "{}")" = "()" ]; }
+proved "the window took a file from another copy" taken
+proved "the window is kept as it was" grep -q "^0 - - 1100 760" ~/.local/share/com.example.marrowkit-everything/windows
 sh proof/desktop/title_bar.sh "$app"
 '
