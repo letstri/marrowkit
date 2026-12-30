@@ -1,46 +1,13 @@
 # Tasks
 
-A task list, to read and to start an app from. What it does is apart from how it looks: `core.blood` names no window,
-so its tests need none.
+A task list to read, and what `marrow new` starts your app from.
 
-Read the files in this order:
-
-| File | What it holds |
-| --- | --- |
-| `core.blood` | the app itself: the screens and their addresses (`route`), the tasks, the draft and how many are left as plain fields, what can happen (`Act`), what is then done outside (`Effect`), and what each screen shows (`ListVm`, `OneVm`) |
-| `screens.blood` | the two screens, made of the kit's components; they compute nothing |
-| `panels.blood` | what stands beside the screens and over them: the lists at the side, the command menu (Cmd+K), a task's own menu (a secondary press) and the day it is due; each may be taken out |
-| `app.blood` | the window around them: where the app is (`route.History`), whether the file is read (`flow.Resource`), focus and toasts (`prim.Root`), the theme |
-| `store.blood` | the tasks as a file, read as a message and written when an effect says they changed |
-| `main.blood` | the window loop: read the file when it is due, write it, give `prim.Root` its frame |
-| `core_tests.blood` | what the core does with each message |
-| `app_tests.blood` | the window's tests, which type and press as a person does (`probe`) |
-| `specimens_tests.blood` | holds every component to the same behaviour (`probe`) |
-| `gallery.blood`, `aligned_tests.blood`, `site.blood`, `site_tests.blood` | the kit's components in one window, that window and the app's written to files (`snap`), and their tests; an app needs none of them |
-| `ship.blood`, `icon.png`, `marrow` | what it is as an application, its icon, and the command that builds it: `./marrow build` |
-| `kit/` | its own copy of the kit, as any app has |
-
-From the repository's root:
-
-```text
-blood pkg lock
-blood test examples/tasks               # its tests, and the kit's
-blood run tasks.main                    # the window
-blood run tasks.main -- --site dist     # its frames as static HTML, in dist/
+```sh
+blood run tasks.main
+blood test examples/tasks
 ```
 
-In a copy of its own (below) `blood run` alone is enough. The first `blood pkg lock` needs the
-network, to fetch Blood's own packages.
+Read `core.blood` first: it is the app with no window. Then `screens.blood` draws it, `app.blood` puts a window around it, `store.blood`
+keeps it in a file and `main.blood` runs the loop. `core_tests.blood` and `app_tests.blood` show how each is tested.
 
-The tasks are kept in `.tasks/tasks.json` in the folder it runs in, and by the application in its folder in
-`Library/Application Support`.
-
-## Starting from it
-
-`marrow new myapp` makes a copy with a name, an icon, a workflow and a lock of its own, and with the components it uses alone. The gallery and the
-static frames stay here.
-
-## The static frames
-
-Nothing on them presses. They are set in a fixed-width font, which the
-frames were measured for, so the words fit their boxes; in the window the system's font is used.
+`gallery.blood`, `specimens_tests.blood`, `aligned_tests.blood` and `site.blood` try the whole kit; an app needs none of them.

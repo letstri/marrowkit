@@ -1,6 +1,6 @@
 ---
 title: All components
-line: Look up a component here. To put the first ones in an app, follow the path.
+line: Unstyled primitives for native desktop apps. The behaviour is ours, the look is yours.
 section: Overview
 order: 30
 ---

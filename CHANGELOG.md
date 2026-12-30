@@ -39,6 +39,10 @@ system's own. Nothing of a pixel look, a brand or a font comes with it any more.
   `Turn.bars` and `Turn.still` take what `native` knows of the person's settings.
 - **`run`** takes `RunOpts.theme` (`light` is gone), and `turn.theme` changes it while the app runs.
 
+- **Fewer names to learn**: what an app calls is `pub` and documented, about a third of what it was. The rest can still be named, as an
+  app with a loop of its own does (`prim.Popup`, `prim.layers`, the kit's `_with` forms), but is not promised. `edit` and `snap` are inner.
+- **The documents** moved: each README is short, and what it held is in `docs/`.
+
 | Old | New |
 |---|---|
 | `t.body`, `t.surface`, `t.input` | `t.paper`, `t.paper`, `t.surface` |

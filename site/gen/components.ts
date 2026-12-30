@@ -23,6 +23,8 @@ const CALLED: Record<string, [string, string?]> = {
 const FOUNDATIONS = ["theme", "motion", "icon"]
 /** What every component stands on is no one's, whoever's example calls it first. */
 const UNDER = ["theme", "motion"]
+/** Which of a file's components what is of none of them stands with, where it is not the first. */
+const HOME: Record<string, string> = { "kit/panel.blood": "menu" }
 
 // A file with nothing public is only for the other components.
 const kitFiles = sources("kit").filter((f) => items(f).length)
@@ -38,7 +40,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
     UNDER.includes(stem(f.file)) ? stem(f.file) : (shown.filter((s) => f.name === s.own || f.name.startsWith(s.own + "_")).sort((a, b) => b.name.length - a.name.length)[0]
       ?? shown.find((s) => new RegExp(`\\b${f.name}\\(`).test(s.body)))?.name
   // What no component claims stands with the first component of its file, or with the file.
-  const home = new Map(kitFiles.map((f) => [f, shown.find((s) => s.name === stem(f))?.name ?? fns.filter((i) => i.file === f).map(ownerOf).find(Boolean) ?? stem(f)]))
+  const home = new Map(kitFiles.map((f) => [f, HOME[f] ?? shown.find((s) => s.name === stem(f))?.name ?? fns.filter((i) => i.file === f).map(ownerOf).find(Boolean) ?? stem(f)]))
   const of = Map.groupBy(kit, (i) => (i.kind === "fn" && !i.name.includes(".") && ownerOf(i)) || home.get(i.file)!)
 
   for (const n of Object.keys(CALLED)) if (!of.has(n) && !shown.some((s) => s.name === n)) throw new Error(`gen/components.ts: there is no ${n} to call "${CALLED[n][0]}"`)

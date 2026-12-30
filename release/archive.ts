@@ -144,7 +144,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 // Written by release/archive.ts, which makes the archive this is the sum of.
 
 /// The SHA-256 of the archive \`marrow new\` and \`marrow add\` copy from.
-pub const KIT_SUM: str = "${sum}"
+const KIT_SUM: str = "${sum}"
 `)
     const to = join(root, "dist/kit", sum + ".tar")
     mkdirSync(dirname(to), { recursive: true })

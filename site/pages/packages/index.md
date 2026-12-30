@@ -17,9 +17,7 @@ A package is ready-made code your app calls. Blood fetches it, and you never edi
 | [The app's own files](/packages/native): its pictures, sounds and fonts | `native` | once you build the app |
 | [The Mac or Linux around it](/system): menus, notifications, passwords, files | `native` | when the app needs one of them |
 | [Updates](/packages/update): the app updates itself | `update` | once other people have it |
-| [Text with undo](/packages/edit) | `edit` | only to change a text outside a field |
 | [Test a window](/packages/probe): press, type, read | `probe` | to test your windows |
-| [Picture of a window](/packages/snap) in a file | `snap` | for documents and tests |
 
 The buttons, menus and tables are not packages. They are files copied into your app, so that you can change them: [Components](/components). The command that builds, signs and packs is [marrow](/marrow).
 
@@ -51,4 +49,4 @@ A menu, for example, is made of three of them. A right click opens this one:
 
 ## Known limits
 
-{{include README.md#Known limits}}
+{{include docs/PACKAGES.md#Known limits}}

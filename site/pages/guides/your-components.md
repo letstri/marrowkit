@@ -19,4 +19,4 @@ writes no style. One that takes a body is `@inline`.
 
 ## What holds for every component
 
-{{include kit/README.md#What holds for every component}}
+{{include docs/KIT.md#What holds for every component}}

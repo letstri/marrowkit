@@ -49,8 +49,9 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 5. **Every `blood` block in a README compiles.** `check.sh` reads a block by its first line:
    `namespace x` makes it a file of an app of its own, depending on every package (a `main`
    that opens no window is run and must exit 0); `Package {` is the consumer's manifest, of
-   which the root README has one; anything else is a test file of that README's own package,
-   written as it would stand in `readme_tests.blood`. Fence what is only a fragment as `blood fragment`, and a
+   which docs/PACKAGES.md has one; anything else is a test file of that README's own package,
+   written as it would stand in `readme_tests.blood`. The documents of docs/ are read the same way, docs/PRIM.md as
+   prim's. Fence what is only a fragment as `blood fragment`, and a
    command as `sh`: the site colours both.
 6. **Lint is silent.** `blood lint` prints nothing for the packages and the examples (their copies of the kit aside). An advice
    answered on purpose is listed in `blood-lint.json`, with the reason in the type's comment.
@@ -87,15 +88,17 @@ The sources are meant to be read by someone who knows React and TypeScript and l
   (`prim.tooltip(mut v, "Save")`, `prim.autofocus(mut v)`): what `aria-*` and `data-*`
   attributes are on the web. The general ones are in `prim/mark.blood`; a mark that belongs to one behaviour is in that
   behaviour's file.
+- **`pub` is what an app's author calls**: it is documented, and kept. What the kit, a test or an app with a loop of its own needs
+  besides has no mark: Blood lets them name it, the documentation leaves it out, and it may change. `check.sh` counts the first.
 - **No reformatting for its own sake**, and no change of a public name without its row in
   `CHANGELOG.md`.
 
 ## A new package
 
 Make its folder with a `package.blood` (name, the repository's version, its dependencies by
-name), its sources and tests, and a README with one block. Add it to `all/package.blood` (with
+name), its sources and tests, and a README: a line of what it does for an app, one program under 15 lines, what it needs of the others, and a link; the rest is a document in docs/ or a page of the site. Add it to `all/package.blood` (with
 the `caps` it needs, which a consumer then allows), to its test, to the table in
-`README.md`, to rule 1 above and to `workspace.blood`.
+`docs/PACKAGES.md`, to rule 1 above and to `workspace.blood`.
 
 ## How a component is called
 

@@ -29,6 +29,6 @@ Where a sound of yours is, both when you run the app from its source and when it
 
 ## Limits
 
-{{include native/README.md#Its own files}}
+{{include docs/NATIVE.md#Its own files}}
 
 {{every native}}

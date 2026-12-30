@@ -31,4 +31,3 @@ It asks for the name and the identifier, and writes `ship.blood` and `./marrow`.
 |---|---|
 | [`route`](/packages/route) | addresses, and the way back |
 | [`flow`](/packages/flow) | small files, other programs, what has to be fetched |
-| [`edit`](/packages/edit) | a text with a caret and undo |

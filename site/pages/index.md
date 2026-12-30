@@ -1,6 +1,6 @@
 ---
-title: Unstyled primitives for native desktop apps.
-line: The behaviour is ours, the look is yours.
+title: Native desktop apps in Blood, from the first window to the first release.
+line: Take one library, or take them all.
 section: Home
 order: 0
 ---
