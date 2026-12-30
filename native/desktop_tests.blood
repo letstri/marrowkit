@@ -24,211 +24,225 @@ fn heard(file: str, line: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
     false
 }
 
+// A program of Windows links nothing of a Linux desktop, so there the tests that reach one are empty.
+
 test "a desktop does what an app asks, and tells it what the person did" {
-    let file = provide { std.sys.Host } { stand_in() }
-    assert file.is_empty() || file.starts_with("/")
-    if file.is_empty() { return }
-    provide { std.sys.Host, Desk } {
-        let s = open<str>("com.example.notes")
-        // The test program itself is started with a word.
-        s.own.given = Given {}
-        assert s.fds().len() == 2 && s.facts.accent == .Some((255u8, 0u8, 51u8)) && !s.facts.dark && s.facts.online && !s.facts.battery && !s.facts.name.is_empty()
+    if std.os.target() is .Windows {} else {
+        let file = provide { std.sys.Host } { stand_in() }
+        assert file.is_empty() || file.starts_with("/")
+        if file.is_empty() { return }
+        provide { std.sys.Host, Desk } {
+            let s = open<str>("com.example.notes")
+            // The test program itself is started with a word.
+            s.own.given = Given {}
+            assert s.fds().len() == 2 && s.facts.accent == .Some((255u8, 0u8, 51u8)) && !s.facts.dark && s.facts.online && !s.facts.battery && !s.facts.name.is_empty()
 
-        s.notify(Note<str> { id: "a", title: "Press", text: "1 < 2 & so on", buttons: [Button<str> { title: "Reply", send: "reply" }, Button<str> { title: "Later", send: "later" }] })
-        assert until(mut s, ["later"]) == ["later"]
-        assert heard(file, "notify [0, 'Press', '1 &lt; 2 &amp; so on', ['0', 'Reply', '1', 'Later'], {'desktop-entry': 'com.example.notes', 'suppress-sound': True}]")
-        // The same id takes the first one's place.
-        s.notify(Note<str> { id: "a", title: "Again", sound: true, press: .Some("pressed") })
-        s.take_back("a")
-        let _ = until(mut s, [])
-        assert heard(file, "notify [1, 'Again', '', ['default', ''], {'desktop-entry': 'com.example.notes', 'sound-name': 'message-new-instant'}]") && heard(file, "close [1]")
+            s.notify(Note<str> { id: "a", title: "Press", text: "1 < 2 & so on", buttons: [Button<str> { title: "Reply", send: "reply" }, Button<str> { title: "Later", send: "later" }] })
+            assert until(mut s, ["later"]) == ["later"]
+            assert heard(file, "notify [0, 'Press', '1 &lt; 2 &amp; so on', ['0', 'Reply', '1', 'Later'], {'desktop-entry': 'com.example.notes', 'suppress-sound': True}]")
+            // The same id takes the first one's place.
+            s.notify(Note<str> { id: "a", title: "Again", sound: true, press: .Some("pressed") })
+            s.take_back("a")
+            let _ = until(mut s, [])
+            assert heard(file, "notify [1, 'Again', '', ['default', ''], {'desktop-entry': 'com.example.notes', 'sound-name': 'message-new-instant'}]") && heard(file, "close [1]")
 
-        // One to come waits here, on a clock of its own that wakes the loop. One taken back never comes.
-        s.notify(Note<str> { id: "b", title: "In a second", after_s: 1 })
-        s.notify(Note<str> { id: "c", title: "Never", after_s: 1 })
-        let _ = turn(mut s, [], |move e| .Some("$e"))
-        assert s.fds().len() == 4 && !read_or_empty(file).contains("In a second")
-        s.take_back("c")
-        // Nothing is said meanwhile: this waits its two seconds out.
-        assert until(mut s, ["nothing"], 2).is_empty() && s.fds().len() == 2 && s.asked.is_empty()
-        assert heard(file, "'In a second'") && !read_or_empty(file).contains("'Never'")
+            // One to come waits here, on a clock of its own that wakes the loop. One taken back never comes.
+            s.notify(Note<str> { id: "b", title: "In a second", after_s: 1 })
+            s.notify(Note<str> { id: "c", title: "Never", after_s: 1 })
+            let _ = turn(mut s, [], |move e| .Some("$e"))
+            assert s.fds().len() == 4 && !read_or_empty(file).contains("In a second")
+            s.take_back("c")
+            // Nothing is said meanwhile: this waits its two seconds out.
+            assert until(mut s, ["nothing"], 2).is_empty() && s.fds().len() == 2 && s.asked.is_empty()
+            assert heard(file, "'In a second'") && !read_or_empty(file).contains("'Never'")
 
-        s.open_files(Pick { kinds: ["md"], several: true }, "open")
-        s.save_file(Save { name: "x.md" }, "save")
-        assert until(mut s, ["open"]) == ["open"] && s.files == ["/home/me/a b.md", "/home/me/c.md"]
-        assert until(mut s, ["save"]) == ["save"] && s.files.is_empty() && s.asked.is_empty()
-        assert heard(file, "'filters': [['.md', [[0, '*.[mM][dD]']]]]") && heard(file, "save [{'current_name': 'x.md'}]")
+            s.open_files(Pick { kinds: ["md"], several: true }, "open")
+            s.save_file(Save { name: "x.md" }, "save")
+            assert until(mut s, ["open"]) == ["open"] && s.files == ["/home/me/a b.md", "/home/me/c.md"]
+            assert until(mut s, ["save"]) == ["save"] && s.files.is_empty() && s.asked.is_empty()
+            assert heard(file, "'filters': [['.md', [[0, '*.[mM][dD]']]]]") && heard(file, "save [{'current_name': 'x.md'}]")
 
-        s.tray(.Some(Tray<str> { icon: "/opt/notes.png", tip: "Notes", items: [item("New", "", "new"), item("Quit", "", "quit")], press: .Some("pressed") }))
-        assert until(mut s, ["quit", "pressed"]) == ["quit", "pressed"]
-        assert heard(file, "tray [{'Title': 'Notes', 'IconName': '/opt/notes.png', 'ItemIsMenu': False, 'Menu': '/MenuBar', 'Status': 'Active'}]")
-        assert heard(file, "menu [[0, {'children-display': 'submenu'}, [[1, {'label': 'New'}, []], [2, {'label': 'Quit'}, []]]]]")
+            s.tray(.Some(Tray<str> { icon: "/opt/notes.png", tip: "Notes", items: [item("New", "", "new"), item("Quit", "", "quit")], press: .Some("pressed") }))
+            assert until(mut s, ["quit", "pressed"]) == ["quit", "pressed"]
+            assert heard(file, "tray [{'Title': 'Notes', 'IconName': '/opt/notes.png', 'ItemIsMenu': False, 'Menu': '/MenuBar', 'Status': 'Active'}]")
+            assert heard(file, "menu [[0, {'children-display': 'submenu'}, [[1, {'label': 'New'}, []], [2, {'label': 'Quit'}, []]]]]")
 
-        s.shortcut("cmd+shift+space", .Some("called"))
-        assert until(mut s, ["called"]) == ["called"]
-        assert heard(file, "'preferred_trigger': 'CTRL+SHIFT+space'")
+            s.shortcut("cmd+shift+space", .Some("called"))
+            assert until(mut s, ["called"]) == ["called"]
+            assert heard(file, "'preferred_trigger': 'CTRL+SHIFT+space'")
 
-        s.awake(.Some("Exporting"))
-        s.awake(.None)
-        s.browse("https://example.com/a")
-        s.browse("javascript:alert(1)")
-        s.reveal("/tmp/a b")
-        s.badge("3")
-        s.progress(.Some(0.5))
-        assert until(mut s, ["Event.Failed { what: browse, with: javascript:alert(1) }"]).len() == 1
-        for line in ["inhibit [4, {'reason': 'Exporting'}]", "sleep again", "browse ['https://example.com/a']", "reveal [['file:///tmp/a%20b']]", "'count': 3, 'count-visible': True", "'progress': 0.5, 'progress-visible': True"] { assert heard(file, line) }
+            s.awake(.Some("Exporting"))
+            s.awake(.None)
+            s.browse("https://example.com/a")
+            s.browse("javascript:alert(1)")
+            s.reveal("/tmp/a b")
+            s.badge("3")
+            s.progress(.Some(0.5))
+            assert until(mut s, ["Event.Failed { what: browse, with: javascript:alert(1) }"]).len() == 1
+            for line in ["inhibit [4, {'reason': 'Exporting'}]", "sleep again", "browse ['https://example.com/a']", "reveal [['file:///tmp/a%20b']]", "'count': 3, 'count-visible': True", "'progress': 0.5, 'progress-visible': True"] { assert heard(file, line) }
 
-        // What this desktop does not have is said once, and what was asked is answered all the same.
-        s.menus([])
-        s.attention()
-        s.attention()
-        s.paste_files("files")
-        let lacked = until(mut s, ["files"])
-        assert lacked == ["Event.Unavailable { what: menus }", "Event.Unavailable { what: attention }", "Event.Unavailable { what: files on the clipboard }", "files"]
+            // What this desktop does not have is said once, and what was asked is answered all the same.
+            s.menus([])
+            s.attention()
+            s.attention()
+            s.paste_files("files")
+            let lacked = until(mut s, ["files"])
+            assert lacked == ["Event.Unavailable { what: menus }", "Event.Unavailable { what: attention }", "Event.Unavailable { what: files on the clipboard }", "files"]
 
-        // A second copy finds the one that runs, and only then ends.
-        assert first("com.example.nobody") && !first_with("com.example.other", ["/tmp/x"]) && heard(file, "other [['file:///tmp/x']]")
-        assert !first_with("com.example.other", [])
-        let news = until(mut s, ["Event.Slept", "Event.Woke", "Event.Changed", "Event.Opened { files: [/tmp/x y.md], links: [notes://open/3] }"])
-        assert news.len() >= 4 && s.facts.dark && s.facts.battery && !s.facts.online && heard(file, "handed over")
-        s.close()
-        assert s.fds().is_empty()
+            // A second copy finds the one that runs, and only then ends.
+            assert first("com.example.nobody") && !first_with("com.example.other", ["/tmp/x"]) && heard(file, "other [['file:///tmp/x']]")
+            assert !first_with("com.example.other", [])
+            let news = until(mut s, ["Event.Slept", "Event.Woke", "Event.Changed", "Event.Opened { files: [/tmp/x y.md], links: [notes://open/3] }"])
+            assert news.len() >= 4 && s.facts.dark && s.facts.battery && !s.facts.online && heard(file, "handed over")
+            s.close()
+            assert s.fds().is_empty()
+        }
     }
 }
 
 fn first_with(id: str, files: Vec<str>) -> bool needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } { linux_first(id, Given { files: files.clone() }) }
 
 test "a desktop's own store keeps secrets, and says when it is locked" {
-    let on = !provide { std.sys.Host } { stand_in() }.is_empty()
-    assert !on || std.os.target() is .Linux
-    if !on { return }
-    provide { std.sys.Host, Desk } {
-        let id = "com.example.notes"
-        assert secret(id, "token") == .Absent && drop_secret(id, "token") == .Dropped
-        assert keep_secret(id, "token", "päss\nword") == .Kept && secret(id, "token") == .Is { text: "päss\nword" }
-        assert keep_secret(id, "token", "two") == .Kept && secret(id, "token") == .Is { text: "two" }
-        assert secret(id, "other") == .Absent && secret("com.example.b", "token") == .Absent
-        let b = person_bus()
-        assert asked_of(mut b, call(far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), "Lock", [.List { of: "o", items: [Var.Path { s: "/org/freedesktop/secrets/collection/login" }] }])) is .Some(_)
-        bus_close(mut b)
-        assert secret(id, "token") == .Locked && keep_secret(id, "token", "three") == .Locked && drop_secret(id, "token") == .Locked
-        // With `ask` the keyring puts up its own dialog, and what was asked is answered once the person has typed the password.
-        let s = open<str>(id)
-        s.own.given = Given {}
-        s.secret("token", "read", true)
-        // The desktop tells the test beside this one things meanwhile, which are heard here too.
-        assert until(mut s, ["read"], 60).contains("read")
-        assert s.secret_answer == .Is { text: "two" }
+    if std.os.target() is .Windows {} else {
+        let on = !provide { std.sys.Host } { stand_in() }.is_empty()
+        assert !on || std.os.target() is .Linux
+        if !on { return }
+        provide { std.sys.Host, Desk } {
+            let id = "com.example.notes"
+            assert secret(id, "token") == .Absent && drop_secret(id, "token") == .Dropped
+            assert keep_secret(id, "token", "päss\nword") == .Kept && secret(id, "token") == .Is { text: "päss\nword" }
+            assert keep_secret(id, "token", "two") == .Kept && secret(id, "token") == .Is { text: "two" }
+            assert secret(id, "other") == .Absent && secret("com.example.b", "token") == .Absent
+            let b = person_bus()
+            assert asked_of(mut b, call(far(SECRETS, SECRETS_AT, "org.freedesktop.Secret.Service"), "Lock", [.List { of: "o", items: [Var.Path { s: "/org/freedesktop/secrets/collection/login" }] }])) is .Some(_)
+            bus_close(mut b)
+            assert secret(id, "token") == .Locked && keep_secret(id, "token", "three") == .Locked && drop_secret(id, "token") == .Locked
+            // With `ask` the keyring puts up its own dialog, and what was asked is answered once the person has typed the password.
+            let s = open<str>(id)
+            s.own.given = Given {}
+            s.secret("token", "read", true)
+            // The desktop tells the test beside this one things meanwhile, which are heard here too.
+            assert until(mut s, ["read"], 60).contains("read")
+            assert s.secret_answer == .Is { text: "two" }
 
-        // One kept apart is in a store of the app's own, whose password the person chooses. It is locked whenever it is not used.
-        s.secret_answer = .Absent
-        s.keep_secret("pin", "1234", "kept", true, .Own)
-        assert until(mut s, ["kept"], 60).contains("kept") && s.secret_answer == .Kept
-        assert secret(id, "pin") == .Locked && keep_secret(id, "pin", "5") == .Locked && drop_secret(id, "pin") == .Locked
-        // What another program of this person's gets of it.
-        let spy = person_bus()
-        let held = secrets_held(mut spy, id, "pin") ?? []
-        assert held.len() == 1 && held[0].locked && !held[0].own.is_empty()
-        let session = secret_session(mut spy)
-        assert asked_of(mut spy, call(far(SECRETS, held[0].path, "org.freedesktop.Secret.Item"), "GetSecret", [Var.Path { s: session }])) is .None
-        s.secret("pin", "read pin", true)
-        assert until(mut s, ["read pin"], 60).contains("read pin") && s.secret_answer == .Is { text: "1234" } && secret(id, "pin") == .Locked
-        // One that was with the others does not stay behind there, and dropping it leaves none.
-        assert keep_secret(id, "late", "old") == .Kept
-        s.keep_secret("late", "new", "moved", true, .Own)
-        assert until(mut s, ["moved"], 60).contains("moved") && s.secret_answer == .Kept
-        assert (secrets_held(mut spy, id, "late") ?? []).len() == 1 && secret(id, "late") == .Locked
-        s.drop_secret("late", "dropped", true)
-        assert until(mut s, ["dropped"], 60).contains("dropped") && s.secret_answer == .Dropped && secret(id, "late") == .Absent
-        bus_close(mut spy)
-        // A secret is there while its message is, and gone after it.
-        s.keep_secret("one", "1", "kept")
-        s.secret("one", "read")
-        assert until(mut s, ["kept"]).contains("kept") && s.secret_answer == .Kept
-        assert until(mut s, ["read"]).contains("read") && s.secret_answer == .Is { text: "1" }
-        let _ = turn(mut s, [], |move e| .Some("$e"))
-        assert s.secret_answer == .Absent
-        s.close()
+            // One kept apart is in a store of the app's own, whose password the person chooses. It is locked whenever it is not used.
+            s.secret_answer = .Absent
+            s.keep_secret("pin", "1234", "kept", true, .Own)
+            assert until(mut s, ["kept"], 60).contains("kept") && s.secret_answer == .Kept
+            assert secret(id, "pin") == .Locked && keep_secret(id, "pin", "5") == .Locked && drop_secret(id, "pin") == .Locked
+            // What another program of this person's gets of it.
+            let spy = person_bus()
+            let held = secrets_held(mut spy, id, "pin") ?? []
+            assert held.len() == 1 && held[0].locked && !held[0].own.is_empty()
+            let session = secret_session(mut spy)
+            assert asked_of(mut spy, call(far(SECRETS, held[0].path, "org.freedesktop.Secret.Item"), "GetSecret", [Var.Path { s: session }])) is .None
+            s.secret("pin", "read pin", true)
+            assert until(mut s, ["read pin"], 60).contains("read pin") && s.secret_answer == .Is { text: "1234" } && secret(id, "pin") == .Locked
+            // One that was with the others does not stay behind there, and dropping it leaves none.
+            assert keep_secret(id, "late", "old") == .Kept
+            s.keep_secret("late", "new", "moved", true, .Own)
+            assert until(mut s, ["moved"], 60).contains("moved") && s.secret_answer == .Kept
+            assert (secrets_held(mut spy, id, "late") ?? []).len() == 1 && secret(id, "late") == .Locked
+            s.drop_secret("late", "dropped", true)
+            assert until(mut s, ["dropped"], 60).contains("dropped") && s.secret_answer == .Dropped && secret(id, "late") == .Absent
+            bus_close(mut spy)
+            // A secret is there while its message is, and gone after it.
+            s.keep_secret("one", "1", "kept")
+            s.secret("one", "read")
+            assert until(mut s, ["kept"]).contains("kept") && s.secret_answer == .Kept
+            assert until(mut s, ["read"]).contains("read") && s.secret_answer == .Is { text: "1" }
+            let _ = turn(mut s, [], |move e| .Some("$e"))
+            assert s.secret_answer == .Absent
+            s.close()
+        }
     }
 }
 
 test "in a sandbox secrets are files, sealed with what the portal gives the app" {
-    let on = !provide { std.sys.Host } { stand_in() }.is_empty()
-    assert !on || std.os.target() is .Linux
-    if !on { return }
-    provide { std.sys.Host, Desk } {
-        let id = "com.example.boxed"
-        // Two runs of the app: the second is given the same secret, and opens what the first kept.
-        for again in [false, true] {
-            let s = open<str>(id)
-            s.own.given = Given {}
-            assert !s.own.linux.boxed
-            s.own.linux.boxed = true
-            if !again { s.keep_secret("token", "päss", "kept"); assert until(mut s, ["kept"]).contains("kept") && s.secret_answer == .Kept }
-            s.secret("token", "read")
-            assert until(mut s, ["read"]).contains("read") && s.secret_answer == .Is { text: "päss" } && s.own.linux.pipe < 0
-            assert box_read(s.own.linux.own_secret, id, "other") == .Absent && box_read([1; 64], id, "token") == .Refused && box_read([], id, "token") == .Locked
-            if again { s.drop_secret("token", "dropped"); assert until(mut s, ["dropped"]).contains("dropped") && box_read([], id, "token") == .Absent }
-            s.close()
+    if std.os.target() is .Windows {} else {
+        let on = !provide { std.sys.Host } { stand_in() }.is_empty()
+        assert !on || std.os.target() is .Linux
+        if !on { return }
+        provide { std.sys.Host, Desk } {
+            let id = "com.example.boxed"
+            // Two runs of the app: the second is given the same secret, and opens what the first kept.
+            for again in [false, true] {
+                let s = open<str>(id)
+                s.own.given = Given {}
+                assert !s.own.linux.boxed
+                s.own.linux.boxed = true
+                if !again { s.keep_secret("token", "päss", "kept"); assert until(mut s, ["kept"]).contains("kept") && s.secret_answer == .Kept }
+                s.secret("token", "read")
+                assert until(mut s, ["read"]).contains("read") && s.secret_answer == .Is { text: "päss" } && s.own.linux.pipe < 0
+                assert box_read(s.own.linux.own_secret, id, "other") == .Absent && box_read([1; 64], id, "token") == .Refused && box_read([], id, "token") == .Locked
+                if again { s.drop_secret("token", "dropped"); assert until(mut s, ["dropped"]).contains("dropped") && box_read([], id, "token") == .Absent }
+                s.close()
+            }
         }
     }
 }
 
 test "an app is told of a desktop that has no tray" {
-    let file = provide { std.sys.Host } { stand_in() }
-    assert file.is_empty() || file.starts_with("/")
-    if file.is_empty() { return }
-    provide { std.sys.Host, Desk } {
-        // One with nothing that keeps icons, and one that keeps them and shows none.
-        for bare in [true, false] {
-            let s = open<str>("com.example.trayless")
-            s.own.given = Given {}
-            bus_close(mut s.own.linux.bus)
-            s.own.linux.bus = if bare { bus_open("${file[0..file.rfind("/") ?? 0]}/bare") } else { machine_bus() }
-            assert s.own.linux.bus.raw >= 0
-            s.tray(.Some(Tray<str> { tip: "Notes" }))
-            assert until(mut s, ["Event.Unavailable { what: tray }"]) == ["Event.Unavailable { what: tray }"]
-            s.close()
+    if std.os.target() is .Windows {} else {
+        let file = provide { std.sys.Host } { stand_in() }
+        assert file.is_empty() || file.starts_with("/")
+        if file.is_empty() { return }
+        provide { std.sys.Host, Desk } {
+            // One with nothing that keeps icons, and one that keeps them and shows none.
+            for bare in [true, false] {
+                let s = open<str>("com.example.trayless")
+                s.own.given = Given {}
+                bus_close(mut s.own.linux.bus)
+                s.own.linux.bus = if bare { bus_open("${file[0..file.rfind("/") ?? 0]}/bare") } else { machine_bus() }
+                assert s.own.linux.bus.raw >= 0
+                s.tray(.Some(Tray<str> { tip: "Notes" }))
+                assert until(mut s, ["Event.Unavailable { what: tray }"]) == ["Event.Unavailable { what: tray }"]
+                s.close()
+            }
         }
     }
 }
 
 test "a file that starts the app at login is written, seen and taken away" {
-    let on = !provide { std.sys.Host } { stand_in() }.is_empty()
-    assert !on || std.os.target() is .Linux
-    if !on { return }
-    provide { std.sys.Host, Desk } {
-        let s = open<str>("com.example.login")
-        // The test program itself is started with a word.
-        s.own.given = Given {}
-        assert !s.facts.at_login
-        s.at_login(true)
-        assert until(mut s, ["Event.Changed"]) == ["Event.Changed"] && s.facts.at_login
-        s.at_login(false)
-        assert until(mut s, ["Event.Changed"]) == ["Event.Changed"] && !s.facts.at_login
-        s.close()
+    if std.os.target() is .Windows {} else {
+        let on = !provide { std.sys.Host } { stand_in() }.is_empty()
+        assert !on || std.os.target() is .Linux
+        if !on { return }
+        provide { std.sys.Host, Desk } {
+            let s = open<str>("com.example.login")
+            // The test program itself is started with a word.
+            s.own.given = Given {}
+            assert !s.facts.at_login
+            s.at_login(true)
+            assert until(mut s, ["Event.Changed"]) == ["Event.Changed"] && s.facts.at_login
+            s.at_login(false)
+            assert until(mut s, ["Event.Changed"]) == ["Event.Changed"] && !s.facts.at_login
+            s.close()
+        }
     }
 }
 
 test "with Wayland alone an app hears once that its own bar cannot move the window" {
-    let on = !provide { std.sys.Host } { stand_in() }.is_empty()
-    assert !on || std.os.target() is .Linux
-    if !on { return }
-    provide { std.sys.Host, Desk } {
-        let s = open<str>("com.example.wayland")
-        s.own.given = Given {}
-        // The display was looked for and there is none.
-        s.own.linux.display.tried = true
-        s.title_bar = .Hidden {}
-        let said: Vec<str> = []
-        for _ in 0..3 { said.append_move(turn(mut s, [Shown { id: 1, handle: 1, w: 800.0, h: 600.0 }], |move e| .Some("$e"))) }
-        assert said == ["Event.Unavailable { what: control of its own window without X11 }", "Event.Changed"]
-        // It keeps the bar the desktop gives it, and draws none beside it.
-        assert s.look(1).shown && !s.look(1).buttons
-        // The system's bar moves it, and asking once more is no news.
-        s.title_bar = .Shown
-        s.act(1, .Zoom)
-        assert turn(mut s, [Shown { id: 1, handle: 1, w: 800.0, h: 600.0 }], |move e| .Some("$e")).is_empty()
-        s.close()
+    if std.os.target() is .Windows {} else {
+        let on = !provide { std.sys.Host } { stand_in() }.is_empty()
+        assert !on || std.os.target() is .Linux
+        if !on { return }
+        provide { std.sys.Host, Desk } {
+            let s = open<str>("com.example.wayland")
+            s.own.given = Given {}
+            // The display was looked for and there is none.
+            s.own.linux.display.tried = true
+            s.title_bar = .Hidden {}
+            let said: Vec<str> = []
+            for _ in 0..3 { said.append_move(turn(mut s, [Shown { id: 1, handle: 1, w: 800.0, h: 600.0 }], |move e| .Some("$e"))) }
+            assert said == ["Event.Unavailable { what: control of its own window without X11 }", "Event.Changed"]
+            // It keeps the bar the desktop gives it, and draws none beside it.
+            assert s.look(1).shown && !s.look(1).buttons
+            // The system's bar moves it, and asking once more is no news.
+            s.title_bar = .Shown
+            s.act(1, .Zoom)
+            assert turn(mut s, [Shown { id: 1, handle: 1, w: 800.0, h: 600.0 }], |move e| .Some("$e")).is_empty()
+            s.close()
+        }
     }
 }
