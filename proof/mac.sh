@@ -14,7 +14,7 @@ trap 'security delete-keychain "$NATIVE_KEYCHAIN"; rm -rf "$tmp"' EXIT
 open_it() { security unlock-keychain -p proof "$NATIVE_KEYCHAIN"; }
 # Two sets of tests are two programs, each signed ad hoc by its own contents.
 open_it; blood test native/mac_tests.blood --timeout=60
-open_it; NATIVE_TRAY="$PWD/examples/everything/tray.png" blood test native --timeout=60 >"$tmp/second" 2>&1 || { cat "$tmp/second"; exit 1; }
+open_it; NATIVE_TRAY="$PWD/examples/everything/tray.png" blood test native --timeout=60 --show-output >"$tmp/second" 2>&1 || { cat "$tmp/second"; exit 1; }
 cat "$tmp/second"
 grep -q 'kept by another build' "$tmp/second" || { echo 'mac: the second program was not another one' >&2; exit 1; }
 echo 'mac: what an earlier build kept is refused, and kept anew'
