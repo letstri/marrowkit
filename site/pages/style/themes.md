@@ -11,9 +11,9 @@ order: 8.5
 
 ## Let people choose
 
-`scheme_of` is a control for your settings: System, Light, Dark. Draw it, and `run` hears it.
+`scheme_of` is a control for your settings: System, Light, Dark. Draw it at the width you want, and `run` hears it.
 
-```blood file=docs/KIT.md line="fn draw(_a: (), mut v: ui.View<Msg>, t: Theme, r: prim.Root) {" to="}"
+```blood file=examples/tasks/gallery.blood line="scheme_of(mut v, 240.0, r, t)"
 ```
 
 The choice lasts until the app quits. To keep it, save `turn.scheme` once a turn and give it back as `scheme:` at the next start:
