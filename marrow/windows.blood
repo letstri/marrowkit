@@ -64,6 +64,16 @@ priv fn build_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std
     run_hooks(app, c, Step.AfterBundle)?
 }
 
+/// The program that signs with a certificate, by the environment since a certificate's keys are there too: it is called with one
+/// file, signs that and ends with 0. Unset, nothing of the app has a certificate's signature.
+priv const SIGNER: str = "MARROW_WINDOWS_SIGNER"
+
+priv fn certified(files: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let by = env(SIGNER)
+    if by.is_empty() { return }
+    for f in files { let _ = sh([by.clone(), f.clone()], "")? }
+}
+
 /// sign, on Windows: the list of the folder's files and the key's signature over it, in the folder. What changes a file of it, as
 /// a certificate's signature does, comes before.
 priv fn sign_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
@@ -71,6 +81,8 @@ priv fn sign_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Pro
     let at = windows_home(app, c)
     let f = facts(app, c)
     if !exists("${at}/${c.exe}.exe") { fail Stop { why: "there is no ${bundle(app, c)}: build first", code: 2 } }
+    certified(["${at}/${c.exe}.exe"])?
+    certified(["${at}/${h.name}.exe" for h in app.helpers])?
     write_file("${at}/about.json", about_linux(app, f, "folder"))?
     let list = update.folder_list(at) ?? fail Stop { why: "$at holds something that is no file, or cannot be read" }
     let seal = update.Seal { id: app.id.clone(), version: f.version.clone(), build: f.build.clone() }
@@ -83,15 +95,29 @@ priv fn sign_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Pro
     run_hooks(app, c, Step.AfterSign)?
 }
 
-/// package, on Windows: the zip, the installer, their checksums and the feed. Windows' own tar writes a zip, and
-/// any letter in a name when it is told so.
+priv const WINDOWS_ZIP: str = "param($$from, $$to)
+$$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$$from = (Get-Item -LiteralPath $$from).FullName; $$cut = (Split-Path $$from).TrimEnd('\\').Length + 1
+$$zip = [IO.Compression.ZipFile]::Open($$to, 'Create')
+try {
+  foreach ($$f in Get-ChildItem -LiteralPath $$from -Recurse -File -Force) {
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($$zip, $$f.FullName, $$f.FullName.Substring($$cut).Replace('\\', '/'), 'Optimal')
+  }
+} finally { $$zip.Dispose() }
+"
+
+/// package, on Windows: the zip, the installer, their checksums and the feed. The zip is written by the PowerShell
+/// every Windows has: its tar ends midway at a name with a letter that is not in the machine's code page.
 priv fn package_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = facts(app, c)
     if !exists("${windows_home(app, c)}/${c.exe}.exe") { fail Stop { why: "there is no ${bundle(app, c)}: build first", code: 2 } }
     if key != "-" && !exists("${windows_home(app, c)}/${update.SEALED}") { fail Stop { why: "${bundle(app, c)} is not signed yet", code: 2, next: "./marrow sign" } }
     let zip = artifact(app, f, "zip")
     let _ = sh(["rm", "-f", "${c.dist}/$zip"], "")?
-    let _ = sh([system_tool("tar.exe"), "-a", "--options", "zip:hdrcharset=UTF-8", "-c", "-f", zip.clone(), app.name.clone()], c.dist)?
+    let script = "${c.dist}/.marrow/zip.ps1"
+    write_file(script, WINDOWS_ZIP)?
+    let _ = sh([system_tool("WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, bundle(app, c), "${c.dist}/$zip"], "")?
     feeds(app, c, f, key, summed_files(c, f, [zip, installer(app, c, f)?])?)?
     run_hooks(app, c, Step.AfterPackage)?
 }

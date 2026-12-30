@@ -14,6 +14,26 @@ public static class Win {
   [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint how, int x, int y, uint data, UIntPtr extra);
+  [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int which, ref uint value, int size);
+  [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Box m);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr Get(IntPtr h, int which);
+  [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr Set(IntPtr h, int which, IntPtr value);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint how);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+  static int Margins(IntPtr h, int n) { Box m; m.L = n; m.T = n; m.R = n; m.B = n; return DwmExtendFrameIntoClientArea(h, ref m); }
+  static int Policy(IntPtr h) { uint off = 1, on = 2; int r = DwmSetWindowAttribute(h, 2, ref off, 4); System.Threading.Thread.Sleep(100); return r | DwmSetWindowAttribute(h, 2, ref on, 4); }
+  static void Again(IntPtr h) { SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x37); }
+  static void Style(IntPtr h) { IntPtr s = Get(h, -16); Set(h, -16, (IntPtr)((long)s & ~0xCF0000L)); Again(h); System.Threading.Thread.Sleep(100); Set(h, -16, s); Again(h); }
+  public static string Try(IntPtr h, string how) {
+    int r = 0;
+    if (how == "margins 0") r = Margins(h, 0);
+    if (how == "margins -1" || how == "all") r = Margins(h, -1);
+    if (how == "policy" || how == "all") r |= Policy(h);
+    if (how == "style" || how == "all") Style(h);
+    if (how == "hide" || how == "all") { ShowWindow(h, 0); System.Threading.Thread.Sleep(100); ShowWindow(h, 5); }
+    if (how == "minimise") { ShowWindow(h, 6); System.Threading.Thread.Sleep(500); ShowWindow(h, 9); }
+    Again(h); return "0x" + r.ToString("x");
+  }
   public static Box Outer(IntPtr h) { Box r; GetWindowRect(h, out r); return r; }
   public static Box Inner(IntPtr h) { Box r; GetClientRect(h, out r); At p = new At(); ClientToScreen(h, ref p); r.L = p.X; r.T = p.Y; r.R += p.X; r.B += p.Y; return r; }
   public static int Under(IntPtr h, int x, int y) { return (int)SendMessageW(h, 0x84, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xFFFF))); }
@@ -127,6 +147,13 @@ function TitleBar {
     Tell 'minimise'; Same 'small' ([Win]::IsIconic($h)) 'True'
     Tell 'front'; Same 'small' ([Win]::IsIconic($h)) 'False'; Same 'in front' ([Win]::GetForegroundWindow() -eq $h) 'True'
     Tell 'close'; Start-Sleep 2; $app.Refresh(); Same 'ended' $app.HasExited 'True'
+  }
+  Step 'tried: back to the system''s bar while it is open, by each way to have Windows measure the frame again (pictures)' {
+    foreach ($try in 'nothing', 'margins 0', 'margins -1', 'policy', 'style', 'hide', 'minimise', 'all') {
+      Remove-Item (Join-Path $env:BAR 'now') -ErrorAction Ignore
+      $p = Start-Process $exe -ArgumentList 'own', 'dark' -PassThru; Start-Sleep 5; $w = [IntPtr][long]([regex]::Match((Now), 'hwnd=(\d+)').Groups[1].Value)
+      Tell 'shown'; "$try`: $([Win]::Try($w, $try))"; Start-Sleep 1; Shot (Join-Path $out "try-$($try -replace ' ', '').png"); $p | Stop-Process -Force; Start-Sleep 1
+    }
   }
   Step 'light' {
     Remove-Item (Join-Path $env:BAR 'now') -ErrorAction Ignore

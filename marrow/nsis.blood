@@ -40,8 +40,9 @@ priv fn freed(name: str, what: str) -> str {
 "
 }
 
-/// The script NSIS makes the installer of. `from` is the app's folder, `icon` an .ico or "", `out` the installer.
-fn nsis_script(app: App, f: Facts, from: str, icon: str, out: str) -> str {
+/// The script NSIS makes the installer of. `from` is the app's folder, `icon` an .ico or "", `out` the installer. `signer` signs
+/// the program that removes the app, which only NSIS has in its hands.
+fn nsis_script(app: App, f: Facts, from: str, icon: str, out: str, signer: str) -> str {
     let name = nsis_text(app.name)
     let id = nsis_text(app.id)
     let run = "$$INSTDIR\\current\\${f.exe}.exe"
@@ -63,6 +64,7 @@ fn nsis_script(app: App, f: Facts, from: str, icon: str, out: str) -> str {
     }
     let list = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$id"
     let pictured = if icon.is_empty() { "" } else { "Icon \"${backslashes(icon)}\"\nUninstallIcon \"${backslashes(icon)}\"\n" }
+    let signed = if signer.is_empty() { "" } else { "!uninstfinalize '\"${backslashes(signer)}\" \"%1\"' = 0\n" }
     "Unicode true
 ManifestDPIAware true
 ManifestSupportedOS all
@@ -70,7 +72,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 Name \"$name\"
 OutFile \"${backslashes(out)}\"
-InstallDir \"$$LOCALAPPDATA\\Programs\\$name\"
+${signed}InstallDir \"$$LOCALAPPDATA\\Programs\\$name\"
 AllowSkipFiles off
 BrandingText \" \"
 AutoCloseWindow true
@@ -214,7 +216,8 @@ priv fn installer(app: App, c: Ctx, f: Facts) -> str needs { std.sys.Fs, std.sys
     let name = artifact(app, f, "exe")
     let icon = windows_ico(app, c)
     let script = "${c.dist}/.marrow/installer.nsi"
-    write_file(script, nsis_script(app, f, windows_home(app, c), icon, "${c.dist}/$name"))?
+    write_file(script, nsis_script(app, f, windows_home(app, c), icon, "${c.dist}/$name", env(SIGNER)))?
     let _ = sh([nsis()?, "/V2", "/INPUTCHARSET", "UTF8", script], "")?
+    certified(["${c.dist}/$name"])?
     name
 }

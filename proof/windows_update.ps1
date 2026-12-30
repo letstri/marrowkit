@@ -72,6 +72,16 @@ pub fn main() -> u8 {
     Step "release $version, build $number, which is $how" { blood run stand.ship.main -- build --build-number $number --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/'); Get-ChildItem $dist | ForEach-Object { '{0,9} {1}' -f $_.Length, $_.Name } } $at 15
   }
   Release '41' '0.1.0'; Release '42' '0.1.1'; Release '43' '0.1.2' 'crash'; Release '44' '0.1.3'
+  Step 'the zip has every file by its name, as Windows'' own tar reads it' {
+    $from = Join-Path $env:RUNNER_TEMP 'stand-41'; $into = Join-Path $env:RUNNER_TEMP 'stand-read'; $tar = "$env:SystemRoot\System32\tar.exe"
+    New-Item -ItemType Directory -Force $into | Out-Null; $zip = (Get-Item "$from/*.zip").FullName
+    & $tar --version
+    foreach ($way in @(), @('--options', 'zip:hdrcharset=UTF-8')) { Push-Location $from; & $tar -a @way -c -f "$into/by-tar.zip" 'Stand In'; "tar that writes [$way] ends with 0x$('{0:x}' -f $LASTEXITCODE)"; Pop-Location }
+    & $tar -tvf $zip; if ($LASTEXITCODE -ne 0) { throw "tar cannot list it: 0x$('{0:x}' -f $LASTEXITCODE)" }
+    & $tar -xf $zip -C $into; if ($LASTEXITCODE -ne 0) { throw "tar cannot read it: 0x$('{0:x}' -f $LASTEXITCODE)" }
+    $names = { param($top) (Get-ChildItem (Join-Path $top 'Stand In') -Recurse -File -Force | ForEach-Object { $_.FullName.Substring("$top".Length) } | Sort-Object) -join "`n" }
+    Is 'its files' (& $names $into) (& $names $from); $global:LASTEXITCODE = 0
+  }
   $of = @{}; foreach ($n in 41..44) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
   $feed = 'latest-windows-x64.json'
   $net = Start-Process node -ArgumentList (Join-Path $root 'proof/windows_host.ts'), $served, $port -PassThru -WindowStyle Hidden
@@ -148,6 +158,18 @@ pub fn main() -> u8 {
     Until 'its folder is gone' { -not (Test-Path $place) } 30
     foreach ($p in $list, $link, $up, 'HKCU:\Software\Classes\stand-in', "HKCU:\Software\Classes\$id.stand", "HKCU:\Software\Classes\AppUserModelId\$id") { Is $p (Test-Path $p) 'False' }
     Is 'the person''s file' (Get-Content $mine) 'mine'
+  }
+  # A stand-in for the company that signs: a certificate made here, which this runner is told to trust.
+  $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=A maker for a test' -CertStoreLocation Cert:\CurrentUser\My
+  $trusted = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine'); $trusted.Open('ReadWrite'); $trusted.Add($cert); $trusted.Close()
+  $signer = Join-Path $env:RUNNER_TEMP 'a signer.cmd'
+  "@powershell.exe -NoProfile -Command `"`$s = Set-AuthenticodeSignature -LiteralPath '%~1' -HashAlgorithm SHA256 -Certificate (Get-Item Cert:\CurrentUser\My\$($cert.Thumbprint)); if (`$s.Status -ne 'Valid') { exit 1 }`"" | Set-Content $signer
+  $env:MARROW_WINDOWS_SIGNER = $signer -replace '\\', '/'; Release '45' '0.1.4'; $env:MARROW_WINDOWS_SIGNER = ''; $of['45'] = Join-Path $env:RUNNER_TEMP 'stand-45'
+  Step 'with a signer, the app, its installer and its uninstaller have the certificate''s signature' {
+    $r = Start-Process (& $setup '45') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0
+    foreach ($p in (& $setup '45'), (Join-Path $current 'stand.exe'), (Join-Path $place 'uninstall.exe')) { $s = Get-AuthenticodeSignature $p; Is $p "$($s.Status) $($s.SignerCertificate.Subject)" 'Valid CN=A maker for a test' }
+    Serve $of['45']; Afresh; Open-App; Do-Word 'check'; Says 'This is the newest version'; Quit-App
+    Start-Process (Join-Path $place 'uninstall.exe') -ArgumentList '/S' -Wait; Until 'its folder is gone' { -not (Test-Path $place) } 30
   }
   $net | Stop-Process -Force
   Copy-Item (& $setup '44') $out

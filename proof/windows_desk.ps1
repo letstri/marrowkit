@@ -110,7 +110,7 @@ function DeskPart {
     New-Item $app -Force | Out-Null; New-ItemProperty $app -Name DisplayName -Value 'Desk' -Force | Out-Null
     New-Item "$kind\shell\open\command" -Force | Out-Null; Set-Item $kind 'URL:Desk'; New-ItemProperty $kind -Name 'URL Protocol' -Value '' -Force | Out-Null; Set-Item "$kind\shell\open\command" "`"$exe`" `"%1`""
     try {
-      $seen = { powershell.exe -NoProfile -Command "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]; `$l = [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('$who'); `$l.Count; `$l | ForEach-Object { `$_.Content.GetXml() }" | Out-String }
+      $seen = { powershell.exe -NoProfile -Command "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]; `$l = [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('$who'); @(`$l | ForEach-Object { `$_ }).Count; `$l | ForEach-Object { `$_.Content.GetXml() }" | Out-String }
       Ask 'notify two'; Start-Sleep 1; Shot (Join-Path $out 'desk-note.png'); $l = & $seen; $l; if ($l -notlike '1*A &lt;title&gt; &amp; more*') { throw 'Windows has no such notification' }
       Start-Process "${who}:note/74776f"; Hears 'note pressed'; Start-Process "${who}:note/74776f/0"; Hears 'note reply'
       Ask 'takeback two'; $l = & $seen; if ($l.Trim() -ne '0') { throw "it is there still: $l" }; 'and it is taken back'
