@@ -153,7 +153,8 @@ function mac(from = app1, at?: string): Mac {
   mkdirSync(join(home, "Library/Application Support"), { recursive: true })
   mkdirSync(join(home, "stand"), { recursive: true })
   mkdirSync(join(dir, "Applications"), { recursive: true })
-  run(["cp", "-Rc", from, app])
+  // Another disk takes no clone, and cp of macOS 15 does not copy instead.
+  run(["cp", at ? "-R" : "-Rc", from, app])
   asks = []; tricks = {}
   return { dir, home, app, up: join(home, "Library/Application Support", ID, "update") }
 }
