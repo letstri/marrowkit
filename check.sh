@@ -78,6 +78,9 @@ private() {
     ls kit/*.blood | grep -vE '_tests\.blood$|/theme\.blood$' > "$tmp/looks"
     if tr '\n' '\0' < "$tmp/looks" | xargs -0 grep -nE 'from_rgb\((0x|[0-9])[^)]*\)|Color \{ *r:|ui\.FACE_[A-Z]|radius: *[0-9.]*[1-9]' | grep -vE '^[^:]*:[0-9]+: *//|(priv|pub) const ' >&2; then die "a component has a look of its own (above): take it from the theme, or give it a name"; fi
 
+    # A key is written by `prim.chord`, as the system it is shown on writes it.
+    if grep -rnE '"[^"]*(⌘|⌥|⇧|⌃)[^"]*"' --include='*.blood' kit examples | grep -vE '_tests\.blood:|^[^:]*:[0-9]+: *//' >&2; then die "a key written for a Mac alone (above): prim.chord writes it"; fi
+
     # What an app's author calls is marked pub, and is what the documentation lists. All else can be named by the kit, by a test
     # or by an app with a loop of its own, and may change without a word. A number that moves here is meant.
     say "private: the names each library offers"

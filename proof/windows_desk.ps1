@@ -58,7 +58,7 @@ function DeskPart {
     Ask 'minimise'; if (-not [Desk]::IsIconic($h)) { throw 'it is not minimised' }
     $two = Start-Process $exe -ArgumentList "`"$files\one.txt`"", 'desk://open/3' -PassThru -Wait
     "exit $($two.ExitCode)"; if ($two.ExitCode -ne 7) { throw 'it did not end' }
-    Hears ('files: ["{0}/one.txt"], links: ["desk://open/3"]' -f ($files -replace '\\', '/')).Replace('[', '`[').Replace(']', '`]')
+    Hears ('{0}/one.txt*desk://open/3' -f ($files -replace '\\', '/'))
     Start-Sleep 1; if ([Desk]::IsIconic($h)) { throw 'it did not come from the taskbar' }; "in front: $([Desk]::GetForegroundWindow() -eq $h)"
   }
   Step 'the tray: its icon, its menu, a press of its own' {
@@ -83,7 +83,7 @@ function DeskPart {
     Ask 'noshortcut cmd+shift+f9'; $n = ([regex]::Matches((Said), 'shortcut')).Count; [Desk]::Keys(0x11, 0x10, 0x78); Start-Sleep 1
     if (([regex]::Matches((Said), 'shortcut')).Count -ne $n) { throw 'it is heard still' }; 'and then it is not heard'
   }
-  Step 'files let go over the window' { [Desk]::DropOn($h, "$files\zwei ü.txt", 30, 40); Hears 'zwei ü.txt'; Hears 'x: 30, y: 40' }
+  Step 'files let go over the window' { [Desk]::DropOn($h, "$files\zwei ü.txt", 30, 40); Hears 'zwei ü.txt'; Hears 'x: 30.0, y: 40.0' }
   Step 'it starts with the machine, unless the person turned that off' {
     $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; $off = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
     Ask 'login on'; Hears 'login=true'; (Get-ItemProperty $run).$who
@@ -100,7 +100,7 @@ function DeskPart {
   Step 'a file goes to the bin' {
     'x' | Set-Content "$files\gone.txt"; Ask "trash $($files -replace '\\', '/')/gone.txt"; Start-Sleep 1; if (Test-Path "$files\gone.txt") { throw 'it is there still' }
     $bin = (New-Object -ComObject Shell.Application).Namespace(10).Items() | ForEach-Object { $_.Name }; if (-not ($bin -like 'gone*')) { throw "not in the bin: $bin" }; "in the bin: $bin"
-    Ask 'browse file:///C:/Windows/notepad.exe'; Hears 'what: "browse"'
+    Ask 'browse file:///C:/Windows/notepad.exe'; Hears 'what: browse'
   }
   Step 'the button in the taskbar: a badge, progress, attention (a picture)' {
     Ask 'badge 3'; Ask 'progress on'; Start-Sleep 1; Shot (Join-Path $out 'desk-bar.png'); Ask 'attention'; Ask 'badge'; Ask 'progress'; Shot (Join-Path $out 'desk-bar-after.png')

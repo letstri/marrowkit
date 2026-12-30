@@ -75,7 +75,7 @@ priv fn win_hear<Msg: std.Clone + std.Storable>(mut o: Own<Msg>, id: str, window
             win_tray(here, o.tray)
         } else if h.kind == H_DROP {
             for w in windows {
-                if win_window(w.handle) != h.a { continue }
+                if w.handle != h.a { continue }
                 let scale = win_scale(h.a)
                 event(mut out, .Dropped { window: w.id, files: [f.clone() for f in h.text.split("\n")], x: (h.b & 0xFFFF_FFFF).to_f32() / scale, y: (h.b >> 32).to_f32() / scale })
             }
@@ -98,7 +98,7 @@ priv fn win_windows(mut known: Vec<Known>, windows: [Shown], here: u64) needs { 
         for i in 0..known.len() {
             let want = known[i].want
             if known[i].id != w.id || (known[i].handle == w.handle && known[i].done == .Some(want)) { continue }
-            let at = win_window(w.handle)
+            let at = w.handle
             if at == 0 { continue }
             let was = if known[i].handle == w.handle { known[i].done ?? Window {} } else { Window {} }
             // Above all others (-1) or among them (-2), and nothing else of it changes (0x13).
@@ -115,8 +115,8 @@ priv fn win_windows(mut known: Vec<Known>, windows: [Shown], here: u64) needs { 
 
 /// The window `id` as Windows knows it, or the first one that is open.
 priv fn win_shown(windows: [Shown], id: u64) -> u64 needs { Desk } {
-    for w in windows { if w.id == id { return win_window(w.handle) } }
-    if windows.is_empty() { 0 } else { win_window(windows[0].handle) }
+    for w in windows { if w.id == id { return w.handle } }
+    if windows.is_empty() { 0 } else { windows[0].handle }
 }
 priv fn win_scale(at: u64) -> f32 needs { Desk } { let d = Desk.win_dpi(at); if d == 0 { 1.0 } else { d.to_f32() / 96.0 } }
 
@@ -357,6 +357,8 @@ priv fn note_tag(name: str) -> str {
     "${std.enc.hex_str(b[0..20])}$sum"
 }
 
+priv const NOTE_GROUP: str = "app"
+
 /// 0 is shown, 1 that the app is not installed, 2 that Windows or the person does not let it.
 priv fn win_note<Msg>(id: str, n: Note<Msg>) -> u64 needs { Desk } {
     if !win_installed(id) { return 1 }
@@ -375,6 +377,10 @@ priv fn win_note<Msg>(id: str, n: Note<Msg>) -> u64 needs { Desk } {
     let tag = rt_text(note_tag(n.id))
     let _ = com(named, 6, [tag])
     let _ = Desk.win_rt_drop(tag)
+    // One can be taken back only by its group too.
+    let group = rt_text(NOTE_GROUP)
+    let _ = com(named, 8, [group])
+    let _ = Desk.win_rt_drop(group)
     let all = rt_maker("Windows.UI.Notifications.ToastNotificationManager", "50ac103f-d235-4598-bbef-98fe4d1a3ad4")
     let who = rt_text(id)
     let shows = com_gives(all, 7, [who])
@@ -391,8 +397,9 @@ priv fn win_take_back(id: str, note: str) needs { Desk } {
     let list = com_gives(all, 6, [])
     let tag = rt_text(note_tag(note))
     let who = rt_text(id)
-    // Its group is none, which is how the runtime writes an empty text.
-    let _ = com(list, 8, [tag, 0, who])
+    let group = rt_text(NOTE_GROUP)
+    let _ = com(list, 8, [tag, group, who])
+    let _ = Desk.win_rt_drop(group)
     let _ = Desk.win_rt_drop(tag)
     let _ = Desk.win_rt_drop(who)
     com_drop(list)

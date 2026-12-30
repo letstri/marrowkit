@@ -44,6 +44,7 @@ priv fn build_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std
     let _ = sh(["rm", "-rf", b, stage.clone()], "")?
     let _ = sh(["mkdir", "-p", stage.clone(), "${at}/resources"], "")?
     compile(app, c, c.entry, ["-o", "${stage}/${c.exe}.exe"])?
+    write_windows_icon(app, c, "${stage}/${c.exe}.exe")?
     let exe = try { std.sys.Fs.read("${stage}/${c.exe}.exe")? } catch { std.sys.IoError { .. } => fail Stop { why: "blood made no ${stage}/${c.exe}.exe" } }
     let seen = windowed(move exe) ?? fail Stop { why: "${stage}/${c.exe}.exe is no program of Windows" }
     say("  > write ${at}/${c.exe}.exe, which opens no console")
@@ -82,14 +83,15 @@ priv fn sign_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Pro
     run_hooks(app, c, Step.AfterSign)?
 }
 
-/// package, on Windows: the zip, the installer, their checksums and the feed. Windows' own tar writes a zip.
+/// package, on Windows: the zip, the installer, their checksums and the feed. Windows' own tar writes a zip, and
+/// any letter in a name when it is told so.
 priv fn package_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let f = facts(app, c)
     if !exists("${windows_home(app, c)}/${c.exe}.exe") { fail Stop { why: "there is no ${bundle(app, c)}: build first", code: 2 } }
     if key != "-" && !exists("${windows_home(app, c)}/${update.SEALED}") { fail Stop { why: "${bundle(app, c)} is not signed yet", code: 2, next: "./marrow sign" } }
     let zip = artifact(app, f, "zip")
     let _ = sh(["rm", "-f", "${c.dist}/$zip"], "")?
-    let _ = sh([system_tool("tar.exe"), "-a", "-c", "-f", zip.clone(), app.name.clone()], c.dist)?
+    let _ = sh([system_tool("tar.exe"), "-a", "--options", "zip:hdrcharset=UTF-8", "-c", "-f", zip.clone(), app.name.clone()], c.dist)?
     feeds(app, c, f, key, summed_files(c, f, [zip, installer(app, c, f)?])?)?
     run_hooks(app, c, Step.AfterPackage)?
 }
