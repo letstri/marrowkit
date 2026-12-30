@@ -21,6 +21,7 @@ Package {
     deps: [
         Dep { name: "route", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "route" } }
         Dep { name: "flow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "flow" }, caps: [.Fs, .Process] }
+        Dep { name: "form", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "form" } }
         Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
         Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Fs, .Process, .Env, .Net, .Clock], allow_ffi: true, allow_callbacks: ["native_told", "native_answered", "native_news", "native_hotkey"] }
         Dep { name: "update", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "update" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
@@ -50,6 +51,7 @@ go. `caps` is what the app lets a package touch.
 | --- | --- | --- |
 | [route](../route) | typed routes, params, guards, history | `std` |
 | [flow](../flow) | fetched values, child processes, small kept files, stepped motion | `std` |
+| [form](../form) | when each error of a form shows, and how its submit stands | `std` |
 | [edit](../edit) | the model of a text editor | `ui.doc` |
 | [prim](../prim) | behaviour with no look: focus, layers, selection, scrolling, docking | `ui`, `edit` |
 | [probe](../probe) | tests of a view with no window | `ui`, `prim` |
@@ -59,19 +61,19 @@ go. `caps` is what the app lets a package touch.
 | [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `update` |
 | [kit](../kit), copied | the components, in two themes | `ui`, `motion`, `md`, `flow`, `prim`, `edit` |
 
-A package names only what its row lists. `route` and `flow` run on a server or in a terminal program as they are.
+A package names only what its row lists. `route`, `flow` and `form` run on a server or in a terminal program as they are.
 
 ## Known limits
 
 - **Young.** Blood changes quickly and MarrowKit changes with it: until both reach 1.0, any release may break an API. An app keeps the versions it pins until you update them; [CHANGELOG.md](../CHANGELOG.md) says what to edit.
 - **What has been used for real.** One application runs on `flow`, `edit`, `prim`, part of the kit and one-entry `route.History`, and
-  is released and updated with `marrow` and `update`. Route patterns, guards, `snap` and the
+  is released and updated with `marrow` and `update`. Route patterns, guards, `form`, `snap` and the
   kit's newer components have been used by tests and the examples only.
 - **Looks are not tested.** Tests open no window: how a component looks on a screen is for your eye.
 - **`prim`, `probe` and `snap` read parts of `ui` that it does not promise.** An upgrade of Blood can break them; each package's document says
   what is read.
 - **The kit's `run` owns the window's loop.** An app with a loop of its own connects `prim` by hand: a value, a call in `draw`, one
   after each frame, one in `update`. [How](PRIM.md).
-- **Package names are short.** An app cannot also depend on another package called `route`, `flow`, `edit`, `prim`, `probe`,
+- **Package names are short.** An app cannot also depend on another package called `route`, `flow`, `form`, `edit`, `prim`, `probe`,
   `snap`, `native`, `update` or `marrow`.
 - **`snap`'s frame is a picture**: nothing on it presses. [What it cannot show](SNAP.md).

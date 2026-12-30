@@ -2,114 +2,70 @@ namespace everything
 
 // A date field. The date is typed the way a person writes one, or picked from a calendar that opens
 // next to the field.
+//
+//     date_picker(mut v, "due", "Due", prim.Days { today: a.today }, 240.0, r, t)   // where the field stands
+//     date_picker_content(mut v, "due", r, t)                                       // after the page
 
-/// The options of `date_picker`: what a call may leave out, given by name at its end (`name: value`).
-/// Each is described at `date_picker`.
+/// What a `date_picker` may leave out. The value is an `Option<Date>`, `.None` while it is empty.
 pub struct DatePickerOpts {
+    /// The day, when the app keeps it (`.Some(.None)`: none). With none the root does, from `start`.
+    value: Option<Option<std.time.Date>> = .None
+    start: Option<std.time.Date> = .None
+    /// How a date is written, shown while it is empty.
     placeholder: str = ""
+    live: bool = true
 }
 
-/// Draws the field, `w` wide, announced as `name`. What is typed is parsed when Enter is pressed or
-/// the keyboard leaves the field ("1.10", "1 Oct 26", "2026-10-01"), and then written out in full.
-/// Text that does not name a day that can be picked stays as it was typed and sets `p.refused`, so
-/// that `labelled` can say why. The field's button opens the calendar, and so does Option-Down.
-/// `placeholder` should show how a date is written.
-fn date_picker_with<Msg: std.Clone + std.Storable>(
-    mut v: ui.View<Msg>,
-    key: str,
-    name: str,
-    p: prim.DatePicker,
-    w: f32,
-    t: Theme,
-    send: |move prim.DateMsg| -> Msg,
-    o: DatePickerOpts = DatePickerOpts {},
-) {
-    let (commit, flip) = (send(prim.DateMsg.Commit), send(prim.DateMsg.Flip))
-    let say = if p.value is .Some(d) { "Choose $name, ${p.words.full(d)}" } else { "Choose $name" }
-    v.row(key, ui.Box { w: .Fixed { pt: w } }) { mut v =>
-        field_as(mut v, "box", name, "", o.placeholder, p.text, .Outline, p.refused, "", "", true, .None, t, { move s => send(prim.DateMsg.Typed { text: move s }) }) { mut v =>
+/// The field of a date picker, `w` wide, announced as `name`. `days` says which days can be picked.
+///
+/// What is typed is read when Enter is pressed or the keyboard leaves the field ("1.10", "1 Oct 26",
+/// "2026-10-01"), and then written out in full, in the words and the order of `r.dates`. Text that names
+/// no day that can be picked stays as it was typed, and `r.refused(key)` says so, for `labelled` to say
+/// why. The field's button opens the calendar, and so does Option-Down.
+pub fn date_picker<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, days: prim.Days, w: f32, r: prim.Root, t: Theme, o: DatePickerOpts = DatePickerOpts {}) {
+    let under = v.scope_id()
+    v.row(key, ui.Box { style: v.style(ui.Style { opacity: if o.live { 1.0 } else { t.dim() } }), w: .Fixed { pt: w } }) { mut v =>
+        let whole = prim.holds<Msg, Option<std.time.Date>>(mut v, r, key, .Date, o.value, o.start, prim.value_bits(false, false, o.live))
+        let p = r.date_at(whole.id, whole.value, days)
+        let (commit, flip) = (date_msg<Msg>(key, .Commit, days), date_msg<Msg>(key, .Flip, days))
+        let say = if p.value is .Some(d) { "Choose $name, ${r.dates.full(d)}" } else { "Choose $name" }
+        field_as(mut v, "box", name, "", o.placeholder, p.text, .Outline, p.refused, "", "", true, .None, t, { move s => date_msg<Msg>(key, .Typed { text: move s }, days) }) { mut v =>
+            if !o.live {
+                prim.disabled(mut v)
+                return
+            }
             v.on_key(ui.KeyIn.Enter, ui.Mods {}, commit.clone())
             v.on_key(ui.KeyIn.Down, ui.Mods { opt: true }, flip.clone())
             button(mut v, "open", say, .Some(flip.clone()), t, symbol: "calendar", kind: .Ghost, size: .IconXs, state: State { open: p.open })
         }
         prim.anchor(mut v)
     }
+    prim.held_ids(mut v, key, .Parts, [("f", date_picker_field(under, key)), ("b", date_picker_box(under, key))])
 }
 
 /// The padding around the calendar in its panel.
 priv const DATE_PAD: f32 = SPACE_2
 
-/// Draws the calendar of a date picker. Call it in the window's root stack; it draws while
-/// `p.open`. It is placed against `anchor` (the box from `date_picker_box`) inside the window `vp`,
-/// and shows the picked day, or today when none is picked. A press or Enter on a day picks it and
-/// closes the panel. Escape, a press outside it, and Tab past its last control close it too. Its
-/// `prim.Layer` comes from `date_picker_layer`.
-fn date_picker_panel_with<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    p: prim.DatePicker,
-    anchor: ui.Rect,
-    vp: ui.Rect,
-    r: prim.Root,
-    t: Theme,
-    send: |move prim.DateMsg| -> Msg,
-) {
+/// The calendar of the date picker `key`, drawn while it is open, against its field. Declare it after
+/// the page, outside any scroll view. It shows the picked day, or today when none is picked. A press or
+/// Enter on a day picks it and closes the panel; Escape, a press outside it, and Tab past its last
+/// control close it too.
+pub fn date_picker_content<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme) {
+    let .Some(p) = r.date_open(key) else { return }
+    let box = r.part(key, "b")
+    let .Some(anchor) = r.rect(box) else { return }
+    let (vp, under, name) = (ui.Rect.new(0.0, 0.0, v.width(), v.height()), v.scope_id(), prim.held_key(key))
     let edge = (DATE_PAD + PANEL_PAD + HAIRLINE) * 2.0
     let at = prim.place_at(anchor, CALENDAR_W + edge, CALENDAR_H + edge, vp, .Below, .Start, SPACE_2, v.rtl())
-    panel(mut v, key, at, rise_from(at, anchor), r, t) { mut v =>
-        v.col("in", ui.Box { pad: ui.Insets.all(DATE_PAD) }) { mut v => calendar_in(mut v, "month", p.cal, p.words, true, t, { m => send(prim.DateMsg.Day { m }) }) }
+    let days = p.cal.days()
+    panel(mut v, name, at, rise_from(at, anchor), r, t) { mut v =>
+        v.col("in", ui.Box { pad: ui.Insets.all(DATE_PAD) }) { mut v => calendar_in(mut v, "month", p.cal, r.dates, true, t) { m => date_msg<Msg>(key, .Day { m }, days) } }
     }
+    prim.held_ids(mut v, key, .Date, [("p", panel_id(under, name)), ("b", box)])
 }
 
-/// The id of the field of the date picker `key`, declared in the scope `under`. (`date_picker_box`
-/// is the box its calendar opens from.)
+/// The field of the date picker `key`, declared in the scope `under`: what has the keyboard.
 pub fn date_picker_field(under: ui.Id, key: str) -> ui.Id { date_picker_box(under, key).child("field") }
 fn date_picker_box(under: ui.Id, key: str) -> ui.Id { under.child(key).child("box") }
 
-/// The layer of the `date_picker_panel` `key` under `under` while it is open, to pass to
-/// `prim.layers`. It is a popover's layer, attached to `box` (from `date_picker_box`).
-fn date_picker_layer<Msg>(
-    under: ui.Id,
-    key: str,
-    p: prim.DatePicker,
-    box: ui.Id,
-    send: |move prim.DateMsg| -> Msg,
-) -> Option<prim.Layer<Msg>> {
-    prim.Popup { open: p.open }.layer(.Popover, panel_id(under, key), box, { e => send(prim.DateMsg.Close { why: e.why() }) })
-}
-
-/// Call this in `update` with what `Root.on` returned, for the date picker `key` declared in the
-/// scope `under`. When the keyboard leaves the field, the typed text is applied.
-pub fn date_picker_heard(mut p: prim.DatePicker, did: prim.RootDid, under: ui.Id, key: str) -> prim.DateDid {
-    p.heard(did, date_picker_field(under, key))
-}
-
-/// The message that carries `m` to the date picker `name`.
-priv fn date_msg<Msg: prim.Rooted>(name: str, move m: prim.DateMsg) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Date { name: name.clone(), m }) }
-
-/// The field of a date picker, `w` wide, announced as `name`. The app keeps its state, `p`; the
-/// root finds its nodes and lists its layer.
-///
-///     date_picker(mut v, "due", "Due", a.due, 240.0, t, placeholder: "1 October 2026")   // where the field stands
-///     date_picker_panel(mut v, "due", a.due, r, t)                                       // after the page
-///     Msg.Kit { e } => { let _ = r.date(e, "due", mut a.due) }                           // in update
-///
-/// What is typed is parsed when Enter is pressed or the keyboard leaves the field, and then
-/// written out in full; text that names no day that can be picked sets `p.refused`. The field's
-/// button opens the calendar, and so does Option-Down.
-pub fn date_picker<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, p: prim.DatePicker, w: f32, t: Theme, o: DatePickerOpts = DatePickerOpts {}) {
-    date_picker_with(mut v, key, name, p, w, t, { move m => date_msg<Msg>(key, move m) }, o)
-    let under = v.scope_id()
-    prim.held_ids(mut v, key, .Parts, [("f", date_picker_field(under, key)), ("b", date_picker_box(under, key))])
-}
-
-/// The calendar of the date picker `key`, drawn while it is open, against its field. Declare it
-/// after the page, outside any scroll view.
-pub fn date_picker_panel<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, p: prim.DatePicker, r: prim.Root, t: Theme) {
-    if !p.open { return }
-    let box = r.part(key, "b")
-    let .Some(anchor) = r.rect(box) else { return }
-    let (vp, under, panel) = (ui.Rect.new(0.0, 0.0, v.width(), v.height()), v.scope_id(), prim.held_key(key))
-    date_picker_panel_with(mut v, panel, p, anchor, vp, r, t, { move m => date_msg<Msg>(key, move m) })
-    prim.held_ids(mut v, key, .Date, [("p", panel_id(under, panel)), ("b", box)])
-}
+priv fn date_msg<Msg: prim.Rooted>(name: str, move m: prim.DateMsg, days: prim.Days) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Date { name: name.clone(), m, on: days.clone() }) }

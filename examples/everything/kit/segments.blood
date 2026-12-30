@@ -1,97 +1,94 @@
 namespace everything
 
-// Segments: a few choices side by side on one track. `toggles` draws its own on the same track.
+// A segmented control: a few choices side by side on one track. `toggle_group` draws its own on the
+// same track.
 
-/// The height of a row of segments, and the width of the track that shows around the chosen one.
+/// The height of a segmented control, and the width of the track that shows around the chosen one.
 pub const STOPS_H: f32 = H_CONTROL
 const STOP_INSET: f32 = SPACE_1
 
-/// The width of each of `n` segments on a track `w` wide. All are equal and in whole points. What
-/// is left over is split between the two ends of the track.
-fn stop_side(w: f32, n: u64) -> f32 { std.f32.floor(w / std.num.max(n, 1).to_f32()) }
-
-/// Draws a segmented control: one of a few options, side by side. The `labels` are on one quiet
-/// track `w` wide. The option at index `at` has a background of its own and its text in the text
-/// colour, and that background slides over from the previous option when the choice changes.
+/// One of a few options, side by side on a track `w` wide: a `segmented_item` each, all equally wide.
+/// The chosen one is on paper of its own, which slides over from the one before.
 ///
-/// To the keyboard and to a screen reader it is a group of radio buttons on one line
-/// (`radio_group`), named `name`. It is a single Tab stop, at the chosen option, and the arrow keys
-/// choose as they move. A press or an arrow key sends `pick`.
-pub fn segments<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    name: str,
-    labels: Vec<str>,
-    at: u64,
-    w: f32,
-    t: Theme,
-    pick: |u64| -> Msg,
-) {
-    let track = v.style(ui.Style { bg: .Some(t.chosen()), radius: t.radius })
-    let on = v.style(glides(TICK, ui.Style { bg: .Some(t.surface), radius: t.small_radius() }))
-    let n = labels.len()
+/// To the keyboard and to a screen reader it is a `radio_group` on one line, named `name`: one Tab
+/// stop, where the arrow keys choose.
+@inline
+pub fn segmented<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, name: str, w: f32, r: prim.Root, t: Theme, o: OneOpts = OneOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    let track = v.style(track_style(t, o.live))
     v.stack(key, ui.Box { style: track, w: .Fixed { pt: w }, h: .Fixed { pt: STOPS_H } }) { mut v =>
+        let one = prim.holds<Msg, str>(mut v, r, key, .Segments, o.value, o.start, prim.value_bits(false, true, o.live, o.read_only))
         v.describe(0u8, name)
         prim.group(mut v)
-        let side = stop_side(w, n)
-        let lead = std.f32.floor((w - side * n.to_f32()) / 2.0)
-        // There is one background for all options, drawn below their labels, so that it moves from
-        // one to another instead of disappearing and reappearing.
-        if at < n {
-            v.row("on", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: STOPS_H }, align: .Center }) { mut v =>
-                v.spacer("lead", .Fixed { pt: lead + side * at.to_f32() + STOP_INSET }, .Fixed { pt: 0.0 })
-                v.rect("fill", ui.Box {
-                    style: on,
-                    w: .Fixed { pt: side - STOP_INSET * 2.0 },
-                    h: .Fixed { pt: STOPS_H - STOP_INSET * 2.0 },
-                })
-            }
-            v.decorative()
-        }
-        v.row("stops", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: STOPS_H }, pad: ui.Insets { left: lead } }) { mut v =>
-            for k in 0..n {
-                stop_box(mut v, k, labels[k], side, k == at, true, t, .Some(pick(k)))
-                v.describe_radio(k == at)
-                v.describe(0u8, "${labels[k]}, ${k + 1} of $n")
-                if k == at { prim.current(mut v) }
-                prim.select_on_arrows(mut v, k, n, .Both, pick)
-                prim.toggle_keys(mut v, t.now.at == v.scope_id().index(k), pick(k))
-            }
-        }
+        slides(mut v, r, one, w, t)
+        v.row("stops", ui.Box { w: .Fill, h: .Fill }) { mut v => body(mut v) }
     }
 }
 
-/// Draws one segment of a track, `side` wide. Its label is in the text colour while `on` and while
-/// under the pointer.
-fn stop_box<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    k: u64,
-    label: str,
-    side: f32,
-    on: bool,
-    live: bool,
-    t: Theme,
-    move msg: Option<Msg>,
-) {
-    let face = if on { t.faces.strong } else { t.faces.text }
-    let font = ui.Font.sized(TEXT_XS, face)
-    let words = v.style(ui.Style {
+/// One choice of a `segmented`, known by `key`.
+@inline
+pub fn segmented_item<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, r: prim.Root, t: Theme, o: ItemOpts = ItemOpts {}, body: |mut ui.View<Msg>| -> ()) {
+    let w = prim.piece_of(v, .Segments)
+    let can = o.live && w.bits & prim.VALUE_OFF == 0u32
+    // Until a frame has shown how many there are, the chosen one draws its paper itself.
+    stop_box(mut v, key, w.has(key) && r.items_of(w.id).is_empty(), !o.live, t) { mut v =>
+        prim.chooses(mut v, r, w, key, can)
+        v.describe_radio(w.has(key))
+        body(mut v)
+    }
+    if can { prim.chosen_by_keys(mut v, w, key, t.now.at == v.scope_id().child(key)) }
+}
+
+/// A `segmented` of the words `options`; the key of each is its words. A word too long is cut.
+pub fn segmented_of<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, options: Vec<str>, w: f32, r: prim.Root, t: Theme, o: OneOpts = OneOpts {}) {
+    let n = options.len()
+    segmented(mut v, key, name, w, r, t, o) { mut v =>
+        for i in 0..n { segmented_item(mut v, options[i], r, t) { mut v => stop_words(mut v, options[i], w / n.to_f32(), t) } }
+    }
+}
+
+/// The words of a segment or a toggle that is `side` wide: in ink while it is on or under the pointer.
+fn stop_words<Msg>(mut v: ui.View<Msg>, text: str, side: f32, t: Theme) {
+    let (seg, tog) = (prim.piece_of(v, .Segments), prim.piece_of(v, .Toggles))
+    let on = (if seg.id == ui.Id.none() { tog } else { seg }).has(prim.piece_of(v, .Item).key)
+    let font = ui.Font.sized(TEXT_XS, if on { t.faces.strong } else { t.faces.text })
+    v.text("label", prim.ellipsize(mut v, text, font, side - STOP_INSET * 2.0), v.style(ui.Style {
         font,
         pad: level(t, font),
         color: .Some(if on { t.ink } else { t.muted }),
-        hover_color: if live { .Some(t.ink) } else { .None },
+        hover_color: .Some(t.ink),
         inherit_hover: true,
         text_trim: .Cap,
-    })
-    v.row_ix(k, ui.Box {
-        style: v.style(ui.Style { inherit_hover: false }),
-        w: .Fixed { pt: side },
-        h: .Fixed { pt: STOPS_H },
-        justify: .Center,
-        align: .Center,
-    }) { mut v =>
-        if move msg is .Some(m) { v.on_click(move m) }
-        v.text("label", prim.ellipsize(mut v, label, ui.Font.sized(TEXT_XS, face), side - STOP_INSET * 2.0), words)
-        v.decorative()
+    }))
+}
+
+fn track_style(t: Theme, live: bool) -> ui.Style { ui.Style { bg: .Some(t.chosen()), radius: t.radius, opacity: if live { 1.0 } else { t.dim() } } }
+fn paper_style(t: Theme) -> ui.Style { ui.Style { bg: .Some(t.surface), radius: t.small_radius() } }
+
+/// The one paper of a control `w` wide, under the chosen item, so that it moves from one to another
+/// instead of going and coming.
+priv fn slides<Msg>(mut v: ui.View<Msg>, r: prim.Root, one: prim.Whole, w: f32, t: Theme) {
+    let its = r.items_of(one.id)
+    let .Some(at) = its.find_index(|x| one.has(x.key)) else { return }
+    let side = w / its.len().to_f32()
+    v.row("on", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        v.spacer("lead", .Fixed { pt: side * (if v.rtl() { its.len() - 1 - at } else { at }).to_f32() + STOP_INSET }, .Fixed { pt: 0.0 })
+        v.rect("fill", ui.Box {
+            style: v.style(glides(TICK, paper_style(t))),
+            w: .Fixed { pt: side - STOP_INSET * 2.0 },
+            h: .Fixed { pt: STOPS_H - STOP_INSET * 2.0 },
+        })
+    }
+    v.decorative()
+}
+
+/// The box of one item on a track, as wide as the others, on `paper` of its own or not.
+@inline
+fn stop_box<Msg>(mut v: ui.View<Msg>, key: str, paper: bool, dim: bool, t: Theme, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { style: v.style(ui.Style { inherit_hover: false, opacity: if dim { t.dim() } else { 1.0 } }), w: .Fill, h: .Fill }) { mut v =>
+        if paper {
+            v.row("paper", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(STOP_INSET) }) { mut v => v.rect("fill", ui.Box { style: v.style(paper_style(t)), w: .Fill, h: .Fill }) }
+            v.decorative()
+        }
+        v.row("in", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center, gap: SPACE_2 }) { mut v => body(mut v) }
     }
 }

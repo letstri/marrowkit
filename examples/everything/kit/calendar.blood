@@ -10,34 +10,57 @@ pub const CALENDAR_W: f32 = DAY_W * 7.0
 /// weeks.
 pub const CALENDAR_H: f32 = H_CONTROL + SPACE_4 + H_SM + DAY_H * 6.0
 
-/// Draws the month of `c.day`: its name between the two buttons that change the month, the weekday
-/// names, and six weeks.
+/// What a `calendar` may leave out. The value is an `Option<Date>`, `.None` while no day is picked.
+pub struct CalendarOpts {
+    /// The picked day, when the app keeps it (`.Some(.None)`: none is). With none the root does,
+    /// from `start`.
+    value: Option<Option<std.time.Date>> = .None
+    start: Option<std.time.Date> = .None
+}
+
+/// What a `calendar_range` may leave out. The value is an `Option<(Date, Date)>`.
+pub struct CalendarRangeOpts {
+    value: Option<Option<(std.time.Date, std.time.Date)>> = .None
+    start: Option<(std.time.Date, std.time.Date)> = .None
+}
+
+/// A month of days to pick one from: its name between the two buttons that change the month, the
+/// weekday names, and six weeks. `days` says which can be picked, and which day is today.
 ///
-/// The picked day is filled with the text colour, with its number in the paper colour. The days of
-/// a range are a band between two such days. Today has a short line under its number. A day off is
-/// dimmed, and so are days before `c.least` and after `c.most`. The days of the neighbouring months
-/// are muted, and a press on one changes to that month.
+///     calendar(mut v, "when", prim.Days { today: a.today }, r, t)
+///     Msg.Kit { e } => if r.changed<Option<std.time.Date>>(e, "when") is .Some(day) { … }
+///
+/// The picked day is filled with the text colour, with its number in the paper colour. Today has a
+/// short line under its number. A day off is dimmed, and so are days before `days.least` and after
+/// `days.most`. The days of the neighbouring months are muted, and a press on one changes to that month.
 ///
 /// The days are a single Tab stop, with the focus ring on the day the keyboard is on. The arrow
 /// keys move by a day and by a week, Home and End go to the ends of the week, Page Up and Page Down
-/// move by a month, and with Shift by a year. Enter and Space pick. While a range is being picked,
-/// after its first end the calendar shows what the range would be.
+/// move by a month, and with Shift by a year. Enter and Space pick.
 ///
 /// A screen reader announces the day in full, whether it is today, whether it is picked, whether it
-/// cannot be picked, and the month when it changes. `words` supplies the app's language.
-pub fn calendar<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    c: prim.Calendar,
-    words: prim.DateWords,
-    t: Theme,
-    send: |prim.CalendarMsg| -> Msg,
-) {
-    calendar_in(mut v, key, c, words, false, t, { m => send(m) })
+/// cannot be picked, and the month when it changes, in the words of `r.dates`.
+pub fn calendar<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, days: prim.Days, r: prim.Root, t: Theme, o: CalendarOpts = CalendarOpts {}) {
+    v.col(key, ui.Box { w: .Hug }) { mut v =>
+        let whole = prim.holds<Msg, Option<std.time.Date>>(mut v, r, key, .Month, o.value, o.start)
+        let id = whole.id
+        calendar_in(mut v, "month", r.month_at(id, whole.value, false, days), r.dates, false, t) { m => prim.Rooted.root<Msg>(prim.RootMsg.Month { id, m, on: days.clone(), range: false }) }
+    }
 }
 
-/// With `first`, the days take the keyboard when the panel that contains the calendar opens.
-fn calendar_in<Msg: std.Clone>(
+/// A `calendar` that picks a first and a last day. The days between are a band between the two; after
+/// the first is picked it shows what the range would be, and Escape starts over.
+pub fn calendar_range<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, days: prim.Days, r: prim.Root, t: Theme, o: CalendarRangeOpts = CalendarRangeOpts {}) {
+    v.col(key, ui.Box { w: .Hug }) { mut v =>
+        let whole = prim.holds<Msg, Option<(std.time.Date, std.time.Date)>>(mut v, r, key, .Month, o.value, o.start)
+        let id = whole.id
+        calendar_in(mut v, "month", r.month_at(id, whole.value, true, days), r.dates, false, t) { m => prim.Rooted.root<Msg>(prim.RootMsg.Month { id, m, on: days.clone(), range: true }) }
+    }
+}
+
+/// Draws the calendar `c`. With `first`, the days take the keyboard when the panel that contains the
+/// calendar opens.
+fn calendar_in<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     c: prim.Calendar,
@@ -128,4 +151,4 @@ priv fn day_cell<Msg>(mut v: ui.View<Msg>, i: u64, c: prim.Calendar, d: std.time
 
 /// The id of the node that has the keyboard while the days of the calendar `key` under `under` are
 /// used.
-pub fn calendar_days(under: ui.Id, key: str) -> ui.Id { under.child(key).child("days") }
+pub fn calendar_days(under: ui.Id, key: str) -> ui.Id { under.child(key).child("month").child("days") }

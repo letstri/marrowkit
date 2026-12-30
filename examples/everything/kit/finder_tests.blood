@@ -1,352 +1,320 @@
 namespace everything
 
-// The command menu and the combobox as an app has them: over a page, with a `prim.Root`.
+// The command menu, the combobox and the autocomplete.
 
-@derive(Eq) priv enum Fm { Cmd { m: prim.CommandMsg }, One { m: prim.ComboMsg }, Some { m: prim.ComboMsg }, Root { e: prim.RootMsg }, Open, Other }
+priv const FRUIT: [str; 6] = ["Apple", "Apricot", "Banana", "Cherry", "Pineapple", "Quince"]
 
-impl prim.Rooted for Fm {
-    fn root(e: prim.RootMsg) -> Fm { Fm.Root { e: e.clone() } }
-    fn as_root(m: Fm) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
-}
+priv fn f_rows(s: Kt, mut v: ui.View<Km>, t: Theme) { for n in FRUIT { combobox_item_of(mut v, std.text.lower(n), n, s.root, t, live: n != "Quince") } }
 
-priv struct Fs {
-    root: prim.Root = prim.Root {},
-    cmd: prim.Command = prim.Command {},
-    one: prim.Combo = one_fruit(),
-    some: prim.Combo = some_fruit(),
-    did: Vec<str> = [],
-    light: bool = false,
-    rtl: bool = false,
-}
-
-priv fn fruit() -> Vec<prim.Find> { [prim.Find { key: std.text.lower(n), label: n.clone(), off: n == "Quince" } for n in ["Apple", "Apricot", "Banana", "Cherry", "Pineapple", "Quince"]] }
-
-priv fn one_fruit() -> prim.Combo { prim.Combo.of(fruit()) }
-priv fn some_fruit() -> prim.Combo { prim.Combo.of(fruit(), true) }
-
-priv fn some_commands() -> Vec<prim.Find> {
-    [prim.Find { key: "new", label: "New file", group: "File", chord: .Some((ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true })) }, prim.Find { key: "open", label: "Open recent", group: "File", detail: "Three" }, prim.Find { key: "print", label: "Print", group: "File", off: true }, prim.Find { key: "theme", label: "Theme", words: ["dark"], group: "View" }]
-}
-
-priv fn f_root() -> ui.Id { ui.key("root") }
-priv fn one_field() -> ui.Id { combobox_field(f_root().child("page"), "one") }
-priv fn some_field() -> ui.Id { combobox_field(f_root().child("page"), "some") }
-
-priv fn f_layers(s: Fs) -> Vec<prim.Layer<Fm>> {
-    prim.layers([
-        combobox_layer(f_root(), "ones", s.one, combobox_box(f_root().child("page"), "one"), { move m => Fm.One { m: move m } }),
-        combobox_layer(f_root(), "somes", s.some, combobox_box(f_root().child("page"), "some"), { move m => Fm.Some { m: move m } }),
-        command_layer(f_root(), "cmd", s.cmd, { move m => Fm.Cmd { m: move m } }),
-    ])
-}
-
-impl ui.App<Fm> for Fs {
-    fn draw(s: Fs, mut v: ui.View<Fm>) {
-        let t = (if s.light { Theme.light() } else { Theme.dark() }).rooted(s.root)
-        let vp = ui.Rect.new(0.0, 0.0, v.width(), v.height())
-        let way = v.style(ui.Style { direction: if s.rtl { .RightToLeft } else { .Inherit } })
-        v.stack("root", ui.Box { style: way, w: .Fill, h: .Fill }) { mut v =>
-            prim.root(mut v, s.root, f_layers(s), { move e => Fm.Root { e: e.clone() } })
-            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4, pad: ui.Insets.all(SPACE_8) }) { mut v =>
-                button(mut v, "open", "Commands", .Some(Fm.Open), t, kind: .Outline)
-                combobox_with(mut v, "one", "Fruit", s.one, 200.0, t, { move m => Fm.One { m: move m } }, placeholder: "Pick a fruit")
-                combobox_with(mut v, "some", "Fruits", s.some, 200.0, t, { move m => Fm.Some { m: move m } }, placeholder: "Add a fruit")
-                button(mut v, "other", "Other", .Some(Fm.Other), t, kind: .Outline)
-            }
-            if s.one.open { if s.root.rect(combobox_box(f_root().child("page"), "one")) is .Some(at) { combobox_list_with(mut v, "ones", s.one, at, vp, NoneFound {}, s.root, t, { move m => Fm.One { m: move m } }) } }
-            if s.some.open { if s.root.rect(combobox_box(f_root().child("page"), "some")) is .Some(at) { combobox_list_with(mut v, "somes", s.some, at, vp, NoneFound {}, s.root, t, { move m => Fm.Some { m: move m } }) } }
-            if s.cmd.open { command_dialog_with(mut v, "cmd", s.cmd, "Search commands", NoneFound { title: "No commands" }, s.root, t, { move m => Fm.Cmd { m: move m } }) }
+priv fn f_draw(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    dialog_trigger_of(mut v, "cmd", "Commands", s.root, t)
+    combobox_input(mut v, "one", "Fruit", 200.0, s.root, t, placeholder: "Pick a fruit")
+    combobox_chips(mut v, "some", "Fruits", 200.0, s.root, t, placeholder: "Add a fruit")
+    autocomplete_input(mut v, "free", "Any fruit", 200.0, s.root, t)
+    button(mut v, "other", "Other", .Some(Km.Do { what: "other" }), t, kind: .Outline)
+    combobox_content(mut v, "one", s.root, t) { mut v => f_rows(s, mut v, t) }
+    combobox_content(mut v, "some", s.root, t) { mut v => f_rows(s, mut v, t) }
+    combobox_content(mut v, "free", s.root, t) { mut v => f_rows(s, mut v, t) }
+    command_content(mut v, "cmd", "Search commands", s.root, t) { mut v =>
+        if s.n > 0 {
+            for g in 0..s.n / 100 { command_group(mut v, "Group $g") { mut v => for i in g * 100..g * 100 + 100 { command_item_of(mut v, "$i", "Command $i", s.root, t) } } }
+            return
         }
-    }
-    fn on(mut s: Fs, m: Fm, mut c: ui.Cmds<Fm>) {
-        match m {
-            .Open => s.cmd.show(some_commands()),
-            .Other => s.did.push("other"),
-            .Cmd { m } => match s.cmd.on(m, mut s.root, command_dialog_rows(f_root(), "cmd")) {
-                .Took { key } => if key == "theme" { s.cmd.push("Theme", [prim.Find { key: "dark", label: "Dark" }, prim.Find { key: "light", label: "Light" }]) } else {
-                    s.did.push(key.clone())
-                    s.cmd.hide()
-                }
-                .Closed { .. } => s.did.push("closed"),
-                _ => (),
-            },
-            .One { m } => if s.one.on(m, mut s.root, one_field(), combobox_rows(f_root(), "ones")) == .Picked { s.did.push(s.one.value() ?? "none") },
-            .Some { m } => { let _ = s.some.on(m, mut s.root, some_field(), combobox_rows(f_root(), "somes")) }
-            .Root { e } => {
-                let _ = s.root.on(e.clone(), mut c)
-                combobox_heard(mut s.one, e, f_root().child("page"), "one")
-                combobox_heard(mut s.some, e, f_root().child("page"), "some")
+        command_group(mut v, "File") { mut v =>
+            command_item_of(mut v, "new", "New file", s.root, t, shortcut: prim.chord(.Char { ch: 'n' }, ui.Mods { cmd: true }))
+            command_item_of(mut v, "open", "Open recent", s.root, t, detail: "Three")
+            command_item_of(mut v, "print", "Print", s.root, t, live: false)
+        }
+        command_group(mut v, "View") { mut v =>
+            command_page(mut v, "theme", "Theme", s.root, t, words: "dark") { mut v =>
+                command_item_of(mut v, "dark", "Dark", s.root, t)
+                command_item_of(mut v, "light", "Light", s.root, t)
             }
         }
+        command_empty(mut v) { mut v => v.text("none", "No commands", text_style(mut v, t, TEXT_MD, t.faces.text, t.muted)) }
     }
 }
 
-/// What the app's loop does after each frame, until nothing more comes of it.
-priv fn looped(mut p: probe.Page<Fs, Fm>) {
-    for _ in 0..8u64 {
-        let layers = f_layers(p.app.state)
-        let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
-        for m in out.sends(layers, { move e => Fm.Root { e: e.clone() } }) { p.send(m.clone()) }
-        p.redraw()
-    }
+priv fn f_on(mut s: Kt, e: prim.RootMsg) {
+    if s.root.took(e, "cmd") is .Some(key) { s.did.push(key) }
+    if s.root.changed<str>(e, "one") is .Some(key) { s.did.push(if key.is_empty() { "none" } else { key }) }
+    if e is prim.RootMsg.Popup { name, m: prim.PopupMsg.Close { .. }, .. } && name == "cmd" && !s.root.is_open("cmd") { s.did.push("closed") }
 }
 
-priv fn f_open(move s: Fs, w: f32, h: f32) -> probe.Page<Fs, Fm> {
-    let p = probe.open(move s, w, h)
-    looped(mut p)
-    p
-}
-
-priv fn hit_key(mut p: probe.Page<Fs, Fm>, k: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
-    p.chord(k, mods)
-    looped(mut p)
-}
-
-priv fn typed(mut p: probe.Page<Fs, Fm>, text: str) {
-    p.write(text)
-    looped(mut p)
-}
+priv fn f_page() -> Kt { Kt { draw: f_draw, on: .Some(f_on) } }
+priv fn cmd(p: probe.Page<Kt, Km>) -> prim.Command { p.app.state.root.command_at(if p.app.state.root.kept_named("cmd", .Command) is .Some(i) { p.app.state.root.values[i].id } else { ui.Id.none() }, "cmd") }
+priv fn cmd_open(p: probe.Page<Kt, Km>) -> bool { p.app.state.root.is_open("cmd") }
+priv fn cmd_show(mut p: probe.Page<Kt, Km>) { p.app.state.root.open("cmd"); p.redraw() }
+priv fn combo_now(p: probe.Page<Kt, Km>, key: str) -> prim.Combo { p.app.state.root.combo_at(k_page().child(key), key, if p.app.state.root.kept_named(key, .Combobox) is .Some(i) { p.app.state.root.values[i].value.clone() } else { prim.Val.Empty }, key == "free") }
+priv fn f_one(p: probe.Page<Kt, Km>) -> prim.Combo { combo_now(p, "one") }
+priv fn f_some(p: probe.Page<Kt, Km>) -> prim.Combo { combo_now(p, "some") }
+priv fn one_value(p: probe.Page<Kt, Km>) -> Option<str> { let k = k_value<str>(p, "one") ?? ""; if k.is_empty() { .None } else { .Some(k) } }
+priv fn some_value(p: probe.Page<Kt, Km>) -> Vec<str> { k_value<Vec<str>>(p, "some") ?? [] }
+priv fn one_field() -> ui.Id { combobox_field(k_page(), "one") }
+priv fn some_field() -> ui.Id { combobox_field(k_page(), "some") }
 
 test "command: it opens with the keyboard in its field, finds as one types, and Enter takes the one lit" {
-    let p = f_open(Fs {}, 640.0, 480.0)
-    p.focus(f_root().child("page").child("open"))
-    looped(mut p)
-    hit_key(mut p, .Enter)
-    let field = command_field(command_dialog_id(f_root(), "cmd"), "menu")
-    assert p.app.state.cmd.open && p.scene.focused() == field
+    let p = k_open(f_page(), 640.0, 480.0)
+    p.focus(k_page().child("open"))
+    k_rest(mut p)
+    k_key(mut p, .Enter)
+    let field = p.app.state.root.part("cmd", "f")
+    assert cmd_open(p) && p.scene.focused() == field
     assert probe.shows(p.scene, "File") && probe.shows(p.scene, "Print") && probe.shows(p.scene, prim.chord(.Char { ch: 'n' }, ui.Mods { cmd: true }))
     // Down goes round what can be taken; ⌘ goes to the ends; Home stays the caret's.
-    hit_key(mut p, .Down)
-    hit_key(mut p, .Down)
-    assert p.app.state.cmd.list.lit() == .Some("theme")
-    hit_key(mut p, .Down)
-    assert p.app.state.cmd.list.lit() == .Some("new")
-    hit_key(mut p, .Down, ui.Mods { cmd: true })
-    assert p.app.state.cmd.list.lit() == .Some("theme")
-    hit_key(mut p, .Char { ch: 'p' }, ui.Mods { ctrl: true })
-    assert p.app.state.cmd.list.lit() == .Some("open")
-    typed(mut p, "nf")
-    assert p.app.state.cmd.list.text == "nf" && p.app.state.cmd.list.lit() == .Some("new") && !probe.shows(p.scene, "VIEW")
+    k_key(mut p, .Down)
+    k_key(mut p, .Down)
+    assert cmd(p).list.lit() == .Some("theme")
+    k_key(mut p, .Down)
+    assert cmd(p).list.lit() == .Some("new")
+    k_key(mut p, .Down, ui.Mods { cmd: true })
+    assert cmd(p).list.lit() == .Some("theme")
+    k_key(mut p, .Char { ch: 'p' }, ui.Mods { ctrl: true })
+    assert cmd(p).list.lit() == .Some("open")
+    k_write(mut p, "nf")
+    assert cmd(p).list.text == "nf" && cmd(p).list.lit() == .Some("new") && !probe.shows(p.scene, "VIEW")
     // Escape takes back what is typed before it closes, and Tab stays.
-    hit_key(mut p, .Tab)
+    k_key(mut p, .Tab)
     assert p.scene.focused() == field
-    hit_key(mut p, .Escape)
-    assert p.app.state.cmd.open && p.app.state.cmd.list.text.is_empty()
-    hit_key(mut p, .Enter)
+    k_key(mut p, .Escape)
+    assert cmd_open(p) && cmd(p).list.text.is_empty()
+    k_key(mut p, .Enter)
     assert p.app.state.did == ["new"]
-    assert !p.app.state.cmd.open
-    assert p.scene.focused() == f_root().child("page").child("open")
+    assert !cmd_open(p)
+    assert p.scene.focused() == k_page().child("open")
 }
 
 test "command: a page further in goes back by Backspace and Escape, to where it was" {
-    let p = f_open(Fs {}, 640.0, 480.0)
-    p.send(Fm.Open)
-    looped(mut p)
-    typed(mut p, "dark")
-    hit_key(mut p, .Enter)
-    assert p.app.state.cmd.title == "Theme" && p.app.state.cmd.list.lit() == .Some("dark") && probe.shows(p.scene, "Light")
-    hit_key(mut p, .Backspace)
-    assert p.app.state.cmd.title == "" && p.app.state.cmd.list.text == "dark" && p.app.state.cmd.list.lit() == .Some("theme")
-    hit_key(mut p, .Enter)
-    hit_key(mut p, .Escape)
-    hit_key(mut p, .Escape)
-    hit_key(mut p, .Escape)
-    assert !p.app.state.cmd.open && p.app.state.did == ["closed"]
+    let p = k_open(f_page(), 640.0, 480.0)
+    cmd_show(mut p)
+    k_rest(mut p)
+    k_write(mut p, "dark")
+    k_key(mut p, .Enter)
+    assert cmd(p).title == "Theme" && cmd(p).list.lit() == .Some("dark") && probe.shows(p.scene, "Light")
+    k_key(mut p, .Backspace)
+    assert cmd(p).title == "" && cmd(p).list.text == "dark" && cmd(p).list.lit() == .Some("theme")
+    k_key(mut p, .Enter)
+    k_key(mut p, .Escape)
+    k_key(mut p, .Escape)
+    k_key(mut p, .Escape)
+    assert !cmd_open(p) && p.app.state.did == ["closed"]
 }
 
 test "command: a command's own key takes it, the pointer lights and takes, a press off it closes and reaches nothing" {
-    let p = f_open(Fs {}, 640.0, 480.0)
-    p.send(Fm.Open)
-    looped(mut p)
-    hit_key(mut p, .Char { ch: 'n' }, ui.Mods { cmd: true })
+    let p = k_open(f_page(), 640.0, 480.0)
+    cmd_show(mut p)
+    k_rest(mut p)
+    k_key(mut p, .Char { ch: 'n' }, ui.Mods { cmd: true })
     assert p.app.state.did == ["new"]
-    p.send(Fm.Open)
-    looped(mut p)
-    let rows = command_dialog_rows(f_root(), "cmd")
+    cmd_show(mut p)
+    k_rest(mut p)
+    let rows = p.app.state.root.part("cmd", "r")
     let at = p.scene.rect_of(rows.index(1)) ?? ui.Rect.zero()
     p.move_to(at.x + 20.0, at.y + 8.0)
-    looped(mut p)
-    assert p.app.state.cmd.list.lit() == .Some("open")
+    k_rest(mut p)
+    assert cmd(p).list.lit() == .Some("open")
     // One that cannot be taken is neither lit nor taken.
     let off = p.scene.rect_of(rows.index(2)) ?? ui.Rect.zero()
     p.click_at(off.x + 20.0, off.y + 8.0)
-    looped(mut p)
-    assert p.app.state.cmd.open && p.app.state.cmd.list.lit() == .Some("open")
+    k_rest(mut p)
+    assert cmd_open(p) && cmd(p).list.lit() == .Some("open")
     let _ = p.click(rows.index(1))
-    looped(mut p)
+    k_rest(mut p)
     assert p.app.state.did == ["new", "open"]
-    p.send(Fm.Open)
-    looped(mut p)
-    let other = p.scene.rect_of(f_root().child("page").child("other")) ?? ui.Rect.zero()
+    cmd_show(mut p)
+    k_rest(mut p)
+    let other = p.scene.rect_of(k_page().child("other")) ?? ui.Rect.zero()
     p.click_at(other.x + 4.0, other.y + 4.0)
-    looped(mut p)
-    assert !p.app.state.cmd.open && p.app.state.did == ["new", "open", "closed"]
+    k_rest(mut p)
+    assert !cmd_open(p) && p.app.state.did == ["new", "open", "closed"]
 }
 
 test "command: nothing found says so, and ten thousand build only what shows" {
-    let p = f_open(Fs {}, 640.0, 480.0)
-    p.send(Fm.Open)
-    looped(mut p)
-    typed(mut p, "zzz")
+    let p = k_open(f_page(), 640.0, 480.0)
+    cmd_show(mut p)
+    k_rest(mut p)
+    k_write(mut p, "zzz")
     assert probe.shows(p.scene, "No commands")
-    hit_key(mut p, .Enter)
-    assert p.app.state.cmd.open && p.app.state.did.is_empty()
-    p.app.state.cmd.show([prim.Find { key: "$i", label: "Command $i", group: "Group ${i / 100}" } for i in 0..10000u64])
+    k_key(mut p, .Enter)
+    assert cmd_open(p) && p.app.state.did.is_empty()
+    p.app.state.n = 10000
     p.redraw()
-    looped(mut p)
-    let rows = command_dialog_rows(f_root(), "cmd")
+    k_rest(mut p)
+    let rows = p.app.state.root.part("cmd", "r")
     assert probe.shows_from(p.scene, "Command ") < 60
-    hit_key(mut p, .Up)
+    k_key(mut p, .Up)
     let view = p.scene.rect_of(rows) ?? ui.Rect.zero()
-    assert p.app.state.cmd.list.lit() == .Some("9999") && probe.within(p.scene.rect_of(rows.index(9999)) ?? ui.Rect.zero(), view)
-    hit_key(mut p, .PageUp)
-    assert p.app.state.cmd.list.lit() == .Some("9989") && probe.within(p.scene.rect_of(rows.index(9989)) ?? ui.Rect.zero(), view)
-    hit_key(mut p, .Down, ui.Mods { cmd: true })
-    hit_key(mut p, .Down)
-    assert p.app.state.cmd.list.lit() == .Some("0") && probe.within(p.scene.rect_of(rows.index(0)) ?? ui.Rect.zero(), view)
+    assert cmd(p).list.lit() == .Some("9999") && probe.within(p.scene.rect_of(rows.index(9999)) ?? ui.Rect.zero(), view)
+    k_key(mut p, .PageUp)
+    assert cmd(p).list.lit() == .Some("9989") && probe.within(p.scene.rect_of(rows.index(9989)) ?? ui.Rect.zero(), view)
+    k_key(mut p, .Down, ui.Mods { cmd: true })
+    k_key(mut p, .Down)
+    assert cmd(p).list.lit() == .Some("0") && probe.within(p.scene.rect_of(rows.index(0)) ?? ui.Rect.zero(), view)
 }
 
 test "combobox: arrows and typing open it, Enter picks, Escape and Tab leave it as it was" {
-    let p = f_open(Fs {}, 480.0, 480.0)
+    let p = k_open(f_page(), 480.0, 480.0)
     p.focus(one_field())
-    looped(mut p)
-    assert !p.app.state.one.open
-    hit_key(mut p, .Down)
-    assert p.app.state.one.open && p.app.state.one.list.lit() == .Some("apple") && p.scene.focused() == one_field()
-    hit_key(mut p, .Escape)
-    assert !p.app.state.one.open && p.scene.focused() == one_field()
-    hit_key(mut p, .Up)
-    assert p.app.state.one.list.lit() == .Some("pineapple")
-    hit_key(mut p, .Enter)
-    assert p.app.state.one.value() == .Some("pineapple") && !p.app.state.one.open && p.app.state.one.text() == "Pineapple"
+    k_rest(mut p)
+    assert !f_one(p).open
+    k_key(mut p, .Down)
+    assert f_one(p).open && f_one(p).list.lit() == .Some("apple") && p.scene.focused() == one_field()
+    k_key(mut p, .Escape)
+    assert !f_one(p).open && p.scene.focused() == one_field()
+    k_key(mut p, .Up)
+    assert f_one(p).list.lit() == .Some("pineapple")
+    k_key(mut p, .Enter)
+    assert one_value(p) == .Some("pineapple") && !f_one(p).open && f_one(p).text() == "Pineapple"
     // Typing finds and lights the first; a whole name comes before it.
     p.fill("Fruit", "ap")
-    looped(mut p)
-    assert p.app.state.one.open && [p.app.state.one.list.items[i].key.clone() for i in p.app.state.one.list.hits] == ["apple", "apricot", "pineapple"] && p.app.state.one.list.lit() == .Some("apple")
+    k_rest(mut p)
+    assert f_one(p).open && [f_one(p).list.items[i].key.clone() for i in f_one(p).list.hits] == ["apple", "apricot", "pineapple"] && f_one(p).list.lit() == .Some("apple")
     p.fill("Fruit", "APPLE")
-    looped(mut p)
-    hit_key(mut p, .Enter)
+    k_rest(mut p)
+    k_key(mut p, .Enter)
     assert p.app.state.did == ["pineapple", "apple"]
     // Left by Tab, it says what is picked again.
-    typed(mut p, "zzz")
-    assert p.app.state.one.open && probe.shows(p.scene, "No results")
-    hit_key(mut p, .Tab)
-    assert !p.app.state.one.open && p.app.state.one.text() == "Apple" && p.scene.focused() != one_field()
+    k_write(mut p, "zzz")
+    assert f_one(p).open && probe.shows(p.scene, "No results")
+    k_key(mut p, .Tab)
+    assert !f_one(p).open && f_one(p).text() == "Apple" && p.scene.focused() != one_field()
 }
 
 test "combobox: emptied it picks nothing, and Escape puts back what it was" {
-    let p = f_open(Fs {}, 480.0, 480.0)
-    p.app.state.one.pick("cherry")
+    let p = k_open(f_page(), 480.0, 480.0)
+    p.app.state.root.set("one", "cherry")
     p.redraw()
     p.focus(one_field())
-    looped(mut p)
+    k_rest(mut p)
     p.chord(.Char { ch: 'a' }, ui.Mods { cmd: true })
-    hit_key(mut p, .Backspace)
-    assert p.app.state.one.value() is .None && p.app.state.did == ["none"] && p.app.state.one.list.hits.len() == 6
-    hit_key(mut p, .Escape)
-    assert p.app.state.one.value() == .Some("cherry") && p.app.state.one.text() == "Cherry"
+    k_key(mut p, .Backspace)
+    assert one_value(p) is .None && p.app.state.did == ["none"] && f_one(p).list.hits.len() == 6
+    k_key(mut p, .Escape)
+    assert one_value(p) == .Some("cherry") && f_one(p).text() == "Cherry"
 }
 
 /// The frames after a press, which the window's loop hears of.
-priv fn pressed(mut p: probe.Page<Fs, Fm>) {
-    let layers = f_layers(p.app.state)
-    let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), press: .Some((1, false)) }, layers, ui.Id.none())
-    for m in out.sends(layers, { move e => Fm.Root { e: e.clone() } }) { p.send(m.clone()) }
-    looped(mut p)
+priv fn pressed(mut p: probe.Page<Kt, Km>) {
+    k_frame(mut p, prim.FrameIn { now: p.now_ns.to_i64(), press: .Some((1, false)) })
+    k_rest(mut p)
 }
 
 test "combobox: the pointer opens it, picks and closes it; a press off it closes it and is taken" {
-    let p = f_open(Fs {}, 480.0, 480.0)
-    let chevron = combobox_box(f_root().child("page"), "one").child("open")
+    let p = k_open(f_page(), 480.0, 480.0)
+    let chevron = combobox_box(k_page(), "one").child("open")
     let _ = p.click(chevron)
-    looped(mut p)
-    assert p.app.state.one.open && p.scene.focused() == one_field() && p.app.state.one.list.lit() is .None
-    let _ = p.click(combobox_rows(f_root(), "ones").index(2))
-    looped(mut p)
-    assert p.app.state.one.value() == .Some("banana") && !p.app.state.one.open && p.scene.focused() == one_field()
+    k_rest(mut p)
+    assert f_one(p).open && p.scene.focused() == one_field() && f_one(p).list.lit() is .None
+    let _ = p.click(p.app.state.root.part("one", "r").index(2))
+    k_rest(mut p)
+    assert one_value(p) == .Some("banana") && !f_one(p).open && p.scene.focused() == one_field()
     let _ = p.click(chevron)
-    looped(mut p)
+    k_rest(mut p)
     // Opened on one picked, all is found and it is checked.
-    assert p.app.state.one.list.hits.len() == 6
-    let other = p.scene.rect_of(f_root().child("page").child("open")) ?? ui.Rect.zero()
+    assert f_one(p).list.hits.len() == 6
+    let other = p.scene.rect_of(k_page().child("open")) ?? ui.Rect.zero()
     p.click_at(other.x + 4.0, other.y + 4.0)
     pressed(mut p)
-    assert !p.app.state.one.open && p.app.state.cmd.open
+    assert !f_one(p).open && cmd_open(p)
     // A press on nothing closes it too, and the window going behind.
-    p.send(Fm.Cmd { m: .Close { why: .Imperative } })
-    looped(mut p)
+    p.app.state.root.close("cmd")
+    k_rest(mut p)
     let _ = p.click(chevron)
-    looped(mut p)
+    k_rest(mut p)
     p.click_at(470.0, 400.0)
-    looped(mut p)
-    assert !p.app.state.one.open && p.app.state.one.text() == "Banana"
+    k_rest(mut p)
+    assert !f_one(p).open && f_one(p).text() == "Banana"
     let _ = p.click(chevron)
-    looped(mut p)
-    let layers = f_layers(p.app.state)
-    let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: 0, key: false }, layers, ui.Id.none())
-    for m in out.sends(layers, { move e => Fm.Root { e: e.clone() } }) { p.send(m.clone()) }
-    assert !p.app.state.one.open
+    k_rest(mut p)
+    k_frame(mut p, prim.FrameIn { now: 0, key: false })
+    assert !f_one(p).open
 }
 
 test "combobox: a press in its field opens it, whether or not it had the keyboard" {
-    let p = f_open(Fs {}, 480.0, 480.0)
+    let p = k_open(f_page(), 480.0, 480.0)
     for _ in 0..2u64 {
         let _ = p.click(one_field())
         pressed(mut p)
-        assert p.app.state.one.open && p.app.state.one.list.lit() is .None
-        hit_key(mut p, .Escape)
-        assert !p.app.state.one.open && p.scene.focused() == one_field()
+        assert f_one(p).open && f_one(p).list.lit() is .None
+        k_key(mut p, .Escape)
+        assert !f_one(p).open && p.scene.focused() == one_field()
     }
 }
 
 test "combobox: of several it stays open, says them over the field, and Backspace takes the last away" {
-    let p = f_open(Fs {}, 480.0, 480.0)
+    let p = k_open(f_page(), 480.0, 480.0)
     p.focus(some_field())
-    looped(mut p)
-    typed(mut p, "ban")
-    hit_key(mut p, .Enter)
-    assert p.app.state.some.open && p.app.state.some.has("banana") && p.app.state.some.text() == "" && p.app.state.some.list.lit() == .Some("banana")
-    hit_key(mut p, .Down)
-    hit_key(mut p, .Enter)
-    assert [x.key.clone() for x in p.app.state.some.picks] == ["banana", "cherry"]
-    hit_key(mut p, .Enter)
-    assert [x.key.clone() for x in p.app.state.some.picks] == ["banana"]
-    hit_key(mut p, .Escape)
-    hit_key(mut p, .Backspace)
-    assert p.app.state.some.picks.is_empty()
+    k_rest(mut p)
+    k_write(mut p, "ban")
+    k_key(mut p, .Enter)
+    assert f_some(p).open && some_value(p).contains("banana") && f_some(p).text() == "" && f_some(p).list.lit() == .Some("banana")
+    k_key(mut p, .Down)
+    k_key(mut p, .Enter)
+    assert some_value(p) == ["banana", "cherry"]
+    k_key(mut p, .Enter)
+    assert some_value(p) == ["banana"]
+    k_key(mut p, .Escape)
+    k_key(mut p, .Backspace)
+    assert some_value(p).is_empty()
     // Left from the empty field goes back along those picked, and Backspace takes the one it is on.
-    for k in ["apple", "banana", "cherry"] { p.app.state.some.pick(k) }
+    p.app.state.root.set("some", ["apple", "banana", "cherry"].to_vec())
     p.redraw()
-    looped(mut p)
-    hit_key(mut p, .Left)
-    hit_key(mut p, .Left)
-    hit_key(mut p, .Backspace)
-    assert [x.key.clone() for x in p.app.state.some.picks] == ["apple", "cherry"]
-    hit_key(mut p, .Delete)
-    assert [x.key.clone() for x in p.app.state.some.picks] == ["cherry"]
-    hit_key(mut p, .Right)
+    k_rest(mut p)
+    k_key(mut p, .Left)
+    k_key(mut p, .Left)
+    k_key(mut p, .Backspace)
+    assert some_value(p) == ["apple", "cherry"]
+    k_key(mut p, .Delete)
+    assert some_value(p) == ["cherry"]
+    k_key(mut p, .Right)
     assert p.scene.focused() == some_field()
-    hit_key(mut p, .Backspace)
-    assert p.app.state.some.picks.is_empty()
-    p.app.state.some.pick("apple")
+    k_key(mut p, .Backspace)
+    assert some_value(p).is_empty()
+    p.app.state.root.set("some", ["apple"].to_vec())
     p.redraw()
-    looped(mut p)
+    k_rest(mut p)
     p.click_on(.Button, "Remove Apple")
-    looped(mut p)
-    assert p.app.state.some.picks.is_empty() && p.scene.focused() == some_field()
+    k_rest(mut p)
+    assert some_value(p).is_empty() && p.scene.focused() == some_field()
 }
 
 test "both stay in a narrow window, in both themes and from the right" {
     for light in [false, true] { for rtl in [false, true] {
-        let p = f_open(Fs { light, rtl }, 260.0, 320.0)
-        p.send(Fm.Open)
-        looped(mut p)
-        let card = p.scene.rect_of(command_dialog_id(f_root(), "cmd")) ?? ui.Rect.zero()
+        let p = k_open(Kt { light, rtl, ..f_page() }, 260.0, 320.0)
+        cmd_show(mut p)
+        k_rest(mut p)
+        let card = p.scene.rect_of(command_card(k_page(), "cmd")) ?? ui.Rect.zero()
         assert probe.within(card, ui.Rect.new(0.0, 0.0, 260.0, 320.0)) && card.w > 200.0
-        p.send(Fm.Cmd { m: .Close { why: .Imperative } })
+        p.app.state.root.close("cmd")
         p.focus(one_field())
-        looped(mut p)
-        hit_key(mut p, .Down)
-        assert probe.within(p.scene.rect_of(panel_id(f_root(), "ones")) ?? ui.Rect.new(-9.0, 0.0, 0.0, 0.0), ui.Rect.new(0.0, 0.0, 260.0, 320.0))
+        k_rest(mut p)
+        k_key(mut p, .Down)
+        assert probe.within(p.scene.rect_of(p.app.state.root.part("one", "p")) ?? ui.Rect.new(-9.0, 0.0, 0.0, 0.0), ui.Rect.new(0.0, 0.0, 260.0, 320.0))
     } }
+}
+
+test "autocomplete: its value is what is written, nothing is lit until an arrow lights it, and one taken is written whole" {
+    let p = k_open(f_page(), 480.0, 480.0)
+    let field = combobox_field(k_page(), "free")
+    k_focus(mut p, field)
+    k_write(mut p, "ap")
+    let c = combo_now(p, "free")
+    assert c.open && c.list.lit() is .None && k_value<str>(p, "free") == .Some("ap") && probe.shows(p.scene, "Apricot")
+    k_key(mut p, .Down)
+    k_key(mut p, .Down)
+    k_key(mut p, .Enter)
+    assert k_value<str>(p, "free") == .Some("Apricot") && !combo_now(p, "free").open && p.scene.focused() == field
+    // With nothing to suggest there is no list, and what is written stays.
+    p.fill("Any fruit", "zzz")
+    k_rest(mut p)
+    assert p.app.state.root.combo_open("free") is .None && !probe.shows(p.scene, "No results")
+    p.tab()
+    k_rest(mut p)
+    assert k_value<str>(p, "free") == .Some("zzz") && p.get(.TextField, "Any fruit").value == "zzz"
+}
+
+test "command: shut, a row's shortcut still runs it" {
+    let p = k_open(f_page(), 640.0, 480.0)
+    k_key(mut p, .Char { ch: 'n' }, ui.Mods { cmd: true })
+    assert p.app.state.did == ["new"] && !cmd_open(p)
 }

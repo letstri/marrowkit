@@ -6,35 +6,41 @@ namespace everything
 /// How wide a number field is, its two buttons with it, when nothing says otherwise.
 pub const NUMBER_W: f32 = 140.0
 
-/// The options of `number_field`: what a call may leave out, given by name at its end (`name: value`).
-/// Each is described at `number_field`.
-@derive(Copy)
+/// What a `number_field` call may leave out, given by name at its end.
+///
+/// - `value` is what the app gives (`.Some(.None)`: an empty field), `start` what it starts from when
+///   the app gives none.
+/// - `steps`: its least, its most and its step.
+/// - `refused`: the number is wrong as the app sees it, and the field shows so.
+/// - `live: false` disables it; `read_only` lets it be read and copied, and not changed.
 pub struct NumberFieldOpts {
+    value: Option<Option<f64>> = .None
+    start: Option<f64> = .None
+    steps: prim.Steps = prim.Steps {}
     w: f32 = NUMBER_W
     refused: bool = false
+    live: bool = true
+    read_only: bool = false
 }
 
-/// A number typed or stepped to, `w` wide: `n` within `steps`, `name` to a screen reader. Up and Down take it a step, with Shift
-/// or by Page Up and Page Down ten, with Option a tenth; Home and End go to its least and most where it has them. The two
-/// arrows at its ends do too, on and on while held, and are no Tab stops: the field is the one. Enter, or leaving it, reads what
-/// was typed, on the nearest step inside its range. `refused` as `text_field` has it; a unit is its label's to say.
-pub fn number_field<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    name: str,
-    n: prim.Number,
-    steps: prim.Steps,
-    t: Theme,
-    wrap: |move prim.NumberMsg| -> Msg,
-    o: NumberFieldOpts = NumberFieldOpts {},
-) {
+/// A number that is typed or stepped to, `name` to a screen reader. Its value is an `Option<f64>`,
+/// `.None` while it is empty: `changed` tells of every step, `settled` once it is entered.
+///
+///     number_field(mut v, "copies", "Copies", r, t, start: .Some(1.0), steps: prim.Steps { least: 1.0 })
+///
+/// Up and Down take it a step, with Shift or by Page Up and Page Down ten, with Option a tenth; Home
+/// and End go to its least and most where it has them. The two arrows at its ends do too, on and on
+/// while held, with Shift ten at a time and with Option a tenth, and are no Tab stops: the field is the one. Enter, or leaving
+/// it, reads what was typed, on the nearest step inside its range.
+pub fn number_field<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: NumberFieldOpts = NumberFieldOpts {}) {
     let field = v.scope_id().child(key).child("field")
     let font = ui.Font.sized(TEXT_MD, t.faces.digits)
+    let (steps, usable) = (o.steps, o.live && !o.read_only)
     let words = v.style(ui.Style {
         bg: .Some(ui.Color.clear()),
         corners: .Sharp,
         font,
-        color: .Some(t.ink),
+        color: .Some(if o.live { t.ink } else { t.dimmed(t.muted) }),
         caret_ink: .Some(t.caret()),
         text_align: .Some(ui.TextAlign.Center),
         pad: line_pad(t, TEXT_MD, FIELD_H - HAIRLINE * 2.0),
@@ -47,19 +53,23 @@ pub fn number_field<Msg: std.Clone>(
         align: .Center,
         pad: ui.Insets { left: FIELD_PAD, right: FIELD_PAD },
     }) { mut v =>
+        let whole = prim.holds<Msg, Option<f64>>(mut v, r, key, .Number, o.value, o.start, prim.value_bits(false, false, o.live, o.read_only))
+        let id = whole.id
+        let n = r.number_at(id, whole.value)
         prim.group(mut v)
-        number_step(mut v, "less", name, n, false, steps, field, t, { move m => wrap(move m) })
-        v.field("field", name, n.text, ui.FieldSpec { h: .Fixed { pt: FIELD_H - HAIRLINE * 2.0 }, style: words }, { move text => wrap(prim.NumberMsg.Type { text }) })
+        number_step(mut v, "less", name, n, false, steps, field, id, usable, t)
+        v.field("field", name, n.text, ui.FieldSpec { h: .Fixed { pt: FIELD_H - HAIRLINE * 2.0 }, style: words }, { move text => number_msg<Msg>(id, steps, if usable { prim.NumberMsg.Type { text } } else { prim.NumberMsg.Rest }) })
         prim.named(mut v, name)
         prim.current(mut v)
         prim.field_stops(mut v, n.text, font)
-        prim.hears(mut v, { move e => if n.input(steps, e) is .Some(m) { ui.Reply.Send(wrap(move m)) } else { ui.Reply.Pass } })
-        number_step(mut v, "more", name, n, true, steps, field, t, { move m => wrap(move m) })
+        if usable { prim.hears(mut v, { move e => if n.input(steps, e) is .Some(m) { ui.Reply.Send(number_msg<Msg>(id, steps, move m)) } else { ui.Reply.Pass } }) }
+        if !o.live { prim.disabled(mut v) } else if o.read_only { v.describe(ui.READ_ONLY, name) }
+        number_step(mut v, "more", name, n, true, steps, field, id, usable, t)
     }
 }
 
 /// One of the two arrows. They point away from the number, whichever way the window reads.
-priv fn number_step<Msg: std.Clone>(
+priv fn number_step<Msg: prim.Rooted + std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -67,14 +77,17 @@ priv fn number_step<Msg: std.Clone>(
     up: bool,
     steps: prim.Steps,
     field: ui.Id,
+    id: ui.Id,
+    usable: bool,
     t: Theme,
-    wrap: |move prim.NumberMsg| -> Msg,
 ) {
-    let off = n.ended(up, steps)
-    let press: Option<Msg> = if off { .None } else { .Some(wrap(prim.NumberMsg.Press { up })) }
+    let off = !usable || n.ended(up, steps)
+    let press: Option<Msg> = if off { .None } else { .Some(number_msg<Msg>(id, steps, prim.NumberMsg.Press { up })) }
     button(mut v, key, if up { "More" } else { "Less" }, press, t, symbol: if up != v.rtl() { "chevron.right" } else { "chevron.left" }, kind: .Ghost, size: .IconXs, name: "${if up { "Increase" } else { "Decrease" }} $name")
-    if !off { prim.number_holds(mut v, n, up, field, wrap) }
+    if !off { prim.number_holds(mut v, n, up, field, { move m => number_msg<Msg>(id, steps, move m) }) }
 }
 
 /// The field of number `key` under `under`: what has the keyboard.
 fn number_id(under: ui.Id, key: str) -> ui.Id { under.child(key).child("field") }
+
+priv fn number_msg<Msg: prim.Rooted>(id: ui.Id, on: prim.Steps, move m: prim.NumberMsg) -> Msg { prim.Rooted.root<Msg>(prim.RootMsg.Count { id, m, on }) }

@@ -1,0 +1,150 @@
+namespace small
+
+// A form on Blood's `ui` alone, and the answers a server gives it: the pieces of the page of the
+// package `form`.
+
+// sample: fields
+@derive(Copy, Eq, Show)
+pub enum Field { Name, Email }
+
+pub struct Join { name: str = "", email: str = "", form: form.Form<Field> = form.Form {} }
+// end
+
+// sample: wrong
+pub fn wrong(a: Join) -> Vec<(Field, str)> {
+    let w: Vec<(Field, str)> = []
+    form.say(mut w, Field.Name, if a.name.is_empty() { "A name is needed." } else { "" })
+    form.say(mut w, Field.Email, if a.email.contains("@") { "" } else { "An email has an @ in it." })
+    w
+}
+// end
+
+@derive(Eq, Show)
+pub enum JoinMsg {
+    Set { k: Field, s: str }
+    Left { k: Field }
+    Send
+    Checked { ticket: u64, why: str }
+    Joined
+    Taken
+    NoAnswer
+}
+
+/// The address of a field's node, to give it the keyboard.
+pub fn field_at(k: Field) -> ui.Id { ui.key("form").child(match k { .Name => "Name", .Email => "Email" }).child("field") }
+
+pub fn join_update(mut a: Join, move m: JoinMsg, mut c: ui.Cmds<JoinMsg>) {
+    match move m {
+        // sample: update
+        .Set { k, s } => {
+            a.form.edit(k)
+            match k { .Name => a.name = s, .Email => a.email = s }
+        }
+        .Left { k } => a.form.leave(k)
+        .Send => match a.form.submit(wrong(a)) {
+            .Go => {} // send it
+            .Busy => {}
+            .Wrong { at, .. } => c.focus(field_at(at))
+        }
+        // end
+        .Checked { ticket, why } => { let _ = a.form.answer(.Name, ticket, why) }
+        // sample: answers
+        .Joined => {
+            a = Join {}
+            a.form.reset()
+        }
+        .Taken => a.form.refuse(.Name, "This name is taken.")
+        .NoAnswer => a.form.fail("The server did not answer.")
+        // end
+    }
+}
+
+// sample: draw
+pub fn join_draw(a: Join, mut v: ui.View<JoinMsg>) {
+    let w = wrong(a)
+    v.col("form", ui.Box { gap: 8.0 }) { mut v =>
+        v.key(ui.KeyIn.Enter, ui.Mods {}, JoinMsg.Send)
+        for (k, name, value) in [(Field.Name, "Name", a.name.clone()), (Field.Email, "Email", a.email.clone())] {
+            v.col(name, ui.Box {}) { mut v =>
+                v.field("field", name, value, ui.FieldSpec {}, { move s => JoinMsg.Set { k, s } })
+                prim.on_leave(mut v, JoinMsg.Left { k })
+                v.label(a.form.error(k, w))
+            }
+        }
+        v.button("send", if a.form.sending { "Joining…" } else { "Join" }, JoinMsg.Send)
+        v.label(a.form.said)
+    }
+}
+// end
+
+impl ui.App<JoinMsg> for Join {
+    fn draw(a: Join, mut v: ui.View<JoinMsg>) { join_draw(a, mut v) }
+    fn on(mut a: Join, msg: JoinMsg, mut c: ui.Cmds<JoinMsg>) { join_update(mut a, msg.clone(), mut c) }
+}
+
+// sample: rows
+@derive(Copy, Eq)
+pub enum Cell { Title, Key { row: u64 }, Value { row: u64 } }
+// end
+
+/// One setting, kept as it is changed.
+pub struct Settings { port: str = "", form: form.Form<()> = form.Form {} }
+
+fn settings_wrong(a: Settings) -> Vec<((), str)> {
+    let w: Vec<((), str)> = []
+    form.say(mut w, (), if (std.text.parse_u64(a.port) ?? 0) > 0 { "" } else { "A port is a number." })
+    w
+}
+
+test "a form says an error once its field is left, and sends once" {
+    let page = probe.open(Join {}, 320.0, 300.0)
+    page.fill("Email", "ada")
+    assert !probe.shows(page.scene, "An email has an @ in it.")
+    page.tab()
+    page.redraw()
+    assert probe.shows(page.scene, "An email has an @ in it.") && !probe.shows(page.scene, "A name is needed.")
+    page.click_on(.Button, "Join")
+    page.redraw()
+    assert probe.shows(page.scene, "A name is needed.") && page.scene.focused() == field_at(.Name)
+    page.fill("Name", "ada")
+    page.fill("Email", "a@b.c")
+    page.key(.Enter)
+    page.redraw()
+    assert probe.shows(page.scene, "Joining…")
+    page.send(JoinMsg.Taken)
+    page.redraw()
+    assert probe.shows(page.scene, "This name is taken.") && probe.shows(page.scene, "Join")
+    page.key(.Enter)
+    page.send(JoinMsg.NoAnswer)
+    page.redraw()
+    assert probe.shows(page.scene, "The server did not answer.")
+    page.key(.Enter)
+    page.send(JoinMsg.Joined)
+    page.redraw()
+    assert page.app.state.name == "" && !page.app.state.form.dirty()
+}
+
+test "an old answer of a slow check does not count" {
+    let a = Join { name: "ada" }
+    // sample: slow
+    let ticket = a.form.ask(.Name)
+    assert a.form.asking(.Name)
+    // It came back with the ticket it went out with.
+    assert a.form.answer(.Name, ticket, "This name is taken.")
+    // end
+    assert a.form.error(.Name, wrong(a)) == "This name is taken."
+    let old = a.form.ask(.Name)
+    a.form.edit(.Name)
+    assert !a.form.answer(.Name, old, "This name is taken.") && a.form.error(.Name, wrong(a)) == ""
+}
+
+test "a setting is kept once nothing is wrong with it" {
+    let a = Settings { port: "80" }
+    let kept = ""
+    // sample: settings
+    a.form.edit(())
+    a.form.leave(())
+    if form.why(settings_wrong(a), ()) == "" { kept = a.port }
+    // end
+    assert kept == "80" && a.form.error((), settings_wrong(a)) == ""
+}

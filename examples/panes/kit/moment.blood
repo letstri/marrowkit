@@ -1,0 +1,114 @@
+namespace panes
+
+// The date input and the time input: a date or a time typed one part at a time. How a part is filled is
+// `prim.Moment`; this file is how it looks.
+
+/// What a `date_input` may leave out. The value is an `Option<Date>`: `.None` while a part is empty.
+///
+/// `days` says which days can be: another shows the field as wrong, and `r.refused(key)` tells of it.
+pub struct DateInputOpts {
+    /// The day, when the app keeps it (`.Some(.None)`: none). With none the root does, from `start`.
+    value: Option<Option<std.time.Date>> = .None
+    start: Option<std.time.Date> = .None
+    refused: bool = false
+    live: bool = true
+    read_only: bool = false
+}
+
+/// A date typed one part at a time, announced as `name`: for one a person knows by heart, a birthday or a
+/// booking. The parts stand in the order and with the words of `r.dates`.
+///
+///     date_input(mut v, "birthday", "Birthday", prim.Days { today: a.today }, r, t)
+///
+/// Digits fill a part, and the next one gets the keyboard once it is full or a separator is typed. Up and
+/// Down step it, with Shift or by Page Up and Page Down by more, Home and End go to its ends, Left and
+/// Right go to the part beside it, and Backspace empties it. ⌘V reads a whole date.
+pub fn date_input<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, name: str, days: prim.Days, r: prim.Root, t: Theme, o: DateInputOpts = DateInputOpts {}) {
+    moment_box(mut v, key, name, prim.MomentOn { units: r.dates.units(), days: days.clone() }, if o.value is .Some(x) { .Some(prim.Value.val<Option<std.time.Date>>(x)) } else { .None }, prim.Value.val<Option<std.time.Date>>(o.start), o.refused, o.live, o.read_only, r, t)
+}
+
+/// What a `time_input` may leave out. The value is an `Option<prim.Clock>`: `.None` while a part is empty.
+pub struct TimeInputOpts {
+    value: Option<Option<prim.Clock>> = .None
+    start: Option<prim.Clock> = .None
+    /// The earliest and the latest it can be. Another shows it as wrong.
+    least: prim.Clock = prim.Clock { s: 0 }
+    most: prim.Clock = prim.Clock { s: 86399 }
+    seconds: bool = false
+    refused: bool = false
+    live: bool = true
+    read_only: bool = false
+}
+
+/// A time of day typed one part at a time, as `date_input`: the hour, the minute and, where `r.dates` has
+/// a day of two halves, which one (A or P).
+///
+///     time_input(mut v, "at", "Meeting time", r, t, start: .Some(prim.Clock.at(9, 30)))
+pub fn time_input<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, o: TimeInputOpts = TimeInputOpts {}) {
+    let on = prim.MomentOn { units: prim.clock_units(r.dates.half, o.seconds), days: prim.Days { today: prim.FIRST_DAY }, least: o.least.s, most: o.most.s }
+    moment_box(mut v, key, name, on, if o.value is .Some(x) { .Some(prim.Value.val<Option<prim.Clock>>(x)) } else { .None }, prim.Value.val<Option<prim.Clock>>(o.start), o.refused, o.live, o.read_only, r, t)
+}
+
+priv fn moment_box<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, name: str, on: prim.MomentOn, given: Option<prim.Val>, start: prim.Val, refused: bool, live: bool, read_only: bool, r: prim.Root, t: Theme) {
+    let id = v.scope_id().child(key)
+    let value = given ?? r.kept(id, key) ?? start.clone()
+    let m = r.moment_at(id, value, on)
+    let font = ui.Font.sized(TEXT_MD, t.faces.digits)
+    let ids: Vec<ui.Id> = [id.child("$i") for i in 0..on.units.len()]
+    let inside = ids.contains(t.now.at)
+    let wrong = refused || prim.moment_off(on, value)
+    v.row(key, ui.Box {
+        style: v.style(ui.Style { opacity: if live { 1.0 } else { t.dim() }, ..field_surface(t, .Outline, inside, wrong) }),
+        h: .Fixed { pt: FIELD_H },
+        align: .Center,
+        gap: HAIRLINE,
+        pad: ui.Insets { left: FIELD_INSET - SPACE_1, right: FIELD_INSET - SPACE_1 },
+    }) { mut v =>
+        let _ = prim.holds_val(mut v, r, key, .Moment, given, start, prim.value_bits(false, false, live, read_only))
+        for i in 0..on.units.len() {
+            let u = on.units[i]
+            if i > 0 {
+                let sep = if u == prim.Unit.Half { " " } else if on.units[0] == prim.Unit.Hour { ":" } else { r.dates.sep.clone() }
+                v.text("sep$i", sep, text_style(mut v, t, TEXT_MD, t.faces.digits, t.muted))
+                v.decorative()
+            }
+            let (word, hint, said) = moment_words(u, if i < m.parts.len() { m.parts[i] } else { .None }, m.at == i && m.typed > 0, r.dates)
+            let (at, now) = (ids[i], t.now.at == ids[i])
+            let w = std.f32.ceil(std.f32.max(v.measure_text(if word.is_empty() { hint } else { word }, font), v.measure_text(if u == prim.Unit.Year { "0000" } else { "00" }, font))) + SPACE_1 * 2.0
+            v.row("$i", ui.Box {
+                style: v.style(ui.Style { bg: if now { .Some(t.selected()) } else { .None }, radius: t.radius / 2.0 }),
+                w: .Fixed { pt: w },
+                align: .Center,
+                justify: .Center,
+            }) { mut v => v.text("word", if word.is_empty() { hint } else { word }, text_style(mut v, t, TEXT_MD, t.faces.digits, if word.is_empty() { t.muted } else { t.ink })) }
+            if !live { prim.disabled(mut v) } else {
+                let (on, typing, rtl) = (on.clone(), m.typed > 0, v.rtl())
+                prim.hears(mut v, { move e =>
+                    if prim.moment_input(e, i, typing, rtl) is .Some(m) && (!read_only || m is .Copy | .Go { .. }) { ui.Reply.Send(prim.Rooted.root<Msg>(prim.RootMsg.Moment { id, m, on: on.clone() })) } else { ui.Reply.Pass }
+                })
+                prim.no_ring(mut v, .None)
+            }
+            v.describe(if !live { ui.DISABLED } else if read_only { ui.READ_ONLY } else { 0u8 }, "$name, $said")
+        }
+    }
+    let named: Vec<(str, ui.Id)> = [("$i", ids[i]) for i in 0..ids.len()]
+    prim.held_ids(mut v, key, .Parts, named)
+}
+
+/// What the part `u` shows, what it shows while it is empty, and what a screen reader hears.
+priv fn moment_words(u: prim.Unit, x: Option<u64>, typing: bool, w: prim.DateWords) -> (str, str, str) {
+    let i: u64 = match u { .Day => 0, .Month => 1, .Year => 2, .Hour => 3, .Minute => 4, .Second => 5, .Half => 6 }
+    let part = if i < w.parts.len() { w.parts[i].clone() } else { "" }
+    if u == prim.Unit.Half {
+        let word = if x is .Some(k) && k < w.halves.len() { w.halves[k].clone() } else { "" }
+        return (word.clone(), "––", "$part: ${if word.is_empty() { "empty" } else { word }}")
+    }
+    let letter = part[0..std.text.next_grapheme(part, 0)].clone()
+    let hint = if u == prim.Unit.Year { "$letter$letter$letter$letter" } else { "$letter$letter" }
+    let .Some(n) = x else { return ("", hint, "$part: empty") }
+    let said = if u == prim.Unit.Month && n > 0 && n <= w.months.len() { w.months[n - 1].clone() } else { "$n" }
+    (if typing || u == prim.Unit.Year { "$n" } else { prim.two(n) }, hint, "$part: $said")
+}
+
+/// The first part of the date or the time input `key` under `under`: what gets the keyboard first.
+pub fn moment_field(under: ui.Id, key: str) -> ui.Id { under.child(key).child("0") }

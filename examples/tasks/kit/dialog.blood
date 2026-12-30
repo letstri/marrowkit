@@ -10,19 +10,20 @@ pub const DIALOG_PAD: f32 = SPACE_8
 /// How strongly the backdrop behind a dialog dims the window (0 to 1).
 pub const SCRIM_LEVEL: f32 = 0.5
 
-/// What a `dialog` call may leave out: `w`, the card's width.
+/// What a `dialog_content` call may leave out: `w`, the card's width, and `outside`, whether a click on
+/// the backdrop closes it. The whole click counts, so text selected out over the edge closes nothing.
 @derive(Copy)
-pub struct DialogOpts { w: f32 = DIALOG_W }
+pub struct DialogOpts { w: f32 = DIALOG_W, outside: bool = false }
 
 /// A modal dialog whose `prim.Popup` the app holds itself: what `dialog` draws, for an app that
 /// lists its own layers. It draws nothing while `p` is closed.
 ///
-/// `body`, the block after the call, lays out the text, the fields and then `dialog_actions`.
+/// `body`, the block after the call, lays out the text, the fields and then `dialog_footer`.
 /// The card is `DIALOG_W` wide unless the call says `w:`, and narrower in a window that has no
 /// room for it.
 ///
-/// - Closing: Escape and Cmd+. send `p`'s close message through `wrap`. A press on the backdrop
-///   does nothing.
+/// - Closing: Escape and Cmd+. send `p`'s close message through `wrap`, and a click on the backdrop
+///   does with `outside`.
 /// - Enter: sends `enter`, the action of the default (Primary) button, when focus is on a field,
 ///   a checkbox or a radio. A focused button takes Enter itself.
 /// - Focus: goes to the control marked `prim.autofocus` in the body, else to the first control.
@@ -47,22 +48,26 @@ fn dialog_with<Msg: std.Clone + std.Storable>(
 ) {
     let w = o.w
     if !p.open { return }
-    let close = wrap(prim.PopupMsg.Close { why: .EscapeKey })
+    let close = [wrap(prim.PopupMsg.Close { why }) for why in [prim.Why.EscapeKey, prim.Why.OutsidePress]]
     let wide = dialog_width(mut v, w)
     let scrim = v.style(comes(.Some(0.0), t.now.still, ui.Style { overlay: true, blocks_input: true, clip_children: true }))
     let (vw, vh) = (v.width(), v.vp().h)
     let card = v.style(ui.Style { pad: ui.Insets.all(DIALOG_PAD), ..raised_surface(t) })
     v.stack(key, ui.Box { style: scrim, w: .Fill, h: .Fill }) { mut v =>
         // The scrim gates the window's own keys, the root's Escape among them: the dialog binds its own.
-        v.key(ui.KeyIn.Escape, ui.Mods {}, close.clone())
+        v.key(ui.KeyIn.Escape, ui.Mods {}, close[0].clone())
         let period: u32 = '.'
-        v.key(ui.KeyIn.Char { ch: period }, ui.Mods { cmd: true }, close.clone())
+        v.key(ui.KeyIn.Char { ch: period }, ui.Mods { cmd: true }, close[0].clone())
         if p.busy {
-            v.key(ui.KeyIn.Enter, ui.Mods {}, close.clone())
+            v.key(ui.KeyIn.Enter, ui.Mods {}, close[0].clone())
         } else if enter is .Some(go) {
             v.key(ui.KeyIn.Enter, ui.Mods {}, go.clone())
         }
         veil(mut v, "dim", vw, vh)
+        if o.outside {
+            v.on_click(close[1].clone())
+            prim.catches(mut v)
+        }
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.col("card", ui.Box { style: card, w: .Fixed { pt: wide }, gap: SPACE_4 }) { mut v =>
                 v.describe_dialog()
@@ -77,23 +82,39 @@ fn dialog_with<Msg: std.Clone + std.Storable>(
     }
 }
 
-/// A modal dialog: a card with `title` and `body` over a backdrop that dims the window and
-/// blocks every press. The root holds it by its name, `key`.
+/// A button with the words `label` that opens the dialog `key`.
+pub fn dialog_trigger_of<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, label: str, r: prim.Root, t: Theme, o: ButtonOpts = ButtonOpts { kind: ButtonKind.Outline }) {
+    button_as(mut v, key, o.symbol, label, o.name, o.kind, o.size, State { open: r.is_open(key), ..o.state }, .Some(opens_msg<Msg>(v, key, key, .Dialog)), t)
+}
+
+/// The control that opens the dialog `key`: whatever `body` draws. `name` is for a screen reader.
+@inline
+pub fn dialog_trigger<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, name: str, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) { opens_from(mut v, key, name, .Dialog, r, t, body) }
+
+/// A modal dialog: a card with `title` and `body` over a backdrop that dims the window and blocks
+/// every press. The root keeps whether it is open.
 ///
-///     dialog(mut v, "rename", "Rename the note", r, t) { mut v =>
+///     dialog_trigger_of(mut v, "rename", "Rename…", r, t)
+///     …
+///     dialog_content(mut v, "rename", "Rename the note", r, t, .Some(Msg.Rename)) { mut v =>
+///         dialog_description(mut v, "why", "The old name is not kept.", t)
 ///         text_field(…)
-///         dialog_actions(mut v) { mut v => button(mut v, "ok", "Rename", .Some(Msg.Rename), t) }
+///         dialog_footer(mut v) { mut v =>
+///             dialog_close(mut v, "no", "Cancel", "rename", r, t)
+///             button(mut v, "ok", "Rename", .Some(Msg.Rename), t)
+///         }
 ///     }
 ///
-/// Declare it after the page, outside any scroll view. `update` opens it with
-/// `r.open("rename")` and closes it with `r.close("rename")`; Escape and Cmd+. close it too. A
-/// press on the backdrop does nothing. Focus stays inside it, goes to the control marked
-/// `prim.autofocus` (else the first) when it opens, and back to where it was when it closes.
+/// Declare it after the page, outside any scroll view. `update` can open it too, with
+/// `r.open("rename")`, and close it with `r.close("rename")`; Escape and Cmd+. close it. A click on
+/// the backdrop does nothing, unless it says `outside: true`. Focus stays inside it, goes to the control marked `prim.autofocus` (else the
+/// first) when it opens, and back to where it was when it closes. The values in it are kept while it
+/// is shut.
 ///
-/// `enter:` is the message Enter sends from a field, a checkbox or a radio: the action of the
-/// default button. `w:` is the card's width.
+/// `enter` is the message Enter sends from a field, a checkbox or a radio: the action of the default
+/// button. `w:` is the card's width.
 @inline
-pub fn dialog<Msg: prim.Rooted + std.Clone + std.Storable>(
+pub fn dialog_content<Msg: prim.Rooted + std.Clone + std.Storable>(
     mut v: ui.View<Msg>,
     key: str,
     title: str,
@@ -103,10 +124,20 @@ pub fn dialog<Msg: prim.Rooted + std.Clone + std.Storable>(
     o: DialogOpts = DialogOpts {},
     body: |mut ui.View<Msg>| -> (),
 ) {
-    if !r.is_open(key) { return }
     let (under, panel) = (v.scope_id(), prim.held_key(key))
+    if !r.is_open(key) {
+        prim.keeps(mut v, dialog_id(under, panel))
+        return
+    }
     dialog_with(mut v, panel, title, r.popup(key), enter, t, { e => prim.held_msg<Msg>(key, e, prim.PopupKind.Dialog, ui.Id.none()) }, o) { mut v => body(mut v) }
     modal_over(mut v, dialog_id(under, panel), r)
+}
+
+/// A button with the words `label` that closes the dialog or the popover `of`. `update` hears it as
+/// `r.answer(e, of)`, with `value`.
+pub fn dialog_close<Msg: prim.Rooted + std.Clone>(mut v: ui.View<Msg>, key: str, label: str, of: str, r: prim.Root, t: Theme, value: u64 = 0, o: ButtonOpts = ButtonOpts { kind: ButtonKind.Outline }) {
+    let close: Msg = prim.held_msg(of, prim.PopupMsg.Close { why: .ClosePress, value }, prim.PopupKind.Dialog, ui.Id.none())
+    button_as(mut v, key, o.symbol, label, o.name, o.kind, o.size, State { dimmed: r.popup(of).busy, ..o.state }, .Some(close), t)
 }
 
 /// Declares the root's keys again above a modal layer the root lists, whose node is `panel`:
@@ -185,13 +216,13 @@ pub fn fit_window(w: f32, window: f32, edge: f32) -> f32 { std.f32.max(std.f32.m
 fn dialog_id(under: ui.Id, key: str) -> ui.Id { under.child(key).child("place").child("card") }
 
 /// A paragraph of a dialog: muted text that wraps.
-pub fn dialog_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, t: Theme) {
+pub fn dialog_description<Msg>(mut v: ui.View<Msg>, key: str, text: str, t: Theme) {
     v.text_box(key, text, .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.text, t.muted))
 }
 
 /// A dialog's row of buttons: at the bottom, aligned right. Put the confirming button last.
 @inline
-pub fn dialog_actions<Msg>(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+pub fn dialog_footer<Msg>(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     v.row("actions", ui.Box { w: .Fill, gap: SPACE_4, justify: .End, pad: ui.Insets { top: SPACE_4 } }) { mut v => body(mut v) }
 }
 
@@ -221,8 +252,8 @@ fn confirm_with<Msg: std.Clone + std.Storable>(
 ) {
     let (yes, no) = (wrap(prim.PopupMsg.Close { why: .ClosePress, value: 1 }), wrap(prim.PopupMsg.Close { why: .ClosePress }))
     dialog_with(mut v, key, title, ask, .None, t, { e => wrap(e) }) { mut v =>
-        if !c.text.is_empty() { dialog_text(mut v, "text", c.text, t) }
-        dialog_actions(mut v) { mut v =>
+        if !c.text.is_empty() { dialog_description(mut v, "text", c.text, t) }
+        dialog_footer(mut v) { mut v =>
             // Both words whole while they fit side by side; else each in its half.
             let room = std.f32.max(dialog_width(mut v, DIALOG_W) - DIALOG_PAD * 2.0 - HAIRLINE * 2.0 - SPACE_4, 0.0)
             let tight = button_width(mut v, "", c.no, .Default, t) + button_width(mut v, "", c.yes, .Default, t) > room

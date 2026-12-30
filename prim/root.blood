@@ -129,6 +129,9 @@ pub struct Root {
     /// The lists that open at the caret, as the last frame said them, and the one that is open.
     triggers: Vec<TriggerSaid> = [],
     trig: Option<Trigger> = .None,
+    /// The components the keyboard is in, by their keys, and those it was in until it last moved.
+    now_in: Vec<str> = [],
+    past_in: Vec<str> = [],
     /// Closed menus that still hold something: letters typed on a shut select (`Root.menu`).
     shut_menus: Vec<(str, Menu)> = [],
     /// The context menu the root holds: the thing it is for, where it opened, its menu.
@@ -676,6 +679,12 @@ priv fn Root.frame_focus<Msg>(
     // only ones that know.
     if f.press is .Some(_) || f.held || r.off { r.focus.down = true }
     out.focus = r.focus.sync(scene, f.key, kind, scopes)
+    if out.focus.moved is .Some(moved) {
+        // Which components the keyboard came out of (`Root.left`).
+        let now = [c.key.clone() for c in r.values if !c.id.is_none() && !moved.to.is_none() && nested(scene, moved.to, c.id)]
+        r.past_in = [k.clone() for k in r.now_in if !now.contains(k)]
+        r.now_in = now
+    }
     // A control that shows no ring shows no other sign of keyboard focus either.
     if !focused.is_none() && kind != FocusKind.Text && r.focus.source == FocusSource.Pointer && !from_pointer(scene) {
         as_pressed(mut scene)
@@ -1134,6 +1143,15 @@ fn Root.on<Msg: Rooted>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) ->
     }
     RootDid.Nothing
 }
+
+/// Whether the keyboard left the component `key` with the message `e`: it was in it, and is not any more.
+/// A form shows a field's error from then on:
+///
+///     Msg.Kit { e } => if r.left(e, "name") { a.form.leave(.Name) }
+pub fn Root.left(r: Root, e: RootMsg, key: str) -> bool { e is RootMsg.Focus { update } && update.moved is .Some(_) && r.past_in.contains(key) }
+
+/// Gives the keyboard to the component `key`: its field, or its first control that can take it.
+pub fn Root.give_to(mut r: Root, key: str) { if r.values.find_index(|c| c.key == key && !c.id.is_none()) is .Some(i) { r.label = r.values[i].id } }
 
 /// Applies a focus update: requests focus, and moves it for Tab or an arrow key.
 priv fn Root.apply_focus<Msg>(mut r: Root, update: FocusUpdate, mut cmds: ui.Cmds<Msg>) -> RootDid {
