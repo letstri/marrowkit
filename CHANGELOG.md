@@ -4,7 +4,7 @@
 
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Blood 0.0.26.
 
-- **Packages**: `route`, `flow`, `form`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
+- **Packages**: `route`, `flow`, `form`, `valid`, `edit`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **The kit**: the components at https://marrowkit.com/components, in a dark and a light theme.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow ci` writes a GitHub workflow that does the same.
@@ -26,6 +26,8 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   [how](https://marrowkit.com/system). It now needs `.Fs`, `.Net`, `.Clock` and C beside what it needed: `marrow add native` writes them.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
+- **Rules**: `valid` says what is wrong with a value from outside, as a code and in words, and gives it back typed:
+  [how](https://marrowkit.com/packages/valid). `./marrow … --json` names each mistake of `ship.blood` with its field, line and code.
 - **Examples**: `tasks`, an app to start from, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
 ### If you fetched it before 31 December 2026: names
@@ -136,6 +138,8 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `prim` | | `Rooted`, `RootMsg.Side`, `RootMsg.Pasted`, `wake_at(mut v, at)`, `Root.now()` | new: what the one call stands on |
 | `flow` | | `Resource.value()` | new: the value, once it is there |
 | `form` | | the package: `Form`, `Submit`, `say`, `why` | new: a form's errors shown at the right time |
+| `valid` | | the package: `text`, `whole`, `real`, `within`, `one_of`, `is_alphanumeric`, `take`, `Why`, `words`, `in_words` | new: rules for values from outside |
+| `marrow` | `Problem { field, why }` | `(str, valid.Why)`, and `told(why)` for its words | a mistake in the description has a code, and not only a sentence |
 | `prim` | | `on_leave(mut v, msg)`, `Root.left(id)` | new: the keyboard left a field, said once |
 | `prim` | `DateDid` | with `Typed` | a date said nothing while it was typed in: an exhaustive `match` on `DateDid` gets an arm |
 | `rx` | the package: `Reactor`, `Signal`, `Memo`, `Effect`, `Stamp` | none | an app's state is a plain struct, and what is worked out from it a plain field set where the data changes ([State](https://marrowkit.com/guides/state)). Take `rx` out of `package.blood`; an app that used `Stamp` to tell whether to draw again keeps a copy of its thirty lines |

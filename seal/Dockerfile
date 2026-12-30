@@ -13,9 +13,10 @@ RUN sh /opt/install.sh --version "$BLOOD"
 ENV PATH=/root/.blood/bin:/usr/local/bin:/usr/bin:/bin
 COPY marrow /work/marrow
 COPY update /work/update
+COPY valid /work/valid
 COPY seal /work/seal
 WORKDIR /work
-RUN printf 'Workspace { members: ["marrow", "update", "seal"], toolchain: "%s" }\n' "$BLOOD" > workspace.blood
+RUN printf 'Workspace { members: ["marrow", "update", "valid", "seal"], toolchain: "%s" }\n' "$BLOOD" > workspace.blood
 ARG NAME
 RUN blood pkg lock && blood build seal.main --release -o "/out/$NAME" && strip "/out/$NAME"
 

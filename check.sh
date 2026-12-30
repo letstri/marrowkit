@@ -133,7 +133,7 @@ desktop() {
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;
     #   anything else  a test file of that README's own package, in place of its readme_tests.blood.
-    deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "form" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
+    deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "form" }, Dep { name: "valid" }, Dep { name: "edit" }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
     tree=$tmp/tree
     mkdir "$tree" "$tree/docs" "$tmp/blocks"
     members=""
@@ -210,6 +210,7 @@ test "every package of the manifest goes by its own name" {
     assert route.Pattern.new("/a/:b") is .Some(_)
     assert flow.Resource<u64> {}.due(5, 1, 1)
     assert form.why([(1u8, "no")], 1) == "no"
+    assert valid.words(valid.Why.Needed) == "This is needed."
     assert prim.Root {}.caret_on()
     assert native.idle<u8>("com.example.a").id == "com.example.a"
     assert marrow.problems(marrow.App { name: "A", id: "com.example.a" }).is_empty()
