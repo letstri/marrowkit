@@ -21,7 +21,7 @@ Handle every answer:
 | Answer | What to do |
 |---|---|
 | `Locked` | ask again with `true` when the person presses something: the system then asks for their password |
-| `Refused` | another app kept it, or this one signed another way: have it typed anew and keep it again |
+| `Refused` | this app kept it when it was signed another way: have it typed anew and keep it again. If keeping it is `Refused` too, another app has taken the name: nothing was written, so use another name |
 | `Unavailable` | there is no store. Nothing was written anywhere else: keep it in memory, and ask for it at the next start |
 
 Only text is kept. Turn bytes into Base64 first. The answer prints as "Is", without the text, so it does not end up in a log by accident.

@@ -303,7 +303,6 @@ test "secrets are kept in a keychain, which a test makes for itself" {
             provide { std.mem.Arena } { assert Desk.keychain_file(std.ffi.CStr.from_str(file) ?? c"", mut chain) == 0 }
             keep("keychain", chain)
             let id = "com.marrowkit.native.test"
-            // One that another build kept can be dropped too.
             assert mac_drop(id, "token") == .Dropped && mac_secret(id, "token") == .Absent
             assert mac_keep(id, "token", "päss word") == .Kept
             let got = mac_secret(id, "token")
@@ -314,11 +313,14 @@ test "secrets are kept in a keychain, which a test makes for itself" {
             for text in ["", "a\0b", long] { assert mac_keep(id, "odd", text) == .Kept && mac_secret(id, "odd") == .Is { text: text.clone() } }
             assert mac_drop(id, "odd") == .Dropped && mac_secret(id, "odd") == .Absent
             assert mac_secret(id, "other") == .Absent && mac_secret("com.example.other", "token") == .Absent
-            // What another build kept, signed ad hoc, is another app's to macOS: it is not read, and keeping it anew works.
+            // proof/mac.sh leaves two. What an earlier build kept, signed ad hoc, is not read by this one, and keeping it anew works.
             let before = mac_secret(id, "left")
-            if before == .Refused { dbg("kept by another build") }
-            assert before == .Absent || before == .Refused || before == .Is { text: "left" }
+            assert before == .Absent || before == .Refused
             assert mac_keep(id, "left", "left") == .Kept && mac_secret(id, "left") == .Is { text: "left" }
+            // What another app put there by this name can be neither read, dropped nor written into: the app is told so.
+            let planted = mac_secret(id, "planted")
+            assert planted == .Absent || (planted == .Refused && mac_keep(id, "planted", "mine") == .Refused && mac_drop(id, "planted") == .Refused)
+            if before == .Refused && planted == .Refused { dbg("both left by others were refused") }
             assert Desk.keychain_lock(chain) == 0
             // Locked, it says so, and what is there stays there.
             assert mac_secret(id, "token") == .Locked && mac_keep(id, "token", "three") == .Locked
