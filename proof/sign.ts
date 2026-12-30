@@ -74,7 +74,7 @@ same("while it signed the list was this Mac's too", read(lists), before)
 holds("the feed is signed by it", existsSync(join(dist, "beta-mac-arm64.json.sig")))
 holds("a hook is told no secret", !read(join(app, "steps")).includes("a secret"), read(join(app, "steps")))
 
-const text = marrow({ APPLE_CERTIFICATE: base64(p12), APPLE_CERTIFICATE_PASSWORD: password }, "sign")
+const text = marrow({ APPLE_CERTIFICATE: base64(p12), APPLE_CERTIFICATE_PASSWORD: password }, "seal")
 holds("the certificate is good as base64", text.code === 0 && signer() === NAME, text.out)
 for (const [what, value] of [["as its text", pem], ["as base64", Buffer.from(pem).toString("base64")]]) holds("the key is good " + what, marrow({ ...key, APPLE_API_KEY: value }, "notarize").code === 0)
 const id = marrow({ APPLE_ID: "you@localhost", APPLE_APP_SPECIFIC_PASSWORD: secret, APPLE_TEAM_ID: "ABCDE12345" }, "notarize")
@@ -82,7 +82,7 @@ holds("so is an Apple ID, its password typed to notarytool and in no command", i
 const alone = marrow(signs, "package")
 holds("signed with nothing to ask Apple with, it says so and is done", alone.code === 0 && alone.out.includes("not notarized: macOS still refuses it"), alone.out)
 
-const refused = (what: string, env: Record<string, string>, says: string, verb = "sign") => {
+const refused = (what: string, env: Record<string, string>, says: string, verb = "seal") => {
   const r = marrow(env, verb)
   holds(what, r.code === 2 && r.out.includes("marrow: ") && r.out.includes(says) && !r.said.includes("codesign --force"), r.out)
 }
@@ -95,21 +95,21 @@ refused("a file that is not there", { ...signs, APPLE_CERTIFICATE: "/none/maker.
 refused("another name than the certificate's", { ...signs, APPLE_SIGNING_IDENTITY: "B Maker" }, "named B Maker")
 refused("a certificate that is no Developer ID", { ...signs, APPLE_CERTIFICATE: cert("other.p12", "Someone") }, "holds no Developer ID Application")
 refused("a key that Apple does not take", { ...signs, ...key, NO_NOTARY: "1" }, "Apple did not take APPLE_API_KEY", "build")
-holds("--ad-hoc reads none of it", marrow({ APPLE_CERTIFICATE: p12 }, "sign", "--ad-hoc").code === 0 && signer() === undefined)
+holds("--ad-hoc reads none of it", marrow({ APPLE_CERTIFICATE: p12 }, "seal", "--ad-hoc").code === 0 && signer() === undefined)
 
 // A certificate where others would get it with the source.
 run(["git", "init", "-q", "."], join(tmp, "tree"))
 run(["cp", p12, join(app, "maker.p12")])
 refused("one in the repository", { ...signs, APPLE_CERTIFICATE: "maker.p12" }, ".gitignore does not name it")
 writeFileSync(join(app, ".gitignore"), "*.p12\n")
-holds("one that git ignores is taken", marrow({ ...signs, APPLE_CERTIFICATE: "maker.p12" }, "sign").code === 0)
+holds("one that git ignores is taken", marrow({ ...signs, APPLE_CERTIFICATE: "maker.p12" }, "seal").code === 0)
 run(["git", "add", "-f", "maker.p12"], app)
 refused("one that git keeps", { ...signs, APPLE_CERTIFICATE: "maker.p12" }, "a file git keeps")
 
 // Ended from outside, in the middle of a signature.
 for (const signal of ["SIGINT", "SIGTERM", "SIGKILL"] as const) {
   rmSync(join(desk, "slow"), { force: true })
-  const k = spawn("./marrow", ["sign", "--dist", dist], { cwd: app, env: { ...process.env, ...own, ...signs, SLOW: "1" }, stdio: "ignore", detached: true })
+  const k = spawn("./marrow", ["seal", "--dist", dist], { cwd: app, env: { ...process.env, ...own, ...signs, SLOW: "1" }, stdio: "ignore", detached: true })
   const wait = async (what: string, until: () => boolean) => { for (let i = 0; i < 1200; i++) { if (until()) return; await new Promise((r) => setTimeout(r, 50)) }; holds(what, false) }
   await wait("it signs", () => existsSync(join(desk, "slow")))
   holds("there is a keychain while it does", readdirSync(mine).some((f) => existsSync(join(mine, f, "marrow.keychain-db"))))

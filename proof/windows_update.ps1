@@ -144,7 +144,7 @@ function Update {
   }
   Step 'the maker goes back' {
     $back = Join-Path $env:RUNNER_TEMP 'stand-back'
-    blood run stand.ship.main -- rollback 44 --to "$($of['42'] -replace '\\', '/')/$feed" --from "$($of['44'] -replace '\\', '/')/$feed" --dist ($back -replace '\\', '/') --key ($key -replace '\\', '/') --build-number 44
+    blood run stand.ship.main -- withdraw 44 --to "$($of['42'] -replace '\\', '/')/$feed" --from "$($of['44'] -replace '\\', '/')/$feed" --dist ($back -replace '\\', '/') --key ($key -replace '\\', '/') --build-number 44
     if ($LASTEXITCODE) { throw 'no feed' }
     Copy-Item "$back/$feed", "$back/$feed.sig" $served -Force
     Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.1 is back in place of this one'; Do-Word 'restart'; Says '0.1.1 starts'; Is 'build' (Build-Of) 42; Settled; Quit-App

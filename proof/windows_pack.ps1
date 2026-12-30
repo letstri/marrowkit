@@ -1,7 +1,7 @@
 # What is made on Windows for somebody else to sign, and what comes back from there: proof/windows.ps1 reads this file for its parts
-# "pack", "sealed" and "install". Between the first two proof/windows_seal.sh signs on Linux, as MarrowKit Cloud does.
+# "pack", "sealed" and "install". Between the first two proof/windows_seal.sh signs on Linux, as MarrowKit Release does.
 
-# Two builds packed, and the workflow that marrow ci writes, a step of it after another, on a machine of the kind it asks for.
+# Two builds packed, and the one that marrow workflow writes for GitHub, a step of it after another, on a machine of the kind it asks for.
 function Pack-Part {
   . Stand-Tree
   $ship = Join-Path $at 'ship.blood'
@@ -40,8 +40,8 @@ function Pack-Part {
   } $at 15
   $plain | Set-Content $ship -NoNewline; $manifest | Set-Content (Join-Path $at 'package.blood') -NoNewline
 
-  Step 'marrow ci writes the workflow for Windows' {
-    blood run stand.ship.main -- ci
+  Step 'marrow workflow writes what Windows needs' {
+    blood run stand.ship.main -- workflow
     Is 'its files' ((Get-ChildItem (Join-Path $tree '.github') -Recurse -File | Sort-Object Name).Name -join ' ') 'build.yml install-windows.ps1'
     git add -A; & $git commit -qm 'the workflow'
   } $at 15

@@ -14,7 +14,7 @@ marrow init
 Where it has:
 
 ```sh
-./marrow ci
+./marrow workflow
 ```
 
 Both write the same files at the top of the repository, wherever in it the app stands. Commit and push them.
@@ -51,11 +51,11 @@ A draft is seen by nobody else until you publish it on its page. It is named by 
 tag, so change that first. Each run keeps its crash symbols too, as `mac-arm64-symbols` and the like, for 90 days: put those of a
 release away with it.
 
-With [MarrowKit Cloud](https://marrowkit.com/cloud) you need none of this: the app's page there gives a shorter workflow, and so does `marrow cloud ci`.
+With [MarrowKit Release](https://marrowkit.com/release) you need none of this: the app's page there gives a shorter workflow, and so does `marrow ci`.
 
 ## Linux as well
 
-`systems: [.Mac, .Linux]` in `ship.blood`, then `./marrow ci` again. The run builds an AppImage and a .deb for x86_64 and for arm64, beside the Mac's files;
+`systems: [.Mac, .Linux]` in `ship.blood`, then `./marrow workflow` again. The run builds an AppImage and a .deb for x86_64 and for arm64, beside the Mac's files;
 `[.Linux]` alone needs no Mac. The files are `linux-x64` and `linux-arm64` of the run. To build some of them only: `-f targets=linux-x64,linux-arm64`.
 
 Before the first signed run, on your own machine, a Mac or not:
@@ -70,7 +70,7 @@ it is lost, copies already installed can never be updated again. [How it works](
 
 ## Windows as well
 
-Windows is early. `.Windows` among the `systems` in `ship.blood`, then `./marrow ci` again: the run leaves an installer and a zip as `windows-x64`. It is signed with the same key and the same
+Windows is early. `.Windows` among the `systems` in `ship.blood`, then `./marrow workflow` again: the run leaves an installer and a zip as `windows-x64`. It is signed with the same key and the same
 secret as Linux, `MARROW_LINUX_KEY`. No certificate is needed, and [without one Windows warns](SHIPPING.md#windows) whoever downloads the installer.
 
 ## The secrets
@@ -163,14 +163,14 @@ What differs from one app to another is said outside the file, so that it can be
 - **Another machine** is the repository's variable `MARROW_RUNNER`: a runner of your own or an image of GitHub's; else `macos-26`. An older image draws
   the window with an older SDK.
 
-A line may be changed all the same. Each of the files ends with a line that holds a sum of what `marrow ci` wrote, so when it is run again, after an update of
+A line may be changed all the same. Each of the files ends with a line that holds a sum of what `marrow workflow` wrote, so when it is run again, after an update of
 MarrowKit, it can tell:
 
-| The file | `./marrow ci` |
+| The file | `./marrow workflow` |
 |---|---|
 | is not there, or nobody changed it | writes it |
 | was changed by you, and marrow's own is what it was | keeps yours |
 | was changed by you, and marrow's own is new | writes none of them, shows what it would take from yours (`-`) and bring (`+`), and ends with code 2 |
 
-After the last, commit yours and run `./marrow ci --force`, which writes marrow's; or take over the lines you want by hand. A workflow written before
+After the last, commit yours and run `./marrow workflow --force`, which writes marrow's; or take over the lines you want by hand. A workflow written before
 these files had that line, or by hand, is shown in the same way.

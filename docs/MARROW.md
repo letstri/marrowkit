@@ -11,14 +11,14 @@ marrow new notes     # a new app; --template, --name and --id, else it asks. --b
 ./marrow add table   # components, with the files and packages they need; with no name, the list
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write
-./marrow ci          # the GitHub workflow, written or written again: docs/GITHUB.md
+./marrow workflow    # the GitHub workflow, written or written again: docs/GITHUB.md
 ./marrow pack        # the app unsigned, in dist/packed/<target>, for a signer that runs nothing of yours: docs/SHIPPING.md
 ./marrow tools       # Debian and Ubuntu: install what the machine lacks
 ./marrow build       # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
 ./marrow build --app # dist/Notes.app alone
 ./marrow build --profile notes-notary    # for other people's Macs: signed by the Developer ID of your keychain, checked by Apple
 ./marrow key         # Linux, Windows: the key its releases are signed with, made once
-./marrow rollback 42 --to old/latest-mac-arm64.json    # apps of build 42 go back; --from: the feed served now
+./marrow withdraw 42 --to old/latest-mac-arm64.json    # apps of build 42 go back; --from: the feed served now
 ```
 
 `./marrow` runs the program that the app's `package.lock` pins. The [installed](https://marrowkit.com/install) `marrow` runs the `./marrow` of the app you are
@@ -81,7 +81,7 @@ identifier. Nothing is written before all of that is seen to be right. Then the 
 - the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](GITHUB.md).
 
 The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives, with
-`marrow` as its `path`), after which `blood run <package>.ship.main -- launcher` writes `./marrow`, and `./marrow ci` the workflow:
+`marrow` as its `path`), after which `blood run <package>.ship.main -- launcher` writes `./marrow`, and `./marrow workflow` the workflow:
 
 ```blood fragment
 Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
