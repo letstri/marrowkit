@@ -57,7 +57,12 @@ pub fn Job.command<K, V>(job: Job<K, V>, words: Vec<str>, dir: str = "") -> Resu
 /// `command`, with what it printed so far shown while it runs: `each` makes an answer of it, twenty times a second at most.
 ///
 ///     .Log(dir) => job.lines(["make"], dir) { so_far => Got.Log(so_far.clone()) },
-pub fn Job.lines<K, V: std.Portable>(job: Job<K, V>, words: Vec<str>, dir: str, each: |str| -> V) -> Result<V, Failed> needs { std.sys.Process, std.sys.Net } {
+pub fn Job.lines<K, V: std.Portable>(
+    job: Job<K, V>,
+    words: Vec<str>,
+    dir: str,
+    each: |str| -> V,
+) -> Result<V, Failed> needs { std.sys.Process, std.sys.Net } {
     let all = job.heard(words, dir) { so_far => job.part(each(so_far)) }
     match all {
         .Ok(text) => .Ok(each(text)),
@@ -72,16 +77,24 @@ fn Job.part<K, V: std.Portable>(job: Job<K, V>, move value: V) needs { std.sys.N
 }
 
 @inline
-fn Job.heard<K, V>(job: Job<K, V>, words: Vec<str>, dir: str, each: |str| -> ()) -> Result<str, Failed> needs { std.sys.Process } {
+fn Job.heard<K, V>(
+    job: Job<K, V>,
+    words: Vec<str>,
+    dir: str,
+    each: |str| -> (),
+) -> Result<str, Failed> needs { std.sys.Process } {
     if words.is_empty() { return .Err(Failed { why: "No command." }) }
     let cmd = std.sys.command(words[0])
     for w in words.slice(1, words.len()) { std.sys.arg(mut cmd, w) }
     if !dir.is_empty() { std.sys.in_dir(mut cmd, dir) }
     let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true }
-    let kid = try { std.sys.spawn_io(cmd, how)? } catch { std.sys.IoError { .. } => return .Err(Failed { why: "${words[0]} could not be run." }) }
+    let kid = try { std.sys.spawn_io(cmd, how)? } catch {
+        std.sys.IoError { .. } => return .Err(Failed { why: "${words[0]} could not be run." }),
+    }
     let out = std.bytes.Bytes.new()
     let told: u64 = 0
-    // Each round reads for a slice at most. What came is told when a slice passes with no more, or when the last telling is a slice old.
+    // Each round reads for a slice at most. What came is told when a slice passes with no more, or when the last
+    // telling is a slice old.
     let told_at = std.perf.now_ns()
     let ended = false
     while !ended {
@@ -152,7 +165,8 @@ fn Pool.hang<K, V>(mut p: Pool<K, V>) needs { std.sys.Unix } {
 }
 
 /// Once a turn of the loop, after the turn's `want`s: puts what the workers brought into the cache, and starts and stops what it
-/// asks, each on a thread that runs the block. Returns whether the cache changed since the last turn, an ask that began included: draw again.
+/// asks, each on a thread that runs the block. Returns whether the cache changed since the last turn, an ask that began
+/// included: draw again.
 ///
 ///     turn.redraw = pool.turn(mut a.data, turn.now) { move job => job.run(work) }
 ///     turn.fds = pool.fds.clone()
@@ -203,7 +217,12 @@ pub fn Pool.wait<K: std.Eq + std.Hash + std.Clone + std.Portable, V: std.Portabl
 }
 
 /// Puts one report into the cache. A worker that ended has its thread joined: it is returning, so this waits for no work.
-fn Pool.take<K: std.Eq + std.Hash + std.Clone, V: std.Portable>(mut p: Pool<K, V>, mut c: Cache<K, V>, move report: Report<V>, now: i64) {
+fn Pool.take<K: std.Eq + std.Hash + std.Clone, V: std.Portable>(
+    mut p: Pool<K, V>,
+    mut c: Cache<K, V>,
+    move report: Report<V>,
+    now: i64,
+) {
     let Report { ticket, part, said } = move report
     let i = p.runs.find_index(|r| r.ticket == ticket) ?? return
     let key = p.runs[i].key.clone()
@@ -260,8 +279,8 @@ fn Pool.step<K: std.Eq + std.Hash + std.Clone + std.Portable, V: std.Portable>(
     }
 }
 
-/// Stops every ask and waits for its worker to return: call it as the program ends. A command is killed within 50 ms; a worker that
-/// computes without asking `stopped` is waited for.
+/// Stops every ask and waits for its worker to return: call it as the program ends. A command is killed within 50 ms; a worker
+/// that computes without asking `stopped` is waited for.
 pub fn Pool.close<K, V: std.Portable>(move p: Pool<K, V>) needs { std.sys.Net } {
     let Pool { fds, runs: _, threads, flags, said, sinks, bell } = move p
     Vec.drain_with(move flags) { move flag =>

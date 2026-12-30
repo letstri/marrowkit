@@ -21,7 +21,7 @@ Package {
     deps: [
         Dep { name: "route", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "route" } }
         Dep { name: "flow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "flow" }, caps: [.Fs] }
-        Dep { name: "async", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "async" }, caps: [.Process, .Net] }
+        Dep { name: "async", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "async" }, caps: [.Process, .Net, .Scheduler] }
         Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
         Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Fs, .Process, .Env, .Net, .Clock], allow_ffi: true, allow_callbacks: ["native_told", "native_answered", "native_news", "native_hotkey"] }
         Dep { name: "update", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "update" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }

@@ -65,12 +65,15 @@ test "what wakes the loop has no address, no port and no name: nothing outside t
         let _ = p.turn(mut c, 1 * S2) { move job => job.run(work) }
         for raw in [p.fds[0], p.bell] {
             let fd = std.os.from_raw(raw)
-            // Neither end is a socket of a network, bound or listening. The other end of each is this very program's.
+            // Neither end is a socket of a network, bound or listening, and who holds the other end is this user.
             let port = try { std.sys.Net.local_port(fd)?.to_u64() } catch { std.sys.IoError { .. } => 0 }
-            let heard = try { std.sys.Net.close_quiet(std.sys.Net.accept_nonblocking(fd)?); true } catch { std.sys.IoError { .. } => false }
-            let mine = try { std.sys.Unix.peer(fd)?.uid() == std.sys.Unix.peer(fd)?.uid() } catch { std.sys.IoError { .. } => false }
+            let heard = try {
+                std.sys.Net.close_quiet(std.sys.Net.accept_nonblocking(fd)?)
+                true
+            } catch { std.sys.IoError { .. } => false }
+            let whose = try { .Some(std.sys.Unix.peer(fd)?.uid()) } catch { std.sys.IoError { .. } => .None }
             let _ = std.os.into_raw(move fd)
-            assert port == 0 && !heard && mine
+            assert port == 0 && !heard && whose == std.os.current_euid()
         }
         // The system agrees: this process has no network socket of any kind.
         let ask = std.sys.command("/usr/sbin/lsof")
@@ -91,14 +94,15 @@ test "a command's output is the answer, and its refusal the failure, in its own 
         let bad = Q2.Run("echo first >&2; echo 'fatal: not a repository' >&2; exit 3")
         let mute = Q2.Run("exit 4")
         // More than a pipe holds, on the side that is not read as it comes.
-        let loud = Q2.Run("i=0; while [ $$i -lt 3000 ]; do echo 'a line of a warning that is long enough to fill what a pipe holds, and more' >&2; i=$$((i+1)); done; echo done")
+        let loud = Q2.Run("i=0; while [ $$i -lt 8000 ]; do echo 'a warning, enough to fill a pipe' >&2; i=$$((i+1)); done; echo done")
         c.want(good, 1 * S2)
         c.want(bad, 1 * S2)
         c.want(mute, 1 * S2)
         c.want(loud, 1 * S2)
         p.wait(mut c, 1 * S2) { move job => job.run(work) }
         assert c.get(good) == .Some(A2.Text("hi\n")) && c.get(loud) == .Some(A2.Text("done\n"))
-        assert c.state(bad).error == "fatal: not a repository" && !c.state(bad).has && c.state(mute).error == "/bin/sh ended with 4."
+        assert c.state(bad).error == "fatal: not a repository" && !c.state(bad).has
+        assert c.state(mute).error == "/bin/sh ended with 4."
         assert c.done.len() == 4
         // It opened nothing to be woken by: there is no loop.
         assert p.fds.is_empty()
@@ -191,7 +195,9 @@ test "with no window, wait goes on until all is answered, a second try included"
 /// A system that gives no pair to wake by.
 layer NoPair: std.sys.Unix {
     fn listen(_path: str, _backlog: i32) -> std.os.Fd fails { std.sys.IoError } { fail std.sys.io_of(std.os.ENOTSUP, "") }
-    fn listen_with_mode(_path: str, _backlog: i32, _mode: u32) -> std.os.Fd fails { std.sys.IoError } { fail std.sys.io_of(std.os.ENOTSUP, "") }
+    fn listen_with_mode(_path: str, _backlog: i32, _mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        fail std.sys.io_of(std.os.ENOTSUP, "")
+    }
     fn connect(_path: str) -> std.os.Fd fails { std.sys.IoError } { fail std.sys.io_of(std.os.ENOTSUP, "") }
     fn accept(_listener: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { fail std.sys.io_of(std.os.ENOTSUP, "") }
     fn pair() -> (std.os.Fd, std.os.Fd) fails { std.sys.IoError } { fail std.sys.io_of(std.os.ENOTSUP, "") }
