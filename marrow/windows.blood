@@ -64,13 +64,26 @@ priv fn build_windows(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std
     run_hooks(app, c, Step.AfterBundle)?
 }
 
-/// The PowerShell script that signs with a certificate, by the environment since a certificate's keys are there too: it is called with
+/// The program or script that signs with a certificate, by the environment since a certificate's keys are there too: it is called with
 /// one file, signs that and ends with 0. Unset, nothing of the app has a certificate's signature.
 priv const SIGNER: str = "MARROW_WINDOWS_SIGNER"
 
-priv fn certified(files: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let by = env(SIGNER)
+/// Calls it, whatever kind of script it is, which `blood` alone does not start. Under a newer PowerShell the older one would look for
+/// its own commands among the newer one's.
+priv const SIGNS: str = "param($$file)
+$$ErrorActionPreference = 'Stop'
+$$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+& $$env:MARROW_WINDOWS_SIGNER $$file
+exit $$LASTEXITCODE
+"
+
+/// Where that script is written, or "" with no signer.
+priv fn signer_of(c: Ctx) -> str needs { std.sys.Env } { if env(SIGNER).is_empty() { "" } else { "${c.dist}/.marrow/certified.ps1" } }
+
+priv fn certified(c: Ctx, files: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let by = signer_of(c)
     if by.is_empty() { return }
+    write_file(by, SIGNS)?
     for f in files { let _ = sh([system_tool("WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", by.clone(), f.clone()], "")? }
 }
 
@@ -81,8 +94,8 @@ priv fn sign_windows(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Pro
     let at = windows_home(app, c)
     let f = facts(app, c)
     if !exists("${at}/${c.exe}.exe") { fail Stop { why: "there is no ${bundle(app, c)}: build first", code: 2 } }
-    certified(["${at}/${c.exe}.exe"])?
-    certified(["${at}/${h.name}.exe" for h in app.helpers])?
+    certified(c, ["${at}/${c.exe}.exe"])?
+    certified(c, ["${at}/${h.name}.exe" for h in app.helpers])?
     write_file("${at}/about.json", about_linux(app, f, "folder"))?
     let list = update.folder_list(at) ?? fail Stop { why: "$at holds something that is no file, or cannot be read" }
     let seal = update.Seal { id: app.id.clone(), version: f.version.clone(), build: f.build.clone() }

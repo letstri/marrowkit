@@ -22,7 +22,8 @@ function Until([string]$what, [scriptblock]$is, [int]$seconds = 60) {
 function Says([string]$words, [int]$seconds = 60) { Until "it says: $words" { (Stood) -like "*$words*" } $seconds }
 function Build-Of { (Get-Content (Join-Path $current 'about.json') -Raw | ConvertFrom-Json).build }
 function Is([string]$what, $is, $wants) { if ("$is" -ne "$wants") { throw "${what}: $is, and it should be $wants" }; "${what}: $is" }
-function Afresh { Remove-Item (Join-Path $env:HOME 'stand/log') -ErrorAction Ignore }
+# A step that failed may have left its app open.
+function Afresh { Get-Process stand -ErrorAction Ignore | Stop-Process -Force; Remove-Item (Join-Path $env:HOME 'stand/log') -ErrorAction Ignore }
 function Open-App { Start-Process (Join-Path $current 'stand.exe') -WorkingDirectory $env:HOME }
 function All-Gone { Until 'all that ran is gone' { -not (Get-Process stand -ErrorAction Ignore) } 40 }
 function Quit-App { Do-Word 'quit'; All-Gone }
@@ -102,6 +103,13 @@ pub fn main() -> u8 {
     Is 'its links' (Get-ItemProperty 'HKCU:\Software\Classes\stand-in\shell\open\command').'(default)' "`"$current\stand.exe`" `"%1`""
     Is 'a file whose name is not ASCII' (Test-Path (Join-Path $current 'resources/art/ü/Größe 見本.txt')) 'True'
     Is 'the uninstaller' (Test-Path (Join-Path $place 'uninstall.exe')) 'True'
+  }
+  Step 'its worker, by hand' {
+    $exe = Join-Path $current 'stand.exe'; $to = Join-Path $env:RUNNER_TEMP 'said.txt'
+    foreach ($words in @('--start', "`"$env:SystemRoot/System32/curl.exe`"", '-q', '--silent', '--fail', '--output', "`"$env:RUNNER_TEMP/asked2.json`"", '--url', "http://127.0.0.1:$port/$feed"), @('--start', "`"$env:SystemRoot/System32/cmd.exe`"", '/d', '/c', 'ver'), @('--marrow-update', 'fetch', $PID, '""', 'asked')) {
+      $p = Start-Process $exe -ArgumentList $words -RedirectStandardOutput $to -PassThru -Wait; "$($words[0..1] -join ' '): exit $($p.ExitCode): $(Get-Content $to -Raw)"
+    }
+    $script:words = $null; Remove-Item (Join-Path $up '*') -Recurse -Force -ErrorAction Ignore
   }
   Step 'over an app that is open it changes nothing' {
     Afresh; Open-App; Says '0.1.0 starts'
