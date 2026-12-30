@@ -7,7 +7,7 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb. L
 ## The command
 
 ```sh
-marrow new notes     # a new app; --bare: one window, with none of the kit. --name and --id, else it asks
+marrow new notes     # a new app; --template, --name and --id, else it asks. --bare: one window, with none of the kit
 ./marrow add table   # components, with the files and packages they need; with no name, the list
 ./marrow doctor      # what this Mac lacks, each with how to get it
 ./marrow config      # the description as read, the file names, the Info.plist it will write

@@ -18,15 +18,16 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | `kit/` | what an app copies; in namespace `app` here |
 | `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
 | `examples/everything` | every component and every call of `native` on one screen, a numbered section each; a file added to `kit/` gets a section there |
-| `proof/` | what takes more than one program to prove: a new app and its components, a release, an update, an app with none of the kit, the install page as it is written |
+| `templates/` | what `marrow new` begins an app from, a file each; `release/templates.ts` names them for the command and the site, and `node release/apps.ts <folder>` makes them apps to check, test and run |
+| `proof/` | what takes more than one program to prove: a new app and its components, an app of every template, a release, an update, an app with none of the kit, the install page as it is written |
 | `release/` | the archive an app's components come from |
 | `site/` | the documentation: `pages/` is written, the rest is read from the source at each build |
 
 | After changing | Run |
 |---|---|
 | `kit/` | `for e in tasks panes; do for f in kit/*.blood; do sed "1s/^namespace .*/namespace $e/" "$f" > "examples/$e/$f"; done; done` |
-| `kit/`, `examples/tasks`, a component's line in `site/desk/shown.blood` | `node release/archive.ts`, and commit `marrow/kit_sum.blood`: the archive `marrow new` and `marrow add` copy from |
-| the kit, a package or the tasks example | in `site/` on a Mac, `pnpm draw`, and commit `drawn.json.gz` and the picture |
+| `kit/`, `templates/`, a component's line in `site/desk/shown.blood` | `node release/archive.ts`, and commit `marrow/kit_sum.blood`: the archive `marrow new` and `marrow add` copy from |
+| the kit, a package, a template or the tasks example | in `site/` on a Mac, `pnpm draw`, and commit `drawn.json.gz` and the picture |
 | `install.sh`, newer from Blood | put it between the quotes in `marrow/scripts.blood` |
 | what `marrow` or `update` does on Linux | `sh proof/linux.sh`, in Docker: minutes, so it is apart from the gate |
 | what `native` does on Linux | `sh proof/desktop.sh`, in Docker, after `proof/linux.sh` has made its image: a stand-in desktop, apart too |

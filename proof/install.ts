@@ -58,7 +58,6 @@ run(["codesign", "--verify", "--strict", "--deep", app])
 
 const beside = pages.filter((f) => !path.includes(f) && read(join(root, "site/pages", f)).includes(" typed=step"))
 for (const f of beside) follow(f)
-holds("the bigger app claims no address of the example's", !/marrowkit-tasks|"Tasks"/.test(read(join(tmp, "todo/ship.blood")) + read(join(tmp, "todo/main.blood"))))
 
 for (const name of PACKAGES) {
   const alone = join(tmp, "alone_" + name)

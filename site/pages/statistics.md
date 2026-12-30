@@ -23,7 +23,7 @@ export DO_NOT_TRACK=1
 | `command_run` | `command`: its name from a fixed list, else "other"; `exit` code; `took`: one of five lengths; in a `project` or not | a command ended |
 | `installed` |  | marrow ran for the first time, which its installer does |
 | `updated` | `from`, `to` | `marrow update` put another version in place |
-| `app_created` | `kind`: starter or bare | `marrow new` |
+| `app_created` | `kind`: the template, or bare | `marrow new` |
 | `component_added` | `name`, from the kit's own list, else "other" | `marrow add`, each |
 | `build_finished` | `where`: here or cloud; `target`; `signed`: none, keychain, variables, key or cloud; `notarized` or not; `seconds` | a build ended well |
 

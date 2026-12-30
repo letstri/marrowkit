@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { existsSync, readdirSync } from "node:fs"
-import { after, archive, done, holds, installed, join, mkdirSync, ran, read, rmSync, root, run, same, tmp, writeFileSync } from "./lib.ts"
+import { after, archive, done, holds, installed, join, mkdirSync, ran, read, rmSync, root, run, same, tmp, typed, writeFileSync } from "./lib.ts"
 
 // An app that begins with marrow new, and components copied into it with marrow add: what is written, what is kept, what is asked.
 //   node proof/new.ts <address of a Git repository of this tree> <its commit>
@@ -10,38 +10,21 @@ if (!url || !rev) throw new Error("proof/new.ts needs a repository's address and
 const { env, marrow } = installed(url, rev)
 const { bytes, sum } = archive()
 
-/** A command at a terminal, with what a person types there. */
-const typed = (cwd: string, words: string[], more: Record<string, string>, ...lines: string[]) =>
-  ran(["python3", "-c", `
-import os, pty, sys, select
-pid, fd = pty.fork()
-if pid == 0: os.execvp(sys.argv[2], sys.argv[2:])
-left, seen = sys.argv[1].split("|"), b""
-while True:
-    try: got = os.read(fd, 65536)
-    except OSError: break
-    if not got: break
-    sys.stdout.buffer.write(got); seen += got
-    # A question ends with a colon and a space, and no line.
-    if left and seen.endswith(b": "): os.write(fd, (left.pop(0) + "\\n").encode()); seen = b""
-sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
-`, lines.join("|"), ...words], cwd, { ...env, CI: "", ...more })
-
-// The starter.
+// A new app, of which template nobody says. The templates themselves: templates.ts.
 const made = marrow(tmp, "new", "my-notes", "--id", "com.example.mine")
 holds("an app is made with nobody to ask", made.code === 0, made.out)
 const app = join(tmp, "my-notes")
 const at = (f: string) => read(join(app, f))
 const all = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => /\.blood$/.test(f))
 same("no place in it is left unfilled", all.filter((f) => at(f).includes("@@") || !/^(Package|namespace my_notes\b)/.test(at(f))), [])
-holds("it has its name and its identifier", /name: "My notes"/.test(at("ship.blood")) && at("ship.blood").includes('id: "com.example.mine"') && at("main.blood").includes('ID: str = "com.example.mine"'))
+holds("it has its name and its identifier", /name: "My notes"/.test(at("ship.blood")) && at("ship.blood").includes('id: "com.example.mine"'))
 holds("MarrowKit is at the commit marrow is of", at("package.blood").includes(rev) && at("package.lock").includes(rev))
 holds("it is a repository, with a workflow", existsSync(join(app, ".git")) && existsSync(join(app, ".github/workflows/build.yml")))
 run(["blood", "check"], app, env)
 run(["blood", "test"], app, env)
 same("a folder that is there is left alone", marrow(tmp, "new", "my-notes").code, 2)
 
-// Components. The starter has no table yet.
+// Components. An empty window has no table yet.
 const add = (...words: string[]) => ran(["./marrow", "add", ...words], app, { ...env, MARROW_TOLD: join(tmp, "told") })
 const kit = () => readdirSync(join(app, "kit")).sort().map((f) => [f, at("kit/" + f)])
 const list = add()
@@ -66,9 +49,9 @@ const kept = add("dialog")
 holds("nobody to ask: it is shown, nothing is written", kept.code === 2 && kept.out.includes("-// Mine.") && at("kit/dialog.blood") === mine, kept.out)
 const beside = add("date-picker")
 holds("one that only comes along is kept", beside.code === 0 && beside.out.includes("kept as you have it: kit/dialog.blood") && at("kit/dialog.blood") === mine, beside.out)
-const no = typed(app, ["./marrow", "add", "dialog"], {}, "")
+const no = typed(app, ["./marrow", "add", "dialog"], env, "")
 holds("a person who says no keeps it", no.code === 0 && no.out.includes("Write MarrowKit's over yours? (y/N)") && at("kit/dialog.blood") === mine, no.out)
-const yes = typed(app, ["./marrow", "add", "dialog"], {}, "y")
+const yes = typed(app, ["./marrow", "add", "dialog"], env, "y")
 holds("a yes takes MarrowKit's", yes.code === 0 && !at("kit/dialog.blood").includes("Mine"), yes.out)
 writeFileSync(join(app, "kit/dialog.blood"), mine)
 holds("and so does --force", add("dialog", "--force").code === 0 && !at("kit/dialog.blood").includes("Mine"))
@@ -85,7 +68,7 @@ const moved = add("slider")
 holds("one that is neither theirs nor of the lock is shown", moved.code === 2 && moved.out.includes("-// Older."), moved.out)
 
 // What is asked at the start.
-const asked = typed(join(tmp, "boot"), ["blood", "run", "--", "new", "small", "--bare"], { MARROW_FROM: tmp }, "Small One", "com.example.small-one")
+const asked = typed(join(tmp, "boot"), ["blood", "run", "--", "new", "small", "--bare"], { ...env, MARROW_FROM: tmp }, "Small One", "com.example.small-one")
 holds("the name and the identifier are asked for", asked.code === 0 && read(join(tmp, "small/ship.blood")).includes('name: "Small One", id: "com.example.small-one"'), asked.out)
 const small = join(tmp, "small")
 const menu = ran(["./marrow", "add", "menu", "suspense", "markdown"], small, env)

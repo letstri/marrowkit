@@ -17,7 +17,7 @@ cd notes
 blood run
 ```
 
-A window opens with a small app in it, made of the components, for you to change. [Install](/install) starts from less, and explains each step.
+It asks [what to start from](/templates): a chat, a dashboard, settings. A window opens, and all that is in it is one short file. [Install](/install) starts from less, and explains each step.
 
 ## Where to go
 

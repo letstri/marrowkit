@@ -7,11 +7,12 @@ import { drawn as desk, keys, tokens as colours, type Node } from "./desk.ts"
 import { coloured, page } from "./draw.ts"
 import { figure } from "./figures.ts"
 import { format, tokens } from "./format.ts"
+import { templates } from "../../release/templates.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
 import { layers } from "./layers.ts"
 import { written } from "./markdown.ts"
 import { lists, parts as takes } from "./packages.ts"
-import { distinct, markdown, twin, type Block, type Page } from "./page.ts"
+import { distinct, h, markdown, twin, type Block, type Page } from "./page.ts"
 import type { Entry } from "../src/finder.tsx"
 
 // Everything the site is made of, written to .gen from the sources of the repository: the pages, what
@@ -42,6 +43,7 @@ export function make() {
     foundations: () => index(parts.filter((p) => p.section === "Foundations")),
     layers: () => [{ layers }],
     ...Object.fromEntries(parts.map((p) => ["the " + p.path.split("/").at(-1), () => p.blocks])),
+    templates: () => templates.flatMap(({ name, title, line }) => { const { light, dark } = all.templates.find((t) => t.name === name)!; return [h(title), { prose: line + "." }, { code: `marrow new my-app --template ${name}`, lang: "sh" }, { frame: title, light, dark, label: true }] as Block[] }),
     window: () => { const page = (dark: 0 | 1) => all.pages[all.states.find((s) => s.key === `${dark} / / 1`)!.page]; return [{ frame: "window", light: page(0), dark: page(1) }] },
     ...Object.fromEntries(all.path.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.html, dark: f.html, label: true }]])),
     ...Object.fromEntries(all.frames.map((f) => [`frame ${f.name}`, () => [{ frame: f.name, light: f.light, dark: f.dark }]])),

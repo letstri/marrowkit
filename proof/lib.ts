@@ -137,3 +137,22 @@ export function installed(url: string, rev: string): { env: Record<string, strin
   run(["blood", "pkg", "lock"], boot, env)
   return { env, marrow: (from, ...words) => ran(["blood", "run", "--", ...words], boot, { ...env, MARROW_FROM: from }) }
 }
+
+/** A command at a terminal, with what a person types there: a line for each question, or the keys pressed in the list of templates, once its last row is there. */
+export const typed = (cwd: string, words: string[], more: Record<string, string>, ...lines: string[]) =>
+  ran(["python3", "-c", `
+import os, pty, sys, select
+pid, fd = pty.fork()
+if pid == 0: os.execvp(sys.argv[2], sys.argv[2:])
+left, seen = sys.argv[1].split("|"), b""
+while True:
+    try: got = os.read(fd, 65536)
+    except OSError: break
+    if not got: break
+    sys.stdout.buffer.write(got); seen += got
+    # A question ends with a colon and a space, and no line.
+    # A list of keys begins with one that is no letter, and waits for the last row.
+    keys = bool(left) and left[0][:1] in ("\\x1b", "\\x03")
+    if left and (b"menu-bar" in seen if keys else seen.endswith(b": ")): os.write(fd, (left.pop(0) + "\\n").encode()); seen = b""
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+`, lines.join("|"), ...words], cwd, { CI: "", TERM: "xterm", ...more })

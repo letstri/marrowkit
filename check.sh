@@ -12,7 +12,7 @@
 #              and builds
 #   example    each example with a package.blood (examples/path is the site's path, which ship follows): its copy of the kit is the kit, every component that acts stands on its bench (the table of
 #              behaviours in probe), it checks, tests, lints and builds, writes
-#              its pages as static HTML; an app made by marrow new checks and tests, before and after marrow add
+#              its pages as static HTML; an app made by marrow new checks and tests, before and after marrow add, and so does each template
 #   ship       the tasks example built, packaged and signed ad hoc as an application, and what was made read
 #              back with the system's own tools; the path of site/pages is followed step by step, from an empty folder to an application; a
 #              Blood app with nothing of the kit is built, packaged, signed ad hoc and opened; then
@@ -81,7 +81,7 @@ private() {
     # What an app's author calls is marked pub, and is what the documentation lists. All else can be named by the kit, by a test
     # or by an app with a loop of its own, and may change without a word. A number that moves here is meant.
     say "private: the names each library offers"
-    for said in keys:18 prim:129 route:28 flow:16 form:15 valid:11 update:13 probe:29 native:61 marrow:17 edit:0 snap:0 kit:471; do
+    for said in keys:18 prim:129 route:28 flow:16 form:15 valid:11 update:13 probe:29 native:61 marrow:17 edit:0 snap:0 kit:474; do
         p=${said%:*}
         n=$(ls "$p"/*.blood | grep -v '_tests\.blood$' | xargs cat | grep -cE '^pub (linear )?(fn|struct|enum|const|trait|type) ' || true)
         [ "$n" = "${said#*:}" ] || die "$p offers $n names, and ${said#*:} are meant: take pub off what only the others need, or change the number in check.sh"
@@ -297,6 +297,8 @@ example() {
     consumer
     export BLOOD_PKG_CACHE="$tmp/cache"
     run node proof/new.ts "file://$tmp/repo" "$rev"
+    tail -1 "$tmp/log"
+    run node proof/templates.ts "file://$tmp/repo" "$rev"
     tail -1 "$tmp/log"
     unset BLOOD_PKG_CACHE
 }

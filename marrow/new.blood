@@ -1,7 +1,7 @@
 namespace marrow
 
-// marrow new: a new app in a folder of its own. It is the starter, a small whole app on the components, or with --bare one
-// window on Blood's ui alone.
+// marrow new: a new app in a folder of its own. It is made from a template, one short file on the components that
+// says how the window is laid out, or with --bare it is one window on Blood's ui alone.
 
 priv struct NewApp { pkg: str, title: str, id: str }
 
@@ -36,18 +36,20 @@ priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
     if exists(dest) { fail Stop { why: "${dest} is there already", code: 2 } }
     let pkg = program_name(last_name(dest))
     if pkg.is_empty() || !lower(pkg.byte(0)) { fail Stop { why: "the folder's name starts with a letter: it names the program", code: 2 } }
-    let new = named(c.args, pkg)?
     let from = source(c.dir)?
     let local = from.url.starts_with("file://")
     let kit = kit()?
     let bare = c.args.contains("--bare")
+    if bare && c.args.contains("--template") { fail Stop { why: "--bare is an app with nothing of a template: say one of them", code: 2 } }
+    let template = if bare { "" } else { template_of(kit, c.args)? }
+    let new = named(c.args, pkg)?
     let _ = sh(["mkdir", "-p", dest.clone()], "")?
     if bare {
         write_file("${dest}/main.blood", BARE_MAIN.replace("{pkg}", pkg).replace("{title}", new.title))?
         write_file("${dest}/ship.blood", BARE_SHIP.replace("{pkg}", pkg).replace("{title}", new.title).replace("{id}", new.id))?
         write_file("${dest}/package.blood", BARE_MANIFEST.replace("{pkg}", pkg).replace("{pin}", said_of(kit, "blood")[0][0]).replace("{url}", from.url).replace("{rev}", from.rev).replace("{path}", from.path))?
     } else {
-        write_starter(kit, dest, new, from)?
+        write_template(kit, template, dest, new, from)?
     }
     write_launcher(dest, pkg, local)?
     write_file("${dest}/.gitignore", "/${pkg}\n.blood/\ndist/\n.tasks/\n.DS_Store\n*.p12\n*.p8\n")?
@@ -63,26 +65,33 @@ priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
         Stop { why, .. } => fail Stop { why: "the app is made, but its packages were not fetched: $why", next: "in $dest: blood pkg lock" },
     }
     say("")
-    tell("{\"made\":\"${if bare { "bare" } else { "starter" }}\"}")
+    tell("{\"made\":\"${if bare { "bare" } else { template.clone() }}\"}")
     say("${new.title} is in ${dest}. There:")
     say("  blood run           opens it")
     say("  marrow add          lists the components it can have")
     say("  marrow build        dist/${new.title}.app, its zip and its disk image")
 }
 
-/// The starter as the app `new`, with MarrowKit as `from` has it: its manifest, sources and icon, and the components they use.
-priv fn write_starter(kit: Kit, dest: str, new: NewApp, from: Source) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let files = kit_files(kit, with_needs(kit, list_of(said_of(kit, "starter")[0][0])), new.pkg)
+/// The template of an app that begins: `--template`, else the one chosen of the list, else the first, which is a window and no more.
+priv fn template_of(kit: Kit, args: Vec<str>) -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let all = said_of(kit, "template").map(|l| (l[0].clone(), std.text.join(l.slice(2, l.len()), " ")))
+    let name = flag_value(args, "--template")
+    if name.is_empty() { return all[if someone(args) { choose("A template to start from", all)? } else { 0 }].0.clone() }
+    if !all.any(|t| t.0 == name) { fail Stop { why: "there is no template $name: ${std.text.join(all.map(|t| t.0.clone()), ", ")}", code: 2 } }
+    name
+}
+
+/// The template as the app `new`, with MarrowKit as `from` has it: its manifest and sources, and the components they use.
+priv fn write_template(kit: Kit, template: str, dest: str, new: NewApp, from: Source) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let used: Vec<str> = []
+    for l in said_of(kit, "template") { if l[0] == template { used = list_of(l[1]) } }
+    let files = kit_files(kit, with_needs(kit, used), new.pkg)
     let sums = files.map(|f| (f.path.clone(), sum_of_bytes(f.bytes)))
-    for f in kit.files {
-        if !f.path.starts_with("starter/") { continue }
-        let bytes = f.bytes.clone()
-        if f.path.ends_with(".blood") {
-            let text = std.bytes.Bytes.into_str_lossy(std.bytes.Bytes.from_vec(bytes))
-            text = text.replace("@@url@@", from.url).replace("@@rev@@", from.rev).replace("@@path@@", from.path)
-            bytes = std.bytes.of_str(text.replace("@@pkg@@", new.pkg).replace("@@title@@", new.title).replace("@@id@@", new.id).replace("@@scheme@@", new.pkg.replace("_", "-")))
-        }
-        files.push(Put { path: f.path[8..f.path.len()].clone(), bytes })
+    // Its own file and its manifest, and what is the same in all of them.
+    for (file, to) in [("$template.blood", "main.blood"), ("$template.package", "package.blood"), ("main_tests.blood", "main_tests.blood"), ("ship.blood", "ship.blood")] {
+        let text = std.bytes.Bytes.into_str_lossy(std.bytes.Bytes.from_vec(kit_bytes(kit, "templates/$file")))
+        text = text.replace("@@url@@", from.url).replace("@@rev@@", from.rev).replace("@@path@@", from.path)
+        files.push(Put { path: to.clone(), bytes: std.bytes.of_str(text.replace("@@pkg@@", new.pkg).replace("@@title@@", new.title).replace("@@id@@", new.id)) })
     }
     put_files(dest, files)?
     write_file("$dest/$KIT_LOCK", kit_lock(sums))?

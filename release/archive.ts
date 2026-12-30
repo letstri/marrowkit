@@ -2,11 +2,12 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { SHARED, templates } from "./templates.ts"
 import { draws, layers, line as depOf, PACKAGES as LAYERED } from "../site/gen/layers.ts"
 
-// What `marrow new` and `marrow add` copy into an app, in one archive: the kit, the starter and an index of
+// What `marrow new` and `marrow add` copy into an app, in one archive: the kit, the templates and an index of
 // them. marrow carries the archive's SHA-256 (marrow/kit_sum.blood) and takes no other bytes, so the two go together: after
-// a change to kit/, examples/tasks or a component's line in site/desk/shown.blood, run
+// a change to kit/, templates/ or a component's line in site/desk/shown.blood, run
 //   node release/archive.ts           writes the sum, and the archive to dist/kit/<sum>.tar
 //   node release/archive.ts --check   says whether the sum is of what is here
 // Serving it, which makes a commit one that people can start from: docs/SHIPPING.md, "The kit's archive".
@@ -34,9 +35,6 @@ const with_c = (name: string, seen = new Set<string>()): string[] => {
   return [...seen].filter((n) => allows(n).some(Boolean))
 }
 
-/** The starter's files that show or prove the whole kit, which an app does not. */
-const LEFT_OUT = ["package.blood", "gallery.blood", "aligned_tests.blood", "site.blood", "site_tests.blood", "specimens_tests.blood"]
-
 /** A source with its comments and the words of its strings taken out; what a string works out stays. */
 const bare = (text: string) => text
   .replace(/"(?:[^"\\\n]|\\.)*"/g, (s) => [...s.matchAll(/\$\{([^}]*)\}|\$(\w+)/g)].map((m) => ` ${m[1] ?? m[2]} `).join(""))
@@ -45,15 +43,10 @@ const bare = (text: string) => text
 /** What is called or named in a text: a function where it is called, a type or a constant anywhere. */
 const named = (text: string) => new Set([...bare(text).matchAll(/(?<!\w|(?<!\.)\.)([A-Z]\w*|[a-z_]\w*(?=[(<]))/g)].map((m) => m[1]))
 
-/** The starter's source with the places where a new app's own words go. */
-function starter(name: string): string {
-  let text = read("examples/tasks/" + name).replace(/^namespace tasks\b/, "namespace @@pkg@@")
-  if (name === "main.blood") text = text.replace(/^.*site.*\n/gm, "").replaceAll('"Tasks"', '"@@title@@"')
-  if (name === "ship.blood") text = text.replace('name: "Tasks"', 'name: "@@title@@"').replace("makes Tasks an", "makes @@title@@ an").replace('schemes: ["marrowkit-tasks"]', 'schemes: ["@@scheme@@"]')
-  return text.replaceAll("com.example.marrowkit-tasks", "@@id@@")
-}
+/** A template's source with the places where a new app's own words go. */
+const template = (text: string) => text.replace(/^namespace app\b/, "namespace @@pkg@@").replaceAll('"My app"', '"@@title@@"').replaceAll("com.example.app", "@@id@@")
 
-/** The starter's package.blood: of the example's packages those its sources and `kit`, the sources of its components, name. */
+/** A template's package.blood: of the example's packages those its sources and `kit`, the sources of its components, name. */
 function manifest(sources: string[], kit: string[]): string {
   const said = read("examples/tasks/package.blood"), all = bare([...sources, ...kit].join("\n"))
   const deps = [...said.matchAll(/^ *(?:test_deps: \[)?(Dep \{ name: "([\w.]+)".*?\})(?: *\],?)?$/gm)].map(([, dep, name]) => ({ name, dep }))
@@ -77,11 +70,14 @@ function manifest(sources: string[], kit: string[]): string {
 `
 }
 
+/** What a source declares at its top. */
+const DECLARES = /^(?:pub |priv )?(?:fn|struct|enum|trait|const|type) (\w+)(?!\w*\.)/gm
+
 /** Every file of the archive by its path in it. */
-function contents(): Map<string, Buffer> {
+export function contents(): Map<string, Buffer> {
   const kit = bloods("kit").filter((f) => !f.endsWith("_tests.blood"))
   const home = new Map<string, string>()
-  for (const f of kit) for (const m of read("kit/" + f).matchAll(/^(?:pub |priv )?(?:fn|struct|enum|trait|const|type) (\w+)(?!\w*\.)/gm)) home.set(m[1], f)
+  for (const f of kit) for (const m of read("kit/" + f).matchAll(DECLARES)) home.set(m[1], f)
   const from = (text: string, but = "") => [...new Set([...named(text)].map((n) => home.get(n)!).filter((f) => f && f !== but))].sort()
   const needs = new Map(kit.map((f) => [f, from(read("kit/" + f), f)]))
   const whole = (files: string[]) => { const all = new Set(files); for (const f of all) for (const n of needs.get(f)!) all.add(n); return [...all].sort() }
@@ -89,9 +85,7 @@ function contents(): Map<string, Buffer> {
   const out = new Map<string, Buffer>()
   const put = (path: string, text: string | Buffer) => out.set(path, Buffer.from(text))
   for (const f of kit) put("kit/" + f, read("kit/" + f))
-  const files = bloods("examples/tasks").filter((f) => !LEFT_OUT.includes(f))
-  for (const f of files) put("starter/" + f, starter(f))
-  put("starter/icon.png", readFileSync(join(root, "examples/tasks/icon.png")))
+  for (const f of SHARED) put("templates/" + f, template(read("templates/" + f)))
 
   // The index: a line each, its first word what it says.
   const lines = ["blood " + /toolchain: "([^"]+)"/.exec(read("workspace.blood"))![1]]
@@ -107,9 +101,15 @@ function contents(): Map<string, Buffer> {
     const ours = LAYERED.includes(name), line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line ?? (ours ? "inner: what others of MarrowKit stand on" : "Blood's own")
     lines.push(`package ${name} ${ours ? "kit" : "blood"} ${caps(name)} ${[name === "probe" && "test", UNLISTED.includes(name) && "unlisted", ours && draws(name) && "window", ...(ours ? [...allows(name), ...with_c(name).map((n) => "after:" + n)] : [])].filter(Boolean).join(",") || "-"} ${line}`)
   }
-  const sources = files.map((f) => read("examples/tasks/" + f)), parts = whole(from(sources.join("\n")))
-  lines.push("starter " + parts.join(","))
-  put("starter/package.blood", manifest(sources, parts.map((f) => read("kit/" + f))))
+  const shared = SHARED.map((f) => read("templates/" + f))
+  for (const { name, line, source } of templates) {
+    // The kit is in the app's namespace: a name of its own would keep the component with that name out of the app for good.
+    for (const m of source.matchAll(DECLARES)) if (home.has(m[1])) throw new Error(`templates/${name}.blood declares ${m[1]}, as kit/${home.get(m[1])} does`)
+    const sources = [source, ...shared], parts = whole(from(sources.join("\n")))
+    lines.push(`template ${name} ${parts.join(",")} ${line}`)
+    put(`templates/${name}.blood`, template(source))
+    put(`templates/${name}.package`, manifest(sources, parts.map((f) => read("kit/" + f))))
+  }
   // How an app opens its window with components in it, as the path's own does: the kit's file that does it, and the call.
   const run = /^ *(.*\brun\(.*)$/m.exec(read("examples/path/3-components/main.blood"))?.[1]
   if (!run || !home.has("run")) throw new Error("release/archive.ts: examples/path/3-components/main.blood does not open its window with the kit's run")

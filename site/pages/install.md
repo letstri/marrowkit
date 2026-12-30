@@ -35,7 +35,7 @@ package.blood    its version, and the packages it uses
 marrow           what builds it, at the version this app keeps
 ```
 
-Without `--bare` you get [a bigger app](/guides/app) to take apart.
+Without `--bare` it starts from [a template](/templates) made of the components.
 
 ## 3. Make it yours
 
