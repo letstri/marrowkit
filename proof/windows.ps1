@@ -16,10 +16,10 @@ function Step([string]$Name, [scriptblock]$Do, [string]$In = $root, [int]$Minute
   $log = Join-Path $out ("{0}.log" -f ($Name -replace '[^A-Za-z0-9.-]+', '-'))
   $clock = [Diagnostics.Stopwatch]::StartNew()
   Write-Host "::group::$Name"
-  Push-Location $In
   $global:LASTEXITCODE = 0
+  Push-Location $root
   $end = Start-ThreadJob { Start-Sleep ($using:Minutes * 60); Get-Process blood*, cohort*, everything*, clang*, lld* -ErrorAction Ignore | Stop-Process -Force; 'ended' }
-  try { & $Do 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log | Out-Host; $ok = $LASTEXITCODE -eq 0; $said = "exit $LASTEXITCODE" }
+  try { Set-Location $In; & $Do 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log | Out-Host; $ok = $LASTEXITCODE -eq 0; $said = "exit $LASTEXITCODE" }
   catch { "$_" | Tee-Object -FilePath $log -Append | Out-Host; $ok = $false; $said = "$_" }
   finally { Pop-Location; if (Receive-Job $end) { $ok = $false; $said = "ended after $Minutes minutes" }; Remove-Job $end -Force }
   Write-Host '::endgroup::'
@@ -138,7 +138,7 @@ Package {
     entry: "boot.main"
     toolchain: "$pinned"
     deps: [Dep { name: "marrow", source: .Git { url: "https://github.com/$env:GITHUB_REPOSITORY", rev: "$env:GITHUB_SHA", path: "marrow" }, $caps }]
-    grants: [Grant { via: ["marrow", "update"], $caps }]
+    grants: [Grant { via: ["marrow", "update"], source: .Git { url: "https://github.com/$env:GITHUB_REPOSITORY", path: "update" }, $caps }]
 }
 "@ | Set-Content (Join-Path $boot 'package.blood')
   "namespace boot`n`npub fn main() -> u8 {`n    provide { std.sys.Host } { marrow.outside() }`n}`n" | Set-Content -NoNewline (Join-Path $boot 'main.blood')
