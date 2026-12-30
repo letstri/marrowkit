@@ -207,10 +207,12 @@ desktop() {
     say "desktop: an app of its own, as the READMEs say"
     consumer
     cd "$tmp/app"
-    # flow's own example beside that manifest, in the namespace of its package.
-    awk '/^```blood$/ { k++; on = k == 1; next } /^```$/ { on = 0 } on' "$root/flow/README.md" | sed "1s/^namespace .*/namespace $app/" > main.blood
+    # flow's and async's own examples beside that manifest, in the namespace of its package.
     as_app blood pkg lock
-    as_app blood run
+    for p in flow async; do
+        awk '/^```blood$/ { k++; on = k == 1; next } /^```$/ { on = 0 } on' "$root/$p/README.md" | sed "1s/^namespace .*/namespace $app/" > main.blood
+        as_app blood run
+    done
     # The kit README's steps: the kit in the app's namespace, motion after ui.app, its program.
     mkdir "$tmp/kitted" && cp package.blood "$tmp/kitted/" && cd "$tmp/kitted"
     kit_into kit "$app"
