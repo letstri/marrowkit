@@ -127,12 +127,18 @@ priv fn mac_first(id: str, g: Given) -> bool needs { Desk } {
 priv const TO_FRONT: [(str, str); 2] = [("activateIgnoringOtherApps:", "v@:B"), ("activate", "v@:")]
 
 /// Keeps the app behind the one the person is in while its first window opens: `ui` brings an app to
-/// the front with that window, so here those methods do nothing until `mac_ahead`.
+/// the front with that window, so here those methods do nothing until `mac_ahead`. What stands in for
+/// them is macOS's own `self`, not a method of ours: `ui` calls them where Blood may take no memory, and
+/// the least of ours would end the program there.
 priv fn mac_behind() needs { Desk } {
+    let nothing = does_nothing()
     for m in TO_FRONT {
-        provide { std.mem.Arena } { keep("front.${m.0}", number(Desk.replace_method(class("NSApplication"), sel(m.0), Desk.told_body(), std.ffi.CStr.from_str(m.1) ?? c"v@:"))) }
+        provide { std.mem.Arena } { keep("front.${m.0}", number(Desk.replace_method(class("NSApplication"), sel(m.0), nothing, std.ffi.CStr.from_str(m.1) ?? c"v@:"))) }
     }
 }
+
+/// The body of a method that only gives its object back.
+priv fn does_nothing() -> u64 needs { Desk } { msg(class("NSObject"), "instanceMethodForSelector:", sel("self")) }
 
 /// Gives the methods back, two seconds after the window opened or once the person comes to the app.
 priv fn mac_ahead(now: i64) needs { Desk } {
@@ -141,7 +147,7 @@ priv fn mac_ahead(now: i64) needs { Desk } {
     if !yes(app(), "isActive") && now - number_of(kept("behind")).to_i64() < 2000000000 { return }
     for m in TO_FRONT {
         let was = kept("front.${m.0}")
-        if was != 0 { provide { std.mem.Arena } { let _ = Desk.restore_method(class("NSApplication"), sel(m.0), number_of(was), std.ffi.CStr.from_str(m.1) ?? c"v@:") } }
+        if was != 0 { provide { std.mem.Arena } { let _ = Desk.replace_method(class("NSApplication"), sel(m.0), number_of(was), std.ffi.CStr.from_str(m.1) ?? c"v@:") } }
         keep("front.${m.0}", 0)
     }
 }
