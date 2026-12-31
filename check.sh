@@ -85,7 +85,7 @@ private() {
     # What an app's author calls is marked pub, and is what the documentation lists. All else can be named by the kit, by a test
     # or by an app with a loop of its own, and may change without a word. A number that moves here is meant.
     say "private: the names each library offers"
-    for said in hotkeys:18 chrome:0 prim:136 router:29 async:20 form:15 updater:14 testing:59 native:65 marrow:18 edit:0 snap:0 kit:382; do
+    for said in hotkeys:18 chrome:0 prim:136 router:29 async:20 form:15 updater:14 testing:59 native:65 marrow:4 edit:0 snap:0 kit:382; do
         p=${said%:*}
         n=$(ls "$p"/*.blood | grep -v '_tests\.blood$' | xargs cat | grep -cE '^pub (linear )?(fn|struct|enum|const|trait|type) ' || true)
         [ "$n" = "${said#*:}" ] || die "$p offers $n names, and ${said#*:} are meant: take pub off what only the others need, or change the number in check.sh"
@@ -149,6 +149,7 @@ desktop() {
     # The tree: every package, and a package for each README block that is an app of its own.
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;
+    #   marrow's has none: it is a command, and an app has marrow.json of it;
     #   anything else  a test file of that README's own package, in place of its readme_tests.blood; docs/PRIM.md is prim's too.
     deps='Dep { name: "router" }, Dep { name: "async" }, Dep { name: "form" }, Dep { name: "edit" }, Dep { name: "hotkeys", allow_ffi: true }, Dep { name: "chrome", allow_ffi: true }, Dep { name: "prim" }, Dep { name: "testing" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "updater", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
     tree=$tmp/tree
@@ -168,7 +169,7 @@ desktop() {
         awk -v dir="$tmp/blocks" '/^```blood$/ { k++; on = 1; next } /^```$/ { on = 0 } on { print > (dir "/" k ".blood") }' "$readme"
         case $readme in
             docs/*) p=$(basename "$readme" .md | tr '[:upper:]' '[:lower:]') says=docs_tests ;;
-            *) p=$(dirname "$readme") says=readme_tests; [ -f "$tmp/blocks/1.blood" ] || die "$readme has no blood block: each README shows its package in use" ;;
+            *) p=$(dirname "$readme") says=readme_tests; [ "$p" = marrow ] || [ -f "$tmp/blocks/1.blood" ] || die "$readme has no blood block: each README shows its package in use" ;;
         esac
         for b in "$tmp"/blocks/*.blood; do
             [ -f "$b" ] || continue
@@ -233,7 +234,6 @@ test "every package of the manifest goes by its own name" {
     assert hotkeys.text([hotkeys.ch('k', cmd: true)]) == "cmd+k"
     assert prim.Root {}.caret_on()
     assert native.idle<u8>("com.example.a").id == "com.example.a"
-    assert marrow.problems(marrow.App { name: "A", id: "com.example.a" }).is_empty()
     assert updater.earlier("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")
     assert marrow.VERSION == "$version"
 }

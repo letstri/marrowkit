@@ -8,13 +8,14 @@ marrow new notes
 ./marrow build
 ```
 
-Your app says what it is in one file, `ship.blood`:
+Your app says what it is in one file, `marrow.json`:
 
-```blood
-namespace myapp.ship
-
-pub fn main() -> u8 {
-    provide { std.sys.Host } { marrow.run(marrow.App { name: "Notes", id: "com.example.notes", icon: "icon.png" }) }
+```json
+{
+  "$schema": "https://marrowkit.com/marrow.schema.json",
+  "name": "Notes",
+  "id": "com.example.notes",
+  "icon": "icon.png"
 }
 ```
 

@@ -67,8 +67,8 @@ Linux and Windows do not tell every app whether it is used, so there it is never
 
 ## What it needs of the app
 
-`ship.blood` of [marrow](../marrow) names the address: `base_url`, a folder over https that ends in `/`, and `channel`. Both go
-into the bundle under its signature. `marrow build --identity …` writes the feed and its signature beside the files; all of
+`marrow.json` of [marrow](../marrow) names the address: `release`, the app's id at MarrowKit Release, or `updates`, a folder over https that ends in `/`.
+It goes into the bundle under its signature, with the channel of the build. `marrow build --identity …` writes the feed and its signature beside the files; all of
 them are served from that folder. Nothing is assumed of the folder's path, nor of the host, which may redirect.
 
 - **It looks** twenty seconds after the start and every six hours (`Settings.first`, `every`). A look nobody asked for that
@@ -86,12 +86,12 @@ What somebody could do to it, and what not: [Shipping an app](SHIPPING.md#what-s
 ## On Linux
 
 The same two places in the app, and the same words. What changes hands is the AppImage, one file for one file. Its maker is known by the key in
-`ship.blood` in place of a Developer ID: the AppImage ends with a seal, the feed has its `.sig`, and the system's OpenSSL and Blood's own
+`marrow.json` in place of a Developer ID: the AppImage ends with a seal, the feed has its `.sig`, and the system's OpenSSL and Blood's own
 Ed25519 both have to agree to each. A copy installed as a .deb says that the system updates it, and asks nothing.
 
 ## On Windows
 
-The same words again, and the app's key is the one of `ship.blood`, as on Linux. What changes hands is the app's folder, whose every file is in a signed list.
+The same words again, and the app's key is the one of `marrow.json`, as on Linux. What changes hands is the app's folder, whose every file is in a signed list.
 The next version is put in place as the app ends; should the machine stop in the middle, the old one is put back at the next sign-in. A copy with no
 certificate updates to one that has it, and on from there.
 

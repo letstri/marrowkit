@@ -49,7 +49,7 @@ const must = (...words: string[]) => { const r = marrow(...words); if (r.code) t
 
 {
   const r = marrow("build")
-  holds("an app that is for macOS alone is not built here, and the line to write is said", r.code === 2 && r.out.includes("systems: [.Mac, .Linux]"), r.out)
+  holds("an app that is for macOS alone is not built here, and the line to write is said", r.code === 2 && r.out.includes('"systems": ["mac", "linux"]'), r.out)
 }
 ship(["mac", "linux"])
 {

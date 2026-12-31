@@ -10,9 +10,9 @@ Skip this page if people will download new versions themselves. It works only in
 
 ## Say where to look
 
-One line more in [`ship.blood`](/marrow#ship-blood), the file in your app's folder that describes it: `base_url`, the address that holds the files of a release. With [MarrowKit Release](/release) you copy this line from your app's page there.
+One line more in [`marrow.json`](/marrow#marrow-json), the file in your app's folder that describes it. With [MarrowKit Release](/release) it is `"release"` and your app's id there, and `marrow release` writes it for you. Without, it is `"updates"`, the address that holds the files of a release:
 
-```blood file=examples/path/9-updates/ship.blood line="marrow.run(" until="}"
+```json file=examples/path/9-updates/marrow.json
 ```
 
 ## Look for it

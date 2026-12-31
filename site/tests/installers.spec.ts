@@ -35,6 +35,12 @@ test("an installer in site/ is served byte for byte as plain text, and one that 
   } finally { rmSync(copy, { recursive: true, force: true }) }
 })
 
+test("the schema that every app's marrow.json names is served, to any origin", async ({ request }) => {
+  const a = await request.get("/marrow.schema.json"), schema = await a.json() as { $id: string; required: string[] }
+  expect([a.status(), a.headers()["content-type"], a.headers()["access-control-allow-origin"]]).toEqual([200, "application/json", "*"])
+  expect([schema.$id, schema.required]).toEqual(["https://marrowkit.com/marrow.schema.json", ["name", "id"]])
+})
+
 test("the built site has the installers that site/ has, and no other", async ({ request }) => {
   const have = readdirSync(join(root, "site"))
   for (const name of ["install.sh", "install.ps1"]) expect((await request.get("/" + name)).status(), name).toBe(have.includes(name) ? 200 : 404)

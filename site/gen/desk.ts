@@ -35,7 +35,7 @@ export const keys = JSON.parse(read("site/keys.json")) as Record<string, Key[]>
 
 function sum(): string {
   const s = createHash("sha256")
-  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", "release/templates.ts", ...files("site/desk", "site/desk-path", "site/desk-templates", "templates", "examples/tasks", "examples/path", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !f.endsWith("/ship.blood"))]) s.update(f).update("\0").update(read(f))
+  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", "release/templates.ts", ...files("site/desk", "site/desk-path", "site/desk-templates", "templates", "examples/tasks", "examples/path", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood"))]) s.update(f).update("\0").update(read(f))
   return s.digest("hex")
 }
 
@@ -49,7 +49,7 @@ export function drawn(): Drawn {
 export function draw(): Drawn {
   const tree = join(out, "desk"), app = join(tree, "examples/tasks")
   rmSync(tree, { recursive: true, force: true })
-  for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") && !/\/(dist|ship\.blood)$/.test(at) })
+  for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") && !/\/(dist|marrow\.json)$/.test(at) })
   writeFileSync(join(tree, "workspace.blood"), `Workspace {\n    members: ${JSON.stringify([...PACKAGES, "examples/tasks"])}\n    ${/toolchain: "[^"]+"/.exec(read("workspace.blood"))![0]}\n}\n`)
   cpSync(join(root, "package.lock"), join(tree, "package.lock"))
   // The app as it is but for its window and what ships it; testing, which only its tests need, is a dependency here.
@@ -114,7 +114,7 @@ export function opened(tree: string, sizes: number[] = []) {
     // The app as it is, but for its window.
     writeFileSync(join(app, "main.blood"), main.slice(0, main.indexOf("\npub fn main()")))
     for (const f of ["site/desk/geist_text.blood", "site/desk-templates/shot.blood"]) writeFileSync(join(app, f.split("/").at(-1)!), read(f).replace(/^namespace \w+/, "namespace " + pkg))
-    for (const f of ["main_tests.blood", "ship.blood"]) rmSync(join(app, f))
+    rmSync(join(app, "main_tests.blood"))
     const said = join(app, "package.blood")
     writeFileSync(said, readFileSync(said, "utf8").replace(/ *test_deps: [^\]]*\]\n/, "").replace(/ *Dep \{ name: "(marrow|native|updater)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "testing" }\n        Dep { name: "snap" }'))
     const [, w, h] = /\brun(?:_each)?\("My app", (\d+)\.0, (\d+)\.0/.exec(source)!

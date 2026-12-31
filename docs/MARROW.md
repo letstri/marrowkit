@@ -21,7 +21,7 @@ marrow new notes     # a new app; --template, --name and --id, else it asks. --b
 ./marrow withdraw 42 --to old/latest-mac-arm64.json    # apps of build 42 go back; --from: the feed served now
 ```
 
-`./marrow` runs the program that the app's `package.lock` pins. The [installed](https://marrowkit.com/install) `marrow` runs the `./marrow` of the app you are
+`./marrow` runs the marrow that the app's `package.lock` pins, a program made once and kept in `~/.cache/marrow`. Nothing of the app is compiled for it, so it says the same as the installed one and works while the app does not compile. The [installed](https://marrowkit.com/install) `marrow` runs the `./marrow` of the app you are
 in; `new`, `init` and `doctor` it runs anywhere, `add` in any app, and only it has the first two. `marrow help` lists the commands, and `marrow <command> --help` the flags of one: neither needs an app.
 
 - Each command is printed before it runs, and the first that fails stops the rest.
@@ -84,14 +84,14 @@ marrow init    # or: marrow init <folder> --name Notes --id com.example.notes
 ```
 
 The app has a window, a `version` in its `package.blood` and a pinned Blood (`blood toolchain use <version>`). It asks for the name people see and for the
-identifier. Nothing is written before all of that is seen to be right. Then the app has:
+bundle id. Nothing is written before all of that is seen to be right. Then the app has:
 
 - in `package.blood`, one dependency and one grant, the grant in `workspace.blood` where the app is a member of one. Its other lines stay as they are;
-- `ship.blood`, the description below with a name and an identifier; `./marrow`; `AGENTS.md`, what a coding agent has to know, unless there is one; `dist/` in `.gitignore`; the lock;
+- `marrow.json`, the description below with a name and a bundle id; `./marrow`; `AGENTS.md`, what a coding agent has to know, unless there is one; `dist/` in `.gitignore`; the lock;
 - the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](GITHUB.md).
 
 The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives, with
-`marrow` as its `path`), after which `blood run <package>.ship.main -- launcher` writes `./marrow`, and `./marrow workflow` the workflow:
+`marrow` as its `path`), after which `marrow init` writes the rest:
 
 ```blood fragment
 Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
@@ -102,31 +102,32 @@ What is there already is left as it is, so the command may be run again.
 
 ## The description
 
-`App` is what a build cannot find out for itself. `name` and `id` are needed; the rest has defaults, which
-`blood show marrow.App` lists. The program's name, version and entry stay in `package.blood`, and the build number is the
-count of commits.
+`marrow.json`, beside `package.blood`, says what a build cannot find out for itself. `name` and `id` are needed; the rest may be left out. The
+program's name, version and entry stay in `package.blood`, and the build number is the count of commits, or `--build-number`.
 
-```blood
-namespace myapp.ship
-
-// Notes, as an application. ./marrow runs this: ./marrow help lists what it does.
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        marrow.run(marrow.App {
-            name: "Notes",
-            id: "com.example.notes",
-            icon: "icon.png",
-            category: "public.app-category.productivity",
-            resources: [marrow.Res { from: "sounds", to: "sounds" }],
-            schemes: ["notes"],
-            base_url: "https://example.com/notes/", // where its updates are served from
-        })
-    }
+```json
+{
+  "$schema": "https://marrowkit.com/marrow.schema.json",
+  "name": "Notes",
+  "id": "com.example.notes",
+  "systems": ["mac", "linux"],
+  "icon": "icon.png",
+  "category": "public.app-category.productivity",
+  "resources": [{ "from": "sounds", "to": "sounds" }],
+  "schemes": ["notes"],
+  "updates": "https://example.com/notes/"
 }
 ```
 
-A misspelt field or a wrong type is refused by the compiler at its line. A wrong value is refused before anything is
-built, as `ship.blood:<line>: <field>: <why>`, its place named down to the item: `schemes[0]`, `helpers[1].entry`.
+`$schema` has an editor say what each field does, offer the ones there are and mark a mistake. marrow does not fetch it: it holds the file
+against the schema it carries. [Every field](https://marrowkit.com/marrow#every-field) is there in words, and in
+[marrow/app.blood](../marrow/app.blood), of whose types the schema is made (`node release/schema.ts`).
+
+It is plain JSON, with no comments: every tool that reads JSON reads it, and what a field is for the schema says. Why your app has a value
+belongs in the commit, or in a document of yours.
+
+A mistake is refused before anything is built, as `marrow.json:<line>: <field>: <why>`, its place named down to the item:
+`schemes[0]`, `helpers[1].entry`, `usage["NSCameraUsageDescription"]`. So are a field there is not and one that is said twice.
 
 ```blood
 test "the README's refusals" {
@@ -136,27 +137,30 @@ test "the README's refusals" {
 }
 ```
 
-- **`systems`** is `[.Mac]` unless it says more. `[.Mac, .Linux]` is both, and `.Windows` is a third. `windows: marrow.Windows { certificate: true }` says that its Windows releases have a bought certificate's signature. `linux` holds what only a Linux package says: the `key` updates are known by,
-  which `./marrow key` writes there, a `maker` and a `summary` for the .deb, `categories` for the menu.
-- **Resources** are files, folders or patterns: `*` is any part of one name, `?` one character, `**` any number of
-  folders, and a name that begins with a dot is matched only by a pattern that writes it. A pattern that names nothing
-  is refused. What it names keeps its path below the pattern's own folder.
-- **Helpers** are programs beside the app's: `entry` is another main of the package, `file` a program there is already.
-  Each has its own `entitlements` and none of the app's.
-- **Entitlements** are true, a text or a list. One that Apple grants to a team (an app group, say) needs that team's
-  Developer ID and provisioning profile: macOS does not start a program signed ad hoc with it.
-- **The icon** is one PNG, 1024 a side, from which every size is made; or an `.icns`, or an `.iconset` folder of the ten sizes, each as it was drawn.
-- **`lto`** is `"thin"` or `"full"`, for the program and its helpers; left empty it is Blood's own choice.
-- **Hooks** are commands at a step. What a `BeforeBuild` hook makes may be named as a resource, an icon or a helper's file: these are looked
-  for after it. `config` says which are not there yet.
-- **`min_macos`** left empty is 15.0. A newer one may be asked for, and on a Mac an older one down to 14.4: the programs are then built for it, but nobody
-  has opened such an app on macOS 14 yet, so try yours there. A helper's file built for a newer macOS than that is refused.
-- **`dmg.background`** is a PNG exactly as large as the disk image's window, or twice that for a sharp screen.
+A change to it is a change to the build, since `hooks` run commands: review it as code.
+
+**Where updates come from** is one of two. `release` is the app's id at [MarrowKit Release](https://marrowkit.com/release), and marrow makes the
+address of it, `https://dl.marrowkit.com/d/<id>/`. `updates` is the whole address, for who [serves them](SHIPPING.md#how-an-update-reaches-people) without it.
+Both together are refused. The channel is no field: `--channel beta`, else `latest`.
+
+**Files named by a pattern**: `*` is any part of one name, `?` one character, `**` any number of folders, and a name that begins with a dot
+is matched only by a pattern that writes it. A pattern that names nothing is refused. What it names keeps its path below the pattern's own folder.
+
+**What a `before-build` hook makes** may be named as a resource, an icon or a helper's file: these are looked for after it. `config` says which
+are not there yet. A hook is told `MARROW_STEP`, `MARROW_BUNDLE` (the application as it is laid out), `MARROW_DIST`, `MARROW_VERSION` and `MARROW_BUILD`.
+
+**Entitlements** that Apple grants to a team (an app group, say) need that team's Developer ID and provisioning profile: macOS does not start a
+program signed ad hoc with one.
+
+### For marrow itself
+
+The schema has one address and no version in it: an app names it for years, whatever marrow it pins. So fields are only ever added. The day one must
+mean something else, that is a schema at another address.
 
 ## Limits
 
 - Apps with a window, on macOS 15 or newer with Apple silicon, on Linux and, early, on [Windows](SHIPPING.md#windows). Intel Macs are not made. A Linux release is made on Linux, a Windows one on Windows. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
 - The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
-- `tools` is part of the app's own `ship.blood`, so Blood builds it first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has
+- `tools` is part of marrow, which Blood builds first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has
   one; Ubuntu 22.04 has not, and there `.github/install-linux.sh` is what begins.

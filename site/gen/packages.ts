@@ -1,17 +1,25 @@
-import { items, type Item } from "./blood.ts"
+import { schema, type Rule } from "../../release/schema.ts"
+import { items } from "./blood.ts"
 import { read, sources, there } from "./files.ts"
 import { blocks, relink } from "./markdown.ts"
 import { add, dep, draws, first, OFFERED, repo, whole } from "./layers.ts"
 import { h, type Block, type Page } from "./page.ts"
-import { listed, reference } from "./reference.ts"
+import { reference } from "./reference.ts"
 
-const every = new Map([...OFFERED, "marrow"].map((name) => [name, sources(name).flatMap((f) => items(f))]))
+const every = new Map(OFFERED.map((name) => [name, sources(name).flatMap((f) => items(f))]))
 
-/** A type of marrow's and those its declaration names: what a person writes in ship.blood, and nothing else of marrow. */
-function fields(name: string): Item[] {
-  const all = every.get("marrow")!.filter((i) => i.file === "marrow/app.blood" && i.kind !== "fn"), out = [all.find((i) => i.name === name)!]
-  for (const i of out) out.push(...all.filter((o) => !out.includes(o) && new RegExp(`\\b${o.name}\\b`).test(i.sig.replace(/\/\/.*$/gm, ""))))
-  return out
+/** What a description quotes and the marks of a pattern, as code: a long name then breaks on a phone. */
+const inCode = (text: string) => text.replace(/\["[^\]]*\]|"[^"\s]+"|https:\/\/\S+(?=[.\s])|(?<=^|\s)[*?]+(?=\s)/g, (one) => "`" + one + "`")
+
+/** Every field of marrow.json as its schema has it, a line each, one inside another by its whole path: `dmg.width`. */
+function fields(of: Rule, at = ""): string[] {
+  return Object.entries(of.properties ?? {}).flatMap(([name, rule]) => {
+    const list = rule.type === "array", inner = list ? rule.items! : rule, path = at + name + (list && inner.properties ? "[]" : "")
+    const values = (list ? inner : rule).enum?.map((v) => `\`"${v}"\``).join(", ")
+    const plain = rule.default === undefined ? "" : `, \`${JSON.stringify(rule.default)}\` when left out`
+    const takes = values ?? (inner.properties ? "fields" : rule.additionalProperties ? "names, each with its value" : Array.isArray(rule.type) ? "true or false, a text, or a list" : { string: "a text", boolean: "true or false", integer: "a number" }[String(inner.type)])
+    return [`- **\`${path}\`** (${of.required?.includes(name) ? "needed: " : ""}${list ? "a list of " + (takes === "a text" ? "texts" : takes) : takes}${plain}). ${inCode(rule.description!)}`, ...fields(inner, path + ".")]
+  })
 }
 
 /** Where a package that needs more words than its page has them. */
@@ -31,7 +39,7 @@ export const parts: Record<string, () => Block[]> = {
     [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.${there(document(name)) ? `\n- [Its document on GitHub](${repo}/blob/main/${document(name)}): how it is made, and what an app with a loop of its own needs of it.` : ""}` }]],
   ])),
   map: () => blocks(relink(map, "marrow/map.blood"), "marrow/map.blood", true),
-  "every field": () => { const all = fields("App"); return [listed(all, [all[0]])] },
+  "every field": () => [{ prose: fields(schema).join("\n") }],
 }
 
 /** The page that says how a package is used. */

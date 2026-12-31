@@ -10,7 +10,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow workflow` writes a GitHub workflow that does the same.
-- **macOS 14**: an app may ask for 14.4 or newer (`min_macos`). Without a word it is 15. Not yet tried on a Mac with macOS 14.
+- **macOS 14**: an app may ask for 14.4 or newer (`minMacos`). Without a word it is 15. Not yet tried on a Mac with macOS 14.
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `updater` takes an AppImage by it:
   [Shipping](docs/SHIPPING.md#linux).
 - **Windows, early**: an app runs, is packed as an installer and a zip, and updates itself on Windows 10 22H2 and 11, x86-64. A certificate is optional:
@@ -38,7 +38,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   the answers once, after the last. `ask_card` stays for an app that keeps them.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
-- **Mistakes in `ship.blood`**: `./marrow … --json` names each with its field, line and code.
+- **`marrow.json`** says what an app is, and an editor helps to write it by [its schema](https://marrowkit.com/marrow#every-field). `./marrow … --json` names each mistake with its field, line and code.
 - **Shortcuts**: `hotkeys` has one table of what an app does from the keyboard, sequences, and the person's own keys, and a shortcut is the same key on every
   layout, with nothing to write: [how](https://marrowkit.com/packages/hotkeys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, a whole app to read, `panes`, tabs and splits, and `system`, a button for everything `native` does.

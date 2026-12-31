@@ -21,7 +21,7 @@ Both write the same files at the top of the repository, wherever in it the app s
 
 | File | What it is |
 |---|---|
-| `.github/workflows/build.yml` | the workflow: it runs `./marrow build` on a Mac of GitHub's, and on its Linux and Windows machines when `ship.blood` says the app is for them |
+| `.github/workflows/build.yml` | the workflow: it runs `./marrow build` on a Mac of GitHub's, and on its Linux and Windows machines when `marrow.json` says the app is for them |
 | `.github/install-linux.sh` | only for an app that is for Linux: what a window is built with there. A person may run it on a machine of theirs |
 | `.github/install-windows.ps1` | only for an app that is for Windows: Blood, clang and Visual Studio's C tools |
 | `.github/install-blood.sh` | Blood's own installer, for the version the app pins in `workspace.blood` or `package.blood` |
@@ -55,8 +55,8 @@ With [MarrowKit Release](https://release.marrowkit.com) you need none of this: t
 
 ## Linux as well
 
-`systems: [.Mac, .Linux]` in `ship.blood`, then `./marrow workflow` again. The run builds an AppImage and a .deb for x86_64 and for arm64, beside the Mac's files;
-`[.Linux]` alone needs no Mac. The files are `linux-x64` and `linux-arm64` of the run. To build some of them only: `-f targets=linux-x64,linux-arm64`.
+`"systems": ["mac", "linux"]` in `marrow.json`, then `./marrow workflow` again. The run builds an AppImage and a .deb for x86_64 and for arm64, beside the Mac's files;
+`["linux"]` alone needs no Mac. The files are `linux-x64` and `linux-arm64` of the run. To build some of them only: `-f targets=linux-x64,linux-arm64`.
 
 Before the first signed run, on your own machine, a Mac or not:
 
@@ -65,12 +65,12 @@ Before the first signed run, on your own machine, a Mac or not:
 gh secret set MARROW_LINUX_KEY --env release < ~/.config/marrow/<the app's id>.pem
 ```
 
-The first makes the key that installed apps will know you by, and writes its public half in `ship.blood`: commit that. Put the file in your password manager too. If
+The first makes the key that installed apps will know you by, and writes its public half in `marrow.json`: commit that. Put the file in your password manager too. If
 it is lost, copies already installed can never be updated again. [How it works](SHIPPING.md#linux).
 
 ## Windows as well
 
-Windows is early. `.Windows` among the `systems` in `ship.blood`, then `./marrow workflow` again: the run leaves an installer and a zip as `windows-x64`. It is signed with the same key and the same
+Windows is early. `"windows"` among the `systems` in `marrow.json`, then `./marrow workflow` again: the run leaves an installer and a zip as `windows-x64`. It is signed with the same key and the same
 secret as Linux, `MARROW_LINUX_KEY`. No certificate is needed, and [without one Windows warns](SHIPPING.md#windows) whoever downloads the installer.
 
 ## The secrets
@@ -140,7 +140,7 @@ Then delete the file. A key that may have been seen is revoked on that same page
 | Files of a run | for anyone signed in to GitHub, the symbols too | for who can read the repository |
 | The environment | on every plan | GitHub Pro, Team or Enterprise |
 | A stranger's pull request | does not start this workflow, so never runs beside a secret | the same |
-| Installed apps updating from its releases | they can read them | they cannot: serve the files elsewhere, at `base_url` |
+| Installed apps updating from its releases | they can read them | they cannot: serve the files elsewhere, at the address of `updates` |
 
 In a private repository on GitHub Free there is no environment to close. The five for signing may be secrets of the repository instead (the same
 commands without `--env release`), and then **everyone who may push any branch can sign as you**: only for a repository that is yours alone.
@@ -159,7 +159,7 @@ A signed run that lacks a secret stops at once and names it.
 
 What differs from one app to another is said outside the file, so that it can be written again:
 
-- **What has to be made before the build** is a `before-build` hook in `ship.blood`. The resources, the icon and the helpers' files are looked for after it.
+- **What has to be made before the build** is a `before-build` hook in `marrow.json`. The resources, the icon and the helpers' files are looked for after it.
 - **Another machine** is the repository's variable `MARROW_RUNNER`: a runner of your own or an image of GitHub's; else `macos-26`. An older image draws
   the window with an older SDK.
 

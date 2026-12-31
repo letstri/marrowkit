@@ -22,11 +22,11 @@ Until now the app ran from its folder. An application runs from anywhere, so it 
 
 ## Describe it
 
-`ship.blood` is the file `marrow` reads to build the app: its name, its identifier and what goes inside. `marrow new` has already put one in your app's folder. Both files:
+`marrow.json` is the file `marrow` reads to build the app: its name, its bundle id and what goes inside. `marrow new` has already put one in your app's folder. Both files:
 
 {{files 8-pack}}
 
-[What else it can say](/marrow#ship-blood): an icon, a category, links it opens.
+[What else it can say](/marrow#marrow-json): an icon, a category, links it opens.
 
 ## Build it
 

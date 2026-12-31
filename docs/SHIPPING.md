@@ -20,7 +20,7 @@ variables: [Sign it and give it to people](https://marrowkit.com/guides/release#
 ## How an update reaches people
 
 ```text
-marrow build ──> app.zip, feed.json, feed.json.sig ──> your host (base_url)
+marrow build ──> app.zip, feed.json, feed.json.sig ──> your host
                                                              │
                           the installed app asks: 20 s after it starts, then every 6 h
                                                              │
@@ -43,12 +43,12 @@ marrow build ──> app.zip, feed.json, feed.json.sig ──> your host (base_u
 
 ## Changing where updates come from
 
-`base_url` is inside the installed app, under its signature, so the old address has to go on answering:
+The address is inside the installed app, under its signature, so the old address has to go on answering:
 
 1. Put the first release with the new address at the old one too, feed, signature and files, and leave it there. Or have the
    old address redirect.
 2. Sign with the same team. An installed app takes nothing from another: after a change of team people download it by hand.
-3. Keep `id` and `channel`, and let the build number go on rising.
+3. Keep `id` and the channel, and let the build number go on rising.
 
 ## What somebody could do to it
 
@@ -78,13 +78,13 @@ Known gaps:
 `icon.ico` when it has an icon. Hooks at `after-sign` and
 `after-package` are not run, and the pack says so. The symbols of a crash report stay with you, in `dist`.
 
-`marrow-seal` ([seal/README.md](../seal/README.md)) signs it on Linux, a step at a time, with nothing of the project there: no `ship.blood`, no hook, no
-program of the bundle, no Blood. The files it makes are named `{name}-{version}-{arch}.{ext}`, whatever `artifact` in `ship.blood` says.
+`marrow-seal` ([seal/README.md](../seal/README.md)) signs it on Linux, a step at a time, with nothing of the project there: no `marrow.json`, no hook, no
+program of the bundle, no Blood. The files it makes are named `{name}-{version}-{arch}.{ext}`, whatever `artifact` in `marrow.json` says.
 [MarrowKit Release](https://release.marrowkit.com) does that for you: the app's page there gives its workflow, and so does `marrow ci`.
 
 ## Linux
 
-`systems: [.Mac, .Linux]` in `ship.blood` makes an app Linux's too; `[.Linux]` its alone. Left out, an app is a Mac's.
+`"systems": ["mac", "linux"]` in `marrow.json` makes an app Linux's too; `["linux"]` its alone. Left out, an app is a Mac's.
 Each system's release is made on itself, but that Linux can make the Mac's too (`--for macos`, [MAC-ON-LINUX.md](MAC-ON-LINUX.md)): `./marrow build` on Linux, for the processor it runs on. Nothing of GitHub's or of a cloud's
 is needed.
 
@@ -112,7 +112,7 @@ dialog (zenity, kdialog or xmessage, whichever is there) and the terminal name t
 that draws no title bars: the app opens as an X11 window, which has one.
 
 **Who is trusted.** Linux has no notary, and nobody vouches for makers. So an app knows its maker by one Ed25519 key. `./marrow key` makes it from the system's
-randomness, keeps the private half in `~/.config/marrow/<id>.pem`, readable by its owner alone, and writes the public half in `ship.blood`, from
+randomness, keeps the private half in `~/.config/marrow/<id>.pem`, readable by its owner alone, and writes the public half in `marrow.json`, as `key`, from
 where it goes into every copy. Three things are signed, each in words that say what it is, so that one never passes for another:
 
 - the **AppImage**, by a seal in its last 512 bytes: the app's id, version, build and the SHA-256 of all before it;
@@ -122,13 +122,13 @@ where it goes into every copy. Three things are signed, each in words that say w
 
 The .deb is held by its checksum in the signed feed. An installed app proves its own file, the feed, the download, and that file again where it stands,
 as on a Mac, and the old one before it goes back. Two have to agree each time: the system's OpenSSL and Blood's own Ed25519, which nobody has audited.
-Without the key a release is made and says **NOT SIGNED**, has no `.sig`, and no app takes it. An app with a `base_url` is not released at all before it has a key.
+Without the key a release is made and says **NOT SIGNED**, has no `.sig`, and no app takes it. An app that says where its updates come from is not released at all before it has a key.
 
 What is weaker than on a Mac, and cannot be otherwise: nobody can revoke a key, as Apple can a certificate, and nobody has looked at the app. A key that leaks gives
 whoever has it and the host every install; one that is lost ends updates for every copy there is. So it is kept twice, and not where the app is built:
 
 **Building and signing are two steps.** `./marrow build --key -` builds and signs nothing. `./marrow seal` takes `dist`, on that machine or another, holds
-each file to the feed made for it, and signs. It compiles `ship.blood` and nothing of the app. The workflow does it so: the job that builds has no key, and the job that has the key builds nothing.
+each file to the feed made for it, and signs. It reads `marrow.json` and compiles nothing of the app. The workflow does it so: the job that builds has no key, and the job that has the key builds nothing.
 
 **The workflow.** `linux` builds for x86_64 and arm64 beside each other, on GitHub's machines of each; `linux-signed` signs what each made. One that fails takes nothing
 from the other, nor from the Mac's. A Linux app alone has no Mac job. The key is the secret `MARROW_LINUX_KEY` of the environment `release`.
@@ -157,7 +157,7 @@ commit ask for it as long as they live. Until then `marrow add` there says that 
 
 ## Windows
 
-Early: it was tried on one kind of machine, and by no person yet. `systems: [.Windows]` in `ship.blood`, beside the others or alone. A release is made on Windows, for x86-64,
+Early: it was tried on one kind of machine, and by no person yet. `"systems": ["windows"]` in `marrow.json`, beside the others or alone. A release is made on Windows, for x86-64,
 in a Developer PowerShell for Visual Studio, with Blood, LLVM and Git for Windows; `doctor` says what is missing.
 
 ```sh
@@ -172,9 +172,9 @@ The **.zip** is the app's folder, and what updates are made of. They are for Win
 certificates, so whoever downloads the installer is told by SmartScreen that Windows protected their PC; **More info**, then **Run anyway**, opens it. Where Smart App Control is on,
 it may be refused with no such way. `build` says so in a line.
 
-**With one**: `MARROW_WINDOWS_SIGNER` names a program or a script that is given one file, signs it and ends with 0, and `ship.blood` says
-`windows: marrow.Windows { certificate: true }`. marrow has the app, its helpers, the installer and the uninstaller signed, and looks that each has a signature. A certificate can be
-added at any time: installed copies update to the signed ones. It cannot be lost by accident: with the word in `ship.blood` and no signer, or a signer whose certificate has ended,
+**With one**: `MARROW_WINDOWS_SIGNER` names a program or a script that is given one file, signs it and ends with 0, and `marrow.json` says
+`"windows": { "certificate": true }`. marrow has the app, its helpers, the installer and the uninstaller signed, and looks that each has a signature. A certificate can be
+added at any time: installed copies update to the signed ones. It cannot be lost by accident: with the word in `marrow.json` and no signer, or a signer whose certificate has ended,
 no release is made. To go back to none, take the word out.
 
 **Proved** by `.github/workflows/windows.yml` on GitHub's Windows Server 2025: every test of the packages, the kit and the examples; windows opened, pressed, typed in and scaled from 100 to 175 %;

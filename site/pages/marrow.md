@@ -1,7 +1,7 @@
 ---
 title: Marrow
 code: marrow
-line: It builds your app, signs it and packs it for download. Every command, and what you may write in ship.blood.
+line: It builds your app, signs it and packs it for download. Every command, and what you may write in marrow.json.
 section: Libraries
 order: 28
 ---
@@ -12,11 +12,11 @@ order: 28
 
 {{include docs/MARROW.md#The command}}
 
-## ship.blood
+## marrow.json
 
-`ship.blood` is a small file in your app's folder, beside `main.blood`. It says what your app is once people install it: its name, its icon, the systems it is for, and where it looks for updates. `marrow` reads it each time it builds. Your app itself never does.
+`marrow.json` is a small file in your app's folder, beside `main.blood`. It says what your app is once people install it: its name, its icon, the systems it is for, and where it looks for updates. `marrow` reads it each time it builds. Your app itself never does.
 
-You do not write it from nothing: `marrow new` puts it in a new app, and `marrow init` in one you have. To change something, add or change a line between the braces of `marrow.App`. Then `marrow config` says whether it is right, and names the line that is not.
+You do not write it from nothing: `marrow new` puts it in a new app, and `marrow init` in one you have. To change something, add or change a line: an editor that knows JSON offers the fields and says what each does. Then `marrow config` says whether it is right, and names the line that is not.
 
 {{include docs/MARROW.md#The description}}
 

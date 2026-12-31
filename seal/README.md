@@ -11,7 +11,7 @@ marrow-seal image  --in <folder> --identity <file.p12> --password-file <file>   
      … the image to the notary, then: rcodesign staple on it
 marrow-seal feeds  --in <folder> --identity <file.p12> --password-file <file>    # the checksums, the feed and its shares of 5, 25 and 50
 marrow-seal feeds  --in <folder> --key <file>                                    # for Linux: the packages signed as well; for Windows see below
-marrow-seal public --key <file>                                                  # the public half, as ship.blood has it
+marrow-seal public --key <file>                                                  # the public half, as marrow.json has it
 ```
 
 For Windows `feeds` is the whole: `<folder>/<Name>`, unpacked there from `app.tar`, is sealed with the key, and then its zip and its installer are made of it.

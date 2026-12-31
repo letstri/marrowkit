@@ -23,7 +23,7 @@ Any Blood app will do; it needs nothing of MarrowKit first.
 
 - **A library**: Blood's own command, as above.
 - **Components**: `marrow add button menu`, in an app with a window. Their files go into `kit/`, and the libraries they stand on come along. An app that opens its own window is told the few lines its loop needs: [Prim](/packages/prim#connecting-it).
-- **Building and releasing**: `marrow init` writes `ship.blood`, `./marrow` and, where there is none, `AGENTS.md`, and asks for the app's name and identifier. Then [Make it an application](/start/app).
+- **Building and releasing**: `marrow init` writes `marrow.json`, `./marrow` and, where there is none, `AGENTS.md`, and asks for the app's name and bundle id. Then [Make it an application](/start/app).
 
 ## Known limits
 

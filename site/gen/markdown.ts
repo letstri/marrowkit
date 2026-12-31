@@ -100,7 +100,7 @@ function marks(file: string, text: string, line = 1) {
 /** The files of a step of the path, whole, to put in the app's folder: a long one shut. */
 const whole = (step: string): Block[] => files("examples/path/" + step).map((f) => {
   const code = read(f).trimEnd(), file = f.split("/").at(-1)!
-  return { code, lang: "blood", wide: true, file, ...marks(f, code), ...(code.split("\n").length > 30 && { fold: `The whole of ${file}` }) }
+  return { code, lang: f.endsWith(".json") ? "json" : "blood", wide: true, file, ...marks(f, code), ...(code.split("\n").length > 30 && { fold: `The whole of ${file}` }) }
 })
 
 /** Text cut where its fences and headings are. What is between them is not read: gen/draw.ts draws it. */

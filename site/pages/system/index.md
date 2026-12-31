@@ -39,7 +39,7 @@ And the window, with what asks the system once a turn:
 ```blood file=examples/everything/main.blood region=main
 ```
 
-`ID` is the app's identifier, the one in `ship.blood`. Here the components' `run_each` runs the loop and hands the window to `native.turn` once a turn. In a loop of your own the same lines stand after `Runner.next`, with the window's handle from `Runner.window_handle`.
+`ID` is the app's bundle id, the one in `marrow.json`. Here the components' `run_each` runs the loop and hands the window to `native.turn` once a turn. In a loop of your own the same lines stand after `Runner.next`, with the window's handle from `Runner.window_handle`.
 
 ## What there is
 

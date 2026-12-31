@@ -14,8 +14,8 @@ nothing else of the file:
   {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"doctor","args":"","does":"…"}, …]}
   ```
 
-- With no word, `help`, `--help` or `-h` it prints its commands, and as `--about` it needs no Blood for it. `add` and a command's
-  `--help` are run apart from the app, whose code need not compile: by its marrow, in `~/.cache/marrow`.
+- With no word, `help`, `--help` or `-h` it prints its commands, and as `--about` it needs no Blood for it. Every other
+  command is run by the marrow of the app's lock, made once into `~/.cache/marrow`: the app's own code need not compile.
 - It may be started from any folder; it goes to its own. Pass the arguments whole and in order.
 - It takes no process between: the terminal, standard input and output are the caller's, and it ends with the command's own
   exit code. SIGTERM sent to it ends it and what it runs. SIGINT and SIGHUP are to reach its process group, as a
@@ -36,7 +36,7 @@ nothing else of the file:
 - With `--json` a command that stops ends with one line: `{"ok": false, "code": 6, "error": "…", "next": "…"}`. Code 6 has two
   members more, `"cause": "noWindow"` and `"kind": "none"`. `doctor --json` that finds nothing missing ends with `{"ok": true, "kind": "window"}`.
 - A description that is refused adds `"problems"`, one for each mistake: `{"field": "dmg.width", "line": 12, "code": "low", "why": "it is at least 300"}`.
-  `line` is that of `ship.blood`, 0 when it is not known. `code` is `needed`, `short`, `long`, `notPlain`, `notNumber`, `low`, `high`, `notOf`, or `said`: then only the words tell.
+  `line` is that of `marrow.json`, 0 when it is not known. `code` is `needed`, `short`, `long`, `notPlain`, `notNumber`, `low`, `high`, `notOf`, or `said`: then only the words tell.
 - `kind` is `window` when `package.blood` names `ui.app` among its `deps`; `unknown` when it does not and has an `ffi` of its own,
   which may open one; else `none`. `doctor` and `build` stop at `none` before anything runs. The built program has
   the last word: one that links none of AppKit, Cocoa and SwiftUI, on Linux neither X11 nor Wayland, is `none`, and no bundle is laid out. A helper or a tool

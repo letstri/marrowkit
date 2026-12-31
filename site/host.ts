@@ -47,6 +47,8 @@ function serve() {
     const name = find(path) ?? "/404.html", f = files.get(name)!, found = name !== "/404.html"
     const headers: Record<string, string | number> = { "content-type": f.type, vary: "accept-encoding", "cache-control": !found ? "no-store" : name.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate" }
     if (found) headers.etag = f.tag
+    // An editor in a browser asks for it from its own address.
+    if (name === "/marrow.schema.json") headers["access-control-allow-origin"] = "*"
     if (found && q.headers["if-none-match"]?.split(/, */).some((t) => t.replace("W/", "") === f.tag)) return end(304, headers)
     let body: Buffer = f.body
     const takes = String(q.headers["accept-encoding"] ?? "")

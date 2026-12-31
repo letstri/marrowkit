@@ -16,9 +16,9 @@ The one that runs hears `Opened`.
 
 ## Files and links that open it
 
-Say in `ship.blood` which the app opens. `marrow` tells the system:
+Say in `marrow.json` which the app opens. `marrow` tells the system:
 
-```blood file=examples/everything/ship.blood region=opens
+```json file=examples/everything/marrow.json line='"schemes"' to='"documents"'
 ```
 
 Each comes as `Opened`, with `files` and `links`, whether the app ran before or not. Anyone can write a link, so check what is in it before you do anything.
