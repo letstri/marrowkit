@@ -39,7 +39,7 @@ for (const [, name, file] of index.matchAll(/^component (\w+) (\S+)/gm)) must(tw
 // Outside the kit it is asked of parameters.
 for (const f of sources("kit", ...PACKAGES, "marrow")) for (const i of items(f)) {
   const rows = taken(i)?.rows ?? [], words = rows.map((r) => r.does).filter((w) => w && !w.startsWith("See "))
-  if (i.doc && (f.startsWith("kit/") || (rows.length && taken(i)!.head === "Parameter" && !/^(prim|updater|marrow)\//.test(f)))) for (const r of rows) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
+  if (i.doc && (f.startsWith("kit/") || (rows.length && taken(i)!.head === "Parameter"))) for (const r of rows) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
   for (const r of rows) must(!r.does || /[.!?]["')]*$/.test(r.does), `${f}: ${r.name} of ${i.name} stops in the middle: "${r.does}"`)
   must(new Set(words).size === words.length, `${f}: two of what ${i.name} takes have the same words`)
 }
