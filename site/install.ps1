@@ -1,17 +1,16 @@
 # Installs marrow, the command line of MarrowKit, into %LOCALAPPDATA%\marrow\bin.
 #
 #   irm https://marrowkit.com/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://marrowkit.com/install.ps1))) -Version 0.1.0 -Path
+#   & ([scriptblock]::Create((irm https://marrowkit.com/install.ps1))) -Version 0.1.0
 #
 # -Version <x.y.z>  that version, not the newest (or $env:MARROW_VERSION)
-# -Path             also add it to your own PATH, or for the next steps of a GitHub run
 #
-# It takes no administrator. It checks the file against a list signed by MarrowKit, whose public key
-# is below. Everything is in one function, called last: cut off half way, this does nothing.
+# It takes no administrator, and adds itself to your own PATH (in a GitHub run, for its next steps).
+# It checks the file against a list signed by MarrowKit, whose public key is below. Everything is in one function, called last: cut off half way, this does nothing.
 
-param([string] $Version = $env:MARROW_VERSION, [switch] $Path)
+param([string] $Version = $env:MARROW_VERSION)
 
-function Install-Marrow([string] $Version, [bool] $Path) {
+function Install-Marrow([string] $Version) {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
   Set-StrictMode -Version 2
@@ -97,10 +96,10 @@ function Install-Marrow([string] $Version, [bool] $Path) {
     Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
   }
 
-  if ($Path -and $env:GITHUB_PATH) {
+  if ($env:GITHUB_PATH) {
     [IO.File]::AppendAllText($env:GITHUB_PATH, "$bin`n")
     Write-Host 'The next steps of this run have marrow in their PATH.'
-  } elseif ($Path) {
+  } elseif (($env:PATH -split ';') -notcontains $bin) {
     # Read as it is written: expanded, the variables in it would be lost for good.
     $environment = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
     $before = [string] $environment.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
@@ -111,10 +110,7 @@ function Install-Marrow([string] $Version, [bool] $Path) {
     }
     $environment.Dispose()
     Write-Host 'marrow is in your PATH. Open a new terminal to have it.'
-  } elseif (($env:PATH -split ';') -notcontains $bin) {
-    Write-Host 'It is not in your PATH. Install again with -Path, or add this folder to it yourself:'
-    Write-Host "  $bin"
   }
 }
 
-Install-Marrow $Version $Path.IsPresent
+Install-Marrow $Version

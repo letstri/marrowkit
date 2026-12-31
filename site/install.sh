@@ -2,13 +2,13 @@
 # Installs marrow, the command line of MarrowKit, into ~/.marrow/bin.
 #
 #   curl -fsSL https://marrowkit.com/install.sh | sh
-#   curl -fsSL https://marrowkit.com/install.sh | sh -s -- --version 0.1.0 --path
+#   curl -fsSL https://marrowkit.com/install.sh | sh -s -- --version 0.1.0
 #
 # --version <x.y.z>  that version, not the newest (or MARROW_VERSION)
-# --path             also add it to PATH: in your shell's file, or for the next steps of a GitHub run
 #
-# It takes no root, and changes nothing outside ~/.marrow unless --path is given. It checks the file
-# against a list signed by MarrowKit, whose public key is below.
+# It takes no root. Outside ~/.marrow it writes one line, in your shell's file, which puts marrow on
+# the PATH (in a GitHub run, for its next steps). It checks the file against a list signed by
+# MarrowKit, whose public key is below. Blood is offered where it is missing, and never got unasked.
 
 # Everything is in functions, and the last line calls them: cut off half way, this does nothing.
 
@@ -80,36 +80,55 @@ is_older() {
     [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$1" ]
 }
 
+# Puts ~/$1/bin on the PATH of the terminals to come, by a line marked $2 in the shell's file.
 add_path() {
   if [ -n "${GITHUB_PATH:-}" ]; then
-    printf '%s\n' "$bin" >>"$GITHUB_PATH"
-    say 'The next steps of this run have marrow in their PATH.'
+    printf '%s\n' "$HOME/$1/bin" >>"$GITHUB_PATH"
     return
   fi
-  line='export PATH="$HOME/.marrow/bin:$PATH" # marrow'
+  line="export PATH=\"\$HOME/$1/bin:\$PATH\" # $2"
   case "${SHELL:-}" in
     */zsh) file="${ZDOTDIR:-$HOME}/.zshrc" ;;
     */bash) if [ "$(uname -s)" = Darwin ]; then file="$HOME/.bash_profile"; else file="$HOME/.bashrc"; fi ;;
     */fish)
       file="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
-      line='fish_add_path "$HOME/.marrow/bin" # marrow'
+      line="fish_add_path \"\$HOME/$1/bin\" # $2"
       mkdir -p "$(dirname "$file")"
       ;;
     *) file="$HOME/.profile" ;;
   esac
-  if grep -qsF "$line" "$file"; then
-    say "$file has marrow already."
-  else
+  if ! grep -qsF "$line" "$file"; then
     printf '\n%s\n' "$line" >>"$file"
-    say "Added marrow to PATH in $file. Open a new terminal to have it."
+    say "Added $2 to the PATH in $file"
   fi
+}
+
+# What apps are made with, where it is missing: said, and Blood offered to a person who is there.
+offer_blood() {
+  if [ "$(uname -s)" = Darwin ] && ! xcode-select -p >/dev/null 2>&1; then
+    say "Apps are linked with Apple's tools, which are not on this Mac. To get them: xcode-select --install"
+  fi
+  if command -v blood >/dev/null 2>&1 || [ -x "$HOME/.blood/bin/blood" ]; then return; fi
+  get='curl -fsSL https://blood-lang.org/install.sh | sh'
+  say 'Apps are written in Blood, which is not on this machine.'
+  answer=''
+  # Standard input is this very file, so the question goes to the terminal itself.
+  if [ -z "${CI:-}" ] && (: </dev/tty) 2>/dev/null; then
+    printf 'Get it now, by %s ? (y/N) ' "$get" >/dev/tty
+    read -r answer </dev/tty || answer=''
+  fi
+  case "$answer" in
+    y | Y | yes)
+      if sh -c "$get" </dev/null; then add_path .blood blood; else say "Blood was not installed. To try again: $get"; fi
+      ;;
+    *) say "To get it: $get" ;;
+  esac
 }
 
 main() {
   set -eu
   umask 022
   version="${MARROW_VERSION:-}"
-  path=no
   while [ $# -gt 0 ]; do
     case "$1" in
       --version)
@@ -118,8 +137,7 @@ main() {
         shift
         ;;
       --version=*) version="${1#*=}" ;;
-      --path) path=yes ;;
-      *) stop "Unknown option: $1. There are --version <x.y.z> and --path." ;;
+      *) stop "Unknown option: $1. There is --version <x.y.z>." ;;
     esac
     shift
   done
@@ -180,16 +198,13 @@ main() {
   mv -f "$work/marrow" "$bin/marrow"
   say "Installed marrow $listed in $bin/marrow"
 
-  if [ "$path" = yes ]; then
-    add_path
-  else
-    case ":${PATH:-}:" in
-      *":$bin:"*) ;;
-      *)
-        say 'It is not in your PATH. Add this line to the file of your shell, or install again with --path:'
-        say '  export PATH="$HOME/.marrow/bin:$PATH"'
-        ;;
-    esac
+  case ":${PATH:-}:" in
+    *":$bin:"*) is_new=no ;;
+    *) is_new=yes; add_path .marrow marrow ;;
+  esac
+  offer_blood
+  if [ "$is_new" = yes ] && [ -z "${GITHUB_PATH:-}" ]; then
+    say 'Open a new terminal, then: marrow new notes'
   fi
 }
 
