@@ -61,7 +61,7 @@ pub struct MarkdownBlock {
     /// What it is.
     kind: MarkdownKind,
     /// Its words, a run for each look.
-    runs: Vec<Span> = [],
+    runs: Vec<TextSpan> = [],
     /// The level of a heading, 1 to 6.
     level: u64 = 0,
     /// The lists and quotes it is in, the outermost first.
@@ -78,7 +78,7 @@ pub struct MarkdownBlock {
     /// The code of a block of code.
     code: str = "",
     /// A table's cells, row after row.
-    cells: Vec<Vec<Vec<Span>>> = [],
+    cells: Vec<Vec<Vec<TextSpan>>> = [],
     /// How each column of a table is set.
     aligns: Vec<md.Align> = [],
     /// Its pictures.
@@ -100,12 +100,12 @@ pub struct MarkdownBlock {
 /// The most one block shows: the bytes of a paragraph, the lines of a fence and the bytes of one
 /// line, the columns and cells of a table, and the levels of nesting round a block. Copying a fence
 /// always copies all of it.
-pub const MARKDOWN_WORDS: u64 = 20000
-pub const MARKDOWN_LINES: u64 = 1000
-pub const MARKDOWN_LINE: u64 = 2000
-pub const MARKDOWN_COLS: u64 = 50
-pub const MARKDOWN_CELLS: u64 = 2000
-pub const MARKDOWN_DEEP: u64 = 8
+priv const MARKDOWN_WORDS: u64 = 20000
+priv const MARKDOWN_LINES: u64 = 1000
+priv const MARKDOWN_LINE: u64 = 2000
+priv const MARKDOWN_COLS: u64 = 50
+priv const MARKDOWN_CELLS: u64 = 2000
+priv const MARKDOWN_DEEP: u64 = 8
 
 /// A text the app keeps, with its parsed blocks. With `ticks`, its task checkboxes can be ticked.
 /// It holds no function, so an app's state with one in it can be kept by the kit's `run`.
@@ -152,9 +152,9 @@ pub fn Markdown.of(text: str) -> Markdown {
 /// marks of a fence, a table before its second row, half of an image) is held back until it can.
 ///
 /// `tint` colours code: it is given a fence's language and code and returns the same code as runs,
-/// each with a theme colour number (`Span.tint`, 1 to 16, see `Theme.ansi`). It is called once per
+/// each with a theme colour number (`TextSpan.tint`, 1 to 16, see `Theme.ansi`). It is called once per
 /// fence, when the fence is parsed, so a text that is set again is given it again.
-pub fn Markdown.set(mut m: Markdown, text: str, whole: bool = true, tint: Option<fn(str, str) -> Vec<Span>> = .None) {
+pub fn Markdown.set(mut m: Markdown, text: str, whole: bool = true, tint: Option<fn(str, str) -> Vec<TextSpan>> = .None) {
     let (at, n) = (m.last_at, m.last_block)
     // A link definition ("[a]: …") can change a link in any earlier block, so a text that contains
     // one is parsed from the start.
@@ -176,11 +176,11 @@ pub fn Markdown.set(mut m: Markdown, text: str, whole: bool = true, tint: Option
 
 /// The result of a parse: the blocks, and where the last top-level block starts, in the source and
 /// among the blocks.
-priv struct Reading { blocks: Vec<MarkdownBlock> = [], last_at: u64 = 0, last_block: u64 = 0 }
+priv struct MarkdownReading { blocks: Vec<MarkdownBlock> = [], last_at: u64 = 0, last_block: u64 = 0 }
 
 /// Parses `part`, which starts at byte `base` of the source.
-priv fn read_markdown(part: str, base: u64, made: u64, tint: Option<fn(str, str) -> Vec<Span>>) -> Reading {
-    let m = Reading { last_at: base }
+priv fn read_markdown(part: str, base: u64, made: u64, tint: Option<fn(str, str) -> Vec<TextSpan>>) -> MarkdownReading {
+    let m = MarkdownReading { last_at: base }
     // The current number of each open list, and the nesting for the next block.
     let numbers: Vec<u64> = []
     let frames: Vec<MarkdownFrame> = []
@@ -256,7 +256,7 @@ priv fn read_markdown(part: str, base: u64, made: u64, tint: Option<fn(str, str)
                     b.runs = if tint is .Some(f) && !b.lang.is_empty() {
                         f(b.lang, shown).clone()
                     } else {
-                        [Span { text: shown.clone() }]
+                        [TextSpan { text: shown.clone() }]
                     }
                 }
                 .Raw { text } => {
@@ -264,14 +264,14 @@ priv fn read_markdown(part: str, base: u64, made: u64, tint: Option<fn(str, str)
                     // An HTML comment is not meant for the reader of the rendered text.
                     if t.starts_with("<!--") && t.ends_with("-->") { continue }
                     b.kind = .Html
-                    b.runs = shown_runs([Span { text: t.replace("\t", "    ") }], mut b.more)
+                    b.runs = shown_runs([TextSpan { text: t.replace("\t", "    ") }], mut b.more)
                 }
                 .Table { text, layout } => {
                     b.kind = .Table
                     let tbl = text.slice(batch.text)
                     let cols = std.num.min(layout.end - layout.start, MARKDOWN_COLS)
                     let most = std.num.max(MARKDOWN_CELLS / std.num.max(cols, 1), 1)
-                    let top: Vec<Vec<Span>> = []
+                    let top: Vec<Vec<TextSpan>> = []
                     for c in layout.start..layout.start + cols {
                         top.push(runs_in(batch.columns[c].cell.slice(tbl), mut inl, true).out.clone())
                         b.aligns.push(batch.columns[c].align)
@@ -394,7 +394,7 @@ priv fn first_word(info: str) -> str {
 
 /// The runs cut to at most `MARKDOWN_WORDS` bytes. `more` is set to a note saying what was left
 /// out.
-priv fn shown_runs(runs: Vec<Span>, mut more: str) -> Vec<Span> {
+priv fn shown_runs(runs: Vec<TextSpan>, mut more: str) -> Vec<TextSpan> {
     let size: u64 = 0
     for i in 0..runs.len() {
         let was = size
@@ -404,7 +404,7 @@ priv fn shown_runs(runs: Vec<Span>, mut more: str) -> Vec<Span> {
             for r in runs { all += r.text.len() }
             let cut = runs[i].text.floor_char_boundary(MARKDOWN_WORDS - was)
             let out = runs[0..i].to_vec()
-            out.push(Span { text: runs[i].text[0..cut].clone(), look: runs[i].look, href: runs[i].href.clone() })
+            out.push(TextSpan { text: runs[i].text[0..cut].clone(), look: runs[i].look, href: runs[i].href.clone() })
             more = "${(all - was - cut) / 1024 + 1} KB more"
             return out
         }
@@ -429,8 +429,8 @@ priv fn shown_code(code: str) -> (str, str) {
 
 /// Inline events collected into runs, along with the images they name and whether there was
 /// anything besides images.
-priv struct Gathered {
-    out: Vec<Span> = [],
+priv struct MarkdownGathered {
+    out: Vec<TextSpan> = [],
     strong: u64 = 0,
     em: u64 = 0,
     del: u64 = 0,
@@ -441,29 +441,29 @@ priv struct Gathered {
     other: bool = false,
 }
 
-priv fn runs_in(text: [u8], mut inl: md.Inlines, cell: bool) -> Gathered {
-    let r = Gathered {}
+priv fn runs_in(text: [u8], mut inl: md.Inlines, cell: bool) -> MarkdownGathered {
+    let r = MarkdownGathered {}
     if cell { inl.parse_cell(text, |ev| { r.take(ev) }) } else { inl.parse(text, |ev| { r.take(ev) }) }
     r
 }
 
 /// The single look for the current nesting of styles. A link wins over bold or italic, because a
-/// `Span` has only one look.
-priv fn Gathered.look(r: Gathered) -> Look {
+/// `TextSpan` has only one look.
+priv fn MarkdownGathered.look(r: MarkdownGathered) -> TextLook {
     if r.linked { .Link } else if r.strong > 0 { .Strong } else if r.em > 0 { .Em } else if r.del > 0 { .Strike } else { .Plain }
 }
 
 /// Adds `text` in the current look, joining it to the last run when that has the same look.
-priv fn Gathered.put(mut r: Gathered, text: str) {
+priv fn MarkdownGathered.put(mut r: MarkdownGathered, text: str) {
     let (look, n) = (r.look(), r.out.len())
     if n > 0 && r.out[n - 1].look == look && r.out[n - 1].href == r.href {
         r.out[n - 1].text.push(text)
     } else {
-        r.out.push(Span { text: text.clone(), look, href: r.href.clone() })
+        r.out.push(TextSpan { text: text.clone(), look, href: r.href.clone() })
     }
 }
 
-priv fn Gathered.take(mut r: Gathered, ev: md.Inline) {
+priv fn MarkdownGathered.take(mut r: MarkdownGathered, ev: md.Inline) {
     match ev {
         .Text { text } => {
             let t = std.text.from_utf8_lossy(text)
@@ -481,13 +481,13 @@ priv fn Gathered.take(mut r: Gathered, ev: md.Inline) {
         }
         .Code { text } => {
             r.other = true
-            r.out.push(Span { text: std.text.from_utf8_lossy(text), look: .Code, href: r.href.clone() })
+            r.out.push(TextSpan { text: std.text.from_utf8_lossy(text), look: .Code, href: r.href.clone() })
         }
         .Autolink { kind, text, safe } => {
             r.other = true
             let t = std.text.from_utf8_lossy(text)
             let to = match kind { .Email => "mailto:$t", .Www => "https://$t", _ => t.clone() }
-            r.out.push(Span { text: t, look: .Link, href: if safe { to } else { "" } })
+            r.out.push(TextSpan { text: t, look: .Link, href: if safe { to } else { "" } })
         }
         .Open { tag } => match tag { .Strong => r.strong += 1, .Em => r.em += 1, .Del => r.del += 1 },
         .Close { tag } => match tag {
@@ -517,7 +517,7 @@ priv fn Gathered.take(mut r: Gathered, ev: md.Inline) {
             if r.linked {
                 r.put(words)
             } else {
-                r.out.push(Span { text: words, look: .Link, href: if i.safe { i.dest.clone() } else { "" } })
+                r.out.push(TextSpan { text: words, look: .Link, href: if i.safe { i.dest.clone() } else { "" } })
             }
         }
         .Break { kind } => if !r.image { r.put(if kind is .Hard { "\n" } else { " " }) },
@@ -526,10 +526,10 @@ priv fn Gathered.take(mut r: Gathered, ev: md.Inline) {
 
 /// How far a quote's bar and a list's marker indent their content. A list number adds `NUMBER_MORE`
 /// for each character from the third on.
-pub const QUOTE_IN: f32 = SPACE_6
-pub const BULLET_IN: f32 = 18.0
-pub const NUMBER_IN: f32 = 4.0
-pub const NUMBER_MORE: f32 = 8.0
+priv const QUOTE_IN: f32 = SPACE_6
+priv const BULLET_IN: f32 = 18.0
+priv const NUMBER_IN: f32 = 4.0
+priv const NUMBER_MORE: f32 = 8.0
 
 /// The dot of a list, of an even size so that its edges are sharp, and how high the line is that it and a task's
 /// box stand in the middle of.
@@ -537,7 +537,7 @@ priv const BULLET: f32 = 6.0
 priv const MARK_H: f32 = 18.0
 
 /// The widest a table column is made to fit its longest word. A longer word is cut.
-pub const CELL_MOST: f32 = 280.0
+priv const CELL_MOST: f32 = 280.0
 
 /// The padding inside the card of a code block and of a table, and the gap between a table's
 /// columns.
@@ -715,7 +715,7 @@ priv fn MarkdownBlock.lead(b: MarkdownBlock) -> str {
 
 /// The runs as plain text.
 /// `runs`: the words.
-pub fn runs_text(runs: Vec<Span>) -> str {
+pub fn runs_text(runs: Vec<TextSpan>) -> str {
     let out = ""
     for r in runs { out.push(r.text) }
     out
@@ -736,8 +736,8 @@ priv fn heading_look(level: u64, t: Theme) -> (f32, u8, bool) {
 
 /// The text styles of inline Markdown at `size`, in `face` and `color`. Links get their own colour
 /// and an underline; inline code is monospaced on a pill.
-pub fn markdown_inks<Msg>(mut v: ui.View<Msg>, size: f32, face: u8, color: ui.Color, t: Theme) -> Inks {
-    Inks {
+priv fn markdown_inks<Msg>(mut v: ui.View<Msg>, size: f32, face: u8, color: ui.Color, t: Theme) -> TextInks {
+    TextInks {
         plain: text_style(mut v, t, size, face, color),
         strong: text_style(mut v, t, size, t.faces.bold, color),
         em: text_style(mut v, t, size, t.faces.strong, color),
@@ -910,15 +910,15 @@ priv fn task_box<Msg>(mut v: ui.View<Msg>, on: bool, name: str, move msg: Option
 
 /// The text styles for block `b`. For a table, `i` is the cell: the header row is muted and numbers
 /// are set in digits of equal width.
-priv fn block_inks<Msg>(mut v: ui.View<Msg>, b: MarkdownBlock, i: u64, quoted: bool, t: Theme) -> Inks {
+priv fn block_inks<Msg>(mut v: ui.View<Msg>, b: MarkdownBlock, i: u64, quoted: bool, t: Theme) -> TextInks {
     match b.kind {
         .Heading => {
             let (size, face, quiet) = heading_look(b.level, t)
             markdown_inks(mut v, size, face, if quiet || quoted { t.muted } else { t.ink }, t)
         }
         .Table => markdown_inks(mut v, TEXT_LG, t.faces.digits, if i < b.aligns.len() { t.muted } else { t.ink }, t),
-        .Code => Inks.plain_as(text_style(mut v, t, CODE_PT, t.faces.mono, t.ink), CODE_PT, t.faces.mono),
-        .Html => Inks.plain_as(text_style(mut v, t, CODE_PT, t.faces.mono, t.muted), CODE_PT, t.faces.mono),
+        .Code => TextInks.plain_as(text_style(mut v, t, CODE_PT, t.faces.mono, t.ink), CODE_PT, t.faces.mono),
+        .Html => TextInks.plain_as(text_style(mut v, t, CODE_PT, t.faces.mono, t.muted), CODE_PT, t.faces.mono),
         _ => markdown_inks(mut v, TEXT_LG, t.faces.text, if quoted { t.muted } else { t.ink }, t),
     }
 }
@@ -963,7 +963,7 @@ priv fn markdown_body<Msg: std.Clone>(
             } else {
                 []
             }
-            let lines = lay(mut v, b.runs, k, NO_WIDTH)
+            let lines = text_lay(mut v, b.runs, k, NO_WIDTH)
             let full: f32 = 0.0
             for l in lines { full = std.f32.max(full, line_width(mut v, l, k)) }
             v.stack("code", ui.Box { w: .Fill }) { mut v =>
@@ -991,7 +991,7 @@ priv fn markdown_body<Msg: std.Clone>(
             }
         }
         _ => {
-            let lines = lay(mut v, b.runs, k, room)
+            let lines = text_lay(mut v, b.runs, k, room)
             let words = runs_text(b.runs)
             flow_said(mut v, "w", if b.mark.is_empty() || !(b.task is .None) { words } else { "${b.mark} $words" }, b.kind == .Heading, lines, k, [], sel.cut(g, n), t.selected(), { href => on(MarkdownMsg.Open { href: href.clone() }) })
         }
@@ -1055,8 +1055,8 @@ priv fn table_widths<Msg>(mut v: ui.View<Msg>, b: MarkdownBlock, room: f32, t: T
             natural[ci] = std.f32.max(natural[ci], std.f32.ceil(laid_width(mut v, row[ci], k)) + 1.0)
             for r in row[ci] {
                 for line in r.text.split("\n") {
-                    for word in pieces(line) {
-                        least[ci] = std.f32.max(least[ci], std.f32.ceil(laid_width(mut v, [Span { text: word.trim_end(), look: r.look }], k)) + 1.0)
+                    for word in text_pieces(line) {
+                        least[ci] = std.f32.max(least[ci], std.f32.ceil(laid_width(mut v, [TextSpan { text: word.trim_end(), look: r.look }], k)) + 1.0)
                     }
                 }
             }
@@ -1073,7 +1073,7 @@ priv fn table_widths<Msg>(mut v: ui.View<Msg>, b: MarkdownBlock, room: f32, t: T
 /// (`least`, at most `CELL_MOST`), and the space left over is divided by how much more each wants.
 /// If even the minimums do not fit, the columns get their minimums and the table is wider than the
 /// room.
-pub fn column_widths(natural: Vec<f32>, least: Vec<f32>, room: f32, gap: f32) -> Vec<f32> {
+priv fn column_widths(natural: Vec<f32>, least: Vec<f32>, room: f32, gap: f32) -> Vec<f32> {
     let n = natural.len()
     if n == 0 { return [] }
     let left = room - gap * (n - 1).to_f32()
@@ -1114,7 +1114,7 @@ priv fn table_rows<Msg>(
                             let inks = if ri == 0 { head } else { k }
                             let words = runs_text(b.cells[ri][ci])
                             let name = runs_text(b.cells[0][ci])
-                            let lines = lay(mut v, b.cells[ri][ci], inks, widths[ci])
+                            let lines = text_lay(mut v, b.cells[ri][ci], inks, widths[ci])
                             flow_said(mut v, "w", if ri == 0 || name.is_empty() { words } else { "$name: $words" }, false, lines, inks, [], sel.cut(g, n + ri * cols + ci), t.selected(), { href => on(MarkdownMsg.Open { href: href.clone() }) })
                         }
                     }

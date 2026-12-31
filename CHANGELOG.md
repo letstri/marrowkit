@@ -95,7 +95,7 @@ theme, the options, the block. The compiler finds most of these; it cannot find 
 - A date or time field is as wide as its parts. A button that cannot be pressed fades as a whole.
 - **For the first screens of an app**: `sidebar_bar` is the bar over the page beside a sidebar, with its button and the page's name;
   `switch_of(w:)` puts the words at the start and the switch at the end of a row; `textarea(bare: true)` is an editor's text, with no
-  box; `item(end: true)` is as wide as its words at the side where lines end, as one's own message is. A table's words are in the face of
+  box; `list_item(end: true)` is as wide as its words at the side where lines end, as one's own message is. A table's words are in the face of
   words, and only figures in the digits'. The sidebar's button no longer looks pressed while the sidebar shows.
 
 ### If you fetched it before 31 December 2026: the look is yours
@@ -126,7 +126,7 @@ system's own. Nothing of a pixel look, a brand or a font comes with it any more.
 | `t.selection`, `t.found` | `t.selected()`, `t.selection` |
 | `t.still`, `t.at` | `t.now.still`, `t.now.at` |
 | `SANS`, `SANS_MEDIUM`, `SANS_SEMIBOLD`, `SANS_TABULAR`, `MONO`, `OWN` | `t.faces.text`, `.strong`, `.bold`, `.digits`, `.mono`; a slot of yours |
-| `ink(v, size, face, color)`, `level(font)` | `text_style(v, t, size, face, color)`, `level(t, font)` |
+| `ink(v, size, face, color)`, `level(font)` | `text_style(v, t, size, face, color)`, `text_level(t, font)` |
 | `mark_glyph`, `bitmap`, `pixel_mark`, `morph` | `icon(v, key, symbol, color)` |
 | `faded_scroll` | `scroll_area`, which has a scrollbar of the system's kind and takes the root and the theme |
 | `prim.scroller(v, key, s, thumb, radius, wrap)` | `prim.scroller(v, key, list, s, thumb, radius)`, which sends `RootMsg.Scroll` |
@@ -285,6 +285,9 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `kit` | `prim.context(…)` on a row, a `prim.Context` in your state | `context_area(mut v, thing, r)`, `context_menu(mut v, rows, r, t)`, `r.context_for(e)`, `r.context_took(e, rows)` | the same |
 | `kit` | `Combobox.on`, `DatePicker.on`, `Command.on`, `sidebar_on` with the boxes they need | `r.combo(e, name, mut c)`, `r.date(e, name, mut p)`, `r.command(e, name, mut c)`, `r.side(e, name, mut s, row_h)` | the root knows where each was drawn |
 | `kit` | `suspense(v, key, phase, w, h, retry, t) { body }` | `suspense(v, key, state, retry, r, t, …) { body }` with `w:`, `h:`, `since:`; `SuspenseOpts` | it takes the `async.State` of a question and works out the phase; Retry sends your message |
+| `kit` | `State`, `item`, `ItemKind`, `ItemLook`, `Size`, `Now`, `level` | `ButtonState`, `list_item`, `ListItemKind`, `ListItemOpts`, `ThemeSize`, `ThemeNow`, `text_level` | an app has a `State` and an `item` of its own |
+| `kit` | `seam`, `initials`, `Span` | `tab_seam`, `avatar_initials`, `TextSpan` | the same |
+| `probe` | `walk` and `assert_model` of a state with `Eq` | of any that can be copied | an app's state may keep what cannot be compared |
 | `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `probe.open_app(hosted(App {}), w, h)`, with `hosted_draw` and `host_on` over `Hosted<App, Msg>` | the loop is written once |
 | `kit` | copy and paste done in your loop | `r.clipboard(text)`, `r.paste()`, answered by `prim.RootMsg.Pasted { text }` | `update` can ask for both |
 | `prim` | | `Rooted`, `RootMsg.Side`, `RootMsg.Pasted`, `wake_at(mut v, at)`, `Root.now()` | new: what the one call stands on |

@@ -152,6 +152,15 @@ pub fn main() -> u8 {
 | icons, which are the system's | the one function in `icon.blood` |
 | how things move | `motion.blood`; `goes` moves a number of yours the same way |
 
+## Its names and yours
+
+The copy is in your app's namespace, so your app and the kit cannot both have a `Tab`: Blood says `duplicate_definition`, and
+where the two are. Put yours in a namespace of its own, a file that begins `namespace app.mail`: there it is `Tab`, and in the
+rest of the app `mail.Tab`. [An example](../examples/tasks/names_tests.blood). Or rename the kit's: it is your code.
+
+A name of one common word is a component (`tab`, `table`, `list`) or a thing every app gives one (`Row`, `Tab`, `Notice`, `Ask`,
+`Turn`, `Theme`, `Scheme`, `Faces`). All else begins with what it belongs to.
+
 ## Limits
 
 - `ui` has no role for some of these. A checkbox is told as a switch; a tab and a menu's row as buttons with what they are in
