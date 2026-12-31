@@ -2,7 +2,7 @@ import { fileOf } from "../../release/home.ts"
 import { ADD } from "./layers.ts"
 import { dedent, items, region, type Item } from "./blood.ts"
 import type { Frame, Key } from "./desk.ts"
-import { read, sources } from "./files.ts"
+import { files, read, sources } from "./files.ts"
 import { used } from "./used.ts"
 import { h, type Block, type Cell, type Page } from "./page.ts"
 import { first, listed } from "./reference.ts"
@@ -69,9 +69,33 @@ const THEME = fields(items("kit/theme.blood").find((i) => i.name === "Theme")!)
 // A file with nothing public is only for the other components.
 const kitFiles = sources("kit").filter((f) => items(f).length)
 
+/** What only the kit's own files use, though they may: a size of a drawing, a function another component is drawn with. It is read in
+    its file and is on no page. Nothing outside the kit names it, no component is called so, and what an app calls does not name it. */
+export const inner: Set<string> = (() => {
+  const words = (texts: string[]) => new Set(texts.join("\n").match(/\b[A-Za-z_]\w*\b/g))
+  const outside = words(files("examples", "templates", "site/desk", "site/desk-path", "site/desk-templates", "site/pages", "docs").filter((f) => /\.(blood|md)$/.test(f) && !f.includes("/kit/") && !f.endsWith("specimens_tests.blood")).map(read))
+  const all = kitFiles.filter((f) => !/\/(theme|motion)\.blood$/.test(f)).flatMap((f) => items(f)).filter((i) => !i.name.includes("."))
+  const code = kitFiles.map(read).join("\n").replace(/^\s*\/\/.*$/gm, "")
+  const parts = [...read("site/desk/shown.blood").matchAll(/^priv fn show_(\w+)\(/gm)].map((m) => m[1])
+  const called = (n: string) => (code.match(new RegExp(`\\b${n}\\b`, "g"))?.length ?? 0) > 1
+  // Constants that one comment is over are one.
+  const lead = (i: Item): Item => (i.kind === "const" && !i.doc && all.find((o) => o.kind === "const" && o.file === i.file && o.line === i.line - 1)) || i
+  const top = (i: Item): Item => (lead(i) === i ? i : top(lead(i)))
+  const said = new Set(all.filter((i) => outside.has(i.name)).map(top))
+  const values = all.filter((i) => !said.has(top(i)) && (i.kind === "const" || (i.kind === "fn" && called(i.name) && !parts.some((p) => i.name === p || i.name.startsWith(p + "_")))))
+  const out = new Set(values.map((i) => i.name))
+  // A type is inner when all that names it is.
+  const types = all.filter((i) => i.kind !== "fn" && i.kind !== "const" && !outside.has(i.name))
+  for (let more = true; more; ) {
+    more = false
+    for (const t of types) if (!out.has(t.name) && !all.some((i) => i.name !== t.name && !out.has(i.name) && new RegExp(`\\b${t.name}\\b`).test(i.sig))) { out.add(t.name); more = true }
+  }
+  return out
+})()
+
 /** A page for every component site/desk/shown.blood draws, and one for every file of the kit that holds none of them. */
 export function components(frames: Frame[], keys: Record<string, Key[]>): Page[] {
-  const kit = kitFiles.flatMap((f) => items(f))
+  const kit = kitFiles.flatMap((f) => items(f)).filter((i) => !inner.has(i.name.split(".")[0]))
   const fns = kit.filter((i) => i.kind === "fn" && !i.name.includes("."))
   const uses = used()
   const shown = frames.map((f) => ({ frame: f, name: f.name, own: f.name.replaceAll("-", "_"), file: "kit/" + fileOf(f.name.replaceAll("-", "_")), body: body(f.name), line: new RegExp(`^/// (.+)\\npriv fn show_${f.name.replaceAll("-", "_")}\\(`, "m").exec(read("site/desk/shown.blood"))?.[1] }))

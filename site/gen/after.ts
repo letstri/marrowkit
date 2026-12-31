@@ -6,6 +6,7 @@ import { contents } from "../../release/archive.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
 import { items } from "./blood.ts"
+import { inner } from "./components.ts"
 import { ADD, PACKAGES, REV, repo } from "./layers.ts"
 import { homeOf } from "./packages.ts"
 import { anchors } from "./page.ts"
@@ -29,13 +30,17 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
-for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
+for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name) !== inner.has(name.split(".")[0]), said.has(name) ? `${f}: ${name} is only the kit's own, and is on a page` : `${f}: ${name} is on no page`)
 for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap", "chrome"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
 // A component's page names the file `marrow add` says it is in.
 const index = contents().get("index")!.toString()
 for (const [, name, file] of index.matchAll(/^component (\w+) (\S+)/gm)) must(twin.get("/components/" + name.replaceAll("_", "-"))?.includes(`It is \`kit/${file}\``), `${name}: its page does not say that it is kit/${file}`)
-// And every parameter, field and value of the kit has words: a table with an empty cell is no reference.
-for (const f of sources("kit")) for (const i of items(f)) for (const r of taken(i)?.rows ?? []) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
+// And every parameter, field and value has words of its own: a table with an empty cell is no reference, nor one that says a thing twice.
+for (const f of sources("kit", ...PACKAGES, "marrow")) for (const i of items(f)) {
+  const rows = taken(i)?.rows ?? [], words = rows.map((r) => r.does).filter((w) => w && !w.startsWith("See "))
+  if (f.startsWith("kit/")) for (const r of rows) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
+  must(new Set(words).size === words.length, `${f}: two of what ${i.name} takes have the same words`)
+}
 
 // The list of all a package has goes by the name code calls it. Every other page's title is words with a capital, and a library's
 // page says what code calls it.
