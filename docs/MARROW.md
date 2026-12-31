@@ -149,12 +149,12 @@ test "the README's refusals" {
 - **`lto`** is `"thin"` or `"full"`, for the program and its helpers; left empty it is Blood's own choice.
 - **Hooks** are commands at a step. What a `BeforeBuild` hook makes may be named as a resource, an icon or a helper's file: these are looked
   for after it. `config` says which are not there yet.
-- **`min_macos`** left empty is what the linker recorded. One older than a program of the bundle was built for is refused.
+- **`min_macos`** left empty is what the linker recorded: 15.0, which Blood builds for. A newer one may be asked for; one older than a program of the bundle was built for is refused.
 - **`dmg.background`** is a PNG exactly as large as the disk image's window, or twice that for a sharp screen.
 
 ## Limits
 
-- Apps with a window, on macOS with Apple silicon, on Linux and, early, on [Windows](SHIPPING.md#windows). Intel Macs are not made. A Linux release is made on Linux, a Windows one on Windows. The App Store is not a target.
+- Apps with a window, on macOS 15 or newer with Apple silicon, on Linux and, early, on [Windows](SHIPPING.md#windows). Intel Macs are not made. A Linux release is made on Linux, a Windows one on Windows. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
 - The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
 - `tools` is part of the app's own `ship.blood`, so Blood builds it first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has

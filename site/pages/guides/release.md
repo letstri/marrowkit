@@ -38,7 +38,7 @@ xcrun notarytool store-credentials notes-notary
 marrow build --profile notes-notary
 ```
 
-This builds the app, signs it with that certificate, sends it to Apple, waits for the answer and packs it. `dist/Notes-0.1.0-arm64.dmg` now opens on any Mac with Apple silicon.
+This builds the app, signs it with that certificate, sends it to Apple, waits for the answer and packs it. `dist/Notes-0.1.0-arm64.dmg` now opens on any Mac with Apple silicon and macOS {{figure macos}} or newer.
 
 ## 3. Put it where people can get it
 
