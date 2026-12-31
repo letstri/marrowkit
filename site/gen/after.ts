@@ -120,9 +120,9 @@ const lead = (from: string, to: string) => {
 }
 for (const [path, t] of html) for (const m of t.replace(/<script[\s\S]*?<\/script>/g, "").matchAll(/ (?:href|src|content)="((?:\/|#|https?:)[^"]*)"/g)) lead(path, m[1])
 for (const [path, t] of twin) for (const m of t.replace(/^(`{3,})[\s\S]*?^\1$/gm, "").replace(/`[^`\n]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)) lead(path, m[1])
-// The host in production is told the same by site/vercel.json.
+// The host in production is told the same by site/vercel.json. What followed a name that changed follows the new one.
 const told = JSON.parse(read("site/vercel.json")) as { redirects: { source: string; destination: string }[]; headers: { headers: { key: string; value: string }[] }[] }
-for (const r of told.redirects) { must(paths.has(r.destination), `vercel.json: ${r.source} is sent to ${r.destination}, which is no page`); must(!paths.has(r.source), `vercel.json: ${r.source} is a page, and is sent away`) }
+for (const r of told.redirects) { must(paths.has(r.destination.replace(/\/:rest\*$/, "")), `vercel.json: ${r.source} is sent to ${r.destination}, which is no page`); must(!paths.has(r.source), `vercel.json: ${r.source} is a page, and is sent away`) }
 must(JSON.stringify(told.headers[0].headers.map((h) => [h.key, h.value])) === JSON.stringify(Object.entries(HEADERS)), "vercel.json: its headers are not host.ts's")
 
 // No page gives a command that would fetch nothing.
