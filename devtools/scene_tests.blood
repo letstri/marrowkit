@@ -1,0 +1,58 @@
+namespace devtools
+
+@derive(Copy, Eq) priv enum Sm { Save, Find, Again }
+
+priv struct Page { faulty: bool = false }
+
+impl ui.App<Sm> for Page {
+    fn draw(p: Page, mut v: ui.View<Sm>) {
+        v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(10.0), gap: 4.0 }) { mut v =>
+            v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, Sm.Find)
+            v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, Sm.Again)
+            v.button("save", "Save", Sm.Save)
+            v.text_box("long", "Words that are far too long for this", .Fixed(if p.faulty { 30.0 } else { 300.0 }), .Fixed(20.0), v.style(ui.Style {}))
+            if p.faulty { v.button("bare", "", Sm.Save) }
+        }
+        v.col(OVER, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => v.text("own", "ours", v.style(ui.Style {})) }
+    }
+    fn on(mut _p: Page, _m: Sm, mut _c: ui.Cmds<Sm>) {}
+}
+
+priv fn look_at(p: probe.Page<Page, Sm>) -> Look { look(p.scene, true, { _m => false }) }
+
+test "scene: the tree is read without what Devtools draws, and an element says its facts" {
+    let p = probe.open(Page {}, 400.0, 300.0)
+    let l = look_at(p)
+    assert !l.elements.any(|e| e.words == "ours")
+    let save = ui.Id.root().child("page").child("save")
+    let .Some(i) = l.elements.find_index(|e| e.id == save) else { assert false; return }
+    assert l.elements[i].words == "Save" && l.elements[i].kind == "button"
+    let said = facts(p.scene, l, save)
+    assert said.any(|f| f.0 == "Takes" && f.1 == "a press")
+    assert said.any(|f| f.0 == "Heard as" && f.1 == "button \"Save\"")
+    assert facts(p.scene, l, ui.Id.root().child("page")).any(|f| f.0 == "Padding" && f.1 == "left 10, top 10, right 10, bottom 10")
+}
+
+test "scene: what is pointed at is the thing painted last there" {
+    let p = probe.open(Page {}, 400.0, 300.0)
+    let l = look_at(p)
+    let save = ui.Id.root().child("page").child("save")
+    let r = p.scene.rect_of(save) ?? ui.Rect.zero()
+    assert under(p.scene, l, r.x + 3.0, r.y + 3.0) == save
+    assert under(p.scene, l, 390.0, 290.0) == ui.Id.root().child("page")
+}
+
+test "scene: cut words and a button with no name are troubles, and a sound page has none" {
+    let bad = look_at(probe.open(Page { faulty: true }, 400.0, 300.0))
+    let page = ui.Id.root().child("page")
+    assert bad.troubles.any(|t| t.id == page.child("long") && t.words.contains("cut"))
+    assert bad.troubles.any(|t| t.id == page.child("bare") && t.words.contains("no name"))
+    let good = look_at(probe.open(Page {}, 400.0, 300.0))
+    assert [t.words.clone() for t in good.troubles] == []
+}
+
+test "scene: the second shortcut on one key is said to be dead" {
+    let l = look_at(probe.open(Page {}, 400.0, 300.0))
+    let f = l.shortcuts.filter(|s| s.key == ui.KeyIn.Char { ch: 'f' })
+    assert f.len() == 2 && !f[0].dead && f[1].dead
+}

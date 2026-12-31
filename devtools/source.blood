@@ -1,0 +1,221 @@
+namespace devtools
+
+// Which line of the app an element comes from.
+//
+// Blood keeps no line of an element. An element's id is made of its parent's id and its own key, and the key is written in
+// the app's source. So every text in the sources is tried against the id: the one that makes it is the key, and where it
+// is written is the line. A key made of data (`task.name`) is written nowhere, and is not found.
+
+/// A text of a source, and where it is written.
+priv struct Written {
+    file: u32,
+    line: u32,
+    text: str,
+    /// It stands where a key does: first in a call on the view, or right after the view.
+    keyed: bool,
+    /// The next one with the same local hash, or `NONE`.
+    next: u32,
+}
+
+priv const NONE: u32 = 4294967295u32
+/// The numbers tried for `"row-$i"` and `row_at("row", i)`.
+priv const TRIED: u64 = 64
+
+/// The texts of the app's sources, by what a key of each adds to an id.
+pub struct Sources {
+    /// The files, by the paths they were read under.
+    files: Vec<str> = [],
+    written: Vec<Written> = [],
+    at: std.Map<u64, u64> = std.Map.new(),
+    numbers: std.Map<u64, u64> = std.Map.new(),
+    /// The hashes of every whole text, each once.
+    whole: Vec<u64> = [],
+}
+
+/// What a key adds to its parent's id.
+priv fn local(key: str) -> u64 { ui.Id.none().child(key).bits }
+
+/// What `id` has over `parent`.
+priv fn over(parent: ui.Id, id: ui.Id) -> u64 { id.bits ^ std.u64.rotate_left(parent.bits, 13) }
+
+/// Whether the kit wrote the file, and not the app's author.
+priv fn of_kit(file: str) -> bool { file.starts_with("kit/") || file.contains("/kit/") }
+
+/// Reads the texts of one file: `path` as it is to be shown, `text` what it holds. Tests are passed over.
+pub fn Sources.read(mut s: Sources, path: str, text: str) {
+    if path.ends_with("_tests.blood") { return }
+    let file = s.files.len().to_u32()
+    s.files.push(path.clone())
+    let held = std.bytes.of_str(text)
+    let b: [u8] = held.view_of()
+    let (i, line): (u64, u64) = (0, 1)
+    while i < b.len {
+        let c = b[i]
+        if c == '\n' { line += 1; i += 1; continue }
+        if c == '/' && i + 1 < b.len && b[i + 1] == '/' {
+            while i < b.len && b[i] != '\n' { i += 1 }
+            continue
+        }
+        // A character: the quote in '"' opens nothing.
+        if c == '\'' {
+            i += if i + 1 < b.len && b[i + 1] == '\\' { 3u64 } else { 2 }
+            while i < b.len && b[i] != '\'' && b[i] != '\n' { i += 1 }
+            if i < b.len && b[i] == '\'' { i += 1 }
+            continue
+        }
+        if c != '"' { i += 1; continue }
+        let from = i
+        i += 1
+        // The text, cut where a value stands in it.
+        let parts: Vec<str> = [""]
+        let part = i
+        while i < b.len && b[i] != '"' && b[i] != '\n' {
+            if b[i] == '\\' || (b[i] == '$' && i + 1 < b.len && b[i + 1] == '$') { i += 2; continue }
+            if b[i] == '$' && i + 1 < b.len && (b[i + 1] == '{' || letter(b[i + 1])) {
+                parts[parts.len() - 1] = text[part..i].clone()
+                i = value_end(b, i + 1)
+                part = i
+                parts.push("")
+                continue
+            }
+            i += 1
+        }
+        if i > b.len { break }
+        parts[parts.len() - 1] = text[part..std.num.min(i, b.len)].clone()
+        if i < b.len && b[i] == '"' { i += 1 }
+        s.take(file, line.to_u32(), parts, keyed(b, from))
+    }
+}
+
+priv fn letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
+
+/// Where the value that begins at `i` ends: `name.of`, or all between two braces.
+priv fn value_end(b: [u8], from: u64) -> u64 {
+    let i = from
+    if b[i] == '{' {
+        let deep: u64 = 0
+        while i < b.len && b[i] != '\n' {
+            if b[i] == '{' { deep += 1 }
+            if b[i] == '}' { deep -= 1; if deep == 0 { return i + 1 } }
+            i += 1
+        }
+        return i
+    }
+    while i < b.len && (letter(b[i]) || (b[i] >= '0' && b[i] <= '9')) { i += 1 }
+    i
+}
+
+/// Whether the text at `at` stands where a key does: `v.row("`, or `(mut v, "`.
+priv fn keyed(b: [u8], at: u64) -> bool {
+    if at < 7 { return false }
+    if b[at - 1] == '(' {
+        let i = at - 1
+        while i > 0 && letter(b[i - 1]) { i -= 1 }
+        return i >= 2 && b[i - 1] == '.' && b[i - 2] == 'v'
+    }
+    std.text.from_utf8_lossy(b[at - 7..at]) == "mut v, "
+}
+
+priv fn Sources.take(mut s: Sources, file: u32, line: u32, parts: Vec<str>, keyed: bool) {
+    if parts.len() == 1 && !parts[0].is_empty() { s.add(parts[0], file, line, keyed, true) }
+    if parts.len() == 2 && keyed { for n in 0..TRIED { s.add("${parts[0]}$n${parts[1]}", file, line, true, false) } }
+}
+
+priv fn Sources.add(mut s: Sources, text: str, file: u32, line: u32, keyed: bool, whole: bool) {
+    let h = local(text)
+    let next = NONE
+    if s.at.lookup(h) is .Some(first) { next = first.to_u32() } else if whole { s.whole.push(h) }
+    let _ = s.at.insert(h, s.written.len())
+    s.written.push(Written { file, line, text: text.clone(), keyed, next })
+}
+
+/// A key as it was found.
+priv struct Key { text: str, at: u32 }
+
+/// The key that makes `id` of `parent`, if it is written in the sources.
+priv fn Sources.key(s: Sources, parent: ui.Id, id: ui.Id) -> Option<Key> {
+    if s.at.lookup(over(parent, id)) is .Some(k) { return .Some(Key { text: s.written[k].text.clone(), at: k.to_u32() }) }
+    for h in s.whole {
+        let mid = ui.Id { bits: std.u64.rotate_left(parent.bits, 13) ^ h }
+        let rest = over(mid, id)
+        let .Some(k) = s.at.lookup(h) else { continue }
+        // `row_at("row", 3)`: a name and a number.
+        if s.numbers.lookup(rest) is .Some(n) { return .Some(Key { text: "${s.written[k].text} $n", at: k.to_u32() }) }
+        // `v.scope("side", …)`: a name that is no element, and the key in it.
+        if s.at.lookup(rest) is .Some(j) { return .Some(Key { text: s.written[j].text.clone(), at: j.to_u32() }) }
+    }
+    .None
+}
+
+/// Makes ready to be asked, once every file is read.
+pub fn Sources.done(mut s: Sources) {
+    for n in 0..TRIED * 8 { let _ = s.numbers.insert(ui.Id.none().index(n).bits, n) }
+}
+
+/// Where an element is written.
+@derive(Eq)
+pub struct Line {
+    /// The file, and the line in it. "" when it was not found.
+    file: str = "",
+    line: u64 = 0,
+    /// The key that is written there.
+    key: str = "",
+    /// How many elements up it is: 0 is the element itself.
+    up: u64 = 0,
+    /// How many other places have the same key.
+    others: u64 = 0,
+}
+
+/// How a person reads it: `screens.blood:120`.
+pub fn Line.text(l: Line) -> str { if l.file.is_empty() { "" } else { "${l.file}:${l.line}" } }
+
+/// The key of the element, as written, or "".
+pub fn Sources.key_of(s: Sources, parent: ui.Id, id: ui.Id) -> str { if s.key(parent, id) is .Some(k) { k.text.clone() } else { "" } }
+
+/// Where an element is written. `chain`: the ids from the window's root to it (`Look.chain`). The first is the nearest
+/// line of the app's own; the second that of the element itself, when a component of the kit draws it.
+pub fn Sources.find(s: Sources, chain: Vec<ui.Id>) -> (Line, Line) {
+    let own = Line {}
+    let exact = Line {}
+    let parent = ui.Id.root()
+    for i in 0..chain.len() {
+        let up = chain.len() - 1 - i
+        if s.key(parent, chain[i]) is .Some(k) {
+            // Of the places with this key: the app's own first, near to where the one round it is, and where a key stands.
+            let best: Option<(u64, u64)> = .None
+            let (n, at): (u64, u32) = (0, k.at)
+            let kit = own.file.is_empty() || !s.any_own(k.at)
+            while at != NONE {
+                let w = s.written[at.to_u64()]
+                let file = s.files[w.file.to_u64()]
+                if of_kit(file) == kit || own.file.is_empty() {
+                    n += 1
+                    let far: u64 = if file == own.file { if w.line.to_u64() >= own.line { w.line.to_u64() - own.line } else { 5000 + own.line - w.line.to_u64() } } else { 20000 }
+                    let cost = far + (if w.keyed { 0u64 } else { 100000 }) + (if of_kit(file) { 1000000u64 } else { 0 })
+                    if best is .None || (best is .Some((c, _)) && cost < c) { best = .Some((cost, at.to_u64())) }
+                }
+                at = w.next
+            }
+            if best is .Some((_, j)) {
+                let w = s.written[j]
+                let l = Line { file: s.files[w.file.to_u64()].clone(), line: w.line.to_u64(), key: k.text.clone(), up, others: n - 1 }
+                if !of_kit(l.file) { own = Line { file: l.file.clone(), key: l.key.clone(), ..l } }
+                if up == 0 { exact = l }
+            }
+        }
+        parent = chain[i]
+    }
+    own.up = if own.file.is_empty() { 0 } else { own.up }
+    (own, exact)
+}
+
+/// Whether some place of this key, or of one after it, is the app's own.
+priv fn Sources.any_own(s: Sources, first: u32) -> bool {
+    let at = first
+    while at != NONE {
+        let w = s.written[at.to_u64()]
+        if w.keyed && !of_kit(s.files[w.file.to_u64()]) { return true }
+        at = w.next
+    }
+    false
+}
