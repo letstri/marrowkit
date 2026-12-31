@@ -60,6 +60,8 @@ export function draw(): Drawn {
   mkdirSync(out, { recursive: true })
   const [from, to] = [join(out, "asked.json"), join(out, "answered.json")]
   writeFileSync(from, JSON.stringify({ frames: names, keys: asked.map(({ name, keys }) => ({ name, keys })) }))
+  // Its lock is the repository's, less what no package here names.
+  execFileSync("blood", ["pkg", "lock", "--offline"], { cwd: tree, stdio: ["ignore", "ignore", "inherit"] })
   execFileSync("blood", ["run", "examples/tasks", "--", from, to], { cwd: tree, stdio: ["ignore", "ignore", "inherit"] })
   const a = JSON.parse(readFileSync(to, "utf8")) as { inks: Ink[]; frames: (Frame & { stops: boolean })[]; sent: string[][] } & States
 

@@ -1,12 +1,12 @@
 ---
 title: Async
 code: async
-line: Say what is on screen. It is loaded beside the window, once, and shows while a newer answer comes.
+line: For loading something, and for running a slow program or a long computation, while the window goes on.
 section: Libraries
 order: 25
 ---
 
-In code this package is `async`. It works in any Blood program: an app, a command line, a server.
+In code this package is `async`. Say what is on screen: it is asked once, on a thread beside the window, and the last answer shows while a newer one comes. It works in any Blood program: an app, a command line, a server.
 
 {{add async}}
 
@@ -25,6 +25,32 @@ One function answers, on a thread of its own:
 `job.command` runs a program and returns what it printed. Where it says a number, read it:
 
 ```blood file=examples/small/asks.blood region=degrees
+```
+
+## Ask a server
+
+`async` opens no network itself: your function does, with Blood's own `http`. This is a whole program, with no window:
+
+```blood file=examples/small/server.blood region=server
+```
+
+`fetch` is the part to change. `again: bad.is_retryable()` has a busy server asked again and a wrong address not. An app uses the same `repo`, by `pool.turn` in place of `pool.wait`.
+
+`package.blood` names `http` and what it stands on. In `deps`:
+
+```blood file=examples/small/package.blood line='Dep { name: "http"' to='Dep { name: "tls"'
+```
+
+And in `grants`, or in those of `workspace.blood` where there is one:
+
+```blood file=workspace.blood line='Grant { via: ["http", "schedule"]' to='Grant { via: ["http", "tls.io"]'
+```
+
+Then `blood pkg lock`. Blood says of its encryption, `tls`, that it is early, that nobody has audited it, and that it is not for production: hence the name `Unaudited`. Until that changes, an app with something to protect runs `curl` by `job.command`, which uses the system's own.
+
+A test answers for the server:
+
+```blood file=examples/small/server.blood region=server_test
 ```
 
 ## In the loop

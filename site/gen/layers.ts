@@ -7,7 +7,7 @@ import { files, read, root, there } from "./files.ts"
 export type Layer = { id: string; name: string; line: string; only?: string; on: string[]; parts: { name: string; code?: string; to: string; line: string }[] }
 
 /** The packages are the members of the workspace that have a README of their own; seal is a program of a signer's, which no app takes. */
-const all = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`) && n !== "seal")
+const all = [...read("workspace.blood").split("grants:")[0].matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((n) => there(`${n}/README.md`) && n !== "seal")
 /** Those an app may fetch. marrow is a command, with a page of its own. */
 export const PACKAGES = all.filter((n) => n !== "marrow")
 /** Those only MarrowKit itself stands on: they have no page. */
