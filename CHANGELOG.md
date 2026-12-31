@@ -285,7 +285,7 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `kit` | `prim.context(…)` on a row, a `prim.Context` in your state | `context_area(mut v, thing, r)`, `context_menu(mut v, rows, r, t)`, `r.context_for(e)`, `r.context_took(e, rows)` | the same |
 | `kit` | `Combobox.on`, `DatePicker.on`, `Command.on`, `sidebar_on` with the boxes they need | `r.combo(e, name, mut c)`, `r.date(e, name, mut p)`, `r.command(e, name, mut c)`, `r.side(e, name, mut s, row_h)` | the root knows where each was drawn |
 | `kit` | `suspense(v, key, phase, w, h, retry, t) { body }` | `suspense(v, key, state, retry, r, t, …) { body }` with `w:`, `h:`, `since:`; `SuspenseOpts` | it takes the `async.State` of a question and works out the phase; Retry sends your message |
-| `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `hosted`, `hosted_draw`, `hosted_frame`, `host_on` over `Hosted<App, Msg>` | the loop is written once |
+| `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `probe.open_app(hosted(App {}), w, h)`, with `hosted_draw` and `host_on` over `Hosted<App, Msg>` | the loop is written once |
 | `kit` | copy and paste done in your loop | `r.clipboard(text)`, `r.paste()`, answered by `prim.RootMsg.Pasted { text }` | `update` can ask for both |
 | `prim` | | `Rooted`, `RootMsg.Side`, `RootMsg.Pasted`, `wake_at(mut v, at)`, `Root.now()` | new: what the one call stands on |
 | `prim` | `chord(key, mods)`, `chord_on`, `key_names`, `mods_bits` | `keys.label(ks)` | shortcuts are the package `keys`; every one shown anywhere is written by the one `label` |

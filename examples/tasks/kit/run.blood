@@ -49,20 +49,26 @@ pub struct RunOpts {
     own_bar: bool = false
 }
 
-/// The app's state with what the entry keeps beside it.
-struct Hosted<S, Msg> {
+/// The app's state with what `run` keeps beside it. A test makes one with `hosted`.
+pub struct Hosted<S, Msg> {
+    /// The app's state.
     app: S,
+    /// What the components keep.
     root: prim.Root = prim.Root {},
     /// The theme as the root's state makes it now (`Theme.rooted`): the caret's phase, which
     /// node has the keyboard. It is made again whenever the root changes.
     theme: Theme,
     /// The theme before the root's state is applied to it: the one of the two below that `scheme` and the system choose.
     base: Theme,
+    /// The theme for a light look.
     light: Theme,
+    /// The theme for a dark one.
     dark: Theme,
+    /// Which of the two the person chose.
     scheme: Scheme = Scheme.System,
-    /// How the person has the system look, and what a Mac has over the page.
+    /// How the person has the system look.
     watch: chrome.Watch = chrome.Watch {},
+    /// What a Mac has over the page.
     top: chrome.Frame = chrome.Frame {},
     /// The window is shown. A Mac's that gets a bar of its own first gets it, so that nobody sees it grow.
     shown: bool = true,
@@ -75,9 +81,12 @@ struct Hosted<S, Msg> {
     fds: Vec<i32> = [],
     /// The layout of the keyboard, read again when the person switches it.
     keyboard: keys.Layout = keys.Layout {},
-    /// Whether the app draws the title bar, and the window's size for one that opens anew.
+    /// Whether the app draws the title bar.
     own_bar: bool = false,
+    /// The window's size, for one that opens anew.
     size: ui.Size = ui.Size { w: 0.0, h: 0.0 },
+    /// Where a test's page has its keyboard rest. `run` has its own.
+    home: str = "",
 }
 
 /// What the app's own code does once a turn (`run_each`), and what it asks of the loop.
@@ -286,23 +295,39 @@ pub fn Turn.wake_at<Msg>(mut turn: Turn<Msg>, at: i64) {
     turn.wait_ms = std.num.min(turn.wait_ms, (std.num.max(at - turn.now, 0) / 1000000).to_u64() + 1)
 }
 
-// For an app's tests, which draw it with no window (`probe`).
+// For an app's tests, which draw it with no window (`probe`). An app says once how it is drawn and updated, and its
+// page then does after each frame what `run` does:
+//
+//     impl ui.App<Msg> for Hosted<App, Msg> {
+//         fn draw(h: Hosted<App, Msg>, mut v: ui.View<Msg>) { hosted_draw(h, mut v, draw) }
+//         fn on(mut h: Hosted<App, Msg>, msg: Msg, mut c: ui.Cmds<Msg>) { host_on(mut h, msg.clone(), mut c, update) }
+//     }
+//
+//     let p = probe.open_app(hosted(App {}), 480.0, 520.0)
+//
+// `p.app.state.app` is the app's state, and `p.app.state.root` the root.
 
-/// The app's state as `run` holds it, for a test's page:
-///
-///     impl ui.App<Msg> for Hosted<App, Msg> {
-///         fn draw(h: Hosted<App, Msg>, mut v: ui.View<Msg>) { hosted_draw(h, mut v, draw) }
-///         fn on(mut h: Hosted<App, Msg>, msg: Msg, mut c: ui.Cmds<Msg>) { host_on(mut h, msg.clone(), mut c, update) }
-///     }
-///     let p = probe.open(hosted(App {}), 480.0, 520.0)
-///
-fn hosted<S, Msg>(move app: S, theme: Theme = Theme.dark()) -> Hosted<S, Msg> {
-    Hosted { app, theme, base: theme, light: theme, dark: theme }
+/// What a `hosted` call may leave out.
+pub struct HostedOpts {
+    /// The look it is drawn in.
+    theme: Theme = Theme.dark()
+    /// The component that has the keyboard when nothing else does, as in `RunOpts`.
+    home: str = ""
 }
 
-/// One frame of a hosted app, as `run` draws it: the root's parts around the app's `draw`.
-@inline
-fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, Msg>, mut v: ui.View<Msg>, draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> ()) {
+/// The app as `run` holds it, for a test.
+/// `app`: the app as it begins.
+pub fn hosted<S, Msg>(move app: S, o: HostedOpts = HostedOpts {}) -> Hosted<S, Msg> {
+    Hosted { app, theme: o.theme, base: o.theme, light: o.theme, dark: o.theme, home: o.home.clone() }
+}
+
+/// Draws it as `run` does: the app's page, and over it what the root shows.
+/// `draw`: the app's own.
+pub fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(
+    h: Hosted<S, Msg>,
+    mut v: ui.View<Msg>,
+    draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> (),
+) {
     let root = host_under(mut v, h.root, h.theme)
     draw(h.app, mut v, h.theme, h.root)
     host_over(mut v, h.root, h.theme)
@@ -310,20 +335,23 @@ fn hosted_draw<S, Msg: prim.Rooted + std.Clone + std.Storable>(h: Hosted<S, Msg>
     v.end(move root)
 }
 
-/// What `run` does after a frame: the root reads it (where the keyboard is, what Escape and a
-/// press outside close, what is said). Returns the messages it found, for the test to send.
-/// A test calls it where that matters: before Escape, before a press outside, after Tab.
-fn hosted_frame<S, Msg: prim.Rooted + std.Clone>(mut h: Hosted<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> Vec<Msg> {
-    let layers: Vec<prim.Layer<Msg>> = h.root.held_layers(scene)
-    let out = h.root.frame(mut scene, prim.FrameIn { now }, layers, ui.Id.none())
-    h.theme = h.base.rooted(h.root)
-    out.sends(layers, { move e => prim.Rooted.root<Msg>(e) })
+impl<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable> prim.Looped<Msg> for Hosted<S, Msg> {
+    fn after_frame(mut h: Hosted<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> prim.AfterFrame<Msg> {
+        let layers: Vec<prim.Layer<Msg>> = h.root.held_layers(scene)
+        let out = h.root.frame(mut scene, prim.FrameIn { now }, layers, h.root.first_of(scene, h.home))
+        h.theme = h.base.rooted(h.root)
+        prim.AfterFrame { sends: out.sends(layers, { move e => prim.Rooted.root<Msg>(e) }), again: out.again }
+    }
+    fn is_own(_h: Hosted<S, Msg>, m: Msg) -> bool { prim.Rooted.as_root(m) is .None }
 }
 
 /// One message: the root takes its own first, then the app's `on` gets every message, the
 /// root's too, so an app can hear that a popup closed and why.
+/// `m`: the message.
+/// `c`: what `ui` is asked to do.
+/// `on`: the app's own `update`.
 @inline
-fn host_on<S, Msg: prim.Rooted + std.Clone + std.Storable>(
+pub fn host_on<S, Msg: prim.Rooted + std.Clone + std.Storable>(
     mut h: Hosted<S, Msg>,
     move m: Msg,
     mut c: ui.Cmds<Msg>,

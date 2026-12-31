@@ -53,6 +53,10 @@ test "the view answers the keyboard and the pointer as people expect" {
 `probe.open` takes any `ui.App`. If your app hands `ui.app.run` two functions, the four-line
 `impl` above is all a test needs.
 
+An app made of the kit is opened with `probe.open_app(hosted(App {}), 480.0, 520.0)`, and its `impl` is for
+`Hosted<App, Msg>` ([an app's tests](../examples/path/7-tests/app_tests.blood)). Its page then does by itself what
+the kit's `run` does after each frame.
+
 ## What a page does
 
 | Do | With |
@@ -78,9 +82,10 @@ test "the view answers the keyboard and the pointer as people expect" {
 
 Everything else is `p.scene`, a plain `ui.Scene`.
 
-A page runs your `draw` and `on`, not your window loop: a `prim.Root` in your state is not given its
-frames, so its toasts do not time out, nor do its tooltips open or its ring move, as `p.advance` goes
-on.
+A page opened with `probe.open` runs your `draw` and `on`, not your window's loop: a `prim.Root` in your state is not
+given its frames, so its toasts do not time out, nor do its tooltips open or its ring move. `probe.open_app` gives
+them, for the kit's `Hosted` and for a state of your own that says what its loop does (`prim.Looped`). It draws at
+most eight frames for one input.
 
 Names match exactly, and of two controls with one name the first drawn is found
 (`probe.all(p.scene, .Button)` has both). Words are what is in view with any ink; a word something
@@ -94,9 +99,10 @@ fails with a line for each thing that breaks the model:
     press-ring: button "Alpha" at 0,74 51x24: expected no ring after a press on it; got the ring on button "Beta" at 0,106 44x24
 
 The rules: a control is one Tab stop (no two stops share a box); Tab reaches each once, in order; what Tab reaches is
-ringed, except text; a press rings nothing, nor a key after it; a press on a control gives the
+ringed, except text (a group of an app opened with `open_app` is one stop, and a label is none); a press rings nothing, nor a key after it; a press on a control gives the
 keyboard back to where typing was, unless it puts it in other text or in what it just opened; a
-press let go away sends nothing, but what hovering alone sends; focus that leaves the
+press let go away sends nothing, but what hovering alone sends and what is dragged by its nature (a divider, a dock's
+tab, words that are selected), and of `open_app` only the app's own messages count; focus that leaves the
 window is told as a blur; nothing disabled is a stop or takes a press.
 
 Tell it what the frame cannot: `home` (where typing lives; else the first field), `drags`
@@ -105,7 +111,7 @@ with `prim.no_ring`; an editor marked with `prim.editor_mark` is known too), `wi
 by what is drawn in it),
 `only` (some rules, for a test a rule), `part` and `parts` (a share of the stops, for the slow rules
 of a large page). `p.walk(m)` returns the faults and how much was walked.
-The walk needs your state to be `Eq`: it puts the state back after a control that acts.
+The walk puts the state back after a control that acts, so your state must be one that can be copied.
 
 `Walked.unreached` lists what neither Tab nor a press could reach: open the page tall enough to lay everything out and assert that it is
 empty. Give the walk a page of its own: it puts back your state and messages, not the keyboard nor a timer. A test stops at 30

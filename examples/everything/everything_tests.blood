@@ -2,7 +2,7 @@ namespace everything
 
 // The tests, written on probe: a page with no window, driven as a person drives it.
 
-/// The app as `run` holds it, drawn and updated the same way.
+/// The app as `run` runs it, for the test's page.
 impl ui.App<Msg> for Hosted<App, Msg> {
     fn draw(h: Hosted<App, Msg>, mut v: ui.View<Msg>) { hosted_draw(h, mut v, draw) }
     fn on(mut h: Hosted<App, Msg>, msg: Msg, mut c: ui.Cmds<Msg>) { host_on(mut h, msg.clone(), mut c, update) }
@@ -18,26 +18,16 @@ priv const MEANT: Vec<probe.Meant> = [
     probe.Meant { name: "Large icon", why: "the sizes, shown in a row" },
 ]
 
-/// A page with section `key` alone, so what a test presses is in sight. What stands in its lines is level.
-priv fn page_of(key: str) -> probe.Page<Hosted<App, Msg>, Msg> needs { std.test.Asserts } {
-    let p = probe.open(hosted(App { only: number_of(key) }), 1100.0, 760.0)
-    probe.assert_level(p.app, 1100.0, 760.0, probe.FaceText {}, MEANT)
-    // A place among others ("2 of 3") is told once a frame has shown them all.
-    turns(mut p)
+/// A page with section `key` alone, so what a test presses is in sight, in the look `l`. What stands in its lines is level in the first.
+priv fn page_of(key: str, l: u64 = 0, dark: bool = true) -> probe.Page<Hosted<App, Msg>, Msg> needs { std.test.Asserts } {
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open_app(hosted(App { only: number_of(key), look: l }, theme: look(l, dark)), 1100.0, 760.0)
+    if l == 0 { probe.assert_level(p.app, 1100.0, 760.0, probe.FaceText {}, MEANT) }
     p
-}
-
-/// Turns of the loop, until what a message opened has the keyboard.
-priv fn turns(mut p: probe.Page<Hosted<App, Msg>, Msg>) {
-    for _ in 0..4u64 {
-        for m in hosted_frame(mut p.app.state, mut p.scene, 0) { p.send(m) }
-        p.redraw()
-    }
 }
 
 test "every section has a key of its own and a row in the sidebar" {
     for i in 0..SECTIONS.len() { assert number_of(SECTIONS[i].key) == i + 1 }
-    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App {}), 1100.0, 760.0)
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open_app(hosted(App {}), 1100.0, 760.0)
     assert probe.shows(p.scene, "Everything") && probe.shows(p.scene, "1  Button")
 }
 
@@ -50,7 +40,7 @@ test "each section draws alone, under its number and name" {
 }
 
 test "a row of the sidebar shows its section alone, and Everything shows them all" {
-    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App {}), 1100.0, 760.0)
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open_app(hosted(App {}), 1100.0, 760.0)
     p.send(Msg.Only { n: number_of("switch") })
     p.redraw()
     assert p.app.state.app.only == 3 && probe.shows(p.scene, "3  Switch") && !probe.shows(p.scene, "1  Button")
@@ -109,9 +99,7 @@ test "a star turns before its save is answered, and goes back when it is refused
 
 test "a menu opens from its button, and its row is told to the app" {
     let p = page_of("menu")
-    turns(mut p)
     p.click_on(.Button, "File")
-    turns(mut p)
     assert probe.shows(p.scene, "Pinned")
     p.click_on(.Button, "Delete")
     assert probe.shows(p.scene, "Menu")
@@ -119,22 +107,17 @@ test "a menu opens from its button, and its row is told to the app" {
 
 test "a select keeps the row taken" {
     let p = page_of("select")
-    turns(mut p)
     p.click_on(.Button, "Paper: Choose a paper")
-    turns(mut p)
     p.click_on(.Button, "A5")
     assert p.app.state.root.value<str>("paper") == .Some("A5") && probe.shows(p.scene, "A5")
 }
 
 test "Command-K opens the commands, and Enter takes the one lit" {
     let p = page_of("command")
-    turns(mut p)
     p.chord(.Char { ch: 'k' }, ui.Mods { cmd: true })
-    turns(mut p)
     assert p.app.state.root.is_open("find")
     p.write("recent")
     p.key(.Enter)
-    turns(mut p)
     assert !p.app.state.root.is_open("find") && probe.shows(p.scene, "Command")
 }
 
@@ -168,15 +151,12 @@ test "the save button raises a toast" {
 
 test "a shortcut and a sequence do their action, and a changed one is right wherever it is shown" {
     let p = page_of("shortcuts")
-    turns(mut p)
     p.key(.Char { ch: 'g' })
     assert p.app.state.app.keys.pending == [keys.ch('g')] && probe.shows(p.scene, "G and then…")
     p.key(.Char { ch: 'i' })
     assert p.app.state.app.did == "In Inbox" && probe.shows(p.scene, "In Inbox")
     p.click_on(.Button, "Commands, ${keys.label([keys.ch('k', cmd: true)])}")
-    turns(mut p)
     p.chord(.Char { ch: 'j' }, ui.Mods { cmd: true })
-    turns(mut p)
     assert !p.app.state.root.is_open("find") && p.app.state.app.keys.file() == "commands\tcmd+j\n"
     p.send(Msg.Only { n: number_of("command") })
     p.redraw()
@@ -189,27 +169,6 @@ test "nothing of the window's table is the system's own, or another action's" {
     let a = App {}
     for x in actions(a) { assert a.keys.refuses(actions(a), x.id, x.keys) == "" }
 }
-
-/// A section in a state that can be compared and put back, for probe to walk.
-@derive(Copy, Eq)
-priv struct Shown { n: u64, look: u64, dark: bool }
-
-impl ui.App<Msg> for Shown {
-    fn draw(s: Shown, mut v: ui.View<Msg>) {
-        let h: Hosted<App, Msg> = hosted(App { only: s.n, look: s.look }, look(s.look, s.dark))
-        hosted_draw(h, mut v, draw)
-    }
-    // What a press does to a section is the tests' above; the walk needs the page to stay.
-    fn on(mut _s: Shown, _msg: Msg, mut _c: ui.Cmds<Msg>) {}
-}
-
-/// The sections whose controls act as the button goes down, and so send something when a press
-/// on them is let go elsewhere: a menu opens on the press, a thumb, a divider, a tab and a
-/// selection are dragged, a number's arrow repeats while held, a list's row is taken on the press.
-priv const ON_PRESS: Vec<str> = ["number", "textarea", "slider", "select", "calendar", "menu", "breadcrumb", "listbox", "tree", "table", "divider", "dock", "markdown", "toolbar", "trigger_menu"]
-
-/// The sections with a form: a press anywhere takes the keyboard from their field, which says so.
-priv const FORM_KEYS: Vec<str> = ["labelled", "signup", "server"]
 
 // Each look once, the second in its light half; two tests each, for the time one may take.
 test "every section answers the keyboard and the pointer as people expect: Plain, one half" { assert walked_in(0, true, 0) == "" }
@@ -228,16 +187,9 @@ priv fn walked_in(l: u64, dark: bool, from: u64) -> str needs { std.test.Asserts
     for i in 0..every.len() {
         if i % 2 != from { continue }
         let key = every[i]
-        // Where the section is, as the root read it from a frame of the app.
-        let at = page_of(key)
-        let _ = hosted_frame(mut at.app.state, mut at.scene, 0)
-        let window = ui.key("root").child("window")
-        // The sidebar's edge, and the title bar, which takes the window along from the press on.
-        let drags: Vec<ui.Id> = [window.child("bar").child("grip"), window.child("side").child("hold").child("pane").child("grip")]
-        if ON_PRESS.contains(key) { drags.push(at.app.state.root.part(key, "p")) }
-        if FORM_KEYS.contains(key) { drags.push(ui.key("root")) }
-        let p = probe.open(Shown { n: number_of(key), look: l, dark }, 1100.0, 760.0)
-        let walked = p.walk(probe.Model { drags })
+        let p = page_of(key, l, dark)
+        // The sidebar and the title bar are the same on every page: they are walked with the first.
+        let walked = p.walk(probe.Model { within: if i == from { ui.Id.none() } else { p.app.state.root.part(key, "p") } })
         if walked.report() != "" { faults = "$faults${LOOKS[l]}, $key: ${walked.report()}\n" }
     }
     faults
