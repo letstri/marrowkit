@@ -23,7 +23,7 @@ Name the fields, and keep a `Form` beside the values:
 ```blood file=examples/small/forms.blood region=fields
 ```
 
-Say what is wrong, in the order the fields are read. The rules here are of [`valid`](/packages/valid); a [function of your own](/packages/valid#use-your-own-validator-instead) that makes the same list does as well. One field may ask about another, since all the values are at hand:
+Say what is wrong, in the order the fields are read. The check is a plain function of yours: `form.say` adds a field and why, and nothing when the why is empty. One field may ask about another, since all the values are at hand:
 
 ```blood file=examples/small/forms.blood region=wrong
 ```
@@ -78,6 +78,11 @@ In your check, go through the rows and note what is wrong with each. After a sub
 
 ## Settings with no button
 
+A check of a number reads it with Blood's `std.num`:
+
+```blood file=examples/small/forms.blood region=number
+```
+
 Keep a value as soon as nothing is wrong with it. `why` is what is wrong now, `error` what to show:
 
 ```blood file=examples/small/forms.blood region=settings
@@ -97,6 +102,6 @@ Keep a value as soon as nothing is wrong with it. `why` is what is wrong now, `e
 
 ## Limits
 
-`dirty` means something was typed, even if it was typed back. `form` sends nothing, waits for nothing and has no rules: those are in [`valid`](/packages/valid), or your own.
+`dirty` means something was typed, even if it was typed back. `form` sends nothing, waits for nothing and has no rules: what is a good email or a good port, your own function says.
 
 {{every form}}

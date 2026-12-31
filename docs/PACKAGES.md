@@ -23,7 +23,6 @@ Package {
         Dep { name: "flow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "flow" }, caps: [.Fs] }
         Dep { name: "async", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "async" }, caps: [.Process, .Net, .Scheduler] }
         Dep { name: "form", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "form" } }
-        Dep { name: "valid", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "valid" } }
         Dep { name: "keys", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "keys" }, allow_ffi: true, allow_callbacks: ["keys_named"] }
         Dep { name: "chrome", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "chrome" }, allow_ffi: true, allow_callbacks: ["chrome_changed"] }
         Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
@@ -57,7 +56,6 @@ go. `caps` is what the app lets a package touch.
 | [flow](../flow) | small kept files, stepped motion | `std` |
 | [async](../async) | what an app loads: kept, asked again, answered on threads | `std` |
 | [form](../form) | when each error of a form shows, and how its submit stands | `std` |
-| [valid](../valid) | rules for values from outside: typed text, files, arguments, answers | `std` |
 | [edit](../edit) | the model of a text editor | `ui.doc` |
 | [keys](../keys) | shortcuts on every keyboard layout, a table of them, the person's own | `ui` |
 | [chrome](../chrome) | the system round the kit's window: light or dark, live, and a Mac's title bar | `std` |
@@ -66,22 +64,22 @@ go. `caps` is what the app lets a package touch.
 | [snap](../snap) | a window's frame as static HTML | `ui`, `html`, `route` |
 | [native](../native) | menus, notifications, secrets, files and the rest an app has of the system | `std` |
 | [update](../update) | an app that updates itself | `std` |
-| [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `update`, `valid` |
+| [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `update` |
 | [kit](../kit), copied | the components, in two themes | `ui`, `motion`, `md`, `async`, `prim`, `edit`, `keys`, `chrome` |
 
-A package names only what its row lists. `route`, `flow`, `async`, `form` and `valid` run on a server or in a terminal program as they are.
+A package names only what its row lists. `route`, `flow`, `async` and `form` run on a server or in a terminal program as they are.
 
 ## Known limits
 
 - **Young.** Blood changes quickly and MarrowKit changes with it: until both reach 1.0, any release may break an API. An app keeps the versions it pins until you update them; [CHANGELOG.md](../CHANGELOG.md) says what to edit.
 - **What has been used for real.** One application runs on `flow`, `edit`, `prim`, part of the kit and one-entry `route.History`, and
-  is released and updated with `marrow` and `update`. Route patterns, guards, `async`, `form`, `valid`, `keys`, `snap` and the
+  is released and updated with `marrow` and `update`. Route patterns, guards, `async`, `form`, `keys`, `snap` and the
   kit's newer components have been used by tests and the examples only.
 - **Looks are not tested.** Tests open no window: how a component looks on a screen is for your eye.
 - **`keys`, `prim`, `probe` and `snap` read parts of `ui` that it does not promise.** An upgrade of Blood can break them; each package's document says
   what is read.
 - **The kit's `run` owns the window's loop.** An app with a loop of its own connects `prim` by hand: a value, a call in `draw`, one
   after each frame, one in `update`. [How](PRIM.md).
-- **Package names are short.** An app cannot also depend on another package called `route`, `flow`, `async`, `form`, `valid`, `edit`, `keys`, `chrome`, `prim`,
+- **Package names are short.** An app cannot also depend on another package called `route`, `flow`, `async`, `form`, `edit`, `keys`, `chrome`, `prim`,
   `probe`, `snap`, `native`, `update` or `marrow`.
 - **`snap`'s frame is a picture**: nothing on it presses. [What it cannot show](SNAP.md).

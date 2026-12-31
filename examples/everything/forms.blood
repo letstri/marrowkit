@@ -1,6 +1,6 @@
 namespace everything
 
-// The two forms, on the packages `form` and `valid`: a sign-up, and a server with a list of variables that
+// The two forms, on the package `form`: a sign-up, and a server with a list of variables that
 // grows. There is no server behind them: what one would answer comes from a timer.
 //
 // Each form is read in the same order: its fields, its values, what is wrong with them, what its
@@ -32,23 +32,20 @@ pub enum SignMsg {
     Sent { name: str }
 }
 
-/// An email's own rule: text, and an @ in it.
-priv fn email(s: str) -> str fails { valid.Why } {
-    let t = valid.text(s, most: 254)?
-    if !t.contains("@") { fail .Said("An email has an @ in it.") }
-    t
+/// What is wrong with text that has to be there, of `most` characters and no more; "" when nothing is.
+priv fn text_wrong(s: str, most: u64) -> str {
+    let n = std.text.char_count(s.trim())
+    if n == 0 { "This is needed." } else if n > most { "At most $most characters." } else { "" }
 }
 
-/// What is sent, and all that is wrong with what is typed, in the order of the fields.
-fn signed(v: SignUp) -> (SignUp, Vec<(SignField, str)>) {
-    let wrong: Vec<(SignField, valid.Why)> = []
-    let out = SignUp {
-        name: valid.take(mut wrong, SignField.Name, try valid.text(v.name, most: 40), ""),
-        email: valid.take(mut wrong, SignField.Email, try email(v.email), ""),
-        again: v.again.clone(),
-    }
-    if v.again != v.email { wrong.push((SignField.Again, .Said("The two emails differ."))) }
-    (out, valid.in_words(wrong))
+/// All that is wrong with what is typed, in the order of the fields.
+fn sign_wrong(v: SignUp) -> Vec<(SignField, str)> {
+    let wrong: Vec<(SignField, str)> = []
+    form.say(mut wrong, SignField.Name, text_wrong(v.name, 40))
+    form.say(mut wrong, SignField.Email, text_wrong(v.email, 254))
+    form.say(mut wrong, SignField.Email, if v.email.contains("@") { "" } else { "An email has an @ in it." })
+    form.say(mut wrong, SignField.Again, if v.again == v.email { "" } else { "The two emails differ." })
+    wrong
 }
 
 /// How long a name rests before it is asked about, and how long the server takes.
@@ -63,8 +60,8 @@ pub fn sign_update(mut a: Signing, move m: SignMsg, mut r: prim.Root, mut c: ui.
             c.after(ANSWER, Msg.Sign { m: .Checked { ticket, name } })
         }
         .Checked { ticket, name } => { let _ = a.form.answer(.Name, ticket, if name == "ada" { "ada is taken." } else { "" }) }
-        .Send => match a.form.submit(signed(a.v).1) {
-            .Go => c.after(ANSWER, Msg.Sign { m: .Sent { name: signed(a.v).0.name } })
+        .Send => match a.form.submit(sign_wrong(a.v)) {
+            .Go => c.after(ANSWER, Msg.Sign { m: .Sent { name: a.v.name.trim().clone() } })
             .Busy => {}
             .Wrong { at, why } => { r.give_to(sign_key(at)); r.announce(why) }
         }
@@ -97,7 +94,7 @@ pub fn sign_heard(mut a: Signing, r: prim.Root, mut c: ui.Cmds<Msg>) {
 }
 
 fn sign_draw(mut v: ui.View<Msg>, a: Signing, w: f32, r: prim.Root, t: Theme) {
-    let (_, wrong) = signed(a.v)
+    let wrong = sign_wrong(a.v)
     v.col("form", ui.Box { w: .Fixed { pt: w }, gap: SPACE_3 }) { mut v =>
         for (k, label, value) in [(SignField.Name, "Name", a.v.name.clone()), (SignField.Email, "Email", a.v.email.clone()), (SignField.Again, "Email again", a.v.again.clone())] {
             let error = a.form.error(k, wrong)
@@ -145,21 +142,21 @@ pub enum ServerMsg {
     Add
 }
 
-/// The server to add, and all that is wrong with what is typed, in the order of the fields.
-fn served(a: Serving) -> (Server, Vec<(ServerField, str)>) {
-    let wrong: Vec<(ServerField, valid.Why)> = []
-    let name = valid.take(mut wrong, ServerField.Name, try valid.text(a.v.name, most: 40), "")
-    if a.names.contains(name) { wrong.push((ServerField.Name, .Said("There is a server $name already."))) }
-    let out = Server { name, to: valid.take(mut wrong, ServerField.To, try valid.text(a.v.to), "") }
+/// All that is wrong with what is typed, in the order of the fields.
+fn server_wrong(a: Serving) -> Vec<(ServerField, str)> {
+    let wrong: Vec<(ServerField, str)> = []
+    form.say(mut wrong, ServerField.Name, text_wrong(a.v.name, 40))
+    let taken = a.names.any(|n| n == a.v.name.trim())
+    form.say(mut wrong, ServerField.Name, if taken { "There is a server ${a.v.name.trim()} already." } else { "" })
+    form.say(mut wrong, ServerField.To, text_wrong(a.v.to, 1024))
     for one in a.v.vars {
-        let name = valid.take(mut wrong, ServerField.Var { id: one.id }, try valid.text(one.name, most: 40), "")
-        let twice = a.v.vars.any(|o| o.id != one.id && o.name == one.name)
-        if twice && !name.is_empty() { wrong.push((ServerField.Var { id: one.id }, .Said("$name is there twice."))) }
+        form.say(mut wrong, ServerField.Var { id: one.id }, text_wrong(one.name, 40))
+        let twice = !one.name.is_empty() && a.v.vars.any(|o| o.id != one.id && o.name == one.name)
+        form.say(mut wrong, ServerField.Var { id: one.id }, if twice { "${one.name} is there twice." } else { "" })
         // The two fields of a row share one line for what is wrong, so this one says which it is of.
-        if one.value.is_empty() { wrong.push((ServerField.Value { id: one.id }, .Said("$name needs a value."))) }
-        out.vars.push(Variable { id: one.id, name, value: one.value.clone() })
+        form.say(mut wrong, ServerField.Value { id: one.id }, if one.value.is_empty() { "${one.name} needs a value." } else { "" })
     }
-    (out, valid.in_words(wrong))
+    wrong
 }
 
 pub fn server_update(mut a: Serving, move m: ServerMsg, mut r: prim.Root) {
@@ -174,9 +171,9 @@ pub fn server_update(mut a: Serving, move m: ServerMsg, mut r: prim.Root) {
             r.give(r.part("server", "p").child("form").child("acts").child("more"))
         }
         // Nothing here takes time, so the form starts over at once.
-        .Add => match a.form.submit(served(a).1) {
+        .Add => match a.form.submit(server_wrong(a)) {
             .Go => {
-                a.names.push(served(a).0.name.clone())
+                a.names.push(a.v.name.trim().clone())
                 a.v = Server {}
                 a.form.reset()
                 r.give_to(server_key(.Name))
@@ -218,7 +215,7 @@ pub fn server_heard(mut a: Serving, r: prim.Root) {
 }
 
 fn server_draw(mut v: ui.View<Msg>, a: Serving, w: f32, r: prim.Root, t: Theme) {
-    let (_, wrong) = served(a)
+    let wrong = server_wrong(a)
     v.col("form", ui.Box { w: .Fixed { pt: w }, gap: SPACE_3 }) { mut v =>
         let (name, to) = (a.form.error(.Name, wrong), a.form.error(.To, wrong))
         labelled(mut v, "name", "Name", t, error: name.clone()) { mut v => server_field(mut v, "Name", a.v.name, .Name, name, r, t) }

@@ -30,7 +30,6 @@ export const DOORS: DoorOf[] = [
         { to: "/components", name: "Components", line: "Buttons, menus, tables. The look is yours.", mark: "components" },
         { to: "/packages/route", line: "Screens with addresses, and the way back.", mark: "router" },
         { to: "/packages/form", line: "Each error at the right time.", mark: "form" },
-        { to: "/packages/valid", line: "What is wrong with a value, typed and in words.", mark: "valid" },
         { to: "/packages/keys", line: "Shortcuts, right on every keyboard.", mark: "hotkeys" },
         { to: "/packages/async", line: "What an app loads, beside the window.", mark: "async" },
         { to: "/system", name: "Native", line: "Menus, notifications, secrets, files.", mark: "native" },

@@ -4,7 +4,7 @@
 
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Windows early; Blood 0.0.28.
 
-- **Packages**: `route`, `flow`, `async`, `form`, `valid`, `edit`, `keys`, `chrome`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
+- **Packages**: `route`, `flow`, `async`, `form`, `edit`, `keys`, `chrome`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
 - **Loading**: `async` keeps what an app loads in one cache, answers it on threads beside the window, and works with no window too:
   [how](https://marrowkit.com/packages/async).
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
@@ -32,8 +32,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   [how](https://marrowkit.com/system). An app draws its own title bar on both, with the kit's `title_bar`. It now needs `.Fs`, `.Net`, `.Clock`, `.Random` and C beside what it needed: the command that `marrow add native` prints has them.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
-- **Rules**: `valid` says what is wrong with a value from outside, as a code and in words, and gives it back typed:
-  [how](https://marrowkit.com/packages/valid). `./marrow … --json` names each mistake of `ship.blood` with its field, line and code.
+- **Mistakes in `ship.blood`**: `./marrow … --json` names each with its field, line and code.
 - **Shortcuts**: `keys` has one table of what an app does from the keyboard, sequences, and the person's own keys, and a shortcut is the same key on every
   layout, with nothing to write: [how](https://marrowkit.com/packages/keys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, a whole app to read, `panes`, tabs and splits, and `system`, a button for everything `native` does.
@@ -307,8 +306,7 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `kit` | `provide { ui.WindowHost } { run(…) }` | `provide { Desktop } { run(…) }` | `run` also reads the keyboard's layout; `package.blood` takes `keys` |
 | `keys` | | the package: `ch`, `of`, `on`, `label`, `text`, `Action`, `bind`, `Map`; `shortcut_field`, `shortcut_on` in the kit | new |
 | `form` | | the package: `Form`, `Submit`, `say`, `why` | new: a form's errors shown at the right time |
-| `valid` | | the package: `text`, `whole`, `real`, `within`, `one_of`, `is_alphanumeric`, `take`, `Why`, `words`, `in_words` | new: rules for values from outside |
-| `marrow` | `Problem { field, why }` | `(str, valid.Why)`, and `told(why)` for its words | a mistake in the description has a code, and not only a sentence |
+| `marrow` | `Problem { field, why }` | `(str, marrow.Why)`, and `told(why)` for its words | a mistake in the description has a code, and not only a sentence |
 | `prim` | | `on_leave(mut v, msg)`, `Root.left(id)` | new: the keyboard left a field, said once |
 | `prim` | `DateDid` | with `Typed` | a date said nothing while it was typed in: an exhaustive `match` on `DateDid` gets an arm |
 | `rx` | the package: `Reactor`, `Signal`, `Memo`, `Effect`, `Stamp` | none | an app's state is a plain struct, and what is worked out from it a plain field set where the data changes ([State](https://marrowkit.com/guides/state)). Take `rx` out of `package.blood`; an app that used `Stamp` to tell whether to draw again keeps a copy of its thirty lines |

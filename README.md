@@ -14,7 +14,7 @@ blood run
 - **Build.** [Components](kit): unstyled primitives, whose look is yours. [Router](route): screens with addresses, and the way back.
   [Async](async): what an app loads, beside the window. [Data](flow): the small files it keeps.
   [Form](form): each error at the right time.
-  [Valid](valid): what is wrong with a value, in words and typed. [Hotkeys](keys): shortcuts, right on every keyboard layout.
+  [Hotkeys](keys): shortcuts, right on every keyboard layout.
 - **The system.** [Native](native): menus, notifications, secrets, files.
 - **Test.** [Testing](probe): press, type and read a window with none open.
 - **Ship.** [CLI](marrow): starts an app, builds it, signs it. [MarrowKit Release](https://release.marrowkit.com): the same from a page.

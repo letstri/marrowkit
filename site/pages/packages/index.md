@@ -10,7 +10,6 @@ order: 20
 | [Components](/components): buttons, menus, tables | files in `kit/` | for controls that are finished |
 | [Router](/packages/route): screens and Back | `route` | from the second screen on |
 | [Form](/packages/form): errors at the right time | `form` | once a form has two fields and a button |
-| [Valid](/packages/valid): typed text, a file, an argument | `valid` | once a value comes from outside |
 | [Hotkeys](/packages/keys): shortcuts on every layout | `keys` | the components bring it |
 | [Async](/packages/async): a program, a server, a big file | `async` | the components bring it |
 | [Native](/system): menus, notifications, passwords, files | `native` | when the app needs one of them |

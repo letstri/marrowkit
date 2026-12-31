@@ -39,7 +39,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 
 ## Rules a change keeps
 
-1. **A package names nothing above it.** The order is `route`, `flow`, `async`, `form`, `valid`, `native`, `update` (`std` only), `marrow` (over `update` and `valid`), `edit`
+1. **A package names nothing above it.** The order is `route`, `flow`, `async`, `form`, `native`, `update` (`std` only), `marrow` (over `update`), `edit`
    (`ui.doc`), `keys` (`ui`), `chrome` (nothing), `prim` (`ui`, `ui.authority`, `ui.doc`, `edit`, `keys`), `probe` (`ui`, `prim`), `snap` (`ui`, `ui.tokens`, `html`, `route`), then
    the kit (`ui`, `motion`, `md`, `async`, `prim`, `edit`, `keys`, `chrome`). `prim` has no ink, font or radius of its
    own: a look is the kit's.

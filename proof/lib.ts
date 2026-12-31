@@ -97,7 +97,7 @@ function sealedRelease(words: string[], cwd: string, p12: string): Ran {
 
 /** The packages the stand-in needs and the stand-in, in a workspace of their own; gives the stand-in's folder. */
 export function stand(): string {
-  const packages = ["native", "marrow", "update", "valid"].filter((p) => read(join(root, "workspace.blood")).includes(JSON.stringify(p)))
+  const packages = ["native", "marrow", "update"].filter((p) => read(join(root, "workspace.blood")).includes(JSON.stringify(p)))
   for (const p of packages) cpSync(join(root, p), join(tmp, "tree", p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
   const app = join(tmp, "tree/stand")
   cpSync(join(root, "proof/stand"), app, { recursive: true })
