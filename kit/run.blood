@@ -121,6 +121,11 @@ pub struct Turn<Msg> {
     still: bool = false,
     /// Scrollbars are always visible.
     bars: bool = false,
+    /// The system opens the context menu in place of the kit, until a later turn says otherwise: `context_menu_system`
+    /// says it, and opens the one in `context`.
+    system_menus: bool = false,
+    /// The context menu the system is to open now.
+    context: Option<prim.ContextDue> = .None,
     /// The app draws the title bar itself (`native.System.title_bar`, any but `.Shown`). Windows gives a window its frame as it
     /// opens, so there another value here opens the window anew, at the same size. Elsewhere it changes nothing.
     own_bar: bool = false,
@@ -200,6 +205,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     let _ = host.dress()
     host.shown = !(std.os.target() is .MacOs) || o.to_top || o.own_bar
     let pasted: Option<str> = .None
+    let due: Option<prim.ContextDue> = .None
     let logged: u64 = 0
     // Each turn: `next` draws, and hands what the person did to `host_on`. Messages found after
     // the last frame come in by a timer that is due at once, so `on` is called in one place.
@@ -230,8 +236,9 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         }
         // The app's own work.
         let size = r.window(window) ?? ui.WindowInfo {}
-        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(window), w: size.w, h: size.h, fds: host.fds.clone(), light: host.light, dark: host.dark, scheme: host.scheme, own_bar: host.own_bar, still: host.root.still, bars: host.root.scrolls.always }
+        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(window), w: size.w, h: size.h, fds: host.fds.clone(), light: host.light, dark: host.dark, scheme: host.scheme, own_bar: host.own_bar, still: host.root.still, bars: host.root.scrolls.always, system_menus: host.root.system_menus, context: move due }
         pasted = .None
+        due = .None
         each(mut host.app, mut turn)
         host.fds = turn.fds.clone()
         host.light = turn.light
@@ -244,6 +251,7 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         if host.own_bar { host.top.top = 0.0 }
         if host.base.now.top != host.top.top { dressed = host.dress() }
         host.root.scrolls.always = turn.bars
+        host.root.system_menus = turn.system_menus
         host.own_bar = turn.own_bar
         if run_window(host.own_bar) != window {
             if size.w > 0.0 && size.h > 0.0 { host.size = ui.Size { w: size.w, h: size.h } }
@@ -275,6 +283,8 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         for m in found { host.pending.push(m.clone()) }
         for m in turn.sends { host.pending.push(m.clone()) }
         if turn.quit { break }
+        due = host.root.context_due()
+        if due is .Some(_) { r.wake_now() }
         if !host.pending.is_empty() {
             host.batch += 1
             r.wake_now()

@@ -1,0 +1,74 @@
+namespace prim
+
+// Questions asked one at a time: which is being asked, what was answered, the way back.
+//
+// The root keeps it for the card that draws it (kit/ask.blood). The answers so far are the component's
+// value, the place of each among its choices, and where the person is stands beside it (`Inner.Ask`).
+// `update` hears of every answer by `changed`, and of all of them once, after the last, by `asked`.
+
+/// What the person does with a question.
+@derive(Copy, Eq, Show)
+enum AskingMsg {
+    /// The choice `n` of the question `page`.
+    Pick { page: u64, n: u64 }
+    /// To the question before.
+    Back
+    /// The row for an answer of one's own.
+    Other
+}
+
+/// Where the person is among the questions.
+@derive(Eq, Show)
+struct Asking {
+    /// The question that is asked.
+    at: u64 = 0,
+    /// What was chosen for each, by its place among the choices.
+    picks: Vec<Option<u64>> = [],
+    /// Every one was answered, and the answers were told.
+    done: bool = false,
+}
+
+/// The value the answers are kept as: a key for each question, "" for one that has none.
+fn picks_val(picks: Vec<Option<u64>>) -> Vec<str> { [if p is .Some(n) { "$n" } else { "" } for p in picks] }
+
+/// The questions at the node `id`, whose value is `at`. It begins at the first that has no answer.
+fn Root.asking_at(r: Root, id: ui.Id, at: Val) -> Asking {
+    let picks: Vec<Option<u64>> = [if k.is_empty() { .None } else { .Some(k.parse_u64() ?? 0) } for k in Value.of<Vec<str>>(at) ?? []]
+    if r.kept_at(id) is .Some(i) && r.values[i].inner is Inner.Ask { at: page, done } { return Asking { at: page, picks, done } }
+    Asking { at: picks.find_index(|p| p is .None) ?? (std.num.max(picks.len(), 1) - 1), picks }
+}
+
+/// Applies a message. `to` is the node the keyboard goes to, when it is in the card: the question it
+/// was on is no longer there.
+fn Root.asking_on(mut r: Root, id: ui.Id, m: AskingMsg, to: ui.Id) {
+    let .Some(i) = r.kept_at(id) else { return }
+    let a = r.asking_at(id, r.values[i].value)
+    if a.done { return }
+    match m {
+        .Other => {
+            r.taken = .Some((r.values[i].key.clone(), "other"))
+            return
+        }
+        .Back => {
+            if a.at == 0 { return }
+            a.at -= 1
+        }
+        .Pick { page, n } => {
+            // A second press before the next question was drawn is of the one before.
+            if page != a.at || page >= a.picks.len() { return }
+            a.picks[page] = .Some(n)
+            if page + 1 < a.picks.len() { a.at += 1 } else { a.done = true }
+        }
+    }
+    let value = Val.Keys { keys: picks_val(a.picks) }
+    r.values[i].inner = Inner.Ask { at: a.at, done: a.done }
+    if !a.done && r.now_in.contains(r.values[i].key) { r.label = to }
+    r.turn(i, value.clone(), .ItemPress)
+    if a.done { r.settle(i, value) }
+}
+
+/// The answers of the questions `key`, once, when the last has been answered: for each question, in
+/// order, the place of its answer among the choices. Ask in `update`, in the arm of the root's messages:
+///
+///     Msg.Kit { .. } => if r.asked("ask") is .Some(picks) { a.answered(picks) }
+pub fn Root.asked(r: Root, key: str) -> Option<Vec<u64>> { r.settled<Vec<u64>>(key) }

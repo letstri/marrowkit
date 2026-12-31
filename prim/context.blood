@@ -39,6 +39,33 @@ struct Context {
     x: f32 = 0.0,
     y: f32 = 0.0,
     menu: Menu = Menu {},
+    /// The system has been asked for it (`Root.context_due`), and how many frames had no rows for it.
+    asked: bool = false,
+    missed: u64 = 0,
+}
+
+/// A context menu for the system to open: what it is for, where in the window, and its rows.
+@derive(Eq, Show)
+pub struct ContextDue { target: str, x: f32, y: f32, rows: Vec<Entry> }
+
+/// The context menu that is to be opened by the system, once, when the frame just read has its rows.
+/// Only while `Root.system_menus` is set. Call it after `Root.frame`.
+///
+/// The row that is chosen goes back as `RootMsg.Row { name: HELD_CONTEXT, key }`, and a menu that
+/// closed with nothing chosen as `ContextMsg.Menu { e: MenuMsg.Close { .. } }`.
+fn Root.context_due(mut r: Root) -> Option<ContextDue> {
+    if !r.system_menus || !r.context.open() || r.context.asked { return .None }
+    let rows = r.entries_of(HELD_CONTEXT)
+    if rows.is_empty() {
+        // The frame that was read may be the one before the press.
+        r.context.missed += 1
+        if r.context.missed < HELD_MISSES { return .None }
+        if !r.menus.any(|m| m.name == HELD_CONTEXT) { r.fault("the popup \"${HELD_CONTEXT}\" was opened, and no panel with that name is drawn", true) }
+        r.context.menu = Menu {}
+        return .None
+    }
+    r.context.asked = true
+    .Some(ContextDue { target: r.context.target.clone(), x: r.context.x, y: r.context.y, rows })
 }
 
 /// Whether a context menu is open.

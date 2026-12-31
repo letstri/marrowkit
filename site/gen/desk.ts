@@ -26,7 +26,7 @@ type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: S
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
-const PACKAGES = ["router", "async", "edit", "hotkeys", "chrome", "prim", "testing", "snap"]
+const PACKAGES = ["router", "async", "edit", "hotkeys", "chrome", "native", "prim", "testing", "snap"]
 /** The steps of the path whose app its pages show. */
 const STEPS = ["3-components", "6-screens"]
 /** The widest frame that stands on a page with nothing to scroll. */
@@ -54,7 +54,7 @@ export function draw(): Drawn {
   cpSync(join(root, "package.lock"), join(tree, "package.lock"))
   // The app as it is but for its window and what ships it; testing, which only its tests need, is a dependency here.
   for (const f of files("site/desk")) cpSync(join(root, f), join(app, f.split("/").at(-1)!))
-  writeFileSync(join(app, "package.blood"), read("examples/tasks/package.blood").replace(/ *test_deps: .*\n/, "").replace(/ *Dep \{ name: "(marrow|native|updater)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "testing" }'))
+  writeFileSync(join(app, "package.blood"), read("examples/tasks/package.blood").replace(/ *test_deps: .*\n/, "").replace(/ *Dep \{ name: "(marrow|updater)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "testing" }'))
   const names = [...read("site/desk/shown.blood").matchAll(/^ +"([a-z-]+)" => (?:show|part)_/gm)].map((m) => m[1])
   const asked = Object.entries(keys).flatMap(([name, rows]) => rows.map((r) => ({ name, ...r })))
   mkdirSync(out, { recursive: true })
