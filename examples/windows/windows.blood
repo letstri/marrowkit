@@ -1,0 +1,83 @@
+namespace windows
+
+// Two windows on one state, with Blood's own loop: what one changes, the other shows.
+
+// sample: windows
+/// A name for each window.
+@derive(Copy, Eq, Show)
+pub enum Win { Main, Count }
+
+@derive(Copy)
+pub struct App { count: u64 = 0, count_open: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum Msg { Add, OpenCount, CountClosed, MainClosed }
+
+/// The windows there are now. One that is named opens, and one that is named no more closes.
+pub fn shell(a: App, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window(.Main, "Main", 360.0, 200.0)
+    sh.on_close(.MainClosed)
+    if a.count_open {
+        sh.window(.Count, "Count", 240.0, 120.0)
+        sh.on_close(.CountClosed)
+    }
+}
+
+/// Draws the window `w`.
+pub fn draw(w: Win, a: App, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { gap: 8.0, pad: ui.Insets.all(24.0) }) { mut v =>
+        match w {
+            .Main => {
+                v.button("add", "Add", Msg.Add)
+                v.button("open", "Show the Count", Msg.OpenCount)
+            }
+            .Count => v.label("Count ${a.count}"),
+        }
+    }
+}
+
+/// A message of either window comes here, and both are drawn after it.
+pub fn update(mut a: App, move msg: Msg, mut c: ui.Cmds<Msg>) {
+    match msg {
+        .Add => a.count += 1,
+        .OpenCount => a.count_open = true,
+        .CountClosed => a.count_open = false,
+        // Without this the app would go on until its last window is closed.
+        .MainClosed => c.quit(),
+    }
+}
+
+pub fn main() {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open<Win, Msg>()
+        defer r.close()
+        let a = App {}
+        while r.next(mut a, shell, draw, update) {}
+    }
+}
+// end
+
+test "the second window opens, shows what the first changed, closes and opens again" {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<Win, Msg>(.Scale1x)
+        defer r.close()
+        let a = App {}
+        assert r.next(mut a, shell, draw, update)
+        // A machine that can open none even without a screen has nothing to show here.
+        if !r.is_open(.Main) { return }
+        assert !r.is_open(.Count)
+        for _ in 0..2 {
+            assert r.send(mut a, .Main, .OpenCount, update) && r.next(mut a, shell, draw, update) && r.is_open(.Count)
+            let was = a.count
+            assert r.send(mut a, .Main, .Add, update) && r.next(mut a, shell, draw, update) && a.count == was + 1
+            let .Some(i) = r.find_slot(.Count) else { assert false; return }
+            let .Some(held) = move r.take_slot(i) else { assert false; return }
+            assert testing.shows(held.session.scene, "Count ${was + 1}")
+            r.restore_slot(i, move held)
+            assert r.send(mut a, .Count, .CountClosed, update) && r.next(mut a, shell, draw, update)
+            assert !r.is_open(.Count) && r.is_open(.Main)
+        }
+        assert r.send(mut a, .Main, .MainClosed, update)
+        assert !r.next(mut a, shell, draw, update)
+    }
+}

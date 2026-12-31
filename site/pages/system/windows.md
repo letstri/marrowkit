@@ -75,7 +75,18 @@ Each press is a message of yours, and `act` does it to the window:
 
 `system.look(WINDOW)` also says whether the window has the keyboard, is zoomed or in full screen. `update` hears `Changed` when that is another.
 
-An app with several windows gives each an id of its own and names them all in `turn`.
+## A second window
+
+The kit's `run` has one window, and most apps need no other: a dialog, a sheet or a panel stands inside it. An app with more writes its own loop, on `Runner` of Blood's `ui.app`. Each turn you name the windows there are, and one state is drawn in all of them:
+
+```blood file=examples/windows/windows.blood region=windows
+```
+
+A window opens when it is named and closes when it is named no more. With `on_close` its close button only sends you the message, and the window is there until you leave it out.
+
+This example draws with Blood's `ui` alone. A component of the kit needs what `run` does around the page each turn, for every window it stands in: read `run_each` in `kit/run.blood` before you put one in a second window.
+
+With `native`, give `turn` all the windows that are open, each with an id of its own.
 
 ## On Linux
 

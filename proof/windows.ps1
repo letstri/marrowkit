@@ -81,7 +81,7 @@ function Libraries {
 
 function Examples {
   Step 'fetch' { blood pkg fetch }
-  foreach ($e in 'small', 'tasks', 'panes', 'everything') {
+  foreach ($e in 'small', 'windows', 'tasks', 'panes', 'everything') {
     Step "test examples/$e" { blood test "examples/$e" --timeout=300 }
     if (Test-Path "examples/$e/main.blood") { Step "build examples/$e" { blood build "examples/$e" -o (Join-Path $out "$e.exe") } }
   }
