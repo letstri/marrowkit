@@ -43,7 +43,7 @@ And the window, with what asks the system once a turn:
 
 ## What there is
 
-| | macOS | Linux | Windows, early |
+| | macOS | Linux | Windows |
 |---|---|---|---|
 | [Windows](/system/windows): kept where they were, on top, a title bar of your own | yes | the size is kept, the rest through X11 | yes |
 | [Menus](/system/menus): the menu bar, a context menu | yes | no: use the components | a context menu alone |

@@ -6,7 +6,7 @@ order: 1
 step: yes
 ---
 
-You need a Mac with Apple silicon and macOS {{figure macos}} or newer, and so do the people you give a finished app to. Windows is early: there the line of step 1 is `irm https://marrowkit.com/install.ps1 | iex`, in PowerShell, and [this is what works](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
+You need a Mac with Apple silicon and macOS {{figure macos}} or newer, and so do the people you give a finished app to. On Windows the line of step 1 is `irm https://marrowkit.com/install.ps1 | iex`, in PowerShell, and [this is what works](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
 
 ## 1. Install
 

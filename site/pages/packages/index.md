@@ -40,6 +40,6 @@ Any Blood app will do; it needs nothing of MarrowKit first.
 
 ## Known limits
 
-macOS on Apple silicon and Linux are whole. Windows is early: apps run, install and update there in our tests, and no person has used one yet.
+macOS on Apple silicon and Linux are whole. On Windows apps run, install and update there in our tests, and no person has used one yet.
 
 {{include docs/PACKAGES.md#Known limits}}

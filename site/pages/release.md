@@ -31,7 +31,7 @@ order: 14
 |---|---|
 | Macs with Apple silicon, macOS {{figure macos}} or newer | Yes |
 | Linux | Yes |
-| Windows | Early |
+| Windows | Yes |
 | Intel Macs | Not yet |
 | Programs without a window | Not yet |
 
