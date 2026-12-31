@@ -17,7 +17,7 @@ const app = join(tmp, "my-notes")
 const at = (f: string) => read(join(app, f))
 const all = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => /\.blood$/.test(f))
 same("no place in it is left unfilled", all.filter((f) => at(f).includes("@@") || !/^(Package|namespace my_notes\b)/.test(at(f))), [])
-holds("it has its name and its identifier", /name: "My notes"/.test(at("ship.blood")) && at("ship.blood").includes('id: "com.example.mine"'))
+holds("it has its name and its identifier", at("marrow.json").includes('"name": "My notes"') && at("marrow.json").includes('"id": "com.example.mine"'))
 holds("an agent is told what to take", at("AGENTS.md").includes("### Not in MarrowKit") && !/\{(title|made|map)\}/.test(at("AGENTS.md")), at("AGENTS.md"))
 holds("MarrowKit is at the commit marrow is of", at("package.blood").includes(rev) && at("package.lock").includes(rev))
 holds("it is a repository, with a workflow", existsSync(join(app, ".git")) && existsSync(join(app, ".github/workflows/build.yml")))
@@ -63,10 +63,10 @@ holds("a name that is no component's gets the nearest", none.code === 2 && none.
 const screen = at("main.blood"), drawn_by = /^( *)empty_state\(/m
 holds("the template draws an empty state", drawn_by.test(screen))
 writeFileSync(join(app, "main.blood"), screen.replace(drawn_by, '$1textarea(mut v, "text", "Text", 200.0, r, t)\n$&').replace("_r: prim.Root) {", "r: prim.Root) {"))
-for (const words of [["config"], ["build"]]) {
-  const broken = ran(["./marrow", ...words], app, env)
-  holds(`${words} says what the compiler does, once, and no more`, broken.code === 1 && broken.out.split("unbound_name").length === 2 && broken.out.startsWith("[load] rejected unbound_name: textarea (main.blood)") && !/^(marrow|next):/m.test(broken.out), broken.out)
-}
+const read_all_the_same = ran(["./marrow", "config"], app, env)
+holds("its description is read all the same", read_all_the_same.code === 0 && read_all_the_same.out.startsWith("app        My notes (com.example.mine)\n"), read_all_the_same.out)
+const broken = ran(["./marrow", "build"], app, env)
+holds("a build says what the compiler does, once, and no more", broken.code === 1 && broken.out.split("unbound_name").length === 2 && broken.out.includes("[load] rejected unbound_name: textarea (main.blood)") && broken.out.trimEnd().endsWith("marrow: blood failed (above)"), broken.out)
 const needed = add("textarea")
 holds("a component the app already calls is added", needed.code === 0 && needed.out.includes("textarea is in kit/textarea.blood."), needed.out)
 same("and told", told().slice(-2), [{ added: ["textarea"] }, { ended: "add", code: 0 }])
@@ -115,7 +115,7 @@ holds("one that is neither theirs nor of the lock is shown", moved.code === 2 &&
 
 // What is asked at the start.
 const asked = typed(join(tmp, "boot"), ["blood", "run", "--", "new", "small", "--bare"], { ...env, MARROW_FROM: tmp }, "Small One", "com.example.small-one")
-holds("the name and the identifier are asked for", asked.code === 0 && read(join(tmp, "small/ship.blood")).includes('name: "Small One", id: "com.example.small-one"'), asked.out)
+holds("the name and the identifier are asked for", asked.code === 0 && read(join(tmp, "small/marrow.json")).includes('"name": "Small One",\n  "id": "com.example.small-one"'), asked.out)
 const small = join(tmp, "small")
 const menu = ran(["./marrow", "add", "menu", "suspense", "markdown"], small, env)
 holds("an app with no component gets them, and the libraries they stand on", menu.code === 0 && ["prim", "async", "motion", "md"].every((p) => read(join(small, "package.blood")).includes(`name: "${p}"`)), menu.out)
@@ -147,7 +147,7 @@ host.kill()
 const down = ran(["./marrow", "add"], small, { ...env, MARROW_KIT: `http://127.0.0.1:${port}` })
 holds("a host that is down is a reason to try again", down.code === 4 && down.out.includes("next: the same command again"), down.out)
 
-// Apps that marrow never saw: no init, no ./marrow, no ship.blood. The installed marrow finds the app's folder and asks this.
+// Apps that marrow never saw: no init, no ./marrow, no marrow.json. The installed marrow finds the app's folder and asks this.
 const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
 const ui = "blood pkg add ui --allow-ffi --allow-callback=blood_ui_live_relayout_cb && blood pkg add ui.app --allow-ffi"
 /** A program of blood new at `where`, with no window, on MarrowKit's Blood where no workspace says which. */
@@ -189,7 +189,7 @@ const stale = marrow(hand, "add", "button")
 delete env.PATH
 holds("an app on another Blood is told so, and nothing is changed", stale.code === 2 && stale.out.includes(`made with Blood ${pin}, and this app runs 0.0.25`) && stale.out.includes(`next: blood toolchain use ${pin}`) && !existsSync(join(hand, "kit")), stale.out)
 const first = marrow(hand, "add", "button", "dialog")
-holds("an app of blood new gets components", first.code === 0 && read(join(hand, "kit/button.blood")).startsWith("namespace by_hand\n") && !existsSync(join(hand, "ship.blood")), first.out)
+holds("an app of blood new gets components", first.code === 0 && read(join(hand, "kit/button.blood")).startsWith("namespace by_hand\n") && !existsSync(join(hand, "marrow.json")), first.out)
 holds("they are of the commit marrow is of", read(join(hand, "package.lock")).includes(rev))
 holds("what only a person can put in is said", first.out.includes("Once, by hand: open the window with the kit's run") && first.out.includes("App {}, draw, update)") && existsSync(join(hand, "kit/run.blood")), first.out)
 run(["blood", "check"], hand, env)
@@ -248,5 +248,5 @@ holds("a folder with no app is told so", empty.code === 2 && empty.out.includes(
 holds("the list is there without an app", marrow(join(tmp, "nothing"), "add").out.includes("  dialog "))
 
 const out = marrow(tmp, "build")
-holds("what needs a project says so", out.code === 2 && out.out.includes("next: marrow new <folder>"), out.out)
+holds("what needs a project says so", out.code === 2 && out.out.includes("there is no app here"), out.out)
 done("an app that begins with marrow new")

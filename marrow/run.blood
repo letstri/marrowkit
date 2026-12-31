@@ -1,21 +1,12 @@
 namespace marrow
 
-// The command line: `run` is what an app's ship.blood calls, `run_command` reads the command and
+// The command line of an app: `run_command` reads the command and
 // calls the function that does it. The commands whose work is short are here too: `config`
 // and `build` as a whole. The rest are in build.blood, mac_sign.blood and mac_package.blood (macOS), doctor.blood, linux.blood, key.blood, feed.blood,
 // pack.blood, add.blood and ci.blood; what needs no project, in outside.blood.
 //
 // A command that cannot go on fails with a `Stop`: a sentence, an exit code, and where it
-// helps, the command to run next. `run` prints it.
-
-/// The whole tool: reads the command line and does what it says with app. An app calls it from
-/// a main of its own, in ship.blood.
-/// `app`: the description, as ship.blood has it.
-pub fn run(app: App) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
-    let args = std.os.args()
-    let verb = if args.is_empty() { "help" } else { args[0].clone() }
-    ended(verb, try { run_command(app, verb, args)?; 0u8 } catch { s => stopped(args, s) })
-}
+// helps, the command to run next. `outside` (outside.blood), which all begins with, prints it.
 
 /// Tells how a command ended, and gives its code.
 priv fn ended(verb: str, code: u8) -> u8 needs { std.sys.Fs, std.sys.Env } {
@@ -58,15 +49,10 @@ priv fn check_flag_values(args: Vec<str>) fails { Stop } {
 ///    cheaper to make before anything is built;
 /// 3. the command itself.
 priv fn run_command(
-    described: App,
+    app: App,
     verb: str,
     args: Vec<str>,
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let app = described.clone()
-    if helped(args, false) is .Some(text) { return say(text) }
-    check_flag_values(args)?
-    if !flag_value(args, "--channel").is_empty() { app.channel = flag_value(args, "--channel") }
-
     if verb == "doctor" { return doctor_command(app, args)? }
     if verb == "tools" { return tools(target_system(args)? == .Mac)? }
 
@@ -119,7 +105,6 @@ priv fn run_command(
             let file = write_workflow(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/workflow", args.contains("--force"))?
             workflow_next(c.dir, file, app.systems)
         },
-        "add" => add(c, "")?,
         "launcher" => {
             write_launcher(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
             say("wrote ${c.dir}/marrow")
@@ -263,17 +248,15 @@ priv fn package_mac(
 priv fn require_system(app: App, c: Ctx) fails { Stop } {
     let here = c.makes
     if app.systems.contains(here) { return }
-    let field = in_ship(here)
+    let all = app.systems.clone()
+    all.push(here)
     let name = match here { .Mac => "macOS", .Linux => "Linux", .Windows => "Windows" }
     fail Stop {
-        why: "ship.blood does not say that this app is for $name",
+        why: "marrow.json does not say that this app is for $name",
         code: 2,
-        next: "add it there: systems: [${std.text.join(app.systems.map(|s| in_ship(s)), ", ")}, $field]",
+        next: "add it there: \"systems\": [${std.text.join(all.map(|s| std.json.encode(s.name())), ", ")}]",
     }
 }
-
-/// A system as ship.blood writes it.
-priv fn in_ship(s: System) -> str { match s { .Mac => ".Mac", .Linux => ".Linux", .Windows => ".Windows" } }
 
 /// What a release is made of, the feed's signature apart.
 priv fn release_files(app: App, f: Facts) -> Vec<str> {
@@ -293,10 +276,10 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
             say("NOT SIGNED: people can open these, but no installed app takes them as an update, and there is no proof of who made them. ./marrow key makes a key, once; then ./marrow seal.")
         } else {
             say("Signed with ${who}: installed apps take it from nobody else.")
-            if app.base_url.is_empty() {
-                say("It will not update itself: ship.blood gives no base_url, the https folder of any host of yours.")
+            if app.updates.is_empty() {
+                say("It will not update itself: marrow.json says neither \"release\", its id at MarrowKit Release, nor \"updates\", a folder of yours over https.")
             } else {
-                say("For apps already installed: put the AppImage, ${names[3]} and ${names[3]}.sig where ${app.base_url} serves them, the last two last. A .deb is updated by a newer .deb.")
+                say("For apps already installed: put the AppImage, ${names[3]} and ${names[3]}.sig where ${app.updates} serves them, the last two last. A .deb is updated by a newer .deb.")
             }
         }
         return
@@ -310,9 +293,9 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
     } else {
         say("Signed as ${who}, notarized and stapled: it opens on any Mac it supports.")
     }
-    if who != "-" && !app.base_url.is_empty() {
-        say("For apps already installed: put the zip, the dmg, ${feed_name(app, f)} and ${feed_name(app, f)}.sig where ${app.base_url} serves them, the last two last.")
-    } else if who != "-" { say("It will not update itself: ship.blood gives no base_url, the https folder of any host of yours.") }
+    if who != "-" && !app.updates.is_empty() {
+        say("For apps already installed: put the zip, the dmg, ${feed_name(app, f)} and ${feed_name(app, f)}.sig where ${app.updates} serves them, the last two last.")
+    } else if who != "-" { say("It will not update itself: marrow.json says neither \"release\", its id at MarrowKit Release, nor \"updates\", a folder of yours over https.") }
 }
 
 priv fn config(app: App, c: Ctx, plan: Signing) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {

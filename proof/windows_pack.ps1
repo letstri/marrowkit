@@ -4,13 +4,13 @@
 # Two builds packed, and the one that marrow workflow writes for GitHub, a step of it after another, on a machine of the kind it asks for.
 function Pack-Part {
   . Stand-Tree
-  $ship = Join-Path $at 'ship.blood'
+  $ship = Join-Path $at 'marrow.json'
   $manifest = Get-Content -Raw (Join-Path $at 'package.blood')
   $git = { git -c user.name=proof -c user.email=proof@localhost @args }
   "dist/`nbuild/`n.blood/`n" | Set-Content (Join-Path $tree '.gitignore') -NoNewline
   Step 'the stand-in is a repository' { git init -q -b main .; git config core.autocrlf false; git config core.safecrlf false } $tree
   Step 'its ./marrow is a program on every system' {
-    blood run stand.ship.main -- launcher
+    blood run boot.main -- launcher
     if ($LASTEXITCODE) { throw 'it was not written' }
     git add -A $tree; & $git commit -qm 'the stand-in'
     Is 'its mode in git' ((git ls-files -s marrow) -split ' ')[0] '100755'
@@ -19,7 +19,7 @@ function Pack-Part {
     $to = Join-Path $env:RUNNER_TEMP "packed-$($r[0])"
     $manifest -replace 'version: "0.1.0"', "version: `"$($r[1])`"" | Set-Content (Join-Path $at 'package.blood') -NoNewline
     Step "pack $($r[1]), build $($r[0])" {
-      blood run stand.ship.main -- pack --json --build-number $r[0] --dist ($to -replace '\\', '/') | Tee-Object -Variable told
+      blood run boot.main -- pack --json --build-number $r[0] --dist ($to -replace '\\', '/') | Tee-Object -Variable told
       if ($LASTEXITCODE) { throw 'it did not pack' }
       $last = $told | Select-Object -Last 1 | ConvertFrom-Json
       Is 'the last line says where' "$($last.ok) $($last.target) $($last.folder)" "True windows-x64 $($to -replace '\\', '/')/packed/windows-x64"
@@ -32,16 +32,16 @@ function Pack-Part {
   }
   Copy-Item $key (Join-Path $out 'stand.pem')
   $plain = Get-Content -Raw $ship
-  $plain.Replace('schemes:', "windows: marrow.Windows { certificate: true },`n            schemes:") | Set-Content $ship -NoNewline
+  $plain.Replace('"schemes"', '"windows": { "certificate": true }, "schemes"') | Set-Content $ship -NoNewline
   Step 'a packed build is refused where releases have a certificate' {
-    $said = (blood run stand.ship.main -- pack 2>&1 | Out-String); $code = $LASTEXITCODE; $global:LASTEXITCODE = 0
+    $said = (blood run boot.main -- pack 2>&1 | Out-String); $code = $LASTEXITCODE; $global:LASTEXITCODE = 0
     if ($code -ne 2 -or $said -notlike '*a packed build gets none yet*') { throw "exit ${code}: $said" }
     'refused'
   } $at 15
   $plain | Set-Content $ship -NoNewline; $manifest | Set-Content (Join-Path $at 'package.blood') -NoNewline
 
   Step 'marrow workflow writes what Windows needs' {
-    blood run stand.ship.main -- workflow
+    blood run boot.main -- workflow
     Is 'its files' ((Get-ChildItem (Join-Path $tree '.github') -Recurse -File | Sort-Object Name).Name -join ' ') 'build.yml install-windows.ps1'
     git add -A; & $git commit -qm 'the workflow'
   } $at 15

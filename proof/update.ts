@@ -76,8 +76,8 @@ const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/d/
 // ---- Two releases, made by marrow as a maker makes them
 
 const tree = stand()
-const text = read(join(tree, "ship.blood")).replace("https://example.com/stand/", () => base).replace('channel: "beta"', 'channel: "latest"')
-writeFileSync(join(tree, "ship.blood"), text)
+const text = read(join(tree, "marrow.json")).replace("https://example.com/stand/", () => base)
+writeFileSync(join(tree, "marrow.json"), text)
 // Made on Linux it is signed with the same certificate, so what one system signed and what the other did meet all the way below.
 const by = elsewhere ? [] : ["--identity", "Stand-in Maker", "--keychain", keychain]
 const signedHere = (...words: string[]) => released([...words, ...by, "--no-timestamp"], tree, join(tmp, "maker.p12"))

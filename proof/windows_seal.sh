@@ -19,7 +19,7 @@ chmod 600 other.pem
 refused() { what=$1 says=$2; shift 2; if said=$(marrow-seal feeds --json "$@" 2>&1); then echo "$what was taken"; exit 1; fi; case $said in *"$says"*) echo "refused: $what" ;; *) echo "$what: $said"; exit 1 ;; esac; }
 for n in 41 42; do
   tar -xf $n/app.tar -C $n
-  refused "a key that the app does not name" "ship.blood has to name the key" --in $n --key other.pem
+  refused "a key that the app does not name" "marrow.json has to name the key" --in $n --key other.pem
   # Twice over, since a service that lost its answer asks again.
   for i in 1 2; do marrow-seal feeds --in $n --key stand.pem --json; done
   (cd $n/out && sha256sum -c SHA256SUMS-windows-x64.txt && ls -l)

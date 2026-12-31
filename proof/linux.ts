@@ -29,31 +29,21 @@ const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/d/
 // ---- The stand-in, for Linux
 
 const tree = join(tmp, "tree"), app = join(tree, "stand")
-for (const p of ["native", "marrow", "updater", "seal"]) cpSync(join(root, p), join(tree, p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
+for (const p of ["native", "marrow", "updater", "seal", "boot"]) cpSync(join(root, p), join(tree, p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
 cpSync(join(root, "proof/stand"), app, { recursive: true })
-writeFileSync(join(tree, "workspace.blood"), 'Workspace {\n    members: ["native", "marrow", "updater", "seal", "stand"]\n    ' + /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0] + "\n}\n")
+writeFileSync(join(tree, "workspace.blood"), 'Workspace {\n    members: ["native", "marrow", "updater", "seal", "boot", "stand"]\n    ' + /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0] + "\n}\n")
 copyFileSync(join(root, "examples/tasks/icon.png"), join(app, "icon.png"))
-const ship = (systems: string) => writeFileSync(join(app, "ship.blood"), `namespace stand.ship
-
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        marrow.run(marrow.App {
-            name: "Stand In"
-            id: "${ID}"
-            systems: [${systems}]
-            icon: "icon.png"
-            resources: [marrow.Res { from: "LICENCE" }, marrow.Res { from: "art/**/*.txt", to: "pictures" }]
-            helpers: [marrow.Helper { name: "stand-sync", entry: "stand.sync.main" }]
-            schemes: ["stand-in"]
-            documents: [marrow.Document { name: "Stand", extensions: ["stand"], uti: "com.example.stand-in.stand" }]
-            base_url: "${base}"
-        })
-    }
-}
-`)
-ship(".Mac")
+const ship = (systems: string[]) => writeFileSync(join(app, "marrow.json"), JSON.stringify({
+  name: "Stand In", id: ID, systems, icon: "icon.png",
+  resources: [{ from: "LICENCE" }, { from: "art/**/*.txt", to: "pictures" }],
+  helpers: [{ name: "stand-sync", entry: "stand.sync.main" }],
+  schemes: ["stand-in"],
+  documents: [{ name: "Stand", extensions: ["stand"], type: "com.example.stand-in.stand" }],
+  updates: base,
+}, null, 2) + "\n")
+ship(["mac"])
 run(["blood", "pkg", "lock"], tree)
-run(["blood", "run", "stand.ship.main", "--", "launcher"], app)
+run(["blood", "run", "boot.main", "--", "launcher"], app)
 const marrow = (...words: string[]) => ran(["./marrow", ...words], app)
 const must = (...words: string[]) => { const r = marrow(...words); if (r.code) throw new Error(words.join(" ") + "\n" + r.out); return r.out }
 
@@ -61,7 +51,7 @@ const must = (...words: string[]) => { const r = marrow(...words); if (r.code) t
   const r = marrow("build")
   holds("an app that is for macOS alone is not built here, and the line to write is said", r.code === 2 && r.out.includes("systems: [.Mac, .Linux]"), r.out)
 }
-ship(".Mac, .Linux")
+ship(["mac", "linux"])
 {
   const r = marrow("build")
   holds("an app that updates itself is not released with no key", r.code === 2 && r.out.includes("./marrow key"), r.out)
@@ -72,14 +62,14 @@ process.env.XDG_CONFIG_HOME = join(tmp, "home/.config")
   const said = must("key")
   holds("the key is made in a file of the maker's alone", (statSync(key).mode & 0o777) === 0o600, said)
   holds("what it is for is said, and it is not shown", said.includes("Keep a copy") && !said.includes(read(key).split("\n")[1]), said)
-  const text = read(join(app, "ship.blood"))
-  holds("its public half is in ship.blood", /linux: marrow\.Linux \{ key: "[^"]{44}" \}/.test(text), text)
+  const text = read(join(app, "marrow.json"))
+  holds("its public half is in marrow.json", /"key": "[^"]{44}"/.test(text), text)
   const once = read(key)
   must("key")
-  same("a second time nothing is made anew", [read(key), read(join(app, "ship.blood"))], [once, text])
+  same("a second time nothing is made anew", [read(key), read(join(app, "marrow.json"))], [once, text])
   renameSync(key, key + ".away")
   const r = marrow("key")
-  holds("with the key away none is made in its place", r.code === 2 && r.out.includes("linux.key"), r.out)
+  holds("with the key away none is made in its place", r.code === 2 && r.out.includes('take "key" out'), r.out)
   renameSync(key + ".away", key)
 }
 const maker = createPrivateKey(read(key)), other = generateKeyPairSync("ed25519").privateKey
@@ -110,7 +100,7 @@ const two = release("42", "0.1.1", "--notes", "notes.txt", "--rollout", "steps",
   const theirs = join(tmp, "other.pem")
   writeFileSync(theirs, other.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 })
   const wrong = marrow("seal", "--dist", two, "--key", theirs)
-  holds("another's key does not sign", wrong.code === 2 && wrong.out.includes("is not the key ship.blood names"), wrong.out)
+  holds("another's key does not sign", wrong.code === 2 && wrong.out.includes("is not the key marrow.json names"), wrong.out)
   must("seal", "--dist", two)
   const before = readFileSync(join(two, imageName("0.1.1")))
   must("seal", "--dist", two)
@@ -128,7 +118,7 @@ const two = release("42", "0.1.1", "--notes", "notes.txt", "--rollout", "steps",
   same("the plan of a Linux build", [plan.target, plan.app, plan.dmg, plan.sign, plan.files, plan.commit, plan.isClean, plan.minOs], [target, null, null, [], [imageName("0.1.1"), debName("0.1.1")], null, false, JSON.parse(read(join(two, FEED))).min_os])
   const seal = (...words: string[]) => ran([join(tmp, "marrow-seal"), ...words])
   const last = (r: { out: string }) => JSON.parse(r.out.trim().split("\n").at(-1)!)
-  holds("the key's public half is the one in ship.blood", read(join(app, "ship.blood")).includes('key: "' + seal("public", "--key", key).out.trim() + '"'))
+  holds("the key's public half is the one in marrow.json", read(join(app, "marrow.json")).includes('"key": "' + seal("public", "--key", key).out.trim() + '"'))
   chmodSync(key, 0o644)
   const open = seal("feeds", "--in", from, "--key", key, "--json")
   holds("a key others can read is not used there either", open.code === 2 && last(open).error.includes("can be read by others"), open.out)

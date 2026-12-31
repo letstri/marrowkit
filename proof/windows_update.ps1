@@ -39,34 +39,28 @@ function Stand-Tree {
   $served = Join-Path $env:RUNNER_TEMP 'stand-served'
   $key = Join-Path $env:RUNNER_TEMP 'stand.pem'
   New-Item -ItemType Directory -Force $tree, (Join-Path $env:HOME 'stand'), $served | Out-Null
-  foreach ($p in 'native', 'updater', 'marrow') { Copy-Item (Join-Path $root $p) $tree -Recurse }
+  foreach ($p in 'native', 'updater', 'marrow', 'boot') { Copy-Item (Join-Path $root $p) $tree -Recurse }
   Copy-Item (Join-Path $root 'proof/stand') $tree -Recurse
   $at = Join-Path $tree 'stand'
   Get-ChildItem $tree -Recurse -Filter '*_tests.blood' | Remove-Item
-  "Workspace {`n    members: [`"native`", `"updater`", `"marrow`", `"stand`"]`n    toolchain: `"$pinned`"`n}`n" | Set-Content (Join-Path $tree 'workspace.blood') -NoNewline
+  "Workspace {`n    members: [`"native`", `"updater`", `"marrow`", `"boot`", `"stand`"]`n    toolchain: `"$pinned`"`n}`n" | Set-Content (Join-Path $tree 'workspace.blood') -NoNewline
   New-Item -ItemType Directory -Force (Join-Path $at 'art/ü') | Out-Null
   'a name that is not ASCII' | Set-Content (Join-Path $at 'art/ü/Größe 見本.txt')
   @"
-namespace stand.ship
-
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        marrow.run(marrow.App {
-            name: "Stand In",
-            id: "$id",
-            systems: [.Windows],
-            copyright: "Copyright 2026 A & B",
-            resources: [marrow.Res { from: "art", to: "art" }, marrow.Res { from: "behaviour" }],
-            schemes: ["stand-in"],
-            documents: [marrow.Document { name: "Stand", extensions: ["stand"], uti: "$id.stand" }],
-            base_url: "http://127.0.0.1:$port/",
-        })
-    }
+{
+  "name": "Stand In",
+  "id": "$id",
+  "systems": ["windows"],
+  "copyright": "Copyright 2026 A & B",
+  "resources": [{ "from": "art", "to": "art" }, { "from": "behaviour" }],
+  "schemes": ["stand-in"],
+  "documents": [{ "name": "Stand", "extensions": ["stand"], "type": "$id.stand" }],
+  "updates": "http://127.0.0.1:$port/"
 }
-"@ | Set-Content (Join-Path $at 'ship.blood')
+"@ | Set-Content (Join-Path $at 'marrow.json')
   'well' | Set-Content (Join-Path $at 'behaviour') -NoNewline
   Step 'lock' { blood pkg lock } $tree
-  Step 'a key' { blood run stand.ship.main -- key --key ($key -replace '\\', '/'); Get-Content ship.blood | Select-String 'key:' } $at
+  Step 'a key' { blood run boot.main -- key --key ($key -replace '\\', '/'); Get-Content marrow.json | Select-String '"key"' } $at
 }
 
 function Update {
@@ -77,7 +71,7 @@ function Update {
     $dist = Join-Path $env:RUNNER_TEMP "stand-$number"
     $manifest -replace 'version: "0.1.0"', "version: `"$version`"" | Set-Content (Join-Path $at 'package.blood') -NoNewline
     $how | Set-Content (Join-Path $at 'behaviour') -NoNewline
-    Step "release $version, build $number, which is $how" { blood run stand.ship.main -- build --build-number $number --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/'); Get-ChildItem $dist | ForEach-Object { '{0,9} {1}' -f $_.Length, $_.Name } } $at 15
+    Step "release $version, build $number, which is $how" { blood run boot.main -- build --build-number $number --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/'); Get-ChildItem $dist | ForEach-Object { '{0,9} {1}' -f $_.Length, $_.Name } } $at 15
   }
   Release '41' '0.1.0'; Release '42' '0.1.1'; Release '43' '0.1.2' 'crash'; Release '48' '0.1.2' 'fall'; Release '44' '0.1.3'
   Step 'the zip has every file by its name' {
@@ -161,7 +155,7 @@ function Update {
   }
   Step 'the maker goes back' {
     $back = Join-Path $env:RUNNER_TEMP 'stand-back'
-    blood run stand.ship.main -- withdraw 44 --to "$($of['42'] -replace '\\', '/')/$feed" --from "$($of['44'] -replace '\\', '/')/$feed" --dist ($back -replace '\\', '/') --key ($key -replace '\\', '/') --build-number 44
+    blood run boot.main -- withdraw 44 --to "$($of['42'] -replace '\\', '/')/$feed" --from "$($of['44'] -replace '\\', '/')/$feed" --dist ($back -replace '\\', '/') --key ($key -replace '\\', '/') --build-number 44
     if ($LASTEXITCODE) { throw 'no feed' }
     Copy-Item "$back/$feed", "$back/$feed.sig" $served -Force
     Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.1 is back in place of this one'; Do-Word 'restart'; Says '0.1.1 starts'; Is 'build' (Build-Of) 42; Settled; Quit-App
@@ -201,17 +195,17 @@ function Update {
   $trusted = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine'); $trusted.Open('ReadWrite'); $trusted.Add($cert); $trusted.Close()
   $signer = Join-Path $env:RUNNER_TEMP 'a signer.ps1'
   "param(`$file)`n`$s = Set-AuthenticodeSignature -LiteralPath `$file -HashAlgorithm SHA256 -Certificate (Get-Item Cert:\CurrentUser\My\$($cert.Thumbprint))`nif (`$s.Status -ne 'Valid') { `$s.StatusMessage; exit 1 }" | Set-Content $signer
-  $by = $signer -replace '\\', '/'; $ship = Join-Path $at 'ship.blood'; $plain = Get-Content -Raw $ship; $certain = $plain.Replace('copyright: "Copy', "windows: marrow.Windows { certificate: true },`n            copyright: `"Copy")
+  $by = $signer -replace '\\', '/'; $ship = Join-Path $at 'marrow.json'; $plain = Get-Content -Raw $ship; $certain = $plain.Replace('"copyright"', '"windows": { "certificate": true }, "copyright"')
   foreach ($n in 45..47) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
   # A build that has to be refused, by what it says, with nothing made.
   function Refused([string]$with, [string]$wants) {
     $env:MARROW_WINDOWS_SIGNER = $with; $dist = Join-Path $env:RUNNER_TEMP 'stand-refused'
-    $said = (blood run stand.ship.main -- build --build-number 48 --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/') 2>&1 | Out-String) -replace '\s+', ' '; $code = $LASTEXITCODE
+    $said = (blood run boot.main -- build --build-number 48 --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/') 2>&1 | Out-String) -replace '\s+', ' '; $code = $LASTEXITCODE
     $env:MARROW_WINDOWS_SIGNER = ''; $global:LASTEXITCODE = 0; $said
     if ($code -eq 0 -or $said -notlike "*$wants*") { throw "exit $code, and it should say: $wants" }
     Is 'an installer or a feed was made' (@(Get-ChildItem $dist -File -ErrorAction Ignore | Where-Object Extension -In '.exe', '.json').Count) 0
   }
-  Step 'a certificate that ship.blood does not know of is asked about' { Refused $by 'ship.blood does not say' } $at 15
+  Step 'a certificate that marrow.json does not know of is asked about' { Refused $by 'marrow.json does not say' } $at 15
   $certain | Set-Content $ship -NoNewline
   Step 'a certificate that is gone is asked about, and no unsigned release is made' { Refused '' 'MARROW_WINDOWS_SIGNER is not set' } $at 15
   $idle = Join-Path $env:RUNNER_TEMP 'idle.ps1'; 'param($file) exit 0' | Set-Content $idle
@@ -222,7 +216,7 @@ function Update {
   $env:MARROW_WINDOWS_SIGNER = $by; Release '45' '0.1.4'; Release '46' '0.1.5'; $env:MARROW_WINDOWS_SIGNER = ''
   $plain | Set-Content $ship -NoNewline; Release '47' '0.1.6'
   function Whose { $s = Get-AuthenticodeSignature (Join-Path $current 'stand.exe'); if ($s.SignerCertificate) { "$($s.Status) $($s.SignerCertificate.Subject)" } else { "$($s.Status)" } }
-  Step 'an unsigned copy updates to a signed one, that to the next, and to an unsigned one only when ship.blood was changed' {
+  Step 'an unsigned copy updates to a signed one, that to the next, and to an unsigned one only when marrow.json was changed' {
     $r = Start-Process (& $setup '44') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0; Is 'installed' (Whose) 'NotSigned'
     foreach ($to in @('45', '0.1.4', 'Valid CN=A maker for a test'), @('46', '0.1.5', 'Valid CN=A maker for a test'), @('47', '0.1.6', 'NotSigned')) {
       Serve $of[$to[0]]; Afresh; Open-App; Do-Word 'check'; Says "Version $($to[1]) is ready"; Do-Word 'restart'; Says "$($to[1]) starts"

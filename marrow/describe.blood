@@ -1,0 +1,275 @@
+namespace marrow
+
+// marrow.json, read: `described` gives the `App` in an app's folder. Its text is first held against the schema (schema.blood, which is
+// made of `App` itself), so that every field that is misspelt or of another kind is told by its name and line, all at once. What a
+// value may be is said by `problems` (app.blood) once a command needs it. `line_of` and `with_key` find a field in the text.
+//
+// It is plain JSON, with no comments: whatever reads JSON reads it, and an editor shows what each field is.
+
+/// The file an app is described in.
+priv const DESCRIPTION: str = "marrow.json"
+
+/// Where MarrowKit Release serves an app's updates, its id and a slash under it.
+priv const RELEASES: str = "https://dl.marrowkit.com/d/"
+
+/// The text of a new app's marrow.json.
+fn description_of(name: str, id: str, systems: Vec<System>) -> str {
+    let list = std.text.join(systems.map(|s| std.json.encode(s.name())), ", ")
+    "{\n  \"$$schema\": \"$SCHEMA_URL\",\n  \"name\": ${std.json.encode(name)},\n  \"id\": ${std.json.encode(id)},\n  \"systems\": [$list]\n}\n"
+}
+
+/// The description of the app in `dir`, with the address its updates are served from. Stops at what no command could go on with.
+priv fn described(dir: str) -> App needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    if !exists("$dir/$DESCRIPTION") {
+        if exists("$dir/ship.blood") {
+            fail Stop { why: "this app is described in ship.blood, which marrow reads no more: $DESCRIPTION says the same", code: 2, next: "write it, then delete ship.blood: https://marrowkit.com/marrow#marrow-json" }
+        }
+        fail Stop { why: "there is no app here: no $DESCRIPTION, which says what one is", code: 2, next: "marrow init gives it to an app you have, marrow new <folder> makes a new one" }
+    }
+    let text = read("$dir/$DESCRIPTION")?
+    match app_in(text) {
+        .Ok(app) => app,
+        .Err(found) => {
+            report_problems(text, found)?
+            fail Stop { why: "$DESCRIPTION cannot be read", code: 2 }
+        },
+    }
+}
+
+/// The application `text` describes, or what is wrong with how it is written.
+fn app_in(text: str) -> Result<App, Vec<(str, Why)>> {
+    let v = try { std.json.Value.parse(text)? } catch { b => return .Err([("", .Said(not_json(text, b.at)))]) }
+    let rules = try { std.json.Value.parse(SCHEMA)? } catch { std.json.Bad { .. } => return .Err([("", .Said("marrow's own schema cannot be read"))]) }
+    let out: Vec<(str, Why)> = []
+    fits(v, rules, "", mut out)
+    if !out.is_empty() { return .Err(out) }
+    let app = try { std.json.decode<App>(text)? } catch { b => return .Err([("", .Said(b.format()))]) }
+    if !app.release.is_empty() {
+        if !app.updates.is_empty() { return .Err([("updates", .Said("\"release\" says already where updates come from, MarrowKit Release: take one of the two out"))]) }
+        if !is_release(app.release) { return .Err([("release", .Said("it is the app's id at MarrowKit Release, twelve letters and digits: marrow apps add writes it here"))]) }
+        app.updates = "$RELEASES${app.release}/"
+    }
+    .Ok(app)
+}
+
+/// Whether s is an app's id at MarrowKit Release.
+priv fn is_release(s: str) -> bool { s.len() == 12 && lower(s.byte(0)) && std.bytes.of_str(s).all(|b| lower(b) || digit(b)) }
+
+/// Why text is no JSON, by what stands at the byte where reading stopped.
+priv fn not_json(text: str, stopped: u64) -> str {
+    let at = after_space(text, std.num.min(stopped, text.len()))
+    if at >= text.len() { return "the file ends before what it began does: a bracket or a quote is missing" }
+    let mark = text.byte(at)
+    let before = text[0..at].trim_end()
+    if mark == 47 { return "JSON has no comments: take it out" }
+    if (mark == 125 || mark == 93) && before.ends_with(",") { return "take out the comma before this bracket: nothing follows it" }
+    if mark == 39 { return "a text stands in double quotes" }
+    if mark == 34 { return "a comma is missing before this" }
+    "this is no JSON"
+}
+
+/// The texts a rule of the schema has under `key`: a list of them, or one alone.
+priv fn texts(rule: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match rule.get_view(key) {
+        .Some(v) => match v {
+            .List { items } => for i in 0..items.len() { out.push(items[i].as_str() ?? "") },
+            .Str { value } => out.push(value.clone()),
+            _ => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+/// The names of the fields of an object.
+priv fn keys_of(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .Object { keys, .. } { for i in 0..keys.len() { out.push(keys[i].clone()) } }
+    out
+}
+
+/// Holds v, which stands at the path `at`, against a rule of the schema, as far as marrow's own schema goes.
+priv fn fits(v: std.json.Value, rule: std.json.Value, at: str, mut out: Vec<(str, Why)>) {
+    let kinds = texts(rule, "type")
+    let is = match v {
+        .Bool { .. } => "boolean",
+        .Number { value } => if (std.num.parse_u64(value.text) ?? std.u64.MAX) < std.u64.MAX { "integer" } else { "number" },
+        .Str { .. } => "string",
+        .List { .. } => "array",
+        .Object { .. } => "object",
+        .Null => "null",
+    }
+    if !kinds.contains(is) {
+        report(mut out, at, "it is ${std.text.join(kinds.map(|k| in_words(k)), ", or ")}")
+        return
+    }
+    match v {
+        .Str { value } => {
+            let these = texts(rule, "enum")
+            if !these.is_empty() && !these.contains(value) { out.push((at.clone(), .NotOf { these })) }
+        },
+        .List { items } => if rule.get_view("items") is .Some(each) { for i in 0..items.len() { fits(items[i], each, "$at[$i]", mut out) } },
+        .Object { keys, values } => {
+            let said: Vec<str> = []
+            for i in 0..keys.len() {
+                let key = keys[i].clone()
+                let twice = said.contains(key)
+                said.push(key.clone())
+                // Names of Apple's, each with what may be said of it, or fields of ours.
+                let .Some(all) = rule.get_view("properties") else {
+                    if twice { report(mut out, keyed(at, key), "it is said twice") }
+                    if rule.get_view("additionalProperties") is .Some(each) { fits(values[i], each, keyed(at, key), mut out) }
+                    continue
+                }
+                let path = below(at, key)
+                if twice { report(mut out, path, "it is said twice") }
+                if all.get_view(key) is .Some(own) { fits(values[i], own, path, mut out) } else {
+                    let known = keys_of(all)
+                    let near = nearest(key.lower(), known)
+                    report(mut out, path, if path == "version" {
+                        "the version stands in package.blood"
+                    } else if near.is_empty() {
+                        "there is no such field, or it is newer than this app's marrow, which blood pkg update brings. There are: ${std.text.join(known, ", ")}"
+                    } else {
+                        "there is no such field: is it \"$near\"?"
+                    })
+                }
+            }
+            for key in texts(rule, "required") { if !said.contains(key) { out.push((below(at, key), .Needed)) } }
+        },
+        _ => {},
+    }
+}
+
+priv fn below(at: str, key: str) -> str { if at.is_empty() { key.clone() } else { "$at.$key" } }
+
+/// A kind of JSON as a person says it.
+priv fn in_words(kind: str) -> str {
+    match kind {
+        "boolean" => "true or false",
+        "integer" => "a whole number, with no quotes",
+        "string" => "a text, in double quotes",
+        "array" => "a list, in [ ]",
+        "object" => "fields, in { }",
+        x => x.clone(),
+    }
+}
+
+// Where in the text a field stands. The text is JSON, or a mistake in it was told before.
+
+priv fn after_space(text: str, from: u64) -> u64 {
+    let i = from
+    while i < text.len() && text.byte(i) <= 32 { i += 1 }
+    i
+}
+
+/// The byte after the value that begins at `from`.
+priv fn after_value(text: str, from: u64) -> u64 {
+    let depth = 0u64
+    let i = from
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 34 {
+            i += 1
+            while i < text.len() && text.byte(i) != 34 { i += if text.byte(i) == 92 { 2u64 } else { 1u64 } }
+        } else if b == 123 || b == 91 {
+            depth += 1
+        } else if b == 125 || b == 93 {
+            if depth == 0 { return i }
+            depth -= 1
+        } else if depth == 0 && (b == 44 || b <= 32) { return i } else {
+            i += 1
+            continue
+        }
+        i += 1
+        if depth == 0 { return std.num.min(i, text.len()) }
+    }
+    text.len()
+}
+
+/// Where a member's name and its value begin.
+@derive(Copy)
+priv struct Place { name: u64, value: u64 }
+
+/// The members of the object, or the items of the list, that opens at `open`; an item is its own name.
+priv fn places(text: str, open: u64) -> Vec<Place> {
+    let out: Vec<Place> = []
+    if open >= text.len() || !(text.byte(open) == 123 || text.byte(open) == 91) { return out }
+    let i = after_space(text, open + 1)
+    while i < text.len() && text.byte(i) != 125 && text.byte(i) != 93 {
+        let value = if text.byte(open) == 123 { after_space(text, after_space(text, after_value(text, i)) + 1) } else { i }
+        out.push(Place { name: i, value })
+        i = after_space(text, after_value(text, value))
+        if i < text.len() && text.byte(i) == 44 { i = after_space(text, i + 1) }
+    }
+    out
+}
+
+priv fn member(text: str, open: u64, name: str) -> Option<Place> {
+    let quoted = std.json.encode(name)
+    // The last, as what is said twice is a mistake by its second.
+    let found: Option<Place> = .None
+    for p in places(text, open) { if text[p.name..text.len()].starts_with(quoted) { found = .Some(p) } }
+    found
+}
+
+/// A path cut into its names and numbers: `helpers[0].entitlements["com.a.b"]` is helpers, 0, entitlements, com.a.b. A number is `.Err`.
+priv fn steps_of(path: str) -> Vec<Result<str, u64>> {
+    let out: Vec<Result<str, u64>> = []
+    let i = 0u64
+    while i < path.len() {
+        let rest = path[i..path.len()]
+        if rest.starts_with("[\"") {
+            let end = after_value(path, i + 1)
+            out.push(.Ok(std.json.decode<str>(path[i + 1..end]) ?? ""))
+            i = end + 1
+        } else if rest.starts_with("[") {
+            let end = rest.find("]") ?? return out
+            out.push(.Err(std.num.parse_u64(rest[1..end].clone()) ?? 0))
+            i += end + 1
+        } else {
+            if rest.starts_with(".") { i += 1 }
+            let from = i
+            while i < path.len() && path.byte(i) != 46 && path.byte(i) != 91 { i += 1 }
+            out.push(.Ok(path[from..i].clone()))
+        }
+    }
+    out
+}
+
+/// The 1-based line of marrow.json's text that says what `path` names: "id", "schemes[1]", "helpers[0].entry",
+/// `usage["NSCameraUsageDescription"]`. When the text has not all of the path, the line of what it does have.
+fn line_of(text: str, path: str) -> u64 {
+    let at = after_space(text, 0)
+    // About no field, but the text: where it stops being JSON.
+    if path.is_empty() { return line_at(text, try { let _ = std.json.Value.parse(text)?; at } catch { b => after_space(text, b.at) }) }
+    let open = at
+    for step in steps_of(path) {
+        let place = match step {
+            .Ok(name) => member(text, open, name) ?? break,
+            .Err(n) => places(text, open).get(n) ?? break,
+        }
+        at = place.name
+        open = place.value
+    }
+    line_at(text, at)
+}
+
+priv fn line_at(text: str, at: u64) -> u64 {
+    let line = 1u64
+    for i in 0..std.num.min(at, text.len()) { if text.byte(i) == 10 { line += 1 } }
+    line
+}
+
+/// The text of marrow.json with the public key `key` in it, and every other byte as it was; "" where there is no place for it.
+fn with_key(text: str, key: str) -> str {
+    let root = after_space(text, 0)
+    let said = std.json.encode(key)
+    if member(text, root, "key") is .Some(k) { return "${text[0..k.value]}$said${text[after_value(text, k.value)..text.len()]}" }
+    let id = member(text, root, "id") ?? return ""
+    let end = after_value(text, id.value)
+    // On a line of its own where "id" has one.
+    let gap = text[text[0..id.name].trim_end().len()..id.name]
+    "${text[0..end]},$gap\"key\": $said${text[end..text.len()]}"
+}

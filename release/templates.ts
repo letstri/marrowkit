@@ -3,8 +3,8 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 // The templates of `marrow new`, for all who tell of them: the archive (archive.ts), and so the command, and the site.
-// A template is one file, templates/<name>.blood, whose first comment is its name and its line; the test and ship.blood
-// beside them go into every app. To check, test and run them while you work: release/apps.ts.
+// A template is one file, templates/<name>.blood, whose first comment is its name and its line; the test
+// beside them goes into every app. To check, test and run them while you work: release/apps.ts.
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -13,7 +13,7 @@ const read = (path: string) => readFileSync(join(root, path), "utf8")
 const NAMES = ["empty", "sidebar", "chat", "dashboard", "editor", "settings", "menu-bar"]
 
 /** What goes into every app beside its `main.blood`. */
-export const SHARED = ["main_tests.blood", "ship.blood"]
+export const SHARED = ["main_tests.blood"]
 
 export type Template = { name: string; title: string; line: string; source: string }
 export const templates: Template[] = NAMES.map((name) => {

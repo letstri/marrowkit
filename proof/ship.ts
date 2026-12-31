@@ -8,7 +8,7 @@ import { after, done, elsewhere, holds, join, mkdirSync, ran, read, released, rm
 const app = stand()
 const dist = join(tmp, "dist")
 const marrow = (...words: string[]) => ran(["./marrow", ...words, "--dist", dist], app)
-const made = released(["build", "--build-number", "41", "--dist", dist], app)
+const made = released(["build", "--channel", "beta", "--build-number", "41", "--dist", dist], app)
 holds("the stand-in is built", made.code === 0, made.out)
 
 const bundle = join(dist, "Stand In.app")
@@ -17,7 +17,7 @@ same("id", info.CFBundleIdentifier, "com.example.stand-in")
 same("name", [info.CFBundleName, info.CFBundleDisplayName], ["Stand In", "Stand In"])
 same("the program, its version and build", [info.CFBundleExecutable, info.CFBundleShortVersionString, info.CFBundleVersion], ["stand", "0.1.0", "41"])
 same("category", info.LSApplicationCategoryType, "public.app-category.utilities")
-same("min_macos", info.LSMinimumSystemVersion, "15.2")
+same("minMacos", info.LSMinimumSystemVersion, "15.2")
 same("copyright", info.NSHumanReadableCopyright, "Copyright 2026 A & B")
 same("updates", [info.MarrowUpdates, info.MarrowChannel], ["https://example.com/stand/", "beta"])
 same("schemes", info.CFBundleURLTypes[0].CFBundleURLSchemes, ["stand-in"])
@@ -46,7 +46,7 @@ same("the feed", [feed.id, feed.channel, feed.version, feed.build, feed.min_os, 
 same("hooks, in order, with what they are told", read(join(app, "steps")).trim().split("\n").slice(0, 4), ["before-build 41", "after-bundle 0.1.0", "after-sign", "after-package"])
 
 // A step's own tools are their folder's: a hook is not told which Blood runs marrow.
-run(["blood", "run", "stand.ship.main", "--", "package", "--build-number", "41", "--dist", dist], app, { BLOOD_TOOLCHAIN_ACTIVE: "0.0.0" })
+run(["blood", "run", "boot.main", "--", "package", "--build-number", "41", "--dist", dist], app, { BLOOD_TOOLCHAIN_ACTIVE: "0.0.0" })
 same("a hook does not hear which Blood runs marrow", read(join(app, "steps")).trim().split("\n").findLast((l) => l.startsWith("after-package")), "after-package")
 
 // The disk image: Finder's own reading of its window's picture finds that picture. It is found by the volume's name, and
@@ -55,10 +55,10 @@ const volume = "Stand In " + process.pid
 const imaged = join(tmp, "imaged")
 mkdirSync(imaged)
 run(["ditto", bundle, join(imaged, volume + ".app")])
-const description = read(join(app, "ship.blood"))
-writeFileSync(join(app, "ship.blood"), description.replace('name: "Stand In"', () => 'name: "' + volume + '"'))
+const description = read(join(app, "marrow.json"))
+writeFileSync(join(app, "marrow.json"), description.replace('"name": "Stand In"', () => '"name": "' + volume + '"'))
 { const r = released(["package", "--build-number", "41", "--dist", imaged], app); holds("the image is made", r.code === 0, r.out) }
-writeFileSync(join(app, "ship.blood"), description)
+writeFileSync(join(app, "marrow.json"), description)
 const at = join(tmp, "image")
 mkdirSync(at)
 run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", at, join(imaged, readdirSync(imaged).find((f) => f.endsWith(".dmg"))!)])
@@ -87,11 +87,11 @@ if (elsewhere) {
   const disk = run(["df", at]).match(/^\/dev\/disk\d+/m)![0]
   const sound = ran(["fsck_hfs", "-fn", disk])
   holds("the image's volume is sound", sound.code === 0 && sound.out.includes("appears to be OK"), disk + "\n" + sound.out)
-  writeFileSync(join(app, "ship.blood"), description.replace('min_macos: "15.2",', () => 'min_macos: "15.2", lto: "full",'))
+  writeFileSync(join(app, "marrow.json"), description.replace('"minMacos": "15.2",', () => '"minMacos": "15.2", "lto": "full",'))
   const whole = released(["build", "--app", "--build-number", "41", "--dist", dist], app)
   holds("link-time optimization is done there too", whole.code === 0 && whole.out.includes("--lto full"), whole.out)
   holds("and what it made runs", run([join(bundle, "Contents/MacOS/stand-sync")]).includes("sync, beside "))
-  writeFileSync(join(app, "ship.blood"), description)
+  writeFileSync(join(app, "marrow.json"), description)
   const manifest = read(join(app, "package.blood"))
   const main = read(join(app, "main.blood"))
   writeFileSync(join(app, "package.blood"), manifest.replace("symbols: []", () => 'symbols: ["no_such_function"]'))
@@ -103,7 +103,7 @@ if (elsewhere) {
   const inside = (script: string) => ran(["sh", elsewhere, tmp, app, "sh", "-c", script], app)
   const bent = inside("for f in ~/.cache/marrow/macos-*/clang; do echo >> $f; done && ./marrow build --app --for macos --dist " + dist)
   holds("parts that were changed are thrown away and not used", bent.code !== 0 && bent.out.includes("were changed, so they were thrown away") && !bent.out.includes("blood build"), bent.out)
-  const strange = inside("tar -czf /tmp/other.tar.gz ship.blood && ./marrow build --app --for macos --parts /tmp/other.tar.gz --dist " + dist)
+  const strange = inside("tar -czf /tmp/other.tar.gz marrow.json && ./marrow build --app --for macos --parts /tmp/other.tar.gz --dist " + dist)
   holds("an archive marrow does not know is not taken", strange.code === 2 && strange.out.includes("is not the archive of parts marrow knows"), strange.out)
   const none = inside("MARROW_PARTS= ./marrow build --app --for macos --dist " + dist)
   holds("with no parts it says so, with the way on", none.code === 2 && none.out.includes("are not on this machine") && none.out.includes("next: name their archive with --parts, or build on a Mac"), none.out)
@@ -115,39 +115,39 @@ if (elsewhere) {
 }
 
 // Mistakes. Each is a change to a description that was right.
-const right = read(join(app, "ship.blood"))
+const right = read(join(app, "marrow.json"))
 function refused(what: string, from: string, to: string, says: string, ...words: string[]) {
   holds("the change is made: " + what, right.split(from).length === 2)
-  writeFileSync(join(app, "ship.blood"), right.replace(from, () => to))
+  writeFileSync(join(app, "marrow.json"), right.replace(from, () => to))
   const line = right.slice(0, right.indexOf(from)).split("\n").length
   const r = marrow("build", "--app", "--build-number", "41", ...words)
-  holds(what + " is told by its line", r.code !== 0 && r.out.includes("ship.blood:" + line + ": " + says), r.out)
+  holds(what + " is told by its line", r.code !== 0 && r.out.includes("marrow.json:" + line + ": " + says), r.out)
   return r
 }
 const early = (r: { code: number; out: string }) => holds("and nothing ran", r.code === 2 && !r.out.includes("  > "), r.out)
 // The files are looked for once the hook that may make them has run, and before anything is built.
 const unbuilt = (r: { code: number; out: string }) => holds("and nothing was built", r.code === 2 && r.out.includes("MARROW_STEP=before-build") && !r.out.includes("blood build"), r.out)
-early(refused("an id that is none", '"com.example.stand-in",', '"stand",', 'id: "stand" is not a bundle identifier'))
+early(refused("an id that is none", '"com.example.stand-in",', '"stand",', 'id: "stand" is not a bundle id'))
 unbuilt(refused("a resource that is not there", '"LICENCE"', '"LICENSE.txt"', "resources[0].from: there is no LICENSE.txt"))
 unbuilt(refused("a pattern that names nothing", '"art/**/*.txt"', '"art/**/*.jpg"', "resources[1].from: no file is named by art/**/*.jpg"))
-unbuilt(refused("a helper that is no program", 'file: "true"', 'file: "LICENCE"', "helpers[1].file: LICENCE is not a program for Apple silicon"))
+unbuilt(refused("a helper that is no program", '"file": "true"', '"file": "LICENCE"', "helpers[1].file: LICENCE is not a program for Apple silicon"))
 early(refused("a helper named as the app", '"stand-true"', '"Stand"', "helpers[1].name: Stand is the app's own program"))
-early(refused("a helper's entitlement", '"com.apple.security.cs.allow-jit"', '"jit"', 'helpers[0].entitlements[0].key: "jit" is not an entitlement key'))
+early(refused("a helper's entitlement", '"com.apple.security.cs.allow-jit"', '"jit"', 'helpers[0].entitlements["jit"]: it is not an entitlement\'s key'))
 unbuilt(refused("an icon of another size", '"icon.png"', '"ground.png"', "icon: ground.png is 1200 by 800, not 1024 by 1024"))
-unbuilt(refused("a background of another size", '"ground.png", width: 600', '"icon.png", width: 600', "dmg.background: icon.png is 1024 by 1024: the window is 600 by 400"))
+unbuilt(refused("a background of another size", '"ground.png", "width": 600', '"icon.png", "width": 600', "dmg.background: icon.png is 1024 by 1024: the window is 600 by 400"))
 rmSync(join(app, "made"), { recursive: true })
-holds("config says which file is not there yet", (writeFileSync(join(app, "ship.blood"), right), marrow("config").out).includes("resource   made/now.txt (not there yet"))
-writeFileSync(join(app, "ship.blood"), right.replace("marrow.Step.BeforeBuild", "marrow.Step.AfterSign"))
+holds("config says which file is not there yet", (writeFileSync(join(app, "marrow.json"), right), marrow("config").out).includes("resource   made/now.txt (not there yet"))
+writeFileSync(join(app, "marrow.json"), right.replace("before-build", "after-sign"))
 const unmade = marrow("build", "--app", "--build-number", "41")
 holds("with no hook to make it, it is refused at once", unmade.out.includes("resources[3].from: there is no made/now.txt"), unmade.out)
 early(unmade)
-early(refused("an optimization there is none of", 'min_macos: "15.2",', 'lto: "fat",', 'lto: it is one of: thin, full'))
+early(refused("an optimization there is none of", '"minMacos": "15.2",', '"lto": "fat",', 'lto: it is one of: thin, full'))
 // The same for a program: each with its field, its line and a code.
-writeFileSync(join(app, "ship.blood"), right.replace('min_macos: "15.2",', 'lto: "fat",').replace('"com.example.stand-in",', '"stand",'))
+writeFileSync(join(app, "marrow.json"), right.replace('"width": 600', '"width": 2001').replace('"com.example.stand-in",', '"stand",'))
 const listed = JSON.parse(marrow("config", "--json").out.trim().split("\n").at(-1)!)
-same("with --json each mistake is a member of the last line", [listed.ok, listed.code, listed.problems.map((p: { field: string; line: number; code: string; why: string }) => [p.field, p.line > 0, p.code])], [false, 2, [["id", true, "said"], ["lto", true, "notOf"]]])
-early(refused("a macOS that Blood makes nothing for", '"15.2"', '"14.0"', "min_macos: 14.0 is older than 14.4"))
-refused("a macOS older than a helper's file", '"15.2"', '"14.4"', "min_macos: 14.4 is older than the 15.0 its programs were built for")
+same("with --json each mistake is a member of the last line", [listed.ok, listed.code, listed.problems.map((p: { field: string; line: number; code: string; why: string }) => [p.field, p.line > 0, p.code])], [false, 2, [["id", true, "said"], ["dmg.width", true, "high"]]])
+early(refused("a macOS that Blood makes nothing for", '"15.2"', '"14.0"', "minMacos: 14.0 is older than 14.4"))
+refused("a macOS older than a helper's file", '"15.2"', '"14.4"', "minMacos: 14.4 is older than the 15.0 its programs were built for")
 // With a helper that is as old, every program of the application says 14.4, and so does its Info.plist.
 run(["clang", "-mmacosx-version-min=14.4", "-arch", "arm64", "-o", "true", "true.c"], app)
 const sonoma = marrow("build", "--app", "--build-number", "41")
@@ -165,7 +165,7 @@ const dots = (f: string) => { run(["sips", "-s", "format", "bmp", f, "--out", jo
 // What is clear has no colour to compare.
 const alike = (a: Buffer, b: Buffer) => a.every((x, i) => a[i | 3] < 255 || Math.abs(x - b[i]) < 3)
 const iconed = (icon: string) => {
-  writeFileSync(join(app, "ship.blood"), right.replace('icon: "icon.png"', 'lto: "full", icon: "' + icon + '"'))
+  writeFileSync(join(app, "marrow.json"), right.replace('"icon": "icon.png"', () => '"lto": "full", "icon": "' + icon + '"'))
   const r = marrow("build", "--app", "--build-number", "41")
   holds("built with " + icon, r.code === 0, r.out)
   return r
@@ -184,19 +184,21 @@ rmSync(join(drawn, "icon_512x512.png"))
 unbuilt(refused("an iconset that lacks a size", '"icon.png"', '"drawn.iconset"', "icon: drawn.iconset has no icon_512x512.png"))
 run(["cp", join(app, "LICENCE"), join(app, "drawn.icns")])
 unbuilt(refused("an .icns that is none", '"icon.png"', '"drawn.icns"', "icon: drawn.icns is not an icon file"))
-const typo = (() => { writeFileSync(join(app, "ship.blood"), right.replace("copyright:", "copyrite:")); return marrow("build", "--app") })()
-holds("a misspelt field is refused by the compiler at its line", typo.code !== 0 && /ship\.blood:\d+/.test(typo.out) && typo.out.includes("copyrite"), typo.out)
-writeFileSync(join(app, "ship.blood"), right.replace('cp steps', () => 'ln -s /etc/hosts \\"$$MARROW_APP/Contents/Resources/link\\"; cp steps'))
+early(refused("a misspelt field", '"copyright":', '"copyrite":', 'copyrite: there is no such field: is it "copyright"?'))
+early(refused("a value of another kind", '"editor": false', '"editor": "no"', "documents[0].editor: it is true or false"))
+early(refused("a comment", '  "updates"', '  // Where it goes.\n  "updates"', "JSON has no comments: take it out"))
+early(refused("two places for updates", '"updates":', '"release": "wchq0tw3ykrv", "updates":', 'updates: "release" says already where updates come from'))
+writeFileSync(join(app, "marrow.json"), right.replace('cp steps', () => 'ln -s /etc/hosts \\"$MARROW_BUNDLE/Contents/Resources/link\\"; cp steps'))
 const linked = marrow("build", "--app", "--build-number", "41")
 holds("a link in the bundle is refused", linked.code === 1 && linked.out.includes("the bundle holds links"), linked.out)
-writeFileSync(join(app, "ship.blood"), right)
+writeFileSync(join(app, "marrow.json"), right)
 holds("a build number that is none", marrow("build", "--app", "--build-number", "1.2").code === 2)
 for (const words of [["--channel", "--json"], ["--channel", "--no-timestamp"], ["--channel"], ["--notes", "--rollout", "5"]]) {
   const r = ran(["./marrow", "config", ...words], app)
   holds("a flag is never read as another's value: " + words.join(" "), r.code === 2 && r.out.includes(words[0] + " needs a value"), r.out)
 }
-holds("an empty channel is the description's", ran(["./marrow", "config", "--channel", ""], app).out.includes("beta-mac-arm64.json"))
-holds("a channel does not begin with a hyphen", ran(["./marrow", "config", "--channel", "-beta"], app).out.includes('channel: "-beta" is not a channel\'s name'))
+holds("with no channel it is the latest", ran(["./marrow", "config", "--channel", ""], app).out.includes("latest-mac-arm64.json"))
+holds("a channel does not begin with a hyphen", ran(["./marrow", "config", "--channel", "-beta"], app).out.includes('--channel: "-beta" is not a channel\'s name'))
 
 // ---- A project with no window: said before anything is built, and by the built program where the manifest cannot tell
 
@@ -237,7 +239,7 @@ const bare = { PATH: "/usr/bin:/bin" }
 const asked = ran([script, "--about", "--json"], "/", bare)
 const about = JSON.parse(asked.out)
 same("it says its version and program, with no Blood and no build", [asked.code, about.marrow, about.version, about.program], [0, 1, "0.1.0", "stand"])
-same("and every command help lists", about.commands.map((c: { name: string }) => c.name), [...marrow("help").out.matchAll(/^  marrow (\w+)/gm)].map((m) => m[1]))
+same("and every command help lists", about.commands.map((c: { name: string }) => c.name), [...run([script, "help"]).matchAll(/^  marrow (\w+)/gm)].map((m) => m[1]))
 holds("with what each does", about.commands.every((c: { args: string; does: string }) => typeof c.args === "string" && c.does.length > 5))
 const none = ran([script, "build"], "/", bare)
 holds("with no Blood it says how to get it", none.code === 2 && none.out.includes("next: "), none.out)
@@ -374,8 +376,8 @@ const bash = (text: string, at: string, env: Record<string, string>) => ran(["ba
 
 // The local way needs nobody's server: what a command may reach is Apple's notary, and GitHub for those that say so. MarrowKit's
 // own address is where a page is, said and never asked; dl.marrowkit.com is asked by new and add, for the kit's archive, known by its SHA-256. On Linux an AppImage's runtime comes from GitHub, and on Windows NSIS, which makes the installer, from its makers' page at SourceForge, each held to its SHA-256; freedesktop.org's
-// is the name of a form of file, never asked; github.com.helper is Git's own setting, in the workflow. scripts.blood is what a machine of GitHub's runs, not this tool.
+// and json-schema.org's are names of a form of file, never asked; github.com.helper is Git's own setting, in the workflow. scripts.blood is what a machine of GitHub's runs, not this tool.
 const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && f !== "scripts.blood").flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
-same("no address in the tool but Apple's, GitHub's, NSIS's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://developer.apple.com", "https://dl.marrowkit.com", "https://downloads.sourceforge.net", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
+same("no address in the tool but Apple's, GitHub's, NSIS's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://json-schema.org", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://developer.apple.com", "https://dl.marrowkit.com", "https://downloads.sourceforge.net", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
 
 done("the application, field by field")

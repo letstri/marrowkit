@@ -1,5 +1,11 @@
 namespace marrow
 
+priv fn map_of<V: std.Clone>(list: Vec<(str, V)>) -> Map<str, V> {
+    let out = Map.new<str, V>()
+    for (key, value) in list { out.insert(key.clone(), value.clone()) }
+    out
+}
+
 priv fn tasks() -> App {
     App {
         name: "Task List",
@@ -7,7 +13,7 @@ priv fn tasks() -> App {
         icon: "icon.png",
         schemes: ["tasks"],
         documents: [Document { name: "List", extensions: ["tasklist"], uti: "com.example.tasks.list" }],
-        usage: [Usage { key: "NSCameraUsageDescription", why: "To scan a list & keep it." }],
+        usage: map_of([("NSCameraUsageDescription", "To scan a list & keep it.")]),
     }
 }
 
@@ -38,45 +44,118 @@ priv fn fields(app: App) -> Vec<str> {
 priv fn plain() -> App { App { name: "A", id: "com.example.a" } }
 
 test "each wrong field is named, down to the item, with what is wrong" {
-    assert fields(App { name: "a/b", id: "tasks", icon: "icon.svg", category: "productivity", min_macos: "ventura", copyright: "a\nb" }) == ["name", "id", "icon", "category", "min_macos", "copyright"]
+    assert fields(App { name: "a/b", id: "tasks", icon: "icon.svg", category: "productivity", min_macos: "ventura", copyright: "a\nb" }) == ["name", "id", "icon", "category", "minMacos", "copyright"]
     assert fields(App { schemes: ["ok", "1tasks", "https"], ..plain() }) == ["schemes[1]", "schemes[2]"]
-    assert fields(App { documents: [Document { name: "", extensions: ["ok", ".list"], uti: "list" }, Document { name: "B", extensions: [], uti: "com.example.b" }], ..plain() }) == ["documents[0].name", "documents[0].extensions[1]", "documents[0].uti", "documents[1].extensions"]
-    assert fields(App { usage: [Usage { key: "Camera", why: " " }], ..plain() }) == ["usage[0].key", "usage[0].why"]
-    assert fields(App { entitlements: [Entitlement { key: "com.a.b" }, Entitlement { key: "jit" }, Entitlement { key: "com.a.b", value: Value.List([]) }], ..plain() }) == ["entitlements[1].key", "entitlements[2].key", "entitlements[2].value"]
-    assert fields(App { entitlements: [Entitlement { key: "com.apple.security.get-task-allow" }], ..plain() }) == ["entitlements[0].key"]
-    assert fields(App { helpers: [Helper { name: "h" }, Helper { name: "H", entry: "sync" }, Helper { name: "a b", file: "x", entitlements: [Entitlement { key: "jit" }] }], ..plain() }) == ["helpers[0]", "helpers[1].name", "helpers[1].entry", "helpers[2].name", "helpers[2].entitlements[0].key"]
+    assert fields(App { documents: [Document { name: "", extensions: ["ok", ".list"], uti: "list" }, Document { name: "B", extensions: [], uti: "com.example.b" }], ..plain() }) == ["documents[0].name", "documents[0].extensions[1]", "documents[0].type", "documents[1].extensions"]
+    assert fields(App { usage: map_of([("Camera", "It is said"), ("NSCameraUsageDescription", " ")]), ..plain() }) == [keyed("usage", "Camera"), keyed("usage", "NSCameraUsageDescription")]
+    assert fields(App { entitlements: map_of([("com.a.b", Value.Yes), ("jit", Value.Yes), ("com.a.c", Value.List([]))]), ..plain() }) == [keyed("entitlements", "jit"), keyed("entitlements", "com.a.c")]
+    assert fields(App { entitlements: map_of([("com.apple.security.get-task-allow", Value.Yes)]), ..plain() }).len() == 1
+    assert fields(App { helpers: [Helper { name: "h" }, Helper { name: "H", entry: "sync" }, Helper { name: "a b", file: "x", entitlements: map_of([("jit", Value.Yes)]) }], ..plain() }) == ["helpers[0]", "helpers[1].name", "helpers[1].entry", "helpers[2].name", keyed("helpers[2].entitlements", "jit")]
     assert fields(App { resources: [Res { from: "" }, Res { from: "a", to: "../b" }, Res { from: "/etc/hosts", to: "*" }], ..plain() }) == ["resources[0].from", "resources[1].to", "resources[2].from", "resources[2].to"]
-    assert fields(App { name: "-n", channel: "--json", ..plain() }) == ["name", "channel"] && fields(App { name: "Größe", channel: "2-beta", ..plain() }).is_empty() && fields(App { name: "見本", ..plain() }).is_empty()
-    assert fields(App { artifact: "{name}.{ext}", channel: "be ta", base_url: "http://example.com/", ..plain() }) == ["artifact", "channel", "base_url"]
-    assert fields(App { artifact: "{name}/{version}.{ext}", base_url: "https://example.com/a?b=/", ..plain() }) == ["artifact", "base_url"]
+    assert fields(App { name: "-n", ..plain() }) == ["name"] && fields(App { name: "Größe", ..plain() }).is_empty() && fields(App { name: "見本", ..plain() }).is_empty()
+    assert fields(App { artifact: "{name}.{ext}", updates: "http://example.com/", ..plain() }) == ["artifact", "updates"]
+    assert fields(App { artifact: "{name}/{version}.{ext}", updates: "https://example.com/a?b=/", ..plain() }) == ["artifact", "updates"]
     assert fields(App { hooks: [Hook { at: Step.AfterSign, run: [] }], ..plain() }) == ["hooks[0].run"]
-    assert fields(App { dmg: Dmg { width: 10, height: 10, icon_size: 9, app_x: 400, app_y: 400, apps_x: 4000, apps_y: 4000, background: "a.jpg" }, ..plain() }) == ["dmg.width", "dmg.height", "dmg.icon_size", "dmg.app_x", "dmg.app_y", "dmg.apps_x", "dmg.apps_y", "dmg.background"]
+    assert fields(App { dmg: Dmg { width: 10, height: 10, icon_size: 9, app_x: 400, app_y: 400, apps_x: 4000, apps_y: 4000, background: "a.jpg" }, ..plain() }) == ["dmg.width", "dmg.height", "dmg.iconSize", "dmg.appX", "dmg.appY", "dmg.appsX", "dmg.appsY", "dmg.background"]
 }
 
 test "why a field is refused is a code, and words at the end of its line" {
-    let app = App { name: "a\nb", id: "com.example.${"a".repeat(150)}", lto: "fat", copyright: "a\nb", dmg: Dmg { width: 2010, icon_size: 9 }, schemes: ["1a"] }
+    let app = App { name: "a\nb", id: "com.example.${"a".repeat(150)}", copyright: "a\nb", dmg: Dmg { width: 2010, icon_size: 9 }, schemes: ["1a"] }
     assert problems(app).map(|p| "${p.0}: ${code_of(p.1)}: ${told(p.1)}") == [
         "name: notPlain: it is one line",
         "id: long: it is at most 155 characters",
-        "lto: notOf: it is one of: thin, full",
         "copyright: notPlain: it is one line",
         "schemes[0]: said: \"1a\" is not a URL scheme: a letter, then letters, digits, + - .",
         "dmg.width: high: it is at most 2000",
-        "dmg.icon_size: low: it is at least 16",
+        "dmg.iconSize: low: it is at least 16",
     ]
     assert problems(App { name: "", id: "com.example.a" }) == [("name", Why.Needed)]
 }
 
 test "a mistake is found at its line, down to the item" {
-    let text = "namespace a.ship\n// App { id: 1 }\npub fn main() -> u8 {\n    marrow.run(marrow.App {\n        name: \"A: id\", id: \"x\",\n        schemes: [\"a\", // one\n            \"b\"],\n        helpers: [\n            marrow.Helper { name: \"h\", file: \"h\" },\n            marrow.Helper {\n                name: \"i\",\n                entry: \"i\",\n                entitlements: [marrow.Entitlement { key: \"k\" },\n                    marrow.Entitlement { key: \"l\" }],\n            },\n        ],\n        dmg: marrow.Dmg { width: 1,\n            height: 2 },\n        icon: ICON,\n    })\n}\n"
-    assert line_of(text, "name") == 5 && line_of(text, "id") == 5
-    assert line_of(text, "schemes") == 6 && line_of(text, "schemes[0]") == 6 && line_of(text, "schemes[1]") == 7
-    assert line_of(text, "helpers[0].file") == 9 && line_of(text, "helpers[1]") == 10
-    assert line_of(text, "helpers[1].entry") == 12 && line_of(text, "helpers[1].entitlements[1].key") == 14
-    assert line_of(text, "dmg.height") == 18
+    let text = "{\n  \"name\": \"A\\\": id\", \"id\": \"x\",\n  \"schemes\": [\"a\",\n    \"b\"],\n  \"helpers\": [\n    { \"name\": \"h\", \"file\": \"h\" },\n    {\n      \"name\": \"i\",\n      \"entry\": \"i\",\n      \"entitlements\": { \"k.a\": true,\n        \"k.b\": [\"}\"] }\n    }\n  ],\n  \"dmg\": { \"width\": 1,\n    \"height\": 2 },\n  \"icon\": \"\"\n}\n"
+    assert line_of(text, "name") == 2 && line_of(text, "id") == 2
+    assert line_of(text, "schemes") == 3 && line_of(text, "schemes[0]") == 3 && line_of(text, "schemes[1]") == 4
+    assert line_of(text, "helpers[0].file") == 6 && line_of(text, "helpers[1]") == 7
+    assert line_of(text, "helpers[1].entry") == 9 && line_of(text, keyed("helpers[1].entitlements", "k.b")) == 11
+    assert line_of(text, "dmg.height") == 15
     // What is not said there: the nearest thing that is.
-    assert line_of(text, "helpers[1].file") == 10 && line_of(text, "icon[2].x") == 19 && line_of(text, "channel") == 4
-    assert line_of("let a = 1", "id") == 0
+    assert line_of(text, "helpers[1].file") == 7 && line_of(text, "icon[2].x") == 16 && line_of(text, "category") == 1
+}
+
+/// What is wrong with how a marrow.json is written, a line each: the line it is on, the field and why.
+priv fn said_of_text(more: str) -> Vec<str> {
+    let text = "{\n  \"name\": \"A\",\n  \"id\": \"com.example.a\"$more\n}\n"
+    match app_in(text) { .Ok(_) => [], .Err(found) => found.map(|p| "${line_of(text, p.0)} ${p.0}: ${told(p.1)}") }
+}
+
+test "marrow.json is read into an application, what it leaves out as it is by itself" {
+    let a = app_in(description_of("My \"App\"", "com.example.a", [.Mac, .Linux]))
+    assert a is .Ok(x) && x.name == "My \"App\"" && x.systems == [System.Mac, System.Linux] && x.dmg.width == 540 && x.lto is .None
+    let b = app_in(r#"{"name":"A","id":"a.b","lto":"thin","minMacos":"15.2","usage":{"b":"1","a":"2"},"entitlements":{"x.y":["p"],"x.a":false},"hooks":[{"at":"before-build","run":["sh","-c","echo $A"]}],"documents":[{"name":"D","extensions":["d"],"type":"a.d"}]}"#)
+    assert b is .Ok(y) && y.lto == .Some(Lto.Thin) && y.min_macos == "15.2" && y.hooks[0].at == .BeforeBuild && y.hooks[0].run[2] == "echo $$A" && y.documents[0].uti == "a.d" && y.documents[0].editor
+    assert b is .Ok(z) && z.usage.keys() == ["b", "a"] && z.entitlements.values() == [Value.List(["p"]), Value.No]
+}
+
+/// Where an app with `more` in its marrow.json asks for updates, or the field that is wrong.
+priv fn asks_at(more: str) -> str { match app_in("{\"name\":\"A\",\"id\":\"a.b\"$more}") { .Ok(a) => a.updates.clone(), .Err(found) => "${found[0].0}!" } }
+
+test "an app names its id at MarrowKit Release, and marrow the address" {
+    assert asks_at("") == "" && asks_at(",\"release\":\"wchq0tw3ykrv\"") == "https://dl.marrowkit.com/d/wchq0tw3ykrv/" && asks_at(",\"updates\":\"https://a.b/c/\"") == "https://a.b/c/"
+    assert asks_at(",\"release\":\"https://dl.marrowkit.com/d/wchq0tw3ykrv/\"") == "release!" && asks_at(",\"release\":\"wchq0tw3ykrv\",\"updates\":\"https://a.b/c/\"") == "updates!"
+}
+
+test "how marrow.json is written is told by line and field, all of it at once" {
+    assert said_of_text("").is_empty()
+    assert said_of_text(",\n  \"copyrite\": \"B\",\n  \"systems\": [\"mac\", \"macos\"],\n  \"schemes\": \"notes\"") == [
+        "4 copyrite: there is no such field: is it \"copyright\"?",
+        "5 systems[1]: it is one of: mac, linux, windows",
+        "6 schemes: it is a list, in [ ]",
+    ]
+    assert said_of_text(",\n  \"resources\": [{\n    \"to\": \"b\" }],\n  \"dmg\": { \"width\": \"540\", \"height\": 1.5 },\n  \"windows\": { \"certificate\": null }") == [
+        "4 resources[0].from: it is needed",
+        "6 dmg.width: it is a whole number, with no quotes",
+        "6 dmg.height: it is a whole number, with no quotes",
+        "7 windows.certificate: it is true or false",
+    ]
+    assert said_of_text(",\n  \"entitlements\": { \"a.b\": true,\n    \"a.b\": 1 },\n  \"name\": \"B\"") == ["5 entitlements[\"a.b\"]: it is said twice", "5 entitlements[\"a.b\"]: it is true or false, or a text, in double quotes, or a list, in [ ]", "6 name: it is said twice"]
+    assert said_of_text(",\n  \"base_url\": \"\"")[0].starts_with("4 base_url: there is no such field, or it is newer") && said_of_text(",\n  \"version\": \"1.0.0\"") == ["4 version: the version stands in package.blood"]
+}
+
+test "what is no JSON is told by its line, as a person would mend it" {
+    assert said_of_text(",\n  // where from") == ["4 : JSON has no comments: take it out"] && said_of_text(",\n  /* a */ \"icon\": \"\"") == ["4 : JSON has no comments: take it out"]
+    assert said_of_text(",") == ["4 : take out the comma before this bracket: nothing follows it"] && said_of_text(",\n  \"schemes\": [\"a\",]") == ["4 : take out the comma before this bracket: nothing follows it"]
+    assert said_of_text("\n  \"icon\": \"a\"") == ["4 : a comma is missing before this"] && said_of_text(",\n  'icon': \"a\"") == ["4 : a text stands in double quotes"]
+    assert app_in("{ \"name\": \"A\"") is .Err(f) && told(f[0].1).starts_with("the file ends") && app_in("") is .Err(_) && app_in("[]") is .Err(_)
+}
+
+/// The fields a rule of the schema has, each with those below it.
+priv fn all_fields(v: std.json.Value, at: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if v.get_view("properties") is .Some(all) {
+        for key in keys_of(all) {
+            out.push("$at$key")
+            if all.get_view(key) is .Some(own) { out.append_move(all_fields(own, "$at$key.")) }
+        }
+    }
+    if v.get_view("items") is .Some(each) { out.append_move(all_fields(each, at)) }
+    out
+}
+
+/// The same of what Blood writes of an application that says everything.
+priv fn written_fields(v: std.json.Value, at: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .Object { keys, values } => for i in 0..keys.len() { if !keys[i].contains("-") { out.push("$at${keys[i]}"); out.append_move(written_fields(values[i], "$at${keys[i]}.")) } },
+        .List { items } => for i in 0..items.len() { out.append_move(written_fields(items[i], at)) },
+        _ => {},
+    }
+    out
+}
+
+test "the schema has the fields that Blood reads, and no other" {
+    let whole = App { resources: [Res { from: "a" }], helpers: [Helper { name: "h" }], documents: [Document { name: "d", extensions: [], uti: "a.b" }], hooks: [Hook { at: .AfterSign, run: [] }], ..plain() }
+    assert all_fields(std.json.Value.parse(SCHEMA)?, "") == written_fields(std.json.Value.parse(std.json.encode(whole))?, "")
 }
 
 test "a pattern names files as a shell's does" {
@@ -93,7 +172,7 @@ test "an older macOS is told by its numbers" {
     for (least, told, refused) in [("", 0u64, false), ("14.4", 1, false), ("14.5.1", 1, false), ("15", 0, false), ("15.2", 0, false), ("26.0", 0, false), ("14.0", 1, true), ("10.13", 1, true)] {
         let app = App { name: "A", id: "com.example.a", min_macos: least.clone() }
         assert for_macos(app, true).len() == told && for_macos(app, false).is_empty()
-        assert fields(app).contains("min_macos") == refused
+        assert fields(app).contains("minMacos") == refused
     }
 }
 
@@ -112,7 +191,7 @@ test "Info.plist says who the app is, and escapes what it is told" {
 }
 
 test "entitlements are true, a text or a list" {
-    let text = entitlements_plist([Entitlement { key: "com.apple.security.cs.allow-jit" }, Entitlement { key: "com.a.team", value: Value.Text("A&B") }, Entitlement { key: "com.a.groups", value: Value.List(["x", "y"]) }])
+    let text = entitlements_plist(map_of([("com.apple.security.cs.allow-jit", Value.Yes), ("com.a.team", Value.Text("A&B")), ("com.a.groups", Value.List(["x", "y"]))]))
     assert text.contains("<key>com.apple.security.cs.allow-jit</key><true/>")
     assert text.contains("<key>com.a.team</key><string>A&amp;B</string>") && text.contains("<key>com.a.groups</key><array><string>x</string><string>y</string></array>")
 }
@@ -135,10 +214,10 @@ test "a feed is written as update reads it, its files by their names or under th
     assert updater.read_feed(text) == .Ok(f.clone())
     assert text.contains("\"version\": \"1.2.0\"") && text.contains("\"build\": \"41\"") && text.contains("\"rollout\": 5") && text.contains("\"withdrawn\": [\"40\"]")
     assert f.files[0].url == "T%201.2.0%2B41-arm64.zip"
-    let app = App { base_url: "https://example.com/d/a/tasks/", ..tasks() }
+    let app = App { updates: "https://example.com/d/a/tasks/", ..tasks() }
     assert release(app).files[0].url == "https://example.com/d/a/tasks/T%201.2.0%2B41-arm64.zip"
     // What update would ask for beside the feed is that file.
-    assert updater.address_of(f.files[0].url, app.base_url) == release(app).files[0].url
+    assert updater.address_of(f.files[0].url, app.updates) == release(app).files[0].url
 }
 
 test "a build is taken back by a newer feed of the release before it" {
@@ -156,7 +235,7 @@ test "a build is taken back by a newer feed of the release before it" {
 test "only an app with an address for its feed looks for updates" {
     let facts = facts_of()
     assert !info_plist(tasks(), facts).contains("MarrowUpdates")
-    let text = info_plist(App { base_url: "https://example.com/tasks/", channel: "beta", ..tasks() }, facts)
+    let text = info_plist(App { updates: "https://example.com/tasks/", ..tasks() }, Facts { channel: "beta", ..facts })
     assert text.contains("<key>MarrowUpdates</key><string>https://example.com/tasks/</string>") && text.contains("<key>MarrowChannel</key><string>beta</string>")
 }
 
@@ -254,11 +333,9 @@ test "a manifest is given a line, and the rest of it stays" {
     assert depends_on("deps: [ Dep { name: \"marrow\", caps: [] } ]", "marrow") && !depends_on("// Dep { name: \"marrow\" }\nname: \"marrow\"", "marrow")
 }
 
-test "the icon and the optimization are said in the ways there are" {
+test "the icon is said in the ways there are" {
     for icon in ["", "a.png", "a.icns", "art/A.iconset"] { assert problems(App { icon: icon.clone(), ..tasks() }).is_empty() }
     assert problems(App { icon: "a.svg", ..tasks() })[0].0 == "icon"
-    for lto in ["", "thin", "full"] { assert problems(App { lto: lto.clone(), ..tasks() }).is_empty() }
-    assert problems(App { lto: "fat", ..tasks() })[0].0 == "lto"
 }
 
 test "the workflow takes three inputs, each of which may be left out" {
@@ -284,7 +361,7 @@ test "the workflow takes three inputs, each of which may be left out" {
     }
 }
 /// The example's description for Linux as well, with a key.
-priv fn both() -> App { App { systems: [System.Mac, System.Linux], linux: Linux { key: KEY.clone(), maker: "A <a@example>", summary: "Keeps your tasks" }, ..tasks() } }
+priv fn both() -> App { App { systems: [System.Mac, System.Linux], key: KEY.clone(), linux: Linux { maker: "A <a@example>", summary: "Keeps your tasks" }, ..tasks() } }
 
 /// RFC 8032's first test key, its public half.
 priv const KEY: str = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
@@ -295,8 +372,8 @@ priv fn wrong_in(a: App, field: str) -> bool { problems(a).any(|p| p.0 == field)
 
 test "an app for Linux names the key its updates are known by" {
     assert problems(both()).is_empty()
-    assert wrong_in(App { linux: Linux {}, base_url: "https://example.com/", ..both() }, "linux.key")
-    assert wrong_in(App { linux: Linux { key: "abc" }, ..both() }, "linux.key")
+    assert wrong_in(App { key: "", updates: "https://example.com/", ..both() }, "key")
+    assert wrong_in(App { key: "abc", ..both() }, "key")
     assert wrong_in(App { icon: "a.icns", ..both() }, "icon") && wrong_in(App { artifact: "{name}-{version}.{ext}", ..both() }, "artifact")
     assert wrong_in(App { systems: [], ..both() }, "systems")
 }
@@ -319,12 +396,11 @@ test "a key's file is read back, and its public half goes into the description o
     let seed: [u8; 32] = [7; 32]
     assert seed_of(private_file(seed)) is .Some(s) && s == seed
     assert seed_of("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----") is .None
-    let plain = "    marrow.run(marrow.App {\n        id: \"a.b\"\n        name: \"A\"\n    })\n"
-    let given = with_key(plain, "K=")
-    assert given.contains("linux: marrow.Linux { key: \"K=\" }") && given.contains("name: \"A\"")
+    let given = with_key("{\n  \"id\": \"a.b\",\n  \"name\": \"A\"\n}\n", "K=")
+    assert given == "{\n  \"id\": \"a.b\",\n  \"key\": \"K=\",\n  \"name\": \"A\"\n}\n"
     assert with_key(given, "M=") == given.replace("K=", "M=")
-    assert with_key("App { id: \"a.b\", linux: marrow.Linux { maker: \"x\" } }", "K=") == "App { id: \"a.b\", linux: marrow.Linux { key: \"K=\", maker: \"x\" } }"
-    assert with_key("nothing", "K=").is_empty()
+    assert with_key("{\"key\": \"\", \"id\": \"a.b\"}", "K=") == "{\"key\": \"K=\", \"id\": \"a.b\"}" && with_key("{ \"id\": \"a.b\" }", "K=") == "{ \"id\": \"a.b\", \"key\": \"K=\" }"
+    assert with_key("{}", "K=").is_empty()
 }
 
 test "an app for Linux is built on Linux, and signed where nothing is built" {
@@ -416,7 +492,7 @@ test "the short list has every command, and a command's help its flags" {
     assert short.contains("\n  marrow new <folder>") && !usage(false).contains("marrow new")
     assert short.lines().all(|l| l.len() <= 110)
     let of_new = helped(["new", "--help"], true) ?? ""
-    for f in ["--template <name>", "--bare", "--name <name>", "--id <identifier>"] { assert of_new.contains("\n  $f ") }
+    for f in ["--template <name>", "--bare", "--name <name>", "--id <bundle id>"] { assert of_new.contains("\n  $f ") }
     assert !of_new.contains("--app") && (helped(["help", "new"], true) ?? "") == of_new
     for w in ["help", "--help", "-h"] { assert (helped([w.clone()], true) ?? "") == short }
     assert (helped([], true) ?? "") == short && helped(["build", "--app"], true) == .None

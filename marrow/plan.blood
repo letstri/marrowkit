@@ -1,7 +1,7 @@
 namespace marrow
 
 // What a packed build says of itself to whoever signs it: plan.json. The one who signs has a Linux machine, the maker's key
-// and nothing of the project: no ship.blood, no hook, no compiler. So all that signing, the disk image and the feed need
+// and nothing of the project: no marrow.json, no hook, no compiler. So all that signing, the disk image and the feed need
 // stands here, and nothing is taken from it that is not looked at first.
 
 /// The form of plan.json.
@@ -58,7 +58,7 @@ struct PlanDocument { name: str, extensions: Vec<str> }
 /// One thing to sign; its entitlements are an object of booleans, strings and lists of strings.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct PlanSign { path: str, identifier: str, entitlements: std.json.Value }
+struct PlanSign { path: str, identifier: str, entitlements: Map<str, Value> }
 
 /// The machine it was built on.
 @derive(std.Json)
@@ -105,6 +105,7 @@ priv fn plan_unsound(p: Plan) -> str {
     if (mac || windows) && !p.files.is_empty() { return "files: they are Linux's" }
     if windows != (p.windows is .Some(_)) { return "windows: it is there for Windows, and for Windows alone" }
     if !is_alphanumeric(p.version, ".-+") || !digit(p.version.byte(0)) || p.version.len() > 64 { return "version: it is not one" }
+    if !is_channel(p.channel) { return "channel: it is not one" }
     if !is_version(p.build) || p.build.contains(".") { return "build: it is not a whole number of at most nine digits" }
     if !p.min_os.is_empty() && !is_version(p.min_os) { return "minOs: it is not a version" }
     if p.notes.len() > updater.NOTES_MOST || !one_line(p.notes.replace("\n", "")) {
@@ -128,9 +129,8 @@ priv fn plan_unsound(p: Plan) -> str {
         if !is_alphanumeric(s.identifier, "-_.") || !starts_alnum(s.identifier) { return "sign[$i].identifier: it is not a name" }
         if last && s.identifier != p.id { return "sign: the bundle is signed under the application's id" }
         for j in 0..i { if p.sign[j].path == s.path { return "sign[$i].path: it is there twice" } }
-        let held = held_by(s.entitlements) ?? return "sign[$i].entitlements: a value is not a boolean, a string or a list of strings"
         let wrongs: Vec<(str, Why)> = []
-        check_entitlements(mut wrongs, "sign[$i].entitlements", held)
+        check_entitlements(mut wrongs, "sign[$i].entitlements", s.entitlements)
         if !wrongs.is_empty() { return "${wrongs[0].0}: ${told(wrongs[0].1)}" }
     }
     if mac && p.sign.is_empty() { return "sign: there is nothing to sign" }
@@ -159,11 +159,10 @@ priv fn app_of(p: Plan) -> App {
         name: p.name.clone(),
         id: p.id.clone(),
         systems: [system_of(p)],
-        channel: p.channel.clone(),
-        base_url: p.base_url.clone(),
+        updates: p.base_url.clone(),
     }
     // The key a Linux application is known by is the signer's to name.
-    if !mac { app.linux.key = std.enc.base64_str(Vec.filled<u8>(32, 0), std.enc.Base64.Standard) }
+    if !mac { app.key = std.enc.base64_str(Vec.filled<u8>(32, 0), std.enc.Base64.Standard) }
     if p.windows is .Some(w) {
         app.linux.maker = w.maker.clone()
         app.copyright = w.copyright.clone()
@@ -190,6 +189,7 @@ priv fn app_of(p: Plan) -> App {
 priv fn facts_said(p: Plan) -> Facts {
     Facts {
         exe: if p.windows is .Some(w) { w.program.clone() } else { "" },
+        channel: p.channel.clone(),
         version: p.version.clone(),
         build: p.build.clone(),
         min_os: p.min_os.clone(),
@@ -198,38 +198,3 @@ priv fn facts_said(p: Plan) -> Facts {
     }
 }
 
-/// Entitlements as an object of JSON.
-priv fn entitled(list: Vec<Entitlement>) -> std.json.Value {
-    let out = "{"
-    for i in 0..list.len() {
-        let value = match list[i].value {
-            .Yes => "true",
-            .No => "false",
-            .Text(s) => std.json.encode(s),
-            .List(l) => std.json.encode(l),
-        }
-        out.push("${if i > 0 { "," } else { "" }}${std.json.encode(list[i].key)}:${value}")
-    }
-    out.push("}")
-    try { std.json.Value.parse(out)? } catch { std.json.Bad { .. } => std.json.Value.Null }
-}
-
-/// The entitlements an object of JSON says, .None when it is none.
-priv fn held_by(v: std.json.Value) -> Option<Vec<Entitlement>> {
-    let .Object { keys, values } = v else { return .None }
-    let out: Vec<Entitlement> = []
-    for i in 0..keys.len() {
-        let value = match values[i] {
-            .Bool { value } => if value { Value.Yes } else { Value.No },
-            .Str { value } => Value.Text(value.clone()),
-            .List { items } => {
-                let all: Vec<str> = []
-                for k in 0..items.len() { all.push(items[k].as_str() ?? return .None) }
-                Value.List(all)
-            },
-            _ => return .None,
-        }
-        out.push(Entitlement { key: keys[i].clone(), value })
-    }
-    .Some(out)
-}

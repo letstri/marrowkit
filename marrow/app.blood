@@ -3,36 +3,33 @@ namespace marrow
 // The description of an application (`App` and the small structs it holds), and `problems`,
 // which checks one before anything is built.
 //
-// Read `App` first: its fields are everything a ship.blood can say. `problems` is a list of
-// plain checks, one function per group of fields; the messages are what a person reads when a
-// field is wrong.
+// `App` is what a marrow.json can say, and the one place that says it: the names there are the fields' own in camelCase, and what
+// stands over each field is what an editor shows of it. After a change here run "node release/schema.ts", which makes schema.blood
+// of it, and so what the site serves. A field is only added: an app names the schema by its address and has no version of it.
 
-/// The description of an application: everything marrow needs to turn a program into something
-/// people install. An app writes one in its ship.blood and passes it to `run`.
-///
-/// The program's name, version and entry stay in package.blood. Every field here has a default
-/// except `name` and `id`.
-pub struct App {
+/// What makes a Blood program an application people install. Its version, its program's name and its entry stay in package.blood.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct App {
+    /// Where an editor finds what may stand here: "https://marrowkit.com/marrow.schema.json".
+    @std.Json(rename: "$$schema") schema: str = ""
     /// The name people see: the bundle's, the menu bar's, the disk image's.
     name: str
-    /// The bundle identifier, reverse DNS: "com.example.tasks".
+    /// The bundle id, an address of yours turned around: "com.yours.tasks". It never changes once people have the app: another one is another app.
     id: str
-    /// The systems it is made for. A release is made on each of them: a Mac makes no Linux package, nor the other way. Windows is young: an installer and a zip, for x86-64.
+    /// The systems it is made for; a Mac alone when left out. A release is made on each of them: a Mac makes no Linux package, nor the other way. Windows is young: an installer and a zip, for x86-64.
     systems: Vec<System> = [System.Mac]
-    /// One square PNG, 1024 points a side, from which every size of the icon is made; or the sizes as
-    /// they were drawn, an .icns (a Mac alone reads it) or an .iconset folder. "" is the system's generic icon.
+    /// One square PNG, 1024 points a side, from which every size of the icon is made; or the sizes as they were drawn, an .icns (a Mac alone reads it) or an .iconset folder. Left out, it is the system's icon for any program.
     icon: str = ""
-    /// An App Store category, "public.app-category.productivity". "" says none.
+    /// An App Store category, "public.app-category.productivity".
     category: str = ""
-    /// The oldest macOS it opens on, 14.4 or newer. "" is 15.0. A helper that was built for a newer one
-    /// is refused.
+    /// The oldest macOS it opens on, 14.4 or newer; "15.0" when left out. A helper that was built for a newer one is refused. Nobody has opened such an app on macOS 14 yet, so try yours there.
     min_macos: str = ""
     /// The copyright line of the About panel.
     copyright: str = ""
-    /// Link-time optimization, Blood's --lto: "thin" or "full". "" leaves it to Blood.
-    lto: str = ""
-    /// Files and folders copied into the bundle's Resources, by name or by a pattern. They, the icon, the
-    /// helpers' files and the disk image's picture are looked for after a before-build hook, which may make them.
+    /// Link-time optimization, Blood's --lto, for the program and its helpers. Left out, it is Blood's own choice.
+    lto: Option<Lto> = .None
+    /// Files and folders copied into the bundle's Resources, by name or by a pattern. They, the icon, the helpers' files and the disk image's picture are looked for after a before-build hook, which may make them.
     resources: Vec<Res> = []
     /// Other programs carried inside the bundle, signed before it.
     helpers: Vec<Helper> = []
@@ -40,98 +37,139 @@ pub struct App {
     schemes: Vec<str> = []
     /// Kinds of documents the app opens.
     documents: Vec<Document> = []
-    /// Why the app asks for something macOS guards, a sentence the person reads.
-    usage: Vec<Usage> = []
-    /// The app's own entitlements: exceptions to the hardened runtime, and what it may reach. A helper
-    /// has its own.
-    entitlements: Vec<Entitlement> = []
-    /// How the files are named: {name} {version} {build} {arch} {channel} {ext}.
+    /// Why the app asks for something macOS guards: Apple's key, "NSCameraUsageDescription", and the sentence the person reads.
+    usage: Map<str, str> = Map.new<str, str>()
+    /// The app's own entitlements, exceptions to the hardened runtime and what it may reach: each key, "com.apple.security.device.audio-input", with true, false, a text or a list of texts. A helper has its own. One that Apple grants to a team (an app group, a key of another maker) needs that team's Developer ID and profile: macOS does not start a program signed ad hoc with it.
+    entitlements: Map<str, Value> = Map.new<str, Value>()
+    /// How the files are named, of {name} {version} {build} {arch} {channel} {ext}.
     artifact: str = "{name}-{version}-{arch}.{ext}"
-    /// The disk image's window.
+    /// The disk image's window, in points from its top left.
     dmg: Dmg = Dmg {}
     /// What only a Linux package says.
     linux: Linux = Linux {}
     /// What only a build for Windows says.
     windows: Windows = Windows {}
-    /// Commands of the app's own, run at a step.
+    /// Commands of the app's own, each run at a step of the build. So a change to this file is a change to the build: review it as code.
     hooks: Vec<Hook> = []
-    /// The channel a release goes out on; its feed is "<channel>-<system>-<arch>.json".
-    channel: str = "latest"
-    /// Where the files of a release will be served from, a folder's address ending in "/". ""
-    /// leaves the feed's file names relative to the feed, which a file server and a release
-    /// page serve alike.
-    base_url: str = ""
+    /// The app's id at MarrowKit Release, no version and no secret: twelve letters and digits. Its installed copies ask there for updates, so it never changes. "marrow apps add" writes it here.
+    release: str = ""
+    /// Only for who serves updates without MarrowKit Release, in place of "release": the https address of the folder a release's files are served from, ending in "/". It is in every installed copy for good.
+    updates: str = ""
+    /// Linux and Windows: the public half of the key releases are signed with. An installed app takes an update from nobody else, so it never changes. "./marrow key" makes one and writes it here; with MarrowKit Release "marrow apps add" does.
+    key: str = ""
 }
 
 /// A system an app is made for.
-@derive(Copy, Eq, Show)
-pub enum System { Mac, Linux, Windows }
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "kebab-case")
+enum System { Mac, Linux, Windows }
 
-/// The system's name in a feed and in files.
+/// The system's name in a feed, in files and in marrow.json.
 fn System.name(s: System) -> str { match s { .Mac => "mac", .Linux => "linux", .Windows => "windows" } }
 
-/// What a build for Windows says beside the rest. certificate is whether its releases have a bought certificate's signature. It can
-/// stay false: Windows then warns whoever downloads the app. Once it is true, a release that would go out without is refused.
-@derive(Copy)
-pub struct Windows { certificate: bool = false }
+/// Blood's two kinds of link-time optimization.
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "kebab-case")
+enum Lto { Thin, Full }
 
-/// What a Linux package says beside the rest. key is the public half of the key its releases are signed with, which
-/// ./marrow key makes and writes here: an installed app takes an update from nobody else. maker is who answers for
-/// the .deb, "Name <address>"; summary one line on what the app does; categories are freedesktop.org's own, for the menu,
-/// from category when empty.
-pub struct Linux { key: str = "", maker: str = "", summary: str = "", categories: Vec<str> = [] }
+/// What a build for Windows says beside the rest.
+@derive(Copy, std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct Windows {
+    /// Whether its releases have a bought certificate's signature. It can stay false: Windows then warns whoever downloads the app. Once it is true, a release that would go out without is refused.
+    certificate: bool = false
+}
 
-/// A file or a folder copied to Contents/Resources/<to>, on Linux to lib/<program>/resources/<to>;
-/// left empty, to is its own last name.
-///
-/// from may be a pattern: * is any part of one name, ? one character, ** any number of folders.
-/// Then to is a folder, Resources itself when empty, and each file keeps its path from the first
-/// part of the pattern with a mark in it: "art/**/*.png" brings art/a/b.png as a/b.png.
-pub struct Res { from: str, to: str = "" }
+/// What a Linux package says beside the rest.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct Linux {
+    /// Who answers for the .deb, "Name <address>".
+    maker: str = ""
+    /// One line on what the app does.
+    summary: str = ""
+    /// freedesktop.org's categories, for the menu: "Office", "Utility". Left out, they are made of "category".
+    categories: Vec<str> = []
+}
 
-/// A program inside the bundle, at Contents/MacOS/<name>, on Linux beside the app's own: another main of the package built as
-/// the app is (entry), or a program that exists already (file). It is signed with its own
-/// entitlements and none of the app's.
-pub struct Helper { name: str, entry: str = "", file: str = "", entitlements: Vec<Entitlement> = [] }
+/// A file or a folder copied to Contents/Resources, on Linux to lib/<program>/resources.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct Res {
+    /// A file or a folder, from the app's folder; or a pattern: * is any part of one name, ? one character, ** any number of folders. A name that begins with a dot is matched only by a pattern that writes it.
+    from: str
+    /// Its place in Resources; left out, its own last name. For a pattern a folder, Resources itself when left out, in which each file keeps its path from the first part of the pattern with a mark in it: "art/**/*.png" brings art/a/b.png as a/b.png.
+    to: str = ""
+}
 
-/// An entitlement: its key ("com.apple.security.cs.allow-jit") and its value, true unless said.
-/// One that Apple grants to a team (an app group, a key of another maker) needs that team's Developer ID
-/// and profile: macOS does not start a program signed ad hoc with it.
-pub struct Entitlement { key: str, value: Value = Value.Yes }
+/// A program inside the bundle, beside the app's own: another main of the package ("entry"), or a program that exists already ("file"), one of the two.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct Helper {
+    /// Its file's name.
+    name: str
+    /// Another main of the package, "app.sync.main", built as the app is.
+    entry: str = ""
+    /// A program there is already, from the app's folder.
+    file: str = ""
+    /// Its own entitlements: it has none of the app's.
+    entitlements: Map<str, Value> = Map.new<str, Value>()
+}
 
-/// An entitlement's value.
+/// An entitlement's value: true, false, a text or a list of texts.
 @derive(Eq)
-pub enum Value { Yes, No, Text(str), List(Vec<str>) }
+enum Value { Yes, No, Text(str), List(Vec<str>) }
 
-/// A kind of document: its name in Finder, its extensions without the dot, and its type
-/// identifier, which the app declares. An editor writes them too.
-pub struct Document { name: str, extensions: Vec<str>, uti: str, editor: bool = true }
+/// A kind of document the app opens.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct Document {
+    /// Its name in Finder.
+    name: str
+    /// Its extensions, without the dot.
+    extensions: Vec<str>
+    /// Its type identifier, which the app declares: "com.example.app.list".
+    @std.Json(rename: "type") uti: str
+    /// Whether the app writes them too.
+    editor: bool = true
+}
 
-/// A usage string: the key ("NSCameraUsageDescription") and the sentence shown.
-pub struct Usage { key: str, why: str }
-
-/// The disk image's window, written with no script: its size, the icons' size and where the app
-/// and the Applications folder stand, in points from its top left. background is a PNG as large as the
-/// window, or twice as large for a sharp screen; "" is a white ground.
-pub struct Dmg {
+/// The disk image's window: its size, the icons' size and where the app and the Applications folder stand.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct Dmg {
+    /// A PNG as large as the window, or twice as large for a sharp screen. Left out, the ground is white.
     background: str = ""
+    /// The window's width.
     width: u64 = 540
+    /// The window's height.
     height: u64 = 380
+    /// A side of the two icons.
     icon_size: u64 = 96
+    /// Where the app stands, from the left.
     app_x: u64 = 150
+    /// Where the app stands, from the top.
     app_y: u64 = 170
+    /// Where the Applications folder stands, from the left.
     apps_x: u64 = 390
+    /// Where the Applications folder stands, from the top.
     apps_y: u64 = 170
 }
 
-/// When a hook runs.
-@derive(Copy, Eq)
-pub enum Step { BeforeBuild, AfterBundle, AfterSign, AfterPackage }
+/// A step of a build.
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "kebab-case")
+enum Step { BeforeBuild, AfterBundle, AfterSign, AfterPackage }
 
-/// A command run at a step, in the app's folder, with MARROW_STEP, MARROW_APP (the bundle), MARROW_DIST,
-/// MARROW_VERSION and MARROW_BUILD in its environment. One that fails stops the step. A blood it starts is the one
-/// its own folder pins.
-pub struct Hook { at: Step, run: Vec<str> }
+/// A command run at a step, in the app's folder, with MARROW_STEP, MARROW_BUNDLE (the application, as it is laid out), MARROW_DIST, MARROW_VERSION and MARROW_BUILD in its environment. One that fails stops the build. A blood it starts is the one its own folder pins.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct Hook {
+    /// When it runs.
+    at: Step
+    /// The command, a word at a time: ["sh", "art/build.sh"]. No shell reads it, so for "&&" or a variable: ["sh", "-c", "…"].
+    run: Vec<str>
+}
 
 fn Step.name(s: Step) -> str {
     match s {
@@ -140,6 +178,35 @@ fn Step.name(s: Step) -> str {
         .AfterSign => "after-sign",
         .AfterPackage => "after-package",
     }
+}
+
+/// A value as JSON writes it: true, false, a text or a list of texts.
+impl std.Json for Value {
+    fn to_json(x: Value, mut out: [u8], mut at: u64) {
+        match x {
+            .Yes => std.Json.to_json(true, mut out, mut at),
+            .No => std.Json.to_json(false, mut out, mut at),
+            .Text(s) => std.Json.to_json(s, mut out, mut at),
+            .List(l) => std.Json.to_json(l, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Value fails { std.json.Bad } { Value.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Value fails { std.json.Bad } {
+        let from = at
+        let v: std.json.Value = std.Json.from_json_at(bytes, mut at, depth)?
+        let bad = std.json.Bad { at: from, expected: "true, false, a text or a list of texts", found: .Other }
+        match v {
+            .Bool { value } => if value { .Yes } else { .No },
+            .Str { value } => .Text(value),
+            .List { items } => {
+                let all: Vec<str> = []
+                for i in 0..items.len() { all.push(items[i].as_str() ?? fail bad) }
+                .List(all)
+            },
+            _ => fail bad,
+        }
+    }
+    fn absent() -> Value fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "a value", found: .Missing } }
 }
 
 /// Whether a byte is an ASCII small letter, capital or digit.
@@ -178,20 +245,21 @@ fn older(a: str, b: str) -> bool {
 /// Whether path leads out of the folder it is read from.
 priv fn escapes_folder(path: str) -> bool { path.starts_with("/") || path.split("/").contains("..") }
 
-/// A list of entitlements: each key well formed, none twice, none empty, and never get-task-allow.
-/// `at` is the path of the list ("entitlements", "helpers[0].entitlements").
-priv fn check_entitlements(mut out: Vec<(str, Why)>, at: str, list: Vec<Entitlement>) {
-    for i in 0..list.len() {
-        let key = list[i].key.clone()
+/// The path of `key` in the object at `at`: `usage["NSCameraUsageDescription"]`.
+priv fn keyed(at: str, key: str) -> str { "$at[${std.json.encode(key)}]" }
+
+/// A set of entitlements: each key well formed, no value empty, and never get-task-allow.
+/// `at` is its path ("entitlements", "helpers[0].entitlements").
+priv fn check_entitlements(mut out: Vec<(str, Why)>, at: str, set: Map<str, Value>) {
+    for (key, value) in set.entries() {
         if !is_alphanumeric(key, ".-") || !key.contains(".") {
-            report(mut out, "${at}[$i].key", "\"${key}\" is not an entitlement key, as com.apple.security.cs.allow-jit")
+            report(mut out, keyed(at, key), "it is not an entitlement's key, as com.apple.security.cs.allow-jit")
         }
         if key == "com.apple.security.get-task-allow" {
-            report(mut out, "${at}[$i].key", "${key} lets any program read this one's memory, and the notary refuses it")
+            report(mut out, keyed(at, key), "it lets any program read this one's memory, and the notary refuses it")
         }
-        for j in 0..i { if list[j].key == key { report(mut out, "${at}[$i].key", "${key} is said twice") } }
-        if match list[i].value { .Yes | .No => false, .Text(s) => s.is_empty() || !one_line(s), .List(l) => l.is_empty() || l.any(|s| s.is_empty() || !one_line(s)) } {
-            report(mut out, "${at}[$i].value", "${key} has an empty value")
+        if match value { .Yes | .No => false, .Text(s) => s.is_empty() || !one_line(s), .List(l) => l.is_empty() || l.any(|s| s.is_empty() || !one_line(s)) } {
+            report(mut out, keyed(at, key), "its value is empty")
         }
     }
 }
@@ -199,7 +267,7 @@ priv fn check_entitlements(mut out: Vec<(str, Why)>, at: str, list: Vec<Entitlem
 /// A text that may be left out and is one line.
 priv fn check_line(mut out: Vec<(str, Why)>, field: str, s: str) { if !one_line(s) { out.push((field.clone(), .NotPlain)) } }
 
-/// The app itself: its name, id, icon, link-time optimization, category, oldest macOS and copyright.
+/// The app itself: its name, id, icon, category, oldest macOS and copyright.
 priv fn check_identity(app: App, mut out: Vec<(str, Why)>) {
     let name = app.name.clone()
     if name.is_empty() {
@@ -213,19 +281,18 @@ priv fn check_identity(app: App, mut out: Vec<(str, Why)>) {
     } else if !starts_alnum(name) { report(mut out, "name", "a name begins with a letter or a digit") }
     let parts = app.id.split(".")
     if parts.len() < 2 || parts.contains("") || !is_alphanumeric(app.id, ".-") {
-        report(mut out, "id", "\"${app.id}\" is not a bundle identifier: letters, digits, hyphens and dots, as com.example.app")
+        report(mut out, "id", "\"${app.id}\" is not a bundle id: letters, digits, hyphens and dots, as com.example.app")
     } else if app.id.len() > 155 { out.push(("id", .Long { most: 155 })) }
     if !app.icon.is_empty() && !app.icon.ends_with(".png") && !app.icon.ends_with(".icns") && !app.icon.ends_with(".iconset") {
         report(mut out, "icon", "the icon is one PNG, 1024 a side, an .icns or an .iconset folder")
     }
-    if !(app.lto is "" | "thin" | "full") { out.push(("lto", .NotOf { these: ["thin", "full"] })) }
     if !app.category.is_empty() && !(app.category.starts_with("public.app-category.") && is_alphanumeric(app.category, ".-")) {
         report(mut out, "category", "\"${app.category}\" is not one of Apple's categories, which start public.app-category.")
     }
     if !app.min_macos.is_empty() && !is_version(app.min_macos) {
-        report(mut out, "min_macos", "\"${app.min_macos}\" is not a version such as 15.0")
+        report(mut out, "minMacos", "\"${app.min_macos}\" is not a version such as 15.0")
     } else if !app.min_macos.is_empty() && older(app.min_macos, LEAST_MACOS) {
-        report(mut out, "min_macos", "${app.min_macos} is older than ${LEAST_MACOS}, the oldest macOS that Blood makes a program for")
+        report(mut out, "minMacos", "${app.min_macos} is older than ${LEAST_MACOS}, the oldest macOS that Blood makes a program for")
     }
     check_line(mut out, "copyright", app.copyright)
 }
@@ -257,20 +324,19 @@ priv fn check_documents(app: App, mut out: Vec<(str, Why)>) {
             }
         }
         if !is_alphanumeric(d.uti, ".-") || !d.uti.contains(".") {
-            report(mut out, "documents[$i].uti", "\"${d.uti}\" is not a type identifier, as com.example.app.list")
+            report(mut out, "documents[$i].type", "\"${d.uti}\" is not a type identifier, as com.example.app.list")
         }
     }
 }
 
 /// The usage strings: each a key of Apple's and a sentence.
 priv fn check_usage(app: App, mut out: Vec<(str, Why)>) {
-    for i in 0..app.usage.len() {
-        let u = app.usage[i]
-        if !(u.key.starts_with("NS") && u.key.ends_with("UsageDescription") && is_alphanumeric(u.key, "")) {
-            report(mut out, "usage[$i].key", "\"${u.key}\" is not a usage key, as NSCameraUsageDescription")
+    for (key, why) in app.usage.entries() {
+        if !(key.starts_with("NS") && key.ends_with("UsageDescription") && is_alphanumeric(key, "")) {
+            report(mut out, keyed("usage", key), "it is not a usage key, as NSCameraUsageDescription")
         }
-        if u.why.trim().is_empty() || !one_line(u.why) {
-            report(mut out, "usage[$i].why", "${u.key} needs a sentence: macOS refuses the request without one")
+        if why.trim().is_empty() || !one_line(why) {
+            report(mut out, keyed("usage", key), "it needs a sentence: macOS refuses the request without one")
         }
     }
 }
@@ -310,7 +376,7 @@ priv fn check_resources(app: App, mut out: Vec<(str, Why)>) {
     }
 }
 
-/// How a release is named and served: the files' names, the channel, the address, the hooks and the systems.
+/// How a release is named and served: the files' names, the address, the hooks and the systems.
 priv fn check_release(app: App, mut out: Vec<(str, Why)>) {
     let plain = app.artifact.replace("{name}", "").replace("{version}", "").replace("{build}", "").replace("{arch}", "").replace("{channel}", "").replace("{ext}", "")
     if !app.artifact.contains("{version}") || !app.artifact.ends_with(".{ext}") {
@@ -318,27 +384,24 @@ priv fn check_release(app: App, mut out: Vec<(str, Why)>) {
     } else if !plain.is_empty() && !is_alphanumeric(plain, "-_.+") {
         report(mut out, "artifact", "only {name} {version} {build} {arch} {channel} {ext}, letters, digits and - _ . + make a file's name")
     }
-    if !is_alphanumeric(app.channel, "-") || !starts_alnum(app.channel) {
-        report(mut out, "channel", "\"${app.channel}\" is not a channel's name: letters, digits and hyphens, no hyphen first")
-    }
-    if !app.base_url.is_empty() && !(updater.is_address(app.base_url) && app.base_url.ends_with("/") && app.base_url.len() > 9) {
-        report(mut out, "base_url", "the files are served over https, from a folder's address ending in /, with no question mark in it (to try updates on this Mac: http://127.0.0.1:<port>/)")
+    if !app.updates.is_empty() && !(updater.is_address(app.updates) && app.updates.ends_with("/") && app.updates.len() > 9) {
+        report(mut out, "updates", "the files are served over https, from a folder's address ending in /, with no question mark in it (to try updates on this Mac: http://127.0.0.1:<port>/)")
     }
     for i in 0..app.hooks.len() {
         if app.hooks[i].run.is_empty() { report(mut out, "hooks[$i].run", "a hook at ${app.hooks[i].at.name()} has no command") }
     }
-    if app.systems.is_empty() { report(mut out, "systems", "an app is made for one system at least: .Mac, .Linux, .Windows") }
+    if app.systems.is_empty() { report(mut out, "systems", "an app is made for one system at least: mac, linux, windows") }
 }
 
-/// What only a Linux package says, and what Linux asks of the fields above. Nothing when the app is not for Linux.
+/// The key, what only a Linux package says, and what Linux asks of the fields above. Nothing when the app is not for Linux.
 priv fn check_linux(app: App, mut out: Vec<(str, Why)>) {
     if app.systems.contains(.Linux) {
         let l = app.linux
-        if !l.key.is_empty() && !updater.is_key(l.key) {
-            report(mut out, "linux.key", "it is not the public half of a key: ./marrow key makes one and writes it here")
+        if !app.key.is_empty() && !updater.is_key(app.key) {
+            report(mut out, "key", "it is not the public half of a key: ./marrow key makes one and writes it here")
         }
-        if l.key.is_empty() && !app.base_url.is_empty() {
-            report(mut out, "linux.key", "an app that updates itself needs its maker's key: ./marrow key makes one and writes it here")
+        if app.key.is_empty() && !app.updates.is_empty() {
+            report(mut out, "key", "an app that updates itself needs its maker's key: ./marrow key makes one and writes it here")
         }
         check_line(mut out, "linux.maker", l.maker)
         check_line(mut out, "linux.summary", l.summary)
@@ -362,13 +425,13 @@ priv fn check_linux(app: App, mut out: Vec<(str, Why)>) {
 /// The disk image's window: its size, and the icons inside it.
 priv fn check_dmg(app: App, mut out: Vec<(str, Why)>) {
     let d = app.dmg
-    for (field, n, least, most) in [("dmg.width", d.width, 300u64, 2000u64), ("dmg.height", d.height, 200u64, 1500u64), ("dmg.icon_size", d.icon_size, 16u64, 512u64)] {
+    for (field, n, least, most) in [("dmg.width", d.width, 300u64, 2000u64), ("dmg.height", d.height, 200u64, 1500u64), ("dmg.iconSize", d.icon_size, 16u64, 512u64)] {
         if n < least { out.push((field.clone(), .Low { least })) } else if n > most { out.push((field.clone(), .High { most })) }
     }
-    if d.app_x > d.width { report(mut out, "dmg.app_x", "the app's icon stands outside the window") }
-    if d.app_y > d.height { report(mut out, "dmg.app_y", "the app's icon stands outside the window") }
-    if d.apps_x > d.width { report(mut out, "dmg.apps_x", "the Applications folder stands outside the window") }
-    if d.apps_y > d.height { report(mut out, "dmg.apps_y", "the Applications folder stands outside the window") }
+    if d.app_x > d.width { report(mut out, "dmg.appX", "the app's icon stands outside the window") }
+    if d.app_y > d.height { report(mut out, "dmg.appY", "the app's icon stands outside the window") }
+    if d.apps_x > d.width { report(mut out, "dmg.appsX", "the Applications folder stands outside the window") }
+    if d.apps_y > d.height { report(mut out, "dmg.appsY", "the Applications folder stands outside the window") }
     if !d.background.is_empty() && !d.background.ends_with(".png") {
         report(mut out, "dmg.background", "the background is one PNG")
     }
@@ -379,9 +442,8 @@ priv fn check_dmg(app: App, mut out: Vec<(str, Why)>) {
 ///
 /// The checks run in the order of the fields. Each problem names its field as a path into the
 /// description ("id", "schemes[1]", "helpers[0].entry"), which `line_of` turns into a line of
-/// ship.blood, and says why as a reason (rules.blood), which `told` puts in words.
-/// `app`: the description, as ship.blood has it.
-pub fn problems(app: App) -> Vec<(str, Why)> {
+/// marrow.json, and says why as a reason (rules.blood), which `told` puts in words.
+fn problems(app: App) -> Vec<(str, Why)> {
     let out: Vec<(str, Why)> = []
     check_identity(app, mut out)
     check_schemes(app, mut out)

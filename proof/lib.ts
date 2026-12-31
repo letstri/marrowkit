@@ -101,15 +101,18 @@ export function stand(): string {
   for (const p of packages) cpSync(join(root, p), join(tmp, "tree", p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
   const app = join(tmp, "tree/stand")
   cpSync(join(root, "proof/stand"), app, { recursive: true })
+  // What ./marrow runs in a workspace that has marrow as a folder: the repository's own, with a few words of this proof's.
+  cpSync(join(root, "boot/package.blood"), join(tmp, "tree/boot/package.blood"))
+  cpSync(join(root, "proof/boot/boot.blood"), join(tmp, "tree/boot/boot.blood"))
   const pin = /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0]
-  writeFileSync(join(tmp, "tree/workspace.blood"), "Workspace {\n    members: " + JSON.stringify([...packages, "stand"]) + "\n    " + pin + "\n}\n")
+  writeFileSync(join(tmp, "tree/workspace.blood"), "Workspace {\n    members: " + JSON.stringify([...packages, "boot", "stand"]) + "\n    " + pin + "\n}\n")
   // What is made here, not kept twice in the repository: the icon, the picture behind the disk image's window and a program to carry.
   cpSync(join(root, "examples/tasks/icon.png"), join(app, "icon.png"))
   run(["sips", "-z", "800", "1200", "icon.png", "--out", "ground.png"], app)
   writeFileSync(join(app, "true.c"), "int main(void) { return 0; }\n")
   run(["clang", "-mmacosx-version-min=15.0", "-arch", "arm64", "-o", "true", "true.c"], app)
   run(["blood", "pkg", "lock"], join(tmp, "tree"))
-  run(["blood", "run", "stand.ship.main", "--", "launcher"], app)
+  run(["blood", "run", "boot.main", "--", "launcher"], app)
   return app
 }
 export const read = (f: string) => readFileSync(f, "utf8")

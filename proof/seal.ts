@@ -5,7 +5,7 @@ import { after, done, holds, join, mkdirSync, packed, ran, read, rmSync, run, sa
 
 const app = stand()
 const git = (...words: string[]) => run(["git", "-c", "user.name=proof", "-c", "user.email=proof@localhost", ...words], join(tmp, "tree"))
-// A prebuilt helper that comes signed with a right of its own, which ship.blood does not give it.
+// A prebuilt helper that comes signed with a right of its own, which marrow.json does not give it.
 writeFileSync(join(tmp, "held.plist"), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>')
 run(["codesign", "--force", "--sign", "-", "--entitlements", join(tmp, "held.plist"), join(app, "true")])
 writeFileSync(join(tmp, "tree/.gitignore"), "steps\nmade/\ndist/\nbuild/\n")
@@ -17,7 +17,7 @@ writeFileSync(join(tmp, "notes.txt"), "Faster.\nAnd \"quieter\".\n")
 // ---- The pack
 
 const to = join(tmp, "sealed")
-const words = ["--build-number", "41", "--dist", join(tmp, "dist"), "--notes", join(tmp, "notes.txt")]
+const words = ["--channel", "beta", "--build-number", "41", "--dist", join(tmp, "dist"), "--notes", join(tmp, "notes.txt")]
 const r = packed(words, app, to)
 holds("the stand-in is packed", r.code === 0, r.out)
 const folder = join(tmp, "dist/packed/mac-arm64")

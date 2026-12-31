@@ -17,8 +17,8 @@ for (const { name, title } of templates) {
   delete env.MARROW_TOLD
   holds(`${name} is made`, made.code === 0, made.out)
   holds(`${name} is told of by its name`, read(told).includes(`{"made":"${name}"}`), read(told))
-  same(`${name} is one file of its own, a test, and what ships it`, readdirSync(app).filter((f) => f.endsWith(".blood")).sort(), ["main.blood", "main_tests.blood", "package.blood", "ship.blood"])
-  const own = ["main.blood", "ship.blood", "package.blood", "main_tests.blood"].map((f) => read(join(app, f))).join("\n")
+  same(`${name} is one file of its own, a test, and what ships it`, readdirSync(app).filter((f) => f.endsWith(".blood")).sort(), ["main.blood", "main_tests.blood", "package.blood"])
+  const own = ["main.blood", "marrow.json", "package.blood", "main_tests.blood"].map((f) => read(join(app, f))).join("\n")
   holds(`${name} has no place left unfilled`, !own.includes("@@") && !own.includes("com.example.app") && !own.includes("My app"), own)
   run(["blood", "check"], app, env)
   const tested = run(["blood", "test"], app, env)

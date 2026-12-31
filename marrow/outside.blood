@@ -1,13 +1,14 @@
 namespace marrow
 
-// The commands that need no project: `new`, `init` and `doctor`, and `add`. No ./marrow has the first two, as each of those
-// stands in a project that has marrow already. The installed marrow runs them, and ./marrow its own `add` and every --help
-// (launcher.blood), from a package of its own that holds one line:
-// pub fn main() -> u8 { provide { std.sys.Host } { marrow.outside() } }. MARROW_FROM says where the person
-// stands, for `add` the folder of the app around them.
+// What every command begins with. Two run it: ./marrow of an app, which makes a program of the marrow its lock pins (launcher.blood), and the
+// installed marrow where there is no app, or none with a ./marrow. Both by a package of its own that holds one line:
+// pub fn main() -> u8 { provide { std.sys.Host } { marrow.outside() } }. So nothing of the app is compiled to do what is asked: an app
+// whose code does not compile yet can be described, given components and told what is wrong with it.
+//
+// MARROW_FROM says where the person stands, for `add` the folder of the app around them.
 
-/// `new`, `init`, `add` and `doctor` for a folder with no project in it.
-fn outside() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+/// The whole tool: reads the command line and does what it says.
+pub fn outside() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
     ended(if args.is_empty() { "" } else { args[0].clone() }, try { run_outside(args)?; 0u8 } catch { s => stopped(args, s) })
 }
@@ -15,18 +16,20 @@ fn outside() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.E
 priv fn run_outside(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     if helped(args, true) is .Some(text) { return say(text) }
     check_flag_values(args)?
-    match if args.is_empty() { "" } else { args[0].clone() } {
-        "new" => new_app(context(args)?)?,
-        "init" => init(context(args)?)?,
-        "add" => {
-            let here = context([])?.dir
-            add_from(here, std.sys.Env.var("MARROW_FROM") ?? here.clone(), args)?
-        },
-        "doctor" => {
-            let fine = if on_windows() { doctor_windows() } else if on_linux() { doctor_linux("-") } else { doctor(args) }
-            if !fine { fail Stop { why: "this machine cannot build yet (above)", code: 2 } }
-            say("marrow new <folder> makes an app")
-        },
-        x => fail Stop { why: "marrow $x needs a project: run it in the folder of an app", code: 2, next: "marrow new <folder> makes one" },
+    let verb = args[0].clone()
+    if verb == "new" { return new_app(context(args)?)? }
+    if verb == "init" { return init(context(args)?)? }
+    if verb == "add" {
+        let here = context([])?.dir
+        return add_from(here, std.sys.Env.var("MARROW_FROM") ?? here.clone(), args)?
     }
+    if !commands().any(|c| c.name == verb) { fail Stop { why: "there is no command $verb: marrow help lists them", code: 2 } }
+    let within = flag_value(args, "--in")
+    let dir = if within.is_empty() { "." } else { within }
+    if verb == "doctor" && !exists("$dir/$DESCRIPTION") {
+        let fine = if on_windows() { doctor_windows() } else if on_linux() { doctor_linux("-") } else { doctor(args) }
+        if !fine { fail Stop { why: "this machine cannot build yet (above)", code: 2 } }
+        return say("marrow new <folder> makes an app")
+    }
+    run_command(described(dir)?, verb, args)?
 }

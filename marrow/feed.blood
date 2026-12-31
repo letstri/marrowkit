@@ -4,11 +4,11 @@ namespace marrow
 // the maker's way back. Its form is update's, which reads what is written here before it is signed.
 
 /// The feed's file name. There is one feed for each channel, system and processor.
-fn feed_name(app: App, f: Facts) -> str { "${app.channel}-${f.system.name()}-${f.arch}.json" }
+fn feed_name(app: App, f: Facts) -> str { "${f.channel}-${f.system.name()}-${f.arch}.json" }
 
 /// The name of the feed signed for a smaller share of installs (`rollout` in a hundred). A host
 /// serves one of these under `feed_name` to go through a staged rollout.
-fn step_name(app: App, f: Facts, rollout: u64) -> str { "${app.channel}-${f.system.name()}-${f.arch}.rollout-$rollout.json" }
+fn step_name(app: App, f: Facts, rollout: u64) -> str { "${f.channel}-${f.system.name()}-${f.arch}.rollout-$rollout.json" }
 
 /// The shares that `--rollout steps` signs a feed for, besides the feed for everyone.
 const STEPS: [u64; 3] = [5, 25, 50]
@@ -33,12 +33,12 @@ priv fn url_name(name: str) -> str {
 }
 
 /// The feed of this release, dated `date`. A file's URL is its bare name unless the description
-/// gives `base_url`, so the feed and its files can move together from one host to another.
+/// gives an address, so the feed and its files can move together from one host to another.
 fn feed_of(app: App, f: Facts, date: str, files: Vec<Listed>) -> updater.Feed {
     updater.Feed {
-        feed: 1, id: app.id.clone(), name: app.name.clone(), channel: app.channel.clone(), version: f.version.clone(), build: f.build.clone(), date: date.clone(),
+        feed: 1, id: app.id.clone(), name: app.name.clone(), channel: f.channel.clone(), version: f.version.clone(), build: f.build.clone(), date: date.clone(),
         os: f.system.name().clone(), arch: f.arch.clone(), min_os: f.min_os.clone(),
-        files: files.map(|x| updater.File { url: "${app.base_url}${url_name(x.name)}", size: x.size, sha256: x.sha256.clone() }),
+        files: files.map(|x| updater.File { url: "${app.updates}${url_name(x.name)}", size: x.size, sha256: x.sha256.clone() }),
     }
 }
 
@@ -187,8 +187,8 @@ priv fn own_feed(
         .Ok(f) => f,
         .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 },
     }
-    if f.id != app.id || f.channel != app.channel {
-        fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${app.channel}", code: 2 }
+    if f.id != app.id || f.channel != channel_of(c.args) {
+        fail Stop { why: "${path} is the feed of ${f.id} on ${f.channel}, not of ${app.id} on ${channel_of(c.args)}", code: 2 }
     }
     if c.makes == .Mac && on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?[0..64].clone()
@@ -206,7 +206,7 @@ priv fn own_feed(
         let sum = sh(["sha256sum", path.clone()], "")?
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
         if !updater.signed_by(rule, updater.Signed { words: updater.feed_words(app.id, sum[0..64].clone()), signature: updater.last_line(read_or_empty("${path}.sig")) }, "${c.dist}/.marrow") {
-            fail Stop { why: "${path} is not signed with the key ship.blood names, so no app would believe it and nothing is made of it", code: 2 }
+            fail Stop { why: "${path} is not signed with the key marrow.json names, so no app would believe it and nothing is made of it", code: 2 }
         }
         return f
     }
@@ -243,7 +243,7 @@ priv fn withdraw(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process
         fail Stop { why: "withdraw needs --identity: apps believe only a feed their maker signed", code: 2 }
     }
     // For macOS on Linux the rule is the certificate itself.
-    let rule = if by_key(c) { app.linux.key.clone() } else if on_linux() { who.clone() } else { own_rule(app, c, who)? }
+    let rule = if by_key(c) { app.key.clone() } else if on_linux() { who.clone() } else { own_rule(app, c, who)? }
     let f = match taken_back(own_feed(app, c, rule, to)?, own_feed(app, c, rule, from)?, builds, now()) {
         .Ok(f) => f,
         .Err(why) => fail Stop { why, code: 2 },

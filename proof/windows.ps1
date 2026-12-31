@@ -122,9 +122,9 @@ function Shot([string]$To) {
 function Marrow {
   $everything = Join-Path $root 'examples/everything'
   Step 'fetch' { blood pkg fetch }
-  Step 'doctor' { blood run everything.ship.main -- doctor } $everything
-  Step 'config' { blood run everything.ship.main -- config } $everything
-  Step 'build' { blood run everything.ship.main -- build --dist "$($out -replace '\\', '/')/dist" } $everything 20
+  Step 'doctor' { blood run boot.main -- doctor } $everything
+  Step 'config' { blood run boot.main -- config } $everything
+  Step 'build' { blood run boot.main -- build --dist "$($out -replace '\\', '/')/dist" } $everything 20
   Packed (Join-Path $out 'dist') 'Everything' 'everything' 'packed'
 
   # The installed marrow: what makes an app where there is none (marrow/outside.blood), of this very commit.

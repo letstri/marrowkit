@@ -44,8 +44,8 @@ const template = (text: string) => text.replace(/^namespace app\b/, "namespace @
 function manifest(sources: string[], kit: string[]): string {
   const said = read("examples/tasks/package.blood"), all = bare([...sources, ...kit].join("\n"))
   const deps = [...said.matchAll(/^ *(?:test_deps: \[)?(Dep \{ name: "([\w.]+)".*?\})(?: *\],?)?$/gm)].map(([, dep, name]) => ({ name, dep }))
-    // ui.app and updater come with ui and marrow, which say so when they are not there.
-    .filter(({ name }) => name === "ui.app" || name === "updater" || new RegExp(`(?<![\\w.])${name}\\.`).test(all))
+    // ui.app comes with ui, and updater with marrow, which no source names: ./marrow is of the commit the app has it at.
+    .filter(({ name }) => ["ui.app", "marrow", "updater"].includes(name) || new RegExp(`(?<![\\w.])${name}\\.`).test(all))
     .map(({ name, dep }) => {
       if (dep.includes(".Blood")) return { name, dep }
       return { name, dep: depOf(name).replace(`"${name}"`, `"${name}", source: .Git { url: "@@url@@", rev: "@@rev@@", path: "@@path@@${name}" }`) }
