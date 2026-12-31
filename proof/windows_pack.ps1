@@ -170,7 +170,7 @@ function Install-Part {
   function Here { & (Join-Path $bin 'marrow.exe') --version }
   $net = Start-Process node -ArgumentList (Join-Path $root 'proof/windows_tree.ts'), $served, 8318 -PassThru -WindowStyle Hidden
   Step 'it installs' { Answers 8318; Publish '0.1.0'; Install; Is 'exit' $script:code 0; Is 'it says' (Here) 'marrow 0.1.0' }
-  Step 'and again, a newer one in its place' { Publish '0.2.0'; Install @('-Path'); Is 'exit' $script:code 0; Is 'it says' (Here) 'marrow 0.2.0' }
+  Step 'and again, a newer one in its place' { Publish '0.2.0'; Install; Is 'exit' $script:code 0; Is 'it says' (Here) 'marrow 0.2.0' }
   Step 'an older one is not put in its place unasked' { Publish '0.1.0'; Install; Is 'it says' (Here) 'marrow 0.2.0'; if (-not $script:code) { throw 'it said nothing was wrong' } }
   Step 'by its version it is' { Install @('-Version', '0.1.0'); Is 'it says' (Here) 'marrow 0.1.0' }
   Step 'a list that another key signed is refused' { Publish '0.3.0' $other; $s = Install; $s; Is 'it says' (Here) 'marrow 0.1.0'; if ($s -notlike '*is not signed by MarrowKit*') { throw 'for another reason' } }
