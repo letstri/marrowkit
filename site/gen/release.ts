@@ -4,7 +4,7 @@ import type { Block } from "./page.ts"
 
 export const parts: Record<string, () => Block[]> = {
   release: () => [{ aside: "Do not want to do this by hand? MarrowKit Release signs the app and delivers it for you.", to: "/release", words: "MarrowKit Release" }],
-  "open release": () => [{ door: "Open MarrowKit Release", to: "https://release.marrowkit.com", line: "You build it. Your code is never run there." }],
+  "open release": () => [{ door: "Open MarrowKit Release", to: "https://release.marrowkit.com", line: "Sign in with GitHub. The first app is added in a minute." }],
   way: () => [{ way: [
     { name: "Your code", line: "It stays with you." },
     { name: "Your build", line: "Made on your computer or in your CI." },

@@ -1,4 +1,5 @@
-import { files, read, there } from "./files.ts"
+import { execFileSync } from "node:child_process"
+import { files, read, root, there } from "./files.ts"
 
 // What MarrowKit is made of, a layer over another: release/archive.ts says each package by its line here. What each needs is the table of docs/PACKAGES.md, and how a
 // package is taken alone is all/package.blood: a package in no layer, or in two, stops the build.
@@ -60,9 +61,12 @@ function under(name: string, seen: string[] = []): string[] {
 export const ADD = "marrow add"
 /** The command that brings one package, run in the app's folder: Blood's own, with what the app must allow the package. Blood has no
     registry of packages yet, so it is the whole address; marrow has no command for it, since Blood has one. */
+/** The commit a library's line names, said here and nowhere else: the one marrow adds components at, so an app has one copy of each
+    package. Until a marrow is out that pins a commit of its own, that is the commit the site is built of. */
+export const REV = process.env.MARROWKIT_REV || process.env.VERCEL_GIT_COMMIT_SHA || execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim()
 export function add(name: string): string {
   const said = line(name), caps = /caps: \[([^\]]*)\]/.exec(said)?.[1].replace(/[. ]/g, "")
-  return [`blood pkg add ${url} --path=${name} --branch=main`, caps && `--caps=${caps}`, said.includes("allow_ffi: true") && "--allow-ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(said)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => `--allow-callback=${m[1]}`), name === "probe" && "--test"].filter(Boolean).join(" ")
+  return [`blood pkg add ${url} --path=${name} --rev=${REV}`, caps && `--caps=${caps}`, said.includes("allow_ffi: true") && "--allow-ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(said)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => `--allow-callback=${m[1]}`), name === "probe" && "--test"].filter(Boolean).join(" ")
 }
 /** MarrowKit's packages that call C among those a package stands on. Blood has the app itself allow that, so each is added before it:
     release/archive.ts says so to marrow in the same words, "after:". */
@@ -74,5 +78,5 @@ const ADD_UI = /^priv const ADD_UI: str = "(.+)"$/m.exec(read("marrow/add.blood"
 export const whole = (name: string) => [...(draws(name) ? [ADD_UI] : []), ...[...first(name), name].map(add)]
 /** What it writes in `deps`. */
 export function dep(name: string): string {
-  return line(name).replace(`"${name}"`, `"${name}", source: .Git { url: "${repo}", rev: "<commit>", path: "${name}" }`)
+  return line(name).replace(`"${name}"`, `"${name}", source: .Git { url: "${repo}", rev: "${REV}", path: "${name}" }`)
 }

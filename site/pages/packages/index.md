@@ -22,7 +22,7 @@ order: 20
 
 ## How to add one
 
-In your app's folder. This adds `route`; every library's page has its own line. It is Blood's own command, and long because Blood has no package registry yet: copy it.
+In your app's folder. This adds `route`; every library's page has its own line. It is Blood's own command, and long because Blood has no package registry yet: copy it. `--rev` is the commit marrow takes the components' libraries at, so your app has one copy of each. A library a component brought is in the app already, and needs nothing.
 
 {{adding route}}
 

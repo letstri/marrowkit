@@ -16,9 +16,14 @@ order: 8.5
 ```blood file=examples/tasks/gallery.blood line="scheme_of(mut v, 240.0, r, t)"
 ```
 
-The choice lasts until the app quits. To keep it, save `turn.scheme` once a turn and give it back as `scheme:` at the next start:
+The choice lasts until the app quits. To keep it, save `turn.scheme` once a turn, in the block `run_each` calls each turn:
 
-```blood file=docs/KIT.md line="let kept = flow.Kept" to="}, light: day(), dark: night(), scheme: was)"
+```blood file=docs/KIT.md line="let word = match turn.scheme" to="let _ = kept.save"
+```
+
+Read it at the next start, and give it to `run_each` as `scheme:`.
+
+```blood file=docs/KIT.md line="let was = match kept.read" to="}"
 ```
 
 ## Make your own

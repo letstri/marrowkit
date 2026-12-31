@@ -14,7 +14,7 @@ function fields(name: string): Item[] {
 }
 
 /** Why the command that adds a library is long. */
-const LONG = "The line is long because Blood has no package registry yet: copy it."
+const LONG = "The line is long because Blood has no package registry yet: copy it. One a component brought is in the app already, and needs nothing."
 
 /** What a package's page takes: how an app gets the package, and the way to all it has. */
 export const parts: Record<string, () => Block[]> = {

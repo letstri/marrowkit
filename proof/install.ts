@@ -15,9 +15,9 @@ const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
 // A new program pins no Blood, so it is told this tree's, whatever this machine's own is.
 const kit = installed(url, rev)
 const env = Object.assign(kit.env, { BLOOD_TOOLCHAIN: pin })
-const here = (text: string) => text.replace(/url: "https:[^"]+", rev: "<commit>"/g, () => `url: "${url}", rev: "${rev}"`)
+const here = (text: string) => text.replace(/url: "https:[^"]+", rev: "\w+"/g, () => `url: "${url}", rev: "${rev}"`)
 /** Blood's command for a package as a page gives it, of this tree and not of what is published. */
-const local = (line: string) => line.replace(/^blood pkg add https:\S+ (--path=\w+) --branch=main/, (_, path) => `blood pkg add ${url} ${path} --rev=${rev}`)
+const local = (line: string) => line.replace(/^blood pkg add https:\S+ (--path=\w+) --rev=\w+/, (_, path) => `blood pkg add ${url} ${path} --rev=${rev}`)
 /** The installed marrow: in an app its own ./marrow, elsewhere the part that needs none. */
 function marrow(words: string[]) {
   const said = existsSync(join(at, "marrow")) ? ran(["./marrow", ...words], at, env) : kit.marrow(at, ...words)
@@ -56,6 +56,11 @@ for (const f of path) follow(f)
 const steps = readdirSync(join(root, "examples/path"))
 same("the path shows every step of examples/path, in order", path.flatMap((f) => [...read(join(root, "site/pages", f)).matchAll(/^\{\{files ([\w-]+)\}\}$/gm)].map((m) => m[1])), steps.sort())
 same("the path's commands were run", commands >= 16, true)
+// A library added by Blood's line stands beside what marrow added for the components: one commit, and one copy of each package.
+const notes = read(join(tmp, "notes/package.blood")), locked = [...read(join(tmp, "notes/package.lock")).matchAll(/^\s*name: "([\w.]+)"$/gm)].map((m) => m[1])
+same("every package of MarrowKit in the app is of one commit", [...new Set([...notes.matchAll(/rev: "(\w+)"/g)].map((m) => m[1]))], [rev])
+same("the app has one copy of each package", locked.length, new Set(locked).size)
+holds("the libraries of the path and of the components are there", ["flow", "async", "route", "prim", "keys"].every((n) => locked.includes(n)), locked.join(" "))
 const app = join(tmp, "notes/dist/Notes.app")
 run(["codesign", "--verify", "--strict", "--deep", app])
 

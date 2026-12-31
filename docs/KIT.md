@@ -127,10 +127,15 @@ fn draw(_a: (), mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
 pub fn main() -> u8 {
     provide { Desktop, std.sys.Host } {
         let kept = flow.Kept { dir: "/tmp/marrowkit-look" }
-        let was = match kept.read("scheme") { "light" => Scheme.Light, "dark" => Scheme.Dark, _ => Scheme.System }
+        let was = match kept.read("scheme") {
+            "light" => Scheme.Light,
+            "dark" => Scheme.Dark,
+            _ => Scheme.System
+        }
         run_each("Look", 480.0, 360.0, (), draw, { mut _a, move _m, mut _r, mut _c => () }, { mut _a, mut turn =>
             // It is written only when it is another.
-            let _ = kept.save("scheme", match turn.scheme { .Light => "light", .Dark => "dark", .System => "" })
+            let word = match turn.scheme { .Light => "light", .Dark => "dark", .System => "" }
+            let _ = kept.save("scheme", word)
         }, light: day(), dark: night(), scheme: was)
     }
 }
