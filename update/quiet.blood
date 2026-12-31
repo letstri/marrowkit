@@ -1,0 +1,92 @@
+namespace update
+
+// Whether anybody uses the app, as far as macOS tells it to any program without a permission: which
+// app is in front, how long ago the keyboard or the mouse was touched, and whether the screen is
+// locked. The role `quiet` asks every few seconds, but only while a release waits, and tells the app
+// when the answer changes. What cannot be read counts as use.
+
+/// What macOS said at one moment.
+@derive(Copy)
+struct Look {
+    /// The app is the one in front.
+    front: bool
+    /// How long nobody has touched the computer, in nanoseconds.
+    idle: i64
+    locked: bool
+}
+
+/// What the looks so far add up to. `used` is when somebody last used the app, and `locked` since
+/// when the screen is locked, by the loop's clock.
+@derive(Copy)
+struct Watch { used: i64, locked: Option<i64> = .None, now: i64, wall: i64 }
+
+/// How long the screen has to be locked. A Mac that wakes shows a locked screen for a moment, to somebody.
+const LOCKED: i64 = 60000000000
+
+/// Whether nobody uses the app, with one more look at `now`, which is `wall` on the wall clock.
+/// `span` is how long nobody has to have used it.
+fn Watch.quiet(mut w: Watch, l: Look, span: i64, now: i64, wall: i64) -> bool {
+    let slept = (wall - w.wall) - (now - w.now) > SLEPT
+    w.now = now
+    w.wall = wall
+    if l.front && !l.locked { w.used = std.num.max(w.used, now - std.num.max(l.idle, 0)) }
+    if !l.locked { w.locked = .None } else if slept || w.locked is .None { w.locked = .Some(now) }
+    now - w.used >= span || (w.locked is .Some(since) && now - since >= std.num.min(span, LOCKED))
+}
+
+/// The number after the first `key` in `said`.
+fn number_after(said: str, key: str) -> Option<u64> {
+    let at = said.find(key) ?? return .None
+    let rest = said[at + key.len()..said.len()].trim()
+    let end = 0u64
+    let b = std.bytes.of_str(rest)
+    while end < b.len() && b[end] >= 48 && b[end] <= 57 { end += 1 }
+    if end == 0 { .None } else { .Some(std.num.parse_u64(rest[0..end]) ?? return .None) }
+}
+
+/// Whether `lsappinfo list` names an open app whose program is `program`, other than the process `but`.
+fn opened_in(said: str, program: str, but: u64) -> bool {
+    let parts = said.split("executable path=\"")
+    for i in 1..parts.len() {
+        if parts[i].starts_with("${program}\"") && number_after(parts[i], "pid = ") != .Some(but) { return true }
+    }
+    false
+}
+
+/// Whether the app's `program` is open besides the process `but`. Only a Mac is asked: a mounted
+/// AppImage stays what it was, and Windows moves no folder a program runs from.
+priv fn opened(program: str, but: u64) -> bool needs { std.sys.Process, std.sys.Env } {
+    if by_key() { return false }
+    let (code, said) = ran(["/usr/bin/lsappinfo", "list"])
+    code != 0 || opened_in(said, program, but)
+}
+
+priv fn look_now(pid: u64) -> Look needs { std.sys.Process, std.sys.Env } {
+    let front = ran(["/usr/bin/lsappinfo", "front"]).1.trim().clone()
+    let about = if front.is_empty() { "" } else { ran(["/usr/bin/lsappinfo", "info", "-only", "pid", front]).1 }
+    // It is written in two ways, `"pid"=1` and `pid = 1`.
+    let who = number_after(about.replace("\"pid\"=", "pid = "), "pid = ")
+    let idle = number_after(ran(["/usr/sbin/ioreg", "-r", "-c", "IOHIDSystem", "-d", "1", "-k", "HIDIdleTime"]).1, "\"HIDIdleTime\" = ") ?? 0
+    let locked = ran(["/usr/sbin/ioreg", "-n", "Root", "-d", "1"]).1.contains("\"IOConsoleLocked\" = Yes")
+    Look { front: who is .None || who == .Some(pid), idle: std.num.min(idle, 1000000000000000).to_i64(), locked }
+}
+
+/// The role `quiet`, for the app with the process `pid`, until that ends. `how` is the time nobody
+/// has to have used it, in milliseconds. Another open copy of the app, or a window of it that is a
+/// process of its own, is no quiet: it would run on from a bundle that is no longer its own.
+priv fn watch(pid: u64, how: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+    let ms = (std.num.parse_u64(how) ?? return).to_i64()
+    let program = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return }
+    let begun = std.sys.Clock.now().to_i64()
+    let w = Watch { used: begun, now: begun, wall: std.sys.Clock.wall().ns }
+    let said = false
+    while alive(pid) {
+        let l = look_now(pid)
+        let quiet = w.quiet(l, ms * 1000000, std.sys.Clock.now().to_i64(), std.sys.Clock.wall().ns) && !opened(program, pid)
+        if quiet != said {
+            if !tell(Told { what: if quiet { "quiet" } else { "used" } }) { return }
+            said = quiet
+        }
+        std.time.sleep(std.time.millis(std.num.clamp(ms / 4, 100, REST_MS)))
+    }
+}

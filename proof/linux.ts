@@ -232,7 +232,7 @@ const says = (m: Box, text: string, what = text) => until(what, () => log(m).inc
 async function quit(m: Box) { if (window(m).length) tell(m, "quit"); await until("all that ran is gone", () => running(m).length === 0, m) }
 const buildOf = (m: Box) => /marrow-seal 1 \S+ \S+ (\S+)/.exec(readFileSync(m.app).subarray(-512).toString())?.[1] ?? "none"
 /** What is there and should not be. A fetch stopped as it wrote may leave its half of a file, which the next one takes away. */
-const left = (m: Box) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", ".lock.lock", ".net.lock", "feed", "feed.sig"].includes(f) && !f.startsWith(".kept.blood-tmp-")) : [])
+const left = (m: Box) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", "tried", ".lock.lock", ".net.lock", "feed", "feed.sig"].includes(f) && !f.startsWith(".kept.blood-tmp-")) : [])
 const untouched = (what: string, m: Box, b = "41") => { same(what + ": the app is as it was", buildOf(m), b); same(what + ": nothing of it is left", left(m), []) }
 const imageAsks = () => asks.filter((a) => a.endsWith(".AppImage"))
 async function refused(what: string, why: string, fetched = false) {
@@ -363,6 +363,31 @@ for (const behaviour of ["crash", "mute"]) {
   await says(m, "Version 0.1.2 did not start well", "one that falls then is swapped back")
   await quit(m)
   untouched("a build that fell after the power went", m)
+}
+
+// ---- An app that is quit starts the next time as the new version
+
+for (const behaviour of ["", "fall"]) {
+  announce(build({ build: "43", behaviour }))
+  const m = box()
+  // Nothing on Linux says whether anybody uses an app, so there it is never restarted by itself.
+  open(m, { STAND_UNUSED_MS: "500" })
+  await says(m, "starts", "the app runs")
+  tell(m, "check")
+  await says(m, "is ready", "a release waits for an app that will be quit")
+  await sleep(3000)
+  same("it is not restarted while it is open", [buildOf(m), log(m).includes("by itself")], ["41", false])
+  await quit(m)
+  same("quit, it is the new version, and nothing was started", [buildOf(m), log(m).includes("0.1.2 starts")], ["43", false])
+  open(m)
+  if (behaviour === "") {
+    await says(m, "0.1.2 starts", "the next start is the new version")
+    await until("which is well, and the old one goes", () => left(m).length === 0, m)
+  } else {
+    await says(m, "Version 0.1.2 did not start well", "one that falls then is swapped back")
+    untouched("a build that fell after a quit", m)
+  }
+  await quit(m)
 }
 
 // ---- Where an app cannot update itself

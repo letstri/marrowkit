@@ -8,6 +8,9 @@ namespace update
 //   fetch <pid> <channel> <asked>   reads the feed, downloads the release, proves it and leaves it ready
 //   install <pid> <channel> <how>   after the app has quit: proves the release again, swaps it in,
 //                                   starts it, and swaps back if it does not start well
+//                                   (or, when the app just quit, swaps it in and starts nothing)
+//   quiet <pid> <channel> <ms>      says whenever nobody uses the app any more, or somebody does again (quiet.blood)
+//   take <pid> <channel>            whether the ready release may be taken with nobody asking: once for each release
 //   well                            the new build reports that it started well
 //
 // Each role checks everything it reads for itself and never trusts what another role wrote.
@@ -17,6 +20,9 @@ namespace update
 // bundle, an AppImage or a folder: win.blood). Two lock files keep the roles apart, across every copy and every start of one
 // app: "lock" guards the folder's contents and the swap, and is never held during a network
 // request; "net" allows one download at a time.
+
+/// What tells an app, in its environment, that it was started with nobody asking. `native` reads it.
+const BEHIND: str = "MARROW_BEHIND=1"
 
 /// The first argument that starts the program as a role.
 priv const WORD: str = "--marrow-update"
@@ -57,13 +63,19 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
         if windows() { mend() }
         return 0
     }
+    if role == "quiet" {
+        watch(pid, how)
+        return 0
+    }
+    // An app that was quit stays away, whatever comes of its update.
+    let comes_back = role == "install" && !at_quit(how)
     let h = match here(std.sys.Env.arg(3) ?? "") {
         .Ok(h) => h,
         .Err(why) => {
             // The app quit so that it could be restarted. Whatever is wrong with its updates,
             // restart it.
-            if role == "install" && gone_by(pid) && place() is .Some(at) { begin(at.0, at.1, how) }
-            let _ = tell(Told { what: "refused", text: why })
+            if comes_back && gone_by(pid) && place() is .Some(at) { begin(at.0, at.1, how) }
+            if role != "take" { let _ = tell(Told { what: "refused", text: why }) }
             return 1
         },
     }
@@ -83,17 +95,16 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
         return 0
     }
     if windows() && role == "install" && aside_for().is_empty() {
-        if !aside(h, role, pid, how) && gone_by(pid) { resume(h, how, false) }
+        if !aside(h, role, pid, how) && comes_back && gone_by(pid) { resume(h, how, false) }
         return 0
     }
     if role == "install" && !gone_by(pid) { return 0 }
     // The old build's watcher holds the lock while it watches the new build's first start, so tell
     // the new build at once that it is on trial.
     let first = role == "look" && journal(h) is .Some(j) && own(h, j)
-    let .Some(held) = lock(h, "lock", if first { 0 } else { PATIENCE }) else {
-        if first { let _ = tell(Told { what: "trial" }) }
+    let .Some(held) = lock_for(h, first) else {
         // The app has quit so that it could be restarted, so restart it as it is.
-        if role == "install" { resume(h, how, false) }
+        if comes_back { resume(h, how, false) }
         return 0
     }
     if windows() && first && aside_for().is_empty() && there("${h.dir}/trial") {
@@ -104,7 +115,8 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
         return 0
     }
     if role == "look" { look(h, pid, how) }
-    if role == "install" { install(h, how) }
+    if role == "take" && may_take(h) { let _ = tell(Told { what: "go" }) }
+    if role == "install" { if at_quit(how) { let _ = swapped(h, match rule(h) { .Ok(r) => r, .Err(_) => "" }, how) } else { install(h, how) } }
     held.release()
     0
 }
@@ -114,6 +126,20 @@ priv const PATIENCE: i64 = 10000
 
 priv fn lock(h: Here, name: str, ms: i64) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Clock } {
     try { .Some(std.sys.Fs.lock_path_within("${h.dir}/$name", std.time.millis(ms))?) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The lock of the folder. A build on its `first` start tells the app so before it waits: a watcher
+/// may hold the lock until that start went well. `.None` when nothing of the start is left to watch.
+priv fn lock_for(h: Here, first: bool) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    if !first { return lock(h, "lock", PATIENCE) }
+    if move lock(h, "lock", 0) is .Some(l) { return .Some(move l) }
+    let _ = tell(Told { what: "trial" })
+    // A swap made as the app quit has no watcher: it holds the lock for a moment, then this start is watched from here.
+    if move lock(h, "lock", PATIENCE) is .Some(l) {
+        if journal(h) is .Some(j) && own(h, j) { return .Some(move l) }
+        l.release()
+    }
+    .None
 }
 
 /// Sends `t` to the app. Returns false when the app is gone and cannot read it.
@@ -720,7 +746,9 @@ priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs,
         gone("${h.dir}/fresh")
         let made = try { std.sys.Fs.create_dir_mode("${h.dir}/fresh", 448)?; true } catch { std.sys.IoError { .. } => false }
         if !made || !moved(zip, app) || !does(["/bin/chmod", "755", app.clone()]) { return NO_ROOM.clone() }
-        return if sealed(h, app, rule, Of { version: f.version.clone(), build: f.build.clone() }) { "" } else { UNSIGNED.clone() }
+        if !sealed(h, app, rule, Of { version: f.version.clone(), build: f.build.clone() }) { return UNSIGNED.clone() }
+        let _ = does(["/bin/sync"])
+        return ""
     }
     let (named, names) = ran(["/usr/bin/zipinfo", "-1", zip.clone()])
     let (kinded, kinds) = ran(["/usr/bin/zipinfo", zip.clone()])
@@ -740,7 +768,10 @@ priv fn unpack(h: Here, rule: str, f: Feed, zip: str) -> str needs { std.sys.Fs,
     let app = laid(h, "fresh")
     if looked != 0 || !strange.is_empty() || app.is_empty() { return ODD.clone() }
     if !sealed(h, app, rule, Of { version: f.version.clone(), build: f.build.clone() }) { return UNSIGNED.clone() }
-    if vouched(app, rule) { "" } else { UNKNOWN.clone() }
+    if !vouched(app, rule) { return UNKNOWN.clone() }
+    // A swap is one step on the disk, so what is swapped in has to be on the disk by then, though the power goes right after.
+    let _ = does(["/bin/sync"])
+    ""
 }
 
 /// The release waiting here, if it may still be installed. The feed and the application are checked
@@ -792,12 +823,21 @@ priv fn apart(cmd: std.sys.Command) -> Option<std.sys.IoChild> needs { std.sys.P
     })?) } catch { std.sys.IoError { .. } => .None }
 }
 
-/// Starts the application at `bundle` the way a person would. When `how` is "program" it starts the
+/// How a restart that nobody asked for, and a swap as the app quits, are told apart from a press. They follow "open" or "program".
+const UNASKED: str = " unasked"
+const AT_QUIT: str = " quit"
+priv fn unasked(how: str) -> bool { how.ends_with(UNASKED) }
+priv fn at_quit(how: str) -> bool { how.ends_with(AT_QUIT) }
+priv fn bare(how: str) -> bool { how.starts_with("program") }
+
+/// Starts the application at `bundle` the way a person would, or behind the app the person is in
+/// when nobody asked: `open -g` does that, and `native` holds back an app that would come to the
+/// front by itself when its environment has `BEHIND`. When `how` is `bare` it starts the
 /// program directly, which leaves nothing in Launch Services and is meant for tests. The child
 /// process ends when the application does.
 priv fn started(bundle: str, program: str, how: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Env } {
-    let itself = by_key() || how == "program"
-    let cmd = command(if itself { [program.clone()] } else { ["/usr/bin/open", "-n", "-W", bundle.clone()] })
+    let itself = by_key() || bare(how)
+    let cmd = command(if itself { if unasked(how) { ["/usr/bin/env", BEHIND.clone(), program.clone()] } else { [program.clone()] } } else if unasked(how) { ["/usr/bin/open", "-n", "-W", "-g", "--env", BEHIND.clone(), bundle.clone()] } else { ["/usr/bin/open", "-n", "-W", bundle.clone()] })
     if itself { cmd.env = .None }
     apart(cmd)
 }
@@ -810,7 +850,7 @@ priv fn begin(bundle: str, program: str, how: str) needs { std.sys.Process, std.
 /// Tells the person why their app did not come back, in a window of the system's own, since no app
 /// is left to say it. In a test the text goes to the file "word" instead.
 priv fn word(h: Here, how: str, title: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    if how == "program" {
+    if bare(how) {
         let _ = put("${h.dir}/word", "${title}\n${text}")
         return
     }
@@ -918,8 +958,13 @@ priv fn undo(h: Here, rule: str, j: Journal, how: str) needs { std.sys.Fs, std.s
 /// Puts the waiting release in the app's place. It is proved before the swap and again in its
 /// place. Between the two checks it is in place unproved for as long as codesign takes to read it,
 /// and nothing here can avoid that.
-priv fn swapped(h: Here, rule: str) -> Option<Journal> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+///
+/// As the app quits nobody watches what comes next, so then the release has to start as far as its
+/// own `main`, and no copy of the app may be open.
+priv fn swapped(h: Here, rule: str, how: str) -> Option<Journal> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if rule.is_empty() { return .None }
     let (f, app, _) = waiting(h, rule) ?? return .None
+    if at_quit(how) && (journal(h) is .Some(_) || !starts(h, app) || opened(h.program, 0)) { return .None }
     let j = Journal {
         bundle: h.bundle.clone(),
         from: h.me.build.clone(),
@@ -940,9 +985,29 @@ priv fn swapped(h: Here, rule: str) -> Option<Journal> needs { std.sys.Fs, std.s
     .None
 }
 
+/// Whether the program of the application at `app` runs at all on this computer: started as a role
+/// that has nothing to do, it reaches its `main` and ends in good order.
+priv fn starts(h: Here, app: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    let program = if h.program == h.bundle { app.clone() } else { "${app}${h.program[h.bundle.len()..h.program.len()]}" }
+    let cmd = command([program, WORD.clone(), "well", "0", h.me.channel.clone(), ""])
+    // What an AppImage needs to be mounted is in the environment.
+    if by_key() { cmd.env = .None }
+    cmd.timeout_ns = 20000000000
+    try { std.sys.Process.run_status(cmd)?.status is .Code { code } && code == 0 } catch { std.sys.IoError { .. } => false }
+}
+
+/// Whether the ready release may be taken with nobody asking. It is asked about once: that it was
+/// is on the disk before the app is told, so an app whose restart fails can never try for ever.
+priv fn may_take(h: Here) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let .Ok(r) = rule(h) else { return false }
+    let (f, app, _) = waiting(h, r) ?? return false
+    let tried = "${h.dir}/tried"
+    text_of(tried, 64) != f.build && starts(h, app) && put(tried, f.build) && text_of(tried, 64) == f.build
+}
+
 priv fn install(h: Here, how: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let r = match rule(h) { .Ok(r) => r, .Err(_) => "" }
-    let done = if r.is_empty() { Option<Journal>.None } else { swapped(h, r) }
+    let done = swapped(h, r, how)
     let .Some(j) = done else {
         resume(h, how, true)
         return
@@ -966,13 +1031,19 @@ priv fn look(h: Here, pid: u64, how: str) needs { std.sys.Fs, std.sys.Process, s
     if journal(h) is .Some(j) {
         // Another copy of the app is on trial, in its own folder. That copy ends the trial itself.
         if j.bundle != h.bundle && there(j.bundle) { return }
+        // This build was opened just as it was swapped out, and runs from where it is kept.
+        let old = if j.from == h.me.build { laid(h, "new") } else { "" }
+        if !old.is_empty() && rule(h) is .Ok(r) && sealed(h, old, r, Of { version: j.from_version.clone(), build: j.from.clone() }) { return }
         if own(h, j) && there("${h.dir}/trial") {
             // The watcher did not survive to see this first start, as after a power cut. Watch it
             // from here.
             let _ = tell(Told { what: "trial" })
             while alive(pid) && !there("${h.dir}/well") { std.time.sleep(std.time.millis(200)) }
             let r = match rule(h) { .Ok(r) => r, .Err(_) => "" }
-            if said_well(h) { settle(h) } else { undo(h, r, j, how) }
+            if said_well(h) {
+                settle(h)
+                if windows() { listed_as(h, j.to_version) }
+            } else { undo(h, r, j, how) }
             return
         }
         // Either it went well and nobody was left to see it, or the swap was never made and the

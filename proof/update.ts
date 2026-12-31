@@ -168,10 +168,14 @@ async function until(what: string, ok: () => boolean, m: Mac, seconds = 40) {
 const says = (m: Mac, words: string, what = words, seconds?: number) => until(what, () => log(m).includes(words), m, seconds)
 const running = (m: Mac) => ran(["pgrep", "-f", m.dir + "/"]).out.trim().split("\n").filter(Boolean)
 after(() => { for (const p of ran(["pgrep", "-f", tmp + "/(mac|disk)"]).out.trim().split("\n").filter(Boolean)) ran(["kill", "-9", p]) })
-async function quit(m: Mac) { if (running(m).length) tell(m, "quit"); await until("all that ran is gone", () => running(m).length === 0, m) }
+async function quit(m: Mac) { if (running(m).length) tell(m, "quit"); for (let none = 0; none < 3; none++) { await until("all that ran is gone", () => running(m).length === 0, m); await sleep(100) } }
+/** All of it ended at once, as the power goes: nothing is installed then. */
+async function killed(m: Mac) { ran(["kill", "-9", ...running(m)]); await until("all is dead", () => running(m).length === 0, m) }
+const starts = (m: Mac, version: string) => log(m).split(version + " starts").length - 1
+const intact = (m: Mac) => ran(["codesign", "--verify", "--strict", "--deep", m.app]).code === 0
 const buildOf = (m: Mac) => run(["plutil", "-extract", "CFBundleVersion", "raw", join(m.app, "Contents/Info.plist")]).trim()
 /** What is there and should not be. A fetch stopped as it wrote may leave its half of a file, which the next one takes away. */
-const left = (m: Mac) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", ".lock.lock", ".net.lock", "feed", "feed.sig"].includes(f) && !f.startsWith(".kept.blood-tmp-")) : [])
+const left = (m: Mac) => (existsSync(m.up) ? readdirSync(m.up).filter((f) => !["kept", "tried", ".lock.lock", ".net.lock", "feed", "feed.sig"].includes(f) && !f.startsWith(".kept.blood-tmp-")) : [])
 /** The app is as it was: its build, its signature, and nothing left of what was refused. */
 function untouched(what: string, m: Mac, b = "41") {
   same(what + ": the app is as it was", buildOf(m), b)
@@ -377,7 +381,7 @@ announce(good, { rollout: 0 }); await refused("a release held back", "This is th
   tell(m, "check")
   await says(m, "is ready", "and goes on with it the next time")
   holds("from where it was", /^bytes=[1-9]\d+-$/.test(zipAsks()[0].range), JSON.stringify(asks))
-  await quit(m)
+  await killed(m)
   open(m)
   await until("what is ready is told as the app starts", () => log(m).split("is ready").length === 3, m)
   await quit(m)
@@ -690,7 +694,7 @@ for (const behaviour of ["", "crash"]) {
   open(m)
   tell(m, "check")
   await says(m, "is ready", "a release waits before the power goes sooner")
-  await quit(m)
+  await killed(m)
   writeFileSync(join(m.up, "trial"), "44")
   writeFileSync(join(m.up, "journal"), JSON.stringify({ bundle: m.app, from: "41", from_version: "0.1.0", to: "44", to_version: "0.1.3" }))
   open(m)
@@ -699,6 +703,134 @@ for (const behaviour of ["", "crash"]) {
   await says(m, "0.1.3 starts", "and is taken as any")
   await quit(m)
   same("it stands there", buildOf(m), "44")
+}
+
+// ---- An app that is quit starts the next time as the new version
+
+/** A release that waits in an open app. */
+async function waits(m: Mac, what: string, env: Record<string, string> = {}) { open(m, env); await says(m, "starts"); tell(m, "check"); await says(m, "is ready", what) }
+{
+  announce(good)
+  const m = mac()
+  await waits(m, "a release waits for an app that will be quit")
+  await quit(m)
+  same("quit, it is the new version, and nothing was started", [buildOf(m), intact(m), starts(m, "0.1.1")], ["42", true, 0])
+  await sleep(1500)
+  same("nor later", [starts(m, "0.1.1"), running(m)], [0, []])
+  open(m)
+  await says(m, "0.1.1 starts", "the next start is the new version")
+  await until("which is well, and the old one goes", () => left(m).length === 0, m)
+  await quit(m)
+  same("nothing was said of it", log(m).split("\n").filter((l) => l.startsWith("0.1.1") && l.includes("|")), [])
+}
+{
+  announce(build({ build: "43", behaviour: "fall" }))
+  const m = mac()
+  await waits(m, "a release waits that will fall at its first start")
+  await quit(m)
+  same("it is taken as any", [buildOf(m), left(m), log(m)].slice(0, buildOf(m) === "43" ? 1 : 3), ["43"])
+  open(m)
+  await says(m, "Version 0.1.2 did not start well, so this one is back.", "it falls, and the one before is back and says so")
+  untouched("a build that fell after a quit", m)
+  tell(m, "check")
+  await says(m, "it is not tried again", "it is not tried again")
+  await quit(m)
+  same("not by a quit either", [buildOf(m), starts(m, "0.1.2")], ["41", 1])
+}
+{
+  // One that never reaches its own main has nobody to watch it after a quit, so a quit does not take it.
+  writeFileSync(join(tmp, "falls.c"), "int main(void) { return 3; }\n")
+  run(["clang", "-mmacosx-version-min=15.0", "-arch", "arm64", "-o", "falls", "falls.c"])
+  announce(build({ build: "43", before: (a) => cpSync(join(tmp, "falls"), join(a, "Contents/MacOS/stand")) }))
+  const m = mac()
+  await waits(m, "a release waits that does not run at all")
+  await quit(m)
+  same("a quit leaves the app as it is", [buildOf(m), intact(m)], ["41", true])
+}
+for (const ms of [0, 60, 150, 300, 500, 800, 1200]) {
+  announce(good)
+  const m = mac()
+  await waits(m, "a release waits, and the power goes " + ms + " ms after the quit")
+  tell(m, "quit")
+  await until("it quits", () => log(m).includes("0.1.0 quits"), m)
+  await sleep(ms)
+  await killed(m)
+  const b = buildOf(m)
+  holds("the app is whole, one or the other", intact(m) && (b === "41" || b === "42"), b)
+  open(m)
+  await until("and opens", () => starts(m, "0.1.0") + starts(m, "0.1.1") === 2, m)
+  await quit(m)
+  same("then a quit leaves the new version", [buildOf(m), intact(m)], ["42", true])
+}
+{
+  announce(good)
+  const m = mac()
+  await waits(m, "a release waits, and the folder may no longer be changed")
+  run(["chmod", "555", join(m.dir, "Applications")])
+  await quit(m)
+  same("a quit changes nothing", [buildOf(m), intact(m)], ["41", true])
+  run(["chmod", "755", join(m.dir, "Applications")])
+}
+
+// ---- An app nobody uses restarts by itself, once it says it may
+
+const UNUSED = { STAND_UNUSED_MS: "1500" }
+{
+  announce(good)
+  const m = mac()
+  mkdirSync(join(m.home, "stand"), { recursive: true })
+  writeFileSync(join(m.home, "stand/busy"), "x")
+  await waits(m, "a release waits in an app at work", UNUSED)
+  await sleep(6000)
+  same("while it is at work it is left alone", [buildOf(m), starts(m, "0.1.1"), existsSync(join(m.up, "tried"))], ["41", 0, false])
+  rmSync(join(m.home, "stand/busy"))
+  await says(m, "0.1.1 is behind", "with nothing to do and nobody there it restarts, behind the app the person is in")
+  same("by itself", [log(m).includes("0.1.0 goes by itself"), buildOf(m)], [true, "42"])
+  await until("it is well, and the old one goes", () => left(m).length === 0, m)
+  await sleep(4000)
+  same("and that was all", [starts(m, "0.1.0"), starts(m, "0.1.1")], [1, 1])
+  await quit(m)
+}
+{
+  announce(build({ build: "43", behaviour: "crash" }))
+  const m = mac()
+  await waits(m, "a release waits that will fall with nobody there", UNUSED)
+  await says(m, "Version 0.1.2 did not start well, so this one is back.", "it falls, and the one before is back")
+  await sleep(6000)
+  same("it is not taken again", [starts(m, "0.1.2"), starts(m, "0.1.0"), buildOf(m)], [1, 2, "41"])
+  await quit(m)
+}
+{
+  // The swap cannot be made: the app comes back as it was, and the release still waits. It must not try for ever.
+  announce(good)
+  const m = mac()
+  await waits(m, "a release waits that cannot be installed", UNUSED)
+  // From the moment the app is told that it may, the folder may not be changed.
+  while (!existsSync(join(m.up, "tried"))) await new Promise((r) => setImmediate(r))
+  run(["chmod", "555", join(m.dir, "Applications")])
+  await until("the app comes back as it was", () => starts(m, "0.1.0") === 2, m)
+  await sleep(8000)
+  same("and is not restarted again", [starts(m, "0.1.0"), buildOf(m)], [2, "41"])
+  run(["chmod", "755", join(m.dir, "Applications")])
+  await sleep(4000)
+  same("nor once it could be", [starts(m, "0.1.0"), buildOf(m)], [2, "41"])
+  await quit(m)
+}
+{
+  // Asked of this Mac itself, about the app that is in front and about one that is not.
+  const m = mac()
+  const asks_ = async (pid: string, ms: number) => {
+    const k = spawn(join(m.app, "Contents/MacOS/stand"), ["--marrow-update", "quiet", pid, "", String(ms)], { env: { ...process.env, HOME: m.home }, stdio: ["ignore", "pipe", "ignore"] })
+    let out = ""
+    k.stdout.on("data", (d) => { out += d })
+    await sleep(5000)
+    k.kill("SIGKILL")
+    return out
+  }
+  const front = /(?:"pid"=|pid = )(\d+)/.exec(run(["lsappinfo", "info", "-only", "pid", run(["lsappinfo", "front"]).trim()]))?.[1]
+  const idle = Number(/"HIDIdleTime" = (\d+)/.exec(run(["ioreg", "-r", "-c", "IOHIDSystem", "-d", "1", "-k", "HIDIdleTime"]))![1]) / 1e6
+  holds("an app that is not in front is unused after a while", (await asks_(String(process.pid), 1000)).includes("quiet"))
+  if (front) same("one in front is not, as long as somebody was there", await asks_(front, Math.ceil(idle) + 60000), "")
 }
 
 // ---- Where an app cannot update itself
@@ -779,7 +911,11 @@ const disk = (name: string, size: string, fs: string) => {
   open(m)
   tell(m, "check")
   await says(m, "is ready", "with room again it is fetched")
+  // Full to the last byte as it is quit: a swap that cannot be written down is not made.
+  fill(-Infinity)
   await quit(m)
+  same("on a full disk a quit installs nothing", [buildOf(m), readdirSync(m.up).includes("journal")], ["41", false])
+  rmSync(join(at, "filler"))
   run(["codesign", "--verify", "--strict", "--deep", m.app])
   // Full to the last byte while a new build is on trial: that it fell is remembered all the same.
   announce(build({ build: "43", behaviour: "mute" }))

@@ -1,7 +1,7 @@
 ---
 title: Updater
 code: update
-line: An installed app fetches its next version and takes it when it is restarted.
+line: An installed app fetches its next version and is that version the next time it starts.
 section: Libraries
 order: 27
 ---
@@ -23,8 +23,13 @@ In code this package is `update`. [Update it](/start/updates) puts it in an app.
 | [`Updates.tick`](/packages/update/all#updates-tick) | once in each turn of the loop |
 | [`Updates.check`](/packages/update/all#updates-check) | a person asked |
 | [`Updates.restart`](/packages/update/all#updates-restart) | takes the new version |
+| [`Updates.restart_unused`](/packages/update/all#updates-restart-unused) | takes it while nobody uses the app |
 | [`State`](/packages/update/all#state), [`State.words`](/packages/update/all#state-words) | what there is to tell, in a sentence |
 | [`Settings`](/packages/update/all#settings) | when it looks |
+
+## A restart nobody asked for
+
+{{include docs/UPDATE.md#A restart nobody asked for}}
 
 ## What it needs of the app
 

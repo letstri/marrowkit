@@ -24,7 +24,7 @@ marrow build ──> app.zip, feed.json, feed.json.sig ──> your host (base_u
                                                              │
                           the installed app asks: 20 s after it starts, then every 6 h
                                                              │
-     signature of the feed ─> size and hash of the zip ─> maker, id, version of the bundle ─> swap at the restart
+     signature of the feed ─> size and hash of the zip ─> maker, id, version of the bundle ─> swap at the quit or restart
 ```
 
 - **The host is trusted with nothing.** The feed, the file that says which version is the newest, is signed by the Developer ID that signs the app; there is no second key.
@@ -66,7 +66,7 @@ marrow build ──> app.zip, feed.json, feed.json.sig ──> your host (base_u
 Known gaps:
 
 - Not one of these stops an old feed from being served for ever: news has no time limit.
-- A new build that dies before it opens its `Updates`, and whose watcher was lost to a power cut, is not swapped back: the person
+- A new build that dies between the first line of its `main` and `Updates.open`, and that was installed as the app quit or lost its watcher to a power cut, is not swapped back: the person
   downloads the app again. Open `Updates` first thing in `main`.
 - A copy opened twice runs the old build in its second window until that is closed.
 - A build that starts well and breaks later is yours to take back.

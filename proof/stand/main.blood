@@ -56,15 +56,20 @@ priv fn version() -> str needs { std.sys.Fs, std.sys.Process } {
 
 priv fn live() -> u8 needs { std.sys.Host } {
     let dir = "${std.sys.Env.var("HOME") ?? ""}/stand"
-    // How this build behaves is a file it carries: "crash" ends at once, "mute" runs and never turns its loop.
+    // How this build behaves is a file it carries: "crash" ends at once, "fall" once it watches its updates, "mute" runs and never turns its loop.
     let how = read("${native.resources()}behaviour")
     note(dir, "starts")
+    if std.sys.Env.var("MARROW_BEHIND") is .Some(_) { note(dir, "is behind") }
     if how == "crash" { return 3 }
     let first = std.num.parse_u64(std.sys.Env.var("STAND_FIRST_MS") ?? "") ?? 100000000
-    let u = update.Updates.open(update.Settings { bare: true, first: first.to_i64() * 1000000, channel: std.sys.Env.var("STAND_CHANNEL") ?? "" }, std.sys.Clock.now().to_i64())
+    // Only an app told how long is long enough lets itself be restarted: while no file "busy" is there.
+    let unused = (std.num.parse_u64(std.sys.Env.var("STAND_UNUSED_MS") ?? "") ?? 0).to_i64()
+    let u = update.Updates.open(update.Settings { bare: true, unused: unused * 1000000, first: first.to_i64() * 1000000, channel: std.sys.Env.var("STAND_CHANNEL") ?? "" }, std.sys.Clock.now().to_i64())
+    if how == "fall" { std.sys.Process.exit(3) }
     // At most two minutes: a proof that fails leaves nothing running.
     for _ in 0..2400u64 {
         if how != "mute" && u.tick(std.sys.Clock.now().to_i64()) { note(dir, "${u.state} | ${u.state.words()}") }
+        if unused > 0 && u.restart_unused(std.sys.Clock.now().to_i64(), read("$dir/busy").is_empty()) { note(dir, "goes by itself"); break }
         let word = read("$dir/do")
         if !word.is_empty() {
             let _ = try { std.sys.Fs.remove("$dir/do")?; true } catch { std.sys.IoError { .. } => false }

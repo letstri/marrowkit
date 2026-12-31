@@ -164,3 +164,37 @@ test "a wall clock set back does not put a look further off than one wait" {
     assert p.next == 16 * HOUR
     assert p.due(s, 6 * HOUR + MIN, 16 * HOUR)
 }
+
+const SEC: i64 = 1000000000
+
+test "an app is unused once it was not in front for long enough, or nobody touched the computer" {
+    let w = Watch { used: 0, now: 0, wall: 0 }
+    let away = Look { front: false, idle: 0, locked: false }
+    assert !w.quiet(away, 30 * MIN, 29 * MIN, 29 * MIN)
+    assert w.quiet(away, 30 * MIN, 30 * MIN, 30 * MIN)
+    // Somebody is in it, and leaves it.
+    assert !w.quiet(Look { front: true, idle: SEC, locked: false }, 30 * MIN, 31 * MIN, 31 * MIN)
+    assert !w.quiet(away, 30 * MIN, 60 * MIN, 60 * MIN)
+    assert w.quiet(away, 30 * MIN, 61 * MIN, 61 * MIN)
+    // In front, with nobody there.
+    let v = Watch { used: 0, now: 0, wall: 0 }
+    assert !v.quiet(Look { front: true, idle: 0, locked: false }, 30 * MIN, 10 * MIN, 10 * MIN)
+    assert v.quiet(Look { front: true, idle: 30 * MIN, locked: false }, 30 * MIN, 40 * MIN, 40 * MIN)
+}
+
+test "a screen that was locked for a minute is enough, and one a Mac wakes with is not" {
+    let l = Look { front: true, idle: 0, locked: true }
+    let w = Watch { used: 0, now: 0, wall: 0 }
+    assert !w.quiet(l, 30 * MIN, 10 * SEC, 10 * SEC)
+    assert !w.quiet(l, 30 * MIN, 60 * SEC, 60 * SEC)
+    assert w.quiet(l, 30 * MIN, 70 * SEC, 70 * SEC)
+    // It slept for an hour, locked, and somebody opens it.
+    assert !w.quiet(l, 30 * MIN, 71 * SEC, 71 * SEC + HOUR)
+    assert !w.quiet(Look { locked: false, ..l }, 30 * MIN, 80 * SEC, 80 * SEC + HOUR)
+}
+
+test "what macOS lists as open is read by the program and its process" {
+    let said = " 1) \"A\" ASN:0x0-0x1: \n    executable path=\"/A.app/Contents/MacOS/a\"\n    pid = 41 token\n 2) \"B\" ASN:0x0-0x2: \n    executable path=\"/B.app/Contents/MacOS/b\"\n    pid = 7 token\n"
+    assert opened_in(said, "/A.app/Contents/MacOS/a", 0) && !opened_in(said, "/A.app/Contents/MacOS/a", 41) && !opened_in(said, "/A.app/Contents/MacOS", 0) && opened_in("${said}${said.replace("41", "42")}", "/A.app/Contents/MacOS/a", 41)
+    assert number_after(said, "pid = ") == .Some(41) && number_after(said, "nothing") is .None && number_after("pid = x", "pid = ") is .None
+}

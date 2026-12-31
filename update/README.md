@@ -1,6 +1,6 @@
 # MarrowKit Updater
 
-Your app fetches its next version while it runs, proves who signed it, and takes it at the next start.
+Your app fetches its next version while it runs, proves who signed it, and is that version the next time it starts.
 
 ```blood
 namespace myapp

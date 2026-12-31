@@ -37,6 +37,8 @@ pub struct Settings {
     /// The time before the first check, and before a check that is due as the computer wakes, so
     /// that the network is up. In nanoseconds.
     first: i64 = 20000000000
+    /// How long nobody has to have used the app before `restart_unused` restarts it, in nanoseconds.
+    unused: i64 = 1800000000000
     /// For tests: the app is started through its program instead of through macOS, and no dialog is
     /// shown, so nothing is left in Launch Services.
     bare: bool = false
@@ -49,6 +51,9 @@ const WELL_AFTER: i64 = 5000000000
 /// 15, then 30 minutes. After that, and after any check that got an answer, the wait is
 /// `Settings.every` again.
 const RETRY: [i64; 3] = [300000000000, 900000000000, 1800000000000]
+
+/// How often the role `quiet` looks at the system, so how soon the loop hears of it, in milliseconds.
+const REST_MS: i64 = 10000
 
 /// When the wall clock runs this far ahead of the loop's clock between two ticks, the computer slept.
 const SLEPT: i64 = 10000000000
@@ -88,6 +93,18 @@ fn Plan.ended(mut p: Plan, s: Settings, ok: bool, wall: i64) {
     p.next = wall + p.wait(s)
 }
 
+/// What is known of a restart that nobody asks for, into the version that is ready.
+@derive(Copy)
+struct Rest {
+    /// Nobody uses the app now, as the role `quiet` last said.
+    quiet: bool = false
+    /// When that role may be started again, should it end.
+    next: i64 = 0
+    /// The role `take` was asked whether the version may be taken, which happens once, and it said yes.
+    asked: bool = false
+    go: bool = false
+}
+
 /// The updates of the running app.
 pub struct Updates {
     state: State
@@ -102,6 +119,7 @@ pub struct Updates {
     /// Whether this is the first start of a new build, which still has to report that it started
     /// well.
     priv trial: bool
+    priv rest: Rest
     /// The roles that are running, and what each has printed since its last complete line.
     priv roles: Vec<str>
     priv heard: Vec<std.bytes.Bytes>
@@ -127,6 +145,7 @@ pub fn Updates.open(settings: Settings, now: i64) -> Updates needs { std.sys.Pro
         plan: Plan { next: wall + settings.first, now, wall },
         answered: false,
         trial: false,
+        rest: Rest {},
         roles: [],
         heard: [],
         kids: Vec.new_linear<std.sys.IoChild>(),
@@ -167,6 +186,11 @@ priv fn Updates.start(mut u: Updates, role: str, how: str) -> bool needs { std.s
     true
 }
 
+/// Stops the role `role`, if it runs.
+priv fn Updates.stop(mut u: Updates, role: str) needs { std.sys.Process } {
+    for i in 0..u.roles.len() { if u.roles[i] == role { u.drop(i, true); return } }
+}
+
 /// Lets go of role `i`: with `stop` it is stopped together with everything it started, otherwise it
 /// is left to finish.
 priv fn Updates.drop(mut u: Updates, i: u64, stop: bool) needs { std.sys.Process } {
@@ -179,7 +203,7 @@ priv fn Updates.drop(mut u: Updates, i: u64, stop: bool) needs { std.sys.Process
 pub fn Updates.check(mut u: Updates, now: i64) needs { std.sys.Process, std.sys.Clock } {
     if u.state is .Ready { .. } { return }
     u.by_person = true
-    for i in 0..u.roles.len() { if u.roles[i] == "fetch" { u.drop(i, true); break } }
+    u.stop("fetch")
     let _ = now
     u.plan.next = std.sys.Clock.wall().ns + u.settings.every
     u.answered = false
@@ -250,7 +274,14 @@ priv fn hear(mut kid: std.sys.IoChild, mut heard: std.bytes.Bytes) -> (Vec<str>,
 /// call for an action change it.
 priv fn Updates.take(mut u: Updates, t: Told) {
     match t.what {
-        "ready" => { u.state = State.Ready { version: t.version.clone(), notes: t.text.clone(), down: t.down } },
+        "quiet" => { u.rest.quiet = true },
+        "used" => { u.rest.quiet = false },
+        "go" => { u.rest.go = true },
+        "ready" => {
+            // What was found out about another version does not count for this one.
+            if !(u.state is .Ready { version, .. } && version == t.version) { u.rest.asked = false; u.rest.go = false }
+            u.state = State.Ready { version: t.version.clone(), notes: t.text.clone(), down: t.down }
+        },
         "back" => { u.state = State.Back { version: t.version.clone() } },
         "trial" => { u.trial = true },
         "downloading" => { if u.by_person { u.state = State.Downloading { version: t.version.clone(), percent: t.percent } } },
@@ -277,17 +308,55 @@ fn Updates.well(mut u: Updates) needs { std.sys.Process } {
 /// Arranges for the ready version to replace the app and start, once the app has quit. Returns true
 /// when the app should now quit, the way it does when the person quits it.
 pub fn Updates.restart(mut u: Updates) -> bool needs { std.sys.Process } {
-    if !(u.state is .Ready { .. }) { return false }
-    let i = 0u64
-    while i < u.roles.len() { if u.roles[i] == "fetch" { u.drop(i, true) } else { i += 1 } }
-    u.start("install", if u.settings.bare { "program" } else { "open" })
+    u.state is .Ready { .. } && u.leave("")
+}
+
+/// Starts the role that waits for the app to quit and then installs. `how` is what `at_quit` and `unasked` read.
+priv fn Updates.leave(mut u: Updates, how: str) -> bool needs { std.sys.Process } {
+    for role in ["fetch", "quiet", "take"] { u.stop(role) }
+    u.start("install", "${if u.settings.bare { "program" } else { "open" }}${how}")
+}
+
+/// Restarts into a ready version without being asked, on a Mac, while nobody uses the app. Call it
+/// on each turn of the loop, and quit when it returns true, as after `restart`. An app that never
+/// calls it is never restarted while it is open.
+///
+/// - `free`: whether the app has nothing a restart would disturb: no work, nothing being sent, no
+///   dialog, nothing half written that it would lose. It is asked again on every turn.
+///
+/// Nobody uses the app when it was not in front for `Settings.unused`, or was and nobody touched
+/// the computer, or when the screen is locked. It has also run for `Settings.unused` itself. The app
+/// comes back behind the app the person is in. Each version is tried this way once, ever.
+pub fn Updates.restart_unused(mut u: Updates, now: i64, free: bool) -> bool needs { std.sys.Process } {
+    if !(std.os.target() is .MacOs) || u.busy("install") { return false }
+    if !(u.state is .Ready { .. }) || u.trial {
+        u.stop("quiet")
+        u.rest = Rest {}
+        return false
+    }
+    if !u.busy("quiet") && now >= u.rest.next {
+        u.rest.quiet = false
+        u.rest.next = now + std.num.max(u.settings.unused, 60000000000)
+        let _ = u.start("quiet", "${u.settings.unused / 1000000}")
+    }
+    if !free || !u.rest.quiet || !u.busy("quiet") || now - u.began < u.settings.unused { return false }
+    if u.rest.go {
+        u.rest = Rest {}
+        return u.leave(UNASKED)
+    }
+    if !u.rest.asked { u.rest.asked = u.start("take", "") }
+    false
 }
 
 /// Call this as the app quits. A new build that quits normally counts as started well. A download
-/// is stopped, and continues next time.
+/// is stopped, and continues next time. A version that is ready takes the app's place once the app is
+/// gone, and is what starts the next time; nothing is started now.
 pub fn Updates.close(move u: Updates) needs { std.sys.Process } {
+    // An app that is quit as soon as it opened has not heard yet that a version waits.
+    let may_wait = u.state is .Ready { .. } || u.busy("look") && !u.trial
     if u.trial || u.busy("look") { u.well() }
-    while !u.kids.is_empty() { u.drop(0, u.roles[0] == "fetch") }
+    if may_wait && !u.busy("install") { let _ = u.leave(AT_QUIT) }
+    while !u.kids.is_empty() { u.drop(0, u.roles[0] == "fetch" || u.roles[0] == "quiet" || u.roles[0] == "take") }
     let Updates { kids, .. } = move u
     Vec.drain_with(move kids) { move k => k.abort() }
 }
@@ -296,10 +365,12 @@ pub fn Updates.close(move u: Updates) needs { std.sys.Process } {
 /// `most`, and at most a minute, so that a loop whose timer stood still while the computer slept
 /// notices soon after it wakes.
 pub fn Updates.wait_ms(u: Updates, now: i64, most: i64) -> i64 needs { std.sys.Clock } {
-    if !u.kids.is_empty() { return std.num.min(most, 200) }
+    // The role `quiet` runs for hours and says a word a day.
+    if u.roles.any(|r| r != "quiet") { return std.num.min(most, 200) }
+    let longest = if u.roles.is_empty() { WAKE_MS } else { REST_MS }
     let look = u.plan.next - std.sys.Clock.wall().ns
     let left = if u.trial { std.num.min(look, u.began + WELL_AFTER - now) } else { look }
-    std.num.clamp(left / 1000000 + 1, 1, std.num.min(most, WAKE_MS))
+    std.num.clamp(left / 1000000 + 1, 1, std.num.min(most, longest))
 }
 
 /// The state in a few words, or "" when there is nothing to do or to answer.

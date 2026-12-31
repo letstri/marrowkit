@@ -1,8 +1,8 @@
 # update
 
 A Blood app that updates itself: it asks an address for news, fetches a release while it runs, proves that the same maker
-signed it for this very app, and takes its place at the next restart. One that does not start well is swapped back. It draws
-nothing: your app shows its state.
+signed it for this very app, and takes its place when the app quits or restarts. One that does not start well is swapped back. It
+draws nothing: your app shows its state.
 
 ## Two places
 
@@ -34,6 +34,8 @@ pub fn main() -> u8 {
   that is left) or `Back` (the last one did not start well). Everything else answers a person who asked.
 - `check(now)` is a person asking, from a menu. Then it says all: looking, how much is here, that this is the newest, or why not.
 - `restart()` is true when the app is to quit now, as it does when a person quits it. `dismiss()` puts away what was read.
+- **An app that is quit** starts the next time as the version that was ready. `close()` sees to it, and nothing comes back by itself.
+- **An app nobody uses** can restart by itself, on a Mac: [below](#a-restart-nobody-asked-for).
 - `wait_ms(now, most)` is how long the loop may sleep, a minute at most, so a loop whose timer stood still through a sleep
   looks again soon after waking. `close()` as the app quits: a download is gone on with next time.
 - **`Updates.open` comes before anything that may fail**, right after `asked()`: a new build is only watched to the end from there
@@ -41,6 +43,27 @@ pub fn main() -> u8 {
 - When a build falls and the one before it was changed meanwhile, or the app itself was, nothing is started, and since no app is left
   to say so a window of the system's own does.
 - A new build is well once its loop has run for five seconds, or when it quits in good order; `well()` says so sooner.
+
+## A restart nobody asked for
+
+One line in the loop, after `tick`. `free` is what only your app knows: no work going on, nothing being sent, no dialog, nothing half
+written that a restart would lose. Without this line an open app is never restarted.
+
+```blood fragment
+if updates.restart_unused(now, free) { quit = true }
+```
+
+It is true, and the app is to quit, when all of this holds:
+
+- a version is ready, and `free`;
+- for 30 minutes (`Settings.unused`) the app was not in front, or was and nobody touched the computer; or the screen has been locked for a minute;
+- the app has run for those 30 minutes itself, and no second copy of it is open;
+- this version was not tried this way before. Each is, once: whatever goes wrong, an app never restarts again and again.
+
+The app comes back behind the one the person is in, if it calls `native.open` before its first window. `ui` brings an app to the front with that
+window, so one that has no `native.open` looks for `MARROW_BEHIND` in its environment and holds that back itself. A window that was minimised comes back as your app opens one.
+
+Linux and Windows do not tell every app whether it is used, so there it is never true: a version comes with a press or a quit.
 
 ## What it needs of the app
 
@@ -73,6 +96,10 @@ The next version is put in place as the app ends; should the machine stop in the
 certificate updates to one that has it, and on from there.
 
 ## Limits
+
+- After a quit the new version's first start is watched by itself, not by the one before. So a version whose program does not run at all is
+  not taken at a quit, only by a press, which can put it back.
+- A computer that shuts down may stop the swap before it began. Then the version waits for the next quit.
 
 - An app that is run from source, signed ad hoc, opened from a disk image or another disk than the home folder's, or in a folder
   the person may not change does not update itself, and says which when asked.
