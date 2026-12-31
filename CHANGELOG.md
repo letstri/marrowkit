@@ -10,6 +10,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow workflow` writes a GitHub workflow that does the same.
+- **macOS 14**: an app may ask for 14.4 or newer (`min_macos`). Without a word it is 15. Not yet tried on a Mac with macOS 14.
 - **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `updater` takes an AppImage by it:
   [Shipping](docs/SHIPPING.md#linux).
 - **Windows, early**: an app runs, is packed as an installer and a zip, and updates itself on Windows 10 22H2 and 11, x86-64. A certificate is optional:

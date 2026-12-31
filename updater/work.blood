@@ -11,6 +11,7 @@ namespace updater
 //                                   (or, when the app just quit, swaps it in and starts nothing)
 //   quiet <pid> <channel> <ms>      says whenever nobody uses the app any more, or somebody does again (quiet.blood)
 //   take <pid> <channel>            whether the ready release may be taken with nobody asking: once for each release
+//   first <pid> <channel> <how>     watches a new build's first start from its first line on, when nobody else does
 //   well                            the new build reports that it started well
 //
 // Each role checks everything it reads for itself and never trusts what another role wrote.
@@ -51,7 +52,44 @@ priv struct Journal { bundle: str, from: str, from_version: str, to: str, to_ver
 priv struct Here { bundle: str, program: str, dir: str, folder: str, name: str, key: str = "", me: Me }
 
 /// Whether the program was started as a role. If so, `main` returns `run()` and does nothing else.
-pub fn asked() -> bool needs { std.sys.Env } { (std.sys.Env.arg(0) ?? "") == WORD }
+///
+/// The first start of a new build is watched from here on: one that ends before it starts well is
+/// replaced by the build before it, which is opened again.
+pub fn asked() -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if as_role() { return true }
+    if std.sys.Env.arg(0) is .None { watched_from_here() }
+    false
+}
+
+priv fn as_role() -> bool needs { std.sys.Env } { (std.sys.Env.arg(0) ?? "") == WORD }
+
+/// Starts the role `first` when a swap left the file "first", which says how the app is opened. Every
+/// start of the app comes by here, so what is asked first is one file. On a Mac only an app that the
+/// system opened is watched: the same program in a terminal may end as it likes. On Windows the
+/// program lies in the folder that would have to move, so there `look` watches, from its copy aside.
+priv fn watched_from_here() needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if windows() { return }
+    let (bundle, _) = place() ?? return
+    let program = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return }
+    let id = if linux() { (about_of(program) ?? return).id } else { id_in(text_of("${bundle}/Contents/Info.plist", 1048576)) }
+    if !made_of(id, ".-") || !id.contains(".") || id.contains("..") { return }
+    let how = text_of("${data_of(id)}/first", 64)
+    if how.is_empty() { return }
+    let pid = "${std.sys.Process.pid()}"
+    if !linux() && ran(["/bin/ps", "-o", "ppid=", "-p", pid.clone()]).1.trim() != "1" { return }
+    let cut = program.rfind("/") ?? return
+    let cmd = command([if linux() { "${program[0..cut]}/start" } else { program.clone() }, WORD.clone(), "first", pid, "", how])
+    cmd.env = .None
+    if move apart(cmd) is .Some(kid) { let_be(move kid) }
+}
+
+/// The app's id in an Info.plist as `marrow` writes it, or "" in any other form.
+priv fn id_in(info: str) -> str {
+    let after = info.split("<key>CFBundleIdentifier</key>")
+    if after.len() < 2 { return "" }
+    let v = after[1].trim()
+    if v.starts_with("<string>") { v[8..v.find("</string>") ?? 8].clone() } else { "" }
+}
 
 /// Runs the role the program was started as, to its end. Returns the exit code for `main`.
 pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
@@ -101,7 +139,8 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
     if role == "install" && !gone_by(pid) { return 0 }
     // The old build's watcher holds the lock while it watches the new build's first start, so tell
     // the new build at once that it is on trial.
-    let first = role == "look" && journal(h) is .Some(j) && own(h, j)
+    let first = (role == "look" || role == "first") && journal(h) is .Some(j) && own(h, j)
+    if role == "first" && !first { return 0 }
     let .Some(held) = lock_for(h, first) else {
         // The app has quit so that it could be restarted, so restart it as it is.
         if comes_back { resume(h, how, false) }
@@ -114,7 +153,8 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
         let _ = aside(h, role, pid, how)
         return 0
     }
-    if role == "look" { look(h, pid, how) }
+    // The trial may have ended while "first" waited for the lock.
+    if role == "look" || role == "first" && journal(h) is .Some(j) && own(h, j) { look(h, pid, how) }
     if role == "take" && may_take(h) { let _ = tell(Told { what: "go" }) }
     if role == "install" { if at_quit(how) { let _ = swapped(h, match rule(h) { .Ok(r) => r, .Err(_) => "" }, how) } else { install(h, how) } }
     held.release()
@@ -317,21 +357,29 @@ priv fn place() -> Option<(str, str)> needs { std.sys.Fs, std.sys.Process, std.s
     if bundle.ends_with(".app") { .Some((bundle, program)) } else { .None }
 }
 
-/// The folder where this app keeps its data. It is created if it is missing.
-priv fn dir_of(id: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+/// The folder where the app `id` keeps its data, there or not. "" when the system names no place.
+priv fn data_of(id: str) -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? ""
     let above = "${home}/Library/Application Support"
     if windows() {
         // Not the folder that follows a person from one computer to another.
         above = slashes(std.sys.Env.var("LOCALAPPDATA") ?? "")
-        if above.is_empty() { return .None }
-    } else if !home.starts_with("/") { return .None }
+        if above.is_empty() { return "" }
+    } else if !home.starts_with("/") { return "" }
     if linux() {
         above = std.sys.Env.var("XDG_DATA_HOME") ?? ""
         if !above.starts_with("/") { above = "${home}/.local/share" }
-        // A new user account does not have the parent folder yet.
-        let _ = does(["/bin/mkdir", "-p", above.clone()])
     }
+    "${above}/${id}/update"
+}
+
+/// The folder where this app keeps its data. It is created if it is missing.
+priv fn dir_of(id: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let dir = data_of(id)
+    if dir.is_empty() { return .None }
+    let above = dir[0..dir.len() - id.len() - 8].clone()
+    // A new user account does not have the parent folder yet.
+    if linux() { let _ = does(["/bin/mkdir", "-p", above.clone()]) }
     for d in ["${above}/${id}", "${above}/${id}/update"] {
         let _ = try { std.sys.Fs.create_dir_mode(d, 448)?; true } catch { std.sys.IoError { .. } => false }
         // If this were a link, the app would write and delete files somewhere else.
@@ -901,7 +949,7 @@ priv fn said_well(h: Here) -> bool needs { std.sys.Fs, std.sys.Clock } {
 
 /// Ends the trial: removes its marker files and whatever is in "new", which is the build that lost.
 priv fn settle(h: Here) needs { std.sys.Fs } {
-    for f in ["trial", "well", "journal", "spare"] { gone("${h.dir}/${f}") }
+    for f in ["first", "trial", "well", "journal", "spare"] { gone("${h.dir}/${f}") }
     clear(h)
 }
 
@@ -974,8 +1022,9 @@ priv fn swapped(h: Here, rule: str, how: str) -> Option<Journal> needs { std.sys
     }
     gone("${h.dir}/well")
     let _ = put("${h.dir}/spare", "x".repeat(SPARE))
+    let _ = put("${h.dir}/first", if bare(how) { "program" } else { "open" })
     if !put("${h.dir}/trial", f.build) || !put("${h.dir}/journal", std.json.encode(j)) || !exchanged(app, h.bundle) {
-        for f in ["journal", "trial", "spare"] { gone("${h.dir}/$f") }
+        for f in ["first", "journal", "trial", "spare"] { gone("${h.dir}/$f") }
         return .None
     }
     if sealed(h, h.bundle, rule, Of { version: f.version.clone(), build: f.build.clone() }) { return .Some(j) }
@@ -1050,7 +1099,7 @@ priv fn look(h: Here, pid: u64, how: str) needs { std.sys.Fs, std.sys.Process, s
         }
         // Either it went well and nobody was left to see it, or the swap was never made and the
         // release is still waiting.
-        if j.to == h.me.build { settle(h) } else { for f in ["trial", "well", "journal", "spare"] { gone("${h.dir}/${f}") } }
+        if j.to == h.me.build { settle(h) } else { for f in ["first", "trial", "well", "journal", "spare"] { gone("${h.dir}/${f}") } }
     }
     if windows() { swept_aside(h) }
     let k = kept(h)

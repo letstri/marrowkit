@@ -146,7 +146,15 @@ early(refused("an optimization there is none of", 'min_macos: "15.2",', 'lto: "f
 writeFileSync(join(app, "ship.blood"), right.replace('min_macos: "15.2",', 'lto: "fat",').replace('"com.example.stand-in",', '"stand",'))
 const listed = JSON.parse(marrow("config", "--json").out.trim().split("\n").at(-1)!)
 same("with --json each mistake is a member of the last line", [listed.ok, listed.code, listed.problems.map((p: { field: string; line: number; code: string; why: string }) => [p.field, p.line > 0, p.code])], [false, 2, [["id", true, "said"], ["lto", true, "notOf"]]])
-refused("a macOS older than the program's", '"15.2"', '"10.13"', "min_macos: 10.13 is older than the")
+early(refused("a macOS that Blood makes nothing for", '"15.2"', '"14.0"', "min_macos: 14.0 is older than 14.4"))
+refused("a macOS older than a helper's file", '"15.2"', '"14.4"', "min_macos: 14.4 is older than the 15.0 its programs were built for")
+// With a helper that is as old, every program of the application says 14.4, and so does its Info.plist.
+run(["clang", "-mmacosx-version-min=14.4", "-arch", "arm64", "-o", "true", "true.c"], app)
+const sonoma = marrow("build", "--app", "--build-number", "41")
+holds("an app for macOS 14.4 is built", sonoma.code === 0, sonoma.out)
+same("and all of it says so", [run(["plutil", "-extract", "LSMinimumSystemVersion", "raw", join(bundle, "Contents/Info.plist")]).trim(), ...["stand", "stand-sync", "stand-true"].map((p) => /minos (\S+)/.exec(run(["vtool", "-show-build", join(bundle, "Contents/MacOS", p)]))![1])], Array(4).fill("14.4"))
+holds("and it runs", run([join(bundle, "Contents/MacOS/stand"), "--where"]).includes("bundled=true"))
+run(["clang", "-mmacosx-version-min=15.0", "-arch", "arm64", "-o", "true", "true.c"], app)
 refused("an entry that is not there", '"stand.sync.main"', '"stand.sink.main"', "helpers[0].entry: stand.sink.main does not build")
 // The icon as it was drawn, size by size, and link-time optimization.
 const drawn = join(app, "drawn.iconset")

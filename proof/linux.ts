@@ -367,7 +367,7 @@ for (const behaviour of ["crash", "mute"]) {
 
 // ---- An app that is quit starts the next time as the new version
 
-for (const behaviour of ["", "fall"]) {
+for (const behaviour of ["", "fall", "crash"]) {
   announce(build({ build: "43", behaviour }))
   const m = box()
   // Nothing on Linux says whether anybody uses an app, so there it is never restarted by itself.
