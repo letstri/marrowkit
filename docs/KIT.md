@@ -69,7 +69,7 @@ A component keeps its value in the root, from `start`, so an app that does not c
 | To | Write |
 |---|---|
 | read it, set it, begin again | `r.value<T>(key)`, `r.set(key, x)`, `r.forget(key)` |
-| hear of it, in `update` | `r.changed<T>(e, key)`, and `r.why()` for what changed it |
+| hear of it, in `update`'s arm of the root's messages (`Msg.Kit { .. }`) | `r.changed<T>(key)`, and `r.why()` for what changed it |
 | refuse it | `r.refuse()` |
 | keep it yourself | give the component `value: .Some(x)`, and take the new one from `r.changed` |
 

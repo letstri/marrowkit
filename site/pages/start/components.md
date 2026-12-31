@@ -67,7 +67,7 @@ A component is put together from its parts, and each part holds what you draw in
 ```blood file=examples/path/3-components/app.blood line="confirm(mut v"
 ```
 
-```blood file=examples/path/3-components/app.blood line="Msg.Ask { id } =>" until="Msg.Kit { e }"
+```blood file=examples/path/3-components/app.blood line="Msg.Ask { id } =>" until="Msg.Kit { .. }"
 ```
 
 ```blood file=examples/path/3-components/app.blood line="if r.answer(" to="}"

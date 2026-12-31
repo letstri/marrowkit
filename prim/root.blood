@@ -184,6 +184,8 @@ pub struct Root {
     frames: u64 = 0,
     /// What the root's message being applied did (`Root.on`'s answer), for `Root.date`.
     did: RootDid = RootDid.Nothing,
+    /// The toast whose action was pressed, for `Root.acted`.
+    act: Option<str> = .None,
     /// What a layer waits for the pointer to rest for (`Rest`): its number, and since when (-1 once sent).
     resting: Option<(u64, i64)> = .None,
     /// The hover-card trigger the pointer is on.
@@ -1137,15 +1139,7 @@ enum RootDid {
 /// It requests the focus the root wants from `ui`, moves focus where Tab or an arrow key goes,
 /// keeps a scroll key for the next frame, and applies a press, a scrollbar drag or a dismissal.
 fn Root.on<Msg: Rooted>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) -> RootDid {
-    r.shut = .None
-    r.did = RootDid.Nothing
-    r.change = []
-    r.let_go = .None
-    r.done = .None
-    r.taken = .None
-    r.typed = .None
-    r.sorts = .None
-    r.beside = .None
+    r.quiet()
     if e is RootMsg.Popup { .. } | RootMsg.Change { .. } | RootMsg.Menu { .. } | RootMsg.ToastAct { .. } { r.used() }
     match move e {
         RootMsg.Focus { update } => {
@@ -1158,7 +1152,10 @@ fn Root.on<Msg: Rooted>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) ->
         RootMsg.Press { p } => r.press(p),
         RootMsg.Scroll { list, m } => if r.scrolls.ids.find_index(|x| x == list.bits) is .Some(i) { r.scrolls.at[i].on(m) },
         RootMsg.Untoast { id } => r.drop_toast(id),
-        RootMsg.ToastAct { id, .. } => r.drop_toast(id),
+        RootMsg.ToastAct { id, key } => {
+            r.act = .Some(key.clone())
+            r.drop_toast(id)
+        }
         RootMsg.ToastSwipe { id, kind, dx, rtl } => r.toasts.swiped(id, kind, dx, rtl),
         RootMsg.Untip => r.tip.reset(),
         RootMsg.Popup { name, m, kind, trigger } => {
@@ -1192,11 +1189,26 @@ fn Root.on<Msg: Rooted>(mut r: Root, move e: RootMsg, mut cmds: ui.Cmds<Msg>) ->
     RootDid.Nothing
 }
 
-/// Whether the keyboard left the component `key` with the message `e`: it was in it, and is not any more.
+/// Forgets what the last message did, which `changed`, `took` and the like tell of: another one is applied, the root's or
+/// the app's own.
+priv fn Root.quiet(mut r: Root) {
+    r.shut = .None
+    r.did = RootDid.Nothing
+    r.change = []
+    r.let_go = .None
+    r.done = .None
+    r.taken = .None
+    r.typed = .None
+    r.sorts = .None
+    r.beside = .None
+    r.act = .None
+}
+
+/// Whether the keyboard has just left the component `key`: it was in it, and is not any more.
 /// A form shows a field's error from then on:
 ///
-///     Msg.Kit { e } => if r.left(e, "name") { a.form.leave(.Name) }
-pub fn Root.left(r: Root, e: RootMsg, key: str) -> bool { e is RootMsg.Focus { update } && update.moved is .Some(_) && r.past_in.contains(key) }
+///     Msg.Kit { .. } => if r.left("name") { a.form.leave(.Name) }
+pub fn Root.left(r: Root, key: str) -> bool { r.did is RootDid.FocusMoved { .. } && r.past_in.contains(key) }
 
 /// Gives the keyboard to the component `key`: its field, or its first control that can take it. One
 /// that the same message brings on screen has it as it appears.
@@ -1264,11 +1276,11 @@ pub fn Root.toast(mut r: Root, title: str, o: ToastOpts = ToastOpts {}) { r.toas
 /// Takes away the toast with the key `key`: what was loading ended with nothing to say.
 pub fn Root.untoast(mut r: Root, key: str) { for id in [t.id for t in r.toasts.items if t.key == key] { r.toasts.drop(id, 0.0) } }
 
-/// Whether `e` is the action of the toast `key` (of one with no key, its action's label). Ask in
+/// Whether the action of the toast `key` was just pressed (of one with no key, its action's label). Ask in
 /// `update`, where the root's messages come:
 ///
-///     Msg.Kit { e } => if r.acted(e, "deleted") { a.restore() }
-pub fn Root.acted(_r: Root, e: RootMsg, key: str) -> bool { e is RootMsg.ToastAct { key: k, .. } && k == key }
+///     Msg.Kit { .. } => if r.acted("deleted") { a.restore() }
+pub fn Root.acted(r: Root, key: str) -> bool { r.act == .Some(key.clone()) }
 
 /// Dismisses the toast `id`.
 fn Root.drop_toast(mut r: Root, id: u64) { r.toasts.drop(id, 0.0) }
@@ -1283,6 +1295,7 @@ fn Root.escape_msg(r: Root) -> Option<RootMsg> {
 /// Hides the tooltip until the pointer comes back to its control: what it is for was just used, by a
 /// press or a key. The kit's host calls it for every message of the app's own; the root for its own.
 fn Root.used(mut r: Root) {
+    r.quiet()
     r.tip.on_pointer_down()
     r.amiss = r.amiss.filter(|a| !a.1)
 }
