@@ -40,7 +40,9 @@ export function coloured(code: string, lang: string): string[] {
       if (last && (last[0] === ink || !t.content.trim())) last[1] += t.content
       else runs.push([ink, t.content])
     }
-    return runs.map(([ink, s]) => (ink ? `<span class="${ink}">${escape(s)}</span>` : escape(s))).join("")
+    const span = (ink: string, s: string) => `<span class="${ink}">${escape(s)}</span>`
+    // A command's words are marked one by one, so that the page can fold its line between them and not inside one.
+    return runs.map(([ink, s]) => (!ink ? escape(s) : lang === "sh" ? s.replace(/\S+/g, (w) => span(ink, w)) : span(ink, s))).join("")
   })
 }
 
