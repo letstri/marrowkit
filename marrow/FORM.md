@@ -14,6 +14,8 @@ nothing else of the file:
   {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"doctor","args":"","does":"…"}, …]}
   ```
 
+- With no word, `help`, `--help` or `-h` it prints its commands, and as `--about` it needs no Blood for it. `add` and a command's
+  `--help` are run apart from the app, whose code need not compile: by its marrow, in `~/.cache/marrow`.
 - It may be started from any folder; it goes to its own. Pass the arguments whole and in order.
 - It takes no process between: the terminal, standard input and output are the caller's, and it ends with the command's own
   exit code. SIGTERM sent to it ends it and what it runs. SIGINT and SIGHUP are to reach its process group, as a

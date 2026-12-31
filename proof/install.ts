@@ -1,4 +1,5 @@
 import { cpSync, existsSync, readdirSync } from "node:fs"
+import { figure } from "../site/gen/figures.ts"
 import { add, dep, PACKAGES, whole } from "../site/gen/layers.ts"
 import { done, forget, holds, installed, join, ran, read, root, run, same, tmp, writeFileSync } from "./lib.ts"
 
@@ -36,7 +37,12 @@ function follow(name: string) {
       commands++
       if (line.startsWith("cd ")) at = join(at, line.slice(3))
       else if (line.startsWith("blood new ")) run(["sh", "-c", line], (at = tmp), env)
-      else if (line.startsWith("marrow ")) { if (line.startsWith("marrow new ")) at = tmp; marrow(line.split(" ").slice(1)) }
+      else if (line.startsWith("marrow new ")) {
+        at = tmp
+        marrow(line.split(" ").slice(1))
+        same(`${name} names all that is in the new folder`, readdirSync(join(tmp, line.split(" ")[2])).filter((f) => f !== ".git" && !page.includes(f)), [])
+      }
+      else if (line.startsWith("marrow ")) marrow(line.split(" ").slice(1))
       else if (line === "blood run" && /ui\.WindowHost|provide \{ Desktop/.test(read(join(at, "main.blood")))) { run(["blood", "check"], at, env); run(["blood", "build", "-o", join(tmp, "window")], at, env) }
       else {
         const said = run(["sh", "-c", local(line)], at, env)
@@ -63,6 +69,7 @@ same("the app has one copy of each package", locked.length, new Set(locked).size
 holds("the libraries of the path and of the components are there", ["flow", "async", "route", "prim", "keys"].every((n) => locked.includes(n)), locked.join(" "))
 const app = join(tmp, "notes/dist/Notes.app")
 run(["codesign", "--verify", "--strict", "--deep", app])
+same("it opens on the macOS the site says, and no older", [run(["plutil", "-extract", "LSMinimumSystemVersion", "raw", join(app, "Contents/Info.plist")]).trim(), /minos (\S+)/.exec(run(["vtool", "-show-build", join(app, "Contents/MacOS/notes")]))![1]], Array(2).fill(`${figure("macos")}.0`))
 
 const beside = pages.filter((f) => !path.includes(f) && read(join(root, "site/pages", f)).includes(" typed=step"))
 for (const f of beside) follow(f)

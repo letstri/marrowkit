@@ -124,9 +124,20 @@ export function rest(doc: string): string {
   return out.join("\n").trim()
 }
 
+/** What these are is true wherever a sentence says it of the component with another of its parameters. */
+const PLAIN = ["w", "h", "body"]
+/** The rows with each sentence said once: one that names several stands at the first, or at the first that is not plain. */
+function once(rows: Prop[]): Prop[] {
+  const said = Map.groupBy(rows.filter((r) => r.does), (r) => r.does)
+  return rows.map((r) => {
+    const all = said.get(r.does) ?? [r], first = all.find((o) => !PLAIN.includes(o.name)) ?? all[0]
+    return r === first || all.length < 2 ? r : { ...r, does: PLAIN.includes(r.name) ? COMMON[r.name] : `See \`${first.name}\`.` }
+  })
+}
+
 /** What a declaration takes, and what a table of it is headed by. */
 export function taken(i: Item): { head: "Parameter" | "Field" | "Value"; rows: Prop[] } | undefined {
-  if (i.kind === "fn") { const rows = params(i); return rows.length ? { head: "Parameter", rows } : undefined }
-  if (i.kind === "struct") { const rows = fields(i); return rows.length ? { head: "Field", rows } : undefined }
-  if (i.kind === "enum") { const rows = values(i); return rows.length ? { head: "Value", rows } : undefined }
+  if (i.kind === "fn") { const rows = once(params(i)); return rows.length ? { head: "Parameter", rows } : undefined }
+  if (i.kind === "struct") { const rows = once(fields(i)); return rows.length ? { head: "Field", rows } : undefined }
+  if (i.kind === "enum") { const rows = once(values(i)); return rows.length ? { head: "Value", rows } : undefined }
 }
