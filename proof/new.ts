@@ -126,7 +126,7 @@ const every = ran(["./marrow", "add", ...names], small, env)
 const where = [...every.out.matchAll(/^(\w+) is in (kit\/\w+\.blood)\./gm)].map(([, name, file]) => [name, file])
 same("every component says its file", [names.length > 50, where.map(([n]) => n)], [true, names])
 // What calls each, where that is not its own name or begins with it.
-const CALL: Record<string, string> = { attachment: "file_chip", scheme: "scheme_of", toaster: "toasts", viewer: "image_viewer", field: "labelled", ask: "ask_card", notice: "list_notice", row: "list_row" }
+const CALL: Record<string, string> = { attachment: "file_chip", scheme: "scheme_of", toaster: "toasts", viewer: "image_viewer", field: "labelled", ask: "ask_card", notice: "list_notice", row: "list_row", preview: "text_preview" }
 same("and it is there", where.filter(([n, f]) => !new RegExp(`^pub fn ${CALL[n] ?? `${n}(?:_\\w+)?`}[<(]`, "m").test(read(join(small, f)))), [])
 run(["blood", "check"], small, env)
 
