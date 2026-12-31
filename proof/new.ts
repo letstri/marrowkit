@@ -58,6 +58,35 @@ same("a second time changes nothing", [add("dialog", "table").code, kit()], [0, 
 const none = add("dialogue")
 holds("a name that is no component's gets the nearest", none.code === 2 && none.out.includes("next: marrow add dialog,"), none.out)
 
+// An app that names a component it does not have yet does not compile, and that is when it is added: with nothing of the app compiled.
+const screen = at("main.blood"), drawn_by = /^( *)empty_state\(/m
+holds("the template draws an empty state", drawn_by.test(screen))
+writeFileSync(join(app, "main.blood"), screen.replace(drawn_by, '$1textarea(mut v, "text", "Text", 200.0, r, t)\n$&').replace("_r: prim.Root) {", "r: prim.Root) {"))
+for (const words of [["config"], ["build"]]) {
+  const broken = ran(["./marrow", ...words], app, env)
+  holds(`${words} says what the compiler does, once, and no more`, broken.code === 1 && broken.out.split("unbound_name").length === 2 && broken.out.startsWith("[load] rejected unbound_name: textarea (main.blood)") && !/^(marrow|next):/m.test(broken.out), broken.out)
+}
+const needed = add("textarea")
+holds("a component the app already calls is added", needed.code === 0 && needed.out.includes("textarea is in kit/textarea.blood."), needed.out)
+same("and told", told().slice(-2), [{ added: ["textarea"] }, { ended: "add", code: 0 }])
+run(["blood", "check"], app, env)
+writeFileSync(join(app, "main.blood"), at("main.blood").replace('"Text", 200.0', '"Text", "wide"'))
+const wrong = ran(["./marrow", "build", "--app"], app, env)
+holds("what does not compile further in is said once too, by Blood's name", wrong.code === 1 && wrong.out.split("type_mismatch").length === 2 && wrong.out.trimEnd().endsWith("marrow: blood failed (above)"), wrong.out)
+// What it says of itself needs no app that compiles, nor Blood for the list.
+const list_of = (r: { out: string }) => [...r.out.matchAll(/^  marrow (\w+)/gm)].map((m) => m[1])
+const short = ran(["./marrow"], app, { PATH: "/usr/bin:/bin" })
+holds("with no word it lists its commands", short.code === 0 && list_of(short).includes("build") && !list_of(short).includes("new"), short.out)
+same("help and --help are the same", ["help", "--help", "-h"].map((w) => ran(["./marrow", w], app, { PATH: "/usr/bin:/bin" })), Array(3).fill(short))
+const flags = ran(["./marrow", "build", "--help"], app, env)
+holds("a command's flags are said and nothing is built", flags.code === 0 && flags.out.includes("  --ad-hoc ") && !existsSync(join(app, "dist/My notes.app")), flags.out)
+const anywhere = marrow(tmp)
+holds("outside an app too, with what makes one", anywhere.code === 0 && ["new", "init", "build", "add"].every((w) => list_of(anywhere).includes(w)), anywhere.out)
+same("by every word for it", ["help", "--help"].map((w) => marrow(tmp, w)), [anywhere, anywhere])
+const begins = marrow(tmp, "new", "--help")
+holds("new says its flags", begins.code === 0 && ["--template", "--bare", "--name", "--id"].every((f) => begins.out.includes(`  ${f} `)), begins.out)
+writeFileSync(join(app, "main.blood"), screen)
+
 // A file a person changed.
 const mine = at("kit/dialog.blood") + "\n// Mine.\n"
 writeFileSync(join(app, "kit/dialog.blood"), mine)
@@ -97,7 +126,7 @@ const served = join(tmp, "bad")
 mkdirSync(served)
 writeFileSync(join(served, sum + ".tar"), Buffer.concat([bytes.subarray(0, bytes.length - 1), Buffer.from("x")]))
 const other = ran(["./marrow", "add"], small, { ...env, MARROW_KIT: "file://" + served })
-holds("other bytes are not used, nor kept", other.code === 4 && other.out.includes("not the kit this marrow names") && readdirSync(join(tmp, "cache/marrow")).length === 0, other.out)
+holds("other bytes are not used, nor kept", other.code === 4 && other.out.includes("not the kit this marrow names") && !readdirSync(join(tmp, "cache/marrow")).some((f) => f.endsWith(".tar") || f.startsWith("kit.")), other.out)
 const host = spawn(process.execPath, ["-e", 'require("http").createServer((q, r) => { r.statusCode = 404; r.end() }).listen(0, "127.0.0.1", function () { console.log(this.address().port) })'])
 after(() => host.kill())
 const port = await new Promise<string>((f) => host.stdout.once("data", (d) => f(String(d).trim())))

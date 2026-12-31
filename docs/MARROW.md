@@ -22,7 +22,7 @@ marrow new notes     # a new app; --template, --name and --id, else it asks. --b
 ```
 
 `./marrow` runs the program that the app's `package.lock` pins. The [installed](https://marrowkit.com/install) `marrow` runs the `./marrow` of the app you are
-in; `new`, `init` and `doctor` it runs anywhere, `add` in any app, and only it has the first two. `./marrow help` lists every command and flag.
+in; `new`, `init` and `doctor` it runs anywhere, `add` in any app, and only it has the first two. `marrow help` lists the commands, and `marrow <command> --help` the flags of one: neither needs an app.
 
 - Each command is printed before it runs, and the first that fails stops the rest.
 - `build` signs by itself: with the certificate in `APPLE_CERTIFICATE`, else with the one Developer ID of the keychain, else for this Mac alone, as
@@ -49,7 +49,7 @@ A program that calls `./marrow` may count on [its form](../marrow/FORM.md).
 ## Adding components
 
 `marrow add dialog table` copies them into `kit/`, in the app's namespace, with every file of the kit they name, and the packages
-they stand on. They are of the same commit of MarrowKit as the app's marrow: fetched once as one archive, whose SHA-256 marrow carries, and
+they stand on. The app need not compile for it: call a component first, then add it. They are of the same commit of MarrowKit as the app's marrow: fetched once as one archive, whose SHA-256 marrow carries, and
 kept in `~/.cache/marrow`. The files are the app's from then on. `kit/kit.lock` holds the sum of each as it was given, so:
 
 The app needs no `init` and no `./marrow` for it: with the installed `marrow`, any Blood app that uses `ui` will do, found from any folder

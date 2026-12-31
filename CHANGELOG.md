@@ -21,7 +21,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **Built here, signed elsewhere**: `marrow pack` leaves an app unsigned with a plan of its signing, and `marrow-seal` signs it on Linux where nothing of
   the project runs: [how](docs/SHIPPING.md#built-here-signed-elsewhere). `marrow tools` installs what a Debian or Ubuntu machine lacks.
 - **marrow's commands**: `marrow new` begins an app anywhere, from [a template](https://marrowkit.com/templates) of one short file, and `marrow init` gives marrow to one that exists; `marrow add` copies
-  components with what they need into any Blood app with a window, with nothing to set up first, and names Blood's own command for a library; `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the
+  components with what they need into any Blood app with a window, with nothing to set up first and while the app does not compile, and names Blood's own command for a library; `marrow <command> --help` says a command's flags; `./marrow build` makes the whole (the app, its zip, its disk image, the checksums and the
   feed); `./marrow build --app` the application alone. `seal`, `notarize`, `package`, `pack` and `withdraw` are its single steps.
   `build` signs and notarizes by itself with the Developer ID of the keychain, or with the `APPLE_*` variables, else for this Mac alone.
   marrow puts nothing anywhere: a draft on GitHub is `gh release create … --draft`, which the workflow `./marrow workflow` writes runs itself.
