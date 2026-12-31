@@ -1,3 +1,4 @@
+import { fileOf } from "../../release/home.ts"
 import { ADD } from "./layers.ts"
 import { dedent, items, region, type Item } from "./blood.ts"
 import type { Frame, Key } from "./desk.ts"
@@ -73,11 +74,11 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
   const kit = kitFiles.flatMap((f) => items(f))
   const fns = kit.filter((i) => i.kind === "fn" && !i.name.includes("."))
   const uses = used()
-  const shown = frames.map((f) => ({ frame: f, name: f.name, own: f.name.replaceAll("-", "_"), body: body(f.name), line: new RegExp(`^/// (.+)\\npriv fn show_${f.name.replaceAll("-", "_")}\\(`, "m").exec(read("site/desk/shown.blood"))?.[1] }))
-  /** The component a function of the kit is of: the one it is named for, else the first whose example calls it. */
+  const shown = frames.map((f) => ({ frame: f, name: f.name, own: f.name.replaceAll("-", "_"), file: "kit/" + fileOf(f.name.replaceAll("-", "_")), body: body(f.name), line: new RegExp(`^/// (.+)\\npriv fn show_${f.name.replaceAll("-", "_")}\\(`, "m").exec(read("site/desk/shown.blood"))?.[1] }))
+  /** The component a function of the kit is of: of those in its file the one it is named for, else the first whose example calls it. */
   const ownerOf = (f: Item) =>
-    stem(f.file) === "motion" ? "theme" : UNDER.includes(stem(f.file)) ? stem(f.file) : (shown.filter((s) => f.name === s.own || f.name.startsWith(s.own + "_")).sort((a, b) => b.name.length - a.name.length)[0]
-      ?? shown.find((s) => new RegExp(`\\b${f.name}\\(`).test(s.body)))?.name
+    stem(f.file) === "motion" ? "theme" : UNDER.includes(stem(f.file)) ? stem(f.file) : (shown.filter((s) => f.file === s.file && (f.name === s.own || f.name.startsWith(s.own + "_"))).sort((a, b) => b.name.length - a.name.length)[0]
+      ?? shown.find((s) => s.file === f.file && new RegExp(`\\b${f.name}\\(`).test(s.body)))?.name
   // What no component claims stands with the first component of its file, or with the file.
   const home = new Map(kitFiles.map((f) => [f, HOME[f] ?? shown.find((s) => s.name === stem(f))?.name ?? fns.filter((i) => i.file === f).map(ownerOf).find(Boolean) ?? stem(f)]))
   const of = Map.groupBy(kit, (i) => (i.kind === "fn" && !i.name.includes(".") && ownerOf(i)) || home.get(i.file)!)
@@ -86,7 +87,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
   return [...new Set([...shown.map((s) => s.name), ...of.keys()])].map((name) => {
     const mine = of.get(name) ?? []
     const s = shown.find((s) => s.name === name)
-    const from = mine[0]?.file ?? "kit"
+    const from = s?.file ?? mine[0].file
     const [title, said] = CALLED[name] ?? [name[0].toUpperCase() + name.slice(1).replaceAll("-", " ")]
     const over = /^namespace \w+\n\n((?:\/\/ .*\n)+)/.exec(read(from))?.[1].replace(/^\/\/ ?/gm, "")
     const line = said ?? (s ? s.line : first(over ?? mine.find((i) => i.doc)?.doc ?? ""))

@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { HEADERS } from "../host.ts"
+import { contents } from "../../release/archive.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
 import { items } from "./blood.ts"
@@ -30,6 +31,9 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
 for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap", "chrome"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
+// A component's page names the file `marrow add` says it is in.
+const index = contents().get("index")!.toString()
+for (const [, name, file] of index.matchAll(/^component (\w+) (\S+)/gm)) must(twin.get("/components/" + name.replaceAll("_", "-"))?.includes(`It is \`kit/${file}\``), `${name}: its page does not say that it is kit/${file}`)
 // And every parameter, field and value of the kit has words: a table with an empty cell is no reference.
 for (const f of sources("kit")) for (const i of items(f)) for (const r of taken(i)?.rows ?? []) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
 

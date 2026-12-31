@@ -120,6 +120,16 @@ const menu = ran(["./marrow", "add", "menu", "suspense", "markdown"], small, env
 holds("an app with no component gets them, and the libraries they stand on", menu.code === 0 && ["prim", "async", "motion", "md"].every((p) => read(join(small, "package.blood")).includes(`name: "${p}"`)), menu.out)
 run(["blood", "check"], small, env)
 
+// Every component there is, at once: each is said to be in the file that has it, and in the file its page names.
+const names = [...ran(["./marrow", "add"], small, env).out.matchAll(/^[ *] (\w+) +\S/gm)].map((m) => m[1])
+const every = ran(["./marrow", "add", ...names], small, env)
+const where = [...every.out.matchAll(/^(\w+) is in (kit\/\w+\.blood)\./gm)].map(([, name, file]) => [name, file])
+same("every component says its file", [names.length > 50, where.map(([n]) => n)], [true, names])
+// What calls each, where that is not its own name or begins with it.
+const CALL: Record<string, string> = { attachment: "file_chip", scheme: "scheme_of", toaster: "toasts", viewer: "image_viewer", field: "labelled", ask: "ask_card", notice: "list_notice", row: "list_row" }
+same("and it is there", where.filter(([n, f]) => !new RegExp(`^pub fn ${CALL[n] ?? `${n}(?:_\\w+)?`}[<(]`, "m").test(read(join(small, f)))), [])
+run(["blood", "check"], small, env)
+
 // Where the components come from.
 rmSync(join(tmp, "cache"), { recursive: true })
 const served = join(tmp, "bad")

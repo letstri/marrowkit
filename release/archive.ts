@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto"
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { SHARED, templates } from "./templates.ts"
+import { DECLARES, fileOf, home, kit } from "./home.ts"
 import { draws, first, layers, line as depOf, PACKAGES as LAYERED } from "../site/gen/layers.ts"
 
 // What `marrow new` and `marrow add` copy into an app, in one archive: the kit, the templates and an index of
@@ -14,7 +15,6 @@ import { draws, first, layers, line as depOf, PACKAGES as LAYERED } from "../sit
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const read = (path: string) => readFileSync(join(root, path), "utf8")
-const bloods = (dir: string) => readdirSync(join(root, dir)).filter((f) => f.endsWith(".blood")).sort()
 
 /** The packages an app may take, in the order it takes them: Blood's that the kit is made with, then MarrowKit's. */
 const PACKAGES = ["motion", "md", ...LAYERED.filter((n) => n !== "prim" && n !== "probe" && n !== "snap"), "prim", "probe", "snap"]
@@ -64,14 +64,8 @@ function manifest(sources: string[], kit: string[]): string {
 `
 }
 
-/** What a source declares at its top. */
-const DECLARES = /^(?:pub |priv )?(?:fn|struct|enum|trait|const|type) (\w+)(?!\w*\.)/gm
-
 /** Every file of the archive by its path in it. */
 export function contents(): Map<string, Buffer> {
-  const kit = bloods("kit").filter((f) => !f.endsWith("_tests.blood"))
-  const home = new Map<string, string>()
-  for (const f of kit) for (const m of read("kit/" + f).matchAll(DECLARES)) home.set(m[1], f)
   const from = (text: string, but = "") => [...new Set([...named(text)].map((n) => home.get(n)!).filter((f) => f && f !== but))].sort()
   const needs = new Map(kit.map((f) => [f, from(read("kit/" + f), f)]))
   const whole = (files: string[]) => { const all = new Set(files); for (const f of all) for (const n of needs.get(f)!) all.add(n); return [...all].sort() }
@@ -84,12 +78,7 @@ export function contents(): Map<string, Buffer> {
   // The index: a line each, its first word what it says.
   const lines = ["blood " + /toolchain: "([^"]+)"/.exec(read("workspace.blood"))![1]]
   const shown = read("site/desk/shown.blood")
-  for (const [, line, name, body] of shown.matchAll(/^\/\/\/ (.+)\npriv fn show_(\w+)\(([^]*?)(?=\n\n(?:\/\/\/|priv|pub)|(?![^]))/gm)) {
-    // One with no function and no file of its name is where the first thing its example calls is.
-    const file = home.get(name) ?? (kit.includes(name + ".blood") ? name + ".blood" : [...named(body)].map((n) => home.get(n)!).find((f) => f && f !== "theme.blood"))
-    if (!file) throw new Error(`release/archive.ts: no file of kit/ is ${name}'s`)
-    lines.push(`component ${name} ${file} ${line}`)
-  }
+  for (const [, line, name] of shown.matchAll(/^\/\/\/ (.+)\npriv fn show_(\w+)\(/gm)) lines.push(`component ${name} ${fileOf(name)} ${line}`)
   for (const f of kit) lines.push(`file ${f} ${needs.get(f)!.join(",") || "-"} ${PACKAGES.filter((p) => new RegExp(`(?<![\\w.])${p}\\.`).test(bare(read("kit/" + f)))).join(",") || "-"}`)
   for (const name of PACKAGES) {
     const ours = LAYERED.includes(name), line = layers.flatMap((l) => l.parts).find((p) => p.code === name)?.line ?? (ours ? "inner: what others of MarrowKit stand on" : "Blood's own")
