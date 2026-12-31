@@ -20,7 +20,7 @@ export function rank(all: Entry[], query: string): Entry[] {
   const words = whole.split(" ").filter(Boolean)
   if (!words.length) return all.filter((e) => !e.p.includes("#")).slice(0, MOST)
   const score = (e: Entry) => {
-    // An item of a package is also looked for as code says it: flow.Beats. What only stands under a name is not called it.
+    // An item of a package is also looked for as code says it: router.Pattern. What only stands under a name is not called it.
     const name = plain(e.t), called = plain(`${e.s}.${e.t}`), also = e.a ?? []
     const text = plain(`${called} ${also.join(" ")} ${e.x}`)
     if (!words.every((w) => text.includes(w))) return 0

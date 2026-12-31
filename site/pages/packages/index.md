@@ -9,20 +9,20 @@ order: 20
 
 ## How to add one
 
-In your app's folder. This adds `route`; every library's page has its own line. It is Blood's own command, and long because Blood has no package registry yet: copy it. `--rev` is the commit marrow takes the components' libraries at, so your app has one copy of each. A library a component brought is in the app already, and needs nothing.
+In your app's folder. This adds `router`; every library's page has its own line. It is Blood's own command, and long because Blood has no package registry yet: copy it. `--rev` is the commit marrow takes the components' libraries at, so your app has one copy of each. A library a component brought is in the app already, and needs nothing.
 
-{{adding route}}
+{{adding router}}
 
 `package.blood` then names it, with what it may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
 
-Your code then calls it by its name, with nothing to import: `route.History.new(…)`.
+Your code then calls it by its name, with nothing to import: `router.History.new(…)`.
 
 ## In an app you have
 
 Any Blood app will do; it needs nothing of MarrowKit first.
 
 - **A library**: Blood's own command, as above.
-- **Components**: `marrow add button menu`, in an app with a window. Their files go into `kit/`, and the libraries they stand on come along. An app that opens its own window is told the few lines its loop needs: [Behaviour](/packages/prim#connecting-it).
+- **Components**: `marrow add button menu`, in an app with a window. Their files go into `kit/`, and the libraries they stand on come along. An app that opens its own window is told the few lines its loop needs: [Prim](/packages/prim#connecting-it).
 - **Building and releasing**: `marrow init` writes `ship.blood`, `./marrow` and, where there is none, `AGENTS.md`, and asks for the app's name and identifier. Then [Make it an application](/start/app).
 
 ## Known limits

@@ -20,7 +20,7 @@ You wrote none of this. Try it in the window:
 
 A key sends a message, as a button does. This one works anywhere in the window, on every keyboard layout:
 
-```blood file=examples/path/4-keyboard/app.blood line="keys.on("
+```blood file=examples/path/4-keyboard/app.blood line="hotkeys.on("
 ```
 
 `update` then gives the keyboard to the field, by its key:
@@ -48,4 +48,4 @@ After a button is pressed, the keyboard returns to one place. In Notes that is t
 blood run
 ```
 
-Press Cmd+N, type, Enter, and again. Most apps need no more than this; with many keys, or for the person to change them: [`keys`](/packages/keys). If you draw a control yourself, [`prim`](/packages/prim) gives it the same behaviour.
+Press Cmd+N, type, Enter, and again. Most apps need no more than this; with many keys, or for the person to change them: [`hotkeys`](/packages/hotkeys). If you draw a control yourself, [`prim`](/packages/prim) gives it the same behaviour.

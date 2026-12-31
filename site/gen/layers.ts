@@ -17,16 +17,16 @@ export const OFFERED = PACKAGES.filter((n) => !INNER.includes(n))
 const pkg = (code: string, line: string) => ({ name: code, code, to: "/packages/" + code, line })
 const LAYERS: Omit<Layer, "on">[] = [
   { id: "release", name: "Release", line: "Turns the app into one people download.", only: "your app exists and has to be shipped", parts: [
-    { name: "marrow", code: "marrow", to: "/marrow", line: "the command that builds and signs" }, pkg("update", "a new version comes by itself"), pkg("native", "finds the fonts inside it"),
+    { name: "marrow", code: "marrow", to: "/marrow", line: "the command that builds and signs" }, pkg("updater", "a new version comes by itself"), pkg("native", "finds the fonts inside it"),
     { name: "MarrowKit Release", to: "/release", line: "signs it and delivers it" },
   ] },
   { id: "app", name: "Your app", line: "Your state and your screens.", parts: [{ name: "Notes", to: "/install", line: "the app the path builds" }] },
   { id: "components", name: "Components", line: "Buttons, menus, tables, drawn. You copy the files and own them.", only: "you want controls that are finished", parts: [{ name: "All components", code: "kit", to: "/components", line: "a folder in your app" }] },
-  { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging"), pkg("keys", "shortcuts, the same on every keyboard")] },
+  { id: "behaviour", name: "Behaviour", line: "How controls act, with no look.", only: "you draw every control yourself", parts: [pkg("prim", "keyboard, menus, lists, dragging"), pkg("hotkeys", "shortcuts, the same on every keyboard")] },
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [
-    pkg("async", "what is loaded from elsewhere"), pkg("flow", "small files it keeps"), pkg("route", "screens, and the way back"), pkg("form", "when an error shows"),
+    pkg("async", "what is loaded from elsewhere"), pkg("router", "screens, and the way back"), pkg("form", "when an error shows"),
   ] },
-  { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("probe", "presses, types and reads")] },
+  { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("testing", "presses, types and reads")] },
   { id: "blood", name: "Blood", line: "The language, its windows and its drawing. Not ours.", parts: [{ name: "Windows and drawing", code: "ui", to: "https://github.com/anomalyco/blood", line: "a package of Blood" }] },
 ]
 
@@ -68,7 +68,7 @@ export const REV = process.env.MARROWKIT_REV || process.env.VERCEL_GIT_COMMIT_SH
 function head(): string { try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch { return "<commit>" } }
 export function add(name: string): string {
   const said = line(name), caps = /caps: \[([^\]]*)\]/.exec(said)?.[1].replace(/[. ]/g, "")
-  return [`blood pkg add ${url} --path=${name} --rev=${REV}`, caps && `--caps=${caps}`, said.includes("allow_ffi: true") && "--allow-ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(said)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => `--allow-callback=${m[1]}`), name === "probe" && "--test"].filter(Boolean).join(" ")
+  return [`blood pkg add ${url} --path=${name} --rev=${REV}`, caps && `--caps=${caps}`, said.includes("allow_ffi: true") && "--allow-ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(said)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => `--allow-callback=${m[1]}`), name === "testing" && "--test"].filter(Boolean).join(" ")
 }
 /** MarrowKit's packages that call C among those a package stands on. Blood has the app itself allow that, so each is added before it:
     release/archive.ts says so to marrow in the same words, "after:". */

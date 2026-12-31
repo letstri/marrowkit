@@ -6,7 +6,7 @@ section: Native
 order: 50
 ---
 
-In code this package is `native`. It gives your app what the system has for apps. It needs no other package, and an app pays only for what it calls.
+`native` gives your app what the system has for apps. It needs no other package, and an app pays only for what it calls.
 
 {{add native}}
 

@@ -92,7 +92,7 @@ const ours = new Set(objects.flatMap((o) => list(run(["nm", "-gUj", o]))))
 const wanted = new Set(objects.flatMap((o) => undefinedIn(o).map((u) => u.name)).filter((n) => !ours.has(n) && !n.startsWith("_objc_msgSend$") && !n.startsWith("_blood_")))
 for (const p of [join(tmp, "packed"), ...programs]) for (const u of undefinedIn(p)) if (u.from === "libSystem" || u.from === "libobjc") wanted.add(u.name)
 // What the packages native, keys and chrome call, which is all their own: an app may use any of it.
-const native = ["native", "keys", "chrome"].flatMap((p) => readdirSync(join(root, p)).filter((f) => f.endsWith(".blood")).map((f) => read(join(root, p, f)))).join("\n")
+const native = ["native", "hotkeys", "chrome"].flatMap((p) => readdirSync(join(root, p)).filter((f) => f.endsWith(".blood")).map((f) => read(join(root, p, f)))).join("\n")
 for (const m of native.matchAll(/^    priv fn .* = "(\w+)"$/gm)) wanted.add("_" + m[1])
 // Names Blood's compiler and its std know, of which those that libSystem has are kept.
 const home = join(process.env.BLOOD_HOME ?? join(process.env.HOME!, ".blood"))

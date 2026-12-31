@@ -4,13 +4,13 @@
 
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Windows early; Blood 0.0.28.
 
-- **Packages**: `route`, `flow`, `async`, `form`, `keys`, `probe`, `native`, `update`, `marrow`, each fetched by itself. `prim` and what it stands on come with the components.
+- **Packages**: `router`, `async`, `form`, `hotkeys`, `testing`, `native`, `updater`, `marrow`, each fetched by itself. `prim` and what it stands on come with the components.
 - **Loading**: `async` keeps what an app loads in one cache, answers it on threads beside the window, and works with no window too:
   [how](https://marrowkit.com/packages/async).
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `./marrow workflow` writes a GitHub workflow that does the same.
-- **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `update` takes an AppImage by it:
+- **Linux**: `marrow` makes an AppImage and a .deb, signed with a key of the app's own (`marrow key`), and `updater` takes an AppImage by it:
   [Shipping](docs/SHIPPING.md#linux).
 - **Windows, early**: an app runs, is packed as an installer and a zip, and updates itself on Windows 10 22H2 and 11, x86-64. A certificate is optional:
   [what works, what was proved and what a person sees without one](docs/SHIPPING.md#windows). `marrow pack` leaves it for another to sign, and `marrow workflow` writes its job.
@@ -33,8 +33,8 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
 - **Mistakes in `ship.blood`**: `./marrow … --json` names each with its field, line and code.
-- **Shortcuts**: `keys` has one table of what an app does from the keyboard, sequences, and the person's own keys, and a shortcut is the same key on every
-  layout, with nothing to write: [how](https://marrowkit.com/packages/keys). `shortcut_field` of the kit is where a person changes one.
+- **Shortcuts**: `hotkeys` has one table of what an app does from the keyboard, sequences, and the person's own keys, and a shortcut is the same key on every
+  layout, with nothing to write: [how](https://marrowkit.com/packages/hotkeys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, a whole app to read, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
 ### If you fetched it before 31 December 2026: one order
@@ -228,10 +228,6 @@ different. These public names changed, each because the old one misled or was no
 | `marrow` | `Command { name, args, does }` | the same with `step: bool` | help lists the single steps of `build` apart |
 | `edit` | `Editor.wrap(mark)` | `Editor.toggle_wrap(mark)` | it also removes the marks when they are there |
 | `edit` | `Editor.landed(delta)` | `Editor.sync_after(delta)`; `Editor.undo()` and `Editor.redo()` are new | says what it does; undo and redo no longer need the document's own call |
-| `flow` | `Resource`, `Phase`, `suspense_phase` | `async.Cache`, `async.State`; the kit's `SuspensePhase` | what is loaded is one cache for the app: asked once, kept, asked again, tried again |
-| `flow` | `Jobs` | `async.Pool`, `async.Job.command` | a command answers a question of that cache, and the loop sleeps until it has |
-| `flow` | `Kept.hold(name, text)`, field `was` | `Kept.remember(name, text)`, field `known` | it records what the file holds |
-| `flow` | `Beats.strike`, `.at`, `.phase`, `.sweep`; `Beat.at`, `.life` | `Beats.start`, `.step_at`, `.revision`, `.prune`; `Beat.started_at`, `.duration` | the usual words |
 | `prim` | `pressed_once`, `turned_once` | `button_keys`, `toggle_keys` | they bind a button's keys (Enter and Space) and a toggle's (Space) |
 | `prim` | `pending`, `dimmed`, `paper` | `busy`, `focusable_disabled`, `pointer_only` | the usual words; `pending` is `async`'s word for a first load |
 | `prim` | `reads`, `link`, `rings`, `quiet`, `types`, `tips`, `first`, `toasted` | `text_cursor`, `link_cursor`, `ring_target`, `no_ring`, `editor_mark`, `tooltip`, `autofocus`, `toast_mark` | a mark's name says what it gives the node |
@@ -257,7 +253,7 @@ In the kit, these changed how it looks, each by a pixel or two:
 
 - Words on one row stand on one baseline whatever their sizes, and an icon beside them on the middle of the capitals, at 1x as
   at 2x. A style that names its own font says so with `pad: level(font)`; beside larger words, `level(font, their_size)`, as
-  `ink` and `lit_ink` do with their last parameter. `probe.misaligned` finds what does not, in a test.
+  `ink` and `lit_ink` do with their last parameter. `testing.misaligned` finds what does not, in a test.
 - One height a size: fields and number fields are `H_CONTROL` (28, they were 30) and the small icon button is `H_SM` (24, it was
   22), as the buttons beside them. `H_ICON_SM` is gone: use `H_SM`.
 - A row of a list takes a checkbox (`Row.check`), and `check_box` draws the box alone.
@@ -295,22 +291,22 @@ An app with a loop of its own keeps the calls it had, under the names below.
 | `kit` | `suspense(v, key, phase, w, h, retry, t) { body }` | `suspense(v, key, state, retry, r, t, …) { body }` with `w:`, `h:`, `since:`; `SuspenseOpts` | it takes the `async.State` of a question and works out the phase; Retry sends your message |
 | `kit` | `State`, `item`, `ItemKind`, `ItemLook`, `Size`, `Now`, `level` | `ButtonState`, `list_item`, `ListItemKind`, `ListItemOpts`, `ThemeSize`, `ThemeNow`, `text_level` | an app has a `State` and an `item` of its own |
 | `kit` | `seam`, `initials`, `Span` | `tab_seam`, `avatar_initials`, `TextSpan` | the same |
-| `probe` | `walk` and `assert_model` of a state with `Eq` | of any that can be copied | an app's state may keep what cannot be compared |
-| `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `probe.open_app(hosted(App {}), w, h)`, with `hosted_draw` and `host_on` over `Hosted<App, Msg>` | the loop is written once |
+| `testing` | `walk` and `assert_model` of a state with `Eq` | of any that can be copied | an app's state may keep what cannot be compared |
+| `kit` | a loop of your own round `ui.app.Runner` | `run`, `run_each`, `RunOpts`, `Turn`; in tests `testing.open_app(hosted(App {}), w, h)`, with `hosted_draw` and `host_on` over `Hosted<App, Msg>` | the loop is written once |
 | `kit` | copy and paste done in your loop | `r.clipboard(text)`, `r.paste()`, answered by `prim.RootMsg.Pasted { text }` | `update` can ask for both |
 | `prim` | | `Rooted`, `RootMsg.Side`, `RootMsg.Pasted`, `wake_at(mut v, at)`, `Root.now()` | new: what the one call stands on |
-| `prim` | `chord(key, mods)`, `chord_on`, `key_names`, `mods_bits` | `keys.label(ks)` | shortcuts are the package `keys`; every one shown anywhere is written by the one `label` |
-| `prim` | `menu_key`, `all_key`, `copy_key`, `quote_key`, `c_key` | `keys.on(mut v, keys.ch('c', cmd: true), msg)` | they named the letters of one Ukrainian layout by hand; now every layout is right by itself |
-| `prim` | `Find { chord: .Some((key, mods)) }`, `Entry { shortcut: "⌘N" }` | `shortcut: [keys.ch('n', cmd: true)]` in both | the keys themselves: they are written for each system, and bound where the component binds them |
-| `kit` | `Row { keys: "⌘N" }` | `Row { shortcut: [keys.ch('n', cmd: true)] }` | the same |
-| `kit` | `provide { ui.WindowHost } { run(…) }` | `provide { Desktop } { run(…) }` | `run` also reads the keyboard's layout; `package.blood` takes `keys` |
-| `keys` | | the package: `ch`, `of`, `on`, `label`, `text`, `Action`, `bind`, `Map`; `shortcut_field`, `shortcut_on` in the kit | new |
+| `prim` | `chord(key, mods)`, `chord_on`, `key_names`, `mods_bits` | `hotkeys.label(ks)` | shortcuts are the package `hotkeys`; every one shown anywhere is written by the one `label` |
+| `prim` | `menu_key`, `all_key`, `copy_key`, `quote_key`, `c_key` | `hotkeys.on(mut v, hotkeys.ch('c', cmd: true), msg)` | they named the letters of one Ukrainian layout by hand; now every layout is right by itself |
+| `prim` | `Find { chord: .Some((key, mods)) }`, `Entry { shortcut: "⌘N" }` | `shortcut: [hotkeys.ch('n', cmd: true)]` in both | the keys themselves: they are written for each system, and bound where the component binds them |
+| `kit` | `Row { keys: "⌘N" }` | `Row { shortcut: [hotkeys.ch('n', cmd: true)] }` | the same |
+| `kit` | `provide { ui.WindowHost } { run(…) }` | `provide { Desktop } { run(…) }` | `run` also reads the keyboard's layout; `package.blood` takes `hotkeys` |
+| `hotkeys` | | the package: `ch`, `of`, `on`, `label`, `text`, `Action`, `bind`, `Map`; `shortcut_field`, `shortcut_on` in the kit | new |
 | `form` | | the package: `Form`, `Submit`, `say`, `why` | new: a form's errors shown at the right time |
 | `marrow` | `Problem { field, why }` | `(str, marrow.Why)`, and `told(why)` for its words | a mistake in the description has a code, and not only a sentence |
 | `prim` | | `on_leave(mut v, msg)`, `Root.left(id)` | new: the keyboard left a field, said once |
 | `prim` | `DateDid` | with `Typed` | a date said nothing while it was typed in: an exhaustive `match` on `DateDid` gets an arm |
 | `rx` | the package: `Reactor`, `Signal`, `Memo`, `Effect`, `Stamp` | none | an app's state is a plain struct, and what is worked out from it a plain field set where the data changes ([State](https://marrowkit.com/guides/state)). Take `rx` out of `package.blood`; an app that used `Stamp` to tell whether to draw again keeps a copy of its thirty lines |
-| `route` | `History.hold`, `land`, `held` | `History.wait(to, coming, now)`, `settle(coming, now)`, `waiting()`, with `wait_due()`, `early_at()` and `WAIT_DELAY` | a screen that waits for its data: the old one stays a second, then the new one shows what it waits for |
+| `router` | `History.hold`, `land`, `held` | `History.wait(to, coming, now)`, `settle(coming, now)`, `waiting()`, with `wait_due()`, `early_at()` and `WAIT_DELAY` | a screen that waits for its data: the old one stays a second, then the new one shows what it waits for |
 | `kit` | `Markdown { tint: … }` | `Markdown.set(text, whole, tint)` | a function kept in the state kept an app's whole state out of `run`; it is given where the text is read |
 
 ### If you fetched it before 30 December 2026

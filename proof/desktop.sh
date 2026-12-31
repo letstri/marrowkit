@@ -1,5 +1,5 @@
 #!/bin/sh
-# Proves what `native`, `keys` and `chrome` do on Linux, on a stand-in for a desktop in Docker: a bus for the person and one
+# Proves what `native`, `hotkeys` and `chrome` do on Linux, on a stand-in for a desktop in Docker: a bus for the person and one
 # for the machine, the notifications, panels, tray, shortcuts and settings played by proof/desktop/desktop.py,
 # GNOME's own keyring for the secrets, with its own dialog, and a window manager; then `examples/everything`
 # in a window, whose title bar is dragged and pressed. Nothing of this computer is asked. Apart from the gate:

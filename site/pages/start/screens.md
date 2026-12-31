@@ -12,9 +12,9 @@ Skip this page if your app has one screen.
 
 ## Add the package
 
-`route` gives each screen an address, as a website has, and remembers the way back.
+`router` gives each screen an address, as a website has, and remembers the way back.
 
-{{adding route}}
+{{adding router}}
 
 The second screen has a field of many lines, a component:
 
@@ -29,7 +29,7 @@ marrow add textarea
 
 `path` writes a screen's address and `parse` reads one:
 
-```blood file=examples/path/6-screens/note.blood line="impl route.Route" until="pub fn App.note"
+```blood file=examples/path/6-screens/note.blood line="impl router.Route" until="pub fn App.note"
 ```
 
 ## Go there and back

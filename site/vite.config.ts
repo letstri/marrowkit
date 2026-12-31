@@ -35,7 +35,7 @@ function again(): Plugin {
     name: "marrowkit-site",
     apply: "serve",
     configureServer(server) {
-      const from = ["site/pages", "site/gen/nav.ts", "site/keys.json", "site/drawn.json.gz", "all", "async", "edit", "flow", "form", "keys", "kit", "marrow/map.blood", "prim", "probe", "route", "snap", "examples", "README.md"].map((p) => at("../" + p))
+      const from = ["site/pages", "site/gen/nav.ts", "site/keys.json", "site/drawn.json.gz", "all", "async", "edit", "form", "hotkeys", "kit", "marrow/map.blood", "prim", "testing", "router", "snap", "examples", "README.md"].map((p) => at("../" + p))
       server.watcher.add(from)
       server.watcher.on("change", (f) => {
         if (!from.some((p) => f.startsWith(p)) || /\/\.\w+\//.test(f)) return

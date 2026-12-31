@@ -34,16 +34,16 @@ priv fn url_name(name: str) -> str {
 
 /// The feed of this release, dated `date`. A file's URL is its bare name unless the description
 /// gives `base_url`, so the feed and its files can move together from one host to another.
-fn feed_of(app: App, f: Facts, date: str, files: Vec<Listed>) -> update.Feed {
-    update.Feed {
+fn feed_of(app: App, f: Facts, date: str, files: Vec<Listed>) -> updater.Feed {
+    updater.Feed {
         feed: 1, id: app.id.clone(), name: app.name.clone(), channel: app.channel.clone(), version: f.version.clone(), build: f.build.clone(), date: date.clone(),
         os: f.system.name().clone(), arch: f.arch.clone(), min_os: f.min_os.clone(),
-        files: files.map(|x| update.File { url: "${app.base_url}${url_name(x.name)}", size: x.size, sha256: x.sha256.clone() }),
+        files: files.map(|x| updater.File { url: "${app.base_url}${url_name(x.name)}", size: x.size, sha256: x.sha256.clone() }),
     }
 }
 
 /// A feed as the text of its file: JSON with one member on each line.
-fn feed(f: update.Feed) -> str {
+fn feed(f: updater.Feed) -> str {
     let out = "{\n  \"feed\": ${f.feed},\n"
     for m in [("id", f.id.clone()), ("name", f.name.clone()), ("channel", f.channel.clone()), ("version", f.version.clone()), ("build", f.build.clone()), ("date", f.date.clone()), ("os", f.os.clone()), ("arch", f.arch.clone()), ("min_os", f.min_os.clone()), ("notes", f.notes.clone())] {
         out.push("  \"${m.0}\": ${std.json.encode(m.1)},\n")
@@ -60,8 +60,8 @@ fn feed(f: update.Feed) -> str {
 /// The feed that takes builds back. It is the feed of the earlier release (`earlier`), dated
 /// `date` and given to everyone at once, and it replaces `served`, the feed apps have read by
 /// now. `builds` are the build numbers that must go back. `.Err` says why it cannot be made.
-fn taken_back(earlier: update.Feed, served: update.Feed, builds: Vec<str>, date: str) -> Result<update.Feed, str> {
-    let f = update.Feed { rollout: 100, date: date.clone(), ..earlier.clone() }
+fn taken_back(earlier: updater.Feed, served: updater.Feed, builds: Vec<str>, date: str) -> Result<updater.Feed, str> {
+    let f = updater.Feed { rollout: 100, date: date.clone(), ..earlier.clone() }
     if builds.is_empty() { return .Err("name the build to take back: marrow withdraw <build> --to <the earlier release's feed>") }
     for b in builds {
         if !is_version(b) || b.contains(".") { return .Err("\"$b\" is not a build number") }
@@ -70,7 +70,7 @@ fn taken_back(earlier: update.Feed, served: update.Feed, builds: Vec<str>, date:
     }
     for b in served.withdrawn { if number(b) > number(f.build) && !f.withdrawn.contains(b) { f.withdrawn.push(b.clone()) } }
     for x in [earlier.date.clone(), served.date.clone()] {
-        if !update.earlier(x, date) {
+        if !updater.earlier(x, date) {
             return .Err("this machine's clock says ${date}, which is not after ${x}, the date of a feed apps have read: they would ignore this one")
         }
     }
@@ -86,7 +86,7 @@ priv fn stamp(c: Ctx) -> str { if c.args.contains("--no-timestamp") { "--timesta
 
 /// Writes the feed `f` at `path` and signs it.
 ///
-/// Before writing, it checks that `update` reads the text back as the same feed. The signature
+/// Before writing, it checks that `updater` reads the text back as the same feed. The signature
 /// is kept apart from whatever serves the feed: it is made by the identity that signs the app,
 /// over a name that holds the checksum of these bytes, so it is good for no other bytes wherever
 /// they are read from. On Linux `who` is the key's file, and the key signs that checksum.
@@ -95,11 +95,11 @@ priv fn issue(
     app: App,
     c: Ctx,
     who: str,
-    f: update.Feed,
+    f: updater.Feed,
     path: str,
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let text = feed(f)
-    match update.read_feed(text) {
+    match updater.read_feed(text) {
         .Ok(back) => { if back != f { fail Stop { why: "the feed does not read back as it was written" } } },
         .Err(why) => fail Stop { why: "no app would take this feed: ${why}" },
     }
@@ -108,15 +108,15 @@ priv fn issue(
     if who == "-" { return }
     if c.makes == .Mac && on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?[0..64].clone()
-        return sign_feed_here(c, maker(c, who)?, update.feed_id(f.id, sum), sum, path)?
+        return sign_feed_here(c, maker(c, who)?, updater.feed_id(f.id, sum), sum, path)?
     }
     if !(std.os.target() is .MacOs) {
         let sum = sh(["sha256sum", path.clone()], "")?
-        return write_file("${path}.sig", "${update.feed_id(f.id, sum[0..64].clone())}\n${signature(app, c, who, update.feed_words(f.id, sum[0..64].clone()))?}\n")?
+        return write_file("${path}.sig", "${updater.feed_id(f.id, sum[0..64].clone())}\n${signature(app, c, who, updater.feed_words(f.id, sum[0..64].clone()))?}\n")?
     }
     let sum = sh(["shasum", "-a", "256", path.clone()], "")?
     let words = codesign_words(c)
-    for w in [stamp(c), "--identifier", update.feed_id(f.id, sum[0..64].clone()), "--sign", who.clone(), "--detached", "${path}.sig", path.clone()] { words.push(w.clone()) }
+    for w in [stamp(c), "--identifier", updater.feed_id(f.id, sum[0..64].clone()), "--sign", who.clone(), "--detached", "${path}.sig", path.clone()] { words.push(w.clone()) }
     let _ = sh(words, "")?
 }
 
@@ -157,9 +157,9 @@ priv fn issue_steps(
     c: Ctx,
     f: Facts,
     who: str,
-    out: update.Feed,
+    out: updater.Feed,
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    for n in STEPS { issue(app, c, who, update.Feed { rollout: n, ..out.clone() }, "${c.dist}/${step_name(app, f, n)}")? }
+    for n in STEPS { issue(app, c, who, updater.Feed { rollout: n, ..out.clone() }, "${c.dist}/${step_name(app, f, n)}")? }
     issue(app, c, who, out, "${c.dist}/${feed_name(app, f)}")?
 }
 
@@ -172,7 +172,7 @@ priv fn own_rule(app: App, c: Ctx, who: str) -> str needs { std.sys.Fs, std.sys.
     let words = codesign_words(c)
     for w in ["--timestamp=none", "--identifier", app.id.clone(), "--sign", who.clone(), probe.clone()] { words.push(w.clone()) }
     let _ = sh(words, "")?
-    update.rule_of(sh(["codesign", "--display", "--requirements", "-", probe], "")?, app.id) ?? fail Stop { why: "${who} signs with no certificate that tells it from others", code: 2 }
+    updater.rule_of(sh(["codesign", "--display", "--requirements", "-", probe], "")?, app.id) ?? fail Stop { why: "${who} signs with no certificate that tells it from others", code: 2 }
 }
 
 /// Reads the feed at `path` and trusts it only as an installed app would: it must be this app's
@@ -182,8 +182,8 @@ priv fn own_feed(
     c: Ctx,
     rule: str,
     path: str,
-) -> update.Feed needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let f = match update.read_feed(read(path)?) {
+) -> updater.Feed needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let f = match updater.read_feed(read(path)?) {
         .Ok(f) => f,
         .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 },
     }
@@ -193,7 +193,7 @@ priv fn own_feed(
     if c.makes == .Mac && on_linux() {
         let sum = sh(["sha256sum", path.clone()], "")?[0..64].clone()
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-        if !feed_is_ours(c, maker(c, rule)?, update.feed_id(app.id, sum), sum, path) {
+        if !feed_is_ours(c, maker(c, rule)?, updater.feed_id(app.id, sum), sum, path) {
             fail Stop {
                 why: "${path} is not signed by the certificate that signs now, so nothing is made of it here",
                 code: 2,
@@ -205,13 +205,13 @@ priv fn own_feed(
     if !(std.os.target() is .MacOs) {
         let sum = sh(["sha256sum", path.clone()], "")?
         let _ = sh(["mkdir", "-p", "${c.dist}/.marrow"], "")?
-        if !update.signed_by(rule, update.Signed { words: update.feed_words(app.id, sum[0..64].clone()), signature: update.last_line(read_or_empty("${path}.sig")) }, "${c.dist}/.marrow") {
+        if !updater.signed_by(rule, updater.Signed { words: updater.feed_words(app.id, sum[0..64].clone()), signature: updater.last_line(read_or_empty("${path}.sig")) }, "${c.dist}/.marrow") {
             fail Stop { why: "${path} is not signed with the key ship.blood names, so no app would believe it and nothing is made of it", code: 2 }
         }
         return f
     }
     let sum = sh(["shasum", "-a", "256", path.clone()], "")?
-    let _ = try { sh(["codesign", "--verify", "--strict", "--detached", "${path}.sig", "-R=${update.feed_rule(rule, app.id, sum[0..64].clone())}", path.clone()], "")? } catch {
+    let _ = try { sh(["codesign", "--verify", "--strict", "--detached", "${path}.sig", "-R=${updater.feed_rule(rule, app.id, sum[0..64].clone())}", path.clone()], "")? } catch {
         Stop { .. } => fail Stop { why: "${path} is not signed by who signs now, so no app would believe it and nothing is made of it", code: 2 },
     }
     f

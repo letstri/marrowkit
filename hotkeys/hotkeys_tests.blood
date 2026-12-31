@@ -1,0 +1,51 @@
+namespace hotkeys
+
+// A shortcut as text, as a label, and as what a view binds.
+
+test "a shortcut is written one way, read back, and labelled by the system" {
+    let k = ch('k', cmd: true, shift: true)
+    assert text([k]) == "shift+cmd+k" && read("shift+cmd+k") == .Some([k]) && read("cmd+shift+k") == .Some([k])
+    assert label_on(true, [k]) == "⇧⌘K" && label_on(false, [k]) == "Ctrl+Shift+K"
+    assert label_on(true, [of(.Enter, cmd: true)]) == "⌘↩" && label_on(false, [of(.Enter, cmd: true)]) == "Ctrl+Enter"
+    assert text([of(.F { n: 6 }, shift: true)]) == "shift+f6" && read("shift+f6") == .Some([of(.F { n: 6 }, shift: true)])
+    assert text([ch('+', cmd: true)]) == "cmd++" && read("cmd++") == .Some([ch('+', cmd: true)])
+    // A sequence, and none.
+    assert text([ch('g'), ch('i')]) == "g i" && read("g i") == .Some([ch('g'), ch('i')]) && label_on(true, [ch('g'), ch('i')]) == "G I"
+    assert text([]) == "" && read("") == .Some([]) && label_on(true, []) == ""
+    // A capital with a command key is its letter with Shift; alone it is the capital typed.
+    assert text([ch('K', cmd: true)]) == "shift+cmd+k"
+    assert text([ch('G')]) == "shift+g" && read("shift+g") == .Some([ch('G')]) && label_on(false, [ch('G')]) == "Shift+G"
+    assert text([ch('?')]) == "?" && label_on(true, [ch('?')]) == "?"
+}
+
+test "every key that has a name is read back" {
+    for n in NAMES { assert read("cmd+${n.0}") == .Some([of(n.1, cmd: true)]) && text([of(n.1, cmd: true)]) == "cmd+${n.0}" }
+}
+
+test "what is no shortcut does not read" {
+    for bad in ["cmd+shfit+k", "cmd+kk", "f13", "shift+/", "K"] { assert read(bad) is .None }
+}
+
+@derive(Copy, Eq)
+priv enum Heard { One, Two }
+
+/// The keys `ui` hears in a view with `c` bound, each with what it sends.
+priv fn bound(c: Chord, l: Layout = Layout {}) -> Vec<(ui.KeyIn, ui.Mods)> {
+    let v = ui.View.new<Heard>(16, 400.0, 300.0)
+    on(mut v, c, Heard.One)
+    latin(mut v, l)
+    [(k.key, k.mods) for k in v.decl.keys]
+}
+
+test "a character alone is heard with Shift or without, and one with a command key exactly" {
+    assert bound(ch('?')) == [(.Char { ch: '?' }, ui.Mods {}), (.Char { ch: '?' }, ui.Mods { shift: true })]
+    assert bound(ch('K', cmd: true)) == [(.Char { ch: 'k' }, ui.Mods { cmd: true, shift: true })]
+    assert bound(of(.Escape)) == [(.Escape, ui.Mods {})]
+}
+
+test "a letter bound alone is heard from its key on a Ukrainian keyboard too, and a chord is left as it is" {
+    let l = Layout { twins: twins_of("Ukrainian-PC") }
+    let heard = bound(ch('j'), l)
+    assert heard.contains((.Char { ch: 'j' }, ui.Mods {})) && heard.contains((.Char { ch: 'о' }, ui.Mods {}))
+    assert bound(ch('j', cmd: true), l).len() == 1 && bound(of(.Escape), l).len() == 1
+}

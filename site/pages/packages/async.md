@@ -6,7 +6,7 @@ section: Libraries
 order: 25
 ---
 
-In code this package is `async`. Say what is on screen: it is asked once, on a thread beside the window, and the last answer shows while a newer one comes. It works in any Blood program: an app, a command line, a server.
+Say what is on screen: it is asked once, on a thread beside the window, and the last answer shows while a newer one comes. It works in any Blood program: an app, a command line, a server.
 
 {{add async}}
 

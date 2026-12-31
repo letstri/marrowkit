@@ -1,0 +1,60 @@
+namespace router
+
+// Paths as text: splitting into segments and joining them back.
+//
+// Each segment is percent-decoded when read and percent-encoded when written, so a parameter can
+// hold any text (a space, a slash, a question mark) and still be one segment. "." and ".."
+// segments are rejected, never resolved, so no path read here can climb out of its root.
+
+/// Splits a path such as "/chats/a%20b/" into decoded segments.
+///
+/// Empty segments (a doubled or trailing slash) are skipped. Returns `.None` when the path is
+/// malformed: a bad or truncated percent escape, bytes that are not UTF-8 once decoded, a control
+/// character, or a "." or ".." segment.
+fn segments(path: str) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    for raw in path.split("/") {
+        if raw.is_empty() { continue }
+        let seg = decoded(raw)?
+        if !sound(seg) { return .None }
+        out.push(move seg)
+    }
+    .Some(out)
+}
+
+/// Joins segments into a path, each percent-encoded. No segments give "/".
+///
+/// Returns `.None` when a segment could not be read back by `segments`: an empty one, "." or
+/// "..", or one with a control character.
+fn joined(segs: [str]) -> Option<str> {
+    let out = ""
+    for seg in segs {
+        if !sound(seg) { return .None }
+        out.push("/")
+        std.url.encode_component(mut out, seg)
+    }
+    if out.is_empty() { out.push("/") }
+    .Some(out)
+}
+
+/// Decodes one percent-encoded segment ("+" stays a plus), or `.None` when it is malformed.
+priv fn decoded(raw: str) -> Option<str> {
+    let out = ""
+    try { std.url.decode_segment(raw, mut out)? } catch { std.Malformed { .. } => return .None }
+    .Some(out)
+}
+
+/// Whether a decoded segment is allowed in a path: not empty, not "." or "..", no control character.
+priv fn sound(seg: str) -> bool {
+    if seg.is_empty() || seg == "." || seg == ".." { return false }
+    for i in 0..seg.len() {
+        let b = seg.byte(i)
+        if b < 32u8 || b == 127u8 { return false }
+    }
+    true
+}
+
+/// The index of the first `what` in `text`, or the length of `text` when there is none.
+priv fn index_of(text: str, what: str) -> u64 {
+    try { text.find(what)? } catch { NotFound { .. } => text.len() }
+}

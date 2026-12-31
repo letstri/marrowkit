@@ -6,7 +6,7 @@ section: Libraries
 order: 22
 ---
 
-In code this package is `form`. The values stay in your own struct, and what is wrong with them is a function of yours. `form` remembers the rest: what was typed in, what was left, what is being sent.
+The values stay in your own struct, and what is wrong with them is a function of yours. `form` remembers the rest: what was typed in, what was left, what is being sent.
 
 {{add form}}
 

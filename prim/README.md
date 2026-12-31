@@ -1,4 +1,4 @@
-# MarrowKit Components: the behaviour
+# MarrowKit Prim
 
 What people expect of a control, with no look at all: the keyboard, focus, layers, selection, dragging. The components stand on it, and
 you can too.

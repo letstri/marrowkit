@@ -1,4 +1,4 @@
-# MarrowKit CLI
+# Marrow
 
 One command starts an app, adds components to it, and builds what people install: signed, notarized, in a disk image.
 

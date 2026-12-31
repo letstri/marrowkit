@@ -39,7 +39,7 @@ function Stand-Tree {
   $served = Join-Path $env:RUNNER_TEMP 'stand-served'
   $key = Join-Path $env:RUNNER_TEMP 'stand.pem'
   New-Item -ItemType Directory -Force $tree, (Join-Path $env:HOME 'stand'), $served | Out-Null
-  foreach ($p in 'native', 'update', 'marrow') { Copy-Item (Join-Path $root $p) $tree -Recurse }
+  foreach ($p in 'native', 'updater', 'marrow') { Copy-Item (Join-Path $root $p) $tree -Recurse }
   Copy-Item (Join-Path $root 'proof/stand') $tree -Recurse
   $at = Join-Path $tree 'stand'
   Get-ChildItem $tree -Recurse -Filter '*_tests.blood' | Remove-Item

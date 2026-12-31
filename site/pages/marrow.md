@@ -1,5 +1,5 @@
 ---
-title: CLI
+title: Marrow
 code: marrow
 line: It builds your app, signs it and packs it for download. Every command, and what you may write in ship.blood.
 section: Libraries

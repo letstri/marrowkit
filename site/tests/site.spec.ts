@@ -174,7 +174,7 @@ test("previous and next go through a section and then into the next one", async 
     }
   }
   await page.goto("/packages/prim/all")
-  await expect(ways.getByRole("link")).toHaveText(["Previous Behaviour"])
+  await expect(ways.getByRole("link")).toHaveText(["Previous Prim"])
 })
 
 test("the path leads from its first page to its last, each to the next", async ({ page }) => {
@@ -191,7 +191,7 @@ test("a step of the path marks the lines that are new since the one before, and 
   await page.getByText("The whole of app.blood").click()
   const file = page.locator("details[open]")
   await expect(file.locator("pre ins").first()).toBeVisible()
-  await expect(file.locator("ins", { hasText: "route.History" })).toHaveCount(1)
+  await expect(file.locator("ins", { hasText: "router.History" })).toHaveCount(1)
   await expect(file.locator("ins", { hasText: "impl prim.Rooted" })).toHaveCount(0)
 })
 
@@ -226,7 +226,7 @@ test("one ring for every control: a pixel wide, two out, its corners in steps, a
 })
 
 test("a page's links go without a load, and back returns", async ({ page }) => {
-  await page.goto("/packages/probe")
+  await page.goto("/packages/testing")
   await page.evaluate(() => { (window as { same?: boolean }).same = true })
   await page.getByRole("main").getByRole("link", { name: "Test it" }).click()
   await expect(page.getByRole("heading", { level: 1, name: "Test it" })).toBeVisible()
@@ -249,9 +249,9 @@ test("the search finds a component, a function and a word by the keyboard alone,
   expect(asked).toEqual([])
   for (const [words, heading, address] of [
     ["radio group", "Radio group", /\/components\/radio-group$/],
-    ["round_trips", /^route reference/, /\/packages\/route\/all#round-trips$/],
-    ["route.Pattern", /^route reference/, /\/packages\/route\/all#pattern$/],
-    ["prim", /^Behaviour$/, /\/packages\/prim$/],
+    ["round_trips", /^router reference/, /\/packages\/router\/all#round-trips$/],
+    ["router.Pattern", /^router reference/, /\/packages\/router\/all#pattern$/],
+    ["prim", /^Prim$/, /\/packages\/prim$/],
     ["reactive", /^State and messages$/, /\/start\/state$/],
   ] as const) {
     await page.keyboard.press("ControlOrMeta+k")

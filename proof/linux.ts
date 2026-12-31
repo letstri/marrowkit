@@ -29,9 +29,9 @@ const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/d/
 // ---- The stand-in, for Linux
 
 const tree = join(tmp, "tree"), app = join(tree, "stand")
-for (const p of ["native", "marrow", "update", "seal"]) cpSync(join(root, p), join(tree, p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
+for (const p of ["native", "marrow", "updater", "seal"]) cpSync(join(root, p), join(tree, p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
 cpSync(join(root, "proof/stand"), app, { recursive: true })
-writeFileSync(join(tree, "workspace.blood"), 'Workspace {\n    members: ["native", "marrow", "update", "seal", "stand"]\n    ' + /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0] + "\n}\n")
+writeFileSync(join(tree, "workspace.blood"), 'Workspace {\n    members: ["native", "marrow", "updater", "seal", "stand"]\n    ' + /toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0] + "\n}\n")
 copyFileSync(join(root, "examples/tasks/icon.png"), join(app, "icon.png"))
 const ship = (systems: string) => writeFileSync(join(app, "ship.blood"), `namespace stand.ship
 

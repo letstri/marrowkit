@@ -42,11 +42,11 @@ for (const f of sources("kit", ...PACKAGES, "marrow")) for (const i of items(f))
   must(new Set(words).size === words.length, `${f}: two of what ${i.name} takes have the same words`)
 }
 
-// The list of all a package has goes by the name code calls it. Every other page's title is words with a capital, and a library's
-// page says what code calls it.
+// The list of all a package has goes by the name code calls it. Every other page's title is words with a capital. A library has one
+// name: its page's title is what code calls it.
 for (const { path, title } of pages) if (path.endsWith("/all")) must(title === path.split("/")[2] + " reference", `${path}: "${title}" is not its package's name`)
 else must(/^\p{Lu}/u.test(title) && !/[`_]/.test(title), `${path}: "${title}" is a name of code, or begins with no capital`)
-for (const { path, code } of pages) if (code && (/^\/packages\/\w+$/.test(path) || path === "/system")) must(twin.get(path)!.includes(`In code this package is \`${code}\``), `${path} does not say what code calls it`)
+for (const { path, title, code } of pages) if (code && (/^\/packages\/\w+$/.test(path) || path === "/system" || path === "/marrow")) must(title.toLowerCase() === code, `${path}: "${title}" is a second name for ${code}`)
 
 // A page is behind one door and in one group. The bar marks that door on it, the list beside it is that door's alone, and the
 // bar's panels, with no script, are links to each door.

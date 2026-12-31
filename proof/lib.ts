@@ -97,7 +97,7 @@ function sealedRelease(words: string[], cwd: string, p12: string): Ran {
 
 /** The packages the stand-in needs and the stand-in, in a workspace of their own; gives the stand-in's folder. */
 export function stand(): string {
-  const packages = ["native", "marrow", "update"].filter((p) => read(join(root, "workspace.blood")).includes(JSON.stringify(p)))
+  const packages = ["native", "marrow", "updater"].filter((p) => read(join(root, "workspace.blood")).includes(JSON.stringify(p)))
   for (const p of packages) cpSync(join(root, p), join(tmp, "tree", p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") })
   const app = join(tmp, "tree/stand")
   cpSync(join(root, "proof/stand"), app, { recursive: true })
@@ -130,7 +130,7 @@ export function installed(url: string, rev: string): { env: Record<string, strin
     entry: "boot.main"
     ${/toolchain: "[^"]+"/.exec(read(join(root, "workspace.blood")))![0]}
     deps: [Dep { name: "marrow", source: .Git { url: "${url}", rev: "${rev}", path: "marrow" }, ${caps} }]
-    grants: [Grant { via: ["marrow", "update"], source: .Git { url: "${url}", path: "update" }, ${caps} }]
+    grants: [Grant { via: ["marrow", "updater"], source: .Git { url: "${url}", path: "updater" }, ${caps} }]
 }
 `)
   writeFileSync(join(boot, "main.blood"), "namespace boot\n\npub fn main() -> u8 { provide { std.sys.Host } { marrow.outside() } }\n")
