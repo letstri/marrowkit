@@ -77,7 +77,7 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
     let r = b.root.clone()
     let (live, press) = (b.from != "off", b.from == "press")
     match b.name {
-        "button" => button(mut v, "one", "Press", if live { .Some(Bmsg.Said { what: "press" }) } else { .None }, t, kind: .Outline, state: State { busy: b.from == "busy" }),
+        "button" => button(mut v, "one", "Press", if live { .Some(Bmsg.Said { what: "press" }) } else { .None }, t, kind: .Outline, state: ButtonState { busy: b.from == "busy" }),
         "row" => list_row(mut v, 0, Row { name: "Press", live }, 200.0, if live { .Some(Bmsg.Said { what: "press" }) } else { .None }, t),
         "checkbox" => checkbox_of(mut v, "one", "Remember", r, t, live: live, read_only: b.from == "read"),
         "switch" => switch_of(mut v, "one", "Remember", r, t, live: live, read_only: b.from == "read"),
@@ -94,7 +94,7 @@ priv fn Bench.one(b: Bench, mut v: ui.View<Bmsg>, t: Theme) {
         "choice" => v.row("one", ui.Box { gap: SPACE_1 }) { mut v =>
             prim.group(mut v)
             for i in 0..3u64 {
-                button(mut v, "$i", THREE[i], .Some(Bmsg.Said { what: "pick $i" }), t, kind: .Ghost, size: .Sm, state: State { chosen: .Some(i == b.at) })
+                button(mut v, "$i", THREE[i], .Some(Bmsg.Said { what: "pick $i" }), t, kind: .Ghost, size: .Sm, state: ButtonState { chosen: .Some(i == b.at) })
                 prim.select_on_arrows(mut v, i, 3, .Both, { j => Bmsg.Said { what: "pick $j" } })
             }
         },
@@ -259,7 +259,7 @@ impl ui.App<Bmsg> for Bench {
         match msg {
             Bmsg.Root { e } => {
                 let _ = b.root.on(e.clone(), mut c)
-                b.heard(e)
+                b.heard()
             }
             Bmsg.Said { what } => {
                 b.log.push(what.clone())
@@ -277,12 +277,12 @@ impl ui.App<Bmsg> for Bench {
 priv fn whole(x: f64) -> str { if x == std.f64.floor(x) { "${x.to_i64()}" } else { "$x" } }
 
 /// What a component told, in the bench's words.
-priv fn Bench.heard(mut b: Bench, e: prim.RootMsg) {
+priv fn Bench.heard(mut b: Bench) {
     if b.root.why() is .Some(why) { b.whys.push(why) }
     let (r, one) = (b.root.clone(), "one")
-    let turned = r.changed<bool>(e, one) is .Some(_)
-    let key = r.changed<str>(e, one)
-    let keys = r.changed<Vec<str>>(e, one)
+    let turned = r.changed<bool>(one) is .Some(_)
+    let key = r.changed<str>(one)
+    let keys = r.changed<Vec<str>>(one)
     match b.name {
         "checkbox" | "switch" => if turned { b.log.push("toggle") }
         "radio" | "segmented" | "panels" => if key is .Some(k) { b.log.push("pick ${THREE.find_index(|s| s == k) ?? 9}") }
@@ -290,28 +290,28 @@ priv fn Bench.heard(mut b: Bench, e: prim.RootMsg) {
             for i in 0..3u64 { if now.contains(THREE[i]) != b.was.contains(THREE[i]) { b.log.push("toggle $i") } }
             b.was = now
         }
-        "menu" | "select" | "command" => if b.from == "many" && keys is .Some(now) { b.log.push("chosen ${std.text.join(now, " ")}") } else if r.took(e, one) is .Some(k) { b.log.push("take $k") }
-        "date input" => if r.changed<Option<std.time.Date>>(e, one) is .Some(d) { b.log.push("date ${if d is .Some(x) { "$x" } else { "none" }}") }
-        "trigger menu" => if r.took(e, "people") is .Some(k) { b.log.push("take $k") }
-        "submenu" => if r.changed<bool>(e, "wrap") is .Some(_) { b.log.push("check") } else if r.took(e, one) is .Some(k) { b.log.push("take $k") }
-        "context" => if r.took_context(e) is .Some((_, k)) { b.log.push("take $k") }
+        "menu" | "select" | "command" => if b.from == "many" && keys is .Some(now) { b.log.push("chosen ${std.text.join(now, " ")}") } else if r.took(one) is .Some(k) { b.log.push("take $k") }
+        "date input" => if r.changed<Option<std.time.Date>>(one) is .Some(d) { b.log.push("date ${if d is .Some(x) { "$x" } else { "none" }}") }
+        "trigger menu" => if r.took("people") is .Some(k) { b.log.push("take $k") }
+        "submenu" => if r.changed<bool>("wrap") is .Some(_) { b.log.push("check") } else if r.took(one) is .Some(k) { b.log.push("take $k") }
+        "context" => if r.took_context() is .Some((_, k)) { b.log.push("take $k") }
         "combobox" => if key is .Some(_) { b.log.push("pick") }
         "listbox" | "long list" | "tree" => {
             if keys is .Some(now) { b.log.push("chosen ${std.text.join(now, " ")}") }
-            if r.took(e, one) is .Some(k) { b.log.push("took $k") }
-            for i in 0..7u64 { if r.changed<bool>(e, "$i") is .Some(open) { b.log.push("${if open { "open" } else { "shut" }} $i") } }
+            if r.took(one) is .Some(k) { b.log.push("took $k") }
+            for i in 0..7u64 { if r.changed<bool>("$i") is .Some(open) { b.log.push("${if open { "open" } else { "shut" }} $i") } }
         }
-        "number" => if r.settled<Option<f64>>(e, one) is .Some(to) { b.log.push("kept ${whole(to ?? 0.0)}") } else if r.changed<Option<f64>>(e, one) is .Some(to) { b.log.push("n ${whole(to ?? 0.0)}") }
-        "divider" | "sidebar" => if r.settled<f32>(e, one) is .Some(w) { b.log.push("kept ${std.f32.max(0.0, w).to_f64().to_i64()}") } else if r.changed<f32>(e, one) is .Some(w) { b.log.push("w ${std.f32.max(0.0, w).to_f64().to_i64()}") }
-        "slider" => if r.settled<f64>(e, one) is .Some(_) { b.log.push("slide") }
-        "scrubber" => if r.settled<f64>(e, one) is .Some(to) {
+        "number" => if r.settled<Option<f64>>(one) is .Some(to) { b.log.push("kept ${whole(to ?? 0.0)}") } else if r.changed<Option<f64>>(one) is .Some(to) { b.log.push("n ${whole(to ?? 0.0)}") }
+        "divider" | "sidebar" => if r.settled<f32>(one) is .Some(w) { b.log.push("kept ${std.f32.max(0.0, w).to_f64().to_i64()}") } else if r.changed<f32>(one) is .Some(w) { b.log.push("w ${std.f32.max(0.0, w).to_f64().to_i64()}") }
+        "slider" => if r.settled<f64>(one) is .Some(_) { b.log.push("slide") }
+        "scrubber" => if r.settled<f64>(one) is .Some(to) {
             b.sound = to
             b.log.push("slide")
-        } else if r.changed<f64>(e, one) is .Some(to) { b.sound = to }
+        } else if r.changed<f64>(one) is .Some(to) { b.sound = to }
         "accordion" => if keys is .Some(_) { b.log.push("fold") }
         "collapsible" => if turned { b.log.push("fold") }
         // What takes a while: it stays open and waits.
-        "alert" => if r.answer(e, "form") is .Some(value) {
+        "alert" => if r.answer("form") is .Some(value) {
             if b.from == "slow" && value == 1 {
                 b.root.refuse()
                 b.root.set_busy("form", true)

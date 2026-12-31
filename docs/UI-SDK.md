@@ -36,7 +36,7 @@ one floor, `prim.Root`: what a browser gives a page and UI SDK takes for granted
 | | UI SDK | Ours |
 | --- | --- | --- |
 | Parts | elements in markup, state in a store | functions with a block called in `draw`; the root keeps the values |
-| A value | uncontrolled, `defaultValue`; or `value` and `onValueChange` | `start:`; or `value:` and `r.changed<T>(e, key)` in `update` |
+| A value | uncontrolled, `defaultValue`; or `value` and `onValueChange` | `start:`; or `value:` and `r.changed<T>(key)` in `update` |
 | Refusing a change | `event.cancel()` | `r.refuse()`, or a controlled value left as it was |
 | Reaching in from outside | a controller, a ref | the component's key: `r.value<T>(key)`, `r.set(key, v)`, `r.forget(key)`, `r.open(key)` |
 | When a value is forgotten | the element unmounts | a frame draws neither it nor what keeps its place: a shut panel, an unshown tab, a row out of sight keep theirs |

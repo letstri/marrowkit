@@ -67,6 +67,15 @@ theme, the options, the block. The compiler finds most of these; it cannot find 
 | `sheet_head(mut v, key, head, widths, right, sort, on, t)` | `sheet_head(mut v, key, head, widths, right, sort, t, on)` |
 | `image_viewer(mut v, key, state, vw, vh, lead, on, t)` | `image_viewer(mut v, key, state, vw, vh, lead, t, on)` |
 
+What the root's last message did is asked without the message, which most of these ignored. Ask in its arm of `update`, `Msg.Kit { .. } =>`: once a
+message of the app's own comes, the answer is none.
+
+| Was | Is |
+|---|---|
+| `r.took(e, key)`, `took_context(e)`, `took_aside(e, key)`, `typed_in(e, key)`, `sorted(e, key)` | `r.took(key)`, `took_context()`, `took_aside(key)`, `typed_in(key)`, `sorted(key)` |
+| `r.changed<T>(e, key)`, `settled<T>(e, key)`, `answer(e, key)`, `left(e, key)`, `acted(e, key)` | `r.changed<T>(key)`, `settled<T>(key)`, `answer(key)`, `left(key)`, `acted(key)` |
+| the button's `State` | `ButtonState`: `State` is free for an app's own |
+
 ### If you fetched it before 31 December 2026: light and dark
 
 - **`run` follows the system**: light or dark from the first frame, and the other as soon as the person changes it. An app was dark unless it said
@@ -150,23 +159,23 @@ A component is composed of its parts, each of which holds whatever you draw, and
 
 | Old | New | Why |
 |---|---|---|
-| a value in your state, a message for it, an arm in `update` (`checkbox(…, a.on, .Some(Msg.On), t)`) | `checkbox_of(mut v, "on", "Label", r, t)`: it keeps its own; `value: .Some(a.on)` hands it to you, and `r.changed<bool>(e, "on")` in the arm of `Msg.Kit` says what was asked | as UI SDK: uncontrolled until given a value |
+| a value in your state, a message for it, an arm in `update` (`checkbox(…, a.on, .Some(Msg.On), t)`) | `checkbox_of(mut v, "on", "Label", r, t)`: it keeps its own; `value: .Some(a.on)` hands it to you, and `r.changed<bool>("on")` in the arm of `Msg.Kit` says what was asked | as UI SDK: uncontrolled until given a value |
 | `checkbox`, `switch`, `radio_group`, `accordion`, `collapsible`, `tabbed`, `select`, `menu`, `command`, `combobox`, `listbox`, `tree` with ready strings | the parts: `accordion_item`, `_trigger`, `_content`…, each with what you draw in it; with strings alone `checkbox_of`, `switch_of`, `radio_group_of`, `accordion_of`, `collapsible_of`, `tabs_of`, `select_of`, `menu_of`, `combobox_of`, `listbox_of` | one scheme: `<component>`, `<component>_<part>`, `<component>_of` |
 | `segments`, `toggles`, `tabbed` | `segmented_of` (`segmented`, `segmented_item`), `toggle_group_of` (`toggle_group`, `toggle_group_item`), `tabs_of` (`tabs`, `tabs_list`, `tabs_tab`, `tabs_panel`); `toggle` is one alone | the usual names |
 | `dialog(…) { … }`, `dialog_text`, `dialog_actions` | `dialog_content` with `dialog_description`, `dialog_footer`, `dialog_close`; `dialog_trigger_of` opens it | parts |
 | `popover_button`, `popover` | `popover_trigger_of` or `popover_trigger`, `popover_content`; `hover_card_trigger`, `hover_card_content` | parts |
 | `menu_button`, `menu(v, key, entries, …)` | `menu_trigger_of`, `menu_content` with `menu_item_of`, `menu_checkbox_item`, `menu_radio_group`, `menu_sub`, `menu_group`, `menu_separator` | parts; a checkbox and a radio item keep their own |
-| `context_area`, `context_menu(entries)`, `r.context_for(e)`, `r.context_took(e, rows)` | `context_menu_trigger(mut v, thing, r)`, `context_menu_content` with the menu's items; `r.took_context(e)` gives the thing and the item's key | the same |
-| `r.took(e, name, rows)`: a number | `r.took(e, name)`: the item's key | an item is known by its key |
+| `context_area`, `context_menu(entries)`, `r.context_for(e)`, `r.context_took(e, rows)` | `context_menu_trigger(mut v, thing, r)`, `context_menu_content` with the menu's items; `r.took_context()` gives the thing and the item's key | the same |
+| `r.took(e, name, rows)`: a number | `r.took(name)`: the item's key | an item is known by its key |
 | `select`, `select_menu` | `select_trigger` and `select_content` with `select_item`, `select_group`, `select_separator`; both halves at once: `select_of` | parts; `many` picks several |
 | `combobox`, `combobox_list`, `Combobox.on`, `r.combo` | `combobox_input` or `combobox_chips`, `combobox_content` with `combobox_item_of`, `_group`, `_empty`; `combobox_of`; `autocomplete_input` leaves the text free | parts |
-| `command`, `command_dialog`, `r.command`, `NoneFound` | `command` in the page, `command_content` over it, with `command_item_of`, `_group`, `_page`, `_empty`; `r.took(e, name)` | parts |
+| `command`, `command_dialog`, `r.command`, `NoneFound` | `command` in the page, `command_content` over it, with `command_item_of`, `_group`, `_page`, `_empty`; `r.took(name)` | parts |
 | `listbox`, `tree` with `prim.Item`s | `listbox_item`, `listbox_group`; `tree_item`, `tree_branch`, whose branches keep whether they are open | parts |
-| `text_field(v, key, value, clear, t, send, …)`, `search_field`, `textarea`, `textarea_on` | `text_field(mut v, key, name, r, t, …) { … }` and the like; `r.changed<str>(e, key)`, `r.left(e, key)` | the root keeps the text; `keys` holds what stands inside the field |
+| `text_field(v, key, value, clear, t, send, …)`, `search_field`, `textarea`, `textarea_on` | `text_field(mut v, key, name, r, t, …) { … }` and the like; `r.changed<str>(key)`, `r.left(key)` | the root keeps the text; `keys` holds what stands inside the field |
 | `number_field(…, n, steps, t, wrap)` | `number_field(mut v, key, name, r, t, …)` with `start:`, `value:`, `steps:` | the same |
 | `slider`, `slider_on` | `slider`, `slider_range` with `start:`, `value:`; `r.changed<f64>`, `r.settled<f64>` | the same |
 | `calendar`, `date_picker`, `date_picker_panel`, `r.date` | `calendar`, `calendar_range`, `date_picker` (its panel comes with it, or `date_picker_content`), new `date_input`, `time_input` | the same |
-| `table`, `table_on`, `sidebar`, `sidebar_on`, `r.side` | the same without a value of yours: `r.sort_of(key)`, `r.sorted(e, key)`, `r.took(e, key)`, `r.took_aside(e, key)` | the same |
+| `table`, `table_on`, `sidebar`, `sidebar_on`, `r.side` | the same without a value of yours: `r.sort_of(key)`, `r.sorted(key)`, `r.took(key)`, `r.took_aside(key)` | the same |
 | `divider` with a `prim.Divider` | the same, whose width the root keeps by its key | the same |
 | `ButtonKind.Primary`, `ButtonSize.Default`, `Sm`, `Icon`, `IconSm` | `.Default`, `.Outline`, `.Secondary`, `.Ghost`, `.Destructive`, `.Link`; `.Default`, `.Xs`, `.Sm`, `.Lg`, `.Icon`, `.IconXs`, `.IconSm`, `.IconLg` | shadcn's kinds and sizes; `.Destructive` is red words on a faint red ground within a red line |
 | `badge(…, kind, t)`: `.Plain`, `.Strong`, `.Failed` | `badge(…, t, kind: …)`: `.Default`, `.Secondary`, `.Destructive`, `.Outline`, `.Ghost` | shadcn's kinds |
@@ -274,14 +283,14 @@ none of it sees no `Root.frame`, `prim.root`, `prim.over` nor a list of layers. 
 2. `main` is `provide { Desktop } { run("Notes", 480.0, 520.0, App {}, draw, update) }`; `run_each` is the
    same with your own work once a turn (reading, writing, a timer). Take `prim.Root` out of your state.
 3. `draw(a, mut v, t, r)` gets the theme and the root; `update(mut a, move msg, mut r, mut c)` gets the root.
-4. One arm, `Msg.Kit { e } => …`, asks the root what was done: `r.took(e, "sort", rows)`, `r.answer(e, "sure")`.
+4. One arm, `Msg.Kit { e } => …`, asks the root what was done: `r.took("sort", rows)`, `r.answer("sure")`.
 
 An app with a loop of its own keeps the calls it had, under the names below.
 
 | Package | Old | New | Why |
 |---|---|---|---|
 | `kit` | `popover`, `dialog`, `confirm`, `menu_button`, `menu`, `select`, `select_menu`, `context_menu`, `combobox`, `combobox_list`, `date_picker`, `date_picker_panel`, `command`, `command_dialog`, `sidebar`, `sidebar_list`, `sidebar_button`, `suspense`, `breadcrumb` | the same names with `_with` | the short name is now the one call, which takes a name and the root: `menu(mut v, "sort", rows, r, t)`. The `_with` form takes the value, the rectangles and the wrap, for an app that holds them itself |
-| `kit` | a `prim.Popup` and a message of yours for each dialog and menu | `r.open(name)`, `r.close(name, value)`, `r.answer(e, name)`, `r.took(e, name, rows)`, `r.is_open(name)` | the root holds what is open by its name |
+| `kit` | a `prim.Popup` and a message of yours for each dialog and menu | `r.open(name)`, `r.close(name, value)`, `r.answer(name)`, `r.took(e, name, rows)`, `r.is_open(name)` | the root holds what is open by its name |
 | `kit` | `prim.context(…)` on a row, a `prim.Context` in your state | `context_area(mut v, thing, r)`, `context_menu(mut v, rows, r, t)`, `r.context_for(e)`, `r.context_took(e, rows)` | the same |
 | `kit` | `Combobox.on`, `DatePicker.on`, `Command.on`, `sidebar_on` with the boxes they need | `r.combo(e, name, mut c)`, `r.date(e, name, mut p)`, `r.command(e, name, mut c)`, `r.side(e, name, mut s, row_h)` | the root knows where each was drawn |
 | `kit` | `suspense(v, key, phase, w, h, retry, t) { body }` | `suspense(v, key, state, retry, r, t, …) { body }` with `w:`, `h:`, `since:`; `SuspenseOpts` | it takes the `async.State` of a question and works out the phase; Retry sends your message |
