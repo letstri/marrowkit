@@ -4,7 +4,7 @@
 #
 #   open.sh deb|appimage <file> <the picture> <the program's name> [too-old]
 #
-# With too-old the system's driver cannot draw the window: that has to be said, and with the newer one of Debian's backports it opens.
+# With too-old the system's driver may not be able to draw the window: that has to be said, and with the newer one of Debian's backports it opens.
 set -eu
 kind=$1 file=$2 picture=$3 name=$4
 export DEBIAN_FRONTEND=noninteractive
@@ -25,19 +25,14 @@ export DISPLAY=:7
 sleep 1
 if [ "$kind" = deb ]; then program=$name; else cp "$file" /tmp/app.AppImage; chmod 755 /tmp/app.AppImage; program=/tmp/app.AppImage; fi
 if [ "${5:-}" = too-old ]; then
+  # An x86 machine's driver of the same age can draw it: then the app is still open, and what follows looks at it.
   code=0; timeout 60 "$program" > /tmp/said 2>&1 || code=$?
-  if [ $code = 124 ]; then
-    # Still open after a minute: is anything drawn?
-    "$program" > /tmp/said 2>&1 & old=$!
-    sleep 20
-    import -window root "$picture"
-    echo "with the old driver it stays open: $(identify -format %k "$picture") colours, window \"$(xdotool search --onlyvisible --class . getwindowname 2>/dev/null | tail -1)\", it said: $(head -c 600 /tmp/said)" >&2
-    kill $old; dpkg -l | grep -E 'mesa|vulkan' >&2; exit 1
-  fi
   [ $code != 0 ] || { echo "it opened with a driver that cannot draw it" >&2; exit 1; }
-  grep -q 'Install a newer Mesa' /tmp/said || { cat /tmp/said >&2; exit 1; }
-  echo 'deb http://deb.debian.org/debian bookworm-backports main' > /etc/apt/sources.list.d/backports.list
-  { apt-get update -q && apt-get install -qy --no-install-recommends -t bookworm-backports mesa-vulkan-drivers; } > /tmp/install.log 2>&1 || { tail -30 /tmp/install.log >&2; exit 1; }
+  if [ $code != 124 ]; then
+    grep -q 'Install a newer Mesa' /tmp/said || { cat /tmp/said >&2; exit 1; }
+    echo 'deb http://deb.debian.org/debian bookworm-backports main' > /etc/apt/sources.list.d/backports.list
+    { apt-get update -q && apt-get install -qy --no-install-recommends -t bookworm-backports mesa-vulkan-drivers; } > /tmp/install.log 2>&1 || { tail -30 /tmp/install.log >&2; exit 1; }
+  fi
 fi
 "$program" > /tmp/said 2>&1 &
 i=0
