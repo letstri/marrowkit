@@ -32,7 +32,7 @@ It asks for the app's name and identifier: press Enter twice for now. Then a win
 
 ```text typed=tree
 main.blood       the program
-ship.blood       its name and icon, for when you build it
+ship.blood       what the built app is: its name, icon, where it updates from
 package.blood    its version, and the packages it uses
 marrow           what builds it, at the version this app keeps
 AGENTS.md        what a coding agent has to know of it

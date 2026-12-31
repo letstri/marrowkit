@@ -14,6 +14,10 @@ order: 28
 
 ## ship.blood
 
+`ship.blood` is a small file in your app's folder, beside `main.blood`. It says what your app is once people install it: its name, its icon, the systems it is for, and where it looks for updates. `marrow` reads it each time it builds. Your app itself never does.
+
+You do not write it from nothing: `marrow new` puts it in a new app, and `marrow init` in one you have. To change something, add or change a line between the braces of `marrow.App`. Then `marrow config` says whether it is right, and names the line that is not.
+
 {{include docs/MARROW.md#The description}}
 
 ## Every field

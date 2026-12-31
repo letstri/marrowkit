@@ -28,11 +28,11 @@ Until now the app ran from its folder. An application runs from anywhere, so it 
 
 ## Describe it
 
-`ship.blood` is the app's name, its identifier and what goes inside. Both files:
+`ship.blood` is the file `marrow` reads to build the app: its name, its identifier and what goes inside. `marrow new` has already put one in your app's folder. Both files:
 
 {{files 8-pack}}
 
-[More to say there](/marrow#ship-blood): an icon, a category, links it opens.
+[What else it can say](/marrow#ship-blood): an icon, a category, links it opens.
 
 ## Build it
 
