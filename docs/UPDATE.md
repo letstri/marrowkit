@@ -29,6 +29,7 @@ pub fn main() -> u8 {
 }
 ```
 
+- **`asked()` comes first in `main`.** Left out, updates do not work: the app that is started for a role ends at once, with 70.
 - `state` is what there is to know, and `words()` says it in a sentence. By itself it only ever becomes `Ready` (a restart is all
   that is left) or `Back` (the last one did not start well). Everything else answers a person who asked.
 - `check(now)` is a person asking, from a menu. Then it says all: looking, how much is here, that this is the newest, or why not.

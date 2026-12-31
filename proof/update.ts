@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { closeSync, cpSync, existsSync, linkSync, openSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
@@ -206,6 +206,14 @@ async function refused(what: string, says_: string, m = mac(), b = "41", unpacke
   return m
 }
 const zipAsks = () => asks.filter((a) => a.at.endsWith(".zip"))
+
+// ---- An app whose main does not ask first whether it was started as a role
+
+{
+  const m = mac()
+  const role = spawnSync(join(m.app, "Contents/MacOS/stand"), ["--marrow-update", "look", String(process.pid), "", "program"], { env: { ...process.env, HOME: m.home, STAND_FORGOT: "1" }, timeout: 20000, encoding: "utf8" })
+  same("started as a role it ends at once, and starts nothing", [role.status, log(m).includes("quits"), spawnSync("pgrep", ["-f", m.app], { encoding: "utf8" }).stdout.trim()], [70, false, ""])
+}
 
 // ---- From 0.1.0 to 0.1.1 by itself, and back
 
