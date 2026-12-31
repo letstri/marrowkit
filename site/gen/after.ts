@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync } from "node:fs"
+import { copyFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { HEADERS } from "../host.ts"
@@ -6,7 +6,7 @@ import { contents } from "../../release/archive.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
 import { items } from "./blood.ts"
-import { ADD, PACKAGES, REV } from "./layers.ts"
+import { ADD, PACKAGES, REV, repo } from "./layers.ts"
 import { homeOf } from "./packages.ts"
 import { anchors } from "./page.ts"
 import { taken } from "./props.ts"
@@ -93,8 +93,20 @@ for (const p of pages) {
 // Every link leads somewhere: a page and its anchor, or a file.
 const ids = new Map([...html].map(([path, t]) => [path, new Set([...t.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))]))
 const outside = new Set<string>()
+/** A link into this repository, held to the files that are here: a file of its main branch, and in a document the heading. */
+const ours = (from: string, to: string, u: URL) => {
+  const [, path] = /^\/(?:blob|tree|raw)\/main\/(.+)$/.exec(decodeURIComponent(u.pathname.slice(new URL(repo).pathname.length)).replace(/\/$/, "")) ?? []
+  if (!path) return must(/\/(releases|issues)(\/|$)/.test(u.pathname), `${from}: ${to} names no file of the main branch`)
+  must(here(path), `${from}: ${to}: there is no ${path}`)
+  if (u.hash && here(path) && path.endsWith(".md")) must(headings(path).includes(decodeURIComponent(u.hash.slice(1))), `${from}: ${to} has no such heading`)
+}
+/** Whether a file or a folder is here, by its very letters: a Mac's disk takes others for the same. */
+const here = (path: string) => { try { return realpathSync.native(join(root, path)) === join(realpathSync.native(root), path) } catch { return false } }
+/** A document's headings as GitHub makes addresses of them. */
+const headings = (path: string) => read(path).split("\n").filter((l) => /^#+ /.test(l)).map((l) => l.replace(/^#+ /, "").toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-"))
 const lead = (from: string, to: string) => {
   const u = new URL(to.replaceAll("&amp;", "&"), site + from)
+  if (u.href.startsWith(repo + "/")) return ours(from, to, u)
   if (u.origin !== new URL(site).origin) return void outside.add(u.origin)
   must(u.pathname === base || u.pathname.startsWith(base + "/"), `${from}: ${to} is not under ${base}`)
   const path = decodeURIComponent(u.pathname.slice(base.length)) || "/"
