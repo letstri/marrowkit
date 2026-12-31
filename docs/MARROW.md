@@ -149,7 +149,8 @@ test "the README's refusals" {
 - **`lto`** is `"thin"` or `"full"`, for the program and its helpers; left empty it is Blood's own choice.
 - **Hooks** are commands at a step. What a `BeforeBuild` hook makes may be named as a resource, an icon or a helper's file: these are looked
   for after it. `config` says which are not there yet.
-- **`min_macos`** left empty is what the linker recorded: 15.0, which Blood builds for. A newer one may be asked for; one older than a program of the bundle was built for is refused.
+- **`min_macos`** left empty is 15.0. A newer one may be asked for, and on a Mac an older one down to 14.4: the programs are then built for it, but nobody
+  has opened such an app on macOS 14 yet, so try yours there. A helper's file built for a newer macOS than that is refused.
 - **`dmg.background`** is a PNG exactly as large as the disk image's window, or twice that for a sharp screen.
 
 ## Limits
