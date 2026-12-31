@@ -35,10 +35,12 @@ for (const [, name] of read("workspace.blood").split("grants:")[0].matchAll(/"(\
 // A component's page names the file `marrow add` says it is in.
 const index = contents().get("index")!.toString()
 for (const [, name, file] of index.matchAll(/^component (\w+) (\S+)/gm)) must(twin.get("/components/" + name.replaceAll("_", "-"))?.includes(`It is \`kit/${file}\``), `${name}: its page does not say that it is kit/${file}`)
-// And every parameter, field and value has words of its own: a table with an empty cell is no reference, nor one that says a thing twice.
+// And every parameter, field and value has words of its own: a table with an empty cell is no reference, nor one that says a thing twice, or half of it.
+// Outside the kit it is asked of parameters.
 for (const f of sources("kit", ...PACKAGES, "marrow")) for (const i of items(f)) {
   const rows = taken(i)?.rows ?? [], words = rows.map((r) => r.does).filter((w) => w && !w.startsWith("See "))
-  if (f.startsWith("kit/")) for (const r of rows) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
+  if (i.doc && (f.startsWith("kit/") || (rows.length && taken(i)!.head === "Parameter" && !/^(prim|updater|marrow)\//.test(f)))) for (const r of rows) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
+  for (const r of rows) must(!r.does || /[.!?]["')]*$/.test(r.does), `${f}: ${r.name} of ${i.name} stops in the middle: "${r.does}"`)
   must(new Set(words).size === words.length, `${f}: two of what ${i.name} takes have the same words`)
 }
 

@@ -47,26 +47,35 @@ function told(doc: string, name: string): string {
   return lines.slice(at, to).join(" ").replace(/^(`\w+`, )*`\w+`: /, "").replace(/\s+/g, " ").trim()
 }
 
-/** Else the sentence of the comment that names it, when one does. */
+/** Else the sentence of the comment that names it, when one does. A line of a list is a piece of its own. */
 function sentence(doc: string, name: string): string {
-  const flat = doc.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " ").trim())
-  for (const p of flat) if (!/^ {4}/.test(p)) for (const s of p.split(/(?<=[.:])\s+(?=[A-Z`])/)) if (s.includes("`" + name + "`")) return s.replace(/:$/, ".")
+  const flat = doc.split(/\n\s*\n|\n(?=- )/).map((p) => p.replace(/^- /, "").replace(/\s+/g, " ").trim())
+  for (const p of flat) if (!/^ {4}/.test(p)) for (const s of p.split(/(?<=\.)\s+(?=[A-Z`])/)) if (s.includes("`" + name + "`")) return s.replace(/:$/, ".")
   return ""
 }
 
-/** What the parameters every component has are, where its own comment does not say. */
-const COMMON: Record<string, string> = {
-  v: "The view it is drawn into.",
-  t: "The theme: every colour, size and face it is drawn with.",
-  key: "Its name among what stands beside it. What it keeps is kept under this name.",
-  r: "The kit's root: what the components keep, and what is open over the page.",
-  o: "What may be left out: the fields of its type.",
-  body: "What is drawn inside it.",
-  w: "How wide it is, in points.",
-  h: "How tall it is, in points.",
-  name: "What it is called: a screen reader hears it.",
-  label: "Its words.",
-  msg: "What a press on it sends.",
+/** What the parameters every component has are, where its own comment does not say: each with the type it has there. */
+const COMMON: Record<string, [RegExp, string]> = {
+  v: [/^mut ui\.View\b/, "The view it is drawn into."],
+  key: [/^str$/, "Its name among what stands beside it. What it keeps is kept under this name."],
+  body: [/^\|mut ui\.View\b/, "What is drawn inside it."],
+  w: [/^f32$/, "How wide it is, in points."],
+  h: [/^f32$/, "How tall it is, in points."],
+  name: [/^str$/, "What it is called: a screen reader hears it."],
+  label: [/^str$/, "Its words."],
+  msg: [/^(Option<)?Msg\b/, "What a press on it sends."],
+}
+/** And those whose type alone says what they are, in any function. */
+const TYPED: typeof COMMON = {
+  t: [/^Theme$/, "The theme: every colour, size and face it is drawn with."],
+  r: [/^(mut )?(prim\.)?Root$/, "The kit's root: what the components keep, and what is open over the page."],
+  o: [/Opts\b/, "What may be left out: the fields of its type."],
+  scene: [/^(mut )?ui\.Scene\b/, "The page as it was drawn."],
+}
+/** The first are true of a function that draws, one that takes the view, and of no other. */
+function common(p: Omit<Prop, "does">, draws: boolean): string {
+  const name = p.name.replace(/^_/, "")
+  return [TYPED[name], draws ? COMMON[name] : undefined].find((c) => c?.[0].test(p.type))?.[1] ?? ""
 }
 
 /** The parameters of a function, in order. */
@@ -76,7 +85,8 @@ export function params(i: Item): Prop[] {
   for (let k = open; k < i.sig.length; k++) { if (i.sig[k] === "(") depth++; else if (i.sig[k] === ")" && --depth === 0) { close = k; break } }
   // A method's first is the value it is called on.
   const self = i.name.includes(".") ? i.name.split(".")[0] : undefined
-  return parts(i.sig.slice(open + 1, close)).flatMap((p, k) => { const o = one(p); if (o && k === 0 && o.type.replace(/^mut /, "") === self) return []; return o ? [{ ...o, does: told(i.doc, o.name) || COMMON[o.name.replace(/^_/, "")] || "" }] : [] })
+  const all = parts(i.sig.slice(open + 1, close)).flatMap((p) => one(p) ?? []), draws = all.some((p) => COMMON.v[0].test(p.type))
+  return all.flatMap((o, k) => (k === 0 && o.type.replace(/^mut /, "").replace(/<.*/, "") === self ? [] : [{ ...o, does: told(i.doc, o.name) || common(o, draws) }]))
 }
 /** How long the generics after a name are: <Msg: prim.Rooted + std.Clone>. */
 function generics(rest: string): number {
@@ -127,17 +137,17 @@ export function rest(doc: string): string {
 /** What these are is true wherever a sentence says it of the component with another of its parameters. */
 const PLAIN = ["w", "h", "body"]
 /** The rows with each sentence said once: one that names several stands at the first, or at the first that is not plain. */
-function once(rows: Prop[]): Prop[] {
+function once(rows: Prop[], draws = false): Prop[] {
   const said = Map.groupBy(rows.filter((r) => r.does), (r) => r.does)
   return rows.map((r) => {
     const all = said.get(r.does) ?? [r], first = all.find((o) => !PLAIN.includes(o.name)) ?? all[0]
-    return r === first || all.length < 2 ? r : { ...r, does: PLAIN.includes(r.name) ? COMMON[r.name] : `See \`${first.name}\`.` }
+    return r === first || all.length < 2 ? r : { ...r, does: (PLAIN.includes(r.name) && common(r, draws)) || `See \`${first.name}\`.` }
   })
 }
 
 /** What a declaration takes, and what a table of it is headed by. */
 export function taken(i: Item): { head: "Parameter" | "Field" | "Value"; rows: Prop[] } | undefined {
-  if (i.kind === "fn") { const rows = once(params(i)); return rows.length ? { head: "Parameter", rows } : undefined }
+  if (i.kind === "fn") { const rows = once(params(i), /\bmut ui\.View\b/.test(i.sig)); return rows.length ? { head: "Parameter", rows } : undefined }
   if (i.kind === "struct") { const rows = once(fields(i)); return rows.length ? { head: "Field", rows } : undefined }
   if (i.kind === "enum") { const rows = once(values(i)); return rows.length ? { head: "Value", rows } : undefined }
 }
