@@ -324,6 +324,25 @@ ship() {
     run examples/everything/marrow build --app --dist "$tmp/dist-everything"
     # Out of its folder it still knows where what it carries is.
     (cd / && "$tmp/dist-everything/Everything.app/Contents/MacOS/everything" --where) | grep -q "^bundled=true resources=$tmp/dist-everything/Everything.app/Contents/Resources/$" || die "the bundle of examples/everything does not find its resources"
+    # Opened as `update` opens an app nobody asked for, it stays behind the one in front; opened by a person it does not.
+    # It shows a window and takes the keyboard, so only on a machine of GitHub's.
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        everything=$tmp/dist-everything/Everything.app
+        in_front() { lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '[0-9]+' | tail -1; }
+        for how in behind front; do
+            open -a TextEdit; sleep 4
+            before=$(in_front)
+            if [ $how = behind ]; then run open -n -g --env MARROW_BEHIND=1 "$everything"; else run open -n "$everything"; fi
+            sleep 8
+            pid=$(pgrep -f "$everything/Contents/MacOS/everything" | head -1)
+            [ -n "$pid" ] || die "examples/everything did not open"
+            now=$(in_front)
+            kill "$pid"; sleep 2
+            say "ship: $how: $before was in front, then $now, and the app is $pid"
+            if [ $how = behind ]; then [ "$now" = "$before" ] || die "an app nobody asked for came to the front"; else [ "$now" = "$pid" ] || die "an app a person opened did not come to the front"; fi
+        done
+        pkill -x TextEdit || true
+    fi
     # What people download holds that same bundle: the zip, and the disk image with its layout.
     (cd "$dist" && run shasum -a 256 -c SHA256SUMS.txt)
     mkdir "$tmp/unzipped"
