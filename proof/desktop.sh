@@ -34,7 +34,7 @@ hands=$!
 blood test chrome
 blood test native --timeout=120
 kill "$hands"
-blood test keys
+blood test hotkeys
 # The example in a real window. It is handed a file as a second copy would, which only its own turn can answer.
 blood pkg fetch >/dev/null
 blood build examples/everything -o "$XDG_RUNTIME_DIR/everything" >/dev/null
