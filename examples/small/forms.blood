@@ -76,10 +76,11 @@ pub fn join_update(mut a: Join, move m: JoinMsg, mut c: ui.Cmds<JoinMsg>) {
 pub fn join_draw(a: Join, mut v: ui.View<JoinMsg>) {
     let w = wrong(a)
     v.col("form", ui.Box { gap: 8.0 }) { mut v =>
-        v.key(ui.KeyIn.Enter, ui.Mods {}, JoinMsg.Send)
         for (k, name, value) in [(Field.Name, "Name", a.name.clone()), (Field.Email, "Email", a.email.clone())] {
             v.col(name, ui.Box {}) { mut v =>
                 v.field("field", name, value, ui.FieldSpec {}, { move s => JoinMsg.Set { k, s } })
+                // Enter in this field: `v.key` would hear it from anywhere in the window.
+                v.on_key(ui.KeyIn.Enter, ui.Mods {}, JoinMsg.Send)
                 prim.on_leave(mut v, JoinMsg.Left { k })
                 v.label(a.form.error(k, w))
             }
@@ -135,6 +136,32 @@ test "a form says an error once its field is left, and sends once" {
     page.send(JoinMsg.Joined)
     page.redraw()
     assert page.app.state.name == "" && !page.app.state.form.dirty()
+}
+
+/// The form on a screen with a search beside it.
+struct Beside { join: Join = Join {} }
+
+impl ui.App<JoinMsg> for Beside {
+    fn draw(a: Beside, mut v: ui.View<JoinMsg>) {
+        v.col("screen", ui.Box {}) { mut v =>
+            v.field("find", "Find", "", ui.FieldSpec {}, { move _s => JoinMsg.Joined })
+            join_draw(a.join, mut v)
+        }
+    }
+    fn on(mut a: Beside, msg: JoinMsg, mut c: ui.Cmds<JoinMsg>) { join_update(mut a.join, msg.clone(), mut c) }
+}
+
+test "Enter sends the form from its own fields, and not from a field beside it" {
+    let page = probe.open(Beside {}, 320.0, 300.0)
+    let screen = ui.key("screen")
+    page.focus(screen.child("find"))
+    page.key(.Enter)
+    page.redraw()
+    assert !probe.shows(page.scene, "This is needed.")
+    page.focus(screen.child("form").child("Email").child("field"))
+    page.key(.Enter)
+    page.redraw()
+    assert probe.shows(page.scene, "This is needed.")
 }
 
 test "an old answer of a slow check does not count" {

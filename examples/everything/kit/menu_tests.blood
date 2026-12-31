@@ -1,0 +1,114 @@
+namespace everything
+
+// What a menu's rows that are on show the first time its panel is drawn: in a menu, a submenu and a context menu.
+
+priv enum Tm { Kit { e: prim.RootMsg } }
+
+impl prim.Rooted for Tm {
+    fn root(e: prim.RootMsg) -> Tm { Tm.Kit { e: e.clone() } }
+    fn as_root(m: Tm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+priv struct Ts { root: prim.Root = prim.Root {} }
+
+priv fn tick_rows(mut v: ui.View<Tm>, r: prim.Root, t: Theme) {
+    menu_checkbox_item(mut v, "wrap", "Wrap lines", r, t, start: true)
+    menu_checkbox_item(mut v, "ruler", "Ruler", r, t)
+    menu_checkbox_item(mut v, "kept", "Kept", r, t, value: .Some(true))
+    menu_checkbox_item(mut v, "still", "Still", r, t, start: true, live: false)
+    menu_radio_group(mut v, "sort", r, start: "date") { mut v =>
+        menu_radio_item(mut v, "name", "By name", r, t)
+        menu_radio_item(mut v, "date", "By date", r, t)
+    }
+}
+
+impl ui.App<Tm> for Ts {
+    fn draw(s: Ts, mut v: ui.View<Tm>) {
+        let t = Theme.dark().rooted(s.root)
+        let node = host_under(mut v, s.root, t)
+        v.row("page", ui.Box { w: .Fill, gap: SPACE_2, pad: ui.Insets.all(SPACE_4) }) { mut v =>
+            menu_trigger_of(mut v, "view", "View", s.root, t)
+            menu_trigger_of(mut v, "deep", "Deep", s.root, t)
+            menu_of(mut v, "short", "Short", [prim.Entry { label: "On", kind: .Check { on: true } }, prim.Entry { label: "Off", kind: .Check { on: false } }], s.root, t)
+            body_text(mut v, "note", "A note", t)
+            context_menu_trigger(mut v, "note", s.root)
+        }
+        menu_content(mut v, "view", s.root, t) { mut v => tick_rows(mut v, s.root, t) }
+        menu_content(mut v, "deep", s.root, t) { mut v => menu_sub(mut v, "more", "More", s.root, t) { mut v => tick_rows(mut v, s.root, t) } }
+        context_menu_content(mut v, s.root, t) { mut v => tick_rows(mut v, s.root, t) }
+        host_over(mut v, s.root, t)
+        v.end(move node)
+    }
+    fn on(mut s: Ts, m: Tm, mut c: ui.Cmds<Tm>) { if m is .Kit { e } { let _ = s.root.on(e.clone(), mut c) } }
+}
+
+/// One frame is drawn and read, and what it asked for is sent and drawn: the next picture.
+priv fn tick_frame(mut p: probe.Page<Ts, Tm>) {
+    p.now_ns += 16000000
+    let layers: Vec<prim.Layer<Tm>> = p.app.state.root.held_layers(p.scene)
+    let out = p.app.state.root.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64() }, layers, ui.Id.none())
+    for m in out.sends(layers, { move e => Tm.Kit { e } }) { p.send(m.clone()) }
+    p.redraw()
+}
+
+/// The rows of the open panel at `rows` with a tick drawn, by their place. Each says to a screen reader what it shows.
+priv fn ticks(p: probe.Page<Ts, Tm>, rows: ui.Id) -> Vec<u64> {
+    let on: Vec<u64> = []
+    for i in 0..8u64 {
+        let .Some(row) = probe.node(p.scene, rows.index(i)) else { continue }
+        let drawn = p.scene.rect_of(row.id.child("in").child("words").child("mark").child("on")) is .Some(_)
+        assert drawn == row.checked()
+        if drawn { on.push(i) }
+    }
+    on
+}
+
+priv fn tick_open(name: str) -> probe.Page<Ts, Tm> {
+    let p = probe.open(Ts {}, 800.0, 500.0)
+    tick_frame(mut p)
+    assert p.click(ui.key("root").child("page").child(name))
+    p
+}
+
+test "menu: a check and a radio that start on have their tick in the first picture of the menu, and a press moves it" {
+    let p = tick_open("view")
+    let rows = menu_home(ui.key("root"), "view")
+    // The first frame its panel is in.
+    let n = 0u64
+    while p.scene.rect_of(rows) is .None && n < 4 {
+        tick_frame(mut p)
+        n += 1
+    }
+    assert ticks(p, rows) == [0, 2, 3, 5]
+    assert p.click(rows.index(1))
+    tick_frame(mut p)
+    assert p.click(ui.key("root").child("page").child("view"))
+    for _ in 0..3u64 { tick_frame(mut p) }
+    assert ticks(p, rows) == [0, 1, 2, 3, 5]
+}
+
+test "menu: so have those of a submenu, of a menu in one call and of a context menu" {
+    let p = tick_open("deep")
+    tick_frame(mut p)
+    p.key(.Down)
+    p.key(.Right)
+    for _ in 0..2u64 { tick_frame(mut p) }
+    assert ticks(p, submenu_rows(ui.key("root"), "deep", 1).child("more in")) == [1, 3, 4, 6]
+
+    let short = tick_open("short")
+    for _ in 0..2u64 { tick_frame(mut short) }
+    assert ticks(short, menu_home(ui.key("root"), "short")) == [0]
+
+    let c = probe.open(Ts {}, 800.0, 500.0)
+    tick_frame(mut c)
+    let at = c.scene.rect_of(ui.key("root").child("page").child("note")) ?? ui.Rect.zero()
+    c.press_with(at.x + 4.0, at.y + 4.0, .Right, ui.Mods {})
+    let rows = menu_home(ui.key("root"), prim.HELD_CONTEXT)
+    assert ticks(c, rows) == [0, 2, 3, 5]
+
+    // It is for another thing each time, so what the app does not keep begins again.
+    assert c.click(rows.index(1))
+    tick_frame(mut c)
+    c.press_with(at.x + 4.0, at.y + 4.0, .Right, ui.Mods {})
+    assert ticks(c, rows) == [0, 2, 3, 5]
+}
