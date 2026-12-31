@@ -28,7 +28,7 @@ cd notes
 blood run
 ```
 
-It asks for the app's name and identifier: press Enter twice for now. Then a window opens with a button in it. Cmd+Q closes it.
+It asks for the app's name and bundle id: press Enter twice for now. Then a window opens with a button in it. Cmd+Q closes it.
 
 ```text typed=tree
 main.blood       the program
