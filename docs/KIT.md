@@ -90,7 +90,7 @@ Every control of a size is as tall as any other: 24, 28, 32 or 36 points. Say it
 - **It is unstyled behaviour with a look you own.** What it does (keys, focus, what a screen reader hears) is `prim`'s; how it looks
   is this folder's, which is yours: every colour, size, face and radius comes from `theme.blood` or the component's own file.
 - **It is a function**, generic over your message. Its values come in one order: the view `v`; its `key`, one among its siblings; its
-  `name`, which a screen reader hears; its size `w`, `h`; the root `r`; the theme `t`; options by name; its block.
+  `name`, which a screen reader hears; what else it shows; its size `w`, `h`; its message; the root `r`; the theme `t`; options by name; its block.
 - **A view writes no hover or press style.** A look that is missing is a new variant here, with all its states.
 - **One that takes a body is `@inline`**, and yours has to be too.
 
@@ -121,7 +121,7 @@ impl prim.Rooted for Msg {
 }
 
 fn draw(_a: (), mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
-    v.col("page", ui.Box { pad: ui.Insets.all(SPACE_8) }) { mut v => scheme_of(mut v, 240.0, r, t) }
+    v.col("page", ui.Box { pad: ui.Insets.all(SPACE_8) }) { mut v => scheme_of(mut v, "theme", 240.0, r, t) }
 }
 
 pub fn main() -> u8 {

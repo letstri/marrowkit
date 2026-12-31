@@ -110,8 +110,11 @@ Every component of the kit is called the same way, so a call reads without its s
 button(mut v, "add", "Add", .Some(Msg.Add), t, kind: .Outline, size: .Sm)
 ```
 
-1. **What every call has is positional, always in this order:** the view, the key, what it
-   shows (a label, a value), its state and messages, the theme, then its closures.
+1. **What every call has is positional, always in this order:** the view `v`; the `key`; its `name` (a `label`, a `title`);
+   what else it shows; its size (`w`, `h`); how it is, and its messages; the root `r`; the theme `t`; its options; its
+   block. A component leaves out what it has no use for, and never takes what it ignores. `node release/said.ts`, which
+   the gate runs, says what stands out of order. Blood lets one block alone follow the options, so where there
+   are two or more (`sidebar`, `table`) the others stand between the theme and the options.
 2. **What a call may leave out is one struct, the last thing in the parentheses,** named `<Component>Opts`,
    each field with a default: `o: ButtonOpts = ButtonOpts {}`. A call fills it with labels
    (`kind: .Outline`), and a call that wants the defaults writes nothing. Blood makes the struct

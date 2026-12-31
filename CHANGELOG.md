@@ -38,6 +38,35 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   layout, with nothing to write: [how](https://marrowkit.com/packages/keys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, a whole app to read, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
+### If you fetched it before 31 December 2026: one order
+
+Every component takes its parameters in one order now: the view, the key, the name, what else it shows, its size, its messages, the root, the
+theme, the options, the block. The compiler finds most of these; it cannot find the ones marked *, where two strings changed places.
+
+| Was | Is |
+|---|---|
+| `virtual_list(mut v, key, box, r, n, w, t)` | `virtual_list(mut v, key, n, box, w, r, t)` |
+| `list(mut v, key, label, t)` | `list(mut v, key, name)` |
+| `list_row(mut v, i, row, msg, w, t)` | `list_row(mut v, i, row, w, msg, t)` |
+| `aside_row(mut v, i, row, msg, aside, aside_name, w, t)` | `aside_row(mut v, i, row, w, msg, aside, aside_name, t)` |
+| `toggle_row(mut v, i, row, msg, toggle, symbol, toggle_name, on, aside, aside_name, w, t)` | `toggle_row(mut v, i, row, w, msg, toggle, symbol, toggle_name, on, aside, aside_name, t)` |
+| `scheme_of(mut v, w, r, t)` | `scheme_of(mut v, key, w, r, t)` |
+| `sidebar(mut v, key, name, w, h, r, t, side, main, options)` | `sidebar(mut v, key, name, w, h, r, t, side, options) { main }` |
+| `sidebar_button(mut v, key, of, name, w, r, t)` | `sidebar_button(mut v, key, name, of, w, r, t)` * |
+| `sidebar_bar(mut v, of, name, title, w, r, t)` | `sidebar_bar(mut v, key, title, of, name, w, r, t)` |
+| `title_bar(mut v, key, title, sends, h, t, body, options)` | `title_bar(mut v, key, title, h, sends, t, options) { body }` |
+| `ask_card(mut v, key, ask, w, t, pick, fade: true)` | `ask_card(mut v, key, ask, w, t, fade: true) { pick }` |
+| `dock(mut v, key, r, tiles, at, t, wrap, title)` | `dock(mut v, key, tiles, at, r, t, wrap, title)` |
+| `dock_lines(mut v, r, tiles, at, t)` | `dock_lines(mut v, tiles, at, r, t)` |
+| `dock_over(mut v, r, tiles, head, said, t, wrap)` | `dock_over(mut v, tiles, said, head, r, t, wrap)` |
+| `file_chip(mut v, key, thumb, glyph, name, detail, w, …)` | `file_chip(mut v, key, name, detail, thumb, glyph, w, …)` |
+| `file_card(mut v, key, thumb, glyph, name, detail, w, h, …)` | `file_card(mut v, key, name, detail, thumb, glyph, w, h, …)` |
+| `float_button(mut v, key, symbol, label, side, glyph, msg, t)` | `float_button(mut v, key, label, symbol, side, glyph, msg, t)` * |
+| `notice_bar(mut v, key, symbol, tone, text, room, open, name, opened, t)` | `notice_bar(mut v, key, name, text, symbol, tone, room, opened, open, t)` |
+| `tab_rename(mut v, key, tab, w, label, value, close, keep, cancel, t, send)` | `tab_rename(mut v, key, label, tab, value, w, close, keep, cancel, t, send)` |
+| `sheet_head(mut v, key, head, widths, right, sort, on, t)` | `sheet_head(mut v, key, head, widths, right, sort, t, on)` |
+| `image_viewer(mut v, key, state, vw, vh, lead, on, t)` | `image_viewer(mut v, key, state, vw, vh, lead, t, on)` |
+
 ### If you fetched it before 31 December 2026: light and dark
 
 - **`run` follows the system**: light or dark from the first frame, and the other as soon as the person changes it. An app was dark unless it said

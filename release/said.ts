@@ -1,4 +1,5 @@
-// Whether everything public in the kit says what it is, for the pages of the site are made of it:
+// Whether everything public in the kit says what it is, for the pages of the site are made of it, and whether every
+// component takes its parameters in the one order of CONTRIBUTING.md ("How a component is called"):
 //
 //     node release/said.ts        prints what does not, and fails
 //
@@ -9,7 +10,7 @@
 
 import { readdirSync, readFileSync } from "node:fs"
 
-const EVERY = new Set(["v", "key", "r", "t", "_t", "o", "body", "name", "w", "h", "msg"])
+const EVERY = new Set(["v", "key", "r", "t", "o", "body", "name", "w", "h", "msg"])
 const out: string[] = []
 
 for (const file of readdirSync("kit").filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood"))) {
@@ -42,7 +43,9 @@ for (const file of readdirSync("kit").filter((f) => f.endsWith(".blood") && !f.e
 		if (sort === "fn") {
 			let sign = l
 			for (let k = i; !/\{\s*(\}|.*)$/.test(lines[k].replace(/\{ *\w* *\}(?=[,)])/g, "")) && k < i + 24; ) sign += ` ${lines[++k]}`
-			for (const [n, p] of params(sign).entries()) if (!(n === 0 && name.includes(".")) && !EVERY.has(p) && !new RegExp(`\`${p}(:|\`|\\b)`).test(doc)) miss(i, `${name}: \`${p}\` is not said`)
+			const wrong = disordered(sign)
+			if (wrong) miss(i, `${name}: ${wrong}`)
+			for (const [n, p] of params(sign).map(called).entries()) if (!(n === 0 && name.includes(".")) && !EVERY.has(p) && !new RegExp(`\`${p}(:|\`|\\b)`).test(doc)) miss(i, `${name}: \`${p}\` is not said`)
 		} else {
 			const one = l.match(/\{(.*)\}\s*$/)
 			if (one) {
@@ -75,7 +78,39 @@ function split(text: string): string[] {
 	return parts
 }
 
-/** The names of a signature's parameters. */
+/** What is out of order in a signature that draws: the key, the name, all else it shows, its size, its messages, the root,
+ * the theme, the blocks but one, the options, the last block. A value may also say how it is and stand after the size, so that is not told here. */
+function disordered(sign: string): string {
+	const all = params(sign)
+	if (!/^mut v: ui\.View/.test(all[0] ?? "") || /\)\s*->/.test(sign.replace(/fn\([^)]*\)/g, ""))) return ""
+	const PLACES = ["the view", "the key", "the name", "", "the size", "a message", "the root", "the theme", "a block", "an option", "the last block"]
+	let most = 0
+	let last = ""
+	let has_name = false
+	let blocks = 0
+	for (const [n, p] of all.entries()) {
+		const [, name, type] = p.match(/^(?:(?:move|mut) )?(\w+): ?(.*)$/s) ?? ["", "", ""]
+		let at = 3
+		if (n === 0) at = 0
+		else if (name === "key" || (n === 1 && /^(i|id)$/.test(name))) at = 1
+		else if (/^(\||fn\()/.test(type)) { at = n === all.length - 1 ? 10 : 8; blocks += 1 }
+		else if (/^(name|label|title)$/.test(name) && !has_name) { at = 2; has_name = true }
+		else if (type.includes(" = ")) at = 9
+		else if (type === "prim.Root") at = 6
+		else if (type === "Theme") at = 7
+		else if (type === "ui.Box" || (type === "f32" && /^(w|h|side|length)$/.test(name))) at = 4
+		else if (/^(Option<)?Msg>?$/.test(type)) at = 5
+		if (at < most && !(at === 3 && most <= 5)) return `\`${name}\`${PLACES[at] && `, ${PLACES[at]},`} stands after \`${last}\`, ${PLACES[most]}`
+		if (at > most) { most = at; last = name }
+	}
+	if (most === 9 && blocks > 0) return "its last block stands before its options, so a call cannot end in it"
+	return ""
+}
+
+/** A parameter's name. */
+function called(p: string): string { return p.replace(/^(move|mut) /, "").match(/^\w+/)?.[0] ?? "" }
+
+/** A signature's parameters, as they are written. */
 function params(sign: string): string[] {
 	const text = sign.replaceAll("->", "  ")
 	let from = text.indexOf("(")
@@ -90,13 +125,13 @@ function params(sign: string): string[] {
 	let deep = 0
 	for (let k = from; k < text.length; k++) {
 		if (text[k] === "(") deep += 1
-		if (text[k] === ")" && --deep === 0) return split(text.slice(from + 1, k)).map((p) => p.trim().replace(/^(move|mut) /, "").match(/^\w+/)?.[0] ?? "").filter(Boolean)
+		if (text[k] === ")" && --deep === 0) return split(text.slice(from + 1, k)).map((p) => p.trim()).filter(Boolean)
 	}
 	return []
 }
 
 if (out.length > 0) {
 	console.log(out.join("\n"))
-	console.log(`${out.length} public things of the kit do not say what they are`)
+	console.log(`${out.length} public things of the kit do not say what they are, or are out of order`)
 	process.exit(1)
 }

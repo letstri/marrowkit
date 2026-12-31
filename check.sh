@@ -292,7 +292,7 @@ example() {
         [ -s "$tmp/site-$name/index.html" ] || die "$e wrote no index.html"
         if grep -q '<script' "$tmp/site-$name/index.html"; then die "a static page holds a script"; fi
     done
-    say "kit: every public thing says what it is, and every control's height is held"
+    say "kit: every public thing says what it is, every component takes its parameters in one order, and every control's height is held"
     run node release/said.ts
     for f in $(grep -lE 'H_(XS|SM|CONTROL|LG)([^A-Z_]|$)|size\.h\(\)|\.metrics\(|toggle_h\(' kit/*.blood); do
         c=$(basename "$f" .blood)
