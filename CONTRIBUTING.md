@@ -150,3 +150,6 @@ something in the app, what an app writes for it in `site/desk/used.blood`.
 One change a commit, its message a sentence saying what is now true. A release is: the version
 moved (rule 7), `sh check.sh` green on `main`, the [kit's archive](docs/SHIPPING.md#the-kits-archive) served, the README's install lines moved from `branch: "main"` to
 that tag, and the tag `v<version>` pushed.
+
+`main` is tested on Windows by `.github/workflows/windows-main.yml`: three parts of it when a push touches what differs there, all of them every night. While the last
+night is red, nothing is released for Windows: `gh run list --workflow windows-main.yml --event schedule --limit 1` says how it ended.
