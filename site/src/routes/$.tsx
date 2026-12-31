@@ -2,6 +2,8 @@ import { Link, createFileRoute, notFound } from "@tanstack/react-router"
 import { Suspense, use } from "react"
 import { Blocks } from "../blocks"
 import { Side } from "../chrome"
+import dark from "../final-dark.avif"
+import light from "../final-light.avif"
 import { at, head, page, place, site } from "../pages"
 
 const clean = (splat = "") => "/" + splat.replace(/\/$/, "")
@@ -36,6 +38,12 @@ function Doc({ path }: { path: string }) {
         {heads.length > 1 && <><h2>On this page</h2><ul>{heads.map((h) => <li key={h.id}><a href={"#" + h.id}>{h.text}</a></li>)}</ul></>}
         <h2>This page</h2>
         <ul><li><a href={at(path) + ".md"}>As Markdown</a></li></ul>
+        <a className="made" href="https://final.marrowkit.com/">
+          <img className="only-light" src={light} width={560} height={601} alt="" loading="lazy" />
+          <img className="only-dark" src={dark} width={560} height={601} alt="" loading="lazy" />
+          <b>Final</b>
+          <span>All your coding agents in one native Mac app. Made with MarrowKit.</span>
+        </a>
       </nav>
     </>
   )

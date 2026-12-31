@@ -8,13 +8,13 @@ sh check.sh
 
 must pass before a change is merged. Its header lists its parts, and `sh check.sh desktop` runs one. It
 writes to a temporary folder and to what `.gitignore` names. The same script runs on GitHub's machines when
-the workflow in `.github` is started by hand. While you work, `blood test route` (or any package's folder) is the inner loop.
+the workflow in `.github` is started by hand. While you work, `blood test router` (or any package's folder) is the inner loop.
 
 ## How the repository is laid out
 
 | Folder | Is |
 |---|---|
-| `route` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
+| `router` to `marrow` | a package each, its tests beside its files; `all` holds them to each other |
 | `kit/` | what an app copies; in namespace `app` here |
 | `examples/tasks`, `examples/panes` | two apps, each with its own copy of the kit |
 | `examples/everything` | every component and every call of `native` on one screen, a numbered section each; a file added to `kit/` gets a section there |
@@ -29,7 +29,7 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 | `kit/`, `templates/`, a component's line in `site/desk/shown.blood` | `node release/archive.ts`, and commit `marrow/kit_sum.blood`: the archive `marrow new` and `marrow add` copy from |
 | the kit, a package, a template or the tasks example | in `site/` on a Mac, `pnpm draw`, and commit `drawn.json.gz` and the picture |
 | `install.sh`, newer from Blood | put it between the quotes in `marrow/scripts.blood` |
-| what `marrow` or `update` does on Linux | `sh proof/linux.sh`, in Docker: minutes, so it is apart from the gate |
+| what `marrow` or `updater` does on Linux | `sh proof/linux.sh`, in Docker: minutes, so it is apart from the gate |
 | what `native` does on Linux | `sh proof/desktop.sh`, in Docker, after `proof/linux.sh` has made its image: a stand-in desktop, apart too |
 | a title bar of the app's own under Wayland | `sh proof/wayland.sh`, in Docker, after `proof/linux.sh`: GNOME's compositor and KDE's, apart too |
 | what `native` shows on a Mac | `blood run everything.main`, sections 44 to 57, and its app from `examples/everything/marrow build`: by hand, a button each |
@@ -39,9 +39,9 @@ the workflow in `.github` is started by hand. While you work, `blood test route`
 
 ## Rules a change keeps
 
-1. **A package names nothing above it.** The order is `route`, `flow`, `async`, `form`, `valid`, `native`, `update` (`std` only), `marrow` (over `update` and `valid`), `edit`
-   (`ui.doc`), `keys` (`ui`), `chrome` (nothing), `prim` (`ui`, `ui.authority`, `ui.doc`, `edit`, `keys`), `probe` (`ui`, `prim`), `snap` (`ui`, `ui.tokens`, `html`, `route`), then
-   the kit (`ui`, `motion`, `md`, `async`, `prim`, `edit`, `keys`, `chrome`). `prim` has no ink, font or radius of its
+1. **A package names nothing above it.** The order is `router`, `async`, `form`, `native`, `updater` (`std` only), `marrow` (over `updater`), `edit`
+   (`ui.doc`), `hotkeys` (`ui`), `chrome` (nothing), `prim` (`ui`, `ui.authority`, `ui.doc`, `edit`, `hotkeys`), `testing` (`ui`, `prim`), `snap` (`ui`, `ui.tokens`, `html`, `router`), then
+   the kit (`ui`, `motion`, `md`, `async`, `prim`, `edit`, `hotkeys`, `chrome`). `prim` has no ink, font or radius of its
    own: a look is the kit's.
 2. **A sibling is named, never pathed.** `Dep { name: "edit" }`, with no `source`: Blood refuses
    a fetched package whose dependency is a path.

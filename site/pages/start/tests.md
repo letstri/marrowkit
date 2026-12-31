@@ -10,9 +10,9 @@ You can come back to this page later. Nothing after it depends on it.
 
 ## Add the package
 
-`probe` finds a control by its name, presses it and types, with no window on the screen. `--test` keeps it out of the app itself.
+`testing` finds a control by its name, presses it and types, with no window on the screen. `--test` keeps it out of the app itself.
 
-{{adding probe}}
+{{adding testing}}
 
 ## Write a test
 

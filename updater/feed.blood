@@ -1,0 +1,222 @@
+namespace updater
+
+// What a feed says, and whether this app may act on it. Nothing here reads a file or the network. A
+// feed reaches this code only after its signature was verified as the maker's (trust.blood).
+
+/// One file of a release.
+@derive(std.Json, Eq, Show)
+struct File { url: str, size: u64, sha256: str }
+
+/// A release as its feed describes it. The feed is the file <channel>-<os>-<arch>.json. Fields not
+/// named here are ignored, so a feed may gain new ones.
+@derive(std.Json, Eq, Show)
+struct Feed {
+    feed: u64
+    id: str
+    name: str = ""
+    channel: str
+    version: str
+    /// A whole number. Releases are ordered by it.
+    build: str
+    /// When the release was made, such as 2026-12-27T10:00:00Z. A feed older than the newest one
+    /// read before is ignored.
+    date: str
+    os: str
+    arch: str
+    min_os: str
+    /// The percentage of installs that take this release without being asked. 0 means the release
+    /// is held back.
+    rollout: u64 = 100
+    /// Builds that were withdrawn. An app running one of them moves to this feed's build even if it
+    /// is older.
+    withdrawn: Vec<str> = []
+    /// The release notes, in the maker's words.
+    notes: str = ""
+    files: Vec<File>
+}
+
+/// The app that is asking: what it is, where it runs, and what it remembers about feeds and builds.
+@derive(Eq)
+struct Me {
+    id: str
+    version: str
+    build: str
+    channel: str
+    /// The system it runs on, as a feed names it: "mac", "linux" or "windows".
+    os: str = "mac"
+    /// That system's version, which a feed's `min_os` is compared with: the macOS version, or on
+    /// Linux the C library's, or Windows' with its build.
+    system: str
+    arch: str = "arm64"
+    /// The date of the newest feed read so far.
+    seen: str = ""
+    /// Builds that did not start well on this machine.
+    failed: Vec<str> = []
+    /// This install's own number, 0 to 99. It decides whether the install is in a release's rollout
+    /// percentage.
+    number: u64 = 0
+}
+
+/// What to do about a feed.
+@derive(Eq, Show)
+enum Verdict {
+    /// Install the build. `file` is its zip or AppImage. `down` is true when the build is older and
+    /// the running one was withdrawn.
+    Take { file: File, down: bool },
+    /// There is nothing newer for this app.
+    Current,
+    /// There is a newer release, but it cannot be installed. The text is a sentence saying why.
+    Not(str),
+    /// The feed is not one this app may trust. The text is a sentence saying why.
+    Bad(str),
+}
+
+/// The largest sizes allowed for a feed, for its notes, and for a release's file.
+const FEED_MOST: u64 = 262144
+const NOTES_MOST: u64 = 8192
+const ZIP_MOST: u64 = 2147483648
+
+/// Whether `s` is not empty and every byte of it is a letter, a digit or one of the bytes in
+/// `more`.
+priv fn made_of(s: str, more: str) -> bool {
+    let bytes: [u8] = s
+    let marks: [u8] = more
+    !bytes.is_empty() && bytes.all(|b| std.text.is_ascii_alnum(b) || marks.any(|m| m == b))
+}
+
+priv fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
+
+priv fn digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() { if !digit(s.byte(i)) { return false } }
+    true
+}
+
+/// Whether `s` is a SHA-256 in the form `shasum` prints.
+fn is_sum(s: str) -> bool {
+    if s.len() != 64 { return false }
+    for i in 0..s.len() { if !(digit(s.byte(i)) || (s.byte(i) >= 97 && s.byte(i) <= 102)) { return false } }
+    true
+}
+
+/// `s` as a build number: a whole number of at most nine digits, with no other spelling allowed (no
+/// sign, no leading zero).
+priv fn build_of(s: str) -> Option<u64> {
+    if !digits(s) || s.len() > 9 || (s.len() > 1 && s.byte(0) == 48) { return .None }
+    .Some(std.num.parse_u64(s) ?? return .None)
+}
+
+/// A date's digits as one number, so that two dates can be compared. `.None` when `s` is not in the
+/// form a feed uses.
+priv fn date_of(s: str) -> Option<u64> {
+    if s.len() != 20 { return .None }
+    let form = "0000-00-00T00:00:00Z"
+    let out = 0u64
+    for i in 0..20u64 {
+        let b = s.byte(i)
+        if form.byte(i) != 48 {
+            if b != form.byte(i) { return .None }
+        } else if digit(b) { out = out * 10 + (b - 48).to_u64() } else { return .None }
+    }
+    .Some(out)
+}
+
+/// Whether date `a` is before `b`. "" is before every date.
+fn earlier(a: str, b: str) -> bool { (date_of(a) ?? 0) < (date_of(b) ?? 0) }
+
+/// Whether version `a` is older than `b`. A version is digits and dots.
+fn older(a: str, b: str) -> bool {
+    let x = a.split(".")
+    let y = b.split(".")
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let m = if i < x.len() { std.num.parse_u64(x[i]) ?? 0 } else { 0 }
+        let n = if i < y.len() { std.num.parse_u64(y[i]) ?? 0 } else { 0 }
+        if m != n { return m < n }
+    }
+    false
+}
+
+/// Whether `address` is on this machine itself, where a maker tries out updates before publishing
+/// them.
+fn is_local(address: str) -> bool {
+    let head = "http://127.0.0.1:"
+    if !address.starts_with(head) { return false }
+    let rest = address[head.len()..address.len()].clone()
+    let cut = rest.find("/") ?? return false
+    cut <= 5 && digits(rest[0..cut].clone())
+}
+
+/// Whether a file may be requested from `address`: it must be https, or on this machine itself.
+fn is_address(address: str) -> bool {
+    if !made_of(address, ":/.-_~%+") || address.len() > 2000 { return false }
+    is_local(address) || (address.starts_with("https://") && address.len() > 8 && address.byte(8) != 47)
+}
+
+/// The address of a feed's file. It is `url` when that is a complete address, otherwise that file
+/// name beside the feed. Returns "" when it is neither, or when it would go from https to something
+/// less secure than the feed itself used.
+fn address_of(url: str, folder: str) -> str {
+    if url.contains("/") { return if is_address(url) && (!is_local(url) || is_local(folder)) { url.clone() } else { "" } }
+    if !made_of(url, ".-_~%+") || url.starts_with(".") || url.starts_with("-") { return "" }
+    "${folder}${url}"
+}
+
+/// What is wrong with the form of a feed, or "" when nothing is.
+priv fn unsound(f: Feed) -> str {
+    if f.feed != 1 { return "it is of a kind this app does not know" }
+    if !made_of(f.version, ".-+") || f.version.len() > 64 { return "its version is not one" }
+    if build_of(f.build) is .None { return "its build is not a number" }
+    if date_of(f.date) is .None { return "its date is not one" }
+    if !made_of(f.min_os, ".") || f.min_os.len() > 16 { return "its least system is not a version" }
+    if f.rollout > 100 { return "its share is more than all" }
+    if f.withdrawn.len() > 1000 || f.withdrawn.any(|b| build_of(b) is .None) { return "a build it takes back is not a number" }
+    if f.withdrawn.contains(f.build) { return "it takes back the build it gives" }
+    if f.notes.len() > NOTES_MOST { return "its notes are too long" }
+    for i in 0..f.notes.len() {
+        if (f.notes.byte(i) < 32 && f.notes.byte(i) != 10) || f.notes.byte(i) == 127 { return "its notes are not plain text" }
+    }
+    if f.files.is_empty() || f.files.len() > 20 { return "it lists no files" }
+    for x in f.files {
+        if !is_sum(x.sha256) { return "a file's checksum is not one" }
+        if x.size == 0 || x.size > ZIP_MOST { return "a file's size is not one" }
+    }
+    ""
+}
+
+/// The feed in `text`, or why it is not a feed.
+fn read_feed(text: str) -> Result<Feed, str> {
+    let f = try { std.json.decode<Feed>(text)? } catch { std.json.Bad { .. } => return .Err("it cannot be read") }
+    let why = unsound(f)
+    if why.is_empty() { .Ok(f) } else { .Err(why) }
+}
+
+/// Whether the install with this `number` is within a build's `rollout` percentage. Each build
+/// draws its own set of installs, so the first to get one release are not the first to get the
+/// next.
+fn in_share(number: u64, build: u64, rollout: u64) -> bool { (number + build * 37) % 100 < rollout }
+
+/// What `me` should do about feed `f`. `asked` means the person started the check, which then does
+/// not wait for the rollout.
+fn judge(f: Feed, me: Me, asked: bool) -> Verdict {
+    if f.id != me.id { return .Bad("The feed is for another app.") }
+    if f.channel != me.channel || f.os != me.os || f.arch != me.arch {
+        return .Bad("The feed is for another channel or another kind of computer.")
+    }
+    let mine = build_of(me.build) ?? return .Bad("This app's own build is not a number.")
+    let theirs = build_of(f.build) ?? return .Bad("The feed's build is not a number.")
+    // The release is held back, or the server is repeating an old feed. Either way it holds nothing
+    // new.
+    if earlier(f.date, me.seen) { return .Current }
+    let down = theirs < mine && f.withdrawn.contains(me.build)
+    if theirs == mine || (theirs < mine && !down) { return .Current }
+    if me.failed.contains(f.build) { return .Not("Version ${f.version} did not start well here, so it is not tried again.") }
+    if older(me.system, f.min_os) {
+        return .Not("Version ${f.version} needs ${match me.os { "mac" => "macOS", "windows" => "Windows", _ => "a system with glibc" }} ${f.min_os} or newer.")
+    }
+    if f.rollout == 0 && !down { return .Current }
+    // Every install leaves a withdrawn build at once, whatever the rollout.
+    if !asked && !f.withdrawn.contains(me.build) && !in_share(me.number, theirs, f.rollout) { return .Current }
+    let kind = if me.os == "linux" { ".AppImage" } else { ".zip" }
+    for x in f.files { if x.url.ends_with(kind) { return .Take { file: x.clone(), down } } }
+    .Bad("The feed has nothing for this app to take.")
+}

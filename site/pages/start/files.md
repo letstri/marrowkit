@@ -10,15 +10,15 @@ Skip this page if your app keeps nothing and starts no other program.
 
 ## Add two packages
 
-`flow` keeps files, `async` waits for things. A library comes by Blood's own command, long because Blood has no package registry yet: copy it.
+`native` is what the system has for an app, files among it; `async` waits for things. A library comes by Blood's own command, long because Blood has no package registry yet: copy it.
 
-{{adding flow}}
+{{adding native}}
 
 {{adding async}}
 
 ## Keep something
 
-`flow.Kept` is a folder of small files. The notes are read once, before the window opens:
+`native.Kept` is a folder of small files. The notes are read once, before the window opens:
 
 ```blood file=examples/path/5-files/main.blood line="let kept" until="let pool"
 ```

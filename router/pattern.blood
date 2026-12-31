@@ -1,0 +1,162 @@
+namespace router
+
+// Path patterns such as "/chats/:id": parsing one, matching a path against it, building a path
+// from parameters, and choosing the most specific of several patterns.
+
+/// One segment of a path pattern.
+@derive(Eq, Show)
+enum Part {
+    /// Fixed text that must match exactly.
+    Lit { text: str },
+    /// `:name`: a parameter that matches exactly one segment.
+    Param { name: str },
+    /// `*name`: matches the rest of the path (zero or more segments). Must be last.
+    Rest { name: str },
+}
+
+/// A path pattern such as "/chats/:id/turn/:n" or "/files/*path".
+///
+/// A segment that starts with a colon is a parameter (exactly one segment). A segment that starts
+/// with a star takes the rest of the path and must be last. Anything else is fixed text.
+@derive(Eq, Show)
+pub struct Pattern { priv parts: Vec<Part> }
+
+/// Parses a pattern, or returns `.None` when it is malformed.
+///
+/// Malformed means: a parameter with no name, or a name with anything but letters, digits and
+/// underscores; a name used twice; a rest that is not last; or fixed text that can never match
+/// (a "." or ".." segment, a control character). Fixed text is written decoded, not
+/// percent-encoded: "/my files" matches the path "/my%20files".
+pub fn Pattern.new(text: str) -> Option<Pattern> {
+    let parts: Vec<Part> = []
+    let names: Vec<str> = []
+    for seg in text.split("/") {
+        if seg.is_empty() { continue }
+        if parts.len() > 0 && parts[parts.len() - 1] is Part.Rest { .. } { return .None }
+        if seg.starts_with(":") || seg.starts_with("*") {
+            let name = seg[1..seg.len()].clone()
+            if !named(name) || names.contains(name) { return .None }
+            names.push(name.clone())
+            if seg.starts_with(":") {
+                parts.push(Part.Param { name })
+            } else {
+                parts.push(Part.Rest { name })
+            }
+        } else {
+            if !sound(seg) { return .None }
+            parts.push(Part.Lit { text: seg.clone() })
+        }
+    }
+    .Some(Pattern { parts })
+}
+
+/// Whether `name` is a valid parameter name: one or more letters, digits and underscores.
+priv fn named(name: str) -> bool {
+    if name.is_empty() { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+/// The pattern's parts, in order.
+fn Pattern.parts(p: Pattern) -> [Part] from { p } { p.parts.view_of() }
+
+/// Matches a path against the pattern and returns its parameters, or `.None` when it does not match.
+///
+/// The path is the part of an address before "?" (`Location.path`), percent-encoded or not. Each
+/// parameter comes back decoded. A malformed path (see `segments`) matches nothing. A trailing
+/// slash and doubled slashes are ignored.
+pub fn Pattern.matches(p: Pattern, path: str) -> Option<Params> {
+    let segs = segments(path)?
+    let out = Params.new()
+    let i: u64 = 0
+    for part in p.parts {
+        match part {
+            Part.Lit { text } => {
+                if i >= segs.len() || segs[i] != text { return .None }
+                i += 1
+            },
+            Part.Param { name } => {
+                if i >= segs.len() { return .None }
+                out.set(name, segs[i])
+                i += 1
+            },
+            Part.Rest { name } => {
+                let rest = ""
+                while i < segs.len() {
+                    if !rest.is_empty() { rest.push("/") }
+                    rest.push(segs[i])
+                    i += 1
+                }
+                out.set(name, rest)
+            },
+        }
+    }
+    if i == segs.len() { .Some(out) } else { .None }
+}
+
+/// Builds the path for these parameters, each percent-encoded, so that `matches` returns them again.
+///
+/// Returns `.None` when a parameter is missing or its value could not be matched back: an empty
+/// value, "." or "..", or one with a control character. A rest's value is split at its slashes,
+/// and an empty one adds nothing.
+fn Pattern.fill(p: Pattern, params: Params) -> Option<str> {
+    let segs: Vec<str> = []
+    for part in p.parts {
+        match part {
+            Part.Lit { text } => segs.push(text.clone()),
+            Part.Param { name } => segs.push(params.get(name)?),
+            Part.Rest { name } => {
+                let rest = params.get(name)?
+                for seg in rest.split("/") {
+                    if !seg.is_empty() { segs.push(seg.clone()) }
+                }
+            },
+        }
+    }
+    joined(segs)
+}
+
+/// How specific the part at index `i` is: the end of the pattern 3, fixed text 2, a parameter 1, a rest 0.
+priv fn weight(p: Pattern, i: u64) -> u64 {
+    if i >= p.parts.len() { return 3 }
+    match p.parts[i] {
+        Part.Lit { .. } => 2,
+        Part.Param { .. } => 1,
+        Part.Rest { .. } => 0,
+    }
+}
+
+/// Whether `a` is more specific than `b`.
+///
+/// They are compared at the first part where they differ: fixed text beats a parameter, a
+/// parameter beats a rest, and ending there beats having more parts.
+fn Pattern.beats(a: Pattern, b: Pattern) -> bool {
+    let n = std.num.max(a.parts.len(), b.parts.len())
+    for i in 0..n {
+        let (weight_a, weight_b) = (weight(a, i), weight(b, i))
+        if weight_a != weight_b { return weight_a > weight_b }
+    }
+    false
+}
+
+/// The pattern a path matched (its index in the list given to `pick`) and the parameters.
+@derive(Eq, Show)
+struct Match { index: u64, params: Params }
+
+/// The most specific pattern that matches the path (`Pattern.beats`), or `.None` when none matches.
+///
+/// Of two equally specific patterns the earlier wins. So the order of the list only matters when
+/// two patterns have the same shape.
+fn pick(patterns: [Pattern], path: str) -> Option<Match> {
+    let best: Option<Match> = .None
+    for i in 0..patterns.len() {
+        let params = patterns[i].matches(path) ?? continue
+        if best is .Some(m) && !patterns[i].beats(patterns[m.index]) { continue }
+        best = .Some(Match { index: i, params })
+    }
+    best
+}

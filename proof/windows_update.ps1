@@ -39,11 +39,11 @@ function Stand-Tree {
   $served = Join-Path $env:RUNNER_TEMP 'stand-served'
   $key = Join-Path $env:RUNNER_TEMP 'stand.pem'
   New-Item -ItemType Directory -Force $tree, (Join-Path $env:HOME 'stand'), $served | Out-Null
-  foreach ($p in 'native', 'update', 'valid', 'marrow') { Copy-Item (Join-Path $root $p) $tree -Recurse }
+  foreach ($p in 'native', 'updater', 'marrow') { Copy-Item (Join-Path $root $p) $tree -Recurse }
   Copy-Item (Join-Path $root 'proof/stand') $tree -Recurse
   $at = Join-Path $tree 'stand'
   Get-ChildItem $tree -Recurse -Filter '*_tests.blood' | Remove-Item
-  "Workspace {`n    members: [`"native`", `"update`", `"valid`", `"marrow`", `"stand`"]`n    toolchain: `"$pinned`"`n}`n" | Set-Content (Join-Path $tree 'workspace.blood') -NoNewline
+  "Workspace {`n    members: [`"native`", `"updater`", `"marrow`", `"stand`"]`n    toolchain: `"$pinned`"`n}`n" | Set-Content (Join-Path $tree 'workspace.blood') -NoNewline
   New-Item -ItemType Directory -Force (Join-Path $at 'art/ü') | Out-Null
   'a name that is not ASCII' | Set-Content (Join-Path $at 'art/ü/Größe 見本.txt')
   @"

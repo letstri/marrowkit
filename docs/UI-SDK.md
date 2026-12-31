@@ -41,7 +41,7 @@ one floor, `prim.Root`: what a browser gives a page and UI SDK takes for granted
 | Reaching in from outside | a controller, a ref | the component's key: `r.value<T>(key)`, `r.set(key, v)`, `r.forget(key)`, `r.open(key)` |
 | When a value is forgotten | the element unmounts | a frame draws neither it nor what keeps its place: a shut panel, an unshown tab, a row out of sight keep theirs |
 | What opens over the page | one tree, moved by a portal | two halves that share a key, since `ui` has no portal: `select_trigger` in the page, `select_content` after it |
-| Kinds | pattern checks on mounted markup | `probe`'s walk over every component, and one table of scenarios |
+| Kinds | pattern checks on mounted markup | `testing`'s walk over every component, and one table of scenarios |
 
 ## 2. Which side wins
 
@@ -102,7 +102,7 @@ yet (§6).
 | Presence, reduced motion | `kit/motion`, `FrameIn.still` | [ours 11] · [=] under Reduce Motion nothing moves |
 | Announce | `Root.announce`, `FrameOut.announcements` | [=] a polite and an assertive channel, what comes in one frame said as one · [=] "N results" 500 ms after typing rests · [=] "Loading" after a second pending · [=] a toast is said as it comes to show; a field's error is a live region |
 | Selection of several | `prim.Listing` | [=] one, turned beside the rest (Command, or Space in a list of checks), extended from an anchor, all and none again · [=] a range begun anew lets the last one go, with Command keeps it |
-| Shortcuts | `keys.on`, `keys.bind`, `keys.label` | [=] a modal layer holds the window's keys · [=] a chord shown on a menu row and read with it · [=] a row's chord runs it while its menu is closed · [=] typing in a field stays typing |
+| Shortcuts | `hotkeys.on`, `hotkeys.bind`, `hotkeys.label` | [=] a modal layer holds the window's keys · [=] a chord shown on a menu row and read with it · [=] a row's chord runs it while its menu is closed · [=] typing in a field stays typing |
 | Virtual lists | `prim.visible_rows`, `Column`, `virtual_list` | [=] only rows in view built, a few past each edge · [=] rows of any height · [=] Home, End, typeahead over rows not built (`listbox`: the row the keyboard is on is always built) · [=] place and count told for each row · [=] a key's highlight scrolls into sight, a pointer's does not |
 | Drag | `prim.Dock`, `on_drag` | [=] a threshold (ours 4 pt, theirs 3) · [=] Escape calls it off, value back · [=] ends when the window goes behind · [=] hold to repeat: 400 ms, then every 60 |
 | Number steps | `prim.Steps`, `prim.step_key` | [=] step, large step (×10), Home and End, snapping to a grid counted from the least |
@@ -164,7 +164,7 @@ image viewer, the question card. They keep their behaviour.
 
 ## 4. How it is held
 
-`probe/parity.blood` has the patterns and the runner, `probe/scenarios.blood` the table of what a person does and what must
+`testing/parity.blood` has the patterns and the runner, `testing/scenarios.blood` the table of what a person does and what must
 come of it, `examples/tasks/specimens_tests.blood` one specimen a component, wired as an app would, between two buttons. What
 is open, lit, chosen and valued is read from what a screen reader is given, so a scenario fails when a role or a state is wrong
 though the picture is right. `check.sh` fails while a component that takes a message is not on that bench, or in its list of
@@ -185,7 +185,7 @@ those that need not be, with why.
 | Navigation menu, pagination, carousel | a web site's furniture |
 | Timeline, waterfall, colour picker, image cropper, rating, stepper | large, special, no user here |
 | OTP, password, file input, token input | no user here; a Mac has its own Open panel and password field |
-| `preferences` | `flow.Kept` |
+| `preferences` | `native.Kept` |
 | Its fallback fonts for week starts and its own date parser | the system's locale |
 
 ## 6. What `ui` has to give

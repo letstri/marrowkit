@@ -56,4 +56,4 @@ its package: the AppImage runtime (https://github.com/AppImage/type2-runtime, MI
 
 ## The ideas
 
-The shapes of the packages were learned from other projects, and no code of theirs is here: TanStack Router (`route`), TanStack Form and Formik (`form`), TanStack Hotkeys (`keys`), Testing Library (`probe`), shadcn/ui (the kit as a folder you copy).
+The shapes of the packages were learned from other projects, and no code of theirs is here: TanStack Router (`router`), TanStack Form and Formik (`form`), TanStack Hotkeys (`hotkeys`), Testing Library (`testing`), shadcn/ui (the kit as a folder you copy).

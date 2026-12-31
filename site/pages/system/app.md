@@ -45,7 +45,7 @@ The reason is shown to a person who asks what keeps it awake. `update` hears `Sl
 ```blood file=examples/everything/calls.blood region=from_anywhere
 ```
 
-It works while another app is in front. `update` hears `Failed` when another app has it already. The keys are in the form of [`keys.text`](/packages/keys), so the person can choose them.
+It works while another app is in front. `update` hears `Failed` when another app has it already. The keys are in the form of [`hotkeys.text`](/packages/hotkeys), so the person can choose them.
 
 ## On a Mac
 

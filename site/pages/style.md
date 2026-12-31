@@ -52,7 +52,7 @@ Draw it as you like and give it the behaviour of the others: one Tab stop, arrow
 ```blood file=examples/small/sizes.blood region=sizes
 ```
 
-All the behaviour there is to take: [Behaviour](/packages/prim).
+All the behaviour there is to take: [Prim](/packages/prim).
 
 ## Motion
 

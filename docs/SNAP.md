@@ -8,7 +8,7 @@ your window draws the file, so a picture in a document cannot differ from the ap
 @derive(Eq, Show, Copy)
 priv enum Site { Home, Docs }
 
-impl route.Route for Site {
+impl router.Route for Site {
     fn path(r: Site) -> str {
         match r {
             .Home => "/",
@@ -16,7 +16,7 @@ impl route.Route for Site {
         }
     }
 
-    fn parse(at: route.Location) -> Option<Site> {
+    fn parse(at: router.Location) -> Option<Site> {
         let segs = at.segments()
         if segs.is_empty() { return .Some(.Home) }
         if segs.len() == 1 && segs[0] == "docs" { return .Some(.Docs) }

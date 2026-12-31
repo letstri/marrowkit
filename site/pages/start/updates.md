@@ -10,7 +10,7 @@ Skip this page if people will download new versions themselves. It works only in
 
 ## Say where to look
 
-One line more in `ship.blood`, the folder on your server that holds the files of a release:
+One line more in [`ship.blood`](/marrow#ship-blood), the file in your app's folder that describes it: `base_url`, the address that holds the files of a release. With [MarrowKit Release](/release) you copy this line from your app's page there.
 
 ```blood file=examples/path/9-updates/ship.blood line="marrow.run(" until="}"
 ```

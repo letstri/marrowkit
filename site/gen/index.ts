@@ -11,7 +11,7 @@ import { templates } from "../../release/templates.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
 import { DOORS, doorOf, GITHUB, GROUPS, OUT } from "./nav.ts"
 import { written } from "./markdown.ts"
-import { lists, parts as takes } from "./packages.ts"
+import { lists, map, parts as takes } from "./packages.ts"
 import { distinct, h, markdown, twin, type Block, type Page } from "./page.ts"
 import type { Entry } from "../src/finder.tsx"
 
@@ -91,7 +91,7 @@ export function make() {
   }
   write("public/search.json", JSON.stringify(found))
   const say = side.flatMap((s) => s.groups.map((g, i) => ({ name: !i ? s.name : `${s.name}: ${g.name}`, pages: g.pages }))).map((s) => `## ${s.name}\n\n${s.pages.map((p) => `- [${p.title}](${site}${twin(p.path)}): ${p.line}`).join("\n")}`)
-  write("public/llms.txt", `# MarrowKit\n\n> ${home.title} ${home.line}\n\n- [Home](${site}/index.md): ${home.title}\n\n${say.join("\n\n")}\n`)
+  write("public/llms.txt", `# MarrowKit\n\n> ${home.title} ${home.line}\n\n- [Home](${site}/index.md): ${home.title}\n\n${map}\n\n${say.join("\n\n")}\n`)
   write("public/llms-full.txt", pages.map((p) => `<!-- ${site}${p.path} -->\n\n${markdown(p)}`).join("\n"))
   write("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${site}${p.path}</loc></url>`).join("\n")}\n</urlset>\n`)
   write("public/robots.txt", `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`)

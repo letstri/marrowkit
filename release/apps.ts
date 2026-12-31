@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -13,7 +14,7 @@ const read = (path: string) => readFileSync(join(root, path), "utf8")
 /** The templates as apps in the folder `to`. */
 export function apps(to: string) {
   const all = contents(), index = all.get("index")!.toString().split("\n").map((l) => l.split(" "))
-  const packages = [...read("workspace.blood").matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((p) => p !== "all" && p !== "seal")
+  const packages = [...read("workspace.blood").split("grants:")[0].matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((p) => p !== "all" && p !== "seal")
   for (const p of packages) cpSync(join(root, p), join(to, p), { recursive: true, filter: (f) => !f.endsWith("_tests.blood") && !f.endsWith("/.blood") })
   const put = (path: string, text: string) => { mkdirSync(dirname(join(to, path)), { recursive: true }); writeFileSync(join(to, path), text) }
   for (const { name, title } of templates) {
@@ -25,7 +26,9 @@ export function apps(to: string) {
     for (const f of index.find((l) => l[0] === "template" && l[1] === name)![2].split(",")) put(`${name}/kit/${f}`, all.get("kit/" + f)!.toString().replace(/^namespace \w+/, "namespace " + pkg))
   }
   put("workspace.blood", `Workspace {\n    members: ${JSON.stringify([...packages, ...templates.map((t) => t.name)])}\n    ${/toolchain: "[^"]+"/.exec(read("workspace.blood"))![0]}\n}\n`)
+  // Its lock is the repository's, less what no package here names.
   cpSync(join(root, "package.lock"), join(to, "package.lock"))
+  execFileSync("blood", ["pkg", "lock", "--offline"], { cwd: to, stdio: ["ignore", "ignore", "inherit"] })
 }
 
 if (process.argv[1] === import.meta.filename) {

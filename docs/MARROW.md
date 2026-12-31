@@ -65,11 +65,11 @@ is said to be missing until it is there.
 
 `--force` writes MarrowKit's.
 
-`marrow add` is for components alone. A library that one stands on comes along with it; one your own code calls (`route`, `form`, `native` and
+`marrow add` is for components alone. A library that one stands on comes along with it; one your own code calls (`router`, `form`, `native` and
 [the rest](PACKAGES.md#the-packages)) is added by Blood's own command, as Blood has no registry of packages yet:
 
 ```sh
-blood pkg add https://github.com/wannabespace/marrowkit.git --path=route --branch=main
+blood pkg add https://github.com/wannabespace/marrowkit.git --path=router --branch=main
 ```
 
 Some need more, such as `--caps` for what the library may reach. `marrow add route` adds nothing, ends with code 2 and prints the whole
@@ -87,7 +87,7 @@ The app has a window, a `version` in its `package.blood` and a pinned Blood (`bl
 identifier. Nothing is written before all of that is seen to be right. Then the app has:
 
 - in `package.blood`, one dependency and one grant, the grant in `workspace.blood` where the app is a member of one. Its other lines stay as they are;
-- `ship.blood`, the description below with a name and an identifier; `./marrow`; `dist/` in `.gitignore`; the lock;
+- `ship.blood`, the description below with a name and an identifier; `./marrow`; `AGENTS.md`, what a coding agent has to know, unless there is one; `dist/` in `.gitignore`; the lock;
 - the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](GITHUB.md).
 
 The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives, with
@@ -95,7 +95,7 @@ The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit'
 
 ```blood fragment
 Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
-Grant { via: ["marrow", "update"], source: .Git { url: "https://github.com/wannabespace/marrowkit", path: "update" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
+Grant { via: ["marrow", "updater"], source: .Git { url: "https://github.com/wannabespace/marrowkit", path: "updater" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
 ```
 
 What is there already is left as it is, so the command may be run again.

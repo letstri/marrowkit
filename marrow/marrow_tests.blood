@@ -19,7 +19,7 @@ test "a manifest says whether the project has a window" {
     assert kind_of("Package { name: \"tool\", deps: [Dep { name: \"ui\", allow_ffi: true }] }") == .None
     assert kind_of("Package {\n    // Dep { name: \"ui.app\" }\n    url: \"https://a.b\" deps: [] }") == .None
     assert kind_of("Package { deps: [], test_deps: [Dep { name: \"ui\", allow_callbacks: [\"a\"] }, Dep { name: \"ui.app\" }] }") == .None
-    assert kind_of("Package { test_deps: [Dep { name: \"probe\" }], deps: [Dep { name: \"ui.app\" }] }") == .Window
+    assert kind_of("Package { test_deps: [Dep { name: \"testing\" }], deps: [Dep { name: \"ui.app\" }] }") == .Window
     assert kind_of("Package { ffi: Ffi { symbols: [\"a\"] } }") == .Unknown
 }
 
@@ -64,7 +64,7 @@ test "why a field is refused is a code, and words at the end of its line" {
         "dmg.width: high: it is at most 2000",
         "dmg.icon_size: low: it is at least 16",
     ]
-    assert problems(App { name: "", id: "com.example.a" }) == [("name", valid.Why.Needed)]
+    assert problems(App { name: "", id: "com.example.a" }) == [("name", Why.Needed)]
 }
 
 test "a mistake is found at its line, down to the item" {
@@ -121,25 +121,25 @@ test "the files are named by the template, the app's name one word" {
 
 priv const SUM: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-priv fn release(app: App) -> update.Feed { feed_of(app, facts_of(), "2026-12-27T10:00:00Z", [Listed { name: "T 1.2.0+41-arm64.zip", size: 10, sha256: SUM.clone() }]) }
+priv fn release(app: App) -> updater.Feed { feed_of(app, facts_of(), "2026-12-27T10:00:00Z", [Listed { name: "T 1.2.0+41-arm64.zip", size: 10, sha256: SUM.clone() }]) }
 
 test "a feed is written as update reads it, its files by their names or under the base address" {
-    let f = update.Feed { notes: "Faster.\n\"Quoted\" \\ é", withdrawn: ["40"], rollout: 5, ..release(tasks()) }
+    let f = updater.Feed { notes: "Faster.\n\"Quoted\" \\ é", withdrawn: ["40"], rollout: 5, ..release(tasks()) }
     let text = feed(f)
-    assert update.read_feed(text) == .Ok(f.clone())
+    assert updater.read_feed(text) == .Ok(f.clone())
     assert text.contains("\"version\": \"1.2.0\"") && text.contains("\"build\": \"41\"") && text.contains("\"rollout\": 5") && text.contains("\"withdrawn\": [\"40\"]")
     assert f.files[0].url == "T%201.2.0%2B41-arm64.zip"
     let app = App { base_url: "https://example.com/d/a/tasks/", ..tasks() }
     assert release(app).files[0].url == "https://example.com/d/a/tasks/T%201.2.0%2B41-arm64.zip"
     // What update would ask for beside the feed is that file.
-    assert update.address_of(f.files[0].url, app.base_url) == release(app).files[0].url
+    assert updater.address_of(f.files[0].url, app.base_url) == release(app).files[0].url
 }
 
 test "a build is taken back by a newer feed of the release before it" {
-    let f = taken_back(update.Feed { rollout: 5, withdrawn: ["39", "42"], ..release(tasks()) }, release(tasks()), ["42", "43"], "2026-12-28T10:00:00Z")
+    let f = taken_back(updater.Feed { rollout: 5, withdrawn: ["39", "42"], ..release(tasks()) }, release(tasks()), ["42", "43"], "2026-12-28T10:00:00Z")
     assert f is .Ok(g) && g.build == "41" && g.withdrawn == ["39", "42", "43"] && g.rollout == 100 && g.date == "2026-12-28T10:00:00Z"
     for bad in ["41", "40", "x", "4.2"] { assert taken_back(release(tasks()), release(tasks()), [bad.clone()], "2026-12-28T10:00:00Z") is .Err(_) }
-    let served = update.Feed { build: "43", date: "2026-12-28T10:00:00Z", withdrawn: ["40", "42"], ..release(tasks()) }
+    let served = updater.Feed { build: "43", date: "2026-12-28T10:00:00Z", withdrawn: ["40", "42"], ..release(tasks()) }
     // Not after the feed it goes back to, nor after the one apps have read since.
     for date in ["2026-12-27T10:00:00Z", "2026-12-28T09:59:59Z", "2026-12-28T10:00:00Z"] { assert taken_back(release(tasks()), served, ["43"], date) is .Err(_) }
     // What was taken back already stays so.
@@ -383,21 +383,21 @@ test "a wrong name gets the nearest there is, and a strange one none" {
 
 test "a library is refused with the whole line that adds it, and what was asked for beside it" {
     let lines: Vec<str> = [
-        "component button button.blood Six kinds", "package md blood - - Blood's own", "package flow kit Fs - small files",
-        "package keys kit - window,ffi,callback:keys_named shortcuts", "package route kit - - screens", "package prim kit - window,after:keys behaviour", "package probe kit - test,window,after:keys tests",
+        "component button button.blood Six kinds", "package md blood - - Blood's own", "package async kit Fs - loads",
+        "package hotkeys kit - window,ffi,callback:hotkeys_named shortcuts", "package router kit - - screens", "package prim kit - window,after:hotkeys behaviour", "package testing kit - test,window,after:hotkeys tests",
     ]
     let kit = Kit { files: [], index: lines.map(|l| l.split(" ")) }
     let from = Source { url: "https://example.com/kit", rev: "abc", path: "" }
     let add = "blood pkg add https://example.com/kit --path="
-    let keys = "${add}keys --rev=abc --allow-ffi --allow-callback=keys_named"
+    let keys = "${add}hotkeys --rev=abc --allow-ffi --allow-callback=hotkeys_named"
     let ui = "deps: [Dep { name: \"ui\", source: .Blood }]"
     for (line, manifest, next) in [
-        ("add route", "", "${add}route --rev=abc"),
-        ("add flow", "", "${add}flow --rev=abc --caps=Fs"),
-        ("add probe", ui.clone(), "$keys && ${add}probe --rev=abc --test"),
+        ("add router", "", "${add}router --rev=abc"),
+        ("add async", "", "${add}async --rev=abc --caps=Fs"),
+        ("add testing", ui.clone(), "$keys && ${add}testing --rev=abc --test"),
         ("add prim", "", "$ADD_UI && $keys && ${add}prim --rev=abc"),
-        ("add button route", ui, "${add}route --rev=abc && marrow add button"),
-        ("add route", "deps: [Dep { name: \"route\" }]", "nothing: package.blood has it already"),
+        ("add button router", ui, "${add}router --rev=abc && marrow add button"),
+        ("add router", "deps: [Dep { name: \"router\" }]", "nothing: package.blood has it already"),
     ] {
         let stop = by_blood(kit, asked_for(kit, line.split(" "))?, manifest, from)
         assert stop.next == next && stop.code == 2 && stop.why.contains(" is a library, ")

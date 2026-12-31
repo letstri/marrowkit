@@ -1,5 +1,6 @@
 import { items, type Item } from "./blood.ts"
-import { sources, there } from "./files.ts"
+import { read, sources, there } from "./files.ts"
+import { blocks, relink } from "./markdown.ts"
 import { add, dep, draws, first, OFFERED, repo, whole } from "./layers.ts"
 import { h, type Block, type Page } from "./page.ts"
 import { listed, reference } from "./reference.ts"
@@ -19,6 +20,9 @@ const document = (name: string) => `docs/${name.toUpperCase()}.md`
 /** Why the command that adds a library is long. */
 const LONG = "The line is long because Blood has no package registry yet: copy it. One a component brought is in the app already, and needs nothing."
 
+/** What to take and what there is not, as a new app's AGENTS.md says it: the one text is marrow's. */
+export const map = /^priv const MAP: str = r#"([\s\S]*?)"#$/m.exec(read("marrow/map.blood"))![1].trim()
+
 /** What a package's page takes: how an app gets the package, and the way to all it has. */
 export const parts: Record<string, () => Block[]> = {
   ...Object.fromEntries(OFFERED.flatMap((name) => [
@@ -26,6 +30,7 @@ export const parts: Record<string, () => Block[]> = {
     [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],
     [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.${there(document(name)) ? `\n- [Its document on GitHub](${repo}/blob/main/${document(name)}): how it is made, and what an app with a loop of its own needs of it.` : ""}` }]],
   ])),
+  map: () => blocks(relink(map, "marrow/map.blood"), "marrow/map.blood", true),
   "every field": () => { const all = fields("App"); return [listed(all, [all[0]])] },
 }
 

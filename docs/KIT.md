@@ -128,7 +128,7 @@ fn draw(_a: (), mut v: ui.View<Msg>, t: Theme, r: prim.Root) {
 
 pub fn main() -> u8 {
     provide { Desktop, std.sys.Host } {
-        let kept = flow.Kept { dir: "/tmp/marrowkit-look" }
+        let kept = native.Kept { dir: "/tmp/marrowkit-look" }
         let was = match kept.read("scheme") {
             "light" => Scheme.Light,
             "dark" => Scheme.Dark,

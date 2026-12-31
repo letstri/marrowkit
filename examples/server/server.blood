@@ -1,0 +1,45 @@
+namespace server
+
+// A question asked of a server, with Blood's own `http`: the whole of it, for a program with no window. No test opens a network.
+
+// sample: server
+/// What the server says of a repository. Blood reads it from the JSON by these names, and lets the rest be.
+@derive(std.Json, Eq, Show)
+pub struct Repo { full_name: str, stargazers_count: u64 }
+
+/// Asks for one. What fails is told, and asked again where that may help: no network, a server that is busy.
+pub fn fetch(name: str) -> Result<Repo, async.Failed> needs { http.Client } {
+    let ask = http.ClientRequest.get("https://api.github.com/repos/$name")
+    try { .Ok(http.Client.execute(ask)?.filter_status_ok()?.json<Repo>()?) } catch {
+        bad => .Err(async.Failed { why: "The server did not answer: $bad", again: bad.is_retryable() }),
+    }
+}
+
+/// The pool's worker. The client is made on the thread that asks.
+pub fn repo(job: async.Job<str, Repo>) -> Result<Repo, async.Failed> needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } {
+    provide { http.DnsLookup, tls.Unaudited, http.ClientFetch(http.ClientFetchConfig.default()) } { fetch(job.key) }
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let data = async.Cache<str, Repo> {}
+        let pool = async.Pool<str, Repo> {}
+        data.want("anomalyco/blood", 1)
+        pool.wait(mut data, 1) { move job => job.run(repo) }
+        pool.close()
+        let said = if data.get("anomalyco/blood") is .Some(it) { "${it.full_name} has ${it.stargazers_count} stars" } else { data.state("anomalyco/blood").error }
+        std.sys.Stdio.write_out("$said\n")?
+    }
+}
+// end
+
+// sample: server_test
+test "a repository is read from what the server says, and a refusal is told" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/repos/ada/engine", 200, "{\"full_name\": \"ada/engine\", \"stargazers_count\": 5, \"private\": false}")
+        http.ClientStubCtrl.on_get("/repos/ada/none", 404, "{}")
+        assert fetch("ada/engine") is .Ok(it) && it.stargazers_count == 5
+        assert fetch("ada/none") is .Err(bad) && !bad.again
+    }
+}
+// end

@@ -70,7 +70,7 @@ function Setup {
   Get-Command clang, lld-link | Select-Object Source | Out-Host
 }
 
-$libraries = 'route', 'flow', 'async', 'form', 'valid', 'keys', 'chrome', 'edit', 'prim', 'probe', 'snap', 'native', 'update', 'marrow', 'all'
+$libraries = 'router', 'async', 'form', 'hotkeys', 'chrome', 'edit', 'prim', 'testing', 'snap', 'native', 'updater', 'marrow', 'all'
 
 function Libraries {
   Step 'fetch' { blood pkg fetch }
@@ -139,7 +139,7 @@ Package {
     entry: "boot.main"
     toolchain: "$pinned"
     deps: [Dep { name: "marrow", source: .Git { url: "https://github.com/$env:GITHUB_REPOSITORY", rev: "$env:GITHUB_SHA", path: "marrow" }, $caps }]
-    grants: [Grant { via: ["marrow", "update"], source: .Git { url: "https://github.com/$env:GITHUB_REPOSITORY", path: "update" }, $caps }]
+    grants: [Grant { via: ["marrow", "updater"], source: .Git { url: "https://github.com/$env:GITHUB_REPOSITORY", path: "updater" }, $caps }]
 }
 "@ | Set-Content (Join-Path $boot 'package.blood')
   "namespace boot`n`npub fn main() -> u8 {`n    provide { std.sys.Host } { marrow.outside() }`n}`n" | Set-Content -NoNewline (Join-Path $boot 'main.blood')

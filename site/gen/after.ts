@@ -31,7 +31,7 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name) !== inner.has(name.split(".")[0]), said.has(name) ? `${f}: ${name} is only the kit's own, and is on a page` : `${f}: ${name} is on no page`)
-for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap", "chrome"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
+for (const [, name] of read("workspace.blood").split("grants:")[0].matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap", "chrome"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
 // A component's page names the file `marrow add` says it is in.
 const index = contents().get("index")!.toString()
 for (const [, name, file] of index.matchAll(/^component (\w+) (\S+)/gm)) must(twin.get("/components/" + name.replaceAll("_", "-"))?.includes(`It is \`kit/${file}\``), `${name}: its page does not say that it is kit/${file}`)
@@ -42,11 +42,11 @@ for (const f of sources("kit", ...PACKAGES, "marrow")) for (const i of items(f))
   must(new Set(words).size === words.length, `${f}: two of what ${i.name} takes have the same words`)
 }
 
-// The list of all a package has goes by the name code calls it. Every other page's title is words with a capital, and a library's
-// page says what code calls it.
+// The list of all a package has goes by the name code calls it. Every other page's title is words with a capital. A library has one
+// name: its page's title is what code calls it.
 for (const { path, title } of pages) if (path.endsWith("/all")) must(title === path.split("/")[2] + " reference", `${path}: "${title}" is not its package's name`)
 else must(/^\p{Lu}/u.test(title) && !/[`_]/.test(title), `${path}: "${title}" is a name of code, or begins with no capital`)
-for (const { path, code } of pages) if (code && (/^\/packages\/\w+$/.test(path) || path === "/system")) must(twin.get(path)!.includes(`In code this package is \`${code}\``), `${path} does not say what code calls it`)
+for (const { path, title, code } of pages) if (code && (/^\/packages\/\w+$/.test(path) || path === "/system" || path === "/marrow")) must(title.toLowerCase() === code, `${path}: "${title}" is a second name for ${code}`)
 
 // A page is behind one door and in one group. The bar marks that door on it, the list beside it is that door's alone, and the
 // bar's panels, with no script, are links to each door.
@@ -71,9 +71,9 @@ must(/^[0-9a-f]{40}$/.test(REV), `a library's line names no commit ("${REV}"): b
 for (const [p, t] of twin) for (const [, rev] of t.matchAll(/^blood pkg add https:\S+ --path=\w+ (\S+)/gm)) must(rev === `--rev=${REV}`, `${p}: a library's line names ${rev}, not the one commit`)
 
 // `marrow add` brings components alone, and marrow has no command for packages: a library comes by Blood's own, wherever a page, its
-// Markdown, the search or llms.txt says how.
+// Markdown, the search or llms.txt says how. A page's words in the search are each there once, so they are no sentence to read.
 const libraries = ["marrow", ...PACKAGES]
-for (const [from, said] of [...[...html].map(([p, t]) => [p, t.replace(/<[^>]+>/g, "")]), ...[...twin].map(([p, t]) => [p + ".md", t]), ["/llms.txt", text("/llms.txt")], ["/search.json", text("/search.json")]]) {
+for (const [from, said] of [...[...html].map(([p, t]) => [p, t.replace(/<[^>]+>/g, "")]), ...[...twin].map(([p, t]) => [p + ".md", t]), ["/llms.txt", text("/llms.txt")], ["/search.json", text("/search.json").replace(/"x":"[^"]*"/g, "")]]) {
   must(!/marrow pkg\b/.test(said), `${from}: "marrow pkg": packages are Blood's, by blood pkg`)
   for (const [, names] of said.matchAll(new RegExp(`${ADD}((?: [a-z][\\w-]*)+)`, "g"))) for (const n of names.trim().split(" ")) must(!libraries.includes(n), `${from}: "${ADD} ${n}", and ${n} is a library: it comes by blood pkg add`)
 }
@@ -120,9 +120,9 @@ const lead = (from: string, to: string) => {
 }
 for (const [path, t] of html) for (const m of t.replace(/<script[\s\S]*?<\/script>/g, "").matchAll(/ (?:href|src|content)="((?:\/|#|https?:)[^"]*)"/g)) lead(path, m[1])
 for (const [path, t] of twin) for (const m of t.replace(/^(`{3,})[\s\S]*?^\1$/gm, "").replace(/`[^`\n]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)) lead(path, m[1])
-// The host in production is told the same by site/vercel.json.
+// The host in production is told the same by site/vercel.json. What followed a name that changed follows the new one.
 const told = JSON.parse(read("site/vercel.json")) as { redirects: { source: string; destination: string }[]; headers: { headers: { key: string; value: string }[] }[] }
-for (const r of told.redirects) { must(paths.has(r.destination), `vercel.json: ${r.source} is sent to ${r.destination}, which is no page`); must(!paths.has(r.source), `vercel.json: ${r.source} is a page, and is sent away`) }
+for (const r of told.redirects) { must(paths.has(r.destination.replace(/\/:rest\*$/, "")), `vercel.json: ${r.source} is sent to ${r.destination}, which is no page`); must(!paths.has(r.source), `vercel.json: ${r.source} is a page, and is sent away`) }
 must(JSON.stringify(told.headers[0].headers.map((h) => [h.key, h.value])) === JSON.stringify(Object.entries(HEADERS)), "vercel.json: its headers are not host.ts's")
 
 // No page gives a command that would fetch nothing.

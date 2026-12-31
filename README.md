@@ -11,15 +11,15 @@ blood run
 ./marrow build
 ```
 
-- **Build.** [Components](kit): unstyled primitives, whose look is yours. [Router](route): screens with addresses, and the way back.
-  [Async](async): what an app loads, beside the window. [Data](flow): the small files it keeps.
+- **Build.** [Components](kit): unstyled primitives, whose look is yours. [Router](router): screens with addresses, and the way back.
+  [Async](async): what an app loads, beside the window.
   [Form](form): each error at the right time.
-  [Valid](valid): what is wrong with a value, in words and typed. [Hotkeys](keys): shortcuts, right on every keyboard layout.
+  [Hotkeys](hotkeys): shortcuts, right on every keyboard layout.
 - **The system.** [Native](native): menus, notifications, secrets, files.
-- **Test.** [Testing](probe): press, type and read a window with none open.
-- **Ship.** [CLI](marrow): starts an app, builds it, signs it. [MarrowKit Release](https://release.marrowkit.com): the same from a page.
-- **Keep it up to date.** [Updater](update): an app that updates itself.
+- **Test.** [Testing](testing): press, type and read a window with none open.
+- **Ship.** [Marrow](marrow): starts an app, builds it, signs it. [MarrowKit Release](https://release.marrowkit.com): the same from a page.
+- **Keep it up to date.** [Updater](updater): an app that updates itself.
 
-For macOS 15 or newer on Apple silicon and for Linux. Windows is early: [what works there](docs/SHIPPING.md#windows).
+For macOS 15 or newer on Apple silicon and for Linux. On Windows: [what works there](docs/SHIPPING.md#windows).
 
 [Documentation](https://marrowkit.com) · [Every component in one window](examples/everything) · [What is known to be missing](docs/PACKAGES.md#known-limits) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE), with [what it carries of others](THIRD_PARTY_NOTICES.md)

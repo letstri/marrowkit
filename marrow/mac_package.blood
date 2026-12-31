@@ -63,7 +63,7 @@ priv fn make_disk_image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.F
     if app.dmg.background.is_empty() {
         write_ds_store(app, c, "", stage)?
         for w in ["-format", "UDZO", to.clone()] { make.push(w.clone()) }
-        let _ = sh(make, "")?
+        create_image(make)?
         return
     }
     let _ = sh(["mkdir", "-p", "${stage}/.background"], "")?
@@ -74,7 +74,7 @@ priv fn make_disk_image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.F
     let draft = "${c.dist}/.marrow/draft.dmg"
     let at = "${c.dist}/.marrow/volume"
     for w in ["-format", "UDRW", draft.clone()] { make.push(w.clone()) }
-    let _ = sh(make, "")?
+    create_image(make)?
     let _ = sh(["mkdir", "-p", at.clone()], "")?
     let _ = sh(["hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", at.clone(), draft.clone()], "")?
     let laid = try {
@@ -92,6 +92,19 @@ priv fn make_disk_image(app: App, c: Ctx, stage: str, to: str) needs { std.sys.F
     if !laid.is_empty() { fail Stop { why: laid } }
     let _ = sh(["hdiutil", "convert", "-quiet", draft.clone(), "-format", "UDZO", "-ov", "-o", to.clone()], "")?
     let _ = sh(["rm", "-f", draft], "")?
+}
+
+/// Runs `make`, which creates a disk image, up to three times: macOS now and then says "Resource busy"
+/// while something else still looks at the new volume, and the same line passes a moment later.
+priv fn create_image(make: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    for left in [2u64, 1, 0] {
+        try {
+            let _ = sh(make.clone(), "")?
+            return
+        } catch { Stop { why, code, next, cause, kind, problems } => if left == 0 { fail Stop { why, code, next, cause, kind, problems } } }
+        say("  the disk image was not made; trying again")
+        let _ = sh(["sleep", "3"], "")?
+    }
 }
 
 /// Writes the window's .DS_Store into `folder`. `picture` is the alias of the background picture

@@ -162,7 +162,7 @@ priv fn signature(
     let _ = sh(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", path.clone(), "-in", "${work}/words", "-out", "${work}/signature"], "")?
     let raw = try { std.sys.Fs.read("${work}/signature")? } catch { std.sys.IoError { .. } => fail Stop { why: "openssl gave no signature" } }
     let s = std.enc.base64_str(raw, std.enc.Base64.Standard)
-    if !update.signed_by(app.linux.key, update.Signed { words: words.clone(), signature: s.clone() }, work) {
+    if !updater.signed_by(app.linux.key, updater.Signed { words: words.clone(), signature: s.clone() }, work) {
         fail Stop {
             why: "${path} is not the key ship.blood names, so no installed app would believe what it signs",
             code: 2,
@@ -209,7 +209,7 @@ priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Proce
         }
         let path = "${c.dist}/${feed_name(app, named)}"
         if !exists(path) { continue }
-        let f = match update.read_feed(read(path)?) {
+        let f = match updater.read_feed(read(path)?) {
             .Ok(f) => f,
             .Err(why) => fail Stop { why: "${path} is not a feed: ${why}", code: 2 },
         }
@@ -234,9 +234,9 @@ priv fn sign_linux(app: App, c: Ctx, key: str) needs { std.sys.Fs, std.sys.Proce
         let whole = feed_of(app, of, f.date, files)
         for n in STEPS {
             let step = "${c.dist}/${step_name(app, of, n)}"
-            if exists(step) { issue(app, c, key, update.Feed { rollout: n, notes: f.notes.clone(), ..whole.clone() }, step)? }
+            if exists(step) { issue(app, c, key, updater.Feed { rollout: n, notes: f.notes.clone(), ..whole.clone() }, step)? }
         }
-        issue(app, c, key, update.Feed {
+        issue(app, c, key, updater.Feed {
             rollout: f.rollout,
             notes: f.notes.clone(),
             withdrawn: f.withdrawn.clone(),
@@ -257,17 +257,17 @@ priv fn sealed(
     path: str,
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let size = number(capture(["stat", "-c", "%s", path.clone()], ""))
-    if size > update.SEAL && update.read_seal(capture(["tail", "-c", "${update.SEAL}", path.clone()], "")) is .Some(_) {
-        size -= update.SEAL
+    if size > updater.SEAL && updater.read_seal(capture(["tail", "-c", "${updater.SEAL}", path.clone()], "")) is .Some(_) {
+        size -= updater.SEAL
         let _ = sh(["truncate", "-s", "${size}", path.clone()], "")?
     }
     let sum = sh(["sha256sum", path.clone()], "")?
-    let seal = update.Seal { id: app.id.clone(), version: f.version.clone(), build: f.build.clone() }
-    seal.signature = signature(app, c, key, update.app_words(seal, sum[0..64].clone()))?
-    let text = update.seal_text(seal)
+    let seal = updater.Seal { id: app.id.clone(), version: f.version.clone(), build: f.build.clone() }
+    seal.signature = signature(app, c, key, updater.app_words(seal, sum[0..64].clone()))?
+    let text = updater.seal_text(seal)
     if text.is_empty() { fail Stop { why: "the id and the version are too long to be signed", code: 2 } }
     let work = "${c.dist}/.marrow/sign"
     write_file("${work}/seal", text)?
     let _ = sh(["sh", "-c", "cat \"$$0\" >> \"$$1\"", "${work}/seal", path.clone()], "")?
-    if update.sealed_by(app.linux.key, path, work) is .None { fail Stop { why: "${path} does not prove as it was signed" } }
+    if updater.sealed_by(app.linux.key, path, work) is .None { fail Stop { why: "${path} does not prove as it was signed" } }
 }

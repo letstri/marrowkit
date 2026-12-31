@@ -1,0 +1,85 @@
+namespace router
+
+/// The search params of an address (its query string): keys and values in the order written.
+///
+/// A key can appear more than once.
+@derive(Eq, Show)
+pub struct Search { priv list: Vec<(str, str)> = [] }
+
+/// No search params.
+pub fn Search.new() -> Search { Search {} }
+
+/// Parses a query string such as "tab=files&q=a+b", with or without the leading "?".
+///
+/// Keys and values are decoded, and "+" is a space. A key with no "=" has an empty value. Empty
+/// fields are skipped. Returns `.None` when an escape is malformed or the decoded bytes are not UTF-8.
+fn Search.parse(query: str) -> Option<Search> {
+    let out = Search {}
+    let first = true
+    for field in query.split("&") {
+        // If the caller left the "?" on, it is the first byte of the first field.
+        let from: u64 = if first && field.starts_with("?") { 1 } else { 0 }
+        first = false
+        if field.len() == from { continue }
+        let cut = index_of(field, "=")
+        let key = form_decoded(field[from..cut])?
+        let value = if cut < field.len() { form_decoded(field[cut + 1..field.len()])? } else { "" }
+        out.list.push((key, value))
+    }
+    .Some(out)
+}
+
+/// Decodes one key or value as a form field ("+" is a space), or `.None` when it is malformed.
+priv fn form_decoded(raw: str) -> Option<str> {
+    let out = ""
+    try { std.url.decode_component(raw, mut out)? } catch { std.Malformed { .. } => return .None }
+    .Some(out)
+}
+
+/// The query string for these params, without "?". No params give "".
+///
+/// Every key and value is percent-encoded (a space is "%20"), in order, so `parse` returns them again.
+fn Search.encode(s: Search) -> str {
+    let out = ""
+    for kv in s.list {
+        if !out.is_empty() { out.push("&") }
+        std.url.encode_component(mut out, kv.0)
+        out.push("=")
+        std.url.encode_component(mut out, kv.1)
+    }
+    out
+}
+
+/// The first value of a key.
+pub fn Search.get(s: Search, key: str) -> Option<str> {
+    for kv in s.list { if kv.0 == key { return .Some(kv.1.clone()) } }
+    .None
+}
+
+/// Every value of a key, in order.
+fn Search.all(s: Search, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for kv in s.list { if kv.0 == key { out.push(kv.1.clone()) } }
+    out
+}
+
+/// The first value of a key as a whole number, or none when it is missing or is not one.
+fn Search.u64(s: Search, key: str) -> Option<u64> { number(s.get(key)?) }
+
+/// Returns these params with `key` set to `value` only, placed after the others.
+pub fn Search.with(move s: Search, key: str, value: str) -> Search {
+    let kept = s.list.filter(|kv| kv.0 != key)
+    kept.push((key.clone(), value.clone()))
+    Search { list: kept }
+}
+
+/// Returns these params without `key`.
+fn Search.without(move s: Search, key: str) -> Search {
+    Search { list: s.list.filter(|kv| kv.0 != key) }
+}
+
+/// Whether there are no params.
+fn Search.is_empty(s: Search) -> bool { s.list.is_empty() }
+
+/// The number of params, counting a repeated key each time.
+fn Search.len(s: Search) -> u64 { s.list.len() }

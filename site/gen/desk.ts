@@ -26,7 +26,7 @@ type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: S
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
-const PACKAGES = ["route", "async", "edit", "keys", "chrome", "prim", "probe", "snap"]
+const PACKAGES = ["router", "async", "edit", "hotkeys", "chrome", "prim", "testing", "snap"]
 /** The steps of the path whose app its pages show. */
 const STEPS = ["3-components", "6-screens"]
 /** The widest frame that stands on a page with nothing to scroll. */
@@ -52,14 +52,16 @@ export function draw(): Drawn {
   for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") && !/\/(dist|ship\.blood)$/.test(at) })
   writeFileSync(join(tree, "workspace.blood"), `Workspace {\n    members: ${JSON.stringify([...PACKAGES, "examples/tasks"])}\n    ${/toolchain: "[^"]+"/.exec(read("workspace.blood"))![0]}\n}\n`)
   cpSync(join(root, "package.lock"), join(tree, "package.lock"))
-  // The app as it is but for its window and what ships it; probe, which only its tests need, is a dependency here.
+  // The app as it is but for its window and what ships it; testing, which only its tests need, is a dependency here.
   for (const f of files("site/desk")) cpSync(join(root, f), join(app, f.split("/").at(-1)!))
-  writeFileSync(join(app, "package.blood"), read("examples/tasks/package.blood").replace(/ *test_deps: .*\n/, "").replace(/ *Dep \{ name: "(marrow|native|update)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "probe" }'))
+  writeFileSync(join(app, "package.blood"), read("examples/tasks/package.blood").replace(/ *test_deps: .*\n/, "").replace(/ *Dep \{ name: "(marrow|native|updater)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "testing" }'))
   const names = [...read("site/desk/shown.blood").matchAll(/^ +"([a-z-]+)" => (?:show|part)_/gm)].map((m) => m[1])
   const asked = Object.entries(keys).flatMap(([name, rows]) => rows.map((r) => ({ name, ...r })))
   mkdirSync(out, { recursive: true })
   const [from, to] = [join(out, "asked.json"), join(out, "answered.json")]
   writeFileSync(from, JSON.stringify({ frames: names, keys: asked.map(({ name, keys }) => ({ name, keys })) }))
+  // Its lock is the repository's, less what no package here names.
+  execFileSync("blood", ["pkg", "lock", "--offline"], { cwd: tree, stdio: ["ignore", "ignore", "inherit"] })
   execFileSync("blood", ["run", "examples/tasks", "--", from, to], { cwd: tree, stdio: ["ignore", "ignore", "inherit"] })
   const a = JSON.parse(readFileSync(to, "utf8")) as { inks: Ink[]; frames: (Frame & { stops: boolean })[]; sent: string[][] } & States
 
@@ -114,7 +116,7 @@ export function opened(tree: string, sizes: number[] = []) {
     for (const f of ["site/desk/geist_text.blood", "site/desk-templates/shot.blood"]) writeFileSync(join(app, f.split("/").at(-1)!), read(f).replace(/^namespace \w+/, "namespace " + pkg))
     for (const f of ["main_tests.blood", "ship.blood"]) rmSync(join(app, f))
     const said = join(app, "package.blood")
-    writeFileSync(said, readFileSync(said, "utf8").replace(/ *test_deps: [^\]]*\]\n/, "").replace(/ *Dep \{ name: "(marrow|native|update)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "probe" }\n        Dep { name: "snap" }'))
+    writeFileSync(said, readFileSync(said, "utf8").replace(/ *test_deps: [^\]]*\]\n/, "").replace(/ *Dep \{ name: "(marrow|native|updater)".* \}\n/g, "").replace("deps: [", 'deps: [\n        Dep { name: "testing" }\n        Dep { name: "snap" }'))
     const [, w, h] = /\brun(?:_each)?\("My app", (\d+)\.0, (\d+)\.0/.exec(source)!
     execFileSync("blood", ["run", name, "--", to, ...(sizes.length ? sizes.map(String) : [String(Math.min(Number(w), PAGE_W)), h])], { cwd: tree, stdio: ["ignore", "ignore", "inherit"] })
     return { name, shots: JSON.parse(readFileSync(to, "utf8")) as { w: number; h: number; light: string; dark: string }[] }
