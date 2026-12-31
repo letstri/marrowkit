@@ -39,7 +39,7 @@ pub fn main() -> u8 {
 - `wait_ms(now, most)` is how long the loop may sleep, a minute at most, so a loop whose timer stood still through a sleep
   looks again soon after waking. `close()` as the app quits: a download is gone on with next time.
 - **A new build is watched from `asked()` on**, by a process of its own: one that ends before it is well is replaced by the one before,
-  which opens again. A start with words after the program's name, and on a Mac one in a terminal, may end as it likes. On Windows it is watched from `Updates.open` on.
+  which opens again. A start with words after the program's name, and on a Mac one in a terminal, may end as it likes.
 - When a build falls and the one before it was changed meanwhile, or the app itself was, nothing is started, and since no app is left
   to say so a window of the system's own does.
 - A new build is well once its loop has run for five seconds, or when it quits in good order; `well()` says so sooner.

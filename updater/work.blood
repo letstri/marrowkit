@@ -65,18 +65,16 @@ priv fn as_role() -> bool needs { std.sys.Env } { (std.sys.Env.arg(0) ?? "") == 
 
 /// Starts the role `first` when a swap left the file "first", which says how the app is opened. Every
 /// start of the app comes by here, so what is asked first is one file. On a Mac only an app that the
-/// system opened is watched: the same program in a terminal may end as it likes. On Windows the
-/// program lies in the folder that would have to move, so there `look` watches, from its copy aside.
+/// system opened is watched: the same program in a terminal may end as it likes.
 priv fn watched_from_here() needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    if windows() { return }
-    let (bundle, _) = place() ?? return
-    let program = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return }
-    let id = if linux() { (about_of(program) ?? return).id } else { id_in(text_of("${bundle}/Contents/Info.plist", 1048576)) }
+    let (bundle, start) = place() ?? return
+    let program = if windows() { start } else { try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => return } }
+    let id = if by_key() { (about(program, bundle) ?? return).id } else { id_in(text_of("${bundle}/Contents/Info.plist", 1048576)) }
     if !made_of(id, ".-") || !id.contains(".") || id.contains("..") { return }
     let how = text_of("${data_of(id)}/first", 64)
     if how.is_empty() { return }
     let pid = "${std.sys.Process.pid()}"
-    if !linux() && ran(["/bin/ps", "-o", "ppid=", "-p", pid.clone()]).1.trim() != "1" { return }
+    if !by_key() && ran(["/bin/ps", "-o", "ppid=", "-p", pid.clone()]).1.trim() != "1" { return }
     let cut = program.rfind("/") ?? return
     let cmd = command([if linux() { "${program[0..cut]}/start" } else { program.clone() }, WORD.clone(), "first", pid, "", how])
     cmd.env = .None
@@ -141,7 +139,12 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clo
     // the new build at once that it is on trial.
     let first = (role == "look" || role == "first") && journal(h) is .Some(j) && own(h, j)
     if role == "first" && !first { return 0 }
-    let .Some(held) = lock_for(h, first) else {
+    if windows() && role == "first" && aside_for().is_empty() {
+        // It runs from the folder that may have to move, so it does not even wait for the lock here.
+        let _ = aside(h, role, pid, how)
+        return 0
+    }
+    let .Some(held) = lock_for(h, first, pid) else {
         // The app has quit so that it could be restarted, so restart it as it is.
         if comes_back { resume(h, how, false) }
         return 0
@@ -170,14 +173,19 @@ priv fn lock(h: Here, name: str, ms: i64) -> Option<std.sys.Fs.Lock> needs { std
 
 /// The lock of the folder. A build on its `first` start tells the app so before it waits: a watcher
 /// may hold the lock until that start went well. `.None` when nothing of the start is left to watch.
-priv fn lock_for(h: Here, first: bool) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+priv fn lock_for(h: Here, first: bool, pid: u64) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     if !first { return lock(h, "lock", PATIENCE) }
     if move lock(h, "lock", 0) is .Some(l) { return .Some(move l) }
     let _ = tell(Told { what: "trial" })
     // A swap made as the app quit has no watcher: it holds the lock for a moment, then this start is watched from here.
-    if move lock(h, "lock", PATIENCE) is .Some(l) {
-        if journal(h) is .Some(j) && own(h, j) { return .Some(move l) }
-        l.release()
+    for _ in 0..PATIENCE / 200 {
+        if move lock(h, "lock", 200) is .Some(l) {
+            if journal(h) is .Some(j) && own(h, j) { return .Some(move l) }
+            l.release()
+            return .None
+        }
+        // On Windows the app's folder cannot be swapped back while this runs from it.
+        if windows() && aside_for().is_empty() && !alive(pid) { return .None }
     }
     .None
 }

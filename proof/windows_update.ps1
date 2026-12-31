@@ -79,7 +79,7 @@ function Update {
     $how | Set-Content (Join-Path $at 'behaviour') -NoNewline
     Step "release $version, build $number, which is $how" { blood run stand.ship.main -- build --build-number $number --dist ($dist -replace '\\', '/') --key ($key -replace '\\', '/'); Get-ChildItem $dist | ForEach-Object { '{0,9} {1}' -f $_.Length, $_.Name } } $at 15
   }
-  Release '41' '0.1.0'; Release '42' '0.1.1'; Release '43' '0.1.2' 'crash'; Release '44' '0.1.3'
+  Release '41' '0.1.0'; Release '42' '0.1.1'; Release '43' '0.1.2' 'crash'; Release '48' '0.1.2' 'fall'; Release '44' '0.1.3'
   Step 'the zip has every file by its name' {
     $from = Join-Path $env:RUNNER_TEMP 'stand-41'; $into = Join-Path $env:RUNNER_TEMP 'stand-read'
     New-Item -ItemType Directory -Force $into | Out-Null; $zip = (Get-Item "$from/*.zip").FullName
@@ -87,7 +87,7 @@ function Update {
     $names = { param($top) (Get-ChildItem (Join-Path $top 'Stand In') -Recurse -File -Force | ForEach-Object { $_.FullName.Substring("$top".Length) } | Sort-Object) -join "`n" }
     Is 'its files' (& $names $into) (& $names $from)
   }
-  $of = @{}; foreach ($n in 41..44) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
+  $of = @{}; foreach ($n in 41, 42, 43, 44, 48) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
   $feed = 'latest-windows-x64.json'
   $net = Start-Process node -ArgumentList (Join-Path $root 'proof/windows_host.ts'), $served, $port -PassThru -WindowStyle Hidden
   $setup = { param($n) (Get-ChildItem $of[$n] -Filter *.exe | Select-Object -First 1).FullName }
@@ -135,6 +135,20 @@ function Update {
     Serve $of['43']; Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.2 is ready'; Do-Word 'restart'; Says '0.1.2 starts'
     Until 'the one before is there again' { (Build-Of) -eq 42 }; Says 'Version 0.1.2 did not start well'; Settled
     Do-Word 'check'; Says 'did not start well here, so it is not tried again'; Quit-App
+  }
+  # Nobody of the old build is there to watch then: the new one does it itself, from its first line on.
+  foreach ($n in '43', '48') {
+    Step "taken as the app is quit, build $n ends $(if ($n -eq '43') { 'at its first line' } else { 'once its updates are open' }), and the one before is back" {
+      # What failed before is forgotten, since this is the same version again.
+      Afresh; Remove-Item "$up/kept" -ErrorAction Ignore
+      Serve $of[$n]; Open-App; Says '0.1.1 starts'; Do-Word 'check'; Says 'Version 0.1.2 is ready'; Quit-App
+      Is 'the quit takes it' (Build-Of) $n; Is 'and starts nothing' ((Stood) -like '*0.1.2 starts*') 'False'
+      Start-Process (Join-Path $current 'stand.exe') -ArgumentList '--where' -Wait; Start-Sleep 3
+      Is 'its program with a word is no start of the app' (Build-Of) $n; Is 'and nothing runs' (@(Get-Process stand -ErrorAction Ignore).Count) 0
+      $from = Get-Date; Open-App; Says 'Version 0.1.2 did not start well, so this one is back'; "after $([int]((Get-Date) - $from).TotalSeconds) s"
+      Is 'build' (Build-Of) 42; Settled; Is 'it was started once' (([regex]::Matches((Stood), '0\.1\.2 starts')).Count) 1
+      Do-Word 'check'; Says 'did not start well here, so it is not tried again'; Quit-App; Is 'and it stays' (Build-Of) 42
+    }
   }
   Step 'a file that is held changes nothing' {
     Serve $of['44']; Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.3 is ready'
