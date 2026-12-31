@@ -209,6 +209,7 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
     // What components that keep their own state said of their nodes (`held_ids`).
     let parts: Vec<HeldParts> = []
     r.wake = 0
+    r.amiss = r.amiss.filter(|a| a.1)
     r.hovers = []
     r.triggers = []
     for mk in d.marks {
@@ -249,7 +250,7 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
         r.held[i].panel = id
         if digit < HELD_KINDS.len() { r.held[i].kind = HELD_KINDS[digit] }
         seen.push(name.clone())
-        if cut_by(scene, id) is .Some(by) { r.fault("the popup \"${name}\" is declared inside ${by}, which cuts it: declare its panel outside") }
+        if cut_by(scene, id) is .Some(by) { r.fault("the popup \"${name}\" is declared inside ${by}, which cuts it: declare its panel outside", false) }
     }
     for i in 0..r.held.len() {
         r.held[i].missed = if seen.contains(r.held[i].name) { 0 } else { r.held[i].missed + 1 }
@@ -259,7 +260,7 @@ fn Root.held_layers<Msg: Rooted + std.Clone>(mut r: Root, scene: ui.Scene<Msg>) 
         r.held[i].subs = [s.2 for s in own]
     }
     for h in r.held {
-        if h.missed >= HELD_MISSES { r.fault("the popup \"${h.name}\" was opened, and no panel with that name is drawn") }
+        if h.missed >= HELD_MISSES { r.fault("the popup \"${h.name}\" was opened, and no panel with that name is drawn", true) }
     }
     r.held = [h.clone() for h in r.held if h.missed < HELD_MISSES]
     r.parts = move parts
@@ -486,9 +487,14 @@ priv fn cut_by<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<str> {
 
 /// Records a mistake of the app that would otherwise only show as something missing on screen.
 ///
-/// Each sentence is kept once. The entry that runs the app prints them; a test reads
+/// Each sentence is kept once in `Root.faults`, and in `Root.amiss` while it holds. The kit's `run` shows those, and writes
+/// each to the log; a test reads
 /// `Root.faults` and fails on any.
-fn Root.fault(mut r: Root, words: str) { if !r.faults.contains(words) { r.faults.push(words.clone()) } }
+/// `once`: it is over in the frame that finds it.
+fn Root.fault(mut r: Root, words: str, once: bool) {
+    if !r.faults.contains(words) { r.faults.push(words.clone()) }
+    if !r.amiss.any(|a| a.0 == words) { r.amiss.push((words.clone(), once)) }
+}
 
 /// The message that carries `m` to the held menu `name`.
 fn menu_msg<Msg: Rooted>(name: str, move m: MenuMsg) -> Msg { Rooted.root<Msg>(RootMsg.Menu { name: name.clone(), m }) }

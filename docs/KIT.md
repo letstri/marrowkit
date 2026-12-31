@@ -59,6 +59,8 @@ A component is made of its parts, and a part holds whatever you draw:
 
 Plain words in a part are `body_text`: they are in the size, face and place of the kit's own. A part finds its component by what it stands in: only the whole takes a name. What opens over the window is two halves by one
 key, the trigger in the page and the content after it, outside any scroll view: `ui` cannot draw a child anywhere but in its parent.
+A mistake in this is said in red over the window of an app run from its source, for as long as it holds. An installed
+app says it in its log alone.
 
 ## Values
 
