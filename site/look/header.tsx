@@ -41,10 +41,10 @@ export function Header({ brand, doors, here, path, link: Link, children }: Props
                       <NavigationMenuTrigger data-here={d.name === here || undefined}>{d.name}</NavigationMenuTrigger>
                       <NavigationMenuContent>
                         <ul className="menu-grid" style={{ "--cols": d.menu.cols } as CSSProperties}>
-                          {d.menu.links.map((l, i) => (
+                          {d.menu.links.map((l) => (
                             <li key={l.to}>
-                              <NavigationMenuLink render={<Link to={l.to} />} current={l.to === path}>
-                                <span aria-hidden className={l.mark ? "menu-icon" : "menu-icon count"}>{l.mark ? <Mark name={l.mark} /> : i + 1}</span>
+                              <NavigationMenuLink className={l.mark ? undefined : "plain"} render={<Link to={l.to} />} current={l.to === path}>
+                                {l.mark && <span aria-hidden className="menu-icon"><Mark name={l.mark} /></span>}
                                 <span><span className="menu-name">{l.name}</span>{l.line && <span className="menu-line">{l.line}</span>}</span>
                               </NavigationMenuLink>
                             </li>
