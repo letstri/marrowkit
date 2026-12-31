@@ -63,7 +63,9 @@ export const ADD = "marrow add"
     registry of packages yet, so it is the whole address; marrow has no command for it, since Blood has one. */
 /** The commit a library's line names, said here and nowhere else: the one marrow adds components at, so an app has one copy of each
     package. Until a marrow is out that pins a commit of its own, that is the commit the site is built of. */
-export const REV = process.env.MARROWKIT_REV || process.env.VERCEL_GIT_COMMIT_SHA || execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim()
+export const REV = process.env.MARROWKIT_REV || process.env.VERCEL_GIT_COMMIT_SHA || head()
+/** The commit this tree is at. A copy with no history has none to name, and says so: the build of the site refuses that (gen/after.ts). */
+function head(): string { try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch { return "<commit>" } }
 export function add(name: string): string {
   const said = line(name), caps = /caps: \[([^\]]*)\]/.exec(said)?.[1].replace(/[. ]/g, "")
   return [`blood pkg add ${url} --path=${name} --rev=${REV}`, caps && `--caps=${caps}`, said.includes("allow_ffi: true") && "--allow-ffi", ...[.../allow_callbacks: \[(.*?)\]/.exec(said)?.[1].matchAll(/"(\w+)"/g) ?? []].map((m) => `--allow-callback=${m[1]}`), name === "probe" && "--test"].filter(Boolean).join(" ")

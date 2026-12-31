@@ -5,7 +5,7 @@ import { HEADERS } from "../host.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
 import { items } from "./blood.ts"
-import { ADD, PACKAGES } from "./layers.ts"
+import { ADD, PACKAGES, REV } from "./layers.ts"
 import { homeOf } from "./packages.ts"
 import { anchors } from "./page.ts"
 import { taken } from "./props.ts"
@@ -56,6 +56,10 @@ for (const { path } of pages) {
   if (section) must(nav("side").map((a) => a.to).join() === section.groups.flatMap((g) => g.pages.filter((p) => !p.under).map((p) => p.path)).join(), `${path}: the list beside it is not that of ${section.name}`)
   if (section) must(nav("side").filter((a) => a.on).length === (under.has(path) && !path.endsWith("/all") ? 0 : 1), `${path}: the list beside it does not mark it`)
 }
+
+// A library's line names a commit, the same on every page: the one marrow pins.
+must(/^[0-9a-f]{40}$/.test(REV), `a library's line names no commit ("${REV}"): build in a clone, or say MARROWKIT_REV`)
+for (const [p, t] of twin) for (const [, rev] of t.matchAll(/^blood pkg add https:\S+ --path=\w+ (\S+)/gm)) must(rev === `--rev=${REV}`, `${p}: a library's line names ${rev}, not the one commit`)
 
 // `marrow add` brings components alone, and marrow has no command for packages: a library comes by Blood's own, wherever a page, its
 // Markdown, the search or llms.txt says how.
