@@ -1,0 +1,66 @@
+namespace async
+
+// The cache as rows of words, and what can be done to a question from outside: for Devtools, or a log of your own.
+
+/// Every question, a row each: itself, how its answer stands, and what can be asked of it (`asked`), parted by ", ".
+/// `now` is the turn's clock.
+///
+///     if dev.page("Async", a.data.told(turn.now)) is .Some((name, act)) { a.data.asked(name, act, turn.now) }
+pub fn Cache.told<K: std.Eq + std.Hash + std.Clone + std.Show, V>(c: Cache<K, V>, now: i64) -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = []
+    let turns = c.own.turns
+    c.own.meta.for_each { k, m =>
+        let had = if m.has { ", over an answer from ${ago(now - m.value_at)}" } else { "" }
+        let words = if m.out != 0 && m.started_at == 0 { "Waits its turn$had" }
+        else if m.out != 0 { "Loading for ${long(now - m.started_at)}$had" }
+        else if m.retry_at != 0 { "Failed, goes again in ${long(m.retry_at - now)}$had" }
+        else if !m.error.is_empty() { "Failed ${ago(now - m.failed_at)}: ${m.error}$had" }
+        else if !m.has { "Never answered" }
+        else if m.stale || now >= m.old_at() { "Stale, loaded ${ago(now - m.value_at)}" }
+        else { "Fresh, loaded ${ago(now - m.value_at)}" }
+        out.push(("$k", if m.wanted_in + 1 < turns { "$words. Not on screen" } else { words }, "Load again, Forget, Hold loading, Fail"))
+    }
+    out.sort_by({ a, b => a.0.cmp(b.0) })
+    out
+}
+
+/// Does what was asked of the question that `told` calls `name`. "Hold loading" drops the answer and has it load until it is
+/// loaded again; "Fail" has it fail at once. Neither goes to where the answer comes from.
+pub fn Cache.asked<K: std.Eq + std.Hash + std.Clone + std.Show, V>(mut c: Cache<K, V>, name: str, act: str, now: i64) {
+    let found: Option<K> = .None
+    c.own.meta.for_each { k, _m => if "$k" == name { found = .Some(k.clone()) } }
+    let .Some(k) = found else { return }
+    if act == "Forget" {
+        c.forget { x => x == k }
+        return
+    }
+    // An ask that is out is stopped first.
+    let m = c.meta_of(k)
+    if m.out != 0 { c.own.stops.push(m.out) }
+    m.out = 0
+    m.retry_at = 0
+    c.own.changes += 1
+    if act == "Load again" {
+        let rules = m.rules
+        c.own.meta.insert(k.clone(), move m)
+        let _ = c.ask(k, now, rules)
+    } else if act == "Hold loading" {
+        c.own.ticket += 1
+        c.own.values.retain { x, _v => x != k }
+        c.own.meta.insert(k.clone(), Meta { rules: Rules { limit_s: 86400, ..m.rules }, out: c.own.ticket, asked_at: now, started_at: now, wanted_at: m.wanted_at, wanted_in: m.wanted_in })
+    } else if act == "Fail" {
+        m.error = "Made to fail by hand"
+        m.failed_at = now
+        m.tries = 1
+        c.own.meta.insert(k.clone(), move m)
+        c.done.push(k.clone())
+    }
+    c.wake(1)
+}
+
+priv fn long(ns: i64) -> str {
+    let s = std.num.max(ns, 0) / 1000000000
+    if s < 60 { "$s s" } else if s < 3600 { "${s / 60} min" } else { "${s / 3600} h" }
+}
+
+priv fn ago(ns: i64) -> str { if ns < 1000000000 { "just now" } else { "${long(ns)} ago" } }
