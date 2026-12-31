@@ -65,7 +65,7 @@ const marrow = (env: Record<string, string>, ...w: string[]) => {
 const signer = () => /^Authority=(.*)$/m.exec(run(["codesign", "--display", "--verbose=4", join(dist, "Stand In.app")]))?.[1]
 
 const told = join(tmp, "told")
-const whole = marrow({ ...signs, ...key, MARROW_TOLD: told }, "build")
+const whole = marrow({ ...signs, ...key, MARROW_TOLD: told }, "build", "--channel", "beta")
 holds("with a certificate and a key the whole is made", whole.code === 0 && whole.out.includes("Signed as " + NAME + ", notarized and stapled"), whole.out)
 same("whoever started it is told what came of it", read(told).trim().split("\n").map((l) => JSON.parse(l)), [{ built: "mac-arm64", signed: "variables", notarized: true }, { ended: "build", code: 0 }])
 same("signed with that certificate", signer(), NAME)
