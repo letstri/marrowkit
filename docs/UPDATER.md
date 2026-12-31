@@ -38,8 +38,8 @@ pub fn main() -> u8 {
 - **An app nobody uses** can restart by itself, on a Mac: [below](#a-restart-nobody-asked-for).
 - `wait_ms(now, most)` is how long the loop may sleep, a minute at most, so a loop whose timer stood still through a sleep
   looks again soon after waking. `close()` as the app quits: a download is gone on with next time.
-- **`Updates.open` comes before anything that may fail**, right after `asked()`: a new build is only watched to the end from there
-  on when the power went during its first start.
+- **A new build is watched from `asked()` on**, by a process of its own: one that ends before it is well is replaced by the one before,
+  which opens again. A start with words after the program's name, and on a Mac one in a terminal, may end as it likes. On Windows it is watched from `Updates.open` on.
 - When a build falls and the one before it was changed meanwhile, or the app itself was, nothing is started, and since no app is left
   to say so a window of the system's own does.
 - A new build is well once its loop has run for five seconds, or when it quits in good order; `well()` says so sooner.
@@ -97,7 +97,7 @@ certificate updates to one that has it, and on from there.
 
 ## Limits
 
-- After a quit the new version's first start is watched by itself, not by the one before. So a version whose program does not run at all is
+- After a quit nobody but the new version itself can watch its first start. So one whose program does not even reach `asked()` is
   not taken at a quit, only by a press, which can put it back.
 - A computer that shuts down may stop the swap before it began. Then the version waits for the next quit.
 

@@ -755,6 +755,38 @@ async function waits(m: Mac, what: string, env: Record<string, string> = {}) { o
   await quit(m)
 }
 {
+  // One that ends on its first line, before it has opened its updates, is watched from asked() on.
+  announce(build({ build: "43", behaviour: "crash" }))
+  const m = mac()
+  await waits(m, "a release waits that will end on its first line")
+  await quit(m)
+  same("a quit takes it", buildOf(m), "43")
+  const program = join(m.app, "Contents/MacOS/stand"), env = { ...process.env, HOME: m.home }
+  same("its program does what a word asks", spawnSync(program, ["--where"], { env, encoding: "utf8" }).status, 0)
+  same("and ends as it likes in a terminal", spawnSync(program, [], { env }).status, 3)
+  await sleep(4000)
+  same("neither is a start of the app", [buildOf(m), running(m)], ["43", []])
+  // As the system opens an app: a child of launchd's.
+  spawn("/bin/sh", ["-c", '(sleep 0.5; exec "$0") &', program], { env, stdio: "ignore", cwd: "/" })
+  await says(m, "Version 0.1.2 did not start well, so this one is back.", "opened, it ends, and the one before is back and says so")
+  untouched("a build that ended on its first line", m)
+  same("it was opened once", starts(m, "0.1.2"), 2)
+  tell(m, "check")
+  await says(m, "it is not tried again", "it is not tried again")
+  await quit(m)
+}
+{
+  announce(good)
+  const m = mac()
+  await waits(m, "a release waits for an app that the system opens")
+  await quit(m)
+  spawn("/bin/sh", ["-c", '(sleep 0.5; exec "$0") &', join(m.app, "Contents/MacOS/stand")], { env: { ...process.env, HOME: m.home }, stdio: "ignore", cwd: "/" })
+  await says(m, "0.1.1 starts", "opened by the system, it is the new version")
+  await until("and well, so the old one goes", () => left(m).length === 0, m)
+  await quit(m)
+  same("which it stays", [buildOf(m), starts(m, "0.1.1")], ["42", 1])
+}
+{
   // One that never reaches its own main has nobody to watch it after a quit, so a quit does not take it.
   writeFileSync(join(tmp, "falls.c"), "int main(void) { return 3; }\n")
   run(["clang", "-mmacosx-version-min=15.0", "-arch", "arm64", "-o", "falls", "falls.c"])
