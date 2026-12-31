@@ -22,7 +22,7 @@ marrow new notes     # a new app; --template, --name and --id, else it asks. --b
 ```
 
 `./marrow` runs the program that the app's `package.lock` pins. The [installed](https://marrowkit.com/install) `marrow` runs the `./marrow` of the app you are
-in; `new`, `init` and `doctor` it runs anywhere, `add` in any app, and only it has the first two. `./marrow help` lists every command and flag.
+in; `new`, `init` and `doctor` it runs anywhere, `add` in any app, and only it has the first two. `marrow help` lists the commands, and `marrow <command> --help` the flags of one: neither needs an app.
 
 - Each command is printed before it runs, and the first that fails stops the rest.
 - `build` signs by itself: with the certificate in `APPLE_CERTIFICATE`, else with the one Developer ID of the keychain, else for this Mac alone, as
@@ -49,7 +49,7 @@ A program that calls `./marrow` may count on [its form](../marrow/FORM.md).
 ## Adding components
 
 `marrow add dialog table` copies them into `kit/`, in the app's namespace, with every file of the kit they name, and the packages
-they stand on. They are of the same commit of MarrowKit as the app's marrow: fetched once as one archive, whose SHA-256 marrow carries, and
+they stand on. The app need not compile for it: call a component first, then add it. They are of the same commit of MarrowKit as the app's marrow: fetched once as one archive, whose SHA-256 marrow carries, and
 kept in `~/.cache/marrow`. The files are the app's from then on. `kit/kit.lock` holds the sum of each as it was given, so:
 
 The app needs no `init` and no `./marrow` for it: with the installed `marrow`, any Blood app that uses `ui` will do, found from any folder
@@ -149,12 +149,12 @@ test "the README's refusals" {
 - **`lto`** is `"thin"` or `"full"`, for the program and its helpers; left empty it is Blood's own choice.
 - **Hooks** are commands at a step. What a `BeforeBuild` hook makes may be named as a resource, an icon or a helper's file: these are looked
   for after it. `config` says which are not there yet.
-- **`min_macos`** left empty is what the linker recorded. One older than a program of the bundle was built for is refused.
+- **`min_macos`** left empty is what the linker recorded: 15.0, which Blood builds for. A newer one may be asked for; one older than a program of the bundle was built for is refused.
 - **`dmg.background`** is a PNG exactly as large as the disk image's window, or twice that for a sharp screen.
 
 ## Limits
 
-- Apps with a window, on macOS with Apple silicon, on Linux and, early, on [Windows](SHIPPING.md#windows). Intel Macs are not made. A Linux release is made on Linux, a Windows one on Windows. The App Store is not a target.
+- Apps with a window, on macOS 15 or newer with Apple silicon, on Linux and, early, on [Windows](SHIPPING.md#windows). Intel Macs are not made. A Linux release is made on Linux, a Windows one on Windows. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
 - The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
 - `tools` is part of the app's own `ship.blood`, so Blood builds it first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has

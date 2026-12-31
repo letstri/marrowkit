@@ -29,7 +29,7 @@ order: 14
 
 | For | Today |
 |---|---|
-| Macs with Apple silicon | Yes |
+| Macs with Apple silicon, macOS {{figure macos}} or newer | Yes |
 | Linux | Yes |
 | Windows | Early |
 | Intel Macs | Not yet |

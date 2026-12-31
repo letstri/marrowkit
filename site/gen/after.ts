@@ -1,11 +1,13 @@
-import { copyFileSync, existsSync, readFileSync } from "node:fs"
+import { copyFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { HEADERS } from "../host.ts"
+import { contents } from "../../release/archive.ts"
 import type { DrawnPage } from "./draw.ts"
 import { base, files, installers, read, root, site, sources } from "./files.ts"
 import { items } from "./blood.ts"
-import { ADD, PACKAGES, REV } from "./layers.ts"
+import { inner } from "./components.ts"
+import { ADD, PACKAGES, REV, repo } from "./layers.ts"
 import { homeOf } from "./packages.ts"
 import { anchors } from "./page.ts"
 import { taken } from "./props.ts"
@@ -28,10 +30,17 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
-for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name), `${f}: ${name} is on no page`)
+for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name) !== inner.has(name.split(".")[0]), said.has(name) ? `${f}: ${name} is only the kit's own, and is on a page` : `${f}: ${name} is on no page`)
 for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap", "chrome"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
-// And every parameter, field and value of the kit has words: a table with an empty cell is no reference.
-for (const f of sources("kit")) for (const i of items(f)) for (const r of taken(i)?.rows ?? []) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
+// A component's page names the file `marrow add` says it is in.
+const index = contents().get("index")!.toString()
+for (const [, name, file] of index.matchAll(/^component (\w+) (\S+)/gm)) must(twin.get("/components/" + name.replaceAll("_", "-"))?.includes(`It is \`kit/${file}\``), `${name}: its page does not say that it is kit/${file}`)
+// And every parameter, field and value has words of its own: a table with an empty cell is no reference, nor one that says a thing twice.
+for (const f of sources("kit", ...PACKAGES, "marrow")) for (const i of items(f)) {
+  const rows = taken(i)?.rows ?? [], words = rows.map((r) => r.does).filter((w) => w && !w.startsWith("See "))
+  if (f.startsWith("kit/")) for (const r of rows) must(r.does, `${f}: ${r.name} of ${i.name} has no words`)
+  must(new Set(words).size === words.length, `${f}: two of what ${i.name} takes have the same words`)
+}
 
 // The list of all a package has goes by the name code calls it. Every other page's title is words with a capital, and a library's
 // page says what code calls it.
@@ -70,7 +79,7 @@ for (const [from, said] of [...[...html].map(([p, t]) => [p, t.replace(/<[^>]+>/
 }
 
 // A command a page shows is one that marrow has.
-const verbs = new Set([...read("marrow/launcher.blood").matchAll(/Command \{ name: "([\w-]+)/g), ...read("marrow/outside.blood").matchAll(/^ {8}"(\w+)" =>/gm)].map((m) => m[1]))
+const verbs = new Set([...read("marrow/help.blood").matchAll(/Command \{ name: "([\w-]+)/g), ...read("marrow/outside.blood").matchAll(/^ {8}"(\w+)" =>/gm)].map((m) => m[1]))
 for (const f of files("site/pages")) for (const [, word] of read(f).matchAll(/^(?:[\w./]*\/)?marrow (\w+)/gm)) must(verbs.has(word), `${f}: marrow has no command ${word}`)
 
 // A page's text is in its file, for a reader with no JavaScript, and its twin beside it.
@@ -89,8 +98,20 @@ for (const p of pages) {
 // Every link leads somewhere: a page and its anchor, or a file.
 const ids = new Map([...html].map(([path, t]) => [path, new Set([...t.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))]))
 const outside = new Set<string>()
+/** A link into this repository, held to the files that are here: a file of its main branch, and in a document the heading. */
+const ours = (from: string, to: string, u: URL) => {
+  const [, path] = /^\/(?:blob|tree|raw)\/main\/(.+)$/.exec(decodeURIComponent(u.pathname.slice(new URL(repo).pathname.length)).replace(/\/$/, "")) ?? []
+  if (!path) return must(/\/(releases|issues)(\/|$)/.test(u.pathname), `${from}: ${to} names no file of the main branch`)
+  must(here(path), `${from}: ${to}: there is no ${path}`)
+  if (u.hash && here(path) && path.endsWith(".md")) must(headings(path).includes(decodeURIComponent(u.hash.slice(1))), `${from}: ${to} has no such heading`)
+}
+/** Whether a file or a folder is here, by its very letters: a Mac's disk takes others for the same. */
+const here = (path: string) => { try { return realpathSync.native(join(root, path)) === join(realpathSync.native(root), path) } catch { return false } }
+/** A document's headings as GitHub makes addresses of them. */
+const headings = (path: string) => read(path).split("\n").filter((l) => /^#+ /.test(l)).map((l) => l.replace(/^#+ /, "").toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-"))
 const lead = (from: string, to: string) => {
   const u = new URL(to.replaceAll("&amp;", "&"), site + from)
+  if (u.href.startsWith(repo + "/")) return ours(from, to, u)
   if (u.origin !== new URL(site).origin) return void outside.add(u.origin)
   must(u.pathname === base || u.pathname.startsWith(base + "/"), `${from}: ${to} is not under ${base}`)
   const path = decodeURIComponent(u.pathname.slice(base.length)) || "/"

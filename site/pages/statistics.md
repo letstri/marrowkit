@@ -6,7 +6,7 @@ order: 90
 under: yes
 ---
 
-To know what to work on, the [installed `marrow`](/install#1-install) counts how it is used. The counts go to PostHog, in the EU. It prints nothing about it, so it is said here.
+To know what to work on, the [installed `marrow`](/install#1-install) counts how it is used. The counts go to PostHog, in the EU. It prints nothing about it.
 
 Turn it off in `~/.zshrc`:
 
@@ -26,13 +26,13 @@ export DO_NOT_TRACK=1
 | `updated` | `from`, `to` | `marrow update` put another version in place |
 | `app_created` | `kind`: the template, or bare | `marrow new` |
 | `component_added` | `name`, from the kit's own list, else "other" | `marrow add`, each |
-| `build_finished` | `where`: here or cloud; `target`; `signed`: none, keychain, variables, key or cloud; `notarized` or not; `seconds` | a build ended well |
+| `build_finished` | `where`: here or release; `target`; `signed`: none, keychain, variables, key or release; `notarized` or not; `seconds` | a build ended well |
 
 `always` is no event: those four go with each of the others.
 
 ## What is never sent
 
-What you write after a command; names and paths of folders, apps and components of your own; identifiers, accounts and certificates; texts of errors; values of variables; the name of your machine. Your address is not kept, nor a place made of it.
+What you write after a command, but for the names of our own components and templates; names and paths of folders, apps and components of your own; identifiers, accounts and certificates; texts of errors; values of variables; the name of your machine. Your address is not kept, nor a place made of it.
 
 You are a random number, made at the first command and kept in `~/.config/marrow/statistics.json`. `marrow uninstall` removes it. In a CI there is no number, and only `command_run` is sent.
 

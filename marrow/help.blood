@@ -1,0 +1,133 @@
+namespace marrow
+
+// What marrow says of itself: the short list of its commands, and the flags of one. Neither needs an app that compiles: ./marrow
+// carries the list (launcher.blood), and has the rest said apart from the app (outside.blood).
+
+/// A command: its name, what may follow it, what it does.
+struct Command {
+    name: str
+    args: str = ""
+    does: str
+    /// One step of build, run apart: help lists these last, under a line of their own.
+    step: bool = false
+}
+
+/// Every command of ./marrow, in the order help lists them.
+fn commands() -> Vec<Command> {
+    [
+        Command { name: "build", does: "the app and the files people install, in dist, signed as this machine can" },
+        Command { name: "add", args: "<component>…", does: "copy components into the app; with no name, the list" },
+        Command { name: "config", does: "the description as read, and what a build will write" },
+        Command { name: "doctor", does: "what this machine lacks, and how to get it" },
+        Command { name: "tools", does: "Debian and Ubuntu: install what this machine lacks" },
+        Command { name: "key", does: "Linux and Windows: make the key releases are signed with, once" },
+        Command { name: "workflow", does: "write the GitHub workflow; one you changed is kept" },
+        Command { name: "launcher", does: "write ./marrow again, as this version has it" },
+        Command { name: "help", does: "this list" },
+        Command { name: "pack", step: true, does: "the app unsigned, in dist/packed/<target>, for another to sign" },
+        Command { name: "seal", step: true, does: "sign what is in dist" },
+        Command { name: "notarize", step: true, does: "send the app to Apple's notary and staple the answer" },
+        Command { name: "package", step: true, does: "the files people install, their checksums and the feed" },
+        Command { name: "withdraw", step: true, args: "<build>", does: "a signed feed that has apps of that build go back" },
+    ]
+}
+
+/// Those only the installed marrow has, as each makes what the others work on.
+fn beginnings() -> Vec<Command> {
+    [
+        Command { name: "new", args: "<folder>", does: "a new app" },
+        Command { name: "init", args: "[<folder>]", does: "give marrow to an app you have" },
+    ]
+}
+
+/// A flag: its name, what follows it, what it does, and the commands it is of.
+struct Flag { name: str, value: str = "", does: str, of: Vec<str> }
+
+const THAT_MAKE: Vec<str> = ["build", "pack", "seal", "notarize", "package", "withdraw", "config"]
+const THAT_SIGN: Vec<str> = ["build", "seal", "notarize", "package", "withdraw"]
+
+fn flags() -> Vec<Flag> {
+    [
+        Flag { name: "--template", value: "<name>", of: ["new"], does: "how its window is laid out: https://marrowkit.com/templates" },
+        Flag { name: "--bare", of: ["new"], does: "one window, with no components and no template" },
+        Flag { name: "--name", value: "<name>", of: ["new", "init"], does: "the name people see" },
+        Flag { name: "--id", value: "<identifier>", of: ["new", "init"], does: "such as com.example.notes; it never changes once people have the app" },
+        Flag { name: "--app", of: ["build"], does: "the application alone, with no zip, disk image or feed" },
+        Flag { name: "--force", of: ["add"], does: "write MarrowKit's over a file you changed" },
+        Flag { name: "--force", of: ["workflow"], does: "write marrow's over one you changed" },
+        Flag { name: "--ad-hoc", of: THAT_SIGN, does: "sign for this Mac alone, whatever certificate there is" },
+        Flag { name: "--identity", value: "<name>", of: THAT_SIGN, does: "who signs, of the Developer IDs in the keychain; else the only one there" },
+        Flag { name: "--profile", value: "<name>", of: ["build", "notarize", "package", "doctor"], does: "a keychain profile Apple is asked with, made once: xcrun notarytool store-credentials <name>" },
+        Flag { name: "--keychain", value: "<path>", of: ["build", "seal", "notarize", "package", "withdraw", "doctor"], does: "the keychain that holds them, when not the login keychain" },
+        Flag { name: "--no-timestamp", of: THAT_SIGN, does: "sign without Apple's clock, with no network: the notary refuses it" },
+        Flag { name: "--key", value: "<file>", of: ["build", "seal", "package", "withdraw", "key"], does: "Linux and Windows: the key that signs, else MARROW_KEY, else the one marrow key made here" },
+        Flag { name: "--build-number", value: "<n>", of: THAT_MAKE, does: "else the count of commits" },
+        Flag { name: "--channel", value: "<name>", of: THAT_MAKE, does: "the channel released to, when not the description's" },
+        Flag { name: "--notes", value: "<file>", of: ["build", "package"], does: "what is new, as plain text in the feed" },
+        Flag { name: "--rollout", value: "<n>", of: ["build", "package"], does: "the share of installs, in a hundred, that take it by themselves; \"steps\" signs a feed for 5, 25 and 50 too" },
+        Flag { name: "--to", value: "<file>", of: ["withdraw"], does: "the feed of the release they go back to" },
+        Flag { name: "--from", value: "<file>", of: ["withdraw"], does: "the feed served now, when it is not in dist" },
+        Flag { name: "--for", value: "macos", of: ["build", "pack", "seal", "notarize", "package", "config", "doctor", "tools"], does: "Linux: for the macOS app" },
+        Flag { name: "--parts", value: "<file>", of: ["build", "pack"], does: "with it, once: the archive of what only a Mac may make, else MARROW_PARTS" },
+        Flag { name: "--dist", value: "<folder>", of: THAT_MAKE, does: "where what is made goes, a whole path, when not the app's dist" },
+        Flag { name: "--in", value: "<folder>", of: ["build", "pack", "seal", "notarize", "package", "withdraw", "config", "doctor", "key", "workflow", "launcher"], does: "the app's folder, when not this one" },
+    ]
+}
+
+/// The variables a signature may come from, for the commands that sign.
+priv const SIGNED_BY: str = "
+Signing takes these variables too, a file's path or what is in it as base64:
+  APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD           a Developer ID Application, exported as .p12
+  APPLE_SIGNING_IDENTITY                                  as --identity
+  APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER       an App Store Connect key, to ask Apple with; or
+  APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID    an Apple ID; or
+  APPLE_KEYCHAIN_PROFILE, APPLE_KEYCHAIN                  as --profile and --keychain
+"
+
+/// `left`, then what it does, in a column of its own.
+priv fn row(left: str, does: str) -> str {
+    let out = "  $left"
+    // "…" is three bytes and one column.
+    for _ in out.replace("…", ".").len()..28 { out.push(" ") }
+    "$out $does\n"
+}
+
+/// The short list: every command and what it does. `all` has those of the installed marrow too.
+fn usage(all: bool) -> str {
+    let list = if all { beginnings() } else { [] }
+    list.append_move(commands())
+    let out = "marrow: from a program written in Blood to an application people install\n\n"
+    let steps_said = false
+    for c in list {
+        if c.step && !steps_said {
+            out.push("\nOne step of build, for when it is run apart:\n")
+            steps_said = true
+        }
+        out.push(row("marrow ${called(c)}", c.does))
+    }
+    "$out\nmarrow <command> --help says its flags."
+}
+
+priv fn called(c: Command) -> str { if c.args.is_empty() { c.name.clone() } else { "${c.name} ${c.args}" } }
+
+/// What one command does, and its flags. "" for a word that is none.
+fn help_of(name: str) -> str {
+    let all = beginnings()
+    all.append_move(commands())
+    let at = all.find_index(|c| c.name == name) ?? return ""
+    let out = "marrow ${called(all[at])}: ${all[at].does}\n"
+    let mine = flags().filter(|f| f.of.contains(name))
+    if !mine.is_empty() { out.push("\n") }
+    for f in mine { out.push(row(if f.value.is_empty() { f.name.clone() } else { "${f.name} ${f.value}" }, f.does)) }
+    if THAT_SIGN.contains(name) { out.push(SIGNED_BY) }
+    out.trim_end().clone()
+}
+
+/// What is said when help is asked for, .None when it is not. With `help`, a word after it is the command meant.
+fn helped(args: Vec<str>, all: bool) -> Option<str> {
+    let verb = if args.is_empty() { "help" } else { args[0].clone() }
+    let asks = verb is "help" | "--help" | "-h"
+    if !asks && !args.contains("--help") && !args.contains("-h") { return .None }
+    let said = help_of(if asks && args.len() > 1 { args[1].clone() } else { verb })
+    .Some(if said.is_empty() || (asks && args.len() < 2) { usage(all) } else { said })
+}

@@ -1,6 +1,6 @@
 namespace marrow
 
-// ./marrow, the few lines of shell in an app's folder that run its ship.blood with the tool its lock pins. Its
+// ./marrow, the shell script in an app's folder that runs its ship.blood with the tool its lock pins, and `add` with that tool alone. Its
 // form is a contract: another program finds it, knows it by its second line, asks it what it can do, and hands
 // it a command whole. FORM.md says the form.
 
@@ -9,36 +9,6 @@ pub const VERSION: str = "0.1.0"
 
 /// The form of ./marrow. It goes up only when a caller that knew the one before would be wrong.
 const FORM: u64 = 1
-
-/// A command: its name, what may follow it, what it does.
-struct Command {
-    name: str
-    args: str = ""
-    does: str
-    /// One step of build, run apart: help lists these last, under a line of their own.
-    step: bool = false
-}
-
-/// Every command, in the order help lists them.
-fn commands() -> Vec<Command> {
-    [
-        Command { name: "build", does: "the whole: dist/<Name>.app, its zip, its disk image, the checksums and the feed, signed and notarized when there is a Developer ID to do it with, else for this Mac alone; on Linux an AppImage and a .deb; --app: the application alone" },
-        Command { name: "key", does: "make the key Linux releases are signed with, once, and write its public half into ship.blood" },
-        Command { name: "doctor", does: "what this machine lacks, and how to get it" },
-        Command { name: "tools", does: "Debian and Ubuntu: install what this machine lacks to build and package, as root or with sudo; with --for macos, to make the macOS app" },
-        Command { name: "config", does: "the description as marrow reads it, and what it will write" },
-        Command { name: "add", args: "<name>…", does: "copy components into the app, with the files and libraries they need; with no name, the list; a file you changed is shown and asked about, or with --force written over" },
-        Command { name: "workflow", does: "write the GitHub workflow into the app's repository, or again; one you changed is kept" },
-        Command { name: "launcher", does: "write ./marrow again, as this version has it" },
-        Command { name: "help", does: "the commands and their flags" },
-        // The single steps of build, for when one is run apart. Help lists them last.
-        Command { name: "pack", step: true, does: "the application unsigned, in dist/packed/<target> with plan.json beside it, for MarrowKit Release to sign; on Linux the AppImage and the .deb" },
-        Command { name: "seal", step: true, does: "sign it again; on Linux the packages in dist and their feeds, with --key" },
-        Command { name: "notarize", step: true, does: "send it to Apple's notary, staple, verify" },
-        Command { name: "package", step: true, does: "the zip, the disk image, their checksums and the feed; on Linux an AppImage and a .deb" },
-        Command { name: "withdraw", step: true, args: "<build> --to <file> [--from <file>]", does: "a signed feed that has apps of that build go back to the release whose feed is --to; --from is the feed served now, else the one in dist" },
-    ]
-}
 
 /// What ./marrow --about prints: one line of JSON, its members only ever added to.
 fn about(program: str) -> str {
@@ -49,16 +19,21 @@ fn about(program: str) -> str {
     "{\"marrow\":$FORM,\"version\":\"$VERSION\",\"program\":${std.json.encode(program)},\"commands\":[${std.text.join(list, ",")}]}"
 }
 
+/// `text` as it stands between a shell's single quotes: one of its own closes them, says itself and opens them again.
+priv fn in_quotes(text: str) -> str { text.replace("'", "'\\''") }
+
 /// The script. local is for packages fetched from a folder of this Mac, which Blood allows only when told.
 fn launcher(program: str, local: bool) -> str {
     let allow = if local { "export BLOOD_PKG_ALLOW_LOCAL=1\n" } else { "" }
-    // The answer stands between single quotes: one of its own closes them, says itself and opens them again.
-    SCRIPT.replace("{form}", "$FORM").replace("{allow}", allow).replace("{program}", program).replace("{about}", about(program).replace("'", "'\\''"))
+    SCRIPT.replace("{form}", "$FORM").replace("{allow}", allow).replace("{program}", program).replace("{about}", in_quotes(about(program))).replace("{help}", in_quotes(usage(false)))
 }
 
 priv const SCRIPT: str = r#"#!/bin/sh
 # marrow {form}: this app, built, signed, packaged and released. Made by "./marrow launcher"; not edited by hand.
-case "$1" in --about) printf '%s\n' '{about}'; exit 0 ;; esac
+case "$1" in
+--about) printf '%s\n' '{about}'; exit 0 ;;
+'' | help | --help | -h) [ -n "$2" ] || { printf '%s\n' '{help}'; exit 0; } ;;
+esac
 export MARROW_FROM="$PWD"
 cd "$(dirname "$0")" || exit 2
 if ! command -v blood > /dev/null; then
@@ -67,6 +42,47 @@ if ! command -v blood > /dev/null; then
     exit 2
 fi
 {allow}unset BLOOD_TOOLCHAIN_ACTIVE
+# Components are added, and flags told, by a package that has marrow and nothing of the app, at the commit the app's lock names:
+# the app may not compile, and least of all while it calls a component that is not here yet.
+apart=
+case "$1" in add | help | -h | --help) apart=1 ;; esac
+for word; do case "$word" in -h | --help) apart=1 ;; esac; done
+if [ -n "$apart" ]; then
+    at=$PWD
+    while [ -n "$at" ] && [ ! -f "$at/package.lock" ]; do at=${at%/*}; done
+    boot=$(awk -F '"' -v blood="$(blood --version | cut -d ' ' -f 2)" '
+        /LockedDep/ { name = "" }
+        { gsub(/[ :]/, "", $1) }
+        $1 == "name" { name = $2 }
+        name == "marrow" { of[$1] = $2 }
+        END {
+            if (of["commit"] == "" || blood == "") exit
+            caps = "caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio]"
+            at = substr(of["path"], 1, length(of["path"]) - 6)
+            printf "Package {\n    name: \"boot\"\n    version: \"0.1.0\"\n    entry: \"boot.main\"\n    toolchain: \"%s\"\n", blood
+            printf "    deps: [Dep { name: \"marrow\", source: .Git { url: \"%s\", rev: \"%s\", path: \"%s\" }, %s }]\n", of["url"], of["commit"], of["path"], caps
+            printf "    grants: [Grant { via: [\"marrow\", \"update\"], source: .Git { url: \"%s\", path: \"%supdate\" }, %s }]\n}\n", of["url"], at, caps
+        }' "$at/package.lock" 2> /dev/null)
+    if [ -n "$boot" ]; then
+        export MARROW_FROM="$PWD"
+        to="${XDG_CACHE_HOME:-$HOME/.cache}/marrow/apart-$(printf '%s' "$boot" | cksum | tr ' ' '-')"
+        if [ ! -d "$to" ]; then
+            mkdir -p "${to%/*}" && new=$(mktemp -d "$to.XXXXXX") || exit 1
+            printf '%s\n' "$boot" > "$new/package.blood"
+            printf 'namespace boot\n\npub fn main() -> u8 { provide { std.sys.Host } { marrow.outside() } }\n' > "$new/main.blood"
+            if ! (cd "$new" && blood pkg lock) > "$new/said" 2>&1; then
+                cat "$new/said" >&2
+                rm -rf "$new"
+                echo "marrow: MarrowKit was not fetched (above)" >&2
+                echo "next: the same command again" >&2
+                exit 4
+            fi
+            # Another marrow may have put it there meanwhile: theirs is the same.
+            if [ -d "$to" ]; then rm -rf "$new"; else mv "$new" "$to"; fi
+        fi
+        cd "$to" && exec blood run -- "$@"
+    fi
+fi
 exec blood run {program}.ship.main -- "$@"
 "#
 

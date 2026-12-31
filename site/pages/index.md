@@ -15,7 +15,7 @@ blood run
 
 ## Libraries
 
-Each stands alone: one command brings it into an app you have.
+Each stands alone, and its page has what brings it into an app you have.
 
 {{libraries}}
 

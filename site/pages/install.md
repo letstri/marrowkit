@@ -6,7 +6,7 @@ order: 1
 step: yes
 ---
 
-You need a Mac with Apple silicon. Windows is early: there the line of step 1 is `irm https://marrowkit.com/install.ps1 | iex`, in PowerShell, and [this is what works](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
+You need a Mac with Apple silicon and macOS {{figure macos}} or newer, and so do the people you give a finished app to. Windows is early: there the line of step 1 is `irm https://marrowkit.com/install.ps1 | iex`, in PowerShell, and [this is what works](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
 
 ## 1. Install
 
@@ -15,6 +15,8 @@ curl -fsSL https://marrowkit.com/install.sh | sh
 ```
 
 This puts `marrow`, MarrowKit's command, on your computer, once for all your apps. Apps are written in [Blood](https://blood-lang.org): if you do not have it, you are asked, and a yes gets it too. If Apple's tools are missing, it says the one line that gets them.
+
+`marrow` counts which commands are used. It sends no name, path or text of yours, and `export DO_NOT_TRACK=1` turns it off: [all it counts](/statistics).
 
 Then open a new terminal.
 
@@ -33,7 +35,11 @@ main.blood       the program
 ship.blood       its name and icon, for when you build it
 package.blood    its version, and the packages it uses
 marrow           what builds it, at the version this app keeps
+AGENTS.md        what a coding agent has to know of it
+.github/         the workflow that builds it on GitHub
 ```
+
+It is a git repository from the start. `package.lock`, `.gitignore` and `.gitattributes` are for Blood and git to read.
 
 Without `--bare` it starts from [a template](/templates) made of the components.
 
