@@ -196,3 +196,41 @@ test "context: it stays inside the window wherever it is asked for, however smal
         }
     }
 }
+
+/// What the system is asked to open after the frame that is on the screen.
+priv fn c_due(mut p: testing.Page<Cs, Cm>) -> Vec<native.Item<Cm>> { if p.app.state.root.context_due() is .Some(due) { context_items(due.rows) } else { [] } }
+
+test "context: where the system opens it nothing is drawn, it is asked for once, and a row comes back as from the kit's own" {
+    let p = c_open(400.0, 400.0)
+    p.app.state.root.system_menus = true
+    let row = p.scene.rect_of(c_row(1)) ?? ui.Rect.zero()
+    // The system has the rest of the press: its end never comes.
+    p.give_with(.Down { x: row.x + 50.0, y: row.y + 10.0 }, .Right, ui.Mods {})
+    c_looped(mut p)
+    assert p.app.state.root.context.target == "1" && p.scene.rect_of(c_panel()) is .None && p.app.state.root.faults.is_empty()
+    let items = c_due(mut p)
+    assert [it.title.clone() for it in items] == ["Share", "Open 1", "Copy", "", "Delete"]
+    assert items[0].disabled && items[1].keys == "enter" && items[3].send is .None
+    c_looped(mut p)
+    assert c_due(mut p).is_empty() && p.app.state.root.context.open()
+    if items[2].send is .Some(m) { p.send(m.clone()) }
+    c_looped(mut p)
+    assert p.app.state.did == ["1 Copy"] && !p.app.state.root.context.open() && c_due(mut p).is_empty()
+    // The next one is another thing's, and one closed with nothing chosen says so.
+    p.give_with(.Down { x: row.x + 50.0, y: row.y - 10.0 }, .Right, ui.Mods {})
+    c_looped(mut p)
+    assert c_due(mut p)[1].title == "Open 0"
+    p.send(prim.context_msg<Cm>(.Menu { e: .Close { why: .OutsidePress } }))
+    c_looped(mut p)
+    assert p.app.state.did == ["1 Copy", "closed"] && !p.app.state.root.context.open()
+}
+
+test "context: a submenu, a check and a heading are handed over as what they are" {
+    let items = context_items<Cm>([
+        prim.Entry { label: "Sort", kind: .Label },
+        prim.Entry { key: "wrap", label: "Wrap", kind: .Check { on: true } },
+        prim.Entry { key: "to", label: "Share", kind: .Submenu },
+        prim.Entry { key: "mail", label: "Mail", depth: 1 },
+    ])
+    assert items[0].send is .None && items[1].send is .Some(_) && items[2].send is .None && items[3].depth == 1
+}

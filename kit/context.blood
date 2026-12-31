@@ -8,10 +8,13 @@ namespace app
 //     context_menu_content(mut v, r, t) { mut v => rows_for(mut v, r.context.target) }   // once, after the page
 //     if r.took_context() is .Some((thing, key)) { … }     // in update
 //
-// On a Mac the system's own menu is the better choice in three cases: where people expect the items
-// the system adds (Services, Look Up, sharing), where a menu has to extend past the edge of the window,
-// and in an app that is native throughout. `ui` opens no system menu. This one is for items that should
-// have the kit's look, and for apps that also run on other systems.
+// It is drawn by the kit, inside the window. On a Mac the system can open its own in its place, which may
+// be larger than the window and looks as every other app's does. The rows and what `update` hears are the
+// same, so an app says it once, in `run_each`'s `each` (`context_menu_system`):
+//
+//     context_menu_system(mut turn, mut a.system)
+//
+// The system draws a row's name, its shortcut and its mark, and not its icon or its red.
 
 /// The width of a context menu.
 priv const CONTEXT_W: f32 = 200.0
@@ -38,6 +41,10 @@ pub fn context_menu_trigger<Msg: prim.Rooted>(mut v: ui.View<Msg>, thing: str, r
 pub fn context_menu_content<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: ui.View<Msg>, r: prim.Root, t: Theme, body: |mut ui.View<Msg>| -> ()) {
     let c = r.context.clone()
     if !c.open() { return }
+    if r.system_menus {
+        menu_reads(mut v, prim.HELD_CONTEXT, false, body)
+        return
+    }
     v.rect("context off", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), w: .Fill, h: .Fill })
     let held = c.menu.down is .Some(_)
     prim.hears(mut v, { move e =>
@@ -59,4 +66,36 @@ pub fn context_menu_content<Msg: prim.Rooted + std.Clone + std.Storable>(mut v: 
     let below = c.y + tall + prim.PLACE_EDGE <= v.height()
     let at = ui.Rect.new(c.x, if below { c.y - POP_GAP } else { c.y + POP_GAP }, 0.0, 0.0)
     menu_panels(mut v, prim.HELD_CONTEXT, c.menu, at, CONTEXT_W, false, r, t, body)
+}
+
+/// Has a Mac open the context menu itself, with the rows of `context_menu_content`. Call it once a turn
+/// in `run_each`'s `each`, before `native.turn`. On any other system it changes nothing, and in a test,
+/// which has no `each`, the kit's own is drawn.
+///
+/// The window stands still while the menu is open, as with any menu of the system's.
+/// `turn`: the turn of `each`.
+/// `system`: the app's `native.System`, which opens it.
+/// `window`: the window's number for `native`.
+pub fn context_menu_system<Msg: prim.Rooted + std.Clone>(mut turn: Turn<Msg>, mut system: native.System<Msg>, window: u64 = 0) {
+    turn.system_menus = std.os.target() is .MacOs
+    let .Some(due) = turn.context else { return }
+    system.popup(native.Popup<Msg> { window, items: context_items(due.rows), at: .Some((due.x, due.y)), closed: .Some(prim.context_msg<Msg>(.Menu { e: .Close { why: .OutsidePress } })) })
+}
+
+/// The rows of a context menu as `native` takes them.
+fn context_items<Msg: prim.Rooted>(rows: Vec<prim.Entry>) -> Vec<native.Item<Msg>> {
+    let out: Vec<native.Item<Msg>> = []
+    for e in rows {
+        let send: Msg = prim.Rooted.root<Msg>(prim.RootMsg.Row { name: prim.HELD_CONTEXT, key: e.key.clone() })
+        let it = match e.kind {
+            .Rule => native.rule<Msg>(),
+            .Label | .Submenu => native.Item<Msg> { title: e.label.clone() },
+            .Check { on } | .Radio { on } => native.check(e.label, hotkeys.text(e.shortcut), on, move send),
+            .Action => native.item(e.label, hotkeys.text(e.shortcut), move send),
+        }
+        it.disabled = e.disabled
+        it.depth = e.depth
+        out.push(move it)
+    }
+    out
 }

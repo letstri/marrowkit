@@ -30,6 +30,9 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **The system around an app**: `native` has windows kept where they were, the menu bar, context menus, the tray, notifications, the
   Dock's badge, secrets, files, links, start at login, shortcuts from anywhere and facts about the system, on a Mac and on Linux:
   [how](https://marrowkit.com/system). An app draws its own title bar on both, with the kit's `title_bar`. It now needs `.Fs`, `.Net`, `.Clock`, `.Random` and C beside what it needed: the command that `marrow add native` prints has them.
+- **Context menus of a Mac's own**: `context_menu_system(mut turn, mut a.system)` in `run_each`'s `each` has the Mac open the context menu, which may
+  be larger than the window, with the rows and the answers of the kit's own. Elsewhere, and in tests, the kit draws it.
+  `kit/context.blood` names `native` now, so an app that copies it needs that package too.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
 - **Mistakes in `ship.blood`**: `./marrow … --json` names each with its field, line and code.
