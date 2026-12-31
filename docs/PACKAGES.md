@@ -42,7 +42,7 @@ go. `caps` is what the app lets a package touch.
 | To | Do |
 |---|---|
 | use the components | `marrow add <name>…`; how they are called: [kit/README.md](KIT.md) |
-| take another package, or one alone | `blood pkg add`, whole: `marrow add <package>` adds nothing and prints it. By hand, put its folder in `path` and its name in `name`; `snap` needs `caps: [.Fs]`; keep `ui` for `keys`, `prim`, `probe` and `snap` |
+| take another package, or one alone | `blood pkg add`, whole: `marrow add <package>` adds nothing and prints it. By hand, put its folder in `path` and its name in `name`; keep `ui` for `keys`, `prim` and `probe` |
 | build and sign the app | `marrow init`, once: [marrow](MARROW.md#adding-it-to-an-app) |
 | build it on GitHub | [docs/GITHUB.md](GITHUB.md) |
 | have no window | leave out `keys`, `chrome`, `prim`, `ui` and `ui.app` |
@@ -56,16 +56,15 @@ go. `caps` is what the app lets a package touch.
 | [flow](../flow) | small kept files, stepped motion | `std` |
 | [async](../async) | what an app loads: kept, asked again, answered on threads | `std` |
 | [form](../form) | when each error of a form shows, and how its submit stands | `std` |
-| [edit](../edit) | the model of a text editor | `ui.doc` |
 | [keys](../keys) | shortcuts on every keyboard layout, a table of them, the person's own | `ui` |
-| [chrome](../chrome) | the system round the kit's window: light or dark, live, and a Mac's title bar | `std` |
 | [prim](../prim) | behaviour with no look: focus, layers, selection, scrolling, docking | `ui`, `edit`, `keys` |
 | [probe](../probe) | tests of a view with no window | `ui`, `prim` |
-| [snap](../snap) | a window's frame as static HTML | `ui`, `html`, `route` |
 | [native](../native) | menus, notifications, secrets, files and the rest an app has of the system | `std` |
 | [update](../update) | an app that updates itself | `std` |
 | [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `update` |
 | [kit](../kit), copied | the components, in two themes | `ui`, `motion`, `md`, `async`, `prim`, `edit`, `keys`, `chrome` |
+
+`edit` and `chrome` are not for picking: they come with the components. Nor is `snap`, which draws MarrowKit's own pictures.
 
 A package names only what its row lists. `route`, `flow`, `async` and `form` run on a server or in a terminal program as they are.
 

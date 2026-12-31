@@ -2,8 +2,8 @@
 title: Behaviour
 code: prim
 line: How the controls of a window act: where the keyboard is, what Escape closes, what the arrows do. It draws nothing.
-section: Libraries
-order: 30
+section: Foundations
+order: 33
 ---
 
 In code this package is `prim`. The components are made on it, so an app that has them has it: [Add components](/start/components). Most apps call no more of it than [Keyboard and focus](/start/keyboard) does.

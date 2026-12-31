@@ -31,7 +31,7 @@ const twin = new Map(pages.map((p) => [p.path, text(file(p.path).replace(".html"
 // Every thing has a page: this asks the repository itself and not the generator.
 const said = new Set(pages.filter((p) => p.path.startsWith("/components/")).flatMap((p) => p.blocks.flatMap((b) => ("h" in b ? [b.text] : "items" in b ? [...b.items.flatMap((i) => i.names), ...b.also].map((n) => n.name) : []))))
 for (const f of sources("kit")) for (const [, name] of read(f).matchAll(/^pub (?:fn|struct|enum|const|trait|type) ([\w.]+)/gm)) must(said.has(name) !== inner.has(name.split(".")[0]), said.has(name) ? `${f}: ${name} is only the kit's own, and is on a page` : `${f}: ${name} is on no page`)
-for (const [, name] of read("workspace.blood").matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap", "chrome"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
+for (const [, name] of read("workspace.blood").split("grants:")[0].matchAll(/"(\w+)"/g)) must(["all", "seal", "edit", "snap", "chrome"].includes(name) || paths.has(name === "marrow" ? "/marrow" : homeOf(name)), `${name} has no page`)
 // A component's page names the file `marrow add` says it is in.
 const index = contents().get("index")!.toString()
 for (const [, name, file] of index.matchAll(/^component (\w+) (\S+)/gm)) must(twin.get("/components/" + name.replaceAll("_", "-"))?.includes(`It is \`kit/${file}\``), `${name}: its page does not say that it is kit/${file}`)
@@ -71,9 +71,9 @@ must(/^[0-9a-f]{40}$/.test(REV), `a library's line names no commit ("${REV}"): b
 for (const [p, t] of twin) for (const [, rev] of t.matchAll(/^blood pkg add https:\S+ --path=\w+ (\S+)/gm)) must(rev === `--rev=${REV}`, `${p}: a library's line names ${rev}, not the one commit`)
 
 // `marrow add` brings components alone, and marrow has no command for packages: a library comes by Blood's own, wherever a page, its
-// Markdown, the search or llms.txt says how.
+// Markdown, the search or llms.txt says how. A page's words in the search are each there once, so they are no sentence to read.
 const libraries = ["marrow", ...PACKAGES]
-for (const [from, said] of [...[...html].map(([p, t]) => [p, t.replace(/<[^>]+>/g, "")]), ...[...twin].map(([p, t]) => [p + ".md", t]), ["/llms.txt", text("/llms.txt")], ["/search.json", text("/search.json")]]) {
+for (const [from, said] of [...[...html].map(([p, t]) => [p, t.replace(/<[^>]+>/g, "")]), ...[...twin].map(([p, t]) => [p + ".md", t]), ["/llms.txt", text("/llms.txt")], ["/search.json", text("/search.json").replace(/"x":"[^"]*"/g, "")]]) {
   must(!/marrow pkg\b/.test(said), `${from}: "marrow pkg": packages are Blood's, by blood pkg`)
   for (const [, names] of said.matchAll(new RegExp(`${ADD}((?: [a-z][\\w-]*)+)`, "g"))) for (const n of names.trim().split(" ")) must(!libraries.includes(n), `${from}: "${ADD} ${n}", and ${n} is a library: it comes by blood pkg add`)
 }

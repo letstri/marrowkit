@@ -87,7 +87,7 @@ The app has a window, a `version` in its `package.blood` and a pinned Blood (`bl
 identifier. Nothing is written before all of that is seen to be right. Then the app has:
 
 - in `package.blood`, one dependency and one grant, the grant in `workspace.blood` where the app is a member of one. Its other lines stay as they are;
-- `ship.blood`, the description below with a name and an identifier; `./marrow`; `dist/` in `.gitignore`; the lock;
+- `ship.blood`, the description below with a name and an identifier; `./marrow`; `AGENTS.md`, what a coding agent has to know, unless there is one; `dist/` in `.gitignore`; the lock;
 - the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](GITHUB.md).
 
 The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives, with

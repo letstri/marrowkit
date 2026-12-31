@@ -4,7 +4,7 @@
 
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Windows early; Blood 0.0.28.
 
-- **Packages**: `route`, `flow`, `async`, `form`, `edit`, `keys`, `chrome`, `prim`, `probe`, `snap`, `native`, `update`, `marrow`, each fetched by itself.
+- **Packages**: `route`, `flow`, `async`, `form`, `keys`, `probe`, `native`, `update`, `marrow`, each fetched by itself. `prim` and what it stands on come with the components.
 - **Loading**: `async` keeps what an app loads in one cache, answers it on threads beside the window, and works with no window too:
   [how](https://marrowkit.com/packages/async).
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
