@@ -3,7 +3,7 @@ namespace panes
 // An app as `run` runs it, on a page with no window: what the loop does after a frame happens by itself.
 
 @derive(Eq)
-priv enum Rm { Open, Send, Left, Kit { e: prim.RootMsg } }
+priv enum Rm { Open, Lost, Send, Left, Kit { e: prim.RootMsg } }
 
 impl prim.Rooted for Rm {
     fn root(e: prim.RootMsg) -> Rm { Rm.Kit { e: e.clone() } }
@@ -17,6 +17,8 @@ priv fn ra_draw(_a: Ra, mut v: ui.View<Rm>, t: Theme, r: prim.Root) {
         labelled(mut v, "who", "Name", t) { mut v => text_field(mut v, "name", "Name", r, t) { mut v => prim.on_leave(mut v, Rm.Left) } }
         radio_group_of(mut v, "how", "How", ["Day", "Week"], r, t, start: "Week")
         button(mut v, "ask", "Ask", .Some(Rm.Open), t)
+        button(mut v, "lost", "Lost", .Some(Rm.Lost), t)
+        button(mut v, "send", "Send", .Some(Rm.Send), t)
         menu_trigger_of(mut v, "more", "More", r, t)
         select_of(mut v, "size", "Size", ["Small", "Large"], 180.0, r, t)
     }
@@ -34,6 +36,7 @@ priv fn ra_draw(_a: Ra, mut v: ui.View<Rm>, t: Theme, r: prim.Root) {
 priv fn ra_on(mut a: Ra, move m: Rm, mut r: prim.Root, mut _c: ui.Cmds<Rm>) {
     match m {
         .Open => r.open("sure"),
+        .Lost => r.open("nowhere"),
         .Send => a.sent += 1,
         .Left => {},
         .Kit { e } => { if r.answer(e, "sure") is .Some(n) { a.took.push("$n") } }
@@ -55,7 +58,7 @@ test "hosted: Tab passes over a label and goes to a group once, on the one chose
         p.tab()
         seen.push(probe.describe(p.scene, p.scene.focused()).split(" at ")[0].clone())
     }
-    assert std.text.join(seen, "; ") == "text field \"Name\"; radio button \"Week, 2 of 2\"; button \"Ask\"; button \"More\"; button \"Size: \""
+    assert std.text.join(seen, "; ") == "text field \"Name\"; radio button \"Week, 2 of 2\"; button \"Ask\"; button \"Lost\"; button \"Send\""
 }
 
 test "hosted: a dialog takes the keyboard, Escape is a no, and what opened it has the keyboard again" {
@@ -103,4 +106,14 @@ test "hosted: of a press let go elsewhere only the control that acted on it is t
     let p: probe.Page<Hosted<u64, Hasty>, Hasty> = probe.open_app(hosted(0u64), 300.0, 200.0)
     let faults = p.walk(probe.Model { only: [.LetGoAway] }).faults
     assert faults.len() == 1 && faults[0].control.contains("80x20")
+}
+
+test "hosted: a mistake that is over at once is told until something else is done" {
+    let p = ra_page()
+    p.click_on(.Button, "Lost")
+    p.redraw()
+    p.redraw()
+    assert probe.shows(p.scene, "MarrowKit: the popup \"nowhere\" was opened, and no panel with that name is drawn.")
+    p.click_on(.Button, "Send")
+    assert p.app.state.app.sent == 1 && probe.shows_from(p.scene, "MarrowKit: ") == 0
 }

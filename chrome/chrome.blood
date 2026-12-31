@@ -26,6 +26,11 @@ pub extern service Shell {
     // Windows'.
     priv fn registry(root: u64, key: std.ffi.CStr, name: std.ffi.CStr, kind: u32, got: u64, mut out: u64, mut size: u32) -> i32 = "RegGetValueA"
     priv fn setting(what: u32, a: u32, @ptr mut into: [u8], how: u32) -> i32 = "SystemParametersInfoW"
+    // Where the program is, and what it says to whoever reads its log.
+    priv fn win_path(module: u64, @ptr mut into: [u8], n: u32) -> u32 = "GetModuleFileNameA"
+    priv fn link_path(path: std.ffi.CStr, mut into: [u8]) -> i64 = "readlink"
+    priv fn write(fd: i32, bytes: [u8]) -> i64 = "write"
+    priv fn win_write(fd: i32, @ptr bytes: [u8], n: u32) -> i32 = "_write"
     // Linux's, for the line to the desktop (portal.blood).
     priv fn env(name: std.ffi.CStr) -> Option<str> = "getenv"
     priv fn socket(family: i32, kind: i32, protocol: i32) -> i32 = "socket"
@@ -34,6 +39,29 @@ pub extern service Shell {
     priv fn take(fd: i32, mut into: [u8], flags: i32) -> i64 = "recv"
     priv fn poll(@ptr mut fds: [u64], n: u64, ms: i32) -> i32 = "poll"
     priv fn close(fd: i32) -> i32 = "close"
+}
+
+/// Whether the program runs in what `marrow build` puts it in, so that people use it, and not from its source.
+fn packed() -> bool needs { Shell } {
+    if std.os.target() is .MacOs { return pooled() { msg(msg(Shell.get_class(c"NSBundle"), c"mainBundle"), c"bundleIdentifier") != 0 } }
+    let into: Vec<u8> = Vec.filled(4096, 0u8)
+    let n: i64 = if std.os.target() is .Windows { Shell.win_path(0, mut into, 4096u32).to_i64() } else { Shell.link_path(c"/proc/self/exe", mut into) }
+    if n <= 0 || n >= 4096 { return false }
+    in_package(std.text.from_utf8_lossy(into[0..n.to_u64()]))
+}
+
+/// Whether a program at `path` is one of a package of Linux's (`usr/lib/<name>/<name>`) or Windows' (`current`).
+priv fn in_package(path: str) -> bool {
+    let at = path.replace("\\", "/")
+    let cut = at.rfind("/") ?? return false
+    let dir = at[0..cut]
+    dir.ends_with("/current") || dir.ends_with("/lib${at[cut..at.len()]}")
+}
+
+/// Writes a line to the program's log: its standard error.
+fn log(line: str) needs { Shell } {
+    let text = std.bytes.of_str("$line\n")
+    if std.os.target() is .Windows { let _ = Shell.win_write(2, text.view_of(), text.len().to_u32()) } else { let _ = Shell.write(2, text.view_of()) }
 }
 
 /// How the person has the system look.
