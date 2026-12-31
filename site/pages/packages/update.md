@@ -3,7 +3,7 @@ title: Updater
 code: update
 line: An installed app fetches its next version and takes it when it is restarted.
 section: Libraries
-order: 27
+order: 28
 ---
 
 In code this package is `update`. [Update it](/start/updates) puts it in an app. It works once the app is signed and its files are on a server.

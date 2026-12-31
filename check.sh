@@ -85,7 +85,7 @@ private() {
     # What an app's author calls is marked pub, and is what the documentation lists. All else can be named by the kit, by a test
     # or by an app with a loop of its own, and may change without a word. A number that moves here is meant.
     say "private: the names each library offers"
-    for said in keys:18 chrome:0 prim:134 route:29 flow:3 async:20 form:15 valid:11 update:13 probe:59 native:62 marrow:18 edit:0 snap:0 kit:379; do
+    for said in keys:18 chrome:0 prim:134 route:31 flow:3 async:22 form:16 valid:11 update:13 probe:59 native:62 marrow:18 edit:0 snap:0 devtools:29 kit:383; do
         p=${said%:*}
         n=$(ls "$p"/*.blood | grep -v '_tests\.blood$' | xargs cat | grep -cE '^pub (linear )?(fn|struct|enum|const|trait|type) ' || true)
         [ "$n" = "${said#*:}" ] || die "$p offers $n names, and ${said#*:} are meant: take pub off what only the others need, or change the number in check.sh"
@@ -150,7 +150,7 @@ desktop() {
     #   "namespace x"  a file of an app: package d<n>, with the kit when it is the kit's README;
     #   "Package {"    the consumer's manifest;
     #   anything else  a test file of that README's own package, in place of its readme_tests.blood; docs/PRIM.md is prim's too.
-    deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "async" }, Dep { name: "form" }, Dep { name: "valid" }, Dep { name: "edit" }, Dep { name: "keys", allow_ffi: true }, Dep { name: "chrome", allow_ffi: true }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
+    deps='Dep { name: "route" }, Dep { name: "flow" }, Dep { name: "async" }, Dep { name: "form" }, Dep { name: "valid" }, Dep { name: "edit" }, Dep { name: "keys", allow_ffi: true }, Dep { name: "chrome", allow_ffi: true }, Dep { name: "prim" }, Dep { name: "probe" }, Dep { name: "snap" }, Dep { name: "devtools", allow_ffi: true }, Dep { name: "native", allow_ffi: true }, Dep { name: "marrow", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "update", caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "md", source: .Blood }'
     tree=$tmp/tree
     mkdir "$tree" "$tree/docs" "$tmp/blocks"
     members=""

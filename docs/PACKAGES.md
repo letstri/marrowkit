@@ -27,6 +27,7 @@ Package {
         Dep { name: "keys", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "keys" }, allow_ffi: true, allow_callbacks: ["keys_named"] }
         Dep { name: "chrome", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "chrome" }, allow_ffi: true, allow_callbacks: ["chrome_changed"] }
         Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
+        Dep { name: "devtools", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "devtools" }, allow_ffi: true }
         Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Fs, .Process, .Env, .Net, .Clock, .Random], allow_ffi: true, allow_callbacks: ["native_told", "native_answered", "native_news", "native_hotkey", "native_win_hub", "native_win_frame", "native_win_drop"] }
         Dep { name: "update", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "update" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "marrow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "marrow" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
@@ -64,10 +65,11 @@ go. `caps` is what the app lets a package touch.
 | [prim](../prim) | behaviour with no look: focus, layers, selection, scrolling, docking | `ui`, `edit`, `keys` |
 | [probe](../probe) | tests of a view with no window | `ui`, `prim` |
 | [snap](../snap) | a window's frame as static HTML | `ui`, `html`, `route` |
+| [devtools](../devtools) | what a window shows, read while you work on the app | `ui`, `prim` |
 | [native](../native) | menus, notifications, secrets, files and the rest an app has of the system | `std` |
 | [update](../update) | an app that updates itself | `std` |
 | [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `update`, `valid` |
-| [kit](../kit), copied | the components, in two themes | `ui`, `motion`, `md`, `async`, `prim`, `edit`, `keys`, `chrome` |
+| [kit](../kit), copied | the components, in two themes | `ui`, `motion`, `md`, `async`, `prim`, `edit`, `keys`, `chrome`, `devtools` |
 
 A package names only what its row lists. `route`, `flow`, `async`, `form` and `valid` run on a server or in a terminal program as they are.
 
@@ -78,10 +80,10 @@ A package names only what its row lists. `route`, `flow`, `async`, `form` and `v
   is released and updated with `marrow` and `update`. Route patterns, guards, `async`, `form`, `valid`, `keys`, `snap` and the
   kit's newer components have been used by tests and the examples only.
 - **Looks are not tested.** Tests open no window: how a component looks on a screen is for your eye.
-- **`keys`, `prim`, `probe` and `snap` read parts of `ui` that it does not promise.** An upgrade of Blood can break them; each package's document says
+- **`keys`, `prim`, `probe`, `snap` and `devtools` read parts of `ui` that it does not promise.** An upgrade of Blood can break them; each package's document says
   what is read.
 - **The kit's `run` owns the window's loop.** An app with a loop of its own connects `prim` by hand: a value, a call in `draw`, one
   after each frame, one in `update`. [How](PRIM.md).
 - **Package names are short.** An app cannot also depend on another package called `route`, `flow`, `async`, `form`, `valid`, `edit`, `keys`, `chrome`, `prim`,
-  `probe`, `snap`, `native`, `update` or `marrow`.
+  `probe`, `snap`, `devtools`, `native`, `update` or `marrow`.
 - **`snap`'s frame is a picture**: nothing on it presses. [What it cannot show](SNAP.md).

@@ -15,6 +15,7 @@ order: 20
 | [Async](/packages/async): a program, a server, a big file | `async` | the components bring it |
 | [Native](/system): menus, notifications, passwords, files | `native` | when the app needs one of them |
 | [Testing](/packages/probe): press, type, read | `probe` | to test your windows |
+| [Devtools](/packages/devtools): what goes on in the window | `devtools` | when something looks or works wrong |
 | [Updater](/packages/update): the app updates itself | `update` | once other people have it |
 | [CLI](/marrow): starts, builds, signs | `marrow` | to give the app to people |
 | [Storage](/packages/flow): small files the app keeps | `flow` | when it keeps something |

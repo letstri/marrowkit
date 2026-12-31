@@ -26,7 +26,7 @@ type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: S
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
-const PACKAGES = ["route", "async", "edit", "keys", "chrome", "prim", "probe", "snap"]
+const PACKAGES = ["route", "async", "edit", "keys", "chrome", "prim", "probe", "snap", "devtools"]
 /** The steps of the path whose app its pages show. */
 const STEPS = ["3-components", "6-screens"]
 /** The widest frame that stands on a page with nothing to scroll. */
@@ -49,7 +49,7 @@ export function drawn(): Drawn {
 export function draw(): Drawn {
   const tree = join(out, "desk"), app = join(tree, "examples/tasks")
   rmSync(tree, { recursive: true, force: true })
-  for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") && !/\/(dist|ship\.blood)$/.test(at) })
+  for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") && !/\/(dist|dev|ship\.blood)$/.test(at) })
   writeFileSync(join(tree, "workspace.blood"), `Workspace {\n    members: ${JSON.stringify([...PACKAGES, "examples/tasks"])}\n    ${/toolchain: "[^"]+"/.exec(read("workspace.blood"))![0]}\n}\n`)
   cpSync(join(root, "package.lock"), join(tree, "package.lock"))
   // The app as it is but for its window and what ships it; probe, which only its tests need, is a dependency here.
