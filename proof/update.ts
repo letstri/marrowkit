@@ -738,6 +738,23 @@ async function waits(m: Mac, what: string, env: Record<string, string> = {}) { o
   same("not by a quit either", [buildOf(m), starts(m, "0.1.2")], ["41", 1])
 }
 {
+  // Two copies are open: one was quit and swapped the release in as the other quit to be restarted into it.
+  announce(good)
+  const m = mac()
+  await waits(m, "a release waits, for a copy that is quit and one that is restarted")
+  const k = spawn(join(m.app, "Contents/MacOS/stand"), ["--marrow-update", "install", String(running(m)[0]), "", "program"], { env: { ...process.env, HOME: m.home }, stdio: "ignore" })
+  await sleep(1000)
+  k.kill("SIGSTOP")
+  tell(m, "quit")
+  await until("the quit swaps it in", () => buildOf(m) === "42" && existsSync(join(m.up, "trial")), m)
+  await sleep(1000)
+  k.kill("SIGCONT")
+  await says(m, "0.1.1 starts", "the restart starts it all the same")
+  await until("and watches it, so the old one goes", () => left(m).length === 0, m)
+  holds("nobody was told that something is wrong", !existsSync(join(m.up, "word")))
+  await quit(m)
+}
+{
   // One that never reaches its own main has nobody to watch it after a quit, so a quit does not take it.
   writeFileSync(join(tmp, "falls.c"), "int main(void) { return 3; }\n")
   run(["clang", "-mmacosx-version-min=15.0", "-arch", "arm64", "-o", "falls", "falls.c"])
