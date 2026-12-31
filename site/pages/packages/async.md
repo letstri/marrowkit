@@ -31,14 +31,14 @@ One function answers, on a thread of its own:
 
 `async` opens no network itself: your function does, with Blood's own `http`. This is a whole program, with no window:
 
-```blood file=examples/small/server.blood region=server
+```blood file=examples/server/server.blood region=server
 ```
 
 `fetch` is the part to change. `again: bad.is_retryable()` has a busy server asked again and a wrong address not. An app uses the same `repo`, by `pool.turn` in place of `pool.wait`.
 
 `package.blood` names `http` and what it stands on. In `deps`:
 
-```blood file=examples/small/package.blood line='Dep { name: "http"' to='Dep { name: "tls"'
+```blood file=examples/server/package.blood line='Dep { name: "http"' to='Dep { name: "tls"'
 ```
 
 And in `grants`, or in those of `workspace.blood` where there is one:
@@ -50,7 +50,7 @@ Then `blood pkg lock`. Blood says of its encryption, `tls`, that it is early, th
 
 A test answers for the server:
 
-```blood file=examples/small/server.blood region=server_test
+```blood file=examples/server/server.blood region=server_test
 ```
 
 ## In the loop
