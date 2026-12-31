@@ -30,7 +30,8 @@ blood=$(sed -n 's/.*toolchain: "\([^"]*\)".*/\1/p' "$root/workspace.blood")
 mounts="--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined"
 
 mkdir "$work/image" "$work/out"
-chmod 777 "$work/out"
+# On Linux the folder keeps its owner in the container too, where another user reads it.
+chmod 755 "$work"; chmod 777 "$work/out"
 cp "$root/proof/linux/Dockerfile" "$root/install.sh" "$work/image/"
 awk '/^const LINUX_TOOLS/ { on = 1; sub(/.*r#"/, "") } on && /^"#/ { exit } on' "$root/marrow/scripts.blood" > "$work/image/install-linux.sh"
 echo "linux: the machine it is built on: Ubuntu 22.04, Blood $blood"
