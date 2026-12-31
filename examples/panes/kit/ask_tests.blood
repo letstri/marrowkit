@@ -113,3 +113,87 @@ test "of two cards on a page, a number key answers the one that has the keyboard
     k_key(mut p, .Char { ch: '1' })
     assert p.app.state.did == ["one 0"]
 }
+
+/// Three short questions, the last with an answer to begin with when `last`.
+priv fn ask_three(last: bool) -> Vec<AskPage> {
+    [
+        AskPage { question: "Which database?", choices: ["SQLite", "Postgres"] },
+        AskPage { question: "Which style?", choices: ["Tabs", "Spaces", "Both"] },
+        AskPage { question: "When?", choices: ["Now", "Later"], picked: if last { .Some(1) } else { .None } },
+    ]
+}
+
+/// The card `ask_kept` draws, and its choice `n` of the question `page`.
+priv fn ask_kept_card(p: testing.Page<Kt, Km>) -> ui.Id {
+    for c in p.app.state.root.values { if c.key == "ask" { return c.id.child("card") } }
+    ui.Id.none()
+}
+priv fn ask_kept_row(p: testing.Page<Kt, Km>, page: u64, n: u64) -> ui.Id { ask_choice_id(ask_kept_card(p), page, n) }
+
+/// `n` is which questions: 0 the three, 1 the three with an answer, 2 another two.
+priv fn ask_kept(s: Kt, mut v: ui.View<Km>, t: Theme) {
+    let pages: Vec<AskPage> = if s.n == 2 { [AskPage { question: "And now?", choices: ["Yes", "No"] }] } else { ask_three(s.n == 1) }
+    ask_card_of(mut v, "ask", pages, 320.0, s.root, t, other: "Say it yourself")
+}
+priv fn ask_kept_on(mut s: Kt, _e: prim.RootMsg) {
+    if s.root.took("ask") is .Some(row) { s.did.push(row) }
+    if s.root.asked("ask") is .Some(picks) {
+        s.did.push("$picks")
+        if s.way == "refuse" { s.root.refuse() }
+    }
+}
+priv fn ask_kept_open(n: u64 = 0, way: str = "") -> testing.Page<Kt, Km> { k_open(Kt { draw: ask_kept, on: .Some(ask_kept_on), n, way: way.clone() }) }
+
+test "a card that keeps its own answers asks one question after another, goes back, and tells all of them once" {
+    let p = ask_kept_open()
+    assert testing.shows(p.scene, "Question 1 of 3") && p.scene.rect_of(ask_kept_card(p).child("steps").child("back")) is .None
+    // Of the questions still to come nothing is heard.
+    assert testing.all(p.scene, .Button).all(|b| !b.name.contains("Tabs") && !b.name.contains("Later"))
+    k_click(mut p, ask_kept_row(p, 0, 1))
+    assert testing.shows(p.scene, "Question 2 of 3") && p.app.state.did.is_empty()
+    k_click(mut p, ask_kept_card(p).child("steps").child("back"))
+    assert testing.shows(p.scene, "Question 1 of 3")
+    k_click(mut p, ask_kept_row(p, 0, 0))
+    k_click(mut p, ask_kept_row(p, 1, 2))
+    assert testing.shows(p.scene, "Question 3 of 3") && p.app.state.did.is_empty()
+    k_click(mut p, ask_kept_row(p, 2, 1))
+    assert p.app.state.did == ["[0, 2, 1]"]
+    // It is a record now: nothing in it can be pressed.
+    assert p.scene.rect_of(ask_kept_card(p).child("steps")) is .None
+    k_key(mut p, .Char { ch: '1' })
+    assert p.app.state.did == ["[0, 2, 1]"]
+}
+
+test "the keyboard goes from question to question in the card it is in, and a number answers each" {
+    let p = ask_kept_open()
+    k_focus(mut p, ask_kept_row(p, 0, 0))
+    k_key(mut p, .Char { ch: '2' })
+    assert p.scene.focused() == ask_kept_row(p, 1, 0)
+    k_key(mut p, .Down)
+    k_focus(mut p, ask_kept_card(p).child("steps").child("back"))
+    k_key(mut p, .Enter)
+    // Back, it is on what was answered.
+    assert p.scene.focused() == ask_kept_row(p, 0, 1)
+    k_click(mut p, ask_kept_card(p).child("other").child("row"))
+    k_focus(mut p, ask_kept_row(p, 0, 1))
+    for n in [1u32, 3, 1] { k_key(mut p, .Char { ch: '0' + n }) }
+    assert p.app.state.did == ["other", "[0, 2, 0]"]
+}
+
+test "it begins at the first question with no answer, other questions begin anew, and a refusal asks the last again" {
+    let p = ask_kept_open(1)
+    k_click(mut p, ask_kept_row(p, 0, 0))
+    k_click(mut p, ask_kept_row(p, 1, 0))
+    k_click(mut p, ask_kept_row(p, 2, 1))
+    assert p.app.state.did == ["[0, 0, 1]"]
+    p.app.state.n = 2
+    p.redraw()
+    k_rest(mut p)
+    k_click(mut p, ask_kept_row(p, 0, 1))
+    assert p.app.state.did == ["[0, 0, 1]", "[1]"]
+    let q = ask_kept_open(0, "refuse")
+    for n in [1u32, 1, 2] { k_key(mut q, .Char { ch: '0' + n }) }
+    assert q.app.state.did == ["[0, 0, 1]"] && testing.shows(q.scene, "Question 3 of 3")
+    k_key(mut q, .Char { ch: '1' })
+    assert q.app.state.did == ["[0, 0, 1]", "[0, 0, 0]"]
+}

@@ -33,6 +33,8 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
 - **Context menus of a Mac's own**: `context_menu_system(mut turn, mut a.system)` in `run_each`'s `each` has the Mac open the context menu, which may
   be larger than the window, with the rows and the answers of the kit's own. Elsewhere, and in tests, the kit draws it.
   `kit/context.blood` names `native` now, so an app that copies it needs that package too.
+- **Questions**: `ask_card_of` asks one question after another and keeps the page, the answers and the way back itself; `r.asked(key)` gives all
+  the answers once, after the last. `ask_card` stays for an app that keeps them.
 - **Forms**: `form` says when each error of a form shows, and how its submit stands, with a slow check, a server's refusal and lists that grow:
   [how](https://marrowkit.com/packages/form).
 - **Mistakes in `ship.blood`**: `./marrow … --json` names each with its field, line and code.
