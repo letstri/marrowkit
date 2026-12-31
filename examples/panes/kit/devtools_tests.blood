@@ -1,0 +1,99 @@
+namespace panes
+
+// The panel of Devtools drawn with no window, over a page of an app that has mistakes in it: what it says, and what a press in it asks.
+
+@derive(Eq)
+priv enum Dv { Tap, Root { e: prim.RootMsg } }
+
+impl prim.Rooted for Dv {
+    fn root(e: prim.RootMsg) -> Dv { Dv.Root { e: e.clone() } }
+    fn as_root(m: Dv) -> Option<prim.RootMsg> { if m is .Root { e } { .Some(e.clone()) } else { .None } }
+}
+
+/// The app looked at, with Devtools over it as `run_dev` puts it.
+priv struct DvApp { d: Dev }
+
+impl ui.App<Dv> for DvApp {
+    fn draw(s: DvApp, mut v: ui.View<Dv>) {
+        v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("page", ui.Box { w: .Fill, h: .Fill, gap: SPACE_4 }) { mut v =>
+                button(mut v, "add", "Add", .Some(Dv.Tap), Theme.light())
+                button(mut v, "clear", "", .Some(Dv.Tap), Theme.light(), symbol: "xmark", size: .Icon)
+            }
+            dev_over(s.d, mut v, Theme.light())
+        }
+    }
+    fn on(mut s: DvApp, m: Dv, mut c: ui.Cmds<Dv>) { let _ = s.d.hears(m, mut c) }
+}
+
+/// The panel alone.
+priv struct DvPanel { d: Dev }
+
+impl ui.App<DevMsg> for DvPanel {
+    fn draw(s: DvPanel, mut v: ui.View<DevMsg>) { dev_window(s.d, mut v, Theme.light().rooted(s.d.root)) }
+    fn on(mut s: DvPanel, m: DevMsg, mut c: ui.Cmds<DevMsg>) {
+        match m {
+            .Kit { e } => { let _ = s.d.root.on(e.clone(), mut c) }
+            .Do { words } => s.d.do_it(words)
+        }
+    }
+}
+
+priv fn dv_look(mut d: Dev) {
+    let p = probe.open(DvApp { d: Dev {} }, 400.0, 300.0)
+    d.open = true
+    let _ = d.reads(false, p.scene, 1000000000, 2000000, 0)
+}
+
+test "devtools: its key opens it, and pointing chooses what is pressed instead of pressing it" {
+    let p = probe.open(DvApp { d: Dev {} }, 400.0, 300.0)
+    let key = dev_key()
+    p.chord(key.key, key.mods)
+    assert p.app.state.d.open
+    dv_look(mut p.app.state.d)
+    p.app.state.d.do_it("point")
+    p.redraw()
+    let add = p.app.state.d.look.elements.find_index(|e| e.words == "Add")
+    let .Some(i) = add else { assert false; return }
+    let r = p.app.state.d.look.elements[i].rect
+    p.click_at(r.x + r.w / 2.0, r.y + 3.0)
+    assert !p.app.state.d.pointing
+    assert !p.app.state.d.at.is_none()
+    assert p.app.state.d.look.chain(p.app.state.d.at).contains(p.app.state.d.look.elements[i].id)
+}
+
+test "devtools: a button with no name is said first, and a press on it shows what it is" {
+    let s = DvPanel { d: Dev {} }
+    dv_look(mut s.d)
+    assert s.d.look.troubles.any(|t| t.words.contains("name"))
+    let wrong = s.d.look.troubles[0].id
+    let p = probe.open(move s, 440.0, 680.0)
+    assert p.app.state.d.page_now() == DEV_ELEMENTS && p.app.state.d.at.is_none()
+    p.send(DevMsg.Do { words: "at ${wrong.bits}" })
+    assert p.app.state.d.at == wrong
+}
+
+test "devtools: a page of the app's own gives back what was asked of a row, once" {
+    let d = Dev {}
+    let rows: Vec<(str, str, str)> = [("One", "Fresh", "Load again, Forget")]
+    assert d.page("Async", rows) is .None
+    d.do_it("ask Async\nOne\nForget")
+    assert d.page("Router", rows) is .None
+    assert d.page("Async", rows) == .Some(("One", "Forget"))
+    assert d.page("Async", rows) is .None && d.pages.len() == 2
+}
+
+test "devtools: a switch bends the app until it is pressed again, and leaves alone what was not pressed" {
+    let d = Dev {}
+    let turn = Turn<Dv> { now: 0, wait_ms: 0, light: Theme.light(), dark: Theme.dark(), scheme: .System, still: true }
+    d.bends(mut turn)
+    assert turn.scheme == .System && !turn.light.rtl && turn.still
+    d.do_it("dark")
+    d.do_it("rtl")
+    d.do_it("still")
+    d.bends(mut turn)
+    assert turn.scheme == .Dark && turn.dark.rtl && !turn.still
+    d.do_it("rtl")
+    d.bends(mut turn)
+    assert !turn.dark.rtl
+}
