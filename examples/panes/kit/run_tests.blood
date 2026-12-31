@@ -1,0 +1,106 @@
+namespace panes
+
+// An app as `run` runs it, on a page with no window: what the loop does after a frame happens by itself.
+
+@derive(Eq)
+priv enum Rm { Open, Send, Left, Kit { e: prim.RootMsg } }
+
+impl prim.Rooted for Rm {
+    fn root(e: prim.RootMsg) -> Rm { Rm.Kit { e: e.clone() } }
+    fn as_root(m: Rm) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+priv struct Ra { sent: u64 = 0, took: Vec<str> = [] }
+
+priv fn ra_draw(_a: Ra, mut v: ui.View<Rm>, t: Theme, r: prim.Root) {
+    v.col("page", ui.Box { w: .Fill, pad: ui.Insets.all(SPACE_8), gap: SPACE_4 }) { mut v =>
+        labelled(mut v, "who", "Name", t) { mut v => text_field(mut v, "name", "Name", r, t) { mut v => prim.on_leave(mut v, Rm.Left) } }
+        radio_group_of(mut v, "how", "How", ["Day", "Week"], r, t, start: "Week")
+        button(mut v, "ask", "Ask", .Some(Rm.Open), t)
+        menu_trigger_of(mut v, "more", "More", r, t)
+        select_of(mut v, "size", "Size", ["Small", "Large"], 180.0, r, t)
+    }
+    menu_content(mut v, "more", r, t) { mut v =>
+        menu_checkbox_item(mut v, "pinned", "Pinned", r, t, start: true)
+        menu_checkbox_item(mut v, "wide", "Wide", r, t)
+        menu_radio_group(mut v, "order", r, start: "new") { mut v =>
+            menu_radio_item(mut v, "new", "Newest", r, t)
+            menu_radio_item(mut v, "old", "Oldest", r, t)
+        }
+    }
+    confirm(mut v, "sure", "Sure?", r, t)
+}
+
+priv fn ra_on(mut a: Ra, move m: Rm, mut r: prim.Root, mut _c: ui.Cmds<Rm>) {
+    match m {
+        .Open => r.open("sure"),
+        .Send => a.sent += 1,
+        .Left => {},
+        .Kit { e } => { if r.answer(e, "sure") is .Some(n) { a.took.push("$n") } }
+    }
+}
+
+/// The app as `run` runs it, for the test's page.
+impl ui.App<Rm> for Hosted<Ra, Rm> {
+    fn draw(h: Hosted<Ra, Rm>, mut v: ui.View<Rm>) { hosted_draw(h, mut v, ra_draw) }
+    fn on(mut h: Hosted<Ra, Rm>, msg: Rm, mut c: ui.Cmds<Rm>) { host_on(mut h, msg.clone(), mut c, ra_on) }
+}
+
+priv fn ra_page() -> probe.Page<Hosted<Ra, Rm>, Rm> { probe.open_app(hosted(Ra {}), 480.0, 520.0) }
+
+test "hosted: Tab passes over a label and goes to a group once, on the one chosen" {
+    let p = ra_page()
+    let seen: Vec<str> = []
+    for _ in 0..5 {
+        p.tab()
+        seen.push(probe.describe(p.scene, p.scene.focused()).split(" at ")[0].clone())
+    }
+    assert std.text.join(seen, "; ") == "text field \"Name\"; radio button \"Week, 2 of 2\"; button \"Ask\"; button \"More\"; button \"Size: \""
+}
+
+test "hosted: a dialog takes the keyboard, Escape is a no, and what opened it has the keyboard again" {
+    let p = ra_page()
+    let ask = p.get(.Button, "Ask").id
+    p.focus(ask)
+    p.key(.Enter)
+    assert probe.describe(p.scene, p.scene.focused()).contains("Cancel")
+    p.key(.Escape)
+    assert probe.find(p.scene, .Button, "Cancel") is .None
+    assert p.scene.focused() == ask
+    assert p.app.state.app.took == ["0"]
+}
+
+test "hosted: every control answers as people expect" {
+    let p = ra_page()
+    p.assert_model(probe.Model {})
+}
+
+/// What the walk is to find, and what it is to pass by: a button of the app's that acts as it is pressed down.
+@derive(Eq)
+priv enum Hasty { Down, Click, Left, Kit { e: prim.RootMsg } }
+
+impl prim.Rooted for Hasty {
+    fn root(e: prim.RootMsg) -> Hasty { Hasty.Kit { e: e.clone() } }
+    fn as_root(m: Hasty) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+impl ui.App<Hasty> for Hosted<u64, Hasty> {
+    fn draw(h: Hosted<u64, Hasty>, mut v: ui.View<Hasty>) {
+        hosted_draw(h, mut v) { _n, mut v, t, r =>
+            v.col("page", ui.Box { w: .Fill }) { mut v =>
+                text_field(mut v, "name", "Name", r, t) { mut v => prim.on_leave(mut v, Hasty.Left) }
+                button(mut v, "good", "Good", .Some(Hasty.Click), t)
+                v.rect("hasty", ui.Box { w: .Fixed { pt: 80.0 }, h: .Fixed { pt: 20.0 } })
+                v.on_click(Hasty.Click)
+                v.on_drag({ _e => .Some(Hasty.Down) })
+            }
+        }
+    }
+    fn on(mut h: Hosted<u64, Hasty>, m: Hasty, mut c: ui.Cmds<Hasty>) { host_on(mut h, m.clone(), mut c) { mut _n, move _m, mut _r, mut _c => } }
+}
+
+test "hosted: of a press let go elsewhere only the control that acted on it is told, not the button beside it" {
+    let p: probe.Page<Hosted<u64, Hasty>, Hasty> = probe.open_app(hosted(0u64), 300.0, 200.0)
+    let faults = p.walk(probe.Model { only: [.LetGoAway] }).faults
+    assert faults.len() == 1 && faults[0].control.contains("80x20")
+}

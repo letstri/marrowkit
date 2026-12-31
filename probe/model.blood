@@ -50,7 +50,7 @@ fn Rule.slug(r: Rule) -> str {
 /// One place where the view does not follow the model: the rule, the control (its role, name and
 /// box), what was expected and what happened.
 @derive(Eq, Show)
-struct Fault { rule: Rule, control: str, expected: str, got: str }
+pub struct Fault { rule: Rule, control: str, expected: str, got: str }
 
 /// The fault as one line: `press-ring: button "Save" at 12,40 80x24: expected no ring after a
 /// press; got a ring on button "Next" at 100,40 80x24`.
@@ -100,7 +100,7 @@ priv fn Model.tries(m: Model, i: u64) -> bool { m.parts < 2 || i % m.parts == m.
 /// or live controls under a layer's press catcher, which `ui` gives neither Tab nor a press. To
 /// check them, open the page taller, or walk the layer. (Something that a panel covers completely
 /// is not in the frame at all.)
-struct Walked {
+pub struct Walked {
     faults: Vec<Fault> = [],
     stops: u64 = 0,
     pressed: u64 = 0,
@@ -110,7 +110,7 @@ struct Walked {
 }
 
 /// Every fault on a line of its own. Empty when the view follows the model.
-fn Walked.report(w: Walked) -> str {
+pub fn Walked.report(w: Walked) -> str {
     let out = ""
     for f in w.faults {
         out.push(f.text())
@@ -136,6 +136,9 @@ priv fn turn<S, Msg>(mut f: prim.Root, mut p: Page<S, Msg>, m: Model, key: bool,
     let layers: Vec<prim.Layer<Msg>> = []
     f.frame(mut p.scene, prim.FrameIn { now: p.now_ns.to_i64(), key, still: true, quiet: m.quiet.clone() }, layers, home).focus
 }
+
+/// The most labels and bars in a row that Tab is taken over.
+priv const PASSED_MOST: u64 = 64
 
 /// A root in the state it has when a window opens.
 priv fn fresh() -> prim.Root { prim.Root {} }
@@ -163,6 +166,7 @@ priv fn unstopped<S, Msg>(p: Page<S, Msg>, m: Model) -> Vec<Node> {
     let out: Vec<Node> = []
     for role in CONTROLS {
         for c in all(p.scene, role) {
+            if pointers(p.scene, c.id) { continue }
             let missed = if c.disabled() { !in_view(p, c.id) } else { !reached.any(|s| s.0 == c.id) }
             if missed && (m.within.is_none() || inside.any(|i| i == c.id)) { out.push(c.clone()) }
         }
@@ -180,9 +184,11 @@ priv fn away<S, Msg>(p: Page<S, Msg>, r: ui.Rect) -> (f32, f32) {
     if r.contains(x, y) { (vp.w + 10.0, vp.h + 10.0) } else { (x, y) }
 }
 
-/// If a control changed the state, puts back the state from before the walk and draws again.
-priv fn reset<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, base: S) {
-    if p.app.state == base { return }
+/// If the app heard anything, puts back the state from before the walk and draws again. What it heard and not whether
+/// the state is another, so that an app's state need not be comparable.
+priv fn reset<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, base: S) {
+    if p.app.heard == 0 { return }
+    p.app.heard = 0
     p.app.state = base.clone()
     p.redraw()
 }
@@ -215,6 +221,38 @@ priv fn hold_one_stop<S, Msg>(mut out: Walked, p: Page<S, Msg>, all: Vec<(ui.Id,
     }
 }
 
+/// The stops as Tab goes over them: where the root steers it (`open_app`), a group is one stop, and which of its items
+/// that is, is the root's to say.
+priv fn tab_round<S, Msg>(p: Page<S, Msg>, m: Model) -> Vec<(ui.Id, ui.Rect)> {
+    let all = held_stops(p, m)
+    if p.looped is .None { return all }
+    let groups = prim.group_stops(p.scene)
+    let seen: Vec<u64> = []
+    let out: Vec<(ui.Id, ui.Rect)> = []
+    for s in all {
+        let g = group_of(groups, s.0)
+        if g != 0 && seen.contains(g) { continue }
+        if g != 0 { seen.push(g) }
+        out.push(s)
+    }
+    out
+}
+
+/// The group `id` is in; 0 is none.
+priv fn group_of(groups: Vec<prim.Stop>, id: ui.Id) -> u64 {
+    for g in groups { if g.id == id { return g.group } }
+    0
+}
+
+/// The stop of `round` Tab counts `id` as: its own, or that of its group.
+priv fn as_stop<S, Msg>(p: Page<S, Msg>, round: Vec<(ui.Id, ui.Rect)>, id: ui.Id) -> ui.Id {
+    if p.looped is .None { return id }
+    let groups = prim.group_stops(p.scene)
+    let g = group_of(groups, id)
+    if g != 0 { for s in round { if group_of(groups, s.0) == g { return s.0 } } }
+    id
+}
+
 /// The TabOrder and TabRing rules. Starting with the keyboard on nothing, Tab is pressed until it
 /// has gone round once (inside a layer, from the layer's first stop to its last). The stops are
 /// read again before each Tab, so a control that exists only while the keyboard is on its row is
@@ -227,23 +265,29 @@ priv fn hold_tab<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
 ) {
     let none = ui.Id.none()
     let f = fresh()
+    let whole = tab_round(p, m)
     p.focus(none)
     let _ = turn(mut f, mut p, m, true, none)
     let seen: Vec<ui.Id> = []
     let stuck = false
     for _ in 0..all.len() * 2 + 2 {
-        let now = held_stops(p, m)
+        let now = tab_round(p, m)
         if now.is_empty() { break }
-        let at = p.scene.focused()
+        let at = as_stop(p, now, p.scene.focused())
         let ix = now.find_index(|s| s.0 == at)
         // Inside a layer the walk ends on the layer's last stop, because Tab from there leaves the
         // layer.
         if !m.within.is_none() && ix is .Some(i) && i + 1 == now.len() { break }
         let want = match ix { .Some(i) => now[(i + 1) % now.len()].0, .None => now[0].0 }
         if seen.any(|s| s == want) { break }
-        if !m.within.is_none() && ix is .None { p.focus(want) } else { p.tab() }
+        if !m.within.is_none() && ix is .None { p.focus(want) } else {
+            p.tab()
+            // Without the root to steer it, `ui`'s own Tab stops at what is no control too.
+            for _ in 0..PASSED_MOST { if pointers(p.scene, p.scene.focused()) { p.tab() } }
+        }
         let t = turn(mut f, mut p, m, true, none)
-        let got = p.scene.focused()
+        let on = p.scene.focused()
+        let got = as_stop(p, now, on)
         if got == at {
             // Tab moved nothing, so every later stop would report the same fault.
             if m.holds(.TabOrder) {
@@ -259,12 +303,12 @@ priv fn hold_tab<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(
             p.focus(want)
             let _ = turn(mut f, mut p, m, true, none)
         } else if m.holds(.TabRing) {
-            judge_tab(mut out, p, want, f.kind, t)
+            judge_tab(mut out, p, on, f.kind, t)
         }
         seen.push(want)
     }
     if stuck || !m.holds(.TabOrder) { return }
-    for s in all {
+    for s in whole {
         if !seen.any(|x| x == s.0) && p.scene.rect_of(s.0) is .Some(_) {
             fault(mut out, p, .TabOrder, s.0, "Tab to reach it once", "never reached")
         }
@@ -283,7 +327,7 @@ priv fn judge_tab<S, Msg>(mut out: Walked, p: Page<S, Msg>, id: ui.Id, kind: pri
 
 /// The PressRing rule: a press shows no ring, a key after it none but on what has the keyboard, and
 /// nothing does while the window is behind another app.
-priv fn hold_press_ring<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(
+priv fn hold_press_ring<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(
     mut out: Walked,
     mut p: Page<S, Msg>,
     m: Model,
@@ -303,6 +347,8 @@ priv fn hold_press_ring<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + st
         let _ = turn(mut f, mut p, m, true, none)
         p.click_at(x, y)
         if on_opened(p, before) { continue }
+        // The press closed the control itself (a tab's close button): its root has put the keyboard beside it.
+        if p.looped is .Some(_) && p.scene.rect_of(id) is .None { continue }
         // A button keeps the keyboard. A row or a chip takes the press and leaves the keyboard
         // nowhere. In both cases nothing may show a ring.
         let t = turn(mut f, mut p, m, true, none)
@@ -330,7 +376,7 @@ priv fn judge_behind<S, Msg>(mut out: Walked, p: Page<S, Msg>, id: ui.Id, t: pri
 
 /// The GivesBack rule: a press on a control returns the keyboard to where the person was typing,
 /// with no ring.
-priv fn hold_gives_back<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(
+priv fn hold_gives_back<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(
     mut out: Walked,
     mut p: Page<S, Msg>,
     m: Model,
@@ -387,10 +433,19 @@ priv fn hold_gives_back<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + st
     }
 }
 
+/// How many messages came after the first `before`; of an app opened with `open_app`, its own.
+priv fn own_since<S, Msg>(p: Page<S, Msg>, before: u64) -> u64 {
+    let n: u64 = 0
+    for i in before..p.app.sent.len() { if p.owns is .Some(own) && !own(p.app.state, p.app.sent[i]) { continue } else { n += 1 } }
+    n
+}
+
 /// The LetGoAway rule: a press on a control that is released away from it sends no message.
 /// Messages that the pointer causes on its way while nothing is pressed (the hover of a row) do not
-/// count.
-priv fn hold_let_go_away<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(
+/// count, nor what another control says as the keyboard leaves it for this one. Of an app opened with `open_app` only
+/// its own messages count: a menu that opens on the press, a slider and a list tell the root. What is dragged by its nature is
+/// passed by: a divider, words that are selected, a tab of a dock.
+priv fn hold_let_go_away<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(
     mut out: Walked,
     mut p: Page<S, Msg>,
     m: Model,
@@ -403,20 +458,23 @@ priv fn hold_let_go_away<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + s
         if !m.tries(i) { continue }
         let (id, r) = all[i]
         if drags.any(|d| d.contains(r.x + 1.0, r.y + 1.0)) { continue }
+        if prim.marked(p.scene, id).0 & (prim.RESIZE_EW | prim.RESIZE_NS | prim.READS | prim.DOCK_TAB | prim.DOCK_CROSS) != 0u32 { continue }
         reset(mut p, base)
         let .Some((x, y)) = reach(p.scene, id) else { continue }
         let (ax, ay) = away(p, r)
         p.move_to(x, y)
         let before = p.app.sent.len()
         p.move_to(ax, ay)
-        let hovered = p.app.sent.len() - before
+        let hovered = own_since(p, before)
         reset(mut p, base)
+        // With the keyboard on it, the press takes it from nothing else.
+        p.focus(id)
         p.move_to(x, y)
         let before = p.app.sent.len()
         p.give(.Down { x, y })
         p.give(.Move { x: ax, y: ay })
         p.give(.Up { x: ax, y: ay })
-        let n = p.app.sent.len() - before
+        let n = own_since(p, before)
         if n > hovered {
             fault(mut out, p, .LetGoAway, id, "nothing sent by a press on it let go away from it", "${n - hovered} sent")
         }
@@ -425,7 +483,7 @@ priv fn hold_let_go_away<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + s
 
 /// The Blur rule: when the control that has the keyboard leaves the window, a blur is reported for
 /// it, exactly once.
-priv fn hold_blur<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(
+priv fn hold_blur<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(
     mut out: Walked,
     mut p: Page<S, Msg>,
     m: Model,
@@ -471,7 +529,7 @@ priv fn judge_blur(mut out: Walked, name: str, id: ui.Id, gone: prim.FocusUpdate
 }
 
 /// The Disabled rule: a disabled control is not a Tab stop and does not respond to a press.
-priv fn hold_disabled<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(
+priv fn hold_disabled<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(
     mut out: Walked,
     mut p: Page<S, Msg>,
     m: Model,
@@ -519,10 +577,13 @@ priv fn judge_disabled<S, Msg>(mut out: Walked, p: Page<S, Msg>, id: ui.Id, stop
 /// before. What the scene itself holds is not put back, such as where the keyboard is or a timer
 /// that a control started. So walk a page as the last step of a test, or open a page just for the
 /// walk.
-pub fn Page.walk<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, m: Model) -> Walked {
+pub fn Page.walk<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, m: Model) -> Walked {
     let out = Walked {}
-    let base = p.app.state.clone()
     let sent = p.app.sent.len()
+    // The title of a screen just come to is a stop for as long as it has the keyboard (`prim.heading`).
+    p.focus(ui.Id.none())
+    let base = p.app.state.clone()
+    p.app.heard = 0
     let all = held_stops(p, m)
     out.stops = all.len()
     out.unreached = unstopped(p, m)
@@ -562,12 +623,12 @@ pub fn Page.walk<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Stora
 }
 
 /// The faults that `walk` found. Empty when the view follows the model.
-fn Page.model_faults<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, m: Model) -> Vec<Fault> {
+fn Page.model_faults<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, m: Model) -> Vec<Fault> {
     p.walk(m).faults
 }
 
 /// Fails the test with every fault that `walk` found, one per line.
-pub fn Page.assert_model<S: ui.App<Msg> + std.Clone + std.Eq, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, m: Model) needs { std.test.Asserts } {
+pub fn Page.assert_model<S: ui.App<Msg> + std.Clone + std.Storable, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, m: Model) needs { std.test.Asserts } {
     let w = p.walk(m)
     if !w.faults.is_empty() { std.test.fail_msg("the interaction model does not hold:\n${w.report()}") }
 }

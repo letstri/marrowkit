@@ -9,7 +9,7 @@ namespace probe
 
 /// The frame as the GPU would receive it: every quad and every text run. Use it for what this
 /// package does not wrap, such as the font of a run or the fill of a quad.
-fn frame<Msg>(scene: ui.Scene<Msg>) -> ui.engine.FrameBuffers {
+pub fn frame<Msg>(scene: ui.Scene<Msg>) -> ui.engine.FrameBuffers {
     let fb = ui.engine.FrameBuffers.new()
     fb.ensure_for(scene.slab.v.decl, scene.slab.shown)
     ui.engine.encode_gpu(scene.slab.v.decl, scene.slab.shown, .Dark, mut fb)
@@ -18,7 +18,7 @@ fn frame<Msg>(scene: ui.Scene<Msg>) -> ui.engine.FrameBuffers {
 
 /// Every text run the frame shows, in paint order. It includes the runs that are in view and have
 /// any opacity. A run that something opaque is painted over is still included.
-fn texts<Msg>(scene: ui.Scene<Msg>) -> Vec<str> {
+pub fn texts<Msg>(scene: ui.Scene<Msg>) -> Vec<str> {
     let fb = frame(scene)
     let bytes = scene.slab.v.decl.bytes
     [std.text.from_utf8_lossy(bytes[r.byte_off.to_u64()..r.byte_off.to_u64() + r.byte_len.to_u64()]) for r in fb.runs if r.rgba[3] > 0u8]
@@ -31,14 +31,14 @@ pub fn shows<Msg>(scene: ui.Scene<Msg>, text: str) -> bool { texts(scene).any(|t
 fn shows_from<Msg>(scene: ui.Scene<Msg>, prefix: str) -> u64 { texts(scene).filter(|t| t.starts_with(prefix)).len() }
 
 /// The opacity at which `id` was drawn in the last frame, or -1 when it was not drawn.
-fn alpha<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> f32 {
+pub fn alpha<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> f32 {
     let shown = scene.slab.shown
     for i in 0..shown.id.len() { if shown.id[i] == id { return shown.alpha[i] } }
     -1.0
 }
 
 /// The WCAG contrast ratio of two colours written as 0xRRGGBB, from 1 to 21.
-fn contrast(a: u64, b: u64) -> f32 {
+pub fn contrast(a: u64, b: u64) -> f32 {
     let la = luminance(a)
     let lb = luminance(b)
     (std.f32.max(la, lb) + 0.05) / (std.f32.min(la, lb) + 0.05)
@@ -54,12 +54,16 @@ fn luminance(c: u64) -> f32 {
     0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
 }
 
-/// The controls that Tab stops at, in Tab order, with their boxes (from `prim.tab_stops`).
-fn stops<Msg>(scene: ui.Scene<Msg>) -> Vec<(ui.Id, ui.Rect)> { prim.tab_stops(scene, ui.Id.none()) }
+/// The controls that Tab stops at, in Tab order, with their boxes. What only the pointer uses is not one: the label
+/// of a field, a bar to scroll by (`prim.pointer_only`).
+pub fn stops<Msg>(scene: ui.Scene<Msg>) -> Vec<(ui.Id, ui.Rect)> { prim.tab_stops(scene, ui.Id.none()).filter(|s| !pointers(scene, s.0)) }
+
+/// Whether only the pointer uses `id`.
+fn pointers<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> bool { prim.marked(scene, id).0 & prim.CATCHES != 0u32 }
 
 /// The control that a press at this point would reach, or the empty id when nothing there takes a
 /// press.
-fn hit<Msg>(scene: ui.Scene<Msg>, x: f32, y: f32) -> ui.Id {
+pub fn hit<Msg>(scene: ui.Scene<Msg>, x: f32, y: f32) -> ui.Id {
     if scene.pick(.Control, x, y) is .Some(p) { ui.Id { bits: p.target.owner.key } } else { ui.Id.none() }
 }
 
@@ -67,7 +71,7 @@ fn hit<Msg>(scene: ui.Scene<Msg>, x: f32, y: f32) -> ui.Id {
 /// something inside or on top of the control takes a press there, it tries points near the
 /// control's edges. Returns `.None` when there is no such point, because the control is scrolled
 /// out of view or covered.
-fn reach<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(f32, f32)> {
+pub fn reach<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(f32, f32)> {
     let r = scene.rect_of(id)?
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
     let points: Vec<(f32, f32)> = [(cx, cy), (r.x + 2.0, cy), (r.x + r.w - 2.0, cy), (cx, r.y + 2.0), (cx, r.y + r.h - 2.0)]
@@ -120,7 +124,7 @@ priv fn said<Msg>(scene: ui.Scene<Msg>, at: u32, len: u32) -> str {
 }
 
 /// The node for `id` as a screen reader sees it, if `id` is in the frame's accessibility tree.
-fn node<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<Node> {
+pub fn node<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> Option<Node> {
     let .Some(s) = scene.a11y.node(id) else { return .None }
     let label = said(scene, s.label_at, s.label_len)
     let value = said(scene, s.value_at, s.value_len)
@@ -140,7 +144,7 @@ priv const CONTROLS: [ui.engine.Role; 4] = [.Button, .TextField, .Switch, .Radio
 
 /// Every node with the role `role` in the frame, in the order drawn, including nodes that are
 /// scrolled out of view.
-fn all<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role) -> Vec<Node> {
+pub fn all<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role) -> Vec<Node> {
     let out: Vec<Node> = []
     for id in scene.slab.shown.id {
         if node(scene, id) is .Some(n) { if n.role == role && !out.any(|o| o.id == n.id) { out.push(n) } }
@@ -150,14 +154,14 @@ fn all<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role) -> Vec<Node> {
 
 /// The node with the role `role` whose name is exactly `name`. If there are several, the first one
 /// drawn. `.None` if there is none.
-fn find<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role, name: str) -> Option<Node> {
+pub fn find<Msg>(scene: ui.Scene<Msg>, role: ui.engine.Role, name: str) -> Option<Node> {
     for n in all(scene, role) { if n.name == name { return .Some(n.clone()) } }
     .None
 }
 
 /// `id` as a failure message names it: its role, name and box when a screen reader sees it,
 /// otherwise only its box.
-fn describe<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
+pub fn describe<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
     if id.is_none() { return "nothing" }
     if node(scene, id) is .Some(n) { return n.text() }
     if scene.rect_of(id) is .Some(r) { return "a control at ${place(r)}" }

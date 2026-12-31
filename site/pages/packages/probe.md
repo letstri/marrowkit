@@ -27,6 +27,7 @@ For this, say once in your tests which functions draw and change your app:
 | Name | What it is for |
 |---|---|
 | [`open`](/packages/probe/all#open) | starts your app in a test |
+| [`open_app`](/packages/probe/all#open-app) | the same for an app made of the components, as `run` runs it |
 | [`Page.click_on`](/packages/probe/all#page-click-on) | a click on a control, by what it is and its name |
 | [`Page.fill`](/packages/probe/all#page-fill), [`Page.write`](/packages/probe/all#page-write) | type into a field |
 | [`Page.key`](/packages/probe/all#page-key), [`Page.chord`](/packages/probe/all#page-chord), [`Page.tab`](/packages/probe/all#page-tab) | press a key |

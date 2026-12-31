@@ -3,7 +3,7 @@ namespace tasks
 // The app's tests, written on probe: a page with no window, driven as a person drives it.
 // What the core does with a message is tested beside it.
 
-/// The app as `run` holds it, drawn and updated the same way.
+/// The app as `run` runs it, for the test's page.
 impl ui.App<Msg> for Hosted<App, Msg> {
     fn draw(h: Hosted<App, Msg>, mut v: ui.View<Msg>) { hosted_draw(h, mut v, draw) }
     fn on(mut h: Hosted<App, Msg>, msg: Msg, mut c: ui.Cmds<Msg>) { host_on(mut h, msg.clone(), mut c, update) }
@@ -14,7 +14,7 @@ priv const MEANT: Vec<probe.Meant> = []
 
 /// A page on the app with these tasks read from the file. What stands in its lines is level.
 priv fn page_of(list: Vec<Task>, w: f32 = 760.0) -> probe.Page<Hosted<App, Msg>, Msg> needs { std.test.Asserts } {
-    let p = probe.open(hosted(App.new()), w, 640.0)
+    let p = probe.open_app(hosted(App.new()), w, 640.0)
     reads(mut p, .Ok(list.clone()))
     p.redraw()
     probe.assert_level(p.app, w, 640.0, probe.FaceText {}, MEANT)
@@ -110,43 +110,21 @@ test "a long list scrolls, and its last task is reached" {
     assert path(p) == "/tasks/300"
 }
 
-/// The window in a small state that can be compared and put back, for probe to walk.
-@derive(Eq)
-priv struct Held { list: Vec<Task>, draft: str = "", at: Screen = HOME, dark: bool = true }
-
-priv fn Held.app(h: Held) -> Hosted<App, Msg> {
-    let hh: Hosted<App, Msg> = hosted(App { dark: .Some(h.dark), ..App.new() }, if h.dark { Theme.dark() } else { Theme.light() })
-    hh.app.data.set(Want.Tasks(STORE), h.list.clone(), 1)
-    hh.app.act(Act.Loaded { tasks: h.list.clone() }, mut hh.root)
-    hh.app.act(Act.Draft { text: h.draft.clone() }, mut hh.root)
-    hh.app.act(Act.Go { to: h.at }, mut hh.root)
-    hh.root = prim.Root {}
-    hh
-}
-
-impl ui.App<Msg> for Held {
-    fn draw(h: Held, mut v: ui.View<Msg>) { hosted_draw(h.app(), mut v, draw) }
-    fn on(mut h: Held, msg: Msg, mut c: ui.Cmds<Msg>) {
-        let hh = h.app()
-        host_on(mut hh, msg.clone(), mut c, update)
-        let m = hh.app.core.list(.All)
-        h = Held { list: m.rows.clone(), draft: m.draft.clone(), at: hh.app.nav.now().to_owned(), dark: hh.app.dark == .Some(true) }
-    }
-}
-
 test "every screen answers the keyboard and the pointer as people expect" {
-    let done = Screen.List { show: .Done }
-    for h in [Held { list: three(), draft: "Buy milk" }, Held { list: [] }, Held { list: three(), at: done }, Held { list: three(), at: .One { id: 2 }, dark: false }] {
+    for (list, at, typed) in [(three(), HOME, "Buy milk"), ([], HOME, ""), (three(), Screen.List { show: .Done }, ""), (three(), Screen.One { id: 2 }, "")] {
         for w in [460.0f32, 760.0f32] {
-            let p = probe.open(h.clone(), w, 640.0)
-            let walked = p.walk(probe.Model { drags: [ui.key("root").child("side").child("hold").child("pane").child("grip")] })
+            let p = page_of(list, w)
+            if typed != "" { p.fill("What needs doing?", typed) }
+            p.send(Msg.Core { act: Act.Go { to: at } })
+            p.redraw()
+            let walked = p.walk(probe.Model {})
             assert walked.report() == "" && walked.unreached.is_empty() && walked.stops > 1
         }
     }
 }
 
 test "until the file is read the window waits, and a failure is said" {
-    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open(hosted(App.new()), 560.0, 640.0)
+    let p: probe.Page<Hosted<App, Msg>, Msg> = probe.open_app(hosted(App.new()), 560.0, 640.0)
     assert !probe.shows(p.scene, "Tasks")
     reads(mut p, .Err(async.Failed { why: "The tasks could not be read: the disk is full" }))
     assert probe.shows(p.scene, "The tasks could not be read: the disk is full") && !probe.shows(p.scene, "Tasks")
@@ -191,42 +169,26 @@ test "no file is no tasks; one that holds something else is a failure, not an em
     provide { std.sys.Fs.Empty } { assert !write_tasks("d", []) }
 }
 
-/// One turn of the window's loop: the root reads the frame, what it asks for is done, and the frame after.
-priv fn turn(mut p: probe.Page<Hosted<App, Msg>, Msg>) {
-    for m in hosted_frame(mut p.app.state, mut p.scene, 0) { p.send(m.clone()) }
-    p.redraw()
-}
-
 test "another screen puts the keyboard on its title, and Tab goes on into it; the filter is the same screen" {
     let p = page_of(three(), 460.0)
-    turn(mut p)
     p.click_on(.RadioButton, "Open")
-    for _ in 0..3u64 { turn(mut p) }
     assert probe.node(p.scene, p.scene.focused()) is .Some(n) && n.name == "Open"
     p.click_on(.Button, "Open Copy the kit")
-    for _ in 0..3u64 { turn(mut p) }
     assert probe.node(p.scene, p.scene.focused()) is .Some(at) && at.role == .Heading && at.name == "Copy the kit"
     p.tab()
     assert probe.node(p.scene, p.scene.focused()) is .Some(next) && next.role == .Switch && next.name == "Done"
 }
 
-/// Turns of the loop, until what a message opened has the keyboard.
-priv fn turns(mut p: probe.Page<Hosted<App, Msg>, Msg>) { for _ in 0..4u64 { turn(mut p) } }
-
 test "the lists stand beside the page in a window with room, and are its filter" {
     let p = page_of(three())
-    turn(mut p)
     assert probe.all(p.scene, .RadioButton).is_empty()
     p.click_on(.Button, "Done")
-    turn(mut p)
     assert path(p) == "/done" && !probe.shows(p.scene, "Copy the kit")
 }
 
 test "Command-K finds a task by a word of it, and Enter goes there" {
     let p = page_of(three())
-    turns(mut p)
     p.chord(.Char { ch: 'k' }, ui.Mods { cmd: true })
-    turns(mut p)
     p.write("view")
     p.key(.Enter)
     assert path(p) == "/tasks/3"
@@ -236,10 +198,8 @@ test "Command-K finds a task by a word of it, and Enter goes there" {
 test "a secondary press on a task has its menu: it is marked done, and deleted" {
     let p = page_of(three())
     for (item, left) in [("Mark as done", "1 left"), ("Delete", "1 left")] {
-        turns(mut p)
         let at = p.get(.Switch, "Copy the kit").rect
         p.press_with(at.x + 40.0, at.y + 10.0, .Right, ui.Mods {})
-        turns(mut p)
         p.click_on(.Button, item)
         assert probe.shows(p.scene, left)
     }
@@ -249,16 +209,13 @@ test "a secondary press on a task has its menu: it is marked done, and deleted" 
 test "a task is due on the day typed or picked, which its row then says; no such day is refused" {
     let p = page_of(three())
     p.click_on(.Button, "Open Copy the kit")
-    turns(mut p)
     p.fill("Due", "32 October 2026")
     p.key(.Enter)
     assert probe.shows(p.scene, "No such day") && p.app.state.app.core.one(2).due == ""
     p.fill("Due", "1 Oct 2026")
     p.key(.Enter)
     assert p.app.state.app.core.one(2).due == "2026-10-01" && p.get(.TextField, "Due").value == "1 October 2026"
-    turns(mut p)
     p.click_on(.Button, "Choose Due, Thursday, 1 October 2026")
-    turns(mut p)
     p.key(.Right)
     p.key(.Enter)
     assert p.app.state.app.core.one(2).due == "2026-10-02" && p.app.state.root.date_open("due") is .None

@@ -6,13 +6,19 @@ namespace probe
 
 /// The app's state as the page holds it, and every message that the app's `on` received, oldest
 /// first.
-struct Seen<S, Msg> { state: S, sent: Vec<Msg> = [] }
+struct Seen<S, Msg> {
+    state: S,
+    sent: Vec<Msg> = [],
+    /// How many messages it received, also those `sent` leaves out.
+    heard: u64 = 0,
+}
 
 impl<S: ui.App<Msg>, Msg: std.Clone + std.Storable> ui.App<Msg> for Seen<S, Msg> {
     fn draw(a: Seen<S, Msg>, mut v: ui.View<Msg>) { ui.App.draw(a.state, mut v) }
     fn on(mut a: Seen<S, Msg>, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         let m: Msg = msg.clone()
         a.sent.push(move m)
+        a.heard += 1
         ui.App.on(mut a.state, msg, mut cmds)
     }
 }
@@ -27,11 +33,15 @@ pub struct Page<S, Msg> {
     shell: ui.Window,
     /// The page's clock, in nanoseconds since it was opened. Only `advance` and `settle` move it.
     now_ns: u64 = 0,
+    /// What a window's loop does once a frame is drawn, for a page opened with `open_app`.
+    looped: Option<fn(mut S, mut ui.Scene<Msg>, i64, mut prim.AfterFrame<Msg>) -> ()> = .None,
+    /// For such a page, whether a message is the app's own and not one of the root's.
+    owns: Option<fn(S, Msg) -> bool> = .None,
 }
 
 /// The number of frames drawn when a view is opened. Two are needed because the second frame lays
 /// out what the first one measured.
-const WARM: u64 = 2
+pub const WARM: u64 = 2
 
 /// The length of one frame on the page's clock: 16 ms.
 const FRAME_MS: u64 = 16
@@ -49,9 +59,41 @@ pub fn open<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(move state: S, w: f32
     p
 }
 
-/// Draws one frame, as a window does after every event.
+/// Opens a page on an app as its window's loop runs it, which is what an app's own tests want. After each frame the
+/// page does what the loop does: it finds where the keyboard is, gives it to what opened and back to what opened
+/// that, closes what Escape and a press outside close, and shows and times the toasts.
+///
+///     let p = probe.open_app(hosted(App {}), 480.0, 520.0)
+///
+/// `state`: the app as the kit's `hosted` makes it, or an app of your own that says what its loop does (`prim.Looped`).
+pub fn open_app<S: ui.App<Msg> + prim.Looped<Msg>, Msg: std.Clone + std.Storable>(move state: S, w: f32, h: f32) -> Page<S, Msg> {
+    let p = open(move state, w, h)
+    p.looped = .Some({ mut s, mut scene, now, mut did => did = prim.Looped.after_frame(mut s, mut scene, now) })
+    p.owns = .Some({ s, m => prim.Looped.is_own(s, m) })
+    p.frame()
+    p
+}
+
+/// The most frames a page draws for one input: what opens takes a few until it has the keyboard, and what never
+/// comes to rest must not hold a test.
+priv const TURNS_MOST: u64 = 8
+
+/// Draws the frame a window does after every event, and, for an app, those its loop then asks for.
 fn Page.frame<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>) {
     let _ = p.scene.step(p.app, mut p.shell, ui.OutlineText {})
+    let .Some(after) = p.looped else { return }
+    for _ in 0..TURNS_MOST {
+        let did = prim.AfterFrame<Msg> {}
+        after(mut p.app.state, mut p.scene, p.now_ns.to_i64() + 1, mut did)
+        let quiet = did.sends.is_empty() && !did.again
+        // The loop found these, no control sent them.
+        let n = p.app.sent.len()
+        for m in did.sends { ui.dispatch(mut p.scene, mut p.app, m.clone()) }
+        p.app.sent.truncate(n)
+        if quiet { return }
+        p.scene.invalidate()
+        let _ = p.scene.step(p.app, mut p.shell, ui.OutlineText {})
+    }
 }
 
 /// Draws the page again from scratch. Call it after the test has changed `p.app.state` directly.
@@ -74,10 +116,10 @@ pub fn Page.send<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, M
 }
 
 /// Moves the pointer to a point in the window.
-fn Page.move_to<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32) { p.give(.Move { x, y }) }
+pub fn Page.move_to<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32) { p.give(.Move { x, y }) }
 
 /// A click at a point: the pointer moves there, is pressed and is released.
-fn Page.click_at<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32) { p.drag(x, y, x, y) }
+pub fn Page.click_at<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, x: f32, y: f32) { p.drag(x, y, x, y) }
 
 /// A press and release at a point with a given mouse button and modifier keys. A secondary click is
 /// `.Right`, or `.Left` with Control held.
@@ -131,7 +173,7 @@ pub fn Page.drag<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, M
 
 /// A click in the middle of the box that `id` was drawn in. Returns false and does nothing when
 /// `id` was not drawn.
-fn Page.click<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, id: ui.Id) -> bool {
+pub fn Page.click<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, id: ui.Id) -> bool {
     let .Some(r) = p.scene.rect_of(id) else { return false }
     p.click_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
     true
@@ -150,13 +192,13 @@ pub fn Page.chord<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, 
 pub fn Page.tab<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>) { p.give(.Key { key: .Tab }) }
 
 /// Shift-Tab: moves the keyboard to the previous Tab stop.
-fn Page.back_tab<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>) {
+pub fn Page.back_tab<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>) {
     p.give(.Key { key: .Tab, mods: ui.Mods { shift: true } })
 }
 
 /// Puts the keyboard on `id` the way an assistive tool or the window itself would, without the
 /// pointer.
-fn Page.focus<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, id: ui.Id) { p.give(.Focus { id }) }
+pub fn Page.focus<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, id: ui.Id) { p.give(.Focus { id }) }
 
 /// Types text into whatever has the keyboard, one character at a time, as key presses would.
 pub fn Page.write<S: ui.App<Msg>, Msg: std.Clone + std.Storable>(mut p: Page<S, Msg>, text: str) {
