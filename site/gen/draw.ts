@@ -41,8 +41,8 @@ export function coloured(code: string, lang: string): string[] {
       else runs.push([ink, t.content])
     }
     const span = (ink: string, s: string) => `<span class="${ink}">${escape(s)}</span>`
-    // A command's words are marked one by one, so that the page can fold its line between them and not inside one.
-    return runs.map(([ink, s]) => (!ink ? escape(s) : lang === "sh" ? s.replace(/\S+/g, (w) => span(ink, w)) : span(ink, s))).join("")
+    // A command's words are marked one by one, so that the page can fold its line between them and not inside one. A comment stays whole.
+    return runs.map(([ink, s]) => (!ink ? escape(s) : lang === "sh" && ink !== "c" ? s.replace(/\S+/g, (w) => span(ink, w)) : span(ink, s))).join("")
   })
 }
 
