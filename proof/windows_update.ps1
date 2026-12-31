@@ -140,7 +140,10 @@ function Update {
     Serve $of['44']; Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.3 is ready'
     $hold = [IO.File]::Open((Join-Path $current 'resources/behaviour'), 'Open', 'Read', 'Read')
     try { Do-Word 'restart'; Until 'the same build is started again' { ([regex]::Matches((Stood), '0\.1\.1 starts')).Count -eq 2 }; Is 'build' (Build-Of) 42 } finally { $hold.Close() }
-    Says 'Version 0.1.3 is ready'; Do-Word 'restart'; Says '0.1.3 starts'; Is 'let go, it is taken' (Build-Of) 44; Settled; Quit-App
+    Says 'Version 0.1.3 is ready'; Quit-App; Is 'let go, it is taken as the app is quit' (Build-Of) 44
+    Is 'nothing was started' ((Stood) -like '*0.1.3 starts*') 'False'
+    Open-App; Says '0.1.3 starts'; Settled; Quit-App; Is 'and it stays' (Build-Of) 44
+    Until 'the list says so' { (Get-ItemProperty $list).DisplayVersion -eq '0.1.3' }
   }
   Step 'the maker goes back' {
     $back = Join-Path $env:RUNNER_TEMP 'stand-back'
