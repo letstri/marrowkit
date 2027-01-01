@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readdirSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, readdirSync } from "node:fs"
 import { figure } from "../site/gen/figures.ts"
 import { add, dep, PACKAGES, whole } from "../site/gen/layers.ts"
 import { done, forget, holds, installed, join, ran, read, root, run, same, tmp, writeFileSync } from "./lib.ts"
@@ -74,6 +74,23 @@ same("it opens on the macOS the site says, and no older", [run(["plutil", "-extr
 const beside = pages.filter((f) => !path.includes(f) && read(join(root, "site/pages", f)).includes(" typed=step"))
 for (const f of beside) follow(f)
 
+// The first program of a library's page, and what the page says it prints. The one that asks a weather service is answered by a stand-in for
+// curl, with the page's own words: no proof opens a network, and what the stand-in is not asked for word by word fails.
+const printed: string[] = []
+mkdirSync(join(tmp, "weather"))
+writeFileSync(join(tmp, "weather/curl"), `#!/bin/sh\n[ "$*" = "-fsS https://wttr.in/Kyiv?format=%t" ] && printf '+6\\302\\260C'\n`, { mode: 0o755 })
+function begins(name: string, at: string) {
+  // native's pages are the system's, and what only MarrowKit stands on has none.
+  const page = join(root, "site/pages/packages", name + ".md"), [, file, rest] = /^```blood file=(\S+) name=main\.blood\n```\n([^]*?)^## /m.exec(existsSync(page) ? read(page) : "") ?? []
+  if (!file) return
+  const text = read(join(root, file)), says = /^```sh typed=once\nblood run\n```\n[^]*?^```text typed=tree\n([^]*?)^```$/m.exec(rest)?.[1]
+  // The page's program has a name of its own.
+  writeFileSync(join(at, "main.blood"), text.replace(/^namespace \w+$/m, "namespace alone_" + name))
+  if (says === undefined) { run(["blood", "check"], at, env); return }
+  same(name + "'s first program prints what its page says", ran(["blood", "run"], at, { ...env, PATH: join(tmp, "weather") + ":" + process.env.PATH }), { code: 0, out: says })
+  printed.push(name)
+}
+
 for (const name of PACKAGES) {
   const alone = join(tmp, "alone_" + name)
   run(["blood", "new", "alone_" + name], tmp, env)
@@ -82,6 +99,8 @@ for (const name of PACKAGES) {
   run(["blood", "check"], alone, env)
   const wrote = read(join(alone, "package.blood"))
   holds(name + " is added by the command on its page, which writes what it shows", [...here(dep(name)).matchAll(/"[^"]+"|\.\w+/g)].every(([w]) => wrote.includes(w)), wrote)
+  begins(name, alone)
 }
+same("the first programs that print are run", printed.sort(), ["async", "form", "router", "updater"])
 same("Launch Services keeps nothing of them", forget(), [])
 done("the path")
