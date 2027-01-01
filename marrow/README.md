@@ -19,7 +19,7 @@ Your app says what it is in one file, `marrow.json`:
 }
 ```
 
-An app that is there already takes it with `marrow init`, and needs none of the other libraries.
+An app that is there already takes it with `marrow new .`, and needs none of the other libraries.
 
 Works in: desktop apps with a `ui` window, for Mac and Linux, and early for Windows.
 

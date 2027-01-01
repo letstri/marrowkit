@@ -1,47 +1,63 @@
 # Builds and releases on GitHub
 
-One command puts a Blood app's builds and releases into its own repository on GitHub. The app may be made with MarrowKit's
-components or on Blood's `ui` alone.
+`marrow release` makes a release at GitHub from your own machine; `marrow ci` has GitHub's machines do it. The app may be made with
+MarrowKit's components or on Blood's `ui` alone.
+
+## Say that updates come from GitHub
+
+In `marrow.json`, before the first version you give out:
+
+```json
+"updates": { "github": "owner/repository" }
+```
+
+The repository has to be public: installed copies read its releases with no password. marrow takes the name from here alone, and asks for no token.
+
+## From your own machine
+
+```sh
+marrow release
+```
+
+It builds and signs the app and makes a draft release named by the `version` in `package.blood`, with GitHub's own command, [`gh`](https://cli.github.com), signed in by
+`gh auth login`. Nobody sees a draft: publish it on its page, and installed copies find it. On a machine of another system the same command adds that system's files
+to the same draft.
+
+- `marrow release --draft` signs and stops there: the files are in `dist`, and nothing goes to GitHub.
+- `marrow status` says what is released, and what installed copies get now.
+- `marrow rollback` makes the release before the latest again, with a feed that has copies of the bad one go back. Not in a repository with immutable releases: there, release a newer version.
 
 ## The command
 
-In the app's folder, where it has no `./marrow` yet:
-
 ```sh
-marrow init
+marrow ci
 ```
 
-Where it has:
-
-```sh
-./marrow workflow
-```
-
-Both write the same files at the top of the repository, wherever in it the app stands. Commit and push them.
+It writes these files at the top of the repository, wherever in it the app stands. Commit and push them.
 
 | File | What it is |
 |---|---|
-| `.github/workflows/build.yml` | the workflow: it runs `./marrow build` on a Mac of GitHub's, and on its Linux and Windows machines when `marrow.json` says the app is for them |
+| `.github/workflows/marrowkit.yml` | the workflow: it runs `./marrow build` on a Mac of GitHub's, and on its Linux and Windows machines when `marrow.json` says the app is for them |
 | `.github/install-linux.sh` | only for an app that is for Linux: what a window is built with there. A person may run it on a machine of theirs |
 | `.github/install-windows.ps1` | only for an app that is for Windows: Blood, clang and Visual Studio's C tools |
 | `.github/install-blood.sh` | Blood's own installer, for the version the app pins in `workspace.blood` or `package.blood` |
 
-A `build.yml` of your own is kept, and marrow's is `marrow.yml`. No Blood pinned: `blood toolchain use <version>` first.
+With updates at a `url` the files are the same; with MarrowKit Release it is that service's own, shorter one. No Blood pinned: `blood toolchain use <version>` first.
 
 ## The first build
 
 ```sh
-gh workflow run build.yml
+gh workflow run marrowkit.yml
 gh run watch
 gh run download
 ```
 
-Or the button: the repository's Actions page, build, Run workflow. This needs no certificate. The app is not signed by you, so it
+Or the button: the repository's Actions page, this workflow, Run workflow. This needs no certificate. The app is not signed by you, so it
 opens on another Mac only after its owner allows it in System Settings, Privacy & Security.
 
 | Start | Signed | Leaves |
 |---|---|---|
-| the button, or `gh workflow run build.yml` | no | the files with the run, for 30 days |
+| the button, or `gh workflow run marrowkit.yml` | no | the files with the run, for 30 days |
 | the same with `-f sign=true` | yes, and notarized | the same |
 | the same with `-f publish=true` | as `sign` says | a draft release as well |
 | a tag: `git tag v1.2.0 && git push origin v1.2.0` | yes, and notarized | a draft release |
@@ -51,26 +67,25 @@ A draft is seen by nobody else until you publish it on its page. It is named by 
 tag, so change that first. Each run keeps its crash symbols too, as `mac-arm64-symbols` and the like, for 90 days: put those of a
 release away with it.
 
-With [MarrowKit Release](https://release.marrowkit.com) you need none of this: the app's page there gives a shorter workflow and the one token it needs; `marrow ci` writes that workflow too.
+With [MarrowKit Release](https://release.marrowkit.com) you need none of this: `marrow ci` writes a shorter file, and the one token it needs is made on the app's page there.
 
 ## Linux as well
 
-`"systems": ["mac", "linux"]` in `marrow.json`, then `./marrow workflow` again. The run builds an AppImage and a .deb for x86_64 and for arm64, beside the Mac's files;
+`"systems": ["mac", "linux"]` in `marrow.json`, then `marrow ci` again. The run builds an AppImage and a .deb for x86_64 and for arm64, beside the Mac's files;
 `["linux"]` alone needs no Mac. The files are `linux-x64` and `linux-arm64` of the run. To build some of them only: `-f targets=linux-x64,linux-arm64`.
 
 Before the first signed run, on your own machine, a Mac or not:
 
 ```sh
-./marrow key
 gh secret set MARROW_LINUX_KEY --env release < ~/.config/marrow/<the app's id>.pem
 ```
 
-The first makes the key that installed apps will know you by, and writes its public half in `marrow.json`: commit that. Put the file in your password manager too. If
+That file is the key installed apps know you by. `marrow ci` made it, and wrote its public half in `marrow.json`: commit that. Put the file in your password manager too. If
 it is lost, copies already installed can never be updated again. [How it works](SHIPPING.md#linux).
 
 ## Windows as well
 
-Windows is early. `"windows"` among the `systems` in `marrow.json`, then `./marrow workflow` again: the run leaves an installer and a zip as `windows-x64`. It is signed with the same key and the same
+Windows is early. `"windows"` among the `systems` in `marrow.json`, then `marrow ci` again: the run leaves an installer and a zip as `windows-x64`. It is signed with the same key and the same
 secret as Linux, `MARROW_LINUX_KEY`. No certificate is needed, and [without one Windows warns](SHIPPING.md#windows) whoever downloads the installer.
 
 ## The secrets
@@ -86,7 +101,7 @@ Every command here reads it from a file or asks for it without showing it, and G
 | `APPLE_API_KEY` | the same | to sign |
 | `APPLE_API_KEY_ID` | the same | to sign |
 | `APPLE_API_ISSUER` | the same | to sign |
-| `MARROW_LINUX_KEY` | the same | to sign for Linux and Windows: `./marrow key` makes it |
+| `MARROW_LINUX_KEY` | the same | to sign for Linux and Windows: `marrow ci` makes it |
 
 ### First the environment, then what it holds
 
@@ -140,7 +155,7 @@ Then delete the file. A key that may have been seen is revoked on that same page
 | Files of a run | for anyone signed in to GitHub, the symbols too | for who can read the repository |
 | The environment | on every plan | GitHub Pro, Team or Enterprise |
 | A stranger's pull request | does not start this workflow, so never runs beside a secret | the same |
-| Installed apps updating from its releases | they can read them | they cannot: serve the files elsewhere, at the address of `updates` |
+| Installed apps updating from its releases | they can read them | they cannot: serve the files elsewhere, and say `"updates": { "url": … }` |
 
 In a private repository on GitHub Free there is no environment to close. The five for signing may be secrets of the repository instead (the same
 commands without `--env release`), and then **everyone who may push any branch can sign as you**: only for a repository that is yours alone.
@@ -163,14 +178,13 @@ What differs from one app to another is said outside the file, so that it can be
 - **Another machine** is the repository's variable `MARROW_RUNNER`: a runner of your own or an image of GitHub's; else `macos-26`. An older image draws
   the window with an older SDK.
 
-A line may be changed all the same. Each of the files ends with a line that holds a sum of what `marrow workflow` wrote, so when it is run again, after an update of
+A line may be changed all the same. Each of the files ends with a line that holds a sum of what `marrow ci` wrote, so when it is run again, after an update of
 MarrowKit, it can tell:
 
-| The file | `./marrow workflow` |
+| The file | `marrow ci` |
 |---|---|
 | is not there, or nobody changed it | writes it |
 | was changed by you, and marrow's own is what it was | keeps yours |
 | was changed by you, and marrow's own is new | writes none of them, shows what it would take from yours (`-`) and bring (`+`), and ends with code 2 |
 
-After the last, commit yours and run `./marrow workflow --force`, which writes marrow's; or take over the lines you want by hand. A workflow written before
-these files had that line, or by hand, is shown in the same way.
+After the last, commit yours and run `marrow ci --force`, which writes marrow's; or take over the lines you want by hand. `marrow ci --print` prints the file and writes none.

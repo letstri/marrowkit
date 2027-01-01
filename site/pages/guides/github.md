@@ -9,13 +9,19 @@ order: 12
 
 ## The command
 
-In your app's folder, which has `./marrow` from `marrow new` or `marrow init`:
+Say in `marrow.json` that versions are given out at GitHub. The repository has to be public: installed copies read their updates from it.
 
-```sh typed=once
-marrow workflow
+```json typed=step
+"updates": { "github": "OWNER/REPOSITORY" }
 ```
 
-It writes `.github/workflows/build.yml` and the script it needs. Commit and push them.
+Then, in your app's folder:
+
+```sh typed=once
+marrow ci
+```
+
+It writes `.github/workflows/marrowkit.yml` and the script it needs. Commit and push them.
 
 ## The first build
 
@@ -25,15 +31,13 @@ It writes `.github/workflows/build.yml` and the script it needs. Commit and push
 
 {{include docs/GITHUB.md#The secrets}}
 
-## Updates from GitHub too
+## Updates
 
-Installed copies can read their updates from the releases of a public repository, with no server of yours. In `marrow.json`, before the first version you give out:
+Installed copies read the newest release that is published. A draft reaches nobody until you publish it, and a pre-release never does. Leave every file of a release where it is: the small `.json` and `.sig` say that there is a version, and prove it is yours. [What the app itself needs](/start/updates) is two lines.
 
-```json typed=step
-"updates": "https://github.com/OWNER/REPOSITORY/releases/latest/download/"
-```
+## With no CI
 
-That address always leads to the newest release that is published, so a draft reaches nobody until you publish it, and a pre-release never does. A release has to keep all the files the workflow puts there: the small `.json` and `.sig` say that there is a version, and prove it is yours. [What the app itself needs](/start/updates) is two lines. GitHub puts a dot for a space in the name of a file, and then a copy does not find it: an app whose name has a space sets `artifact` in `marrow.json` to a name without one. A private repository does not work: a copy would need a password to read it.
+`marrow release` does the same from your own Mac: it signs the app and makes the draft. `marrow rollback` takes a release back.
 
 ## More
 

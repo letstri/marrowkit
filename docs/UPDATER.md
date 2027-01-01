@@ -67,7 +67,7 @@ Linux and Windows do not tell every app whether it is used, so there it is never
 
 ## What it needs of the app
 
-`marrow.json` of [marrow](../marrow) names the address: `release`, the app's id at MarrowKit Release, or `updates`, a folder over https that ends in `/`.
+`marrow.json` of [marrow](../marrow) says where in [`updates`](MARROW.md#where-updates-come-from), and marrow makes the address of it: a folder over https that ends in `/`.
 It goes into the bundle under its signature, with the channel of the build. `marrow build --identity …` writes the feed and its signature beside the files; all of
 them are served from that folder. Nothing is assumed of the folder's path, nor of the host, which may redirect.
 
@@ -79,7 +79,7 @@ them are served from that folder. Nothing is assumed of the folder's path, nor o
 - **A share.** A feed's `rollout` is how many installs in a hundred take it by themselves. Each keeps a number of its own, never
   sent. A person who asks does not wait for it, except at 0, which holds a release back from everyone.
 - **Another channel**: `Settings.channel`.
-- **Older only when signed for**: `marrow withdraw <build> --to <the earlier feed> --from <the one served now>` signs a feed that takes builds back.
+- **Older only when signed for**: `marrow rollback` signs a feed that takes builds back.
 
 What somebody could do to it, and what not: [Shipping an app](SHIPPING.md#what-somebody-could-do-to-it).
 

@@ -8,7 +8,7 @@ In its folder, with nothing to set up first:
 
 ```text
 marrow add button dialog    # any Blood app with a window
-marrow init                 # to build and release it too
+marrow new .                # to build and release it too
 ```
 
 What that comes to in `package.blood`, for who writes it by hand:
@@ -42,7 +42,7 @@ go. `caps` is what the app lets a package touch.
 |---|---|
 | use the components | `marrow add <name>…`; how they are called: [kit/README.md](KIT.md) |
 | take another package, or one alone | `blood pkg add`, whole: `marrow add <package>` adds nothing and prints it. By hand, put its folder in `path` and its name in `name`; keep `ui` for `hotkeys`, `prim` and `testing` |
-| build and sign the app | `marrow init`, once: [marrow](MARROW.md#adding-it-to-an-app) |
+| build and sign the app | `marrow new .`, once: [marrow](MARROW.md#adding-it-to-an-app) |
 | build it on GitHub | [docs/GITHUB.md](GITHUB.md) |
 | have no window | leave out `hotkeys`, `chrome`, `prim`, `ui` and `ui.app` |
 | fetch from a clone | `url: "file:///path/to/marrowkit", rev: "<commit>"`, and `BLOOD_PKG_ALLOW_LOCAL=1` before each `blood` |

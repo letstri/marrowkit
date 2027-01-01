@@ -14,7 +14,7 @@ macOS opens a downloaded app only if a developer known to Apple signed it and Ap
 |---|---|---|---|
 | You need | an [Apple Developer Program](https://developer.apple.com/programs/enroll) membership | the same | the same |
 | Your certificate is | in your keychain | in your repository's secrets | kept encrypted by MarrowKit Release |
-| You do | one command a version | push a tag | press Release |
+| You do | one command a version | push a tag | one command a version, or press Release |
 | The files are served from | wherever you put them | GitHub, or wherever you put them | MarrowKit Release |
 | Read | on, here | [Release from GitHub](/guides/github) | [MarrowKit Release](/release) |
 
@@ -35,20 +35,30 @@ xcrun notarytool store-credentials notes-notary
 ## 2. Release a version
 
 ```sh typed=once
-marrow build --profile notes-notary
+marrow release --draft --profile notes-notary
 ```
 
 This builds the app, signs it with that certificate, sends it to Apple, waits for the answer and packs it. `dist/Notes-0.1.0-arm64.dmg` now opens on any Mac with Apple silicon and macOS {{figure macos}} or newer.
 
 ## 3. Put it where people can get it
 
-The disk image is one file: any website will do. For a release on GitHub, in the app's repository:
+The disk image is one file: any website will do. Or say once, in [`marrow.json`](/marrow#marrow-json), where versions go and where installed copies look for them:
+
+| Line in `marrow.json` | What `marrow release` does |
+|---|---|
+| `"updates": { "marrowkit": "…" }` | has [MarrowKit Release](/release) sign it and give it to people. It writes this line for you |
+| `"updates": { "github": "owner/repository" }` | signs it here and makes a draft release on GitHub: nobody sees it until you publish it there |
+| `"updates": { "url": "https://example.com/notes/" }` | signs it here and names the files to put on your server |
+
+Then a version is one command, with no `--draft`:
 
 ```sh typed=once
-gh release create v0.1.0 --draft --generate-notes dist/Notes-0.1.0-arm64.dmg
+marrow release --profile notes-notary
 ```
 
-That is GitHub's own command line. It makes a draft: nobody sees it until you publish it on its page.
+For GitHub it needs [GitHub's own command](https://cli.github.com), signed in once with `gh auth login`.
+
+Something wrong with a version people have? `marrow rollback` gives them the one before, and `marrow status` says what they get now.
 
 ## Where a signature comes from
 
@@ -73,17 +83,6 @@ A signed app is sent to Apple when there is something to ask with, one of:
 | `APPLE_KEYCHAIN_PROFILE` | the name of step 1, as `--profile` is; `APPLE_KEYCHAIN` when it is in another keychain than yours |
 
 With half of a set nothing is built, and the message names what is missing. marrow prints no secret and puts none in a command's words, where other accounts of the machine could read it. A certificate or a key inside a git repository that does not ignore it is refused.
-
-## A step at a time
-
-`build` is these, for when you want to see each one:
-
-```sh typed=once
-marrow build --app
-marrow seal
-marrow notarize --profile notes-notary
-marrow package --profile notes-notary
-```
 
 ## Signed or not
 

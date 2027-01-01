@@ -36,7 +36,6 @@ marrow.json      what the built app is: its name, icon, where it updates from
 package.blood    its version, and the packages it uses
 marrow           what builds it, at the version this app keeps
 AGENTS.md        what a coding agent has to know of it
-.github/         the workflow that builds it on GitHub
 ```
 
 It is a git repository from the start. `package.lock`, `.gitignore` and `.gitattributes` are for Blood and git to read.

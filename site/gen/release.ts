@@ -19,7 +19,7 @@ export const parts: Record<string, () => Block[]> = {
     { name: "Sign in", line: "You get an organisation of your own." },
     { name: "Add your app", line: "Its name, and the systems it is for.", code: "Add an app" },
     { name: "Give the key it is signed with", line: "For a Mac, your Developer ID certificate from Apple. For Linux and Windows the app's page makes one." },
-    { name: "Send a build", line: "From your computer, or from your CI: the app's page has the file for each. A CI needs a token, made there too.", code: "marrow sign" },
+    { name: "Send a build", line: "From your computer, or from your CI: the app's page has the file for each. A CI needs a token, made there too.", code: "marrow release" },
     { name: "Release it", line: "To everybody, or to a few people first.", code: "Release" },
   ] }],
 }

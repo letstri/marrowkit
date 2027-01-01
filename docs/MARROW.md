@@ -7,29 +7,28 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb; o
 ## The command
 
 ```sh
-marrow new notes     # a new app; --template, --name and --id, else it asks. --bare: one window, with none of the kit
-./marrow add table   # components, with the files and packages they need; with no name, the list. A library: blood pkg add
-./marrow doctor      # what this Mac lacks, each with how to get it
-./marrow config      # the description as read, the file names, the Info.plist it will write
-./marrow workflow    # the GitHub workflow, written or written again: docs/GITHUB.md
-./marrow pack        # the app unsigned, in dist/packed/<target>, for a signer that runs nothing of yours: docs/SHIPPING.md
-./marrow tools       # Debian and Ubuntu: install what the machine lacks
-./marrow build       # dist/Notes.app, its zip, its disk image, SHA256SUMS.txt, the feed
-./marrow build --app # dist/Notes.app alone
-./marrow build --profile notes-notary    # for other people's Macs: signed by the Developer ID of your keychain, checked by Apple
-./marrow key         # Linux, Windows: the key its releases are signed with, made once
-./marrow withdraw 42 --to old/latest-mac-arm64.json    # apps of build 42 go back; --from: the feed served now
+marrow new notes     # a new app; "marrow new ." gives marrow to the app in this folder
+marrow add table     # components, with the files and packages they need; with no name, the list
+marrow build         # dist: the app, its zip, its disk image, checksums and the feed of its updates
+marrow release       # sign it and give it to people, where "updates" in marrow.json says; --draft gives it to nobody yet
+marrow rollback      # take back what people get now
+marrow status        # the app, its newest builds and what people get
+marrow ci            # write the file that has GitHub build and release it
+marrow doctor        # what this machine lacks, and how to get it; --fix installs it on Debian and Ubuntu
+marrow login         # MarrowKit Release; marrow logout forgets it
+marrow update        # the newest marrow; marrow uninstall takes it away
 ```
 
-`./marrow` runs the marrow that the app's `package.lock` pins, a program made once and kept in `~/.cache/marrow`. Nothing of the app is compiled for it, so it says the same as the installed one and works while the app does not compile. The [installed](https://marrowkit.com/install) `marrow` runs the `./marrow` of the app you are
-in; `new`, `init` and `doctor` it runs anywhere, `add` in any app, and only it has the first two. `marrow help` lists the commands, and `marrow <command> --help` the flags of one: neither needs an app.
+`marrow help` is this list, and `marrow <command> --help` says a command's flags.
+
+In an app's folder `marrow`, [installed](https://marrowkit.com/install) once, runs the app's own `./marrow`, which runs the version that the app's `package.lock`
+pins. Nothing of the app is compiled for that, so it works while the app does not compile. Both have the same list, and what only the other can do is handed over.
 
 - Each command is printed before it runs, and the first that fails stops the rest.
 - `build` signs by itself: with the certificate in `APPLE_CERTIFICATE`, else with the one Developer ID of the keychain, else for this Mac alone, as
   `--ad-hoc` does. Of several it guesses none. [Every variable](https://marrowkit.com/guides/release#where-a-signature-comes-from).
 - It never takes a password, a key or a token as a word, and prints none. What it needs of them is in a keychain of the run, deleted however that ends.
-- It puts nothing anywhere: `build` ends by naming the files in `dist`. For a draft release on GitHub:
-  `gh release create v0.1.0 --draft dist/Notes-0.1.0-arm64.dmg dist/Notes-0.1.0-arm64.zip`.
+- `build` puts nothing anywhere: it ends by naming the files in `dist`. `release` does, and [where](#where-updates-come-from) is in `marrow.json`.
 
 What to know before others install the app: [signing and updates](SHIPPING.md).
 
@@ -40,7 +39,7 @@ What to know before others install the app: [signing and updates](SHIPPING.md).
 | 2 | refused before anything was made: the message says what to change |
 | 3 | not signed in where a command needs it |
 | 4 | the other side was not reached: the same command may be tried again |
-| 5 | a person has to confirm; kept for that, and given by nothing yet |
+| 5 | a person has to confirm: in a script, `--yes` |
 | 6 | the project has no window, and marrow makes apps with a window for now |
 | 128 + n | ended by signal n |
 
@@ -52,7 +51,7 @@ A program that calls `./marrow` may count on [its form](../marrow/FORM.md).
 they stand on. The app need not compile for it: call a component first, then add it. They are of the same commit of MarrowKit as the app's marrow: fetched once as one archive, whose SHA-256 marrow carries, and
 kept in `~/.cache/marrow`. The files are the app's from then on. `kit/kit.lock` holds the sum of each as it was given, so:
 
-The app needs no `init` and no `./marrow` for it: with the installed `marrow`, any Blood app that uses `ui` will do, found from any folder
+The app needs no `marrow.json` and no `./marrow` for it: with the installed `marrow`, any Blood app that uses `ui` will do, found from any folder
 inside it. It is told when it runs another Blood than the kit is made with, and asked whether to pin that one. Where one line of the app's
 own opens the window with `ui.app.Runner.open`, [the rest of the loop](KIT.md#starting-an-app-on-it)
 is said to be missing until it is there.
@@ -80,18 +79,17 @@ command for the library named, at the commit the app has MarrowKit from. With a 
 In the app's folder:
 
 ```sh
-marrow init    # or: marrow init <folder> --name Notes --id com.example.notes
+marrow new .    # or: marrow new . --name Notes --id com.example.notes
 ```
 
 The app has a window, a `version` in its `package.blood` and a pinned Blood (`blood toolchain use <version>`). It asks for the name people see and for the
 bundle id. Nothing is written before all of that is seen to be right. Then the app has:
 
 - in `package.blood`, one dependency and one grant, the grant in `workspace.blood` where the app is a member of one. Its other lines stay as they are;
-- `marrow.json`, the description below with a name and a bundle id; `./marrow`; `AGENTS.md`, what a coding agent has to know, unless there is one; `dist/` in `.gitignore`; the lock;
-- the GitHub workflow with its two scripts, at the top of the repository: [Builds and releases on GitHub](GITHUB.md).
+- `marrow.json`, the description below with a name and a bundle id; `./marrow`; `AGENTS.md`, what a coding agent has to know, unless there is one; `dist/` in `.gitignore`; the lock.
 
 The two lines, for whoever writes them by hand (`<source>` is the one MarrowKit's README gives, with
-`marrow` as its `path`), after which `marrow init` writes the rest:
+`marrow` as its `path`), after which `marrow new .` writes the rest:
 
 ```blood fragment
 Dep { name: "marrow", <source>, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
@@ -115,7 +113,7 @@ program's name, version and entry stay in `package.blood`, and the build number 
   "category": "public.app-category.productivity",
   "resources": [{ "from": "sounds", "to": "sounds" }],
   "schemes": ["notes"],
-  "updates": "https://example.com/notes/"
+  "updates": { "github": "example/notes" }
 }
 ```
 
@@ -139,28 +137,44 @@ test "the README's refusals" {
 
 A change to it is a change to the build, since `hooks` run commands: review it as code.
 
-**Where updates come from** is one of two. `release` is the app's id at [MarrowKit Release](https://marrowkit.com/release), and marrow makes the
-address of it, `https://dl.marrowkit.com/d/<id>/`. `updates` is the whole address, for who [serves them](SHIPPING.md#how-an-update-reaches-people) without it.
-Both together are refused. The channel is no field: `--channel beta`, else `latest`.
+### Where updates come from
+
+`"updates"` is an object with one of these. `marrow release` puts a version there, and installed copies look there. Left out, the app does not update itself.
+
+| In `marrow.json` | What it is |
+|---|---|
+| `"updates": { "marrowkit": "<app id>" }` | [MarrowKit Release](https://marrowkit.com/release). `marrow release` writes the id for you |
+| `"updates": { "github": "owner/repository" }` | the releases of a public repository on GitHub |
+| `"updates": { "url": "https://example.com/notes/" }` | a folder on a server of yours: [what it has to do](SHIPPING.md#what-the-host-has-to-do) |
+
+None of them or two at once is refused. An app for Linux or Windows has `"key"` beside it, the public half of [the key its releases are signed with](SHIPPING.md#linux): marrow makes
+the key and writes it. The channel is no field: `--channel beta`, else `latest`.
 
 **Files named by a pattern**: `*` is any part of one name, `?` one character, `**` any number of folders, and a name that begins with a dot
 is matched only by a pattern that writes it. A pattern that names nothing is refused. What it names keeps its path below the pattern's own folder.
 
-**What a `before-build` hook makes** may be named as a resource, an icon or a helper's file: these are looked for after it. `config` says which
-are not there yet. A hook is told `MARROW_STEP`, `MARROW_BUNDLE` (the application as it is laid out), `MARROW_DIST`, `MARROW_VERSION` and `MARROW_BUILD`.
+**What a `before-build` hook makes** may be named as a resource, an icon or a helper's file: these are looked for after it. A hook is told `MARROW_STEP`, `MARROW_BUNDLE` (the application as it is laid out), `MARROW_DIST`, `MARROW_VERSION` and `MARROW_BUILD`.
 
 **Entitlements** that Apple grants to a team (an app group, say) need that team's Developer ID and provisioning profile: macOS does not start a
 program signed ad hoc with one.
 
-### For marrow itself
+## The steps of a build, for a CI of your own
 
-The schema has one address and no version in it: an app names it for years, whatever marrow it pins. So fields are only ever added. The day one must
-mean something else, that is a schema at another address.
+`marrow ci` writes GitHub's file. Elsewhere `./marrow build` or `./marrow release` is the whole of it, and these are its steps, each to be run by itself. No list shows them.
+
+| Step | Does |
+|---|---|
+| `./marrow build --app` | `dist/Notes.app` alone |
+| `./marrow seal` | signs what is in `dist` |
+| `./marrow notarize` | has Apple check it |
+| `./marrow package` | the files people install, checksums, the feed |
+| `./marrow pack` | the app unsigned, in `dist/packed/<target>`, [for a signer that runs nothing of yours](SHIPPING.md#built-here-signed-elsewhere) |
+| `./marrow config` | the description as read, the file names, the Info.plist it will write |
 
 ## Limits
 
 - Apps with a window, on macOS 15 or newer with Apple silicon, on Linux and, early, on [Windows](SHIPPING.md#windows). Intel Macs are not made. A Linux release is made on Linux, a Windows one on Windows. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
 - The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
-- `tools` is part of marrow, which Blood builds first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has
+- `doctor --fix` is part of marrow, which Blood builds first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has
   one; Ubuntu 22.04 has not, and there `.github/install-linux.sh` is what begins.

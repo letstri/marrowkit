@@ -10,7 +10,15 @@ Skip this page if people will download new versions themselves. It works only in
 
 ## Say where to look
 
-One line more in [`marrow.json`](/marrow#marrow-json), the file in your app's folder that describes it. With [MarrowKit Release](/release) it is `"release"` and your app's id there, and `marrow release` writes it for you. Without, it is `"updates"`, the address that holds the files of a release:
+One line more in [`marrow.json`](/marrow#marrow-json), the file in your app's folder that describes it. It is one of three:
+
+| Line | Where versions are |
+|---|---|
+| `"updates": { "marrowkit": "…" }` | [MarrowKit Release](/release). `marrow release` writes it for you |
+| `"updates": { "github": "owner/repository" }` | the releases of your public repository: [how](/guides/github) |
+| `"updates": { "url": "https://example.com/notes/" }` | a folder on a server of yours |
+
+Here it is a server:
 
 ```json file=examples/path/9-updates/marrow.json
 ```
@@ -46,15 +54,13 @@ marrow build
 ## Send a version
 
 1. Raise `version` in `package.blood`.
-2. Release it as in [Sign it and give it to people](/guides/release).
-3. Put these files of `dist` in the folder on your server, over the old ones:
+2. Run `marrow release`.
+3. With MarrowKit Release that is all: a few people first, if you like, [how](/release). On GitHub, publish the draft it made. With a server of yours, put the files it names in the folder there, over the old ones:
 
 ```text typed=tree
 Notes-0.2.0-arm64.zip           the new version
 latest-mac-arm64.json           says that there is one
 latest-mac-arm64.json.sig       proves that you said so
 ```
-
-With MarrowKit Release the files are served for you, to a few people first if you like: [how](/release).
 
 That is the whole path: Notes is an app that people have and that you can improve. For a bigger app to read, with a sidebar, a command menu and dates: [the tasks example](https://github.com/wannabespace/marrowkit/tree/main/examples/tasks).

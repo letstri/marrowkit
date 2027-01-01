@@ -11,7 +11,7 @@ nothing else of the file:
   not be there. Members are only ever added.
 
   ```text
-  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"doctor","args":"","does":"…"}, …]}
+  {"marrow":1,"version":"0.1.0","program":"notes","commands":[{"name":"new","args":"<folder>","does":"…"}, …]}
   ```
 
 - With no word, `help`, `--help` or `-h` it prints its commands, and as `--about` it needs no Blood for it. Every other
@@ -29,7 +29,7 @@ nothing else of the file:
 | 2 | refused before anything was made: the message says what to change |
 | 3 | not signed in where a command needs it |
 | 4 | the other side was not reached: the same command may be tried again |
-| 5 | a person has to confirm; kept for that, and given by nothing yet |
+| 5 | a person has to confirm: in a script, `--yes` |
 | 6 | the project has no window, and marrow makes apps with a window for now |
 | 128 + n | ended by signal n |
 
@@ -51,4 +51,7 @@ nothing else of the file:
   {"ended":"build","code":0}                                                last: the command and its exit code
   ```
 
-`./marrow launcher` writes the file again as the pinned version has it, and any command says when it is another's.
+- `login`, `logout`, `update` and `uninstall`, and `release`, `rollback`, `status` and `ci` of an app whose `"updates"` name MarrowKit Release or are left out, are done by
+  the installed `marrow`: `./marrow` starts it with the same words and `MARROW_HANDED=1`, and ends with its exit code. That one hands the four back for `github` and `url`.
+
+`build`, `release`, `ci` and `new .` write the file again when it is not as the pinned version has it, but not where `CI` is set.
