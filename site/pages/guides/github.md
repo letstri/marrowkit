@@ -11,7 +11,7 @@ order: 12
 
 Say in `marrow.json` that versions are given out at GitHub. The repository has to be public: installed copies read their updates from it.
 
-```json typed=step
+```json typed=once
 "updates": { "github": "OWNER/REPOSITORY" }
 ```
 
