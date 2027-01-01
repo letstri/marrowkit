@@ -7,7 +7,7 @@ import type { Item } from "./blood.ts"
 export type Prop = { name: string; type: string; default?: string; does: string }
 
 /** Cuts at the commas (or line ends) that are inside no bracket, string or comment. */
-function parts(text: string, lines = false): string[] {
+export function parts(text: string, lines = false): string[] {
   const out: string[] = []
   let depth = 0, from = 0, quote = false
   for (let i = 0; i < text.length; i++) {
