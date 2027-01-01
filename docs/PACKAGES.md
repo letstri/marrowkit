@@ -17,7 +17,7 @@ What that comes to in `package.blood`, for who writes it by hand:
 Package {
     name: "myapp"
     entry: "myapp.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     deps: [
         Dep { name: "router", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "router" } }
         Dep { name: "async", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "async" }, caps: [.Process, .Net, .Scheduler] }

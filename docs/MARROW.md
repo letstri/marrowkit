@@ -162,5 +162,5 @@ mean something else, that is a schema at another address.
 - Apps with a window, on macOS 15 or newer with Apple silicon, on Linux and, early, on [Windows](SHIPPING.md#windows). Intel Macs are not made. A Linux release is made on Linux, a Windows one on Windows. The App Store is not a target.
 - A bundle holds no links: a hook that leaves one stops the build.
 - The proofs use stand-ins for Apple's tools and for GitHub. One app has been signed, notarized and released with it for real, on GitHub's machines.
-- `tools` is part of marrow, which Blood builds first: there has to be a clang of version 16 or newer already. GitHub's Ubuntu 24.04 has
-  one; Ubuntu 22.04 has not, and there `.github/install-linux.sh` is what begins.
+- `tools` is part of marrow, which Blood builds first: there has to be a clang already, of version 18 or newer on arm64 and 16 on x64. Ubuntu 24.04
+  has one; Ubuntu 22.04 has not, and there `.github/install-linux.sh` is what begins.
