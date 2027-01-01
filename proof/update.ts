@@ -105,12 +105,12 @@ let made = 0
 type Made = { build: string; version: string; zip: string }
 const sign = (path: string, who: string, id: string) => run(["codesign", "--force", "--options", "runtime", "--timestamp=none", "--keychain", keychain, "--sign", who, "--identifier", id, path])
 /** An application of another build, with what it does and what else is wrong with it, zipped and served by its name. */
-function build(o: { build: string; version?: string; behaviour?: string; who?: string; id?: string; heavy?: boolean; before?: (app: string) => void; spoil?: (app: string) => void; zip?: (dir: string, zip: string) => void }): Made {
+function build(o: { build: string; version?: string; name?: string; behaviour?: string; who?: string; id?: string; heavy?: boolean; before?: (app: string) => void; spoil?: (app: string) => void; zip?: (dir: string, zip: string) => void }): Made {
   const dir = join(tmp, "made" + ++made)
   mkdirSync(dir)
-  const app = join(dir, "Stand In.app"), version = o.version ?? "0.1." + (Number(o.build) - 41), id = o.id ?? ID
+  const name = o.name ?? "Stand In", app = join(dir, name + ".app"), version = o.version ?? "0.1." + (Number(o.build) - 41), id = o.id ?? ID
   run(["cp", "-Rc", app1, app])
-  for (const [k, v] of [["CFBundleVersion", o.build], ["CFBundleShortVersionString", version], ["CFBundleIdentifier", id]]) run(["plutil", "-replace", k, "-string", v, join(app, "Contents/Info.plist")])
+  for (const [k, v] of [["CFBundleVersion", o.build], ["CFBundleShortVersionString", version], ["CFBundleIdentifier", id], ["CFBundleName", name], ["CFBundleDisplayName", name]]) run(["plutil", "-replace", k, "-string", v, join(app, "Contents/Info.plist")])
   if (o.behaviour) writeFileSync(join(app, "Contents/Resources/behaviour"), o.behaviour)
   if (o.heavy) writeFileSync(join(app, "Contents/Resources/heavy"), randomBytes(4 << 20))
   if (o.heavy) writeFileSync(join(app, "Contents/Resources/Größe 見本.txt"), "a name that is not ASCII")
@@ -819,6 +819,64 @@ for (const ms of [0, 60, 150, 300, 500, 800, 1200]) {
   await quit(m)
   same("a quit changes nothing", [buildOf(m), intact(m)], ["41", true])
   run(["chmod", "755", join(m.dir, "Applications")])
+}
+
+// ---- An app whose maker gave it another name
+
+{
+  // The same app with another "name" in marrow.json, made by marrow: its bundle, its zip and its feed have the new one.
+  writeFileSync(join(tree, "marrow.json"), text.replace('"name": "Stand In"', '"name": "Notes 2"'))
+  const named = release("45", "0.1.4")
+  const before = served
+  const nameOf = (m: Mac) => run(["plutil", "-extract", "CFBundleName", "raw", join(m.app, "Contents/Info.plist")]).trim()
+  // What is in the folder of applications, the name inside it, its build, and whether its signature holds.
+  const stands = (m: Mac) => [readdirSync(join(m.dir, "Applications")), nameOf(m), buildOf(m), intact(m)]
+  served = files(named)
+  same("the release has the new name everywhere", [existsSync(join(named, "Notes 2.app")), zipOf(served), JSON.parse(String(served[FEED])).name], [true, "Notes-2_latest-0.1.4+45-arm64.zip", "Notes 2"])
+  const m = mac()
+  await waits(m, "an app with another name is taken for the same app")
+  tell(m, "restart")
+  await says(m, "0.1.4 starts", "and starts in its place")
+  same("under the file name the person has, with the new name inside", stands(m), [["Stand In.app"], "Notes 2", "45", true])
+  await until("nothing of the old one stays behind", () => left(m).length === 0, m)
+  await quit(m)
+  same("its data is where it was, and nowhere else", readdirSync(join(m.home, "Library/Application Support")), [ID])
+  open(m)
+  await until("it opens again", () => starts(m, "0.1.4") === 2, m)
+  announce(build({ build: "46", name: "Notes 2" }))
+  tell(m, "check")
+  await says(m, "Version 0.1.5 is ready", "and is updated on from there")
+  await quit(m)
+  same("by a quit too, in the same place", stands(m), [["Stand In.app"], "Notes 2", "46", true])
+
+  // The maker takes it back: the release before has the old name.
+  marrow("rollback", "45", "--to", join(one, FEED), "--from", join(named, FEED), "--dist", join(tmp, "renamed-back"))
+  served = files(named)
+  const b = mac()
+  await waits(b, "the app with another name once more")
+  await quit(b)
+  same("a quit takes it", stands(b), [["Stand In.app"], "Notes 2", "45", true])
+  served = { ...first, ...files(join(tmp, "renamed-back")) }
+  open(b)
+  await says(b, "0.1.4 starts")
+  tell(b, "check")
+  await says(b, "Version 0.1.0 is back in place of this one", "it is taken back to the one before, which had the old name")
+  tell(b, "restart")
+  await until("that one starts", () => starts(b, "0.1.0") === 2, b)
+  same("as it was", stands(b), [["Stand In.app"], "Stand In", "41", true])
+  await until("nothing of the other stays behind", () => left(b).length === 0, b)
+  await quit(b)
+
+  announce(build({ build: "47", name: "Notes 2", behaviour: "crash" }))
+  const c = mac()
+  await waits(c, "one with another name that will fall")
+  tell(c, "restart")
+  await says(c, "Version 0.1.6 did not start well, so this one is back.", "the one before is back")
+  untouched("an app with another name that fell", c)
+  same("under its own name", stands(c), [["Stand In.app"], "Stand In", "41", true])
+  await quit(c)
+  writeFileSync(join(tree, "marrow.json"), text)
+  served = before
 }
 
 // ---- An app nobody uses restarts by itself, once it says it may

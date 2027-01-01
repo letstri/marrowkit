@@ -50,6 +50,15 @@ The address is inside the installed app, under its signature, so the old address
 2. Sign with the same team. An installed app takes nothing from another: after a change of team people download it by hand.
 3. Keep `id` and the channel, and let the build number go on rising.
 
+## Giving the app another name
+
+Change `name` in `marrow.json` and keep `id`: installed copies take the release as any other.
+
+- The app stays where it is, under the file name it has: `Notes.app` goes on as `Notes.app`, and Finder shows that. The menu bar and the About window say the new name. On Windows
+  the folder, the Start menu and the list of apps keep the old name too.
+- Who downloads it has the new file name. Put in by hand beside an old copy it is a second one of the same app, so the old one has to be thrown away.
+- What the app keeps is found by `id`, so it stays.
+
 ## What somebody could do to it
 
 | Who | Could | Could not |

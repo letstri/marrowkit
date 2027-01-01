@@ -202,7 +202,7 @@ function Update {
   $signer = Join-Path $env:RUNNER_TEMP 'a signer.ps1'
   "param(`$file)`n`$s = Set-AuthenticodeSignature -LiteralPath `$file -HashAlgorithm SHA256 -Certificate (Get-Item Cert:\CurrentUser\My\$($cert.Thumbprint))`nif (`$s.Status -ne 'Valid') { `$s.StatusMessage; exit 1 }" | Set-Content $signer
   $by = $signer -replace '\\', '/'; $ship = Join-Path $at 'marrow.json'; $plain = Get-Content -Raw $ship; $certain = $plain.Replace('"copyright"', '"windows": { "certificate": true }, "copyright"')
-  foreach ($n in 45..47) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
+  foreach ($n in @(45..47) + 49) { $of["$n"] = Join-Path $env:RUNNER_TEMP "stand-$n" }
   # A build that has to be refused, by what it says, with nothing made.
   function Refused([string]$with, [string]$wants) {
     $env:MARROW_WINDOWS_SIGNER = $with; $dist = Join-Path $env:RUNNER_TEMP 'stand-refused'
@@ -221,6 +221,7 @@ function Update {
   Step 'a certificate that has ended is refused' { Refused ($late -replace '\\', '/') 'MARROW_WINDOWS_SIGNER' } $at 15
   $env:MARROW_WINDOWS_SIGNER = $by; Release '45' '0.1.4'; Release '46' '0.1.5'; $env:MARROW_WINDOWS_SIGNER = ''
   $plain | Set-Content $ship -NoNewline; Release '47' '0.1.6'
+  $plain.Replace('"name": "Stand In"', '"name": "Notes 2"') | Set-Content $ship -NoNewline; Release '49' '0.1.7'; $plain | Set-Content $ship -NoNewline
   function Whose { $s = Get-AuthenticodeSignature (Join-Path $current 'stand.exe'); if ($s.SignerCertificate) { "$($s.Status) $($s.SignerCertificate.Subject)" } else { "$($s.Status)" } }
   Step 'an unsigned copy updates to a signed one, that to the next, and to an unsigned one only when marrow.json was changed' {
     $r = Start-Process (& $setup '44') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0; Is 'installed' (Whose) 'NotSigned'
@@ -229,6 +230,17 @@ function Update {
       Is 'build' (Build-Of) $to[0]; Is 'its program' (Whose) $to[2]; Settled; Quit-App
     }
     Start-Process (Join-Path $place 'uninstall.exe') -ArgumentList '/S' -Wait; Until 'its folder is gone' { -not (Test-Path $place) } 30
+  }
+  Step 'an app whose maker gave it another name is the same app, where it was' {
+    $r = Start-Process (& $setup '44') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0
+    Serve $of['49']; Afresh; Open-App; Says '0.1.3 starts'; Do-Word 'check'; Says 'Version 0.1.7 is ready'; Do-Word 'restart'; Says '0.1.7 starts'
+    Is 'build' (Build-Of) 49; Is 'its name' (Get-Content (Join-Path $current 'about.json') -Raw | ConvertFrom-Json).name 'Notes 2'; Settled; Quit-App
+    Is 'a folder of the new name' (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Notes 2')) 'False'
+    Until 'the list has the new version' { (Get-ItemProperty $list).DisplayVersion -eq '0.1.7' }
+    Is 'and the name it was installed by' (Get-ItemProperty $list).DisplayName 'Stand In'; Is 'as the Start menu does' (Test-Path $link) 'True'
+    Open-App; Until 'it opens again' { ([regex]::Matches((Stood), '0\.1\.7 starts')).Count -eq 2 }; Quit-App
+    Start-Process (Join-Path $place 'uninstall.exe') -ArgumentList '/S' -Wait; Until 'its folder is gone' { -not (Test-Path $place) } 30
+    Is 'the Start menu''s line' (Test-Path $link) 'False'
   }
   Step 'with a signer, the app, its installer and its uninstaller have the certificate''s signature' {
     $r = Start-Process (& $setup '45') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0

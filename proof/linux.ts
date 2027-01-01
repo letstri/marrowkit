@@ -281,6 +281,32 @@ async function refused(what: string, why: string, fetched = false) {
   holds("a withdrawal to a feed another signed is refused", r.code === 2 && r.out.includes("not signed with the key"), r.out)
 }
 
+// ---- An app whose maker gave it another name
+
+{
+  const said = read(join(app, "marrow.json"))
+  writeFileSync(join(app, "marrow.json"), said.replace('"name": "Stand In"', '"name": "Notes 2"'))
+  const named = release("45", "0.1.4")
+  served = files(named)
+  const image = Object.keys(served).find((f) => f.endsWith(".AppImage"))
+  same("the release has the new name", image, "Notes-2-0.1.4-" + FEED_ARCH + ".AppImage")
+  const m = box()
+  open(m)
+  await says(m, "0.1.0 starts")
+  tell(m, "check")
+  await says(m, "Version 0.1.4 is ready", "an app with another name is taken for the same app")
+  tell(m, "restart")
+  await says(m, "0.1.4 starts", "and starts in its place")
+  same("under the file name the person has, and it is the new one byte for byte", [readdirSync(join(m.dir, "apps")), sum(readFileSync(m.app))], [["Stand In.AppImage"], sum(served[image!])])
+  await until("nothing of the old one stays behind", () => left(m).length === 0, m)
+  await quit(m)
+  same("its data is where it was, and nowhere else", readdirSync(join(m.home, ".local/share")), [ID])
+  open(m)
+  await until("it opens again", () => log(m).split("0.1.4 starts").length === 3, m)
+  await quit(m)
+  writeFileSync(join(app, "marrow.json"), said)
+}
+
 // ---- What is not the maker's
 
 const good = build({ build: "42", heavy: true })
