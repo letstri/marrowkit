@@ -242,6 +242,52 @@ function Update {
     Start-Process (Join-Path $place 'uninstall.exe') -ArgumentList '/S' -Wait; Until 'its folder is gone' { -not (Test-Path $place) } 30
     Is 'the Start menu''s line' (Test-Path $link) 'False'
   }
+  # The installer run by hand, of the app under its new name: wherever it was, there is one copy, one line, one entry, and nothing once it is removed.
+  $renamed = Join-Path $env:LOCALAPPDATA 'Programs\Notes 2'; $chosen = Join-Path $env:LOCALAPPDATA 'A place of mine'; $menu = Split-Path $link; $line = Join-Path $menu 'Notes 2.lnk'
+  $login = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; $shell = New-Object -ComObject WScript.Shell
+  # /D comes last and has no quotes, as NSIS wants it.
+  function Put([string]$n, [string]$to = '', [int]$ends = 0) { $words = if ($to) { '/S', "/D=$to" } else { @('/S') }; $r = Start-Process (& $setup $n) -ArgumentList $words -Wait -PassThru; Is "the installer of $n$(if ($to) { " to $to" }) ends with" $r.ExitCode $ends }
+  function One([string]$at, [string]$build, [string]$name) {
+    $has = @($place, $renamed, $chosen | Where-Object { Test-Path "$_\current" }); Is 'the folders with the app' ($has -join ', ') $at
+    Is 'build' (Get-Content "$at\current\about.json" -Raw | ConvertFrom-Json).build $build; Is 'its uninstaller' (Test-Path "$at\uninstall.exe") 'True'; Is 'the build before' (Test-Path "$at\previous") 'False'
+    $lines = @(Get-ChildItem $menu -Filter *.lnk | Where-Object { $shell.CreateShortcut($_.FullName).TargetPath -like '*\stand.exe' })
+    Is 'the Start menu''s lines' (($lines | ForEach-Object { "$($_.BaseName): $($shell.CreateShortcut($_.FullName).TargetPath)" }) -join ', ') "${name}: $at\current\stand.exe"
+    $entries = @(Get-ChildItem (Split-Path $list) | Get-ItemProperty | Where-Object { $_.DisplayName -in 'Stand In', 'Notes 2' })
+    Is 'the list''s' (($entries | ForEach-Object { "$($_.DisplayName): $($_.InstallLocation) $($_.UninstallString)" }) -join ', ') "${name}: $at `"$at\uninstall.exe`""
+  }
+  function Remove-It([string]$at) {
+    Start-Process (Join-Path $at 'uninstall.exe') -ArgumentList '/S' -Wait
+    foreach ($p in $at, $place, $renamed, $chosen, $list, $link, $line, $up, 'HKCU:\Software\Classes\stand-in', "HKCU:\Software\Classes\AppUserModelId\$id") { Until "gone: $p" { -not (Test-Path $p) } 30 }
+    Is 'the person''s file' (Get-Content $mine) 'mine'
+  }
+  # What a step that failed left is no matter of the next one.
+  function Nothing-Yet { Afresh; foreach ($p in $place, $renamed, $chosen, $list, $link, $line) { if (Test-Path $p) { Remove-Item $p -Recurse -Force } } }
+  Step 'the installer under a new name goes where the app is' {
+    Nothing-Yet; Put '44'; One $place 44 'Stand In'; Put '49'; One $place 49 'Notes 2'; Remove-It $place
+  }
+  Step 'the app was open then, so it is as it was' {
+    Nothing-Yet; Put '44'; Open-App; Says '0.1.3 starts'
+    Put '49' -ends 2; One $place 44 'Stand In'; Put '49' $chosen 2; One $place 44 'Stand In'; Quit-App; Remove-It $place
+  }
+  Step 'another folder is chosen for it, and the one before is left with what is the person''s' {
+    Nothing-Yet; Put '44'; 'theirs' | Set-Content "$place\theirs.txt"; Set-ItemProperty $login $id "`"$current\stand.exe`""
+    Put '49' $chosen; One $chosen 49 'Notes 2'; Is 'in the folder before' ((Get-ChildItem $place).Name -join ', ') 'theirs.txt'
+    Is 'what starts at sign-in' (Get-ItemProperty $login).$id "`"$chosen\current\stand.exe`""; Remove-Item $place -Recurse
+    Put '44'; One $chosen 44 'Stand In'; Remove-It $chosen; Is 'at sign-in' ((Get-Item $login).Property -contains $id) 'False'
+  }
+  Step 'the folder it was in is gone' {
+    Nothing-Yet; Put '44' $chosen; One $chosen 44 'Stand In'; Remove-Item $chosen -Recurse -Force; Put '49'; One $renamed 49 'Notes 2'; Remove-It $renamed
+  }
+  Step 'the same folder said in another way, and a line of another app' {
+    Nothing-Yet; Put '44'; $s = $shell.CreateShortcut($link); $s.TargetPath = "$env:SystemRoot\System32\notepad.exe"; $s.Save()
+    Put '49' "$env:LOCALAPPDATA\Programs\.\Stand In"; Is 'build' (Build-Of) 49; Is 'its uninstaller' (Test-Path "$place\uninstall.exe") 'True'
+    Is 'the other app''s line' $shell.CreateShortcut($link).TargetPath "$env:SystemRoot\System32\notepad.exe"; Remove-Item $link; Remove-It $place
+  }
+  Step 'a folder with something of the person''s by a name of ours is refused' {
+    Nothing-Yet; New-Item -ItemType Directory -Force "$chosen\current" | Out-Null; 'theirs' | Set-Content "$chosen\current\theirs.txt"
+    Put '49' $chosen 4; Is 'it' (Get-Content "$chosen\current\theirs.txt") 'theirs'; Is 'in the folder' ((Get-ChildItem $chosen -Recurse -File).Name -join ', ') 'theirs.txt'; Is 'an entry' (Test-Path $list) 'False'
+    Remove-Item $chosen -Recurse
+  }
   Step 'with a signer, the app, its installer and its uninstaller have the certificate''s signature' {
     $r = Start-Process (& $setup '45') -ArgumentList '/S' -Wait -PassThru; Is 'exit' $r.ExitCode 0
     foreach ($p in (& $setup '45'), (Join-Path $current 'stand.exe'), (Join-Path $place 'uninstall.exe')) { $s = Get-AuthenticodeSignature $p; Is $p "$($s.Status) $($s.SignerCertificate.Subject)" 'Valid CN=A maker for a test' }
