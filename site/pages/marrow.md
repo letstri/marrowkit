@@ -30,6 +30,53 @@ You do not write it from nothing: `marrow new` puts it in a new app, and `marrow
 
 {{include docs/MARROW.md#Patterns, hooks and entitlements}}
 
+### A real app's file
+
+[Final](https://final.marrowkit.com) is an app for the Mac, made with MarrowKit. This is [its `marrow.json`](https://github.com/wannabespace/final/blob/main/marrow.json), whole:
+
+```json typed=once
+{
+  "$schema": "https://marrowkit.com/marrow.schema.json",
+  "name": "Final",
+  "id": "com.wannabespace.final",
+  "updates": { "marrowkit": "wchq0tw3ykrv" },
+  "systems": ["mac"],
+  "icon": "assets/brand/Final.icns",
+  "category": "public.app-category.developer-tools",
+  "resources": [
+    { "from": "assets/fonts", "to": "assets/fonts" },
+    { "from": "THIRD_PARTY_NOTICES.md" },
+    { "from": "servers/final-linux-*", "to": "servers" },
+    { "from": "servers/build", "to": "servers" },
+    { "from": "servers/code", "to": "servers" }
+  ],
+  "helpers": [
+    {
+      "name": "final-dictation",
+      "file": "servers/final-dictation",
+      "entitlements": { "com.apple.security.device.audio-input": true }
+    }
+  ],
+  "entitlements": { "com.apple.security.device.audio-input": true },
+  "usage": {
+    "NSMicrophoneUsageDescription": "Final listens only while you dictate a prompt. What you say is written down on this Mac and never leaves it."
+  },
+  "hooks": [
+    { "at": "before-build", "run": ["sh", "chat/dictation/build.sh", "--stale"] },
+    { "at": "before-build", "run": ["sh", "headless/build.sh", "--stale"] },
+    {
+      "at": "after-bundle",
+      "run": ["sh", "-c", "mkdir -p \"$MARROW_BUNDLE/Contents/Library/LaunchAgents\" && cp assets/login/com.wannabespace.final.login.plist \"$MARROW_BUNDLE/Contents/Library/LaunchAgents/\""]
+    }
+  ]
+}
+```
+
+- `resources` puts its fonts and its programs for Linux inside the app.
+- `helpers` is a second program it carries, for dictation. It is signed with the app.
+- `entitlements` and `usage` let it ask for the microphone. The person reads the sentence in `usage`. An app that uses no microphone, camera or the like needs neither.
+- `hooks` are its own commands: two build what goes into `resources` and `helpers`, and the last one adds a file before the app is signed.
+
 ## Every field
 
 {{every field}}
