@@ -24,8 +24,8 @@ blood run
 It prints where it is after each move:
 
 ```text typed=tree
-went to Screen.Note { id: 7 }
-back at Screen.All
+Now at Screen.Note { id: 7 }.
+Back at Screen.All.
 ```
 
 ## What the lines mean
@@ -38,12 +38,12 @@ New to Blood? [Reading Blood](/start/blood) has every sign on one page.
 - `router.History.new(Screen.All)` is where the app is and was. It begins on the screen you give it.
 - `history.push(…)` goes to a screen. `history.back()` goes back. `history.now()` is the screen it is on.
 - `let _ =` throws an answer away. `push` and `back` answer whether they moved, and here nobody asks.
-- `"went to ${history.now()}"` puts a value into a text.
+- `"Now at ${history.now()}."` puts a value into a text.
 - `needs { std.sys.Stdio }` says that `main` prints. `fails { std.sys.IoError }` says that printing can fail, and `?` passes such a failure on.
 
 ## Back and Forward buttons
 
-A button is live only when there is somewhere to go. The history says so. From here on the examples are parts of a test: `assert` stops it unless what follows is true.
+A button is live only when there is somewhere to go. The history says so. This goes on where the first program went to note 7. From here on the examples are parts of a test: `assert` stops it unless what follows is true.
 
 ```blood file=examples/small/screens.blood region=buttons
 ```
@@ -95,7 +95,7 @@ One line for each screen says that its address leads back to it. Run it with `bl
 ```blood file=examples/small/screens.blood region=guard
 ```
 
-The braces after `go(…)` are a function handed to it: it gets the screen left and the screen asked for.
+The braces after `go(…)` are a function handed to it: it gets the screen left and the screen asked for. `go` answers what came of it: `.Moved`, `.Redirected`, `.Same` or `.Refused`.
 
 ### What stands after the question mark
 

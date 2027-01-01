@@ -57,7 +57,8 @@ With more of them, or once a menu and a button name them too, write them down on
 
 - `KeyMsg` is what can happen. `Keys { m: hotkeys.MapMsg }` carries the library's own messages.
 - `hotkeys.Map` is the person's own keys. It is empty until they change one.
-- `send: .Some(KeyMsg.Search)` is the message to send. `.None` is a key that does nothing for now.
+- `send: .Some(KeyMsg.Search)` is the message to send. `.None` is a key that does nothing for now: `Archive` has one only while a letter is picked.
+- `picked: Option<u64>` is a number or nothing, and `a.picked is .Some(_)` is true when it is a number.
 - `Inbox` has two keys: G, and then I within a second.
 
 Bind the table where the window begins to draw, in place of `hotkeys.on`:

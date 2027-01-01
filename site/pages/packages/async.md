@@ -52,7 +52,7 @@ A view never waits. It reads what is there now, and that is one of three things:
 ```blood file=examples/first/async_more.blood region=show
 ```
 
-`if data.get(city) is .Some(degrees)` is true when there is an answer, and names it `degrees`. `data.state(city)` is what else is known of a question: `pending` while nothing has come, `error` once it failed.
+`if data.get(city) is .Some(degrees)` is true when there is an answer, and names it `degrees`. The cache only lends its answers, so `to_owned()` and `clone()` make a copy to return. `data.state(city)` is what else is known of a question: `pending` while nothing has come, `error` once it failed.
 
 Ask for three cities at once, one of them no city, and print before the answers come and after. These lines take the place of those between the pool and the end of `main`:
 

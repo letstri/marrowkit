@@ -58,7 +58,7 @@ A name typed wrong as a text, `"emial"`, is found only when the app runs. So nam
 ```blood file=examples/small/forms.blood region=fields
 ```
 
-`name: str = ""` is a field of the struct with the value it begins with, so `Join {}` is an empty form.
+`@derive(Copy, Eq, Show)` has Blood write how a `Field` is copied, compared and printed. `name: str = ""` is a field of the struct with the value it begins with, so `Join {}` is an empty form.
 
 `wrong` now goes through the fields in the order they are read. `form.say` adds a field and why, and adds nothing when the why is empty. One field may ask about another, since all the values are at hand:
 
