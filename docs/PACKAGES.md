@@ -44,7 +44,7 @@ go. `caps` is what the app lets a package touch.
 | take another package, or one alone | `blood pkg add`, whole: `marrow add <package>` adds nothing and prints it. By hand, put its folder in `path` and its name in `name`; keep `ui` for `hotkeys`, `prim` and `testing` |
 | build and sign the app | `marrow new .`, once: [marrow](MARROW.md#adding-it-to-an-app) |
 | build it on GitHub | [docs/GITHUB.md](GITHUB.md) |
-| have no window | leave out `hotkeys`, `chrome`, `prim`, `ui` and `ui.app` |
+| have no window | leave out `hotkeys`, `chrome`, `prim`, `prim_app`, `ui` and `ui.app` |
 | fetch from a clone | `url: "file:///path/to/marrowkit", rev: "<commit>"`, and `BLOOD_PKG_ALLOW_LOCAL=1` before each `blood` |
 
 ## The packages
@@ -56,6 +56,7 @@ go. `caps` is what the app lets a package touch.
 | [form](../form) | when each error of a form shows, and how its submit stands | `std` |
 | [hotkeys](../hotkeys) | shortcuts on every keyboard layout, a table of them, the person's own | `ui` |
 | [prim](../prim) | behaviour with no look: focus, layers, selection, scrolling, docking | `ui`, `edit`, `hotkeys` |
+| [prim_app](../prim_app) | a window for an app with `prim` and no components | `ui`, `ui.app`, `prim` |
 | [testing](../testing) | tests of a view with no window | `ui`, `prim` |
 | [native](../native) | menus, notifications, secrets, files and the rest an app has of the system | `std` |
 | [updater](../updater) | an app that updates itself | `std` |

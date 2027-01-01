@@ -1,0 +1,62 @@
+namespace prim_app
+
+// A window for an app that draws its own controls and has no components. It is apart from `prim` because a window needs the
+// system and `prim` does not: an app would have to allow `prim` that, window or not.
+
+/// Runs an app in one window until it is closed: 0, or 2 when the window did not open.
+///
+/// It is for controls you draw yourself, with nothing of the components. The app's message type carries the root's
+/// messages (`prim.Rooted`); `update` never sees those.
+/// `title`: the window's.
+/// `w`: how wide it opens, in points.
+/// `h`: how tall it opens, in points.
+/// `state`: the app as it begins.
+/// `draw`: what the window shows.
+/// `update`: what a message changes.
+@inline
+pub fn run<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
+    title: str,
+    w: f32,
+    h: f32,
+    move state: S,
+    draw: |S, mut ui.View<Msg>| -> (),
+    update: |mut S, move Msg, mut ui.Cmds<Msg>| -> (),
+) -> u8 needs { ui.WindowHost } {
+    let r = ui.app.Runner.open<u64, Msg>()
+    defer r.close()
+    let s: prim.Shown<S, Msg> = prim.shown(move state)
+    while r.next(mut s, { ss, mut sh =>
+        sh.window_with(0, title, ui.app.WindowSpec { kind: ui.app.WindowKind.Standard { initial_size: ui.Size { w, h } } })
+        // What the last frame found comes in by a timer that is due at once.
+        if !ss.found.is_empty() { sh.at("prim", ss.batch, prim.Rooted.root<Msg>(prim.RootMsg.Deliver { batch: ss.batch })) }
+    }, { _w, ss, mut v => prim.shown_draw(ss, mut v, { a, mut vv => draw(a, mut vv) }) }, { mut ss, move m, mut c => prim.shown_on(mut ss, move m, mut c, { mut a, move m2, mut c2 => update(mut a, move m2, mut c2) }) }) {
+        let now = std.perf.now_ns().to_i64()
+        let .Some(ix) = r.find_slot(0) else { continue }
+        let wait: u64 = 60000
+        let again = false
+        if move r.take_slot(ix) is .Some(lw) {
+            let (out, sends) = s.read(mut lw.session.scene, now)
+            if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
+            if s.root.clip_out is .Some(text) { let _ = lw.sh.clipboard_write(text) }
+            if s.root.clip_ask && lw.sh.clipboard_read() is .Some(text) { s.found.push(prim.Rooted.root<Msg>(prim.RootMsg.Pasted { text })) }
+            s.root.clip_out = .None
+            s.root.clip_ask = false
+            for x in out.announcements { let _ = lw.sh.a11y_announce(x.text, !x.assertive) }
+            r.restore_slot(ix, move lw)
+            for m in sends { s.found.push(m.clone()) }
+            again = out.again
+            wait = out.wait_ms(wait)
+        }
+        if s.root.wake > 0 {
+            if s.root.wake <= now { again = true }
+            wait = std.num.min(wait, (std.num.max(s.root.wake - now, 0) / 1000000).to_u64() + 1)
+        }
+        if !s.found.is_empty() {
+            s.batch += 1
+            r.wake_now()
+        }
+        if again { r.invalidate(0) }
+        r.set_idle_wait_ms(wait)
+    }
+    0
+}
