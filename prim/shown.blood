@@ -1,0 +1,85 @@
+namespace prim
+
+// An app that has no components, with its root beside it: what `prim_app.run` keeps and does in a turn, in plain colours.
+// The components have their own, with a theme (kit/run.blood).
+
+/// The ring round the control that has the keyboard, and how far it stands from it.
+priv const RING: f32 = 2.0
+priv const RING_OUT: f32 = 3.0
+
+/// The app's state with the root beside it, as `prim_app.run` holds it. A test makes one with `shown`.
+pub struct Shown<S, Msg> {
+    /// The app's state.
+    app: S,
+    /// What the controls keep.
+    root: Root = Root {},
+    /// What a frame found, until the next turn hands it to `update`.
+    found: Vec<Msg> = [],
+    /// Counts the times there was any.
+    batch: u64 = 0,
+}
+
+/// The app as `prim_app.run` holds it, for a test.
+/// `app`: the app as it begins.
+pub fn shown<S, Msg>(move app: S) -> Shown<S, Msg> { Shown { app } }
+
+/// Draws it as `prim_app.run` does: the app's own, and over it the ring.
+/// `s`: the app as `shown` made it.
+/// `draw`: the app's own.
+pub fn shown_draw<S, Msg: Rooted + std.Clone + std.Storable>(s: Shown<S, Msg>, mut v: ui.View<Msg>, draw: |S, mut ui.View<Msg>| -> ()) {
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        root(mut v, s.root, s.root.layers_held<Msg>(), { move e => Rooted.root<Msg>(e) })
+        draw(s.app, mut v)
+        if s.root.ring_at is .Some(at) { ring_round(mut v, at) }
+        names(mut v)
+    }
+}
+
+priv fn ring_round<Msg>(mut v: ui.View<Msg>, at: ui.Rect) {
+    v.col("ring", ui.Box { style: v.style(placed()), w: .Fill, h: .Fill, pad: ui.Insets { left: at.x, top: at.y } }) { mut v =>
+        v.stack("line", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h } }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-RING_OUT, -RING_OUT, at.w + RING_OUT * 2.0, at.h + RING_OUT * 2.0), fill: ui.Color.clear(), border_color: ui.Color { r: 0.2, g: 0.5, b: 1.0, a: 1.0 }, border_w: RING, radius: 8.0 })
+        }
+        v.decorative()
+    }
+}
+
+/// One message: the root's are the root's, and every other is the app's.
+/// `s`: the app as `shown` made it.
+/// `m`: the message.
+/// `c`: what `ui` is asked to do.
+/// `on`: the app's own `update`.
+pub fn shown_on<S, Msg: Rooted + std.Clone + std.Storable>(mut s: Shown<S, Msg>, move m: Msg, mut c: ui.Cmds<Msg>, on: |mut S, move Msg, mut ui.Cmds<Msg>| -> ()) {
+    let .Some(e) = Rooted.as_root<Msg>(m) else {
+        s.root.used()
+        on(mut s.app, move m, mut c)
+        return
+    }
+    if e is RootMsg.Deliver { batch } {
+        if batch == s.batch {
+            for waiting in s.found { c.send(waiting.clone()) }
+            s.found = []
+        }
+        return
+    }
+    let _ = s.root.on(e.clone(), mut c)
+}
+
+/// The root reads the frame that is shown, and says what it found: what to do with the window, and messages for the app.
+/// `s`: the app as `shown` made it.
+/// `scene`: the window's.
+/// `now`: the loop's clock, in ns.
+pub fn Shown.read<S, Msg: Rooted + std.Clone + std.Storable>(mut s: Shown<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> (FrameOut, Vec<Msg>) {
+    let layers: Vec<Layer<Msg>> = s.root.held_layers(scene)
+    let out = s.root.frame(mut scene, FrameIn { now }, layers, s.root.first_of(scene, ""))
+    let sends = out.sends(layers, { move e => Rooted.root<Msg>(e) })
+    (out, sends)
+}
+
+impl<S: std.Storable, Msg: Rooted + std.Clone + std.Storable> Looped<Msg> for Shown<S, Msg> {
+    fn after_frame(mut s: Shown<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> AfterFrame<Msg> {
+        let (out, sends) = s.read(mut scene, now)
+        AfterFrame { sends, again: out.again }
+    }
+    fn is_own(_s: Shown<S, Msg>, m: Msg) -> bool { Rooted.as_root(m) is .None }
+}
