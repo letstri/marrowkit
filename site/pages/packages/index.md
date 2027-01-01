@@ -17,8 +17,6 @@ In your app's folder, run the line that the library's page has. This one adds `r
 
 Then call the library by its name, with nothing to import: `router.History.new(…)`.
 
-- The line is Blood's own command, and long because Blood has no package registry yet: copy it.
-- `--rev` names the exact version of MarrowKit, the one the components come from, so your app has one copy of each library.
 - `package.blood` then names the library, with what it may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
 - A library that a component brought is in the app already, and needs nothing.
 
@@ -32,6 +30,10 @@ Any Blood app will do; it needs nothing of MarrowKit first.
 
 ## Known limits
 
-macOS on Apple silicon and Linux are whole. On Windows apps run, install and update there in our tests, and no person has used one yet.
-
-{{include docs/PACKAGES.md#Known limits}}
+- **Windows is new.** macOS on Apple silicon and Linux are whole. On Windows apps run, install and update in our tests, and no person has used one yet.
+- **Young.** Blood changes quickly and MarrowKit changes with it: until both reach 1.0, any release may change what you call. An app keeps the versions it has until you update them.
+- **Used by tests only, so far:** `async`, `form`, `hotkeys`, and the patterns and guards of `router`.
+- **Looks are not tested.** Tests open no window: how a component looks on a screen is for your eye.
+- **A new Blood can break `hotkeys`, `prim` and `testing`.** They read parts of Blood's `ui` that it does not promise.
+- **The components' `run` owns the window's loop.** An app with a loop of its own connects `prim` by hand: [how](/packages/prim#connecting-it).
+- **Names are taken.** An app cannot also depend on another package called `router`, `async`, `form`, `edit`, `hotkeys`, `chrome`, `prim`, `testing`, `snap`, `native`, `updater` or `marrow`.

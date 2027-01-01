@@ -36,7 +36,7 @@ New to Blood? [Reading Blood](/start/blood) has every sign on one page.
 - `namespace updates` is the app's name, the one `blood new` was given. In an app of your own, keep the line you have.
 - `main() -> u8` returns a number to the system as the program ends. `0` means all went well.
 - `provide { std.sys.Host }` gives `main` the computer: its files, its clock, the programs it can start.
-- `if updater.asked() { return updater.run() }` comes first in `main`. A new version is put in place by this same program, started a second time for that alone, and this line is where it does that work. Left out, updates do not work.
+- `if updater.asked() { return updater.run() }` comes first in `main`. Left out, updates do not work.
 - `updater.Updates.open(updater.Settings {}, now)` is the updates of the running app. `Settings {}` is every setting as it comes. `now` is the time, which you read from the clock.
 - `updates.check(now)` is a person asking, as from a menu. Then it says all: looking, how much is here, that this is the newest, or why not.
 - `updates.tick(now)` lets it work a little. An app calls it once in each turn of its loop. `let _ =` throws its answer away.
@@ -93,7 +93,7 @@ The same lines in the app, and the same words. On Linux the AppImage takes the p
 
 | Name | What it is for |
 |---|---|
-| [`asked`](/packages/updater/all#asked), [`run`](/packages/updater/all#run) | first in `main`: the work is done by the app started a second time |
+| [`asked`](/packages/updater/all#asked), [`run`](/packages/updater/all#run) | first in `main`, or updates do not work |
 | [`Updates`](/packages/updater/all#updates) | the updates of the running app |
 | [`Updates.tick`](/packages/updater/all#updates-tick) | once in each turn of the loop |
 | [`Updates.check`](/packages/updater/all#updates-check) | a person asked |
@@ -104,6 +104,9 @@ The same lines in the app, and the same words. On Linux the AppImage takes the p
 
 ## Limits
 
-{{include docs/UPDATER.md#Limits}}
+- A copy run from its source, opened from a disk image, on another disk than the home folder's, or in a folder the person may not change does not update itself. It says which when asked.
+- So does one that is not signed with your Developer ID, on a Mac.
+- The whole app is fetched each time, not what changed.
+- A proxy set in System Settings is not used.
 
 {{every updater}}

@@ -34,5 +34,7 @@ export function reference(all: Item[]): Block[] {
   distinct([block])
   const kind = (name: string) => (types.some((t) => t.name === name) ? "Types" : fns.some((f) => f.name === name) ? "Functions" : "Constants")
   const groups = Map.groupBy(block.items.filter((i) => !i.part), (i) => kind(i.names[0].name))
+  // A path of the repository says nothing to who has the library as a dependency.
+  for (const i of block.items) i.file = ""
   return [...[...groups].map(([name, items]): Block => ({ prose: `**${name}:** ${items.flatMap((i) => i.names).map((n) => `[\`${n.name}\`](#${n.id})`).join(", ")}` })), block]
 }

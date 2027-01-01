@@ -102,4 +102,4 @@ With `native`, give `turn` all the windows that are open, each with an id of its
 
 The size is kept. The place is the desktop's to choose. The dot does nothing.
 
-The rest works through X11, which every usual desktop still takes: an app opened with a hidden bar has its windows opened that way, and so does every app on GNOME, which otherwise gives them no bar at all. On a desktop with Wayland alone your app cannot move, minimise or zoom its window, and `update` hears `Unavailable`. It keeps the desktop's bar there, and `look` says so. Full screen and closing still work, with `cmds.fullscreen()` and `cmds.quit()`.
+On a desktop with Wayland alone your app cannot move, minimise or zoom its window, and `update` hears `Unavailable`. It keeps the desktop's bar there, and `look` says so. Full screen and closing still work, with `cmds.fullscreen()` and `cmds.quit()`.

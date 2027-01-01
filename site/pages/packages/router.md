@@ -116,12 +116,14 @@ The braces after `go(…)` are a function handed to it: it gets the screen left 
 | [`Guard`](/packages/router/all#guard) | says who may go where |
 | [`round_trips`](/packages/router/all#round-trips) | for a test: an address leads back to its screen |
 
-## Rules worth knowing
-
-{{include docs/ROUTER.md#Rules worth knowing}}
-
 ## Limits
 
-{{include docs/ROUTER.md#Not here}}
+- An address with a bad escape, or with a `.` or `..` part, is no screen: nothing is guessed.
+- A slash at the end and an empty part are ignored. Capitals matter: `/Notes` is not `/notes`.
+- In a path `+` is a plus. After `?` it is a space.
+- A history keeps 128 screens. Past that it forgets the oldest, never the first.
+- `back`, `forward` and `replace` do not ask your function of `go`.
+- No part of a pattern can be left out, and an address is a path, not a whole URL with a host.
+- Where a screen was scrolled is not kept.
 
 {{every router}}

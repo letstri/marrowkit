@@ -66,7 +66,7 @@ Lviv: +5°C
 Qqqqzzzz: curl: (22) The requested URL returned error: 500
 ```
 
-The three were asked at the same time, each on a thread of its own.
+The three were asked at the same time.
 
 ## In a window
 
@@ -131,22 +131,6 @@ Blood does not check that `Weather` is answered with `Degrees`: a test does. Whe
 ```blood file=examples/everything/loads.blood region=price
 ```
 
-## A save that shows at once
-
-Put the new value in, and ask for the save. Refused, put the old one back:
-
-```blood file=examples/small/asks.blood region=save
-```
-
-Two presses make one save: `ask` does nothing while the same question is out.
-
-## More pages
-
-A page is a question. One more is one more `want`:
-
-```blood file=examples/small/asks.blood region=pages
-```
-
 ## Test it
 
 Give the pool another function. No network, and no waiting:
@@ -155,6 +139,22 @@ Give the pool another function. No network, and no waiting:
 ```
 
 ## Going further
+
+### A save that shows at once
+
+Put the new value in, and ask for the save. Refused, put the old one back:
+
+```blood file=examples/small/asks.blood region=save
+```
+
+Two presses make one save: `ask` does nothing while the same question is out.
+
+### More pages
+
+A page is a question. One more is one more `want`:
+
+```blood file=examples/small/asks.blood region=pages
+```
 
 ### Ask a server without `curl`
 

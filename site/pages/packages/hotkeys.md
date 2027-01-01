@@ -96,7 +96,7 @@ Section 61 of [examples/everything](https://github.com/wannabespace/marrowkit/tr
 
 ## Every keyboard
 
-On a Ukrainian keyboard the key of K types л. Blood's window hands an app that letter, and Command-K does nothing. With the components' `run` you have nothing to do about it: Command-K is the key that the Mac's own menus call Command-K, on every layout, also when the person switches it while the app is open. That holds for every key your app binds, with `hotkeys` or with `v.key`.
+On a Ukrainian keyboard the key of K types л, and in a plain window Command-K then does nothing. With the components' `run` you have nothing to do about it: Command-K is the key that the Mac's own menus call Command-K, on every layout, also when the person switches it while the app is open. That holds for every key your app binds, with `hotkeys` or with `v.key`.
 
 A letter alone, as J, is heard from the key of J on such a keyboard too.
 
@@ -126,7 +126,7 @@ The menu bar and a shortcut from anywhere are [Native](/system)'s, and take keys
 - On Linux Blood itself finds the key held with Ctrl; a letter alone stays what the layout types there.
 - A sign the Latin layout types with Shift, as `?`, is only heard where the person's own keyboard types it.
 - The person can record one key with what is held, not a sequence.
-- A key held down, and a key let go, are not told apart: Blood's window does not say.
+- A key held down, and a key let go, are not told apart.
 - `refuses` knows the keys macOS takes by itself, not those the person gave another app.
 
 {{every hotkeys}}

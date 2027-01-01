@@ -75,6 +75,6 @@ In an app with [components](/start/components) the components' own `run` does wh
 
 ## Limits
 
-{{include docs/PRIM.md#Limits}}
+A new Blood can break `prim`: it reads parts of Blood's `ui` that are not promised.
 
 {{every prim}}
