@@ -9,13 +9,14 @@ Apps here are written in Blood. You do not have to learn it first: this page has
 
 ## A file
 
-A file begins with `namespace` and the app's name. Nothing is imported: a library is called by its name, as `router.History`. `//` begins a comment, and `///` one that says what the next thing is.
+A file begins with `namespace` and the app's name. Nothing is imported: a library is called by its name, as `router.History`. `//` begins a comment, and `///` one that says what the next thing is. `pub` before a thing lets other packages use it.
 
 ## Values and texts
 
 ```blood file=examples/first/reading.blood region=values
 ```
 
+- `fn greeting() -> str` is a function that takes nothing and returns a text. What it takes stands in the parentheses, as `name: str`.
 - `let` makes a value, and it can be changed afterwards: TypeScript's `let`, Swift's `var`.
 - A type stands after a colon, and is left out where Blood can tell. `u64` is a whole number, `i64` one that may be negative, `f64` one with a fraction, `bool` true or false, `str` a text.
 - `"$name"` puts a value into a text, and `"${count + 1}"` anything longer: a template literal.

@@ -47,11 +47,11 @@ New to Blood? [Reading Blood](/start/blood) has every sign on one page.
 
 {{include docs/PRIM.md#Scrolling and screens}}
 
-## Values
+## Going further
+
+### Values
 
 {{include docs/PRIM.md#Values}}
-
-## Going further
 
 ### Connecting it
 

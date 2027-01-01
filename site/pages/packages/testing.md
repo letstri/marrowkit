@@ -36,6 +36,8 @@ New to Blood? [Reading Blood](/start/blood) has every sign on one page.
 - `namespace counter` is the app's name, the one `marrow new` was given. In an app of your own, keep the line you have.
 - `struct Counter { n: u64 = 0 }` is the window's state: a number that begins at 0. `Counter {}` makes one.
 - `impl ui.App<bool> for Counter` says how `Counter` is a window: `draw` shows it, and `on` changes it when a message comes. `bool` is the kind of message, the smallest there is: the button sends `true`.
+- `v` is the view: what the window shows is put into it. `v.col(…) { mut v => … }` puts what is in its braces one under another, `v.label` is words, and `v.button("add", "Add", true)` is a button: its name among what stands beside it, its words, and the message a press sends.
+- `_msg` and `_c` begin with `_` because `on` does not use them: any message adds one.
 - `test "Add counts" { … }` is a test. `blood test` runs every test of the app.
 - `testing.open(Counter {}, 320.0, 200.0)` draws the window in memory, 320 points wide and 200 tall, and gives you a page of it.
 - `page.click_on(.Button, "Add")` presses the button named Add. A control is found by what it is and by its name, as a person finds it.
