@@ -1091,6 +1091,8 @@ fs.copyFileSync(file, to)
   rmSync(join(hub, "out"))
   const other = give("61", "0.2.0", "--channel", "beta")
   holds("there is one channel at GitHub", other.code === 2 && other.out.includes("one channel"), other.out)
+  const few = give("61", "0.2.0", "--rollout", "steps")
+  holds("nor can a few have it there before all", few.code === 2 && few.out.includes("a few and then to more") && !existsSync(join(tmp, "hub61")), few.out)
   const unproved = ran(["./marrow", "release", ...by], tree, env)
   holds("a release Apple was not asked of is refused before it is built", unproved.code === 2 && unproved.out.includes("Apple's notary"), unproved.out)
 
