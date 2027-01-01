@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { after, done, forget, holds, installed, join, mkdirSync, ran, read, root, run, same, tmp, writeFileSync } from "./lib.ts"
 
-// Any Blood app, with nothing of MarrowKit's components: one written here on Blood's own ui is given marrow by marrow init,
+// Any Blood app, with nothing of MarrowKit's components: one written here on Blood's own ui is given marrow by marrow new .,
 // and one is made by marrow new --bare. Both are released, and opened from their bundles until their window
 // stands on the screen.
 //   node proof/bare.ts <address of a Git repository of this tree> <its commit>
@@ -93,19 +93,19 @@ writeFileSync(join(app, "package.blood"), manifest)
 run(["blood", "pkg", "lock"], app, env)
 run(["blood", "check"], app, env)
 // The README's command, as it stands there.
-same("the README's command", steps[0][0].replace(/ +#.*/, ""), "marrow init")
-const init = (folder: string, ...more: string[]) => marrow(folder, "init", ...more)
+same("the README's command", steps[0][0].replace(/ +#.*/, ""), "marrow new .")
+const init = (folder: string, ...more: string[]) => marrow(folder, "new", ".", ...more)
 const added = init(app, "--id", "com.example.counter", "--name", "Counter")
 holds("one command adds marrow", added.code === 0, added.out)
 const lines = read(join(app, "package.blood")).split("\n")
 same("the manifest keeps every line it had", manifest.split("\n").filter((l) => !lines.includes(l)), [])
 same("and has the README's two more", [lines.length - manifest.split("\n").length, steps[1].filter((l) => !lines.join("\n").includes(l.replace("<source>", () => `source: .Git { url: "${url}", rev: "${rev}", path: "marrow" }`).replace("https://github.com/wannabespace/marrowkit", () => url)))], [2, []])
-for (const f of ["marrow.json", "marrow", "AGENTS.md", "package.lock", ".github/workflows/build.yml", ".github/install-blood.sh"]) holds("it has " + f, existsSync(join(app, f)))
-holds("it says that another machine cannot fetch from this Mac's folder", added.out.includes("package.blood fetches a package from file://"), added.out)
+for (const f of ["marrow.json", "marrow", "AGENTS.md", "package.lock"]) holds("it has " + f, existsSync(join(app, f)))
+holds("and no file of a CI: where updates come from is not said yet", !existsSync(join(app, ".github")))
 const agents = read(join(app, "AGENTS.md"))
 holds("an agent is told what to take, and nothing is left unfilled", agents.startsWith("# Counter\n") && agents.includes("## What to take") && agents.includes("### Not in MarrowKit") && !/\{(title|made|map)\}/.test(agents), agents)
 writeFileSync(join(app, "AGENTS.md"), "Mine.\n")
-const files = () => ["package.blood", "marrow.json", "marrow", "AGENTS.md", ".gitignore", "package.lock", ".github/workflows/build.yml"].map((f) => read(join(app, f)))
+const files = () => ["package.blood", "marrow.json", "marrow", "AGENTS.md", ".gitignore", "package.lock"].map((f) => read(join(app, f)))
 const before = files()
 same("a second time it changes nothing", [init(app).code, files()], [0, before])
 await released(app, "Counter", "counter", 360)
@@ -120,7 +120,7 @@ await released(app, "Counter", "counter", 360)
   writeFileSync(join(repo, "workspace.blood"), 'Workspace { members: ["apps/*"], ' + pin + " }\n")
   const there = init(inside, "--id", "com.example.counter")
   holds("it is added there too", there.code === 0, there.out)
-  holds("the grant is the workspace's, the workflow the repository's", read(join(repo, "workspace.blood")).includes("Grant {") && !read(join(inside, "package.blood")).includes("Grant {") && read(join(repo, ".github/workflows/build.yml")).includes('working-directory: "apps/counter"') && !existsSync(join(inside, ".github")))
+  holds("the grant is the workspace's", read(join(repo, "workspace.blood")).includes("Grant {") && !read(join(inside, "package.blood")).includes("Grant {"))
   holds("and it is read", run(["./marrow", "config"], inside, env).includes("app        Counter (com.example.counter)"))
 }
 holds("what has no window is told so", (() => { const none = join(tmp, "none"); mkdirSync(none); writeFileSync(join(none, "package.blood"), 'Package { name: "none", version: "0.1.0", entry: "none.main" }\n'); return init(none, "--id", "com.example.none").code === 6 })())

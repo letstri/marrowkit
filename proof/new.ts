@@ -20,7 +20,7 @@ same("no place in it is left unfilled", all.filter((f) => at(f).includes("@@") |
 holds("it has its name and its identifier", at("marrow.json").includes('"name": "My notes"') && at("marrow.json").includes('"id": "com.example.mine"'))
 holds("an agent is told what to take", at("AGENTS.md").includes("### Not in MarrowKit") && !/\{(title|made|map)\}/.test(at("AGENTS.md")), at("AGENTS.md"))
 holds("MarrowKit is at the commit marrow is of", at("package.blood").includes(rev) && at("package.lock").includes(rev))
-holds("it is a repository, with a workflow", existsSync(join(app, ".git")) && existsSync(join(app, ".github/workflows/build.yml")))
+holds("it is a repository, and no CI is chosen for it", existsSync(join(app, ".git")) && !existsSync(join(app, ".github")))
 run(["blood", "check"], app, env)
 run(["blood", "test"], app, env)
 same("a folder that is there is left alone", marrow(tmp, "new", "my-notes").code, 2)
@@ -77,12 +77,12 @@ holds("what does not compile further in is said once too, by Blood's name", wron
 // What it says of itself needs no app that compiles, nor Blood for the list.
 const list_of = (r: { out: string }) => [...r.out.matchAll(/^  marrow (\w+)/gm)].map((m) => m[1])
 const short = ran(["./marrow"], app, { PATH: "/usr/bin:/bin" })
-holds("with no word it lists its commands", short.code === 0 && list_of(short).includes("build") && !list_of(short).includes("new"), short.out)
+holds("with no word it lists its commands", short.code === 0 && ["new", "add", "build", "release", "rollback", "status", "ci", "doctor", "login", "logout", "update", "uninstall"].every((w, i) => list_of(short)[i] === w), short.out)
 same("help and --help are the same", ["help", "--help", "-h"].map((w) => ran(["./marrow", w], app, { PATH: "/usr/bin:/bin" })), Array(3).fill(short))
 const flags = ran(["./marrow", "build", "--help"], app, env)
 holds("a command's flags are said and nothing is built", flags.code === 0 && flags.out.includes("  --ad-hoc ") && !existsSync(join(app, "dist/My notes.app")), flags.out)
 const anywhere = marrow(tmp)
-holds("outside an app too, with what makes one", anywhere.code === 0 && ["new", "init", "build", "add"].every((w) => list_of(anywhere).includes(w)), anywhere.out)
+same("outside an app too it is the same list", anywhere, short)
 same("by every word for it", ["help", "--help"].map((w) => marrow(tmp, w)), [anywhere, anywhere])
 const begins = marrow(tmp, "new", "--help")
 holds("new says its flags", begins.code === 0 && ["--template", "--bare", "--name", "--id"].every((f) => begins.out.includes(`  ${f} `)), begins.out)
@@ -147,7 +147,7 @@ host.kill()
 const down = ran(["./marrow", "add"], small, { ...env, MARROW_KIT: `http://127.0.0.1:${port}` })
 holds("a host that is down is a reason to try again", down.code === 4 && down.out.includes("next: the same command again"), down.out)
 
-// Apps that marrow never saw: no init, no ./marrow, no marrow.json. The installed marrow finds the app's folder and asks this.
+// Apps that marrow never saw: no ./marrow, no marrow.json. The installed marrow finds the app's folder and asks this.
 const pin = /toolchain: "([^"]+)"/.exec(read(join(root, "workspace.blood")))![1]
 const ui = "blood pkg add ui --allow-ffi --allow-callback=blood_ui_live_relayout_cb && blood pkg add ui.app --allow-ffi"
 /** A program of blood new at `where`, with no window, on MarrowKit's Blood where no workspace says which. */

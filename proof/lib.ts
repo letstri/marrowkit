@@ -112,7 +112,7 @@ export function stand(): string {
   writeFileSync(join(app, "true.c"), "int main(void) { return 0; }\n")
   run(["clang", "-mmacosx-version-min=15.0", "-arch", "arm64", "-o", "true", "true.c"], app)
   run(["blood", "pkg", "lock"], join(tmp, "tree"))
-  run(["blood", "run", "boot.main", "--", "launcher"], app)
+  run(["blood", "run", "boot.main", "--", "new", "."], app)
   return app
 }
 export const read = (f: string) => readFileSync(f, "utf8")

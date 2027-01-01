@@ -1,7 +1,7 @@
 # What is made on Windows for somebody else to sign, and what comes back from there: proof/windows.ps1 reads this file for its parts
 # "pack", "sealed" and "install". Between the first two proof/windows_seal.sh signs on Linux, as MarrowKit Release does.
 
-# Two builds packed, and the one that marrow workflow writes for GitHub, a step of it after another, on a machine of the kind it asks for.
+# Two builds packed, and the one that marrow ci writes for GitHub, a step of it after another, on a machine of the kind it asks for.
 function Pack-Part {
   . Stand-Tree
   $ship = Join-Path $at 'marrow.json'
@@ -10,7 +10,7 @@ function Pack-Part {
   "dist/`nbuild/`n.blood/`n" | Set-Content (Join-Path $tree '.gitignore') -NoNewline
   Step 'the stand-in is a repository' { git init -q -b main .; git config core.autocrlf false; git config core.safecrlf false } $tree
   Step 'its ./marrow is a program on every system' {
-    blood run boot.main -- launcher
+    blood run boot.main -- new .
     if ($LASTEXITCODE) { throw 'it was not written' }
     git add -A $tree; & $git commit -qm 'the stand-in'
     Is 'its mode in git' ((git ls-files -s marrow) -split ' ')[0] '100755'
@@ -40,12 +40,12 @@ function Pack-Part {
   } $at 15
   $plain | Set-Content $ship -NoNewline; $manifest | Set-Content (Join-Path $at 'package.blood') -NoNewline
 
-  Step 'marrow workflow writes what Windows needs' {
-    blood run boot.main -- workflow
-    Is 'its files' ((Get-ChildItem (Join-Path $tree '.github') -Recurse -File | Sort-Object Name).Name -join ' ') 'build.yml install-windows.ps1'
+  Step 'marrow ci writes what Windows needs' {
+    blood run boot.main -- ci
+    Is 'its files' ((Get-ChildItem (Join-Path $tree '.github') -Recurse -File | Sort-Object Name).Name -join ' ') 'install-windows.ps1 marrowkit.yml'
     git add -A; & $git commit -qm 'the workflow'
   } $at 15
-  $flow = Get-Content -Raw (Join-Path $tree '.github/workflows/build.yml')
+  $flow = Get-Content -Raw (Join-Path $tree '.github/workflows/marrowkit.yml')
   # The shell of a step, by the name of its job and its own.
   function Shell-Of([string]$job, [string]$step) {
     $text = ($flow -split "`n  ${job}:`n")[1]; $text = ($text -split "- name: $([regex]::Escape($step))`n")[1]

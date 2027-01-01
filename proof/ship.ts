@@ -187,7 +187,9 @@ unbuilt(refused("an .icns that is none", '"icon.png"', '"drawn.icns"', "icon: dr
 early(refused("a misspelt field", '"copyright":', '"copyrite":', 'copyrite: there is no such field: is it "copyright"?'))
 early(refused("a value of another kind", '"editor": false', '"editor": "no"', "documents[0].editor: it is true or false"))
 early(refused("a comment", '  "updates"', '  // Where it goes.\n  "updates"', "JSON has no comments: take it out"))
-early(refused("two places for updates", '"updates":', '"release": "wchq0tw3ykrv", "updates":', 'updates: "release" says already where updates come from'))
+early(refused("two places for updates", '"url":', '"marrowkit": "wchq0tw3ykrv", "url":', 'updates.url: "marrowkit" says already where updates come from'))
+early(refused("no place for updates", '{ "url": "https://example.com/stand/" }', "{}", "updates: it says where updates come from, one of: marrowkit, github, url"))
+early(refused("a repository by its address", '"url": "https://example.com/stand/"', '"github": "https://github.com/a/b"', 'updates.github: "https://github.com/a/b" is not a repository of GitHub: write it as owner/repository'))
 writeFileSync(join(app, "marrow.json"), right.replace('cp steps', () => 'ln -s /etc/hosts \\"$MARROW_BUNDLE/Contents/Resources/link\\"; cp steps'))
 const linked = marrow("build", "--app", "--build-number", "41")
 holds("a link in the bundle is refused", linked.code === 1 && linked.out.includes("the bundle holds links"), linked.out)
@@ -260,9 +262,32 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
   holds("and the program with it", ran(["kill", "-0", kid]).code !== 0)
 }
 writeFileSync(script, read(script).replace("# marrow 1:", "# marrow 0:"), { mode: 0o755 })
-holds("an old ./marrow is told", marrow("config").out.includes("./marrow launcher makes it again"))
-marrow("launcher")
-holds("and written again", read(script).includes("# marrow 1:") && !marrow("config").out.includes("makes it again"))
+ran(["./marrow", "build", "--app", "--dist", dist], app, { CI: "true" })
+holds("an old ./marrow is left as it is where nobody works on the app", read(script).includes("# marrow 0:"))
+ran(["./marrow", "build", "--app", "--dist", dist], app, { CI: "" })
+holds("and else is written again by itself", read(script).includes("# marrow 1:"))
+
+// ---- What is the installed marrow's to do is handed to it, whole, and how it ends is how this ends
+
+{
+  const there = join(tmp, "there")
+  mkdirSync(there)
+  const none = ran([script, "login"], "/", { PATH: process.env.PATH!.split(":").filter((p) => !existsSync(join(p, "marrow"))).join(":") })
+  holds("with no installed marrow it says how to get one", none.code === 2 && none.out.includes("next: https://marrowkit.com/install"), none.out)
+  writeFileSync(join(there, "marrow"), '#!/bin/sh\necho "installed: $# $*"; [ "$1" != update ] || exit 7\n', { mode: 0o755 })
+  const env = { PATH: there + ":" + process.env.PATH }
+  const handed = (...words: string[]) => { const r = ran([script, ...words], "/", env); return [r.code, r.out.trim()] }
+  same("login and update are its own", [handed("login"), handed("update"), handed("logout"), handed("uninstall")], [[0, "installed: 1 login"], [7, "installed: 1 update"], [0, "installed: 1 logout"], [0, "installed: 1 uninstall"]])
+  for (const [what, updates] of [["at MarrowKit Release", '{ "marrowkit": "wchq0tw3ykrv" }'], ["of an app that says nothing of updates", ""]]) {
+    writeFileSync(join(app, "marrow.json"), right.replace(/,\n {2}"updates": .*\n/, () => (updates ? ',\n  "updates": ' + updates : "") + "\n"))
+    same("releases " + what + " are its own too", ["release", "rollback", "status", "ci"].map((w) => handed(w, "a b", "--json")), ["release", "rollback", "status", "ci"].map((w) => [0, "installed: 3 " + w + " a b --json"]))
+  }
+  const about = ran([script, "config"], "/").out
+  holds("the app says so in no address", !about.includes("MarrowUpdates"), about)
+  writeFileSync(join(app, "marrow.json"), right)
+  const back = ran([script, "login"], "/", { ...env, MARROW_HANDED: "1" })
+  holds("one that hands back what it does not know is told to be updated", back.code === 2 && back.out.includes("next: marrow update"), back.out)
+}
 
 // ---- From nothing to an app for other people, all on this Mac. What macOS says of certificates and Apple's
 // notary of a profile is said by stand-ins: this Mac's own keychain is never asked.
@@ -293,48 +318,50 @@ holds("but one is named", with_ids(one + other, "config", "--identity", "B Maker
 holds("with none and a profile it is refused before anything is built", with_ids("", "build", "--profile", "notes").code === 2)
 rmSync(join(bin, "security.asked"))
 holds("--ad-hoc looks for none", with_ids(one, "config", "--ad-hoc").out.includes("signs as   -") && !existsSync(join(bin, "security.asked")))
-// ---- marrow workflow: the workflow, written once and written again
+// ---- marrow ci: the workflow, written once and written again
 
 const tree = join(tmp, "tree")
 const hub = join(tree, ".github")
-const flow = join(hub, "workflows/build.yml")
+const flow = join(hub, "workflows/marrowkit.yml")
 {
-  const unpinned = marrow("workflow")
+  const unpinned = marrow("ci")
   same("with no version of Blood pinned in the repository it is not written", [unpinned.code, next(unpinned), existsSync(join(app, ".github"))], [2, "blood toolchain use <version>: blood --version says yours", false])
   // The app stands in a folder of its repository, whose workspace.blood holds the pin.
   run(["git", "init", "-q", "."], tree)
-  const first = marrow("workflow")
-  holds("workflow writes where GitHub reads, at the repository's top", first.code === 0 && existsSync(flow) && !existsSync(join(app, ".github")), first.out)
+  const first = marrow("ci", "--json")
+  holds("ci writes where GitHub reads, at the repository's top", first.code === 0 && existsSync(flow) && !existsSync(join(app, ".github")), first.out)
   holds("for the folder the app is in", read(flow).split('        working-directory: "stand"\n').length === 3 && read(flow).includes("            stand/dist/*.zip\n"))
+  same("with --json it says which file, as the installed marrow does", JSON.parse(first.out.trim().split("\n").at(-1)!), { ok: true, file: flow, isNew: true })
   holds("it says where the secrets are explained, and asks for none", first.out.includes("https://marrowkit.com/guides/github"))
-  same("the installer is Blood's own, byte for byte, and marrow's line", read(join(hub, "install-blood.sh")).replace(/# marrow workflow: \d+\n$/, ""), read(join(root, "install.sh")))
+  same("the installer is Blood's own, byte for byte, and marrow's line", read(join(hub, "install-blood.sh")).replace(/# marrow ci: \d+\n$/, ""), read(join(root, "install.sh")))
   run(["sh", "-n", join(hub, "install-blood.sh")])
-  const again = marrow("workflow")
+  const again = marrow("ci")
   same("written again nothing changes", [again.code, again.out.match(/^as it is {2}/gm)?.length], [0, 2])
 
   const mine = read(flow).replace("timeout-minutes: 45", "timeout-minutes: 90")
   writeFileSync(flow, mine)
-  const kept = marrow("workflow")
-  holds("what a person changed is kept", kept.code === 0 && kept.out.includes("kept      .github/workflows/build.yml") && read(flow) === mine, kept.out)
+  const kept = marrow("ci")
+  holds("what a person changed is kept", kept.code === 0 && kept.out.includes("kept      .github/workflows/marrowkit.yml") && read(flow) === mine, kept.out)
   // As if another version of marrow had written the one that was changed.
-  const older = mine.replace(/# marrow workflow: \d+\n$/, "# marrow workflow: 1\n")
+  const older = mine.replace(/# marrow ci: \d+\n$/, "# marrow ci: 1\n")
   writeFileSync(flow, older)
   rmSync(join(hub, "install-blood.sh"))
-  const stopped = marrow("workflow")
+  const stopped = marrow("ci")
   holds("where marrow's own has changed too, it says what it would take and bring", stopped.code === 2 && stopped.out.includes("\n-    timeout-minutes: 90\n+    timeout-minutes: 45\n") && (next(stopped) ?? "").includes("--force"), stopped.out)
   same("and writes nothing, not of the others either", [read(flow) === older, existsSync(join(hub, "install-blood.sh"))], [true, false])
-  holds("--force writes marrow's", marrow("workflow", "--force").code === 0 && read(flow).includes("timeout-minutes: 45") && existsSync(join(hub, "install-blood.sh")))
+  holds("--force writes marrow's", marrow("ci", "--force").code === 0 && read(flow).includes("timeout-minutes: 45") && existsSync(join(hub, "install-blood.sh")))
 }
 
 {
-  // A workflow of that name which has nothing to do with marrow.
-  const ours = read(flow), other = "name: tests\non: push\njobs: {}\n"
-  writeFileSync(flow, other)
-  const beside = marrow("workflow")
-  holds("a repository's own build.yml is left to it", beside.code === 0 && read(flow) === other && read(join(hub, "workflows/marrow.yml")).includes("gh workflow run marrow.yml") && beside.out.includes("gh workflow run marrow.yml"), beside.out)
-  same("and marrow's is found again", marrow("workflow").out.match(/^as it is {2}/gm)?.length, 2)
-  rmSync(join(hub, "workflows/marrow.yml"))
+  const shown = marrow("ci", "--print", "--json"), ours = read(flow)
+  same("--print gives the file and writes none", JSON.parse(shown.out.trim().split("\n").at(-1)!), { file: ".github/workflows/marrowkit.yml", text: ours })
+  // What the installed marrow wrote for MarrowKit Release, before updates came from elsewhere.
+  const theirs = "name: MarrowKit Release\non: push\njobs: {}\n"
+  writeFileSync(flow, theirs)
+  const left = marrow("ci")
+  holds("a file marrow did not write is not written over", left.code === 2 && read(flow) === theirs && (next(left) ?? "").includes("--force"), left.out)
   writeFileSync(flow, ours)
+  holds("there is a file for GitHub alone", marrow("ci", "gitlab").code === 2)
 }
 
 /** The shell of a job's step, as GitHub gives it to bash. */
@@ -378,6 +405,6 @@ const bash = (text: string, at: string, env: Record<string, string>) => ran(["ba
 // own address is where a page is, said and never asked; dl.marrowkit.com is asked by new and add, for the kit's archive, known by its SHA-256. On Linux an AppImage's runtime comes from GitHub, and on Windows NSIS, which makes the installer, from its makers' page at SourceForge, each held to its SHA-256; freedesktop.org's
 // and json-schema.org's are names of a form of file, never asked; github.com.helper is Git's own setting, in the workflow. scripts.blood is what a machine of GitHub's runs, not this tool.
 const hosts = new Set(readdirSync(join(root, "marrow")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && f !== "scripts.blood").flatMap((f) => read(join(root, "marrow", f)).match(/https?:\/\/[a-z0-9.-]+/g) ?? []))
-same("no address in the tool but Apple's, GitHub's, NSIS's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://json-schema.org", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://developer.apple.com", "https://dl.marrowkit.com", "https://downloads.sourceforge.net", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
+same("no address in the tool but Apple's, GitHub's, NSIS's and this Mac's", [...hosts].sort(), ["http://127.0.0.1", "http://json-schema.org", "http://timestamp.apple.com", "http://www.apple.com", "http://www.freedesktop.org", "https://account.apple.com", "https://cli.github.com", "https://developer.apple.com", "https://dl.marrowkit.com", "https://downloads.sourceforge.net", "https://github.com", "https://github.com.helper", "https://marrowkit.com"])
 
 done("the application, field by field")

@@ -55,12 +55,18 @@ function Stand-Tree {
   "resources": [{ "from": "art", "to": "art" }, { "from": "behaviour" }],
   "schemes": ["stand-in"],
   "documents": [{ "name": "Stand", "extensions": ["stand"], "type": "$id.stand" }],
-  "updates": "http://127.0.0.1:$port/"
+  "updates": { "url": "http://127.0.0.1:$port/" }
 }
 "@ | Set-Content (Join-Path $at 'marrow.json')
   'well' | Set-Content (Join-Path $at 'behaviour') -NoNewline
   Step 'lock' { blood pkg lock } $tree
-  Step 'a key' { blood run boot.main -- key --key ($key -replace '\\', '/'); Get-Content marrow.json | Select-String '"key"' } $at
+  Step 'the first release makes the key' {
+    # On a machine that runs no person's marrow none is made.
+    $env:CI, $ci = '', $env:CI
+    try { blood run boot.main -- release --draft --build-number 40 --dist ((Join-Path $env:RUNNER_TEMP 'stand-first') -replace '\\', '/') --key ($key -replace '\\', '/') } finally { $env:CI = $ci }
+    if ($LASTEXITCODE) { throw 'it was not made' }
+    Get-Content marrow.json | Select-String '"key"'
+  } $at 15
 }
 
 function Update {
@@ -155,7 +161,7 @@ function Update {
   }
   Step 'the maker goes back' {
     $back = Join-Path $env:RUNNER_TEMP 'stand-back'
-    blood run boot.main -- withdraw 44 --to "$($of['42'] -replace '\\', '/')/$feed" --from "$($of['44'] -replace '\\', '/')/$feed" --dist ($back -replace '\\', '/') --key ($key -replace '\\', '/') --build-number 44
+    blood run boot.main -- rollback 44 --to "$($of['42'] -replace '\\', '/')/$feed" --from "$($of['44'] -replace '\\', '/')/$feed" --dist ($back -replace '\\', '/') --key ($key -replace '\\', '/') --build-number 44
     if ($LASTEXITCODE) { throw 'no feed' }
     Copy-Item "$back/$feed", "$back/$feed.sig" $served -Force
     Afresh; Open-App; Do-Word 'check'; Says 'Version 0.1.1 is back in place of this one'; Do-Word 'restart'; Says '0.1.1 starts'; Is 'build' (Build-Of) 42; Settled; Quit-App

@@ -39,11 +39,11 @@ const ship = (systems: string[]) => writeFileSync(join(app, "marrow.json"), JSON
   helpers: [{ name: "stand-sync", entry: "stand.sync.main" }],
   schemes: ["stand-in"],
   documents: [{ name: "Stand", extensions: ["stand"], type: "com.example.stand-in.stand" }],
-  updates: base,
+  updates: { url: base },
 }, null, 2) + "\n")
 ship(["mac"])
 run(["blood", "pkg", "lock"], tree)
-run(["blood", "run", "boot.main", "--", "launcher"], app)
+run(["blood", "run", "boot.main", "--", "new", "."], app)
 const marrow = (...words: string[]) => ran(["./marrow", ...words], app)
 const must = (...words: string[]) => { const r = marrow(...words); if (r.code) throw new Error(words.join(" ") + "\n" + r.out); return r.out }
 
@@ -53,23 +53,25 @@ const must = (...words: string[]) => { const r = marrow(...words); if (r.code) t
 }
 ship(["mac", "linux"])
 {
-  const r = marrow("build")
-  holds("an app that updates itself is not released with no key", r.code === 2 && r.out.includes("./marrow key"), r.out)
+  const r = ran(["./marrow", "release", "--draft"], app, { CI: "true" })
+  holds("no key is made on a machine that will be gone", r.code === 2 && r.out.includes("gone with this machine"), r.out)
 }
 const key = join(tmp, "home/.config/marrow", ID + ".pem")
 process.env.XDG_CONFIG_HOME = join(tmp, "home/.config")
 {
-  const said = must("key")
+  process.env.CI = ""
+  const first = ["release", "--draft", "--build-number", "40", "--dist", join(tmp, "dist40")]
+  const said = must(...first)
   holds("the key is made in a file of the maker's alone", (statSync(key).mode & 0o777) === 0o600, said)
   holds("what it is for is said, and it is not shown", said.includes("Keep a copy") && !said.includes(read(key).split("\n")[1]), said)
   const text = read(join(app, "marrow.json"))
-  holds("its public half is in marrow.json", /"key": "[^"]{44}"/.test(text), text)
+  holds("its public half is in marrow.json", /"updates": \{\n {4}"url": "[^"]+",\n {4}"key": "[^"]{44}"\n {2}\}/.test(text), text)
   const once = read(key)
-  must("key")
+  must(...first)
   same("a second time nothing is made anew", [read(key), read(join(app, "marrow.json"))], [once, text])
   renameSync(key, key + ".away")
-  const r = marrow("key")
-  holds("with the key away none is made in its place", r.code === 2 && r.out.includes('take "key" out'), r.out)
+  const r = marrow(...first)
+  holds("with the key away none is made in its place", r.code === 2 && r.out.includes("installed apps take updates from that key alone"), r.out)
   renameSync(key + ".away", key)
 }
 const maker = createPrivateKey(read(key)), other = generateKeyPairSync("ed25519").privateKey
@@ -253,7 +255,7 @@ async function refused(what: string, why: string, fetched = false) {
   await until("once it is well the old one goes", () => left(m).length === 0, m)
   await quit(m)
 
-  must("withdraw", "42", "--to", join(one, FEED), "--from", join(two, FEED), "--dist", join(tmp, "back"))
+  must("rollback", "42", "--to", join(one, FEED), "--from", join(two, FEED), "--dist", join(tmp, "back"))
   served = { ...first, ...files(join(tmp, "back")) }
   // As of an app that ended in the middle of a proof: no process has this number.
   mkdirSync(join(m.up, "proof-99999999"))
@@ -275,7 +277,7 @@ async function refused(what: string, why: string, fetched = false) {
   const theirs = join(tmp, "theirs.json")
   writeFileSync(theirs, first[FEED])
   writeFileSync(theirs + ".sig", signWith(null, Buffer.from("marrow feed 1\n" + ID + "\n" + sum(first[FEED]) + "\n"), other).toString("base64"))
-  const r = marrow("withdraw", "42", "--to", theirs, "--from", join(two, FEED), "--dist", join(tmp, "none"))
+  const r = marrow("rollback", "42", "--to", theirs, "--from", join(two, FEED), "--dist", join(tmp, "none"))
   holds("a withdrawal to a feed another signed is refused", r.code === 2 && r.out.includes("not signed with the key"), r.out)
 }
 

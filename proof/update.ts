@@ -237,7 +237,7 @@ const zipAsks = () => asks.filter((a) => a.at.endsWith(".zip"))
   await quit(m)
 
   // The maker takes 42 back: marrow writes and signs the feed.
-  marrow("withdraw", "42", "--to", join(one, FEED), "--from", join(two, FEED), "--dist", join(tmp, "back"))
+  marrow("rollback", "42", "--to", join(one, FEED), "--from", join(two, FEED), "--dist", join(tmp, "back"))
   served = { ...first, ...files(join(tmp, "back")) }
   open(m)
   tell(m, "check")
@@ -258,14 +258,14 @@ const zipAsks = () => asks.filter((a) => a.at.endsWith(".zip"))
   await quit(m)
   same("and nothing was asked for", zipAsks(), [])
 }
-for (const [what, words, expect] of [["with no --identity", ["withdraw", "42", "--to", join(one, FEED)], "Developer ID Application to sign with, and there is none"], ["of a build that is not above", ["withdraw", "41", "--to", join(one, FEED), "--identity", "Stand-in Maker"], "is not above 41"]] as const) {
+for (const [what, words, expect] of [["with no --identity", ["rollback", "42", "--to", join(one, FEED)], "Developer ID Application to sign with, and there is none"], ["of a build that is not above", ["rollback", "41", "--to", join(one, FEED), "--from", join(two, FEED), "--identity", "Stand-in Maker"], "is not above 41"]] as const) {
   // With no identity named one is looked for: in the keychain made here, which holds no Developer ID.
   const r = ran(["./marrow", ...words, "--dist", join(tmp, "back"), "--keychain", keychain], tree, { APPLE_SIGNING_IDENTITY: "" })
   holds("a withdrawal " + what + " is refused", r.code === 2 && r.out.includes(expect), r.out)
 }
 {
   // The feed gone back to is believed as an app believes one, and so is the one it takes the place of.
-  const back = (to: string, from: string) => signedHere("withdraw", "42", "--to", to, "--from", from, "--dist", join(tmp, "none"))
+  const back = (to: string, from: string) => signedHere("rollback", "42", "--to", to, "--from", from, "--dist", join(tmp, "none"))
   const feed = Buffer.from(String(first[FEED]).replace('"notes": ""', '"notes": "words of whoever served this"'))
   for (const who of ["Other", "ad hoc", "Maker"]) {
     const f = join(tmp, "theirs.json")
@@ -280,14 +280,14 @@ for (const [what, words, expect] of [["with no --identity", ["withdraw", "42", "
   feedSign(ahead, "Maker")
   const r = back(join(one, FEED), ahead)
   holds("a withdrawal that apps would take for old news is refused", r.code === 2 && r.out.includes("they would ignore this one"), r.out)
-  const n = ran(["./marrow", "withdraw", "42", "--to", join(one, FEED), "--dist", join(tmp, "empty"), "--identity", "Stand-in Maker", "--keychain", keychain], tree)
-  holds("and so is one that does not say what it takes the place of", n.code === 2 && n.out.includes("--from"), n.out)
+  const n = ran(["./marrow", "rollback", "--dist", join(tmp, "empty"), "--identity", "Stand-in Maker", "--keychain", keychain], tree)
+  holds("and so is one that does not say where to go back to", n.code === 2 && n.out.includes("--to"), n.out)
 }
 {
   const f = join(tmp, "changed.json")
   writeFileSync(f, String(first[FEED]).replace('"rollout": 100', '"rollout": 99'))
   writeFileSync(f + ".sig", first[FEED + ".sig"])
-  holds("a withdrawal to a changed feed is refused", signedHere("withdraw", "42", "--to", f, "--from", join(two, FEED)).code !== 0)
+  holds("a withdrawal to a changed feed is refused", signedHere("rollback", "42", "--to", f, "--from", join(two, FEED)).code !== 0)
 }
 
 // ---- A feed that is not the maker's
