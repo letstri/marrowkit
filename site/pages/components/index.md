@@ -1,6 +1,6 @@
 ---
 title: All components
-line: Unstyled primitives for native desktop apps. The behaviour is ours, the look is yours.
+line: Every component, by what it is for. The behaviour is ours, the look is yours.
 section: Overview
 order: 30
 ---

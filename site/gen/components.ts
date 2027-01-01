@@ -133,6 +133,12 @@ const FOR: Record<string, string[]> = {
   Messages: ["alert", "notice", "badge", "progress", "meter", "spinner", "empty-state", "suspense", "ask", "markdown", "attachment", "avatar"],
 }
 const groupOf = (name: string) => { const g = Object.keys(FOR).find((g) => FOR[g].includes(name)); if (!g) throw new Error(`gen/components.ts: ${name} is in no group of FOR`); return g }
+/** What no picture shows begins with a call all the same: a line of a file the gate compiles, and what to know of it. */
+const PLAIN: Record<string, { file: string; start: string; words: string }> = {
+  run: { file: "templates/empty.blood", start: "pub fn main()", words: "An app's `main` is one call of it: the window's name, its size, the state it starts with, and your two functions. [The smallest app](/components#the-smallest-app) has them, whole." },
+  rule: { file: "examples/tasks/gallery.blood", start: "rule(mut v,", words: "In your `draw` function, between two things. `240.0` is how wide it is, and `0.0` fills the width." },
+}
+const lineOf = (file: string, start: string) => { const l = read(file).split("\n").find((l) => l.trim().startsWith(start)); if (!l) throw new Error(`gen/components.ts: no line of ${file} starts with ${start}`); return l.trim() }
 /** What every component stands on is no one's, whoever's example calls it first. */
 const UNDER = ["theme"]
 /** Which of a file's components what is of none of them stands with, where it is not the first. */
@@ -211,7 +217,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       if (means.length) blocks.push(h("What each part is"), { prose: `${least === small!.text + after(s.over) && !s.over ? "" : `Of the call of \`${small!.fn}\`:\n\n`}${means.join("\n")}` })
       // A long one is shut: the keys and the look come sooner.
       if (least !== s.body) blocks.push(h("All of the picture"), ...(format(s.body).split("\n").length > 30 ? [{ code: s.body, lang: "blood", fold: "What draws the picture above, whole" }] : [{ prose: "What draws the picture above, whole:" }, { code: s.body, lang: "blood" }]))
-      if (uses.has(name)) blocks.push(h("When your app keeps the value"), { code: uses.get(name)!, lang: "blood" })
+      if (uses.has(name)) blocks.push(h("When your app keeps the value"), { prose: "All an app writes to keep what it holds, each line in the place its comment names:" }, { code: uses.get(name)!, lang: "blood" })
       uses.delete(name)
       blocks.push(h("Keyboard"))
       blocks.push(keys[name] ? { table: { head: ["Key", "What it does"], rows: keys[name].map((k): Cell[] => [{ code: k.key }, k.does]) }, label: "Keyboard" } : { prose: "It takes no key, and Tab does not stop on it." })
@@ -220,7 +226,10 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       const reads = THEME.filter((f) => mine.some((i) => i.file === from) && new RegExp(`\\bt\\.${f.name}\\b`).test(read(from)))
       blocks.push(h("Style"), { prose: `Its look is ${file}, and nothing else: change a line there and every ${title.toLowerCase()} of your app follows. [Make it yours](/style) shows how.${main.length > 1 ? `\n\nIts parts, each a function of that file: ${main.map((m) => "`" + m.name + "`").join(", ")}.` : ""}${reads.length ? "\n\nWhat it reads from [the theme](/components/theme):" : ""}` })
       if (reads.length) blocks.push({ table: { head: ["Of the theme", "What it is"], rows: reads.map((f): Cell[] => [{ code: f.name }, f.does.replaceAll("`", "")]) }, label: "What it reads from the theme" })
-    } else blocks.push({ prose: `File: ${file}. It comes with every component that needs it.` })
+    } else {
+      blocks.push({ prose: `File: ${file}. It comes with every component that needs it.` })
+      if (PLAIN[name]) blocks.push(h("Use it"), { prose: PLAIN[name].words }, { code: lineOf(PLAIN[name].file, PLAIN[name].start), lang: "blood" })
+    }
     if (mine.length) blocks.push(h("Reference"), listed(mine.toSorted((a, b) => Number(b.name === s?.own) - Number(a.name === s?.own) || RANK[a.kind] - RANK[b.kind]), open))
     return { path: "/components/" + name, title, ...(CALLED[name] && { code: name.replaceAll("-", "_") }), line, section: groupOf(name), blocks, from }
   }).sort((a, b) => a.title.localeCompare(b.title))

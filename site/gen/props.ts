@@ -68,7 +68,7 @@ const COMMON: Record<string, [RegExp, string]> = {
 /** And those whose type alone says what they are, in any function. */
 const TYPED: typeof COMMON = {
   t: [/^Theme$/, "The theme: every colour, size and face it is drawn with."],
-  r: [/^(mut )?(prim\.)?Root$/, "The kit's root: what the components keep, and what is open over the page."],
+  r: [/^(mut )?(prim\.)?Root$/, "The components' root: what they keep, and what is open over the page."],
   o: [/Opts\b/, "What may be left out: the fields of its type."],
   scene: [/^(mut )?ui\.Scene\b/, "The page as it was drawn."],
 }
