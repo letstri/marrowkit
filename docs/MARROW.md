@@ -121,11 +121,9 @@ program's name, version and entry stay in `package.blood`, and the build number 
 }
 ```
 
-`$schema` has an editor say what each field does, offer the ones there are and mark a mistake. marrow does not fetch it: it holds the file
-against the schema it carries. [Every field](https://marrowkit.com/marrow#every-field) is there in words.
+`$schema` has an editor say what each field does, offer the ones there are and mark a mistake. [Every field](https://marrowkit.com/marrow#every-field) is there in words.
 
-It is plain JSON, with no comments: every tool that reads JSON reads it, and what a field is for the schema says. Why your app has a value
-belongs in the commit, or in a document of yours. A change to it is a change to the build, since `hooks` run commands: review it as code.
+It is plain JSON, with no comments. A change to it is a change to the build, since `hooks` run commands: review it as code.
 
 ### A mistake in it
 

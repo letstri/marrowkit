@@ -10,7 +10,7 @@ Skip this page if your app keeps nothing and starts no other program.
 
 ## Add two packages
 
-`native` is what the system has for an app, files among it; `async` waits for things. A library comes by Blood's own command, long because Blood has no package registry yet: copy it.
+`native` is what the system has for an app, files among it; `async` waits for things. A library comes by Blood's own command. It is long: copy it.
 
 {{adding native}}
 
@@ -57,7 +57,7 @@ The button shows that it is at work:
 
 ## Wait for something
 
-What has to be fetched before it can be shown is asked the same way, and [`suspense`](/components/suspense) draws the waiting. [All `async` does](/packages/async). Notes does not need it.
+What has to be fetched before it can be shown is asked the same way, and [`suspense`](/components/suspense) draws the waiting. [All `async` does](/packages/async).
 
 ## Run it
 

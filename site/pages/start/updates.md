@@ -38,7 +38,7 @@ Then once before the loop, and in each turn of it:
 ```blood file=examples/path/9-updates/main.blood line="if updates.tick" until="turn.wait_ms = updates"
 ```
 
-It looks 20 seconds after the app starts and every six hours (sooner again after a look that reached nobody, and soon after the computer wakes), and proves that you made what it found. A version that is ready is what starts the next time the app is opened; the button restarts into it at once. The window only shows what it says:
+It looks 20 seconds after the app starts and every six hours, and proves that you made what it found. A version that is ready is what starts the next time the app is opened; the button restarts into it at once. The window only shows what it says:
 
 ```blood file=examples/path/9-updates/app.blood line="if !a.news" until='v.row("tools"'
 ```
@@ -68,4 +68,4 @@ latest-mac-arm64.json           says that there is one
 latest-mac-arm64.json.sig       proves that you said so
 ```
 
-That is the whole path: Notes is an app that people have and that you can improve. For a bigger app to read, with a sidebar, a command menu and dates: [the tasks example](https://github.com/wannabespace/marrowkit/tree/main/examples/tasks).
+That is the whole path. For a bigger app to read, with a sidebar, a command menu and dates: [the tasks example](https://github.com/wannabespace/marrowkit/tree/main/examples/tasks).

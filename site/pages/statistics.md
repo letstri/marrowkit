@@ -6,7 +6,7 @@ order: 90
 under: yes
 ---
 
-To know what to work on, the [installed `marrow`](/install#1-install) counts how it is used. The counts go to PostHog, in the EU. It prints nothing about it.
+To know what to work on, the [installed `marrow`](/install#1-install) counts how it is used. The counts go to PostHog, in the EU.
 
 Turn it off in `~/.zshrc`:
 

@@ -52,4 +52,4 @@ Put this in `main.blood`, in place of what is there. The marked lines are new:
 blood run
 ```
 
-Press New note. A press sends `Msg.New`, `update` adds a note, and `draw` shows it. Every page after this adds to these three.
+Press New note. A press sends `Msg.New`, `update` adds a note, and `draw` shows it.

@@ -55,7 +55,7 @@ Something wrong with a version people have? `marrow rollback` gives them the one
 
 `marrow build` takes the first of these that is there, and says at the end which it was:
 
-1. a certificate in variables, as on a build machine: it goes into a keychain made for this run, which is deleted however the run ends;
+1. a certificate in variables, as on a build machine;
 2. the Developer ID in your keychain. With several, name one: `--identity`;
 3. none: the app opens on this Mac only. `--ad-hoc` asks for that.
 
@@ -73,7 +73,7 @@ A signed app is sent to Apple when there is something to ask with, one of:
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | your Apple ID, a password made for this at account.apple.com, your team's id |
 | `APPLE_KEYCHAIN_PROFILE` | the name of step 1, as `--profile` is; `APPLE_KEYCHAIN` when it is in another keychain than yours |
 
-With half of a set nothing is built, and the message names what is missing. marrow prints no secret and puts none in a command's words, where other accounts of the machine could read it. A certificate or a key inside a git repository that does not ignore it is refused.
+With half of a set nothing is built, and the message names what is missing. A certificate or a key inside a git repository that does not ignore it is refused.
 
 ## Signed or not
 

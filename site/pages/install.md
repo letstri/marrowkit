@@ -56,7 +56,7 @@ Without `--bare` it starts from [a template](/templates) made of the components.
 
 ## 3. Write in it
 
-Open `main.blood` in your editor and put this in place of what is there. It is the least a window needs:
+Open `main.blood` in your editor and put this in place of what is there:
 
 {{files 1-window}}
 

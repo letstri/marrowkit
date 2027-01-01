@@ -6,7 +6,7 @@ section: Libraries
 order: 28
 ---
 
-`marrow` is [installed once](/install#1-install), for all your apps. Run it in an app's folder. The installed one [counts which commands are used](/statistics).
+`marrow` is [installed once](/install#1-install), for all your apps. In an app's folder it runs that app's own `./marrow`, at the version the app keeps. The installed one [counts which commands are used](/statistics).
 
 ## Commands
 
@@ -33,10 +33,6 @@ You do not write it from nothing: `marrow new` puts it in a new app, and `marrow
 ## Every field
 
 {{every field}}
-
-## How it runs
-
-{{include docs/MARROW.md#How it runs}}
 
 ## Exit codes
 

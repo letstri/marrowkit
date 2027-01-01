@@ -5,7 +5,7 @@ section: Start
 order: 2
 ---
 
-Apps here are written in Blood. You do not have to learn it first: this page has the signs the documentation uses, a few lines each. Every example is compiled. `blood guide` in a terminal has the whole language.
+Apps here are written in Blood. You do not have to learn it first: this page has the signs the documentation uses, a few lines each. `blood guide` in a terminal has the whole language.
 
 ## A file
 
