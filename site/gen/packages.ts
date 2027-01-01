@@ -31,10 +31,18 @@ const LONG = "The line is long because Blood has no package registry yet: copy i
 /** What to take and what there is not, as a new app's AGENTS.md says it: the one text is marrow's. */
 export const map = /^priv const MAP: str = r#"([\s\S]*?)"#$/m.exec(read("marrow/map.blood"))![1].trim()
 
+/** What makes an app to try a library in, where a reader has none: the folder is named as the page's first program is. */
+const START: Record<string, string> = { async: "blood new weather", router: "blood new screens", form: "blood new join", updater: "blood new updates", hotkeys: "marrow new mail --bare", testing: "marrow new counter --bare", prim: "marrow new sizes --bare" }
+const start = (name: string) => {
+  const line = START[name]
+  if (!line) return ""
+  return ` With no app yet, \`${line}\` makes one${line.startsWith("marrow") ? " with a window ([Install](/install) brings `marrow`)" : ""}: go into its folder, \`cd ${line.split(" ")[2]}\`.`
+}
+
 /** What a package's page takes: how an app gets the package, and the way to all it has. */
 export const parts: Record<string, () => Block[]> = {
   ...Object.fromEntries(OFFERED.flatMap((name) => [
-    [`add ${name}`, () => [h("Add it"), { prose: `In your app's folder. ${whole(name).length > 1 ? `\`${name}\` stands on ${[...(draws(name) ? ["Blood's `ui`"] : []), ...first(name).map((n) => `\`${n}\``)].join(" and ")}, which ${whole(name).length > 2 ? "call" : "calls"} C, and Blood has the app itself allow that: so ${whole(name).length > 2 ? "they come" : "it comes"} first. A line for what the app has changes nothing. ` : ""}${whole(name).length > 1 ? LONG.replace("The line is", "The lines are").replace("copy it", "copy them") : LONG}` }, { code: whole(name).join("\n"), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" }]],
+    [`add ${name}`, () => [h("Add it"), { prose: `In your app's folder.${start(name)} ${whole(name).length > 1 ? `\`${name}\` stands on ${[...(draws(name) ? ["Blood's `ui`"] : []), ...first(name).map((n) => `\`${n}\``)].join(" and ")}, which ${whole(name).length > 2 ? "call" : "calls"} C, and Blood has the app itself allow that: so ${whole(name).length > 2 ? "they come" : "it comes"} first. A line for what the app has changes nothing. ` : ""}${whole(name).length > 1 ? LONG.replace("The line is", "The lines are").replace("copy it", "copy them") : LONG}` }, { code: whole(name).join("\n"), lang: "sh" }, { code: dep(name), lang: "blood", fold: "What that writes in package.blood" }]],
     [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],
     [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.${there(document(name)) ? `\n- [Its document on GitHub](${repo}/blob/main/${document(name)}): how it is made, and what an app with a loop of its own needs of it.` : ""}` }]],
   ])),

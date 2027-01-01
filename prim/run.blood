@@ -1,0 +1,140 @@
+namespace prim
+
+// A window for an app that has no components: the loop around `Root`, with plain colours. The components have their own,
+// with a theme (kit/run.blood), and an app with a loop of its own makes the calls in `Shown.read` itself.
+
+/// The ring round the control that has the keyboard, and how far it stands from it.
+priv const RING: f32 = 2.0
+priv const RING_OUT: f32 = 3.0
+
+/// The app's state with the root beside it, as `run` holds it. A test makes one with `shown`.
+pub struct Shown<S, Msg> {
+    /// The app's state.
+    app: S,
+    /// What the controls keep.
+    root: Root = Root {},
+    /// What a frame found, until the next turn hands it to `update`.
+    found: Vec<Msg> = [],
+    /// Counts the times there was any.
+    batch: u64 = 0,
+}
+
+/// The app as `run` holds it, for a test.
+/// `app`: the app as it begins.
+pub fn shown<S, Msg>(move app: S) -> Shown<S, Msg> { Shown { app } }
+
+/// Draws it as `run` does: the app's own, and over it the ring.
+/// `s`: the app as `shown` made it.
+/// `draw`: the app's own.
+pub fn shown_draw<S, Msg: Rooted + std.Clone + std.Storable>(s: Shown<S, Msg>, mut v: ui.View<Msg>, draw: |S, mut ui.View<Msg>| -> ()) {
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        root(mut v, s.root, s.root.layers_held<Msg>(), { move e => Rooted.root<Msg>(e) })
+        draw(s.app, mut v)
+        if s.root.ring_at is .Some(at) { ring_round(mut v, at) }
+        names(mut v)
+    }
+}
+
+priv fn ring_round<Msg>(mut v: ui.View<Msg>, at: ui.Rect) {
+    v.col("ring", ui.Box { style: v.style(placed()), w: .Fill, h: .Fill, pad: ui.Insets { left: at.x, top: at.y } }) { mut v =>
+        v.stack("line", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h } }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-RING_OUT, -RING_OUT, at.w + RING_OUT * 2.0, at.h + RING_OUT * 2.0), fill: ui.Color.clear(), border_color: ui.Color { r: 0.2, g: 0.5, b: 1.0, a: 1.0 }, border_w: RING, radius: 8.0 })
+        }
+        v.decorative()
+    }
+}
+
+/// One message: the root's are the root's, and every other is the app's.
+/// `s`: the app as `shown` made it.
+/// `m`: the message.
+/// `c`: what `ui` is asked to do.
+/// `on`: the app's own `update`.
+pub fn shown_on<S, Msg: Rooted + std.Clone + std.Storable>(mut s: Shown<S, Msg>, move m: Msg, mut c: ui.Cmds<Msg>, on: |mut S, move Msg, mut ui.Cmds<Msg>| -> ()) {
+    let .Some(e) = Rooted.as_root<Msg>(m) else {
+        s.root.used()
+        on(mut s.app, move m, mut c)
+        return
+    }
+    if e is RootMsg.Deliver { batch } {
+        if batch == s.batch {
+            for waiting in s.found { c.send(waiting.clone()) }
+            s.found = []
+        }
+        return
+    }
+    let _ = s.root.on(e.clone(), mut c)
+}
+
+/// The root reads the frame that is shown. `still`: the person has motion reduced.
+fn Shown.read<S, Msg: Rooted + std.Clone + std.Storable>(mut s: Shown<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> (FrameOut, Vec<Msg>) {
+    let layers: Vec<Layer<Msg>> = s.root.held_layers(scene)
+    let out = s.root.frame(mut scene, FrameIn { now }, layers, s.root.first_of(scene, ""))
+    let sends = out.sends(layers, { move e => Rooted.root<Msg>(e) })
+    (out, sends)
+}
+
+impl<S: std.Storable, Msg: Rooted + std.Clone + std.Storable> Looped<Msg> for Shown<S, Msg> {
+    fn after_frame(mut s: Shown<S, Msg>, mut scene: ui.Scene<Msg>, now: i64) -> AfterFrame<Msg> {
+        let (out, sends) = s.read(mut scene, now)
+        AfterFrame { sends, again: out.again }
+    }
+    fn is_own(_s: Shown<S, Msg>, m: Msg) -> bool { Rooted.as_root(m) is .None }
+}
+
+/// Runs an app in one window until it is closed: 0, or 2 when the window did not open.
+///
+/// It is for controls you draw yourself, with nothing of the components. The app's message type carries the root's
+/// messages (`Rooted`); `update` never sees those.
+/// `title`: the window's.
+/// `w`: how wide it opens, in points.
+/// `h`: how tall it opens, in points.
+/// `state`: the app as it begins.
+/// `draw`: what the window shows.
+/// `update`: what a message changes.
+@inline
+pub fn run<S: std.Storable, Msg: Rooted + std.Clone + std.Storable>(
+    title: str,
+    w: f32,
+    h: f32,
+    move state: S,
+    draw: |S, mut ui.View<Msg>| -> (),
+    update: |mut S, move Msg, mut ui.Cmds<Msg>| -> (),
+) -> u8 needs { ui.WindowHost } {
+    let r = ui.app.Runner.open<u64, Msg>()
+    defer r.close()
+    let s: Shown<S, Msg> = shown(move state)
+    while r.next(mut s, { ss, mut sh =>
+        sh.window_with(0, title, ui.app.WindowSpec { kind: ui.app.WindowKind.Standard { initial_size: ui.Size { w, h } } })
+        // What the last frame found comes in by a timer that is due at once.
+        if !ss.found.is_empty() { sh.at("prim", ss.batch, Rooted.root<Msg>(RootMsg.Deliver { batch: ss.batch })) }
+    }, { _w, ss, mut v => shown_draw(ss, mut v, { a, mut vv => draw(a, mut vv) }) }, { mut ss, move m, mut c => shown_on(mut ss, move m, mut c, { mut a, move m2, mut c2 => update(mut a, move m2, mut c2) }) }) {
+        let now = std.perf.now_ns().to_i64()
+        let .Some(ix) = r.find_slot(0) else { continue }
+        let wait: u64 = 60000
+        let again = false
+        if move r.take_slot(ix) is .Some(lw) {
+            let (out, sends) = s.read(mut lw.session.scene, now)
+            if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
+            if s.root.clip_out is .Some(text) { let _ = lw.sh.clipboard_write(text) }
+            if s.root.clip_ask && lw.sh.clipboard_read() is .Some(text) { s.found.push(Rooted.root<Msg>(RootMsg.Pasted { text })) }
+            s.root.clip_out = .None
+            s.root.clip_ask = false
+            for x in out.announcements { let _ = lw.sh.a11y_announce(x.text, !x.assertive) }
+            r.restore_slot(ix, move lw)
+            for m in sends { s.found.push(m.clone()) }
+            again = out.again
+            wait = out.wait_ms(wait)
+        }
+        if s.root.wake > 0 {
+            if s.root.wake <= now { again = true }
+            wait = std.num.min(wait, (std.num.max(s.root.wake - now, 0) / 1000000).to_u64() + 1)
+        }
+        if !s.found.is_empty() {
+            s.batch += 1
+            r.wake_now()
+        }
+        if again { r.invalidate(0) }
+        r.set_idle_wait_ms(wait)
+    }
+    0
+}

@@ -1,0 +1,79 @@
+namespace forecast
+
+// The first program of `async` (async.blood), a step on: several cities, each shown while it loads and when it fails.
+// No test here opens a network.
+
+fn work(job: async.Job<str, str>) -> Result<str, async.Failed> needs { std.sys.Process } {
+    job.command(["curl", "-fsS", "https://wttr.in/${job.key}?format=%t"])
+}
+
+// sample: show
+/// What to show for a city: its answer, that it is loading, or why it failed. It only reads.
+fn weather_text(data: async.Cache<str, str>, city: str) -> str {
+    if data.get(city) is .Some(degrees) { return degrees.to_owned() }
+    let s = data.state(city)
+    if s.pending { "Loading" } else { s.error.clone() }
+}
+// end
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let data = async.Cache<str, str> {}
+        let pool = async.Pool<str, str> {}
+
+        // sample: several
+        let cities = ["Kyiv", "Lviv", "Qqqqzzzz"]
+        for city in cities { data.want(city, 0) }
+        let before = weather_text(data, "Kyiv")
+
+        pool.wait(mut data, 0) { move job => job.run(work) }
+        pool.close()
+
+        std.sys.Stdio.write_out("Kyiv: $before\n")?
+        for city in cities { std.sys.Stdio.write_out("$city: ${weather_text(data, city)}\n")? }
+        // end
+    }
+}
+
+/// The tests' own answers, in place of `work`.
+priv fn canned(job: async.Job<str, str>) -> Result<str, async.Failed> {
+    if job.key == "Kyiv" { .Ok("+7°C") } else { .Err(async.Failed { why: "No such city." }) }
+}
+
+test "a city shows while it loads, when it has come, and when it failed" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let data = async.Cache<str, str> {}
+        let pool = async.Pool<str, str> {}
+        let now = 1
+        for city in ["Kyiv", "Oz"] {
+            // sample: turn
+            // In each turn of the loop, for what is on the screen. `now` is the time, in nanoseconds.
+            data.want(city, now)
+            // end
+        }
+        assert weather_text(data, "Kyiv") == "Loading"
+        pool.wait(mut data, 1) { move job => job.run(canned) }
+        pool.close()
+        assert weather_text(data, "Kyiv") == "+7°C" && weather_text(data, "Oz") == "No such city."
+    }
+}
+
+test "an answer is asked for again, and shows meanwhile" {
+    let data = async.Cache<str, str> {}
+    let now = 1
+    data.set("Kyiv", "+7°C", now)
+    // sample: again
+    // Good for ten minutes: after that it is asked again while it is on screen.
+    data.want("Kyiv", now, fresh_s: 600)
+
+    // A Refresh or a Retry button: asked now, whatever its age.
+    let _ = data.ask("Kyiv", now)
+
+    // Every answer of Kyiv is old now: each is asked again when it is next wanted.
+    data.stale { city => city == "Kyiv" }
+
+    // The person signed out: every answer is dropped, and what is being asked is stopped.
+    data.forget { _ => true }
+    // end
+    assert data.get("Kyiv") is .None
+}
