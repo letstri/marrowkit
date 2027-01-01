@@ -24,19 +24,19 @@ Package {
         Dep { name: "form", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "form" } }
         Dep { name: "hotkeys", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "hotkeys" }, allow_ffi: true, allow_callbacks: ["hotkeys_named"] }
         Dep { name: "chrome", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "chrome" }, allow_ffi: true, allow_callbacks: ["chrome_changed"] }
-        Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
+        Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" }, allow_ffi: true }
         Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Fs, .Process, .Env, .Net, .Clock, .Random], allow_ffi: true, allow_callbacks: ["native_told", "native_answered", "native_news", "native_hotkey", "native_win_hub", "native_win_frame", "native_win_drop"] }
         Dep { name: "updater", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "updater" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "marrow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "marrow" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
-    test_deps: [Dep { name: "testing", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "testing" } }]
+    test_deps: [Dep { name: "testing", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "testing" }, allow_ffi: true }]
 }
 ```
 
 Then `blood pkg lock`. Blood lets a program name only what its `deps` list, so each package your code names has its line, and the rest can
-go. `caps` is what the app lets a package touch.
+go. `caps` is what the app lets a package touch, and `allow_ffi` that it, or what it stands on, calls C.
 
 | To | Do |
 |---|---|
