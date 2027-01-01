@@ -3,7 +3,7 @@ namespace marrow
 // The command line of an app: `run_command` reads the command and
 // calls the function that does it. The commands whose work is short are here too: `config`
 // and `build` as a whole. The rest are in build.blood, mac_sign.blood and mac_package.blood (macOS), doctor.blood, linux.blood, key.blood, feed.blood,
-// pack.blood, add.blood and ci.blood; what needs no project, in outside.blood.
+// release.blood, pack.blood, add.blood and ci.blood; what needs no project, in outside.blood.
 //
 // A command that cannot go on fails with a `Stop`: a sentence, an exit code, and where it
 // helps, the command to run next. `outside` (outside.blood), which all begins with, prints it.
@@ -16,6 +16,8 @@ priv fn ended(verb: str, code: u8) -> u8 needs { std.sys.Fs, std.sys.Env } {
 
 /// Says why a command stopped, on stderr or with `--json` as a line of it on stdout, and gives the exit code.
 priv fn stopped(args: Vec<str>, s: Stop) -> u8 needs { std.sys.Stdio } {
+    // What it was handed to has said why.
+    if s.why.is_empty() { return s.code }
     if args.contains("--json") {
         say("{\"ok\": false, \"code\": ${s.code}, \"error\": ${quote(s.why)}, \"next\": ${quote(s.next)}${if s.cause.is_empty() { "" } else { ", \"cause\": ${quote(s.cause)}, \"kind\": ${quote(s.kind)}" }}${if s.problems.is_empty() { "" } else { ", \"problems\": ${s.problems}" }}}")
     } else {
@@ -29,7 +31,7 @@ priv fn stopped(args: Vec<str>, s: Stop) -> u8 needs { std.sys.Stdio } {
 const VALUED: Vec<str> = ["--in", "--dist", "--channel", "--identity", "--key", "--profile", "--keychain", "--build-number", "--notes", "--rollout", "--to", "--from", "--name", "--id", "--template", "--for", "--parts"]
 
 /// The commands that make or sign something for one system, so the app has to be for that system.
-const FOR_ONE_SYSTEM: Vec<str> = ["build", "pack", "seal", "notarize", "package", "withdraw"]
+const FOR_ONE_SYSTEM: Vec<str> = ["build", "pack", "seal", "notarize", "package", "rollback"]
 
 /// Stops when a flag that takes a value has none. What follows such a flag is its value, never
 /// another flag. Nothing after "--" is looked at.
@@ -44,7 +46,8 @@ priv fn check_flag_values(args: Vec<str>) fails { Stop } {
 
 /// Runs one command. This is the whole command line, in three stages:
 ///
-/// 1. the commands that need no app folder (`doctor`, `tools`), and what a command's help is;
+/// 1. the commands that read no context yet (`doctor`), and those about releases, which are the installed marrow's unless the app
+///    gives its releases by itself;
 /// 2. what every other command needs: the context, who signs, and a few refusals that are
 ///    cheaper to make before anything is built;
 /// 3. the command itself.
@@ -54,10 +57,15 @@ priv fn run_command(
     args: Vec<str>,
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     if verb == "doctor" { return doctor_command(app, args)? }
-    if verb == "tools" { return tools(target_system(args)? == .Mac)? }
+    if verb is "release" | "rollback" | "status" | "ci" {
+        report_problems(read_or_empty("${if flag_value(args, "--in").is_empty() { "." } else { flag_value(args, "--in") }}/$DESCRIPTION"), problems(app))?
+        if !by_itself(app) { return hand_over(args)? }
+    }
+    if verb == "release" { return release(app, args)? }
+    if verb == "status" { return status(app, args)? }
+    if verb == "ci" { return ci(app, args)? }
 
     let c = context(args)?
-    if verb == "key" { return make_key(app, c)? }
     if FOR_ONE_SYSTEM.contains(verb) { require_system(app, c)? }
     if verb == "build" || verb == "pack" { require_buildable(c)? }
     let plan = plan_for(app, c, verb)?
@@ -65,9 +73,7 @@ priv fn run_command(
     defer { close_keys(keys.folder) }
     c = keys.c.clone()
     let (who, profile) = (keys.who.clone(), keys.profile.clone())
-    if !launcher_is_current(c) {
-        std.sys.Stdio.eprintln("marrow: ./marrow is not the one this version writes: ./marrow launcher makes it again")
-    }
+    if verb == "build" { keep_launcher(c)? }
 
     let linux = c.makes == .Linux
     match verb {
@@ -97,18 +103,8 @@ priv fn run_command(
             if linux { package_linux(app, c)? } else { package_mac(app, c, who, profile)? }
             summary(app, c, if linux { "-" } else { who }, profile)?
         },
-        "withdraw" => withdraw(app, c, who)?,
+        "rollback" => rollback(app, c, who)?,
         "config" => config(app, c, plan)?,
-        "workflow" => {
-            // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
-            let top = capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
-            let file = write_workflow(app.systems, c.dir, if top.is_empty() { c.dir.clone() } else { top }, "${c.dist}/.marrow/workflow", args.contains("--force"))?
-            workflow_next(c.dir, file, app.systems)
-        },
-        "launcher" => {
-            write_launcher(c.dir, c.exe, exists("${c.dir}/marrow") && read("${c.dir}/marrow")?.contains(LOCAL))?
-            say("wrote ${c.dir}/marrow")
-        },
         _ => fail Stop { why: "there is no command ${verb}: marrow help lists them", code: 2 },
     }
 }
@@ -116,10 +112,14 @@ priv fn run_command(
 /// doctor: says whether the project has a window, then what this machine lacks to build, sign
 /// and notarize. It needs no app folder, so it runs before the context is read.
 priv fn doctor_command(app: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    if args.contains("--fix") { return tools(target_system(args)? == .Mac)? }
     let within = flag_value(args, "--in")
     let kind = require_window(if within.is_empty() { "." } else { within })?
     say(if kind == .Window { "ok       window: ui.app" } else { "unseen   window: this project has C or Objective-C of its own, so the built program will tell" })
     let for_mac = target_system(args)? == .Mac
+    let text = read_or_empty("${if within.is_empty() { "." } else { within }}/$DESCRIPTION")
+    report_problems(text, problems(app))?
+    say("ok       marrow.json: nothing in it is wrong")
     let fine = if for_mac && on_linux() {
         doctor_here(context(args)?)?
     } else if on_windows() {
@@ -140,7 +140,7 @@ priv fn require_buildable(c: Ctx) needs { std.sys.Fs } fails { Stop } {
     if c.makes == .Mac && on_linux() {
         let why = needs_mac(read("${c.dir}/package.blood")?)
         if !why.is_empty() {
-            fail Stop { why, code: 2, next: "build it on a Mac, or on a runner that is one: ./marrow workflow writes the workflow" }
+            fail Stop { why, code: 2, next: "build it on a Mac, or on a machine of a CI that is one: marrow ci writes the file for it" }
         }
     }
 }
@@ -151,18 +151,18 @@ priv fn by_key(c: Ctx) -> bool { c.makes != .Mac }
 /// How a command signs. A Linux app is signed with its own key, whose file `who` then is; `build --app` leaves the application ad
 /// hoc, as what signs nothing is.
 ///
-/// What people install by, `withdraw`'s feed, is believed from a Developer ID alone.
+/// What people install by, `rollback`'s feed, is believed from a Developer ID alone.
 priv fn plan_for(app: App, c: Ctx, verb: str) -> Signing needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
     if c.makes == .Windows {
         if verb == "notarize" { fail Stop { why: "Windows has no notary: ./marrow seal with the app's key is all there is", code: 2 } }
     }
     if by_key(c) { return Signing { who: key_path(app, c) } }
-    if !(verb is "build" | "seal" | "notarize" | "package" | "withdraw" | "config") || c.args.contains("--app") { return Signing {} }
+    if !(verb is "build" | "seal" | "notarize" | "package" | "rollback" | "config") || c.args.contains("--app") { return Signing {} }
     if verb == "notarize" { return plan_check(c)? }
     let plan = plan_signing(c)?
-    if verb == "seal" || verb == "withdraw" { plan.check = .None }
+    if verb == "seal" || verb == "rollback" { plan.check = .None }
     if plan.who == "-" {
-        if verb == "withdraw" || !flag_value(c.args, "--profile").is_empty() {
+        if verb == "rollback" || !flag_value(c.args, "--profile").is_empty() {
             fail Stop { why: "that needs a Developer ID Application to sign with, and there is none", code: 2, next: "./marrow doctor says how to get one" }
         }
         return plan
@@ -258,6 +258,9 @@ priv fn require_system(app: App, c: Ctx) fails { Stop } {
     }
 }
 
+priv const NO_UPDATES: str = "It will not update itself: marrow.json has no \"updates\", which says where new versions come from."
+priv const NOT_SIGNED: str = "NOT SIGNED: people can open these, but no installed app takes them as an update, and there is no proof of who made them. marrow release signs them."
+
 /// What a release is made of, the feed's signature apart.
 priv fn release_files(app: App, f: Facts) -> Vec<str> {
     let (one, two) = match f.system { .Linux => ("AppImage", "deb"), .Windows => ("zip", "exe"), .Mac => ("zip", "dmg") }
@@ -273,13 +276,13 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
         say(read("${c.dist}/${names[2]}")?.trim())
         say("They open on Linux with glibc ${f.min_os} or newer, on ${if f.arch == "x64" { "x86-64" } else { "arm64" }}.")
         if who == "-" {
-            say("NOT SIGNED: people can open these, but no installed app takes them as an update, and there is no proof of who made them. ./marrow key makes a key, once; then ./marrow seal.")
+            say(NOT_SIGNED)
         } else {
             say("Signed with ${who}: installed apps take it from nobody else.")
-            if app.updates.is_empty() {
-                say("It will not update itself: marrow.json says neither \"release\", its id at MarrowKit Release, nor \"updates\", a folder of yours over https.")
+            if address(app).is_empty() {
+                say(NO_UPDATES)
             } else {
-                say("For apps already installed: put the AppImage, ${names[3]} and ${names[3]}.sig where ${app.updates} serves them, the last two last. A .deb is updated by a newer .deb.")
+                say("For apps already installed: put the AppImage, ${names[3]} and ${names[3]}.sig where ${address(app)} serves them, the last two last. A .deb is updated by a newer .deb.")
             }
         }
         return
@@ -293,9 +296,9 @@ priv fn summary(app: App, c: Ctx, who: str, profile: str) needs { std.sys.Fs, st
     } else {
         say("Signed as ${who}, notarized and stapled: it opens on any Mac it supports.")
     }
-    if who != "-" && !app.updates.is_empty() {
-        say("For apps already installed: put the zip, the dmg, ${feed_name(app, f)} and ${feed_name(app, f)}.sig where ${app.updates} serves them, the last two last.")
-    } else if who != "-" { say("It will not update itself: marrow.json says neither \"release\", its id at MarrowKit Release, nor \"updates\", a folder of yours over https.") }
+    if who != "-" && !address(app).is_empty() {
+        say("For apps already installed: put the zip, the dmg, ${feed_name(app, f)} and ${feed_name(app, f)}.sig where ${address(app)} serves them, the last two last.")
+    } else if who != "-" { say(NO_UPDATES) }
 }
 
 priv fn config(app: App, c: Ctx, plan: Signing) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {

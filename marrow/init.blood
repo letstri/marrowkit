@@ -1,6 +1,6 @@
 namespace marrow
 
-// marrow init: gives marrow to an app that exists.
+// marrow new .: gives marrow to an app that exists.
 //
 // `init` is the command. The delicate part is editing the app's package.blood without rewriting
 // it: `with_item` puts one item into a list field by finding the field's own brackets
@@ -39,14 +39,14 @@ fn with_item(text: str, field_name: str, item: str) -> str {
 /// Whether a manifest names `package` among its dependencies.
 fn depends_on(manifest: str, package: str) -> bool { strip_comments_and_spaces(manifest).contains("Dep{name:\"${package}\"") }
 
-/// init: gives marrow to a Blood app that has none, in the folder named, else the one the person stands in. It adds the
-/// dependency and its grant to the manifest, and writes marrow.json, ./marrow, AGENTS.md, the lock and the workflow. Whatever of these the
+/// new .: gives marrow to the Blood app in the folder the person stands in. It adds the
+/// dependency and its grant to the manifest, and writes marrow.json, ./marrow, AGENTS.md and the lock. Whatever of these the
 /// app already has is left as it is, so running it twice changes nothing more.
 priv fn init(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let folder = if c.args.len() < 2 || c.args[1].starts_with("--") { std.sys.Env.var("MARROW_FROM") ?? c.dir } else { target_folder(c, "marrow init")? }
+    let folder = std.sys.Env.var("MARROW_FROM") ?? c.dir
     let dir = whole_path(folder)
     if dir.is_empty() || !exists("$dir/package.blood") {
-        fail Stop { why: "$folder has no package.blood: marrow init is for an app that exists", code: 2, next: "marrow new <folder> makes a new one" }
+        fail Stop { why: "$folder has no package.blood: marrow new . is for an app that exists", code: 2, next: "marrow new <folder> makes a new one" }
     }
     let _ = require_window(dir)?
     // The app's own context, read the same way as this one's.
@@ -55,10 +55,9 @@ priv fn init(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys
     let has_one = exists(file_of)
     let top = capture(["git", "rev-parse", "--show-toplevel"], dir).trim().clone()
     if top.is_empty() { top = dir.clone() }
-    let _ = placed(dir, top)?
     let new = if has_one { NewApp { pkg: target.exe.clone(), title: "", id: "" } } else { named(c.args, target.exe)? }
 
-    add_dependency(dir, top, source(c.dir)?)?
+    add_dependency(dir, top, c.dir)?
     if !has_one { write_file(file_of, description_of(new.title, new.id, if on_windows() { [.Windows] } else { [.Mac] }))? }
     let local = strip_comments_and_spaces(read("$dir/package.blood")?).contains("url:\"file://")
     write_launcher(dir, target.exe, local)?
@@ -68,25 +67,23 @@ priv fn init(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys
         write_file("$dir/.gitignore", "${ignored}${if ignored.is_empty() || ignored.ends_with("\n") { "" } else { "\n" }}dist/\n")?
     }
     run_blood(["blood", "pkg", "lock"], dir, local)?
-    let systems: Vec<System> = if on_windows() { [System.Windows] } else { [System.Mac] }
-    let file = write_workflow(systems, dir, top, "$dir/dist/.marrow/workflow", false)?
     say("")
     say("The app has marrow. There, in $dir:")
     say("  ./marrow build      dist/${if has_one { "<Name>" } else { new.title.clone() }}.app, its zip and its disk image, for this Mac")
     say("  ./marrow add        lists the components it can have")
     say("  marrow.json         what the application is: its icon, resources, hooks; an editor shows every field it can have")
-    workflow_next(dir, file, systems)
 }
 
-/// Adds marrow to the manifest in `dir`: the dependency, fetched from `from`, and the grant
+/// Adds marrow to the manifest in `dir`: the dependency, fetched from where the package at `boot` has it, and the grant
 /// that lets marrow and updater use the file system, processes and the rest. Nothing when the
 /// manifest already depends on marrow.
 ///
 /// Blood reads the grants of a workspace from workspace.blood, so in a workspace the grant
 /// goes there. An app that names `updater` as a dependency itself needs no grant for it.
-priv fn add_dependency(dir: str, top: str, from: Source) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+priv fn add_dependency(dir: str, top: str, boot: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let manifest = read("$dir/package.blood")?
     if depends_on(manifest, "marrow") { return }
+    let from = source(boot)?
     let dep = "Dep { name: \"marrow\", source: .Git { url: \"${from.url}\", rev: \"${from.rev}\", path: \"${from.path}marrow\" }, $CAPS }"
     let grant = "Grant { via: [\"marrow\", \"updater\"], source: .Git { url: \"${from.url}\", path: \"${from.path}updater\" }, $CAPS }"
     let with_dep = with_item(manifest, "deps", dep)

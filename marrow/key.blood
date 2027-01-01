@@ -4,17 +4,17 @@ namespace marrow
 // Ed25519 key: the private half stays with the maker, the public half is in marrow.json and so in every copy of the app.
 
 /// The file of the maker's key for this app: `--key`, else the MARROW_KEY variable, else the
-/// one `./marrow key` made on this machine. "-" when there is none, or when "-" was named: then
+/// one marrow made on this machine. "-" when there is none, when marrow.json names none, or when "-" was named: then
 /// nothing is signed.
 priv fn key_path(app: App, c: Ctx) -> str needs { std.sys.Fs, std.sys.Env } {
     let named = flag_value(c.args, "--key")
     if named.is_empty() { named = std.sys.Env.var("MARROW_KEY") ?? "" }
     if !named.is_empty() { return if is_whole(named) || named == "-" { named } else { "${c.dir}/${named}" } }
     let own = own_key(app)
-    if exists(own) { own } else { "-" }
+    if !known_by(app).is_empty() && exists(own) { own } else { "-" }
 }
 
-/// Where `./marrow key` keeps this app's key.
+/// Where marrow keeps this app's key.
 priv fn own_key(app: App) -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
     if on_windows() { home = "${slashes(env("USERPROFILE"))}/.config" }
@@ -63,51 +63,35 @@ priv fn kept_private(path: str, text: str) -> bool needs { std.sys.Fs } {
     try { (move file).commit_durable(std.os.SyncMode.Stable)?; true } catch { std.sys.IoError { .. } => false }
 }
 
-/// key: makes the app's key once, keeps the private half in a file only this person can read,
-/// and writes the public half into marrow.json. Run again, it writes the public half of the key
-/// that exists.
-priv fn make_key(app: App, c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+/// Makes sure that a release for Linux or Windows has a key to be signed with, and gives the app with its public half. The first time it makes
+/// the key, keeps the private half in a file only this person can read, and writes the public half into marrow.json. `--key -` is no key.
+///
+/// In CI none is made: it would be gone with the machine, and installed apps with it.
+priv fn with_own_key(app: App, c: Ctx) -> App needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let .Some(updates) = app.updates.clone() else { return app.clone() }
     let path = flag_value(c.args, "--key")
+    if path == "-" || !updates.key.is_empty() { return app.clone() }
+    if !env("CI").is_empty() {
+        fail Stop { why: "marrow.json has no key yet, and one made here would be gone with this machine", code: 2, next: "marrow ci on your own machine, which makes it; then commit marrow.json" }
+    }
     if path.is_empty() { path = own_key(app) } else if !is_whole(path) { path = "${c.dir}/${path}" }
-    let there = exists(path)
-    if !there {
-        if !app.key.is_empty() {
-            fail Stop {
-                why: "marrow.json has a key already, and its private half is not at ${path}: installed apps take updates from that key alone",
-                code: 2,
-                next: "bring that file here, or name it with --key; to begin anew, take \"key\" out of marrow.json first",
-            }
-        }
-        let folder = path[0..path.rfind("/") ?? 0].clone()
-        own_folder(folder)?
+    if !exists(path) {
+        own_folder(path[0..path.rfind("/") ?? 0].clone())?
         say("  > write ${path}")
         // From the system's own randomness.
         let raw = try { std.enc.base64_decode_vec(std.bytes.of_str(capture(["sh", "-c", "head -c 32 /dev/urandom | base64"], "").trim()), std.enc.Base64.Standard)? } catch { std.Malformed { .. } => [] }
         if raw.len() != 32 { fail Stop { why: "this system gave no random bytes to make a key of" } }
         let seed: [u8; 32] = [0; 32]
         for i in 0..32u64 { seed[i] = raw[i] }
-        let made = kept_private(path, private_file(seed))
-        if !made { fail Stop { why: "${path} cannot be written" } }
+        if !kept_private(path, private_file(seed)) { fail Stop { why: "${path} cannot be written" } }
     }
-    let public = public_of(read(path)?) ?? fail Stop { why: "${path} is not an Ed25519 private key", code: 2 }
-    if app.key != public {
-        if !app.key.is_empty() {
-            fail Stop {
-                why: "marrow.json has another key than ${path}: installed apps take updates from that one alone",
-                code: 2,
-                next: "take \"key\" out of marrow.json first, if that is what you want",
-            }
-        }
-        let text = with_key(c.described, public)
-        if text.is_empty() {
-            say("Write this in marrow.json yourself: \"key\": \"${public}\"")
-        } else {
-            write_file("${c.dir}/$DESCRIPTION", text)?
-        }
-    }
-    say("The private half: ${path}")
+    updates.key = public_of(read(path)?) ?? fail Stop { why: "${path} is not an Ed25519 private key", code: 2 }
+    let text = with_key(read("${c.dir}/$DESCRIPTION")?, updates.key)
+    if text.is_empty() { fail Stop { why: "marrow.json has no place for the key", code: 2, next: "write it there, in \"updates\": \"key\": \"${updates.key}\"" } }
+    write_file("${c.dir}/$DESCRIPTION", text)?
+    say("Releases for Linux and Windows are signed with a key of this app's own: ${path}")
     say("Keep a copy of it somewhere safe. Whoever has it can give your users an update; with it lost, installed apps can never be updated again.")
-    say("For GitHub, in the environment \"release\": gh secret set MARROW_LINUX_KEY --env release < ${path}")
+    App { updates: .Some(updates), ..app.clone() }
 }
 
 /// Makes a folder for this person alone. On Windows it is theirs by where it is, and Git's `mkdir` can give it no mode.
@@ -133,11 +117,11 @@ priv fn signature(
     let _ = sh(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", path.clone(), "-in", "${work}/words", "-out", "${work}/signature"], "")?
     let raw = try { std.sys.Fs.read("${work}/signature")? } catch { std.sys.IoError { .. } => fail Stop { why: "openssl gave no signature" } }
     let s = std.enc.base64_str(raw, std.enc.Base64.Standard)
-    if !updater.signed_by(app.key, updater.Signed { words: words.clone(), signature: s.clone() }, work) {
+    if !updater.signed_by(known_by(app), updater.Signed { words: words.clone(), signature: s.clone() }, work) {
         fail Stop {
             why: "${path} is not the key marrow.json names, so no installed app would believe what it signs",
             code: 2,
-            next: "./marrow key",
+            next: "name that one with --key",
         }
     }
     s
@@ -145,14 +129,14 @@ priv fn signature(
 
 /// Stops unless the key at `path` exists, is readable by this person only, and is the key the
 /// description names.
-priv fn usable(app: App, path: str) needs { std.sys.Fs, std.sys.Process } fails { Stop } {
-    if path == "-" { fail Stop { why: "there is no key to sign with", code: 2, next: "./marrow key makes one, or --key <file>" } }
-    if !exists(path) { fail Stop { why: "there is no key at ${path}", code: 2, next: "./marrow key makes one" } }
-    if app.key.is_empty() {
+priv fn usable(app: App, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    if address(app).is_empty() { fail Stop { why: "marrow.json has no \"updates\", so this app takes none and nothing of it is signed with a key", code: 2 } }
+    if known_by(app).is_empty() { fail Stop { why: "marrow.json names no key yet, so no app would know who signed", code: 2, next: "marrow release makes the key and writes it there" } }
+    if path == "-" || !exists(path) {
         fail Stop {
-            why: "marrow.json names no key, so no app would know who signed",
+            why: "marrow.json names a key, and its private half is not ${if path == "-" { "on this machine" } else { "at $path" }}: installed apps take updates from that key alone",
             code: 2,
-            next: "./marrow key writes it there",
+            next: "bring that file to ${own_key(app)}, or name it with --key",
         }
     }
     // On Windows a file of the person's is the person's by where it is.
@@ -240,5 +224,5 @@ priv fn sealed(
     let work = "${c.dist}/.marrow/sign"
     write_file("${work}/seal", text)?
     let _ = sh(["sh", "-c", "cat \"$$0\" >> \"$$1\"", "${work}/seal", path.clone()], "")?
-    if updater.sealed_by(app.key, path, work) is .None { fail Stop { why: "${path} does not prove as it was signed" } }
+    if updater.sealed_by(known_by(app), path, work) is .None { fail Stop { why: "${path} does not prove as it was signed" } }
 }

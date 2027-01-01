@@ -51,13 +51,37 @@ struct App {
     windows: Windows = Windows {}
     /// Commands of the app's own, each run at a step of the build. So a change to this file is a change to the build: review it as code.
     hooks: Vec<Hook> = []
-    /// The app's id at MarrowKit Release, no version and no secret: twelve letters and digits. Its installed copies ask there for updates, so it never changes. "marrow apps add" writes it here.
-    release: str = ""
-    /// Only for who serves updates without MarrowKit Release, in place of "release": the https address of the folder a release's files are served from, ending in "/". It is in every installed copy for good.
-    updates: str = ""
-    /// Linux and Windows: the public half of the key releases are signed with. An installed app takes an update from nobody else, so it never changes. "./marrow key" makes one and writes it here; with MarrowKit Release "marrow apps add" does.
+    /// Where installed copies ask for updates: "marrowkit", "github" or "url", one of the three. It is in every installed copy for good. Left out, the app does not update itself.
+    updates: Option<Updates> = .None
+}
+
+/// Where an app's releases are, one of three, and for Linux and Windows the key they are known by.
+@derive(std.Json)
+@std.Json(deny_unknown_fields, rename_all: "camelCase")
+struct Updates {
+    /// MarrowKit Release: the app's id there, twelve letters and digits, no secret. "marrow release" writes it here the first time.
+    marrowkit: str = ""
+    /// GitHub: the repository whose releases hold the files, "owner/repository". It has to be public: installed copies read its latest release.
+    github: str = ""
+    /// A server of yours: the https address of the folder a release's files are served from, ending in "/".
+    url: str = ""
+    /// Linux and Windows: the public half of the key releases are signed with. An installed app takes an update from nobody else, so it never changes. marrow makes the key and writes this by itself.
     key: str = ""
 }
+
+/// Where MarrowKit Release serves an app's updates, its id and a slash under it.
+priv const RELEASES: str = "https://dl.marrowkit.com/d/"
+
+/// The address installed copies ask for updates, "" for an app that does not update itself.
+fn address(app: App) -> str {
+    let .Some(u) = app.updates else { return "" }
+    if !u.marrowkit.is_empty() { return "$RELEASES${u.marrowkit}/" }
+    if !u.github.is_empty() { return "https://github.com/${u.github}/releases/latest/download/" }
+    u.url.clone()
+}
+
+/// The public half of the key its releases are known by, "" for none.
+fn known_by(app: App) -> str { if app.updates is .Some(u) { u.key.clone() } else { "" } }
 
 /// A system an app is made for.
 @derive(Copy, Eq, Show, std.Json)
@@ -376,6 +400,35 @@ priv fn check_resources(app: App, mut out: Vec<(str, Why)>) {
     }
 }
 
+/// Where updates come from: one of the three, written as it has to be.
+priv fn check_updates(u: Updates, mut out: Vec<(str, Why)>) {
+    let all: Vec<(str, str)> = [("marrowkit", u.marrowkit.clone()), ("github", u.github.clone()), ("url", u.url.clone())]
+    let said = all.filter(|s| !s.1.is_empty())
+    if said.is_empty() { return report(mut out, "updates", "it says where updates come from, one of: marrowkit, github, url. Without them leave \"updates\" out") }
+    for (name, _) in said.slice(1, said.len()) { report(mut out, "updates.$name", "\"${said[0].0}\" says already where updates come from: take one of the two out") }
+    if !u.marrowkit.is_empty() && !is_release(u.marrowkit) {
+        report(mut out, "updates.marrowkit", "it is the app's id at MarrowKit Release, twelve letters and digits: marrow release writes it here")
+    }
+    if !u.github.is_empty() && !is_repository(u.github) {
+        report(mut out, "updates.github", "\"${u.github}\" is not a repository of GitHub: write it as owner/repository")
+    }
+    if !u.url.is_empty() && !(updater.is_address(u.url) && u.url.ends_with("/") && u.url.len() > 9) {
+        report(mut out, "updates.url", "the files are served over https, from a folder's address ending in /, with no question mark in it (to try updates on this Mac: http://127.0.0.1:<port>/)")
+    }
+    if !u.key.is_empty() && !updater.is_key(u.key) {
+        report(mut out, "updates.key", "it is not the public half of a key: take it out, and marrow writes it here")
+    }
+}
+
+/// Whether s is an app's id at MarrowKit Release.
+priv fn is_release(s: str) -> bool { s.len() == 12 && lower(s.byte(0)) && std.bytes.of_str(s).all(|b| lower(b) || digit(b)) }
+
+/// Whether s names a repository of GitHub, its owner first.
+priv fn is_repository(s: str) -> bool {
+    let parts = s.split("/")
+    parts.len() == 2 && is_alphanumeric(parts[0], "-") && !parts[0].starts_with("-") && is_alphanumeric(parts[1], "-_.") && !(parts[1] is "." | "..")
+}
+
 /// How a release is named and served: the files' names, the address, the hooks and the systems.
 priv fn check_release(app: App, mut out: Vec<(str, Why)>) {
     let plain = app.artifact.replace("{name}", "").replace("{version}", "").replace("{build}", "").replace("{arch}", "").replace("{channel}", "").replace("{ext}", "")
@@ -384,25 +437,17 @@ priv fn check_release(app: App, mut out: Vec<(str, Why)>) {
     } else if !plain.is_empty() && !is_alphanumeric(plain, "-_.+") {
         report(mut out, "artifact", "only {name} {version} {build} {arch} {channel} {ext}, letters, digits and - _ . + make a file's name")
     }
-    if !app.updates.is_empty() && !(updater.is_address(app.updates) && app.updates.ends_with("/") && app.updates.len() > 9) {
-        report(mut out, "updates", "the files are served over https, from a folder's address ending in /, with no question mark in it (to try updates on this Mac: http://127.0.0.1:<port>/)")
-    }
+    if app.updates is .Some(u) { check_updates(u, mut out) }
     for i in 0..app.hooks.len() {
         if app.hooks[i].run.is_empty() { report(mut out, "hooks[$i].run", "a hook at ${app.hooks[i].at.name()} has no command") }
     }
     if app.systems.is_empty() { report(mut out, "systems", "an app is made for one system at least: mac, linux, windows") }
 }
 
-/// The key, what only a Linux package says, and what Linux asks of the fields above. Nothing when the app is not for Linux.
+/// What only a Linux package says, and what Linux asks of the fields above. Nothing when the app is not for Linux.
 priv fn check_linux(app: App, mut out: Vec<(str, Why)>) {
     if app.systems.contains(.Linux) {
         let l = app.linux
-        if !app.key.is_empty() && !updater.is_key(app.key) {
-            report(mut out, "key", "it is not the public half of a key: ./marrow key makes one and writes it here")
-        }
-        if app.key.is_empty() && !app.updates.is_empty() {
-            report(mut out, "key", "an app that updates itself needs its maker's key: ./marrow key makes one and writes it here")
-        }
         check_line(mut out, "linux.maker", l.maker)
         check_line(mut out, "linux.summary", l.summary)
         for i in 0..l.categories.len() {

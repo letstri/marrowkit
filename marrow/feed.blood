@@ -38,7 +38,7 @@ fn feed_of(app: App, f: Facts, date: str, files: Vec<Listed>) -> updater.Feed {
     updater.Feed {
         feed: 1, id: app.id.clone(), name: app.name.clone(), channel: f.channel.clone(), version: f.version.clone(), build: f.build.clone(), date: date.clone(),
         os: f.system.name().clone(), arch: f.arch.clone(), min_os: f.min_os.clone(),
-        files: files.map(|x| updater.File { url: "${app.updates}${url_name(x.name)}", size: x.size, sha256: x.sha256.clone() }),
+        files: files.map(|x| updater.File { url: "${address(app)}${url_name(x.name)}", size: x.size, sha256: x.sha256.clone() }),
     }
 }
 
@@ -62,7 +62,7 @@ fn feed(f: updater.Feed) -> str {
 /// now. `builds` are the build numbers that must go back. `.Err` says why it cannot be made.
 fn taken_back(earlier: updater.Feed, served: updater.Feed, builds: Vec<str>, date: str) -> Result<updater.Feed, str> {
     let f = updater.Feed { rollout: 100, date: date.clone(), ..earlier.clone() }
-    if builds.is_empty() { return .Err("name the build to take back: marrow withdraw <build> --to <the earlier release's feed>") }
+    if builds.is_empty() { return .Err("no build is named to take back") }
     for b in builds {
         if !is_version(b) || b.contains(".") { return .Err("\"$b\" is not a build number") }
         if !(number(b) > number(f.build)) { return .Err("build $b is not above ${f.build}, the build to go back to") }
@@ -215,41 +215,4 @@ priv fn own_feed(
         Stop { .. } => fail Stop { why: "${path} is not signed by who signs now, so no app would believe it and nothing is made of it", code: 2 },
     }
     f
-}
-
-/// withdraw: writes a signed feed that makes every app of the named builds go back to an
-/// earlier release, whose feed `--to` names. `--from` names the feed served until now, when it
-/// is not the one in dist.
-priv fn withdraw(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let builds: Vec<str> = []
-    for a in c.args.slice(1, c.args.len()) {
-        if a.starts_with("--") { break }
-        builds.push(a.clone())
-    }
-    let to = flag_value(c.args, "--to")
-    if to.is_empty() {
-        fail Stop { why: "withdraw needs --to <file>, the feed of the release to go back to, its .sig beside it", code: 2 }
-    }
-    if !is_whole(to) { to = "${c.dir}/${to}" }
-    let name = feed_name(app, facts(app, c))
-    let from = flag_value(c.args, "--from")
-    if from.is_empty() { from = "${c.dist}/$name" } else if !is_whole(from) { from = "${c.dir}/${from}" }
-    if !exists(from) {
-        fail Stop { why: "withdraw needs --from <file>, the feed served now, its .sig beside it: apps ignore a feed that is not newer than that", code: 2 }
-    }
-    if by_key(c) {
-        usable(app, who)?
-    } else if who == "-" {
-        fail Stop { why: "withdraw needs --identity: apps believe only a feed their maker signed", code: 2 }
-    }
-    // For macOS on Linux the rule is the certificate itself.
-    let rule = if by_key(c) { app.key.clone() } else if on_linux() { who.clone() } else { own_rule(app, c, who)? }
-    let f = match taken_back(own_feed(app, c, rule, to)?, own_feed(app, c, rule, from)?, builds, now()) {
-        .Ok(f) => f,
-        .Err(why) => fail Stop { why, code: 2 },
-    }
-    issue(app, c, who, f, "${c.dist}/${name}")?
-    say("Serve $name and $name.sig in place of the ones there, and keep serving:")
-    for x in f.files { say("  ${x.url}") }
-    say("Apps of build ${std.text.join(f.withdrawn, ", ")} then go back to ${f.version} (${f.build}).")
 }

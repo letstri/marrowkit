@@ -21,19 +21,20 @@ priv fn named(args: Vec<str>, pkg: str) -> NewApp needs { std.sys.Stdio, std.sys
     out
 }
 
-/// The folder a command makes something in, its first word after the command, from where the person stands.
-priv fn target_folder(c: Ctx, next: str) -> str needs { std.sys.Env } fails { Stop } {
-    if c.args.len() < 2 || c.args[1].starts_with("--") { fail Stop { why: "marrow ${c.args[0]} needs a folder", code: 2, next: next.clone() } }
+/// The folder the app is made in, the first word after the command, from where the person stands.
+priv fn target_folder(c: Ctx) -> str needs { std.sys.Env } fails { Stop } {
+    if c.args.len() < 2 || c.args[1].starts_with("--") { fail Stop { why: "marrow new needs a folder", code: 2, next: "marrow new <folder>" } }
     let to = slashes(c.args[1])
     if to.len() > 1 && to.ends_with("/") { to = to[0..to.len() - 1].clone() }
     if is_whole(to) { to } else { "${slashes(std.sys.Env.var("MARROW_FROM") ?? c.dir)}/$to" }
 }
 
-/// new: the names, the sources, package.blood with MarrowKit at the commit this marrow is of, ./marrow, the repository, the
-/// workflow, AGENTS.md, and last the lock, which fetches everything once.
+/// new: the names, the sources, package.blood with MarrowKit at the commit this marrow is of, ./marrow, the repository,
+/// AGENTS.md, and last the lock, which fetches everything once.
 priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    let dest = target_folder(c, "marrow new <folder>")?
-    if exists(dest) { fail Stop { why: "${dest} is there already", code: 2 } }
+    if c.args.len() > 1 && (c.args[1] is "." | "./") { return init(c)? }
+    let dest = target_folder(c)?
+    if exists(dest) { fail Stop { why: "${dest} is there already", code: 2, next: if exists("$dest/package.blood") { "to give marrow to the app in it: marrow new ., in that folder" } else { "" } } }
     let pkg = program_name(last_name(dest))
     if pkg.is_empty() || !lower(pkg.byte(0)) { fail Stop { why: "the folder's name starts with a letter: it names the program", code: 2 } }
     let from = source(c.dir)?
@@ -59,14 +60,10 @@ priv fn new_app(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.
     // Git for Windows would give the sources carriage returns, which Blood refuses.
     write_file("${dest}/.gitattributes", "* text=auto eol=lf\n")?
     write_file("${dest}/AGENTS.md", agents_text(new.title, bare))?
-    let top = capture(["git", "rev-parse", "--show-toplevel"], dest).trim().clone()
-    if top.is_empty() {
+    if capture(["git", "rev-parse", "--show-toplevel"], dest).trim().is_empty() {
         let _ = sh(["git", "init", "-q", dest.clone()], "")?
-        top = capture(["git", "rev-parse", "--show-toplevel"], dest).trim().clone()
         is_program_in_git(dest)
     }
-    let here = whole_path(dest)
-    let _ = write_workflow(if on_windows() { [System.Windows] } else { [System.Mac] }, here, top, "$here/dist/.marrow/workflow", false)?
     try { run_blood(["blood", "pkg", "lock"], dest, local)? } catch {
         Stop { why, .. } => fail Stop { why: "the app is made, but its packages were not fetched: $why", next: "in $dest: blood pkg lock" },
     }
@@ -137,13 +134,13 @@ person is at the terminal, and takes no password, key or token as a flag. `marro
 | To | Run | Leaves |
 |---|---|---|
 | run it from source | `blood run` | a window |
-| check this Mac | `./marrow doctor` | what is missing, each with how to get it |
+| check this Mac and `marrow.json` | `./marrow doctor` | what is missing, each with how to get it |
 | add components | `./marrow add <component>…` | files in `kit/`, yours to change; with no name, the list |
 | add a library: `router`, `form`, `native` and the rest | `./marrow add <library>` adds nothing and says Blood's own command for it: run that | a line in `package.blood` |
-| see what will be built | `./marrow config` | the description, the file names, Info.plist |
 | build and package here | `./marrow build --ad-hoc` | `dist/{title}.app`, a zip, a dmg, `SHA256SUMS.txt`, the feed |
-| build for another to sign | `./marrow pack` | `dist/packed/<target>`, unsigned, with `plan.json` |
-| build on GitHub | `gh workflow run build.yml`, then `gh run watch` | a run with its files; `gh run download` brings them |
+| sign and give nobody yet | `./marrow release --draft` | the signed files |
+| see how it stands | `./marrow status --json` | the newest builds and what people get |
+| have a CI build it | `./marrow ci` | `.github/workflows/marrowkit.yml`, to commit |
 
 Rules for an agent:
 
@@ -151,9 +148,9 @@ Rules for an agent:
   says what to change), 3 not signed in, 4 the other side cannot be reached (repeat the command).
 - With `--json` a failure is one more line on stdout, `{"ok": false, "code", "error", "next"}`. `next` is what to
   run next.
-- A build on GitHub is made from a pushed commit. Commit and push first.
+- Where new versions come from is `"updates"` in `marrow.json`. Never change it once people have the app.
 - You may build and package with `./marrow build --ad-hoc`. Without that word a build is signed by the person's Developer ID and
-  sent to Apple where they have one: do that, start a signed run or publish a draft only when they asked for exactly that.
+  sent to Apple where they have one: do that, run `release` or `rollback`, or publish a draft only when they asked for exactly that.
 - Never read, print or store a certificate, a key or a token, and never put one in a file here.
-- After changing `marrow.json`, run `./marrow config`: a wrong field is reported with its line.
+- After changing `marrow.json`, run `./marrow doctor`: a wrong field is reported with its line.
 "#

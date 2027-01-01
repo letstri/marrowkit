@@ -13,7 +13,9 @@ const FORM: u64 = 1
 /// What ./marrow --about prints: one line of JSON, its members only ever added to.
 fn about(program: str) -> str {
     let list: Vec<str> = []
-    for c in commands() {
+    let all = commands()
+    all.append_move(of_itself())
+    for c in all {
         list.push("{\"name\":${std.json.encode(c.name)},\"args\":${std.json.encode(c.args)},\"does\":${std.json.encode(c.does)}}")
     }
     "{\"marrow\":$FORM,\"version\":\"$VERSION\",\"program\":${std.json.encode(program)},\"commands\":[${std.text.join(list, ",")}]}"
@@ -25,11 +27,11 @@ priv fn in_quotes(text: str) -> str { text.replace("'", "'\\''") }
 /// The script. local is for packages fetched from a folder of this Mac, which Blood allows only when told.
 fn launcher(program: str, local: bool) -> str {
     let allow = if local { "export BLOOD_PKG_ALLOW_LOCAL=1\n" } else { "" }
-    SCRIPT.replace("{form}", "$FORM").replace("{allow}", allow).replace("{program}", program).replace("{about}", in_quotes(about(program))).replace("{help}", in_quotes(usage(false)))
+    SCRIPT.replace("{form}", "$FORM").replace("{allow}", allow).replace("{program}", program).replace("{about}", in_quotes(about(program))).replace("{help}", in_quotes(usage()))
 }
 
 priv const SCRIPT: str = r#"#!/bin/sh
-# marrow {form}: this app, built, signed, packaged and released. Made by "./marrow launcher"; not edited by hand.
+# marrow {form}: this app, built, signed, packaged and released. Made by marrow, which keeps it as its version has it; not edited by hand.
 case "$1" in
 --about) printf '%s\n' '{about}'; exit 0 ;;
 '' | help | --help | -h) [ -n "$2" ] || { printf '%s\n' '{help}'; exit 0; } ;;
@@ -38,7 +40,7 @@ export MARROW_FROM="$PWD"
 cd "$(dirname "$0")" || exit 2
 if ! command -v blood > /dev/null; then
     echo "marrow: Blood, the language this app is written in, is not on the PATH" >&2
-    echo "next: Blood's own install.sh, or this app's: sh .github/install-blood.sh" >&2
+    echo "next: https://marrowkit.com/install says how to get it" >&2
     exit 2
 fi
 {allow}unset BLOOD_TOOLCHAIN_ACTIVE
@@ -62,7 +64,7 @@ boot=$(awk -F '"' -v blood="$(blood --version | cut -d ' ' -f 2)" '
 if [ -z "$boot" ]; then
     if ! grep -q '"marrow"' package.blood 2> /dev/null; then
         echo "marrow: package.blood names no marrow, so there is none to run" >&2
-        echo "next: marrow init, in this folder" >&2
+        echo "next: marrow new ., in this folder" >&2
         exit 2
     fi
     # Packages that are folders of this workspace and not of a commit: MarrowKit's own repository, whose member boot is the same line.
@@ -94,7 +96,7 @@ exec "$to/marrow.exe" "$@"
 
 /// The same for Windows' own shells, beside it: by the shell that comes with Git, whose folder of tools its installer leaves out of the PATH.
 priv const CMD: str = r#"@echo off
-rem Made by "marrow launcher"; not edited by hand.
+rem Made by marrow; not edited by hand.
 setlocal
 for /f "delims=" %%g in ('where git 2^>nul') do if exist "%%~dpg..\usr\bin\sh.exe" set "TOOLS=%%~dpg..\usr\bin"
 if not defined TOOLS (
@@ -105,7 +107,7 @@ set "PATH=%PATH%;%TOOLS%"
 "%TOOLS%\sh.exe" "%~dp0marrow" %*
 "#
 
-/// launcher: writes ./marrow, whole, in place of the one there.
+/// Writes ./marrow, whole, in place of the one there.
 priv fn write_launcher(dir: str, program: str, local: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let to = "$dir/marrow"
     // Beside and then over it: a shell that is reading the one there goes on reading that one.
@@ -125,6 +127,11 @@ priv fn is_program_in_git(dir: str) needs { std.sys.Process } {
 priv fn launcher_is_current(c: Ctx) -> bool needs { std.sys.Fs } {
     let there = try { read("${c.dir}/marrow")? } catch { Stop { .. } => return true }
     there == launcher(c.exe, there.contains(LOCAL))
+}
+
+/// Writes ./marrow again where another version of marrow wrote the one there. On a CI's machine nothing of the app is changed.
+priv fn keep_launcher(c: Ctx) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    if env("CI").is_empty() && !launcher_is_current(c) { write_launcher(c.dir, c.exe, read("${c.dir}/marrow")?.contains(LOCAL))? }
 }
 
 priv const LOCAL: str = "BLOOD_PKG_ALLOW_LOCAL=1"

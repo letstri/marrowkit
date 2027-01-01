@@ -1,6 +1,7 @@
 namespace marrow
 
-// marrow workflow: GitHub's workflow and its scripts, written into the app's repository. Each file ends with a line that holds a
+// marrow ci, for an app that gives its releases by itself: GitHub's workflow and its scripts, written into the app's repository. For an app
+// at MarrowKit Release the installed marrow writes the file, under the same name. Each file ends with a line that holds a
 // sum of what stands before it. So a file nobody touched is written again as this version has it, and one a person changed
 // is told from it and left alone.
 
@@ -19,9 +20,12 @@ enum Standing {
     Changed
 }
 
-priv const MARK: str = "\n# marrow workflow: "
+priv const MARK: str = "\n# marrow ci: "
 
-/// The text as `marrow workflow` writes it: with a last line that holds a checksum of the rest, by
+/// The file a CI of GitHub's reads, from the top of the repository.
+priv const WORKFLOW: str = ".github/workflows/marrowkit.yml"
+
+/// The text as `marrow ci` writes it: with a last line that holds a checksum of the rest, by
 /// which marrow later knows whether a person changed the file.
 fn summed(text: str) -> str { "${text.trim_end()}$MARK${sum_of(text)}\n" }
 
@@ -71,27 +75,30 @@ priv fn placed(dir: str, top: str) -> str needs { std.sys.Process } fails { Stop
     path
 }
 
-/// workflow: writes the workflow and its scripts under `top` for the app in `dir`. Returns the
-/// workflow's file name.
+/// ci: writes the workflow and its scripts at the top of the repository the app is in, and has a key made that they sign with.
 ///
 /// A file that a person changed is not written over: when marrow's version has changed too, it
 /// writes none of the files, shows the lines that differ, and `--force` writes them anyway.
-priv fn write_workflow(
-    systems: Vec<System>,
-    dir: str,
-    top: str,
-    scratch: str,
-    force: bool,
-) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
-    let path = placed(dir, top)?
-    let file = workflow_file(read_or_empty("$top/.github/workflows/build.yml"))
-    let files: Vec<Wanted> = [
-        Wanted { name: ".github/workflows/$file", text: workflow(path, systems).replace("build.yml", file) },
-    ]
+priv fn ci(given: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let c = context(args)?
+    if args.len() > 1 && !args[1].starts_with("--") && args[1] != "github" {
+        fail Stop { why: "for an app whose releases are not at MarrowKit Release there is a file for GitHub alone", code: 2, next: "marrow ci" }
+    }
+    // GitHub reads workflows at the top of a repository alone, wherever in it the app stands.
+    let top = capture(["git", "rev-parse", "--show-toplevel"], c.dir).trim().clone()
+    if top.is_empty() { top = c.dir.clone() }
+    let path = placed(c.dir, top)?
+    let systems = given.systems.clone()
+    let text = workflow(path, systems, repository(given))
+    if args.contains("--print") {
+        return say(if args.contains("--json") { "{\"file\": ${quote(WORKFLOW)}, \"text\": ${std.json.encode(summed(text))}}" } else { summed(text).trim_end().clone() })
+    }
+    let files: Vec<Wanted> = [Wanted { name: WORKFLOW.clone(), text }]
     if systems.contains(.Mac) || systems.contains(.Linux) { files.push(Wanted { name: ".github/install-blood.sh", text: INSTALLER.clone() }) }
     if systems.contains(.Linux) { files.push(Wanted { name: ".github/install-linux.sh", text: LINUX_TOOLS.clone() }) }
     if systems.contains(.Windows) { files.push(Wanted { name: ".github/install-windows.ps1", text: WINDOWS_TOOLS.clone() }) }
     for i in 0..files.len() { files[i].standing = standing(read_or_empty("$top/${files[i].name}"), files[i].text) }
+    let (force, scratch) = (args.contains("--force"), "${c.dist}/.marrow/ci")
     let changed = files.filter(|f| f.standing == .Changed)
     if !changed.is_empty() && !force {
         let _ = sh(["mkdir", "-p", scratch.clone()], "")?
@@ -104,9 +111,12 @@ priv fn write_workflow(
         fail Stop {
             why: "nothing was written: ${std.text.join(changed.map(|f| f.name.clone()), ", ")} ${if changed.len() == 1 { "holds" } else { "hold" }} changes that are not marrow's (above)",
             code: 2,
-            next: "commit yours, then ./marrow workflow --force writes marrow's in its place; or take over by hand the lines you want",
+            next: "commit yours, then marrow ci --force writes marrow's in its place; or take over by hand the lines you want",
         }
     }
+    let keyed = systems.contains(.Linux) || systems.contains(.Windows)
+    if keyed { let _ = with_own_key(given, c)? }
+    keep_launcher(c)?
     let _ = sh(["mkdir", "-p", "$top/.github/workflows"], "")?
     for f in files {
         if f.standing == .Same {
@@ -117,25 +127,17 @@ priv fn write_workflow(
             write_file("$top/${f.name}", summed(f.text))?
         }
     }
-    file
-}
-
-/// The workflow's file name: build.yml, or marrow.yml in a repository that has a build.yml of
-/// its own which does not run ./marrow.
-fn workflow_file(there: str) -> str {
-    if there.is_empty() || there.contains("./marrow ") { "build.yml" } else { "marrow.yml" }
-}
-
-/// Prints what a person does once the workflow is written; `file` is its name.
-priv fn workflow_next(dir: str, file: str, systems: Vec<System>) needs { std.sys.Fs, std.sys.Stdio } {
-    if strip_comments_and_spaces(read_or_empty("$dir/package.blood")).contains("url:\"file://") {
-        say("Before a run on GitHub: package.blood fetches a package from file://, a folder of this Mac, which no other machine has. Give it the https address, then: blood pkg lock")
+    if strip_comments_and_spaces(read_or_empty("${c.dir}/package.blood")).contains("url:\"file://") {
+        say("Before a run on GitHub: package.blood fetches a package from file://, a folder of this machine, which no other has. Give it the https address, then: blood pkg lock")
     }
-    say("Commit and push it, then start it on the Actions page or with: gh workflow run $file")
+    say("Commit and push it. Then a tag builds, signs and makes a draft release: git tag v${c.version} && git push origin v${c.version}")
+    say("or by hand, on the Actions page or with: gh workflow run ${last_name(WORKFLOW)}")
     let secrets: Vec<str> = []
     if systems.contains(.Mac) { secrets.push("five secrets for macOS") }
-    if systems.contains(.Linux) || systems.contains(.Windows) { secrets.push("MARROW_LINUX_KEY, the app's own key") }
+    if keyed { secrets.push("MARROW_LINUX_KEY, the app's own key") }
     say("A signed run needs ${std.text.join(secrets, " and ")} in the environment \"release\", and that environment open to your default branch and tags v* alone,")
     say("before it holds one: whoever can start this workflow from a branch it allows can sign as you.")
+    if keyed { say("The app's own key: gh secret set MARROW_LINUX_KEY --env release < ${own_key(given)}") }
     say("Each step, with how each secret is made: https://marrowkit.com/guides/github")
+    if args.contains("--json") { say("{\"ok\": true, \"file\": ${quote("$top/$WORKFLOW")}, \"isNew\": ${files[0].standing != .Same && (files[0].standing != .Kept || force)}}") }
 }

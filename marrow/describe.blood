@@ -9,22 +9,19 @@ namespace marrow
 /// The file an app is described in.
 priv const DESCRIPTION: str = "marrow.json"
 
-/// Where MarrowKit Release serves an app's updates, its id and a slash under it.
-priv const RELEASES: str = "https://dl.marrowkit.com/d/"
-
 /// The text of a new app's marrow.json.
 fn description_of(name: str, id: str, systems: Vec<System>) -> str {
     let list = std.text.join(systems.map(|s| std.json.encode(s.name())), ", ")
     "{\n  \"$$schema\": \"$SCHEMA_URL\",\n  \"name\": ${std.json.encode(name)},\n  \"id\": ${std.json.encode(id)},\n  \"systems\": [$list]\n}\n"
 }
 
-/// The description of the app in `dir`, with the address its updates are served from. Stops at what no command could go on with.
+/// The description of the app in `dir`. Stops at what no command could go on with.
 priv fn described(dir: str) -> App needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     if !exists("$dir/$DESCRIPTION") {
         if exists("$dir/ship.blood") {
             fail Stop { why: "this app is described in ship.blood, which marrow reads no more: $DESCRIPTION says the same", code: 2, next: "write it, then delete ship.blood: https://marrowkit.com/marrow#marrow-json" }
         }
-        fail Stop { why: "there is no app here: no $DESCRIPTION, which says what one is", code: 2, next: "marrow init gives it to an app you have, marrow new <folder> makes a new one" }
+        fail Stop { why: "there is no app here: no $DESCRIPTION, which says what one is", code: 2, next: "marrow new . gives it to an app you have, marrow new <folder> makes a new one" }
     }
     let text = read("$dir/$DESCRIPTION")?
     match app_in(text) {
@@ -43,17 +40,8 @@ fn app_in(text: str) -> Result<App, Vec<(str, Why)>> {
     let out: Vec<(str, Why)> = []
     fits(v, rules, "", mut out)
     if !out.is_empty() { return .Err(out) }
-    let app = try { std.json.decode<App>(text)? } catch { b => return .Err([("", .Said(b.format()))]) }
-    if !app.release.is_empty() {
-        if !app.updates.is_empty() { return .Err([("updates", .Said("\"release\" says already where updates come from, MarrowKit Release: take one of the two out"))]) }
-        if !is_release(app.release) { return .Err([("release", .Said("it is the app's id at MarrowKit Release, twelve letters and digits: marrow apps add writes it here"))]) }
-        app.updates = "$RELEASES${app.release}/"
-    }
-    .Ok(app)
+    try { .Ok(std.json.decode<App>(text)?) } catch { b => .Err([("", .Said(b.format()))]) }
 }
-
-/// Whether s is an app's id at MarrowKit Release.
-priv fn is_release(s: str) -> bool { s.len() == 12 && lower(s.byte(0)) && std.bytes.of_str(s).all(|b| lower(b) || digit(b)) }
 
 /// Why text is no JSON, by what stands at the byte where reading stopped.
 priv fn not_json(text: str, stopped: u64) -> str {
@@ -262,14 +250,16 @@ priv fn line_at(text: str, at: u64) -> u64 {
     line
 }
 
-/// The text of marrow.json with the public key `key` in it, and every other byte as it was; "" where there is no place for it.
+/// The text of marrow.json with the public key `key` in its "updates", and every other byte as it was; "" where it has none.
 fn with_key(text: str, key: str) -> str {
-    let root = after_space(text, 0)
+    let updates = (member(text, after_space(text, 0), "updates") ?? return "").value
     let said = std.json.encode(key)
-    if member(text, root, "key") is .Some(k) { return "${text[0..k.value]}$said${text[after_value(text, k.value)..text.len()]}" }
-    let id = member(text, root, "id") ?? return ""
-    let end = after_value(text, id.value)
-    // On a line of its own where "id" has one.
-    let gap = text[text[0..id.name].trim_end().len()..id.name]
+    if member(text, updates, "key") is .Some(k) { return "${text[0..k.value]}$said${text[after_value(text, k.value)..text.len()]}" }
+    let all = places(text, updates)
+    if all.is_empty() { return "" }
+    let last = all[all.len() - 1]
+    let end = after_value(text, last.value)
+    // On a line of its own where the one before it has one.
+    let gap = text[text[0..last.name].trim_end().len()..last.name]
     "${text[0..end]},$gap\"key\": $said${text[end..text.len()]}"
 }

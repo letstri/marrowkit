@@ -41,6 +41,9 @@ priv fn fields(app: App) -> Vec<str> {
     out
 }
 
+/// Updates from a server of the maker's own.
+priv fn from_url(url: str) -> Option<Updates> { .Some(Updates { url: url.clone() }) }
+
 priv fn plain() -> App { App { name: "A", id: "com.example.a" } }
 
 test "each wrong field is named, down to the item, with what is wrong" {
@@ -53,8 +56,8 @@ test "each wrong field is named, down to the item, with what is wrong" {
     assert fields(App { helpers: [Helper { name: "h" }, Helper { name: "H", entry: "sync" }, Helper { name: "a b", file: "x", entitlements: map_of([("jit", Value.Yes)]) }], ..plain() }) == ["helpers[0]", "helpers[1].name", "helpers[1].entry", "helpers[2].name", keyed("helpers[2].entitlements", "jit")]
     assert fields(App { resources: [Res { from: "" }, Res { from: "a", to: "../b" }, Res { from: "/etc/hosts", to: "*" }], ..plain() }) == ["resources[0].from", "resources[1].to", "resources[2].from", "resources[2].to"]
     assert fields(App { name: "-n", ..plain() }) == ["name"] && fields(App { name: "Größe", ..plain() }).is_empty() && fields(App { name: "見本", ..plain() }).is_empty()
-    assert fields(App { artifact: "{name}.{ext}", updates: "http://example.com/", ..plain() }) == ["artifact", "updates"]
-    assert fields(App { artifact: "{name}/{version}.{ext}", updates: "https://example.com/a?b=/", ..plain() }) == ["artifact", "updates"]
+    assert fields(App { artifact: "{name}.{ext}", updates: from_url("http://example.com/"), ..plain() }) == ["artifact", "updates.url"]
+    assert fields(App { artifact: "{name}/{version}.{ext}", updates: from_url("https://example.com/a?b=/"), ..plain() }) == ["artifact", "updates.url"]
     assert fields(App { hooks: [Hook { at: Step.AfterSign, run: [] }], ..plain() }) == ["hooks[0].run"]
     assert fields(App { dmg: Dmg { width: 10, height: 10, icon_size: 9, app_x: 400, app_y: 400, apps_x: 4000, apps_y: 4000, background: "a.jpg" }, ..plain() }) == ["dmg.width", "dmg.height", "dmg.iconSize", "dmg.appX", "dmg.appY", "dmg.appsX", "dmg.appsY", "dmg.background"]
 }
@@ -97,12 +100,35 @@ test "marrow.json is read into an application, what it leaves out as it is by it
     assert b is .Ok(z) && z.usage.keys() == ["b", "a"] && z.entitlements.values() == [Value.List(["p"]), Value.No]
 }
 
-/// Where an app with `more` in its marrow.json asks for updates, or the field that is wrong.
-priv fn asks_at(more: str) -> str { match app_in("{\"name\":\"A\",\"id\":\"a.b\"$more}") { .Ok(a) => a.updates.clone(), .Err(found) => "${found[0].0}!" } }
+/// Where an app with this in "updates" asks for updates, or the fields that are wrong.
+priv fn asks_at(updates: str) -> str {
+    match app_in("{\"name\":\"A\",\"id\":\"a.b\",\"updates\":$updates}") {
+        .Ok(a) => { let wrong = fields(App { id: "a.b", ..a.clone() }); if wrong.is_empty() { address(a) } else { std.text.join(wrong, " ") } },
+        .Err(found) => "${found[0].0}!",
+    }
+}
 
-test "an app names its id at MarrowKit Release, and marrow the address" {
-    assert asks_at("") == "" && asks_at(",\"release\":\"wchq0tw3ykrv\"") == "https://dl.marrowkit.com/d/wchq0tw3ykrv/" && asks_at(",\"updates\":\"https://a.b/c/\"") == "https://a.b/c/"
-    assert asks_at(",\"release\":\"https://dl.marrowkit.com/d/wchq0tw3ykrv/\"") == "release!" && asks_at(",\"release\":\"wchq0tw3ykrv\",\"updates\":\"https://a.b/c/\"") == "updates!"
+test "updates come from one of three places, and marrow knows the address of each" {
+    assert address(plain()) == "" && asks_at(r#"{"marrowkit":"wchq0tw3ykrv"}"#) == "https://dl.marrowkit.com/d/wchq0tw3ykrv/"
+    assert asks_at(r#"{"github":"some-one/My.App"}"#) == "https://github.com/some-one/My.App/releases/latest/download/"
+    assert asks_at(r#"{"url":"https://a.b/c/"}"#) == "https://a.b/c/" && asks_at(r#"{"url":"http://127.0.0.1:8000/"}"#) == "http://127.0.0.1:8000/"
+    // None of them, two, and each written wrong.
+    assert asks_at("{}") == "updates" && asks_at(r#"{"key":"11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="}"#) == "updates"
+    assert asks_at(r#"{"marrowkit":"wchq0tw3ykrv","url":"https://a.b/c/"}"#) == "updates.url" && asks_at(r#"{"github":"a/b","url":"https://a.b/c/"}"#) == "updates.url"
+    for id in ["https://dl.marrowkit.com/d/wchq0tw3ykrv/", "wchq0tw3ykr", "0chq0tw3ykrv"] { assert asks_at("{\"marrowkit\":\"$id\"}") == "updates.marrowkit" }
+    for name in ["app", "a/b/c", "https://github.com/a/b", "-a/b", "a/..", "a/b c", "a/b?c"] { assert asks_at("{\"github\":\"$name\"}") == "updates.github" }
+    assert asks_at(r#"{"url":"https://a.b/c"}"#) == "updates.url" && asks_at(r#"{"url":"https://a.b/c/","key":"x"}"#) == "updates.key"
+    assert asks_at(r#""https://a.b/c/""#) == "updates!" && asks_at(r#"{"gitlab":"a/b"}"#) == "updates.gitlab!"
+}
+
+test "a file for GitHub has the name GitHub keeps, whatever the app's is" {
+    let at: Option<Updates> = .Some(Updates { github: "a/b" })
+    let facts = facts_of()
+    for (name, file) in [("My App", "My-App-1.2.0-arm64.zip"), ("A+B's", "A-B-s-1.2.0-arm64.zip"), ("見本", "${facts.exe}-1.2.0-arm64.zip")] {
+        assert artifact(App { name: name.clone(), updates: at.clone(), ..plain() }, facts, "zip") == file
+    }
+    assert artifact(App { updates: at, artifact: "{name}-{version}+{build}.{ext}", ..plain() }, facts, "zip") == "A-1.2.0-41.zip"
+    assert artifact(App { name: "A+B", ..plain() }, facts, "zip") == "A+B-1.2.0-arm64.zip"
 }
 
 test "how marrow.json is written is told by line and field, all of it at once" {
@@ -154,7 +180,7 @@ priv fn written_fields(v: std.json.Value, at: str) -> Vec<str> {
 }
 
 test "the schema has the fields that Blood reads, and no other" {
-    let whole = App { resources: [Res { from: "a" }], helpers: [Helper { name: "h" }], documents: [Document { name: "d", extensions: [], uti: "a.b" }], hooks: [Hook { at: .AfterSign, run: [] }], ..plain() }
+    let whole = App { resources: [Res { from: "a" }], helpers: [Helper { name: "h" }], documents: [Document { name: "d", extensions: [], uti: "a.b" }], hooks: [Hook { at: .AfterSign, run: [] }], updates: .Some(Updates {}), ..plain() }
     assert all_fields(std.json.Value.parse(SCHEMA)?, "") == written_fields(std.json.Value.parse(std.json.encode(whole))?, "")
 }
 
@@ -206,36 +232,36 @@ test "the files are named by the template, the app's name one word" {
 
 priv const SUM: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-priv fn release(app: App) -> updater.Feed { feed_of(app, facts_of(), "2026-12-27T10:00:00Z", [Listed { name: "T 1.2.0+41-arm64.zip", size: 10, sha256: SUM.clone() }]) }
+priv fn feed_made(app: App) -> updater.Feed { feed_of(app, facts_of(), "2026-12-27T10:00:00Z", [Listed { name: "T 1.2.0+41-arm64.zip", size: 10, sha256: SUM.clone() }]) }
 
 test "a feed is written as update reads it, its files by their names or under the base address" {
-    let f = updater.Feed { notes: "Faster.\n\"Quoted\" \\ é", withdrawn: ["40"], rollout: 5, ..release(tasks()) }
+    let f = updater.Feed { notes: "Faster.\n\"Quoted\" \\ é", withdrawn: ["40"], rollout: 5, ..feed_made(tasks()) }
     let text = feed(f)
     assert updater.read_feed(text) == .Ok(f.clone())
     assert text.contains("\"version\": \"1.2.0\"") && text.contains("\"build\": \"41\"") && text.contains("\"rollout\": 5") && text.contains("\"withdrawn\": [\"40\"]")
     assert f.files[0].url == "T%201.2.0%2B41-arm64.zip"
-    let app = App { updates: "https://example.com/d/a/tasks/", ..tasks() }
-    assert release(app).files[0].url == "https://example.com/d/a/tasks/T%201.2.0%2B41-arm64.zip"
+    let app = App { updates: from_url("https://example.com/d/a/tasks/"), ..tasks() }
+    assert feed_made(app).files[0].url == "https://example.com/d/a/tasks/T%201.2.0%2B41-arm64.zip"
     // What update would ask for beside the feed is that file.
-    assert updater.address_of(f.files[0].url, app.updates) == release(app).files[0].url
+    assert updater.address_of(f.files[0].url, address(app)) == feed_made(app).files[0].url
 }
 
 test "a build is taken back by a newer feed of the release before it" {
-    let f = taken_back(updater.Feed { rollout: 5, withdrawn: ["39", "42"], ..release(tasks()) }, release(tasks()), ["42", "43"], "2026-12-28T10:00:00Z")
+    let f = taken_back(updater.Feed { rollout: 5, withdrawn: ["39", "42"], ..feed_made(tasks()) }, feed_made(tasks()), ["42", "43"], "2026-12-28T10:00:00Z")
     assert f is .Ok(g) && g.build == "41" && g.withdrawn == ["39", "42", "43"] && g.rollout == 100 && g.date == "2026-12-28T10:00:00Z"
-    for bad in ["41", "40", "x", "4.2"] { assert taken_back(release(tasks()), release(tasks()), [bad.clone()], "2026-12-28T10:00:00Z") is .Err(_) }
-    let served = updater.Feed { build: "43", date: "2026-12-28T10:00:00Z", withdrawn: ["40", "42"], ..release(tasks()) }
+    for bad in ["41", "40", "x", "4.2"] { assert taken_back(feed_made(tasks()), feed_made(tasks()), [bad.clone()], "2026-12-28T10:00:00Z") is .Err(_) }
+    let served = updater.Feed { build: "43", date: "2026-12-28T10:00:00Z", withdrawn: ["40", "42"], ..feed_made(tasks()) }
     // Not after the feed it goes back to, nor after the one apps have read since.
-    for date in ["2026-12-27T10:00:00Z", "2026-12-28T09:59:59Z", "2026-12-28T10:00:00Z"] { assert taken_back(release(tasks()), served, ["43"], date) is .Err(_) }
+    for date in ["2026-12-27T10:00:00Z", "2026-12-28T09:59:59Z", "2026-12-28T10:00:00Z"] { assert taken_back(feed_made(tasks()), served, ["43"], date) is .Err(_) }
     // What was taken back already stays so.
-    assert taken_back(release(tasks()), served, ["43"], "2026-12-28T10:00:01Z") is .Ok(g) && g.withdrawn == ["43", "42"]
-    assert taken_back(release(tasks()), release(tasks()), [], "2026-12-28T10:00:00Z") is .Err(_)
+    assert taken_back(feed_made(tasks()), served, ["43"], "2026-12-28T10:00:01Z") is .Ok(g) && g.withdrawn == ["43", "42"]
+    assert taken_back(feed_made(tasks()), feed_made(tasks()), [], "2026-12-28T10:00:00Z") is .Err(_)
 }
 
 test "only an app with an address for its feed looks for updates" {
     let facts = facts_of()
     assert !info_plist(tasks(), facts).contains("MarrowUpdates")
-    let text = info_plist(App { updates: "https://example.com/tasks/", ..tasks() }, Facts { channel: "beta", ..facts })
+    let text = info_plist(App { updates: from_url("https://example.com/tasks/"), ..tasks() }, Facts { channel: "beta", ..facts })
     assert text.contains("<key>MarrowUpdates</key><string>https://example.com/tasks/</string>") && text.contains("<key>MarrowChannel</key><string>beta</string>")
 }
 
@@ -263,7 +289,7 @@ test "the image's layout is a whole store: its mark, its tree, both icons in ord
 }
 
 test "the workflow pins its actions and asks for no more than it needs" {
-    let text = workflow("", [System.Mac])
+    let text = workflow("", [System.Mac], "")
     for line in text.split("\n") {
         let at = line.find("uses: ") ?? continue
         // The commit, whole, and beside it the release it is.
@@ -277,7 +303,7 @@ test "the workflow pins its actions and asks for no more than it needs" {
 
 /// One job of the workflow, from its name to the next.
 priv fn job(name: str) -> str {
-    let from = workflow("", [System.Mac]).split("\n  $name:\n")[1].clone()
+    let from = workflow("", [System.Mac], "").split("\n  $name:\n")[1].clone()
     let out = ""
     for line in from.split("\n") {
         if line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(":") { break }
@@ -287,7 +313,7 @@ priv fn job(name: str) -> str {
 }
 
 test "no job asks GitHub for a word on who it is, and nothing is given to anybody" {
-    for text in [workflow("", [System.Mac]), workflow("", both().systems)] { for word in ["id-token", "give-files", "inputs.build", "inputs.upload", "MarrowKit Release"] { assert !text.contains(word) } }
+    for text in [workflow("", [System.Mac], ""), workflow("", both().systems, "")] { for word in ["id-token", "give-files", "inputs.build", "inputs.upload", "MarrowKit Release"] { assert !text.contains(word) } }
     assert job("draft").contains("contents: write") && !job("draft").contains("checkout")
 }
 
@@ -303,8 +329,8 @@ test "a signed run signs the feed for each share, and both runs fetch the packag
 }
 
 test "an app in a folder of its repository is built there" {
-    let text = workflow("apps/notes/", [System.Mac])
-    assert text.split("        working-directory: \"apps/notes\"\n").len() == 3 && !workflow("", [System.Mac]).contains("working-directory")
+    let text = workflow("apps/notes/", [System.Mac], "")
+    assert text.split("        working-directory: \"apps/notes\"\n").len() == 3 && !workflow("", [System.Mac], "").contains("working-directory")
     assert text.contains("            apps/notes/dist/*.zip\n") && text.contains("path: \"apps/notes/dist/*.dSYM\"") && !text.contains("            dist/")
 }
 
@@ -315,11 +341,11 @@ test "a file marrow wrote is told from one a person changed" {
     assert standing(mine, "a: 1\n") == .Kept && standing(mine, "a: 2\n") == .Changed
     // One written by hand, and one with more after marrow's last line.
     assert standing("a: 1\n", "a: 1\n") == .Changed && standing("${old}b: 2\n", "a: 1\n") == .Kept && standing("${old}b: 2\n", "a: 2\n") == .Changed
-    for text in [workflow("", [System.Mac]), INSTALLER.clone()] { assert standing(summed(text), text) == .Same }
+    for text in [workflow("", [System.Mac], ""), INSTALLER.clone()] { assert standing(summed(text), text) == .Same }
 }
 
-test "a repository's own build.yml is left to it" {
-    assert workflow_file("") == "build.yml" && workflow_file(workflow("", [System.Mac])) == "build.yml" && workflow_file("jobs:\n  test:\n    run: make\n") == "marrow.yml"
+test "a workflow's draft is in the repository marrow.json names" {
+    assert workflow("", [System.Mac], "a/b").contains("--repo \"a/b\" --target") && workflow("", [System.Mac], "").contains("--repo \"$$GITHUB_REPOSITORY\" --target")
 }
 
 test "a manifest is given a line, and the rest of it stays" {
@@ -339,7 +365,7 @@ test "the icon is said in the ways there are" {
 }
 
 test "the workflow takes three inputs, each of which may be left out" {
-    let text = workflow("", [System.Mac])
+    let text = workflow("", [System.Mac], "")
     let at = text.find("    inputs:\n") ?? 0
     let end = text.find("  push:\n") ?? 0
     assert at > 0 && end > at
@@ -361,7 +387,7 @@ test "the workflow takes three inputs, each of which may be left out" {
     }
 }
 /// The example's description for Linux as well, with a key.
-priv fn both() -> App { App { systems: [System.Mac, System.Linux], key: KEY.clone(), linux: Linux { maker: "A <a@example>", summary: "Keeps your tasks" }, ..tasks() } }
+priv fn both() -> App { App { systems: [System.Mac, System.Linux], updates: .Some(Updates { url: "https://example.com/", key: KEY.clone() }), linux: Linux { maker: "A <a@example>", summary: "Keeps your tasks" }, ..tasks() } }
 
 /// RFC 8032's first test key, its public half.
 priv const KEY: str = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
@@ -370,10 +396,9 @@ priv fn on_x64() -> Facts { Facts { exe: "tasks", version: "1.2.0-beta", build: 
 
 priv fn wrong_in(a: App, field: str) -> bool { problems(a).any(|p| p.0 == field) }
 
-test "an app for Linux names the key its updates are known by" {
+test "an app for Linux has an icon, a name for each processor and a key" {
     assert problems(both()).is_empty()
-    assert wrong_in(App { key: "", updates: "https://example.com/", ..both() }, "key")
-    assert wrong_in(App { key: "abc", ..both() }, "key")
+    assert known_by(both()) == KEY && known_by(tasks()) == ""
     assert wrong_in(App { icon: "a.icns", ..both() }, "icon") && wrong_in(App { artifact: "{name}-{version}.{ext}", ..both() }, "artifact")
     assert wrong_in(App { systems: [], ..both() }, "systems")
 }
@@ -396,34 +421,34 @@ test "a key's file is read back, and its public half goes into the description o
     let seed: [u8; 32] = [7; 32]
     assert seed_of(private_file(seed)) is .Some(s) && s == seed
     assert seed_of("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----") is .None
-    let given = with_key("{\n  \"id\": \"a.b\",\n  \"name\": \"A\"\n}\n", "K=")
-    assert given == "{\n  \"id\": \"a.b\",\n  \"key\": \"K=\",\n  \"name\": \"A\"\n}\n"
+    let given = with_key("{\n  \"id\": \"a.b\",\n  \"updates\": {\n    \"github\": \"a/b\"\n  },\n  \"name\": \"A\"\n}\n", "K=")
+    assert given == "{\n  \"id\": \"a.b\",\n  \"updates\": {\n    \"github\": \"a/b\",\n    \"key\": \"K=\"\n  },\n  \"name\": \"A\"\n}\n"
     assert with_key(given, "M=") == given.replace("K=", "M=")
-    assert with_key("{\"key\": \"\", \"id\": \"a.b\"}", "K=") == "{\"key\": \"K=\", \"id\": \"a.b\"}" && with_key("{ \"id\": \"a.b\" }", "K=") == "{ \"id\": \"a.b\", \"key\": \"K=\" }"
-    assert with_key("{}", "K=").is_empty()
+    assert with_key(r#"{ "updates": { "url": "x" }, "key": "other" }"#, "K=") == r#"{ "updates": { "url": "x", "key": "K=" }, "key": "other" }"#
+    assert with_key("{}", "K=").is_empty() && with_key(r#"{"updates":{}}"#, "K=").is_empty()
 }
 
 test "an app for Linux is built on Linux, and signed where nothing is built" {
-    let text = workflow("", both().systems)
-    for hole in ["{start}", "{fetch}", "{keep}", "{legs}", "{within}", "{at}", "{jobs}", "{files}", "{all}", "{signed}", "{signed-in}", "{asked}", "{targets}", "{secrets}", "{runner}", "{where}", "{when}"] { assert !text.contains(hole) }
+    let text = workflow("", both().systems, "")
+    for hole in ["{start}", "{fetch}", "{keep}", "{legs}", "{within}", "{at}", "{jobs}", "{files}", "{all}", "{signed}", "{signed-in}", "{asked}", "{targets}", "{secrets}", "{runner}", "{where}", "{when}", "{releases}"] { assert !text.contains(hole) }
     let build = text.split("\n  linux:\n")[1].split("\n  linux-signed:\n")[0].clone()
     assert !build.contains("secrets.MARROW_LINUX_KEY") && build.contains("container: ubuntu:22.04") && build.contains("fail-fast: false")
     assert text.split("secrets.MARROW_LINUX_KEY").len() == 2 && text.contains("\n      targets:\n") && text.contains("runs-on: $${{ vars.MARROW_RUNNER")
-    let alone = workflow("", [System.Linux])
+    let alone = workflow("", [System.Linux], "")
     assert !alone.contains("macos-26") && !alone.contains("NOTARY") && alone.contains("needs: [linux, linux-signed]") && alone.contains("MARROW_LINUX_KEY")
-    let mac = workflow("", [System.Mac])
+    let mac = workflow("", [System.Mac], "")
     assert !mac.contains("linux") && !mac.contains("Linux") && !mac.contains("targets")
 }
 
 test "an app for Windows is built there, and sealed where nothing of it is built" {
-    let text = workflow("apps/notes/", [System.Mac, System.Linux, System.Windows])
+    let text = workflow("apps/notes/", [System.Mac, System.Linux, System.Windows], "")
     assert !text.contains("{pin}") && !text.contains("{windows-start}") && !text.contains("{keep}") && !text.contains("{others}") && !text.contains("{signed")
     let build = text.split("\n  windows:\n")[1].split("\n  windows-signed:\n")[0].clone()
     assert !build.contains("secrets.MARROW_LINUX_KEY") && build.contains("runs-on: windows-2025") && build.contains("apps/notes/dist/*/current") && build.contains("name: windows-x64-unsigned")
     assert text.contains("needs: [mac, mac-signed, linux, linux-signed, windows, windows-signed]") && text.contains("on a Mac and on Linux and on Windows")
-    let alone = workflow("", [System.Windows])
+    let alone = workflow("", [System.Windows], "")
     assert !alone.contains("macos-26") && !alone.contains("ubuntu:22.04") && !alone.contains("install-blood.sh") && alone.contains("needs: [windows, windows-signed]")
-    assert !workflow("", both().systems).contains("windows-2025")
+    assert !workflow("", both().systems, "").contains("windows-2025")
     for line in alone.split("\n") { if line.contains("uses: ") { assert line.contains(" # v") } }
 }
 
@@ -486,22 +511,24 @@ test "a library is refused with the whole line that adds it, and what was asked 
     }
 }
 
-test "the short list has every command, and a command's help its flags" {
-    let short = usage(true)
+test "the short list has what a person needs, marrow's own commands apart, and a command's help its flags" {
+    let short = usage()
+    assert commands().map(|c| c.name.clone()) == ["new", "add", "build", "release", "rollback", "status", "ci", "doctor", "login", "logout"]
     for c in commands() { assert short.contains("\n  marrow ${c.name}") }
-    assert short.contains("\n  marrow new <folder>") && !usage(false).contains("marrow new")
+    assert short.contains("\nOf marrow itself:\n  marrow update") && short.contains("\n  marrow uninstall")
+    // The steps work and have their flags, and the list is silent on them.
+    for c in steps() { assert !short.contains("marrow ${c.name} ") && (helped([c.name.clone(), "--help"]) ?? "").starts_with("marrow ${c.name}: ") }
     assert short.lines().all(|l| l.len() <= 110)
-    let of_new = helped(["new", "--help"], true) ?? ""
+    let of_new = helped(["new", "--help"]) ?? ""
     for f in ["--template <name>", "--bare", "--name <name>", "--id <bundle id>"] { assert of_new.contains("\n  $f ") }
-    assert !of_new.contains("--app") && (helped(["help", "new"], true) ?? "") == of_new
-    for w in ["help", "--help", "-h"] { assert (helped([w.clone()], true) ?? "") == short }
-    assert (helped([], true) ?? "") == short && helped(["build", "--app"], true) == .None
-    assert (helped(["frobnicate", "--help"], true) ?? "") == short
+    assert !of_new.contains("--app") && (helped(["help", "new"]) ?? "") == of_new
+    for w in ["help", "--help", "-h"] { assert (helped([w.clone()]) ?? "") == short }
+    assert (helped([]) ?? "") == short && helped(["build", "--app"]) == .None
+    for gone in ["frobnicate", "init", "workflow", "key", "launcher", "tools", "withdraw"] { assert (helped([gone.clone(), "--help"]) ?? "") == short }
 }
 
 test "every flag that takes a value is told, and of commands there are" {
-    let names = beginnings().map(|c| c.name.clone())
-    names.append_move(commands().map(|c| c.name.clone()))
+    let names = every_command().map(|c| c.name.clone())
     for f in flags() { assert f.of.all(|n| names.contains(n)) && VALUED.contains(f.name) == !f.value.is_empty() }
     for v in VALUED { assert flags().any(|f| f.name == v) }
 }

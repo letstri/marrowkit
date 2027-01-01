@@ -1,10 +1,10 @@
 namespace marrow
 
-// What marrow workflow writes into an app: the same release, on GitHub's machines, one for each system and processor
-// the app is for. What several of its jobs do alike stands here once.
+// What marrow ci writes into an app that gives its releases by itself: the same release, on GitHub's machines, one for each system and
+// processor the app is for. What several of its jobs do alike stands here once.
 
 /// The shell that finds the version of Blood the app pins, into $version: workspace.blood's, the app's own or that of a
-/// folder above it, else package.blood's. marrow workflow asks it too, so that an app with no pin is told on this Mac.
+/// folder above it, else package.blood's. marrow ci asks it too, so that an app with no pin is told on this Mac.
 priv const PIN: str = r#"pin() { [ -f "$1" ] || return 0; sed -n '/^ *\/\//d; s/.*toolchain: *"\([^"]*\)".*/\1/p' "$1" | head -1; }
 at=$PWD
 version=$(pin "$at/workspace.blood")
@@ -136,7 +136,7 @@ priv const LINUX_JOBS: str = r#"
           MARROW_LINUX_KEY: ${{ secrets.MARROW_LINUX_KEY }}
           CHANNEL: ${{ inputs.channel }}
         run: |
-          [ -n "$MARROW_LINUX_KEY" ] || { echo "the environment \"release\" has no secret MARROW_LINUX_KEY: ./marrow key makes it and says how to give it (https://marrowkit.com/guides/github)" >&2; exit 1; }
+          [ -n "$MARROW_LINUX_KEY" ] || { echo "the environment \"release\" has no secret MARROW_LINUX_KEY: marrow ci says how to give it (https://marrowkit.com/guides/github)" >&2; exit 1; }
           umask 077
           trap 'rm -f "$RUNNER_TEMP/release.pem"' EXIT
           printf '%s\n' "$MARROW_LINUX_KEY" > "$RUNNER_TEMP/release.pem"
@@ -218,7 +218,7 @@ priv const WINDOWS_JOBS: str = r#"
           MARROW_LINUX_KEY: ${{ secrets.MARROW_LINUX_KEY }}
           CHANNEL: ${{ inputs.channel }}
         run: |
-          [ -n "$MARROW_LINUX_KEY" ] || { echo "the environment \"release\" has no secret MARROW_LINUX_KEY: ./marrow key makes it and says how to give it (https://marrowkit.com/guides/github)" >&2; exit 1; }
+          [ -n "$MARROW_LINUX_KEY" ] || { echo "the environment \"release\" has no secret MARROW_LINUX_KEY: marrow ci says how to give it (https://marrowkit.com/guides/github)" >&2; exit 1; }
           key=$(cygpath -m "$RUNNER_TEMP")/release.pem
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$MARROW_LINUX_KEY" > "$key"
@@ -250,7 +250,7 @@ priv const MAC_SECRETS: str = r#"Signed ones read five secrets of an environment
 #   APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER   an App Store Connect team key
 # both files as base64. "#
 priv const LINUX_SECRETS: str = r#"Signed ones read one secret of an environment named "release":
-#   MARROW_LINUX_KEY   the private half of the app's own key, which ./marrow key makes, as its file is
+#   MARROW_LINUX_KEY   the private half of the app's own key, which marrow ci makes, as its file is
 # "#
 priv const MAC_RUNNER: str = r#"#   MARROW_RUNNER     the machine the Mac jobs run on, when not GitHub's macos-26: an app is drawn as the SDK it was
 #                     linked with has it, and an older machine has an older one
@@ -262,7 +262,7 @@ priv const TARGETS: str = r#"      targets:
 "#
 priv const LINUX_SECRET: str = r#"#
 # {others} no notary. {theirs} signed files need one secret of the same environment:
-#   MARROW_LINUX_KEY   the private half of the app's own key, which ./marrow key makes, as its file is
+#   MARROW_LINUX_KEY   the private half of the app's own key, which marrow ci makes, as its file is
 "#
 
 /// Every system's files, each target's in a folder of its name; none for one that did not build.
@@ -276,8 +276,9 @@ priv const MAC_FILES: str = r#"          name: mac-arm64
 "#
 priv const MAC_DONE: str = "always() && {when} && (needs.mac.result == 'success' || needs.mac-signed.result == 'success')"
 
-/// The workflow of an app that stands at path in its repository, "" at its top, else as "apps/notes/", for its systems.
-fn workflow(path: str, systems: Vec<System>) -> str {
+/// The workflow of an app that stands at path in its repository, "" at its top, else as "apps/notes/", for its systems. Its draft is in the
+/// repository marrow.json names, or with "" in the one it runs in: a run may write to its own alone, and would be refused elsewhere.
+fn workflow(path: str, systems: Vec<System>, releases: str) -> str {
     let pin = ""
     for line in PIN.trim().split("\n") { pin.push("          $line\n") }
     let within = if path.is_empty() {
@@ -311,6 +312,7 @@ fn workflow(path: str, systems: Vec<System>) -> str {
         .replace("{files}", if keyed { ALL_FILES } else { MAC_FILES })
         .replace("{all}", if keyed { "files/*/*" } else { "files/*" })
         .replace("{one-feed}", if keyed { "files/*/*.json" } else { "files/*-mac-*.json" })
+        .replace("{releases}", if releases.is_empty() { "$$GITHUB_REPOSITORY" } else { releases })
         .replace("{signed-in}", SIGNED)
         .replace("{signed}", "$${{ $SIGNED }}")
         .replace("{start}", START).replace("{pin}", pin).replace("{fetch}", FETCH).replace("{keep}", KEEP).replace("{within}", within).replace("{at}", path)
@@ -318,7 +320,7 @@ fn workflow(path: str, systems: Vec<System>) -> str {
 
 priv const HEAD: str = r#"# Builds this app {where} in GitHub Actions and keeps the files with the run.
 #
-#   by hand   the Actions page, GitHub's phone app, or "gh workflow run build.yml"
+#   by hand   the Actions page, GitHub's phone app, or "gh workflow run marrowkit.yml"
 #   by a tag  "git tag v1.2.0 && git push origin v1.2.0": signed, and attached to a draft release
 #
 # How to set it up, each secret and how to make it: https://marrowkit.com/guides/github
@@ -327,9 +329,9 @@ priv const HEAD: str = r#"# Builds this app {where} in GitHub Actions and keeps 
 # repository marrow is fetched from, when that is private.
 {linux-secret}#
 # What differs from one app to another is said outside this file, in the repository's variables (Settings, Secrets and
-# variables, Actions, Variables), so that "./marrow workflow" can write it again:
+# variables, Actions, Variables), so that "marrow ci" can write it again:
 {runner}#   MARROW_UNSIGNED   true: a tag is released ad hoc, for whoever has no Developer ID
-# What an app has to do before it is built is a before-build hook in marrow.json. A line changed here is kept: "./marrow workflow"
+# What an app has to do before it is built is a before-build hook in marrow.json. A line changed here is kept: "marrow ci"
 # then writes nothing, and shows what it would change.
 #
 # Set that environment up BEFORE it holds a secret: Settings, Environments, release, "Deployment branches and tags",
@@ -420,6 +422,6 @@ priv const LAST_JOBS: str = r#"
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' {one-feed} | head -1)
-          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "v$version" --generate-notes {all}
+          gh release create "v$version" --repo "{releases}" --target "$GITHUB_SHA" --draft --title "v$version" --generate-notes {all}
 
 "#

@@ -1,0 +1,253 @@
+namespace marrow
+
+// Releases that go to people without MarrowKit Release: to GitHub, or to a server of the maker's own, as "updates" in marrow.json says. What
+// an app at MarrowKit Release is asked to do is done by the installed marrow, which knows the way there, and `hand_over` gives it on.
+//
+// GitHub is spoken to by gh, GitHub's own command, which has the person's sign-in: marrow holds no token and asks for none.
+
+/// Whether the app's releases are its maker's own to give, by GitHub or a server.
+priv fn by_itself(app: App) -> bool { if app.updates is .Some(u) { u.marrowkit.is_empty() } else { false } }
+
+/// The repository its releases are in, "" when they are not at GitHub.
+priv fn repository(app: App) -> str { if app.updates is .Some(u) { u.github.clone() } else { "" } }
+
+/// Gives a command to the installed marrow, whole, with the terminal, and ends as it ends.
+priv fn hand_over(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    // It hands back what it has never heard of.
+    if !env("MARROW_HANDED").is_empty() { fail Stop { why: "the installed marrow is older than this app's and does not know ${args[0]}", code: 2, next: "marrow update" } }
+    if capture(["sh", "-c", "command -v marrow"], "").trim().is_empty() {
+        fail Stop { why: "marrow ${args[0]} is the installed marrow's to do, and it is not on this machine", code: 2, next: "https://marrowkit.com/install says how to get it" }
+    }
+    // A program that Blood starts reads nothing of the terminal by itself.
+    let words: Vec<str> = if std.sys.Stdio.is_tty(0) { ["sh", "-c", "exec \"$$@\" < /dev/tty", "sh"] } else { [] }
+    for w in ["/usr/bin/env", "MARROW_HANDED=1", "marrow"] { words.push(w.clone()) }
+    for a in args { words.push(a.clone()) }
+    let cmd = command(words, "")
+    cmd.stdout = std.sys.Stream.Inherit
+    cmd.stderr = std.sys.Stream.Inherit
+    try { let _ = std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { path, .. } => fail Stop { why: "${path} could not be started" },
+        // It has said why itself.
+        std.sys.Nonzero { output } => fail Stop { why: "", code: match output.status { .Code { code } => code, .Signal { number } => 128 + number, .Unknown => 1 } },
+    }
+}
+
+/// Whether a program ended well. Nothing of it is printed.
+priv fn works(words: Vec<str>) -> bool needs { std.sys.Process } {
+    try { let _ = std.sys.Process.run(command(words, ""))?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+}
+
+/// Stops unless gh is there, signed in, and sees the repository.
+priv fn gh_ready(repo: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
+    if !works(["gh", "--version"]) { fail Stop { why: "releases at GitHub are made with gh, GitHub's own command, and it is not on this machine", code: 2, next: "get it from https://cli.github.com, then: gh auth login" } }
+    if !works(["gh", "auth", "status"]) { fail Stop { why: "gh, GitHub's own command, is not signed in", code: 3, next: "gh auth login" } }
+    let seen = capture(["gh", "repo", "view", repo.clone(), "--json", "visibility", "--jq", ".visibility"], "").trim().clone()
+    if seen.is_empty() { fail Stop { why: "gh sees no repository $repo at GitHub, which \"updates\" in marrow.json names", code: 2, next: "gh repo view $repo, which says why" } }
+    if seen != "PUBLIC" { say("$repo is not public: people cannot download from it, and installed copies find no update there.") }
+}
+
+/// A release at GitHub, as far as marrow asks.
+priv struct AtGitHub { draft: bool, url: str }
+
+priv fn release_at(repo: str, tag: str) -> Option<AtGitHub> needs { std.sys.Process } {
+    let said = capture(["gh", "release", "view", tag.clone(), "--repo", repo.clone(), "--json", "isDraft,url", "--jq", r#""\(.isDraft) \(.url)""#], "").trim().split(" ")
+    if said.len() == 2 { .Some(AtGitHub { draft: said[0] == "true", url: said[1].clone() }) } else { .None }
+}
+
+/// What a release gives to people, in the order it is to be put there: the feed last, as it names the others.
+priv fn given_files(app: App, c: Ctx, f: Facts) -> Vec<str> needs { std.sys.Fs } {
+    let made = release_files(app, f)
+    let all: Vec<str> = made.slice(0, 3).map(|n| n.clone())
+    for n in STEPS { for end in [".sig", ""] { all.push("${step_name(app, f, n)}$end") } }
+    all.push("${made[3]}.sig")
+    all.push(made[3].clone())
+    all.filter(|n| exists("${c.dist}/$n"))
+}
+
+/// release: builds and signs the app, then gives it where "updates" says. At GitHub it is a draft, which a person publishes there; for a
+/// server of their own the files are named. `--draft` stops at the signed files.
+priv fn release(given: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let c = context(args)?
+    if args.len() > 1 && !args[1].starts_with("--") {
+        fail Stop { why: "builds are kept by their numbers at MarrowKit Release alone: here a release is built of what is in this folder", code: 2, next: "marrow release" }
+    }
+    require_system(given, c)?
+    require_buildable(c)?
+    check(given, c)?
+    let (repo, tag, draft) = (repository(given), "v${c.version}", args.contains("--draft"))
+    let there: Option<AtGitHub> = .None
+    if !repo.is_empty() {
+        if channel_of(args) != "latest" { fail Stop { why: "installed copies read GitHub's latest release alone, so an app there has one channel", code: 2, next: "marrow release, with no --channel" } }
+        if !draft {
+            gh_ready(repo)?
+            there = release_at(repo, tag)
+            if there is .Some(r) && !r.draft { fail Stop { why: "$tag is released already: ${r.url}", code: 2, next: "a higher version in package.blood, then marrow release" } }
+        }
+    }
+    let app = if by_key(c) { with_own_key(given, c)? } else { given.clone() }
+    c = context(args)?
+    let plan = plan_for(app, c, "build")?
+    let asked = args.contains("--ad-hoc") || flag_value(args, "--key") == "-"
+    if plan.who == "-" && !asked {
+        if by_key(c) { usable(app, "-")? }
+        fail Stop { why: "a release is signed for other people's Macs, and there is no Developer ID Application to sign with", code: 2, next: "marrow doctor, which says how to get one; marrow build makes the app for this Mac" }
+    }
+    if !by_key(c) && plan.who != "-" && plan.check == .None && !draft && !args.contains("--no-timestamp") {
+        fail Stop { why: "a release is checked by Apple's notary, and there is nothing to ask it with: macOS would refuse the app when downloaded", code: 2, next: "marrow doctor, which says what Apple is asked with" }
+    }
+    keep_launcher(c)?
+    let keys = take_keys(c, plan)?
+    defer { close_keys(keys.folder) }
+    c = keys.c.clone()
+    build_all(app, c, keys.who, keys.profile)?
+    let f = facts(app, c)
+    let files = given_files(app, c, f)
+    say("")
+    let (page, next) = ("", "")
+    if draft {
+        next = "Given to nobody: marrow release gives it."
+    } else if !repo.is_empty() {
+        let words: Vec<str> = ["gh", "release"]
+        if there is .Some(_) {
+            // Another system's machine has made it, or this one before.
+            for w in ["upload", tag.clone(), "--repo", repo.clone(), "--clobber"] { words.push(w.clone()) }
+        } else {
+            for w in ["create", tag.clone(), "--repo", repo.clone(), "--draft", "--title", tag.clone()] { words.push(w.clone()) }
+            // The tag is put where the draft says when it is published; GitHub takes no commit it has not.
+            let commit = capture(["git", "rev-parse", "HEAD"], c.dir).trim().clone()
+            if !commit.is_empty() && works(["gh", "api", "--silent", "repos/$repo/commits/$commit"]) {
+                for w in ["--target", commit] { words.push(w.clone()) }
+            }
+            let notes = flag_value(args, "--notes")
+            if notes.is_empty() { words.push("--generate-notes") } else { for w in ["--notes-file", notes] { words.push(w.clone()) } }
+        }
+        for n in files { words.push("${c.dist}/$n") }
+        let _ = sh(words, c.dir)?
+        page = (release_at(repo, tag) ?? fail Stop { why: "GitHub took the files and shows no release $tag", code: 4, next: "gh release view $tag --repo $repo" }).url
+        next = "It is a draft, which nobody sees. Publish it there, as the latest release: $page"
+        if app.systems.len() > 1 { next = "$next\nFor ${std.text.join(app.systems.filter(|s| s != c.makes).map(|s| s.name().clone()), " and ")}: marrow release on such a machine first, which adds its files to the same draft." }
+    } else {
+        page = address(app)
+        say("Put these where $page serves them, in this order:")
+        for n in files { say("  ${c.dist}/$n") }
+        next = "Installed copies find the update once the last one, the feed, is there."
+    }
+    say(next)
+    if args.contains("--json") {
+        say("{\"ok\": true, \"release\": {\"to\": \"${if repo.is_empty() { "url" } else { "github" }}\", \"version\": ${quote(f.version)}, \"build\": ${quote(f.build)}, \"target\": \"${f.system.name()}-${f.arch}\", \"isDraft\": ${draft || !repo.is_empty()}, \"url\": ${quote(page)}, \"dist\": ${quote(c.dist)}, \"files\": ${std.json.encode(files)}}, \"next\": ${quote(next)}}")
+    }
+}
+
+/// Fetches the feed at `from` and its signature to `to`, and says whether both came. Nothing is believed of them yet.
+priv fn fetched(from: str, to: str) -> bool needs { std.sys.Process } {
+    let how = if from.starts_with("https://") { "=https" } else { "=http" }
+    ["", ".sig"].all(|end| works(["curl", "-fsSL", "--proto", how.clone(), "--max-time", "60", "--max-filesize", "1000000", "-o", "$to$end", "$from$end"]))
+}
+
+/// The feed at `path`, "" of anything that is none.
+priv fn feed_at(path: str) -> Option<updater.Feed> needs { std.sys.Fs } {
+    match updater.read_feed(read_or_empty(path)) { .Ok(f) => .Some(f), .Err(_) => .None }
+}
+
+/// A file named on the command line, from the app's folder.
+priv fn in_app(c: Ctx, path: str) -> str { if is_whole(path) { path.clone() } else { "${c.dir}/$path" } }
+
+/// rollback: takes back the build that people get, or the one that is named: writes a signed feed that has every installed copy of it go
+/// back to the release before, and gives it. At GitHub that release is found and made the latest again; elsewhere `--to` names its feed.
+///
+/// The feed served now is fetched from where installed copies read it, unless `--from` names it.
+priv fn rollback(app: App, c: Ctx, who: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    if by_key(c) { usable(app, who)? }
+    let (repo, name, work) = (repository(app), feed_name(app, facts(app, c)), "${c.dist}/.marrow/served")
+    let (to, from) = (flag_value(c.args, "--to"), flag_value(c.args, "--from"))
+    if repo.is_empty() && to.is_empty() {
+        fail Stop { why: "rollback needs --to <file>: the feed of the release to go back to, its .sig beside it", code: 2, next: "marrow rollback --to <the earlier release's $name>" }
+    }
+    if !repo.is_empty() { gh_ready(repo)? }
+    let _ = sh(["rm", "-rf", work.clone()], "")?
+    let _ = sh(["mkdir", "-p", work.clone()], "")?
+    if from.is_empty() {
+        from = "$work/$name"
+        if !fetched("${address(app)}$name", from) { fail Stop { why: "the feed that people get now cannot be read at ${address(app)}$name", code: 4, next: "the same command again, or with --from <that feed's file, its .sig beside it>" } }
+    } else { from = in_app(c, from) }
+    // For macOS on Linux the rule is the certificate itself.
+    let rule = if by_key(c) { known_by(app) } else if on_linux() { who.clone() } else { own_rule(app, c, who)? }
+    let served = own_feed(app, c, rule, from)?
+    let build = if c.args.len() > 1 && !c.args[1].starts_with("--") { c.args[1].clone() } else { served.build.clone() }
+    let tag = ""
+    if to.is_empty() {
+        // The release next below it: each has its feed among its files.
+        let best = 0u64
+        for t in capture(["gh", "release", "list", "--repo", repo.clone(), "--exclude-drafts", "--exclude-pre-releases", "--limit", "20", "--json", "tagName", "--jq", ".[].tagName"], "").trim().lines() {
+            let at = "$work/$t"
+            if !is_alphanumeric(t, "-_.") || !works(["gh", "release", "download", t.clone(), "--repo", repo.clone(), "--dir", at.clone(), "--pattern", name.clone(), "--pattern", "$name.sig"]) { continue }
+            let .Some(f) = feed_at("$at/$name") else { continue }
+            if number(f.build) > best && number(f.build) < number(build) && !served.withdrawn.contains(f.build) {
+                best = number(f.build)
+                tag = t.clone()
+                to = "$at/$name"
+            }
+        }
+        if to.is_empty() { fail Stop { why: "$repo has no release before build $build to go back to", code: 2, next: "gh release list --repo $repo" } }
+    } else { to = in_app(c, to) }
+    let f = match taken_back(own_feed(app, c, rule, to)?, served, [build.clone()], now()) {
+        .Ok(f) => f,
+        .Err(why) => fail Stop { why, code: 2 },
+    }
+    if !tag.is_empty() && !c.args.contains("--yes") {
+        let what = "Take back build $build and give ${f.version} (${f.build}) to everyone"
+        if !someone(c.args) { fail Stop { why: "$what: a person confirms that", code: 5, next: "marrow rollback --yes" } }
+        if !yes("$what?")? { fail Stop { why: "nothing was taken back", code: 2 } }
+    }
+    issue(app, c, who, f, "${c.dist}/${name}")?
+    if tag.is_empty() {
+        say("Serve $name and $name.sig, from ${c.dist}, in place of the ones there, and keep serving:")
+        for x in f.files { say("  ${x.url}") }
+        say("Copies of build ${std.text.join(f.withdrawn, ", ")} then go back to ${f.version} (${f.build}).")
+    } else {
+        let _ = sh(["gh", "release", "upload", tag.clone(), "--repo", repo.clone(), "--clobber", "${c.dist}/$name.sig", "${c.dist}/$name"], "")?
+        let _ = sh(["gh", "release", "edit", tag.clone(), "--repo", repo.clone(), "--latest"], "")?
+        say("$tag is the latest release again: copies of build ${std.text.join(f.withdrawn, ", ")} go back to ${f.version} (${f.build}).")
+        if app.systems.len() > 1 { say("That is for ${c.makes.name()}. On a machine of each other system: marrow rollback <its build>, for copies there to go back too.") }
+    }
+    if c.args.contains("--json") {
+        say("{\"ok\": true, \"release\": {\"build\": ${quote(build)}}, \"serves\": {\"version\": ${quote(f.version)}, \"build\": ${quote(f.build)}}, \"isGiven\": ${!tag.is_empty()}, \"dist\": ${quote(c.dist)}, \"files\": [${quote("$name.sig")}, ${quote(name)}]}")
+    }
+}
+
+/// status: the app, who is signed in, the newest releases at GitHub, and what installed copies read now, for each system.
+priv fn status(app: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    let c = context(args)?
+    if args.len() > 1 && !args[1].starts_with("--") { fail Stop { why: "builds are kept by their numbers at MarrowKit Release alone", code: 2, next: "marrow status" } }
+    let repo = repository(app)
+    let (who, list) = ("", "")
+    if !repo.is_empty() {
+        who = capture(["gh", "api", "user", "--jq", ".login"], "").trim().clone()
+        list = capture(["gh", "release", "list", "--repo", repo.clone(), "--limit", "5", "--json", "tagName,isDraft,isLatest,publishedAt", "--jq", r#".[] | "\(.tagName) \(if .isDraft then "draft" elif .isLatest then "latest" else "-" end) \(.publishedAt // "-")""#], "").trim().clone()
+    }
+    let work = "${c.dist}/.marrow/served"
+    let _ = capture(["mkdir", "-p", work.clone()], "")
+    let serves: Vec<(str, updater.Feed)> = []
+    for s in app.systems {
+        let archs: Vec<str> = match s { .Mac => ["arm64"], .Linux => ["x64", "arm64"], .Windows => ["x64"] }
+        for arch in archs {
+            let name = "${channel_of(args)}-${s.name()}-$arch.json"
+            if fetched("${address(app)}$name", "$work/$name") && feed_at("$work/$name") is .Some(f) { serves.push(("${s.name()}-$arch", f)) }
+        }
+    }
+    let releases = if list.is_empty() { [] } else { list.lines().map(|l| l.split(" ")) }
+    if args.contains("--json") {
+        let out = releases.map(|r| "{\"tag\": ${quote(r[0])}, \"isDraft\": ${r[1] == "draft"}, \"isLatest\": ${r[1] == "latest"}, \"publishedAt\": ${if r[1] == "draft" { "null" } else { quote(r[2]) }}}")
+        let read = serves.map(|s| "{\"target\": ${quote(s.0)}, \"version\": ${quote(s.1.version)}, \"build\": ${quote(s.1.build)}, \"rollout\": ${s.1.rollout}}")
+        return say("{\"ok\": true, \"app\": {\"id\": ${quote(app.id)}, \"name\": ${quote(app.name)}, \"version\": ${quote(c.version)}}, \"updates\": ${quote(address(app))}, \"account\": ${if who.is_empty() { "null" } else { quote(who) }}, \"releases\": [${std.text.join(out, ", ")}], \"serves\": [${std.text.join(read, ", ")}]}")
+    }
+    say("${app.name} (${app.id}) ${c.version}")
+    if repo.is_empty() { say("updates from ${address(app)}") } else {
+        say("updates from GitHub, $repo")
+        say(if who.is_empty() { "gh is not signed in, or not on this machine: gh auth login" } else { "signed in there as $who" })
+    }
+    if !releases.is_empty() { say("\nreleases:") }
+    for r in releases { say("  ${r[0]}${if r[1] == "-" { "" } else { ", ${r[1]}" }}${if r[1] == "draft" { "" } else { ", ${r[2]}" }}") }
+    say(if serves.is_empty() { "\nInstalled copies find no update: nothing is served yet." } else { "\ninstalled copies get:" })
+    for (target, f) in serves { say("  $target: ${f.version} (${f.build})${if f.rollout < 100 { ", ${f.rollout} in a hundred of them" } else { "" }}") }
+}
