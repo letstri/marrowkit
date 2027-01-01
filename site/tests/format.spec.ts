@@ -14,6 +14,9 @@ const cases: Record<string, [string, string]> = {
   "a closure opens after its parameters, a statement a line": [
     'v.row("line", ui.Box { gap: 8.0, w: .Fill }) { mut v => v.text("name", task.title.clone()); v.spacer("gap", .Fill, .Hug) }',
     'v.row("line", ui.Box { gap: 8.0, w: .Fill }) { mut v =>\n    v.text("name", task.title.clone());\n    v.spacer("gap", .Fill, .Hug)\n}'],
+  "a closure of two parameters keeps them on its line": [
+    'card(mut v, "people", t, title: "People", about: "Who may open the folder", wide: true) { mut v, _w => labelled(mut v, "who", "Name", t) { mut v => field(mut v, "who", t) } }',
+    'card(\n    mut v,\n    "people",\n    t,\n    title: "People",\n    about: "Who may open the folder",\n    wide: true\n) { mut v, _w =>\n    labelled(mut v, "who", "Name", t) { mut v => field(mut v, "who", t) }\n}'],
   "if and its elses open together": [
     'let kind = if chosen.is_empty() { Kind.Nothing } else if chosen.len() == 1 { Kind.One } else { Kind.Many }',
     'let kind = if chosen.is_empty() {\n    Kind.Nothing\n} else if chosen.len() == 1 {\n    Kind.One\n} else {\n    Kind.Many\n}'],

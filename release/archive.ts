@@ -19,7 +19,7 @@ const read = (path: string) => readFileSync(join(root, path), "utf8")
 /** The packages an app may take, in the order it takes them: Blood's that the kit is made with, then MarrowKit's. */
 const PACKAGES = ["motion", "md", ...LAYERED.filter((n) => n !== "prim" && n !== "testing" && n !== "snap"), "prim", "testing", "snap"]
 /** Those the kit and MarrowKit's own proofs stand on, which are not offered in the list. */
-const UNLISTED = ["edit", "snap"]
+const UNLISTED = ["edit", "snap", "prim_app"]
 /** What an app lets a package reach, as all/package.blood has it. */
 const caps = (name: string) => new RegExp(`name: "${name}"[^\\n]*caps: \\[([^\\]]*)\\]`).exec(read("all/package.blood"))?.[1].replace(/[. ]/g, "") || "-"
 
