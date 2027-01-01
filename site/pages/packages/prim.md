@@ -14,30 +14,33 @@ The components are made on it, so an app that has them has it. Most apps call no
 
 ## The first control
 
-`prim` works in a window whose loop shows it every frame. The components' `run` is such a loop, so begin in an app that has a component: [Add components](/start/components) makes one.
+Three buttons that act as one. Put this in `main.blood`, in place of what is there:
 
-There, this function draws three plain buttons that act as one control. Put it in `app.blood`:
-
-```blood file=examples/small/sizes.blood region=sizes
+```blood file=examples/first/prim.blood name=main.blood
 ```
 
-`Size.Pick { i }` is what a press sends. In your app it is one more line of your own `Msg`, and `ui.View<Size>` is `ui.View<Msg>`:
-
-```blood file=examples/small/sizes.blood region=Size
+```sh typed=once
+blood run
 ```
 
-Call the function from your `draw`, as `sizes(a.size, mut v)`, and let `update` keep the number a press sends. Then `blood run`. Tab stops at the three buttons once, on the one that is picked. Left and Right pick another. A second Tab leaves all three.
+A window opens with Small, Medium and Large. Press Tab: a ring stands round Medium, the one that is picked. Left and Right pick another, and the ring goes with it.
 
 ## What the lines mean
 
 New to Blood? [Reading Blood](/start/blood) has every sign on one page.
 
-- `v` is the view: what the window shows is put into it. `mut v` means the function may change it.
-- `v.row("sizes", ui.Box { gap: 8.0 }) { mut v => … }` is a row. `"sizes"` is its name among what stands beside it, `ui.Box` its gaps and size, and the braces hold what is in the row.
-- A call of `prim` speaks of what was drawn just before it. `prim.group(mut v)` stands first in the row, and says that the row is one group: one Tab stop.
-- `for i in 0..names.len()` counts from 0 to 2. `v.button(name, words, message)` is a plain button of Blood's own `ui`.
+- `namespace sizes` is the app's name, the one `marrow new` was given. In an app of your own, keep the line you have.
+- `Msg` is what the window can be told. `Pick(u64)` is yours: the number of a size. `Prim(prim.RootMsg)` carries what `prim` tells itself, such as that Tab was pressed.
+- `impl prim.Rooted for Msg` is how `prim` makes that second kind and knows it again. It is the same four lines in every app.
+- `draw` gets the state, here the number that is picked, and the view `v`. `v.row("sizes", ui.Box { … }) { mut v => … }` is a row: its name, its gaps, and in the braces what is in it.
+- A call of `prim` speaks of what was drawn just before it. `prim.group(mut v)` stands first in the row, and makes the row one group: one Tab stop.
+- `v.button(name, words, message)` is a plain button of Blood's own `ui`.
 - `prim.current(mut v)` marks the button that is picked. Tab arrives on it.
-- `prim.select_on_arrows(mut v, i, names.len(), .Both, { to => Size.Pick { i: to } })` has the arrows pick. The button is number `i` of three, `.Both` is the arrows across and down, and the braces make your message of the number an arrow leads to.
+- `prim.select_on_arrows(mut v, i, names.len(), .Both, { to => Msg.Pick(to) })` has the arrows pick. The button is number `i` of three, `.Both` is the arrows across and down, and the braces make your message of the number an arrow leads to.
+- `update` gets each message of yours and changes the state.
+- `prim.run` opens the window: its title, width, height, the first state, and the two functions.
+
+In an app with [components](/start/components) the components' own `run` does what `prim.run` does here, with a theme. There only the function that draws is new.
 
 ## Groups: one Tab stop, arrows inside
 

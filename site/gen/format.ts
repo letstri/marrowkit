@@ -106,7 +106,8 @@ function parse(all: Tok[]): Item[] {
       if (t.s === "match" && t.kind === "word") wants = "match"
       els.push(t)
       at++
-      if (t.s === "=>" && close === "}" && !arms && !out.length && !params.length) { params = els; els = [] }
+      // What a comma before the arrow ended was a parameter: `{ mut v, _w => … }`.
+      if (t.s === "=>" && close === "}" && !arms && !params.length && out.every((x) => !x.note && word(x.els.at(-1)!, ","))) { params = [...out.flatMap((x) => x.els), ...els]; els = []; out.length = 0 }
       else if ((t.s === "," && !angle && close) || t.s === ";") end()
       if (at === before) throw new Odd("stuck")
       before = at
