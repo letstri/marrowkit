@@ -5,18 +5,33 @@ section: Native
 order: 54
 ---
 
+Each example asks `a.system`, the system in your app's state: [Native](/system#ask-from-a-button) puts it there.
+
+## Keep one, and read it
+
+A secret is a text with a name. Keep it:
+
 ```blood file=examples/everything/calls.blood region=keep_token
 ```
+
+Read it back, also the next time the app runs:
 
 ```blood file=examples/everything/calls.blood region=read_token
 ```
 
-`drop_secret` removes it. Whatever you asked, the answer is in `system.secret_answer` while your message is in `update`:
+`Msg.Token` is the message to send when there is an answer. And remove it:
+
+```blood file=examples/everything/calls.blood line="fn drop_token"
+```
+
+## The answer
+
+Whatever you asked, the answer is in `system.secret_answer` while your message is in `update`:
 
 ```blood file=examples/everything/system.blood region=secret
 ```
 
-Handle every answer:
+`Is` has the text, `Kept` and `Dropped` say that it was done, and `Absent` that there is no such secret. Three more need something of you:
 
 | Answer | What to do |
 |---|---|
@@ -30,7 +45,7 @@ Only text is kept. Turn bytes into Base64 first. The answer prints as "Is", with
 
 {{include docs/NATIVE.md#Secrets}}
 
-## Without a window
+## Read one without a window
 
 A program with no window makes one turn itself, and the answer is there:
 

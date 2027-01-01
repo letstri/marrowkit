@@ -32,7 +32,7 @@ const LONG = "The line is long because Blood has no package registry yet: copy i
 export const map = /^priv const MAP: str = r#"([\s\S]*?)"#$/m.exec(read("marrow/map.blood"))![1].trim()
 
 /** What makes an app to try a library in, where a reader has none: the folder is named as the page's first program is. */
-const START: Record<string, string> = { async: "blood new weather", router: "blood new screens", form: "blood new join", updater: "blood new updates", hotkeys: "marrow new mail --bare", testing: "marrow new counter --bare", prim: "marrow new sizes --bare" }
+const START: Record<string, string> = { async: "blood new weather", router: "blood new screens", form: "blood new join", updater: "blood new updates", native: "blood new about", hotkeys: "marrow new mail --bare", testing: "marrow new counter --bare", prim: "marrow new sizes --bare" }
 const start = (name: string) => {
   const line = START[name]
   if (!line) return ""

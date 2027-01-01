@@ -5,6 +5,8 @@ section: Native
 order: 55
 ---
 
+Each example asks `a.system`, the system in your app's state: [Native](/system#ask-from-a-button) puts it there.
+
 ## Choose files to open
 
 ```blood file=examples/everything/calls.blood region=ask_for_notes
@@ -26,7 +28,7 @@ You get the path and write the file yourself.
 
 Give the window `drops: true`. `update` then hears `Dropped` with the paths and where in the window they were let go.
 
-## A file in other hands
+## Show, open or throw away a file
 
 ```blood file=examples/everything/calls.blood region=with_a_file
 ```
@@ -36,14 +38,16 @@ The first shows it in Finder, the second opens it as a double click would. `tras
 ```blood file=examples/everything/calls.blood region=throw_away
 ```
 
-A web address opens in the browser. Any other kind of address is refused:
+## Open a web address
+
+It opens in the browser. Any other kind of address is refused:
 
 ```blood file=examples/everything/calls.blood region=read_more
 ```
 
-## The clipboard
+## Copy and paste files and pictures
 
-`ui` has text. Files and pictures are here:
+Blood's `ui` copies and pastes text. Files and pictures are here:
 
 ```blood file=examples/everything/calls.blood region=copy_it
 ```

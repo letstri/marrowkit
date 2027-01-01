@@ -5,6 +5,10 @@ section: Native
 order: 52
 ---
 
+Each example asks `a.system`, the system in your app's state: [Native](/system#ask-from-a-button) puts it there.
+
+## The items
+
 An item has a title, a shortcut and the message it sends. One with a `depth` belongs to the submenu above it:
 
 ```blood file=examples/everything/calls.blood region=things
@@ -19,7 +23,7 @@ Your menus stand between the ones every Mac app has: the app's own, Edit with Co
 
 Keys the window has too come from its one table: `hotkeys.text(a.keys.of(action))` is the form a menu takes. See [Shortcuts](/packages/hotkeys).
 
-## Two menus under the pointer
+## A menu under the pointer
 
 The components have a [context menu](/components/context-menu): it looks like your app and works on every system. It is the one to use.
 
@@ -30,7 +34,9 @@ The components have a [context menu](/components/context-menu): it looks like yo
 
 One message comes: the item's, or `closed` when nothing was chosen.
 
-## The tray
+## An icon by the clock
+
+The tray is the row of small icons by the clock. Yours opens a menu of the same items:
 
 ```blood file=examples/everything/calls.blood region=show_tray
 ```

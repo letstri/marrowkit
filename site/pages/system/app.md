@@ -5,7 +5,9 @@ section: Native
 order: 56
 ---
 
-## One copy
+Each example asks `a.system`, the system in your app's state: [Native](/system#ask-from-a-button) puts it there.
+
+## One copy at a time
 
 `native.first(ID)`, first in `main`, is false when the app runs already. What this copy was opened with has then been handed over, and it ends:
 
@@ -14,7 +16,7 @@ order: 56
 
 The one that runs hears `Opened`.
 
-## Files and links that open it
+## Files and links that open the app
 
 Say in `marrow.json` which the app opens. `marrow` tells the system:
 
@@ -32,6 +34,8 @@ Each comes as `Opened`, with `files` and `links`, whether the app ran before or 
 
 ## Keep the computer awake
 
+Ask while a long piece of work runs, and give it back when the work is done:
+
 ```blood file=examples/everything/calls.blood region=export_film
 ```
 
@@ -41,6 +45,8 @@ Each comes as `Opened`, with `files` and `links`, whether the app ran before or 
 The reason is shown to a person who asks what keeps it awake. `update` hears `Slept` and `Woke` when it sleeps all the same.
 
 ## A shortcut from anywhere
+
+Keys, and the message they send:
 
 ```blood file=examples/everything/calls.blood region=from_anywhere
 ```
