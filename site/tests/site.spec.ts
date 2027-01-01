@@ -573,3 +573,19 @@ test("an address that moved leads to where its page is now", async () => {
   const { redirects } = JSON.parse(readFileSync(join(import.meta.dirname, "../vercel.json"), "utf8")) as { redirects: { source: string; destination: string }[] }
   for (const from of ["/start", "/cloud", "/guides/state", "/guides/signing"]) expect(paths, from).toContain(redirects.find((r) => r.source === from)?.destination)
 })
+
+test("the list of a page's headings marks the one being read", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await page.goto("/packages/form", { waitUntil: "load" })
+  const [links, now] = [page.locator(".toc ul").first().locator("a"), page.locator(".toc [aria-current=location]")]
+  const words = await links.allTextContents()
+  await expect(now).toHaveText(words[0])
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  await expect(now).toHaveText(words.at(-1)!)
+  await page.evaluate(() => scrollTo(0, 0))
+  await expect(now).toHaveText(words[0])
+  for (const i of [3, 1, words.length - 2]) {
+    await links.nth(i).click()
+    await expect(now).toHaveText(words[i])
+  }
+})
