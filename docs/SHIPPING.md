@@ -93,6 +93,8 @@ is needed.
 ./marrow release --draft   # dist/Notes-0.1.0-x64.AppImage, .deb, SHA256SUMS-linux-x64.txt, the feed and its .sig; without --draft it is given too
 ```
 
+For an app that does not update itself, with no `updates` in `marrow.json`, it is `./marrow build`, and there is no key.
+
 **Two files.** An **AppImage**: one file that runs where it is put, on any distribution, with no right to install anything, and the one kind
 that can take its own next version. A **.deb**: for Debian, Ubuntu and what is made of them the way a system knows, with
 the menu, the icon and the documents, and removed by the system. It runs no script as it is installed, and never updates

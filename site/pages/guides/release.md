@@ -32,10 +32,10 @@ You need a certificate named Developer ID Application: in Xcode, Settings, Accou
 xcrun notarytool store-credentials notes-notary
 ```
 
-## 2. Release a version
+## 2. Build a version
 
 ```sh typed=once
-marrow release --draft --profile notes-notary
+marrow build --profile notes-notary
 ```
 
 This builds the app, signs it with that certificate, sends it to Apple, waits for the answer and packs it. `dist/Notes-0.1.0-arm64.dmg` now opens on any Mac with Apple silicon and macOS {{figure macos}} or newer.
@@ -50,7 +50,7 @@ The disk image is one file: any website will do. Or say once, in [`marrow.json`]
 | `"updates": { "github": "owner/repository" }` | signs it here and makes a draft release on GitHub: nobody sees it until you publish it there |
 | `"updates": { "url": "https://example.com/notes/" }` | signs it here and names the files to put on your server |
 
-Then a version is one command, with no `--draft`:
+Then a version is one command, which builds it too:
 
 ```sh typed=once
 marrow release --profile notes-notary
