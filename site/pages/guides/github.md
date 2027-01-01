@@ -7,15 +7,17 @@ order: 11
 
 {{release}}
 
-## The command
+## 1. Say where versions go
 
-Say in `marrow.json` that versions are given out at GitHub. The repository has to be public: installed copies read their updates from it.
+One line in `marrow.json`, the file in your app's folder that describes it. The repository has to be public: installed copies read their updates from it.
 
 ```json typed=once
 "updates": { "github": "OWNER/REPOSITORY" }
 ```
 
-Then, in your app's folder:
+## 2. Have the workflow written
+
+In your app's folder:
 
 ```sh typed=once
 marrow ci
@@ -23,13 +25,28 @@ marrow ci
 
 It writes `.github/workflows/marrowkit.yml` and the script it needs. Commit and push them.
 
-## The first build
+## 3. The first build
+
+It needs [GitHub's own command](https://cli.github.com), `gh`, signed in once with `gh auth login`.
 
 {{include docs/GITHUB.md#The first build}}
 
-## The secrets
+## 4. The secrets
+
+With these in the repository a build is signed as yours, and opens on any Mac with no warning.
 
 {{include docs/GITHUB.md#The secrets}}
+
+## 5. A version
+
+Raise `version` in `package.blood`, commit, and push a tag:
+
+```sh typed=once
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+GitHub builds and signs it, and makes a draft release. Publish it on its page, and people have it.
 
 ## Updates
 

@@ -5,4 +5,6 @@ section: Start
 order: 2
 ---
 
+Choose one and run its line. Then `cd my-app` and `blood run` open it.
+
 {{templates}}

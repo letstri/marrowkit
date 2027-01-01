@@ -29,16 +29,16 @@ Run it again whenever you want one more. A file you have changed is never writte
 
 The field keeps what is typed in it: `r.value` reads it by the field's key, and `r.set` empties it once the note is added. Every component that holds something does so, until your app gives it a `value` of its own.
 
-A button takes a message, or `.None` when it cannot be pressed. `t` is the theme, all the colours in one value, yours to change: [Colours and themes](/components/theme).
+A button takes a message, or `.None` when it cannot be pressed. `t` is the theme, all the colours in one value, yours to change: [Colours and sizes](/components/theme).
 
 ## Run it with the kit
 
-`main.blood` becomes one call. `run` opens the window and runs the loop:
+The components together are the kit. `main.blood` becomes one call of its `run`, which opens the window and calls `draw` and `update` from then on:
 
 ```blood file=examples/path/3-components/main.blood line="pub fn main" to="}"
 ```
 
-`draw` now gets the theme, `t`, and the kit's root, `r`, which holds what the components keep and what is open over the page. `update` gets `r` too.
+`draw` now gets the theme, `t`, and the components' root, `r`, which holds what the components keep and what is open over the page. `update` gets `r` too.
 
 The components send their own messages. Give them one variant of `Msg` to travel in; you write this once:
 
@@ -73,11 +73,13 @@ A component is put together from its parts, and each part holds what you draw in
 ```blood file=examples/path/3-components/app.blood line="if r.answer(" to="}"
 ```
 
-Escape and a press outside close whichever is open; nothing lists them.
-
-{{files 3-components}}
+Escape and a press outside close whichever is open: you write nothing for that.
 
 ## Run it
+
+What the window shows moves to a file of its own, `app.blood`. Put both in the app's folder, `main.blood` in place of the old one:
+
+{{files 3-components}}
 
 ```sh typed=step
 blood run

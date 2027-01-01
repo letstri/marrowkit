@@ -1,3 +1,4 @@
+import { format } from "./format.ts"
 import { fileOf } from "../../release/home.ts"
 import { ADD } from "./layers.ts"
 import { dedent, items, region, type Item } from "./blood.ts"
@@ -208,7 +209,8 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       blocks.push({ prose: `${given.length ? `${given.map((n) => "`" + n + "`").join(given.length > 2 ? ", " : " and ").replace(/, (`\w+`)$/, " and $1")} ${given.length > 1 ? "are" : "is"} what \`draw\` is given: ${given.map((n) => ({ v: "the view", r: "the components' root", t: "the theme" })[n]).join(given.length > 2 ? ", " : " and ").replace(/, ([\w' ]+)$/, " and $1")}. ` : ""}${own ? `\`${own}\` stands for a message of your own app. ` : ""}[The smallest app](/components#the-smallest-app) is a whole program to put it in, and [Reading Blood](/start/blood) has the signs of the language.` })
       const means = small ? meaning(small, kit) : []
       if (means.length) blocks.push(h("What each part is"), { prose: `${least === small!.text + after(s.over) && !s.over ? "" : `Of the call of \`${small!.fn}\`:\n\n`}${means.join("\n")}` })
-      if (least !== s.body) blocks.push(h("All of the picture"), { prose: "What draws the picture above, whole:" }, { code: s.body, lang: "blood" })
+      // A long one is shut: the keys and the look come sooner.
+      if (least !== s.body) blocks.push(h("All of the picture"), ...(format(s.body).split("\n").length > 30 ? [{ code: s.body, lang: "blood", fold: "What draws the picture above, whole" }] : [{ prose: "What draws the picture above, whole:" }, { code: s.body, lang: "blood" }]))
       if (uses.has(name)) blocks.push(h("When your app keeps the value"), { code: uses.get(name)!, lang: "blood" })
       uses.delete(name)
       blocks.push(h("Keyboard"))
@@ -217,7 +219,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       // What of the theme its file reads, by the names the file itself uses.
       const reads = THEME.filter((f) => mine.some((i) => i.file === from) && new RegExp(`\\bt\\.${f.name}\\b`).test(read(from)))
       blocks.push(h("Style"), { prose: `Its look is ${file}, and nothing else: change a line there and every ${title.toLowerCase()} of your app follows. [Make it yours](/style) shows how.${main.length > 1 ? `\n\nIts parts, each a function of that file: ${main.map((m) => "`" + m.name + "`").join(", ")}.` : ""}${reads.length ? "\n\nWhat it reads from [the theme](/components/theme):" : ""}` })
-      if (reads.length) blocks.push({ table: { head: ["Of the theme", "What it is"], rows: reads.map((f): Cell[] => [{ code: f.name }, f.does]) }, label: "What it reads from the theme" })
+      if (reads.length) blocks.push({ table: { head: ["Of the theme", "What it is"], rows: reads.map((f): Cell[] => [{ code: f.name }, f.does.replaceAll("`", "")]) }, label: "What it reads from the theme" })
     } else blocks.push({ prose: `File: ${file}. It comes with every component that needs it.` })
     if (mine.length) blocks.push(h("Reference"), listed(mine.toSorted((a, b) => Number(b.name === s?.own) - Number(a.name === s?.own) || RANK[a.kind] - RANK[b.kind]), open))
     return { path: "/components/" + name, title, ...(CALLED[name] && { code: name.replaceAll("-", "_") }), line, section: groupOf(name), blocks, from }

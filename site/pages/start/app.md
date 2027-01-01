@@ -22,7 +22,7 @@ Until now the app ran from its folder. An application runs from anywhere, so it 
 
 ## Describe it
 
-`marrow.json` is the file `marrow` reads to build the app: its name, its bundle id and what goes inside. `marrow new` has already put one in your app's folder. Both files:
+`marrow.json` is the file `marrow` reads to build the app: its name, its `id`, the same as `ID` above, and what goes inside. `marrow new` has already put one in your app's folder. Copy both files over yours:
 
 {{files 8-pack}}
 

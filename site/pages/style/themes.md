@@ -13,29 +13,31 @@ order: 8.5
 
 `scheme_of` is a control for your settings: System, Light, Dark. Draw it at the width you want, and `run` hears it.
 
-```blood file=examples/tasks/gallery.blood line="scheme_of(mut v, "theme", 240.0, r, t)"
+```blood file=examples/tasks/gallery.blood name=app.blood line="scheme_of(mut v, "theme", 240.0, r, t)"
 ```
 
 The choice lasts until the app quits. To keep it, save `turn.scheme` once a turn, in the block `run_each` calls each turn:
 
-```blood file=docs/KIT.md line="let word = match turn.scheme" to="let _ = kept.save"
+```blood file=docs/KIT.md name=main.blood line="let word = match turn.scheme" to="let _ = kept.save"
 ```
 
 Read it at the next start, and give it to `run_each` as `scheme:`.
 
-```blood file=docs/KIT.md line="let was = match kept.read" to="}"
+```blood file=docs/KIT.md name=main.blood line="let was = match kept.read" to="}"
 ```
 
 ## Make your own
 
-Begin with one of the two and change what you want. Give `run` one for light and one for dark, as `light:` and `dark:` above.
+Begin with one of the two and change what you want:
 
-```blood file=docs/KIT.md line="fn day() -> Theme" to="fn night() -> Theme"
+```blood file=docs/KIT.md name=main.blood line="fn day() -> Theme" to="fn night() -> Theme"
 ```
+
+Give `run` or `run_each` one for light and one for dark, after its other arguments: `light: day(), dark: night()`.
 
 `theme_faults` says what in a theme cannot be read: words on every background they lie on, and the ring round what has the keyboard. Hold yours to it in a test:
 
-```blood file=docs/KIT.md line="for t in [day(), night()]"
+```blood file=docs/KIT.md name=app_tests.blood line="for t in [day(), night()]"
 ```
 
 Every value of a theme, a whole look written out, a font of its own and a look that changes while the app runs: [Colours and sizes](/components/theme).

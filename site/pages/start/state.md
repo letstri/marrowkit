@@ -6,14 +6,20 @@ order: 3
 step: yes
 ---
 
-An app is three things: what it holds, how that looks, and what changes it.
+An app is three things: what it holds, how that looks, and what changes it. Each is a few lines of `main.blood`.
+
+Every page from here goes the same way: first the parts, then the whole files to copy, and one command to run.
 
 ## What it holds
+
+A list of notes, empty at the start:
 
 ```blood file=examples/path/2-state/main.blood region=App
 ```
 
 ## What can happen
+
+One thing, for now: the button is pressed. Each thing that can happen is a message.
 
 ```blood file=examples/path/2-state/main.blood region=Msg
 ```
@@ -31,10 +37,14 @@ An app is three things: what it holds, how that looks, and what changes it.
 
 ## What changes it
 
+`update` gets each message and changes what the app holds:
+
 ```blood file=examples/path/2-state/main.blood line="fn update" until="pub fn main"
 ```
 
 ## Run it
+
+Put this in `main.blood`, in place of what is there. The marked lines are new:
 
 {{files 2-state}}
 

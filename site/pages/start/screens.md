@@ -34,7 +34,7 @@ marrow add textarea
 
 ## Go there and back
 
-The app keeps where it is:
+The app keeps where it is, and a message takes it to another screen or back:
 
 ```blood file=examples/path/6-screens/app.blood line="nav: route"
 ```
@@ -64,10 +64,12 @@ A component's value lives as long as its place on screen. Another note is anothe
 
 ## Run it
 
+`note.blood` is new, and `app.blood` and `main.blood` change. Copy each into the app's folder:
+
 {{files 6-screens}}
 
 ```sh typed=step
 blood run
 ```
 
-Open a note, write, press Cmd+[.
+Press Open beside a note, write in it, and press Cmd+[ to go back.

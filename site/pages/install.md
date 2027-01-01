@@ -6,19 +6,27 @@ order: 1
 step: yes
 ---
 
-You need a Mac with Apple silicon and macOS {{figure macos}} or newer, and so do the people you give a finished app to. On Windows the line of step 1 is `irm https://marrowkit.com/install.ps1 | iex`, in PowerShell, and [this is what works](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows).
+Three steps, a few minutes. These pages are written on a Mac with Apple silicon and macOS {{figure macos}} or newer.
 
 ## 1. Install
+
+In a terminal:
 
 ```sh typed=once
 curl -fsSL https://marrowkit.com/install.sh | sh
 ```
 
-This puts `marrow`, MarrowKit's command, on your computer, once for all your apps. Apps are written in [Blood](https://blood-lang.org): if you do not have it, you are asked, and a yes gets it too. If Apple's tools are missing, it says the one line that gets them.
+On Windows, in PowerShell, where MarrowKit is young ([what works there](https://github.com/wannabespace/marrowkit/blob/main/docs/SHIPPING.md#windows)):
 
-`marrow` counts which commands are used. It sends no name, path or text of yours, and `export DO_NOT_TRACK=1` turns it off: [all it counts](/statistics).
+```sh typed=once
+irm https://marrowkit.com/install.ps1 | iex
+```
+
+This puts `marrow`, MarrowKit's command, on your computer, once for all your apps. Apps are written in [Blood](https://blood-lang.org), a language: if you do not have it, you are asked, and a yes gets it too. If Apple's tools are missing, it says the one line that gets them.
 
 Then open a new terminal.
+
+`marrow` counts which commands are used, and nothing of yours: [what it counts, and how to turn it off](/statistics).
 
 ## 2. Make the app
 
@@ -28,7 +36,9 @@ cd notes
 blood run
 ```
 
-It asks for the app's name and bundle id: press Enter twice for now. Then a window opens with a button in it. Cmd+Q closes it.
+`marrow new` asks two things, the app's name and its identifier: press Enter at each for now. `blood run` then opens a window with a button in it. Cmd+Q closes it.
+
+The folder `notes` holds:
 
 ```text typed=tree
 main.blood       the program
@@ -42,13 +52,15 @@ It is a git repository from the start. `package.lock`, `.gitignore` and `.gitatt
 
 Without `--bare` it starts from [a template](/templates) made of the components.
 
-## 3. Make it yours
+## 3. Write in it
 
-Put this in `main.blood`, in place of what is there. It is the least a window needs:
+Open `main.blood` in your editor and put this in place of what is there. It is the least a window needs:
 
 {{files 1-window}}
 
-Run it again with `blood run`: it says Hello.
+Run it again with `blood run`: the window says Hello.
+
+Next you [give it something to hold](/start/state). If Blood is new to you, [Reading Blood](/start/blood) first has all of it these pages use.
 
 ## When it does not work
 

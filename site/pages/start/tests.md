@@ -46,6 +46,8 @@ What has no screen is tested as any Blood code is:
 
 ## Run them
 
+One new file, beside the others in the app's folder:
+
 {{files 7-tests}}
 
 ```sh typed=step

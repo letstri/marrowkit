@@ -6,7 +6,7 @@ section: Libraries
 order: 28
 ---
 
-`marrow` is [installed once](/install#1-install). In an app's folder it runs that app's own `./marrow`, at the version the app keeps. The installed one [counts which commands are used](/statistics).
+`marrow` is [installed once](/install#1-install), for all your apps. Run it in an app's folder. The installed one [counts which commands are used](/statistics).
 
 ## Commands
 
@@ -16,13 +16,33 @@ order: 28
 
 `marrow.json` is a small file in your app's folder, beside `main.blood`. It says what your app is once people install it: its name, its icon, the systems it is for, and where it looks for updates. `marrow` reads it each time it builds. Your app itself never does.
 
-You do not write it from nothing: `marrow new` puts it in a new app, and `marrow new .` in one you have. To change something, add or change a line: an editor that knows JSON offers the fields and says what each does. Then `marrow doctor` says whether it is right, and names the line that is not.
+You do not write it from nothing: `marrow new` puts it in a new app, and `marrow new .` in one you have. To change something, add or change a line. Then `marrow doctor` says whether it is right, and names the line that is not.
 
-{{include docs/MARROW.md#The description}}
+`name` and `id` are needed; the rest may be left out:
+
+{{include docs/MARROW.md#An example}}
+
+### Where updates come from
+
+{{include docs/MARROW.md#Where updates come from}}
+
+### Patterns, hooks and entitlements
+
+{{include docs/MARROW.md#Patterns, hooks and entitlements}}
 
 ## Every field
 
 {{every field}}
+
+## How it runs
+
+{{include docs/MARROW.md#How it runs}}
+
+## Exit codes
+
+For a script that calls `marrow`:
+
+{{include docs/MARROW.md#Exit codes}}
 
 ## Limits
 

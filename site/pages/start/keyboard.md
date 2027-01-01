@@ -37,10 +37,14 @@ After a button is pressed, the keyboard returns to one place. In Notes that is t
 
 ## Say that the key is there
 
+Pointed at, the Add button names the keys. `hotkeys.label` writes one as the person's system does:
+
 ```blood file=examples/path/4-keyboard/app.blood line="tooltip(mut v"
 ```
 
 ## Run it
+
+Both files change. Copy each over yours:
 
 {{files 4-keyboard}}
 

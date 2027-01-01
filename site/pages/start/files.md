@@ -61,6 +61,8 @@ What has to be fetched before it can be shown is asked the same way, and [`suspe
 
 ## Run it
 
+`store.blood` is new, and the other two change. Copy each into the app's folder:
+
 {{files 5-files}}
 
 ```sh typed=step

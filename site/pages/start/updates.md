@@ -45,17 +45,22 @@ It looks 20 seconds after the app starts and every six hours (sooner again after
 
 ## Build it
 
+Copy these over yours, with your own address in `marrow.json`:
+
 {{files 9-updates}}
 
 ```sh typed=step
 marrow build
 ```
 
+The app in `dist` is the one of [Build the app](/start/app), and now it looks for the next version. [Release it](/release) as before.
+
 ## Send a version
 
 1. Raise `version` in `package.blood`.
 2. Run `marrow release`.
-3. With MarrowKit Release that is all: a few people first, if you like, [how](/release). On GitHub, publish the draft it made. With a server of yours, put the files it names in the folder there, over the old ones:
+
+With MarrowKit Release that is all, and it can go [to a few people first](/release#release-to-a-few-first). On GitHub, publish the draft it made. On a server of yours, put the files it names in the folder there, over the old ones:
 
 ```text typed=tree
 Notes-0.2.0-arm64.zip           the new version
