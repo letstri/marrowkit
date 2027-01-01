@@ -6,42 +6,76 @@ section: Libraries
 order: 24
 ---
 
-[Components](/components) bring this library. An app says which keys do what; this makes them work, writes them as the system does, and lets the person change them.
+An app should answer the keyboard: Command-K to search, Command-N for a new note. `hotkeys` has a key send a message. It also writes the key as the system writes it, and lets the person change it. An app with [components](/components) has this library already.
 
 {{add hotkeys}}
 
-## One key
+## The first key
 
-```blood file=examples/small/shortcuts.blood region=one
+A window that hears one key. Put this in `main.blood`, in place of what is there:
+
+```blood file=examples/first/hotkeys.blood name=main.blood
 ```
 
-`cmd` is Command on a Mac and Ctrl on Linux and Windows. For one or two keys this is all you need, and [the path](/start/keyboard) does it.
+```sh typed=once
+blood run
+```
 
-## A table
+A window opens and says "Hold Command or Ctrl, and press K". Do so, and it says "Search".
 
-With more of them, or once a menu and a button name them too, write them down once. A table is a function of your state:
+## What the lines mean
+
+New to Blood? [Reading Blood](/start/blood) has every sign on one page.
+
+- `namespace mail` is the app's name, the one `marrow new` was given. In an app of your own, keep the line you have.
+- A window is three things: a state, a function that draws it and a function that changes it. Here the state is one text, `said`.
+- `draw` gets the state and the view, `v`. `mut v` means it may change the view: it puts things in it. `v.label(said)` puts the text in the window.
+- `hotkeys.ch('k', cmd: true)` is a key: the character `k` with one more held. `cmd` is Command on a Mac and Ctrl on Linux and Windows.
+- `hotkeys.on(mut v, key, "Search")` has that key send a message, here the text `"Search"`. It works anywhere in the window.
+- `update` gets each message and changes the state. `move msg` means the message is handed over for good.
+- `provide { ui.WindowHost }` gives `main` the system's windows, and `ui.app.run` opens one: its title, width, height, the first state, and the two functions.
+
+For one or two keys this is all you need. [Keyboard and focus](/start/keyboard) does the same in an app with components.
+
+A field that is typed in keeps its letters. K is a letter there, and Command-K still searches.
+
+This small window hears the key that types `k`. On a keyboard whose K types another letter it needs one thing more: [Every keyboard](#every-keyboard).
+
+## Say that the key is there
+
+`hotkeys.label` writes keys as the system does: `⌘K` on a Mac, `Ctrl+K` on Linux and Windows.
+
+```blood file=examples/small/shortcuts.blood region=written
+```
+
+## More keys, in one table
+
+With more of them, or once a menu and a button name them too, write them down once. The messages get names of their own, and the state holds what the person changed:
 
 ```blood file=examples/small/shortcuts.blood region=table
 ```
 
-`Inbox` has two keys: G, and then I within a second. Bind the table where the window begins to draw:
+- `KeyMsg` is what can happen. `Keys { m: hotkeys.MapMsg }` carries the library's own messages.
+- `hotkeys.Map` is the person's own keys. It is empty until they change one.
+- `send: .Some(KeyMsg.Search)` is the message to send. `.None` is a key that does nothing for now.
+- `Inbox` has two keys: G, and then I within a second.
+
+Bind the table where the window begins to draw, in place of `hotkeys.on`:
 
 ```blood file=examples/small/shortcuts.blood region=bind
 ```
 
-And hand over what the keys say:
+The braces are a function handed to `bind`: it wraps a message of the library in one of yours. In `update`, hand such a message back:
 
 ```blood file=examples/small/shortcuts.blood region=update
 ```
 
-A field that is typed in keeps its letters: G is a letter there, and Command-K still searches.
-
-## Say that the key is there
+## A button that names its key
 
 ```blood file=examples/small/shortcuts.blood region=hint
 ```
 
-`hotkeys.label` writes any keys the same way: `⇧⌘K` on a Mac, `Ctrl+Shift+K` on Linux and Windows. A menu's row, a list's row and a command of [the palette](/components/command) take the keys themselves, as `shortcut: a.keys.of(action)`, and write them so.
+`a.keys.hint` is the key of an action as the person has it now. A menu's row, a list's row and a command of [the palette](/components/command) take the keys themselves, as `shortcut: a.keys.of(action)`, and write them so.
 
 ## Let the person change them
 
@@ -59,13 +93,17 @@ Section 61 of [examples/everything](https://github.com/wannabespace/marrowkit/tr
 
 ## Every keyboard
 
-On a Ukrainian keyboard the key of K types л. Blood's window hands an app that letter, and Command-K does nothing. With the kit's `run` you have nothing to do about it: Command-K is the key that the Mac's own menus call Command-K, on every layout, also when the person switches it while the app is open. That holds for every key your app binds, with `hotkeys` or with `v.key`.
+On a Ukrainian keyboard the key of K types л. Blood's window hands an app that letter, and Command-K does nothing. With the components' `run` you have nothing to do about it: Command-K is the key that the Mac's own menus call Command-K, on every layout, also when the person switches it while the app is open. That holds for every key your app binds, with `hotkeys` or with `v.key`.
 
-With a loop of your own, keep a `hotkeys.Layout`, let `main` provide `hotkeys.Keyboard`, and write one line in the loop, before the first key: `if layout.follow() { runner.invalidate(window) }`.
+A letter alone, as J, is heard from the key of J on such a keyboard too.
 
-A letter alone, as J, is heard from the key of J on such a keyboard too. In a loop of your own that takes `hotkeys.latin(mut v, layout)` as the last thing drawn.
+## Going further
 
-## Beside `native`
+### A loop of your own
+
+`ui.app.run`, as in the first example, and a loop you write yourself know nothing of layouts. In a loop of your own, keep a `hotkeys.Layout`, let `main` provide `hotkeys.Keyboard`, and write one line in the loop, before the first key: `if layout.follow() { runner.invalidate(window) }`. For a letter alone, call `hotkeys.latin(mut v, layout)` as the last thing drawn.
+
+### Beside `native`
 
 The menu bar and a shortcut from anywhere belong to [the system](/system), and take keys as text. `hotkeys.text(a.keys.of(action))` is that text: `shift+cmd+k`.
 
