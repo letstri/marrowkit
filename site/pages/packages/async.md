@@ -12,20 +12,19 @@ Say what is on screen: it is asked once, on a thread beside the window, and the 
 
 ## The first question
 
-What the app asks is an enum of your own, and so is what comes back:
+The weather in a city. The question is the city's name, the answer is what came back. One function asks, on a thread of its own:
 
-```blood file=examples/small/asks.blood region=questions
+```blood file=examples/small/first_ask.blood region=work
 ```
 
-One function answers, on a thread of its own:
+`job.command` runs a program and returns what it printed. What goes wrong is returned too, and shows in place of the answer.
 
-```blood file=examples/small/asks.blood region=work
+A view only reads. It never waits:
+
+```blood file=examples/small/first_ask.blood region=show
 ```
 
-`job.command` runs a program and returns what it printed. Where it says a number, read it:
-
-```blood file=examples/small/asks.blood region=degrees
-```
+What stands between the two is an `async.Cache<str, str>`: a question, and its answer. Any two types will do, such as `async.Cache<u64, Page>`. [In the loop](#in-the-loop) has where it lives, and how it is asked.
 
 ## Ask a server
 
@@ -53,6 +52,23 @@ A test answers for the server:
 ```blood file=examples/server/server.blood region=server_test
 ```
 
+## More than one question
+
+An app that asks for several things names them in an enum, and what comes back in another:
+
+```blood file=examples/small/asks.blood region=questions
+```
+
+The function answers each. `match` leaves none out:
+
+```blood file=examples/small/asks.blood region=work
+```
+
+```blood file=examples/small/asks.blood region=degrees
+```
+
+One cache then holds them all, and `stale` and `forget` reach any of them. Blood does not check that `Weather` is answered with `Degrees`: a test does. Where that matters more, give each its own cache and pool, as in the first question.
+
 ## In the loop
 
 The answers live in your state, `data: async.Cache<Want, Got> = async.Cache {}`. Say what is on the screen, every turn:
@@ -69,7 +85,7 @@ The pool is made before the loop, `let pool = async.Pool<Want, Got> {}`, and clo
 
 ## Show it
 
-A view only reads:
+The same view, with an enum:
 
 ```blood file=examples/small/asks.blood region=read
 ```
