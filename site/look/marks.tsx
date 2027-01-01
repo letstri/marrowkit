@@ -28,10 +28,10 @@ const MARKS = {
 
 export type MarkName = keyof typeof MARKS
 
-/** The brand: two posts, and between them the part that joins them. An m of three pieces, on a grid of 8, so at 16 points or a multiple of 8. */
-export const BrandMark = ({ size = 16 }: { size?: number }) => (
-  <svg viewBox="0 0 8 8" width={size} height={size} fill="currentColor" shapeRendering="crispEdges" aria-hidden>
-    <path d="M0 0h2v8H0zM3 0h5v2H5v6H3zM6 3h2v5H6z" />
+/** The brand: three posts, the last one cut in two: an m and a k. On a grid of 5, so at 15 points or a multiple of 5. */
+export const BrandMark = ({ size = 15 }: { size?: number }) => (
+  <svg viewBox="0 0 5 5" width={size} height={size} fill="currentColor" shapeRendering="crispEdges" aria-hidden>
+    <path d="M0 0h1v5H0zM2 0h1v5H2zM4 0h1v2H4zM4 3h1v2H4z" />
   </svg>
 )
 
