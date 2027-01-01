@@ -41,7 +41,6 @@ pins. Nothing of the app is compiled for that, so it works while the app does no
 | 2 | refused before anything was made: the message says what to change |
 | 3 | not signed in where a command needs it |
 | 4 | the other side was not reached: the same command may be tried again |
-| 5 | a person has to confirm; kept for that, and given by nothing yet |
 | 6 | the project has no window, and marrow makes apps with a window for now |
 | 128 + n | ended by signal n |
 
