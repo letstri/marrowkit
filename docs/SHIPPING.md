@@ -56,7 +56,8 @@ Change `name` in `marrow.json` and keep `id`: installed copies take the release 
 
 - The app stays where it is, under the file name it has: `Notes.app` goes on as `Notes.app`, and Finder shows that. The menu bar and the About window say the new name. On Windows
   the folder, the Start menu and the list of apps keep the old name too.
-- Who downloads it has the new file name. Put in by hand beside an old copy it is a second one of the same app, so the old one has to be thrown away.
+- Who downloads it has the new file name. A Mac application or an AppImage put in by hand beside an old copy is a second one of the same app, so the old one has to be thrown away.
+  On Windows the installer finds the old copy by `id` and takes its place: the folder stays, the Start menu and the list of apps have the new name.
 - What the app keeps is found by `id`, so it stays.
 
 ## What somebody could do to it
@@ -175,6 +176,8 @@ in a Developer PowerShell for Visual Studio, with Blood, LLVM and Git for Window
 
 The key is the one Linux has, made by the first release. 
 The **.exe** installs for the person alone, asks nothing and needs no administrator; it puts the app in the Start menu and in the list of installed apps, where it is removed.
+It goes where the app already is, else to `%LOCALAPPDATA%\Programs`. `/S` asks and shows nothing, and `/D=C:\a folder`, last and with no quotes, chooses another folder: the copy before is then taken away.
+It ends with 2 when the app is open, and with 4 when that folder has something else in it where the app would go; either way nothing is changed.
 The **.zip** is the app's folder, and what updates are made of. They are for Windows 10 version 22H2 or newer.
 
 **Without a certificate** everything above is made and updated the same, for the app's own key says who may replace it. But Windows knows makers only by bought
@@ -187,7 +190,7 @@ added at any time: installed copies update to the signed ones. It cannot be lost
 no release is made. To go back to none, take the word out.
 
 **Proved** by `.github/workflows/windows.yml` on GitHub's Windows Server 2025: every test of the packages, the kit and the examples; windows opened, pressed, typed in and scaled from 100 to 175 %;
-what a screen reader is told; the title bar, the tray, menus, notifications, file panels, shortcuts and sign-in; an app installed, updated, taken back and removed, each forgery refused, and
+what a screen reader is told; the title bar, the tray, menus, notifications, file panels, shortcuts and sign-in; an app installed, updated, taken back, given another name and removed, each forgery refused, and
 the updates from no certificate to one, from one to one and back to none, with a certificate made for the test; an app packed there, signed on Linux, and then installed and updated on Windows;
 the steps of the workflow `marrow ci` writes; and `install.ps1`, against a host made for the test. **Not proved**: a person's own Windows 10 or 11, a real certificate, SmartScreen's warning itself, a
 graphics card, two displays, 200 %, an input method, Windows on ARM.

@@ -26,18 +26,19 @@ priv fn four_numbers(version: str) -> str {
 
 /// Puts the app's folder aside once none of its programs runs, and asks the person to close the app until then. Windows lets a folder be
 /// renamed under a running program, but not that program be written to, so each is opened as if to write.
-priv fn freed(name: str, what: str, programs: Vec<str>) -> str {
+/// `at` is the variable of the folder, and `undo` what is put back when the app stays open.
+priv fn freed(name: str, what: str, programs: Vec<str>, at: str, undo: str) -> str {
     let tried = ""
-    for p in programs { tried.push("  $${If} $${FileExists} \"$$INSTDIR\\current\\$p.exe\"\n    FileOpen $$0 \"$$INSTDIR\\current\\$p.exe\" a\n    $${If} $${Errors}\n      Goto open\n    $${EndIf}\n    FileClose $$0\n  $${EndIf}\n") }
-    "  again:
+    for p in programs { tried.push("  $${If} $${FileExists} \"$$${at}\\current\\$p.exe\"\n    FileOpen $$0 \"$$${at}\\current\\$p.exe\" a\n    $${If} $${Errors}\n      Goto open_${at}\n    $${EndIf}\n    FileClose $$0\n  $${EndIf}\n") }
+    "  again_${at}:
   ClearErrors
-$tried  $${If} $${FileExists} \"$$INSTDIR\\current\\*.*\"
-    RMDir /r \"$$INSTDIR\\previous\"
-    Rename \"$$INSTDIR\\current\" \"$$INSTDIR\\previous\"
+$tried  $${If} $${FileExists} \"$$${at}\\current\\*.*\"
+    RMDir /r \"$$${at}\\previous\"
+    Rename \"$$${at}\\current\" \"$$${at}\\previous\"
     $${If} $${Errors}
-      open:
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"$name is open. Close it to $what it.\" /SD IDCANCEL IDRETRY again
-      SetErrorLevel 2
+      open_${at}:
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"$name is open. Close it to $what it.\" /SD IDCANCEL IDRETRY again_${at}
+${undo}      SetErrorLevel 2
       Quit
     $${EndIf}
   $${EndIf}
@@ -73,6 +74,13 @@ fn nsis_script(app: App, f: Facts, w: Nsis) -> str {
         }
     }
     let list = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$id"
+    let login = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+    let back = "  $${If} $$old != \"\"\n    Rename \"$$old\\previous\" \"$$old\\current\"\n  $${EndIf}\n"
+    // A folder somebody chose may hold one of theirs by a name of ours, which would be thrown away. Every copy of an app has an about.json.
+    let strange = ""
+    for d in ["current", "previous"] {
+        strange.push("    $${If} $${FileExists} \"$$INSTDIR\\$d\\*.*\"\n    $${AndIfNot} $${FileExists} \"$$INSTDIR\\$d\\about.json\"\n      MessageBox MB_OK|MB_ICONSTOP \"$$INSTDIR\\$d is not a part of $name. Choose another folder.\" /SD IDOK\n      SetErrorLevel 4\n      Quit\n    $${EndIf}\n")
+    }
     let pictured = if icon.is_empty() { "" } else { "Icon \"${backslashes(icon)}\"\nUninstallIcon \"${backslashes(icon)}\"\n" }
     let signed = if signer.is_empty() { "" } else { "!uninstfinalize 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"${backslashes(signer)}\" \"%1\"' = 0\n" }
     "Unicode true
@@ -82,8 +90,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 Name \"$name\"
 OutFile \"${backslashes(out)}\"
-${signed}InstallDir \"$$LOCALAPPDATA\\Programs\\$name\"
-AllowSkipFiles off
+${signed}AllowSkipFiles off
 BrandingText \" \"
 AutoCloseWindow true
 ShowInstDetails nevershow
@@ -105,6 +112,10 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
+; Where Windows' list has the app, and a copy of it that stands in another folder than this one goes to.
+Var was
+Var old
+
 Function .onInit
   $${IfNot} $${RunningX64}
   $${OrIfNot} $${AtLeastBuild} ${least[least.len() - 1]}
@@ -112,15 +123,75 @@ Function .onInit
     SetErrorLevel 3
     Quit
   $${EndIf}
+  ; The app stays in the folder it has, whatever it was called then. One that is gone, or has no uninstaller of ours, is not it.
+  ReadRegStr $$was HKCU \"$list\" \"InstallLocation\"
+  ReadRegStr $$0 HKCU \"$list\" \"UninstallString\"
+  $${If} $$was != \"\"
+  $${AndIf} $$0 == '\"$$was\\uninstall.exe\"'
+  $${AndIf} $${FileExists} \"$$was\\uninstall.exe\"
+    StrCpy $$old $$was
+  $${EndIf}
+  ; There is no InstallDir, so this is empty unless a folder was chosen with /D.
+  $${If} $$INSTDIR == \"\"
+    StrCpy $$INSTDIR \"$$LOCALAPPDATA\\Programs\\$name\"
+    $${If} $$old != \"\"
+      StrCpy $$INSTDIR $$old
+    $${EndIf}
+  $${ElseIf} $$INSTDIR != $$old
+$strange  $${EndIf}
+  $${If} $$old == $$INSTDIR
+    StrCpy $$old \"\"
+  $${EndIf}
 FunctionEnd
 
 Section
-${freed(name, "install", programs)}  SetOutPath \"$$INSTDIR\\current\"
+  $${If} $$old != \"\"
+${freed(name, "install", programs, "old", "")}  $${EndIf}
+${freed(name, "install", programs, "INSTDIR", back)}  SetOutPath \"$$INSTDIR\\current\"
   File /r \"${backslashes("${from}/*.*")}\"
   SetOutPath \"$$INSTDIR\"
   RMDir /r \"$$INSTDIR\\previous\"
+  ; Before the new uninstaller is written: the two may be one folder, said in two ways. What a person put into the old one stays, and it with that.
+  $${If} $$old != \"\"
+    RMDir /r \"$$old\\previous\"
+    Delete \"$$old\\uninstall.exe\"
+    RMDir \"$$old\"
+  $${EndIf}
   WriteUninstaller \"$$INSTDIR\\uninstall.exe\"
   SetOutPath \"$$PROFILE\"
+  ; The Start menu's line of the name before goes, if it opens this app: another app may be called that.
+  ReadRegStr $$R0 HKCU \"$list\" \"DisplayName\"
+  $${If} $$was != \"\"
+  $${AndIf} $$R0 != \"\"
+  $${AndIf} $$R0 != \"$name\"
+  $${AndIf} $${FileExists} \"$$SMPROGRAMS\\$$R0.lnk\"
+    StrCpy $$R1 \"\"
+    !insertmacro ComHlpr_CreateInProcInstance $${CLSID_ShellLink} $${IID_IShellLink} r0 \"\"
+    $${If} $$0 P<> 0
+      $${IUnknown::QueryInterface} $$0 '(\"$${IID_IPersistFile}\",.r1)'
+      $${If} $$1 P<> 0
+        $${IPersistFile::Load} $$1 '(\"$$SMPROGRAMS\\$$R0.lnk\",$${STGM_READ})'
+        $${IShellLink::GetPath} $$0 '(.R1,$${NSIS_MAX_STRLEN},0,0)'
+        $${IUnknown::Release} $$1 \"\"
+      $${EndIf}
+      $${IUnknown::Release} $$0 \"\"
+    $${EndIf}
+    StrLen $$0 \"$$was\\current\\\"
+    StrCpy $$R1 $$R1 $$0
+    $${If} $$R1 == \"$$was\\current\\\"
+      Delete \"$$SMPROGRAMS\\$$R0.lnk\"
+    $${EndIf}
+  $${EndIf}
+  ; An app that starts at sign-in goes on doing so from its new folder.
+  $${If} $$was != \"\"
+  $${AndIf} $$was != $$INSTDIR
+    ReadRegStr $$R0 HKCU \"$login\" \"$id\"
+    StrLen $$0 '\"$$was\\current\\'
+    StrCpy $$R0 $$R0 $$0
+    $${If} $$R0 == '\"$$was\\current\\'
+      WriteRegStr HKCU \"$login\" \"$id\" '\"$run\"'
+    $${EndIf}
+  $${EndIf}
   CreateShortcut \"$$SMPROGRAMS\\$name.lnk\" \"$run\"
   ; The shortcut says which app it is, so that the taskbar keeps the app's windows with it, and a notification has a name.
   !insertmacro ComHlpr_CreateInProcInstance $${CLSID_ShellLink} $${IID_IShellLink} r0 \"\"
@@ -177,10 +248,10 @@ Function .onInstFailed
     RMDir /r \"$$INSTDIR\\current\"
     Rename \"$$INSTDIR\\previous\" \"$$INSTDIR\\current\"
   $${EndIf}
-FunctionEnd
+${back}FunctionEnd
 
 Section Uninstall
-${freed(name, "remove", programs)}  SetOutPath \"$$TEMP\"
+${freed(name, "remove", programs, "INSTDIR", "")}  SetOutPath \"$$TEMP\"
   RMDir /r \"$$INSTDIR\\previous\"
   Delete \"$$INSTDIR\\uninstall.exe\"
   RMDir \"$$INSTDIR\"
@@ -191,7 +262,7 @@ ${freed(name, "remove", programs)}  SetOutPath \"$$TEMP\"
   DeleteRegKey HKCU \"$list\"
   DeleteRegKey HKCU \"Software\\Classes\\AppUserModelId\\$id\"
   DeleteRegKey HKCU \"Software\\Classes\\$id\"
-  DeleteRegValue HKCU \"Software\\Microsoft\\Windows\\CurrentVersion\\Run\" \"$id\"
+  DeleteRegValue HKCU \"$login\" \"$id\"
 $gone  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 "
