@@ -6,7 +6,7 @@ section: Native
 order: 58
 ---
 
-You need this when your app keeps something or brings a file along: [Make it an application](/start/app). It is a part of `native`, as all of [Native](/system) is.
+You need this when your app keeps something or brings a file along: [Build the app](/start/app). It is a part of `native`, as all of [Native](/system) is.
 
 ## Keep something
 

@@ -1,22 +1,13 @@
 ---
-title: Sign it and give it to people
-line: At the end other people can download the app and open it with no warning.
-section: Ship
-order: 11
-step: yes
+title: Sign it yourself
+line: With your own certificate on your own Mac. At the end other people can open the app with no warning.
+section: Without our service
+order: 10
 ---
 
-Skip this page while the app is only for you.
+{{release}}
 
-macOS opens a downloaded app only if a developer known to Apple signed it and Apple has checked that very build. There are three ways to get there:
-
-| | On your Mac | On GitHub | With MarrowKit Release |
-|---|---|---|---|
-| You need | an [Apple Developer Program](https://developer.apple.com/programs/enroll) membership | the same | the same |
-| Your certificate is | in your keychain | in your repository's secrets | kept encrypted by MarrowKit Release |
-| You do | one command a version | push a tag | one command a version, or press Release |
-| The files are served from | wherever you put them | GitHub, or wherever you put them | MarrowKit Release |
-| Read | on, here | [Release from GitHub](/guides/github) | [MarrowKit Release](/release) |
+macOS opens a downloaded app only if a developer known to Apple signed it and Apple has checked that very build. For that you need an [Apple Developer Program](https://developer.apple.com/programs/enroll) membership.
 
 ## 1. Get ready, once
 

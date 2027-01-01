@@ -68,7 +68,7 @@ export type Drawn =
   | { h: 2 | 3; text: string; id: string }
   | { html: string }
   | DrawnCode
-  | Extract<Block, { table: unknown } | { frame: unknown } | { grid: unknown } | { index: unknown } | { aside: unknown } | { door: unknown } | { way: unknown } | { share: unknown } | { cards: unknown }>
+  | Extract<Block, { table: unknown } | { frame: unknown } | { grid: unknown } | { index: unknown } | { aside: unknown } | { door: unknown } | { way: unknown } | { share: unknown }>
   | { columns: Drawn[][] }
   | Extract<Block, { items: unknown }>
 export type DrawnCode = { code: string; lang: string; file?: string; fold?: string }

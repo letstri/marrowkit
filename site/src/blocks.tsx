@@ -36,7 +36,6 @@ function One({ b }: { b: Drawn }) {
   if ("door" in b) return <p className="door"><a className={buttonVariants({ size: "lg" })} href={b.to}>{b.door}</a><span>{b.line}</span></p>
   if ("way" in b) return <Way {...b} />
   if ("share" in b) return <Share {...b} />
-  if ("cards" in b) return <Cards {...b} />
   if ("grid" in b) return <Grid {...b} />
   if ("frame" in b) return <div className="stage scroll" data-frame={b.frame} role="group" aria-label={`${b.frame.replace("on-", "")}, as a window draws it`} tabIndex={b.label ? 0 : undefined}><div className="only-light" {...raw(b.light)} /><div className="only-dark" {...raw(b.dark)} /></div>
   return (
@@ -87,8 +86,6 @@ function Share({ share, back }: Extract<Drawn, { share: unknown }>) {
     </figure>
   )
 }
-
-const Cards = ({ cards }: Extract<Drawn, { cards: unknown }>) => <ol className="cards">{cards.map((c) => <li key={c.name}><strong>{c.name}</strong><p>{c.line}</p>{c.code && (/^[a-z]/.test(c.code) ? <code>{c.code}</code> : <span className="press">{c.code}</span>)}</li>)}</ol>
 
 /** A few things side by side between thin lines, each a link: the libraries with their marks, the path's steps with their numbers. */
 const Grid = ({ grid, label }: Extract<Drawn, { grid: unknown }>) => (

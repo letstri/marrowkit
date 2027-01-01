@@ -10,7 +10,7 @@ import { format, tokens } from "./format.ts"
 import { schema, SCHEMA_URL } from "../../release/schema.ts"
 import { templates } from "../../release/templates.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
-import { DOORS, doorOf, GITHUB, GROUPS, OUT } from "./nav.ts"
+import { ALONE, DOORS, doorOf, GITHUB, GROUPS, OUT } from "./nav.ts"
 import { written } from "./markdown.ts"
 import { lists, map, parts as takes } from "./packages.ts"
 import { distinct, h, markdown, twin, type Block, type Page } from "./page.ts"
@@ -39,11 +39,10 @@ export function make() {
     // The path's steps, each to its first page.
     ship: later(() => [{ label: "From a build to people who have the app", grid: [
       { name: "Build", line: "An application made of your app, by one command.", to: "/start/app", n: 1 },
-      { name: "Sign", line: "With your certificate, checked by Apple.", to: "/guides/release", n: 2 },
-      { name: "Release", line: "A download, and a link for your site.", to: "/release", n: 3 },
-      { name: "Update", line: "The next version reaches who has the app.", to: "/start/updates", n: 4 },
+      { name: "Release", line: "From your computer or your CI. Signed, with a link for your site.", to: "/release", n: 2 },
+      { name: "Update", line: "The next version reaches who has the app.", to: "/start/updates", n: 3 },
     ] }]),
-    steps: later(() => [{ label: "The path", grid: DOORS[0].groups.map((g, i) => ({ name: g.name, line: g.line!, to: pages.find((p) => p.section === g.name)!.path, n: i + 1 })) }]),
+    steps: later(() => [{ label: "The path", grid: DOORS[0].groups.filter((g) => g.name !== ALONE).map((g, i) => ({ name: g.name, line: g.line!, to: pages.find((p) => p.section === g.name)!.path, n: i + 1 })) }]),
     ...Object.fromEntries(parts.map((p) => ["the " + p.path.split("/").at(-1), () => p.blocks])),
     templates: () => templates.flatMap(({ name, title, line }) => { const { light, dark } = all.templates.find((t) => t.name === name)!; return [h(title), { prose: line + "." }, { code: `marrow new my-app --template ${name}`, lang: "sh" }, { frame: title, light, dark, label: true }] as Block[] }),
     window: () => { const page = (dark: 0 | 1) => all.pages[all.states.find((s) => s.key === `${dark} / / 1`)!.page]; return [{ frame: "window", light: page(0), dark: page(1) }] },

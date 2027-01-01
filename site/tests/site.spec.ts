@@ -395,13 +395,13 @@ test("under a finger the bar has room for its menu on a phone, which closes by E
   await expect(menu).toBeHidden()
   await open.click()
   // The first door stands open on a page behind none.
-  await menu.getByRole("link", { name: "MarrowKit Release", exact: true }).click()
+  await menu.getByRole("link", { name: "Release it", exact: true }).click()
   await expect(menu).toBeHidden()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MarrowKit Release")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Release it")
   await expect(page.getByRole("main").getByRole("link", { name: "Open MarrowKit Release" })).toHaveAttribute("href", "https://release.marrowkit.com")
   // On a page behind a door, that door stands open at its page.
   await open.click()
-  await expect(menu.getByRole("link", { name: "MarrowKit Release", exact: true })).toHaveAttribute("aria-current", "page")
+  await expect(menu.getByRole("link", { name: "Release it", exact: true })).toHaveAttribute("aria-current", "page")
   await phone.close()
 })
 

@@ -15,7 +15,7 @@ made on Linux, from its program to the notarized disk image, when it has no C or
 | Needs | nothing | the [Apple Developer Program](https://developer.apple.com/programs/enroll); `./marrow doctor` says what of it is there |
 
 Helpers are signed first, then the bundle, then the disk image. A check that fails stops the release. Which certificate is taken, from the keychain or from
-variables: [Sign it and give it to people](https://marrowkit.com/guides/release#where-a-signature-comes-from).
+variables: [Sign it yourself](https://marrowkit.com/guides/release#where-a-signature-comes-from).
 
 ## How an update reaches people
 

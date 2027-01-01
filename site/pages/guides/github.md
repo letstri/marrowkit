@@ -1,8 +1,8 @@
 ---
-title: Release from GitHub
-line: Push a tag, and GitHub builds the app, signs it and makes a draft release.
-section: Ship
-order: 12
+title: Give it out with GitHub
+line: Your own certificate in your repository. Push a tag, and GitHub builds the app, signs it and makes a draft release.
+section: Without our service
+order: 11
 ---
 
 {{release}}

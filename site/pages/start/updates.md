@@ -2,7 +2,7 @@
 title: Update it
 line: At the end a copy people already have fetches your next version and offers to restart into it.
 section: Ship
-order: 13
+order: 12
 step: yes
 ---
 
@@ -15,7 +15,7 @@ One line more in [`marrow.json`](/marrow#marrow-json), the file in your app's fo
 | Line | Where versions are |
 |---|---|
 | `"updates": { "marrowkit": "…" }` | [MarrowKit Release](/release). `marrow release` writes it for you |
-| `"updates": { "github": "owner/repository" }` | the releases of your public repository: [how](/guides/github) |
+| `"updates": { "github": "owner/repository" }` | your public repository: [with no service of ours](/guides/github) |
 | `"updates": { "url": "https://example.com/notes/" }` | a folder on a server of yours |
 
 Here it is a server:

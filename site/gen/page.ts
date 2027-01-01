@@ -22,7 +22,6 @@ export type Block =
   | { door: string; to: string; line: string }
   | { way: { name: string; line: string }[] }
   | { share: { at: number; name: string; line: string }[]; back: string }
-  | { cards: { name: string; line: string; code?: string }[] }
   | { index: { path: string; title: string; line: string }[] }
 /** What of a block an address may lead to. */
 type At = { id: string }
@@ -65,7 +64,6 @@ export function markdown(p: Page): string {
     if ("door" in b) return `[${b.door}](${b.to}). ${b.line}`
     if ("way" in b) return b.way.map((s, i) => `${i + 1}. **${s.name}.** ${s.line}`).join("\n")
     if ("share" in b) return `An example: ${b.share.map((s) => `${s.name} (${s.line})`).join(", then ")}. ${b.back}`
-    if ("cards" in b) return b.cards.map((s, i) => `${i + 1}. **${s.name}.** ${s.line}${s.code ? ` \`${s.code}\`` : ""}`).join("\n")
     if ("index" in b) return b.index.map((i) => `- [${i.title}](${base}${twin(i.path)}): ${i.line}`).join("\n")
     return ""
   })

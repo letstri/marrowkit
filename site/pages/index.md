@@ -27,6 +27,6 @@ From an empty folder to an app that updates itself, read in order.
 
 ## Release
 
-By hand, from your CI, or [MarrowKit Release](/release) does the signing and the delivery.
+From your computer or from your CI: [one command](/release), and the app is signed and delivered.
 
 {{ship}}

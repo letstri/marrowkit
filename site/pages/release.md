@@ -1,29 +1,60 @@
 ---
-title: MarrowKit Release
-line: Sign, notarize and deliver your desktop app. Updates included. You build it, and your code is never run there.
+title: Release it
+line: At the end people can download the app and open it with no warning. You release from your computer or from your CI.
 section: Ship
-order: 14
+order: 11
+step: yes
 ---
 
-{{open release}}
+You build the app, and MarrowKit Release does the rest. It never runs your code.
 
 {{way}}
 
-## What you get
+{{open release}}
 
-- **A signed app.** It is signed as yours and checked by Apple, so it opens on other people's Macs.
-- **One link for your site.** `https://dl.marrowkit.com/d/<app>/latest` gives each visitor the file for their system, or a page to choose where the browser does not tell. An Intel Mac and an Apple one get the same Mac file, since a browser does not tell them apart. Exact links stay beside it: `…/latest/mac-arm64/dmg`, and so on.
-- **Updates.** Installed copies fetch the next version from the same place.
-- **Your code stays yours.** Only the finished build is sent, never the source, and nothing in it is run.
-- **Your certificate stays safe.** It is kept encrypted and never shown again. What it may sign, you confirm with a passkey, such as Touch ID.
+## From your computer
+
+In your app's folder:
+
+```sh typed=once
+marrow release
+```
+
+The first time it asks for what is missing: it signs you in, adds the app, and asks for what the app is signed with. For a Mac that is a Developer ID certificate from Apple, and its page says where to get one; for Linux and Windows no certificate is needed. What you have to confirm opens in the browser, and the command goes on by itself.
+
+Then it builds the app, has it signed, and asks whether to give it to people. The next version is the same command: raise `version` in `package.blood` first.
+
+To have the signed files and give them to nobody:
+
+```sh typed=once
+marrow release --draft
+```
+
+## From your CI
+
+Have `marrow` write the file your CI reads. For GitHub Actions, or for GitLab:
+
+```sh typed=once
+marrow ci
+marrow ci gitlab
+```
+
+For another CI the app's page at MarrowKit Release has the file, ready to copy. Then:
+
+1. On that page make a token, and put it in your CI as a secret named `MARROW_TOKEN`.
+2. Commit the file and start the run. The signed build comes to the app's page.
+3. Press Release there.
 
 ## Release to a few first
 
 {{share}}
 
-## How to begin
+## What you get
 
-{{cards}}
+- **A signed app.** It is signed as yours and checked by Apple, so it opens on other people's Macs.
+- **One link for your site.** `https://dl.marrowkit.com/d/<app>/latest` gives each visitor the file for their system, or a page to choose. Exact links stay beside it: `…/latest/mac-arm64/dmg`, and so on.
+- **Updates.** Installed copies fetch the next version from the same place: [the next page](/start/updates).
+- **Your certificate stays safe.** It is kept encrypted and never shown again. What it may sign, you confirm with a passkey, such as Touch ID.
 
 ## What works today
 
@@ -36,3 +67,5 @@ order: 14
 | Programs without a window | Not yet |
 
 The app has to be written in Blood. It may be made without MarrowKit's components.
+
+Want no service of ours? [Sign it yourself](/guides/release), and give it out [with GitHub](/guides/github) or from your own site.

@@ -8,6 +8,8 @@ export type Group = { name: string; /** What its pages do, in the Docs' panel. *
 export type Shown = { to: string; /** In the panel; a page's title where none is said. */ name?: string; line: string; mark?: MarkName }
 export type DoorOf = { name: string; groups: Group[]; /** The panel: a few links, in columns. */ menu: { cols: number; links: Shown[]; foot?: { words: string; name: string; to: string } } }
 
+export const ALONE = "Without our service"
+
 export const DOORS: DoorOf[] = [
   {
     name: "Docs",
@@ -17,6 +19,8 @@ export const DOORS: DoorOf[] = [
       { name: "Style", line: "Colours, corners, a component of your own." },
       { name: "Test", line: "Use the app as a person would, with no window." },
       { name: "Ship", line: "An application: signed, released, updated." },
+      // No step of the path: for who wants no service of ours.
+      { name: ALONE },
     ],
     // The path: each step leads to its first page.
     menu: { cols: 1, links: [], foot: { words: "One path, read in order.", name: "Begin", to: "/install" } },

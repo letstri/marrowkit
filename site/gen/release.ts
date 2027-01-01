@@ -3,7 +3,7 @@ import type { Block } from "./page.ts"
 // MarrowKit Release, the service that signs and delivers, is said in one place of its own, /release. Another page has at most the card, apart from its text.
 
 export const parts: Record<string, () => Block[]> = {
-  release: () => [{ aside: "Do not want to do this by hand? MarrowKit Release signs the app and delivers it for you.", to: "/release", words: "MarrowKit Release" }],
+  release: () => [{ aside: "You need this page only if you want no service of ours. With MarrowKit Release it is one command.", to: "/release", words: "Release it" }],
   "open release": () => [{ door: "Open MarrowKit Release", to: "https://release.marrowkit.com", line: "Sign in with GitHub or Google." }],
   way: () => [{ way: [
     { name: "Your code", line: "It stays with you." },
@@ -15,11 +15,4 @@ export const parts: Record<string, () => Block[]> = {
     share: [{ at: 5, name: "5%", line: "of people first" }, { at: 25, name: "25%", line: "when all is well" }, { at: 50, name: "50%", line: "then half" }, { at: 100, name: "Everybody", line: "at the end" }],
     back: "Something is wrong? Take it back: the version before is served again. Copies that have updated already stay as they are.",
   }],
-  cards: () => [{ cards: [
-    { name: "Sign in", line: "You get an organisation of your own." },
-    { name: "Add your app", line: "Its name, and the systems it is for.", code: "Add an app" },
-    { name: "Give the key it is signed with", line: "For a Mac, your Developer ID certificate from Apple. For Linux and Windows the app's page makes one." },
-    { name: "Send a build", line: "From your computer, or from your CI: the app's page has the file for each. A CI needs a token, made there too.", code: "marrow release" },
-    { name: "Release it", line: "To everybody, or to a few people first.", code: "Release" },
-  ] }],
 }

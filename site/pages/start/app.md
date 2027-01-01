@@ -1,5 +1,5 @@
 ---
-title: Make it an application
+title: Build the app
 line: At the end there is a Notes.app you can put in Applications, and a disk image of it.
 section: Ship
 order: 10
@@ -40,4 +40,4 @@ dist/Notes-0.1.0-arm64.dmg      a disk image, for people to download
 dist/Notes-0.1.0-arm64.zip      the same, for updates
 ```
 
-Open `dist/Notes.app`. It works on this Mac. On another one macOS stops it, because nobody has signed it: that is the next step.
+Open `dist/Notes.app`. It works on this Mac. On another one macOS stops it, because nobody has signed it: [the next step](/release) does.
