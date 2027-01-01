@@ -12,8 +12,8 @@ pub struct Job<K, V> {
     ticket: u64,
     stop: std.sync.Shared<std.sync.Atomic<bool>>,
     said: std.sync.Sink<Report<V>>,
-    /// The end of the pool's pair that a worker writes to, or -1.
-    bell: i32,
+    /// The end of the pool's pair that a worker writes to, one for all of them. `.None` where there is no pair.
+    bell: Option<std.sync.Shared<std.os.Fd>>,
 }
 
 /// That a worker ended its job: only `Job.run` makes one.
@@ -41,6 +41,7 @@ fn Job.end<K, V: std.Portable>(move job: Job<K, V>, move said: Result<V, Failed>
     std.sync.Shared.release_atomic(move stop)
     std.sync.Sink.release(move sink)
     ring(bell)
+    if move bell is .Some(b) { std.sync.Shared.release_with(move b) { move fd => std.sys.Net.close_quiet(move fd) } }
     Told { ticket }
 }
 
@@ -148,26 +149,28 @@ pub struct Pool<K, V> {
     said: std.sync.Channel<Report<V>> = std.sync.Channel.unbounded(),
     /// The pool's own end to write on, which each job's is shared from: a channel closes with its last writer.
     sinks: Vec<std.sync.Sink<Report<V>>> = Vec.new_linear(),
-    /// The other end of `fds[0]`, or -1.
-    bell: i32 = -1,
+    /// What `fds` names, which the pool reads and closes.
+    ends: Vec<std.os.Fd> = Vec.new_linear(),
+    /// The other end, shared with each job. None before the first turn, and where there is no pair.
+    bells: Vec<std.sync.Shared<std.os.Fd>> = Vec.new_linear(),
 }
 
 /// Wakes the loop: a byte into the pool's own pair. One that is full wakes it already.
-fn ring(bell: i32) needs { std.sys.Net } {
-    if bell < 0 { return }
-    let fd = std.os.from_raw(bell)
-    let _ = try { std.sys.Net.send(fd, "x")?; true } catch { std.sys.IoError { .. } => false }
-    let _ = std.os.into_raw(move fd)
+fn ring(bell: Option<std.sync.Shared<std.os.Fd>>) needs { std.sys.Net } {
+    if bell is .Some(b) {
+        b.with { fd => let _ = try { std.sys.Net.send(fd, "x")?; true } catch { std.sys.IoError { .. } => false } }
+    }
 }
 
 /// Makes what a worker wakes the loop by: two ends of a pair that has no name, no address and no port, so nothing outside this
 /// process can reach it, and no permission to use a network is asked of the system. Windows has none in
 /// Blood: there the loop looks again every `SLICE` while an ask runs (`Pool.turn`).
 fn Pool.hang<K, V>(mut p: Pool<K, V>) needs { std.sys.Unix } {
-    if p.bell >= 0 { return }
+    if !p.ends.is_empty() { return }
     let (rd, wr) = try { std.sys.Unix.pair_nonblocking()? } catch { std.sys.IoError { .. } => return }
-    p.fds = [std.os.into_raw(move rd)]
-    p.bell = std.os.into_raw(move wr)
+    p.fds = [rd.borrow().raw_fd()]
+    p.ends.push_linear(move rd)
+    p.bells.push_linear(std.sync.Shared.new(move wr))
 }
 
 /// Once a turn of the loop, after the turn's `want`s: puts what the workers brought into the cache, and starts and stops what it
@@ -188,17 +191,15 @@ pub fn Pool.turn<K: std.Eq + std.Hash + std.Clone + std.Portable, V: std.Portabl
     work: (move Job<K, V>) -> Told,
 ) -> bool needs { std.sys.Threads, std.sys.Net, std.sys.Unix } {
     p.hang()
-    if p.bell >= 0 {
+    if !p.ends.is_empty() {
         // The bytes that woke the loop.
-        let fd = std.os.from_raw(p.fds[0])
         let got = std.bytes.Bytes.new()
-        let _ = try { std.sys.Net.recv_upto(fd, mut got, 4096)? } catch { std.sys.IoError { .. } => 0u64 }
-        let _ = std.os.into_raw(move fd)
+        let _ = try { std.sys.Net.recv_upto(p.ends[0], mut got, 4096)? } catch { std.sys.IoError { .. } => 0u64 }
     }
     c.done = []
     p.step(mut c, now, work)
     // With no pair to be woken by, look again soon while anything runs.
-    if p.bell < 0 && !p.runs.is_empty() { c.wake(now + SLICE.to_i64()) }
+    if p.ends.is_empty() && !p.runs.is_empty() { c.wake(now + SLICE.to_i64()) }
     let changed = c.own.changes != c.own.drawn
     c.own.drawn = c.own.changes
     changed
@@ -273,7 +274,8 @@ fn Pool.step<K: std.Eq + std.Hash + std.Clone + std.Portable, V: std.Portable>(
     c.own.starts = []
     for s in move starts {
         let flag = std.sync.Shared.new_atomic<bool>(false)
-        let job = Job<K, V> { key: s.key.clone(), ticket: s.ticket, stop: flag.share(), said: p.sinks[0].share(), bell: p.bell }
+        let bell: Option<std.sync.Shared<std.os.Fd>> = if p.bells.is_empty() { .None } else { .Some(p.bells[0].share()) }
+        let job = Job<K, V> { key: s.key.clone(), ticket: s.ticket, stop: flag.share(), said: p.sinks[0].share(), bell: move bell }
         match std.sys.Thread.spawn(move job, std.sys.Thread.Options {}, work) {
             .Ok(thread) => {
                 p.runs.push(Run { ticket: s.ticket, key: s.key.clone() })
@@ -282,7 +284,9 @@ fn Pool.step<K: std.Eq + std.Hash + std.Clone + std.Portable, V: std.Portable>(
             }
             .Err(e) => {
                 std.sync.Shared.release_atomic(move flag)
-                let Job { key: _, ticket: _, stop, said, bell: _ } = move e.arg
+                let Job { key: _, ticket: _, stop, said, bell } = move e.arg
+                // The pool has its own hold of it, so this is never the last one.
+                if move bell is .Some(b) { std.sync.Shared.release_with(move b) { move fd => p.ends.push_linear(move fd) } }
                 std.sync.Shared.release_atomic(move stop)
                 std.sync.Sink.release(move said)
                 c.settle(s.key, s.ticket, .Err(Failed { why: "No thread could be started.", again: true }), now)
@@ -295,7 +299,7 @@ fn Pool.step<K: std.Eq + std.Hash + std.Clone + std.Portable, V: std.Portable>(
 /// Stops every ask and waits for its worker to return: call it as the program ends. A command is killed within 50 ms; a worker
 /// that computes without asking `stopped` is waited for.
 pub fn Pool.close<K, V: std.Portable>(move p: Pool<K, V>) needs { std.sys.Net } {
-    let Pool { fds, runs: _, threads, flags, said, sinks, bell } = move p
+    let Pool { fds: _, runs: _, threads, flags, said, sinks, ends, bells } = move p
     Vec.drain_with(move flags) { move flag =>
         flag.with { a => a.store(true, .Release) }
         std.sync.Shared.release_atomic(move flag)
@@ -303,6 +307,6 @@ pub fn Pool.close<K, V: std.Portable>(move p: Pool<K, V>) needs { std.sys.Net } 
     Vec.drain_with(move threads) { move thread => let _ = std.sys.Thread.join(move thread) }
     Vec.drain_with(move sinks) { move sink => std.sync.Sink.release(move sink) }
     std.sync.Channel.release(move said)
-    for fd in fds { std.sys.Net.close_quiet(std.os.from_raw(fd)) }
-    if bell >= 0 { std.sys.Net.close_quiet(std.os.from_raw(bell)) }
+    Vec.drain_with(move ends) { move fd => std.sys.Net.close_quiet(move fd) }
+    Vec.drain_with(move bells) { move b => std.sync.Shared.release_with(move b) { move fd => std.sys.Net.close_quiet(move fd) } }
 }
