@@ -41,7 +41,7 @@ A field that is typed in keeps its letters. K is a letter there, and Command-K s
 
 This small window hears the key that types `k`. On a keyboard whose K types another letter it needs one thing more: [Every keyboard](#every-keyboard).
 
-## Say that the key is there
+## Write a key as the system does
 
 `hotkeys.label` writes keys as the system does: `⌘K` on a Mac, `Ctrl+K` on Linux and Windows.
 
@@ -89,6 +89,8 @@ Section 61 of [examples/everything](https://github.com/wannabespace/marrowkit/tr
 
 ## A test of your table
 
+`refuses` says why an action cannot have its keys: another action has them, or the system. Nothing said means the table is good:
+
 ```blood file=examples/small/shortcuts.blood region=clashes
 ```
 
@@ -104,9 +106,9 @@ A letter alone, as J, is heard from the key of J on such a keyboard too.
 
 `ui.app.run`, as in the first example, and a loop you write yourself know nothing of layouts. In a loop of your own, keep a `hotkeys.Layout`, let `main` provide `hotkeys.Keyboard`, and write one line in the loop, before the first key: `if layout.follow() { runner.invalidate(window) }`. For a letter alone, call `hotkeys.latin(mut v, layout)` as the last thing drawn.
 
-### Beside `native`
+### The same keys in the menu bar
 
-The menu bar and a shortcut from anywhere belong to [the system](/system), and take keys as text. `hotkeys.text(a.keys.of(action))` is that text: `shift+cmd+k`.
+The menu bar and a shortcut from anywhere are [Native](/system)'s, and take keys as text. `hotkeys.text(a.keys.of(action))` is that text: `shift+cmd+k`.
 
 ## Main parts
 

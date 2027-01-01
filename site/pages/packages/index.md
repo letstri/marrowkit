@@ -11,13 +11,16 @@ Each library's page begins with the smallest program that uses it, to copy and r
 
 ## How to add one
 
-In your app's folder. This adds `router`; every library's page has its own line. It is Blood's own command, and long because Blood has no package registry yet: copy it. `--rev` is the commit marrow takes the components' libraries at, so your app has one copy of each. A library a component brought is in the app already, and needs nothing.
+In your app's folder, run the line that the library's page has. This one adds `router`:
 
 {{adding router}}
 
-`package.blood` then names it, with what it may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
+Then call the library by its name, with nothing to import: `router.History.new(…)`.
 
-Your code then calls it by its name, with nothing to import: `router.History.new(…)`.
+- The line is Blood's own command, and long because Blood has no package registry yet: copy it.
+- `--rev` names the exact version of MarrowKit, the one the components come from, so your app has one copy of each library.
+- `package.blood` then names the library, with what it may reach: `Fs` is files, `Process` is starting programs. Blood refuses the rest.
+- A library that a component brought is in the app already, and needs nothing.
 
 ## In an app you have
 

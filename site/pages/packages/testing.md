@@ -71,11 +71,17 @@ One line walks the window as a person with a keyboard and a pointer, and fails w
 ```blood file=examples/small/small_tests.blood region=model
 ```
 
-## What a page does
+## All a page does
+
+Each line is one thing a test can do, or read. `p` is the page.
 
 {{include docs/TESTING.md#What a page does}}
 
 ## Going further
+
+### What a page runs, and how it finds
+
+{{include docs/TESTING.md#What a page runs, and how it finds}}
 
 ### The interaction model
 

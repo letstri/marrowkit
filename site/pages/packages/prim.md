@@ -52,10 +52,6 @@ In an app with [components](/start/components) the components' own `run` does wh
 
 ## Going further
 
-### Values
-
-{{include docs/PRIM.md#Values}}
-
 ### Connecting it
 
 {{include docs/PRIM.md#Connecting it: one value and three calls}}

@@ -82,6 +82,8 @@ the kit's `run` does after each frame.
 
 Everything else is `p.scene`, a plain `ui.Scene`.
 
+## What a page runs, and how it finds
+
 A page opened with `testing.open` runs your `draw` and `on`, not your window's loop: a `prim.Root` in your state is not
 given its frames, so its toasts do not time out, nor do its tooltips open or its ring move. `testing.open_app` gives
 them, for the kit's `Hosted` and for a state of your own that says what its loop does (`prim.Looped`). It draws at

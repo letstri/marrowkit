@@ -47,27 +47,47 @@ New to Blood? [Reading Blood](/start/blood) has every sign on one page.
 
 An app does not ask once and end. It lets `tick` run in every turn of its loop, and shows what the state says when `tick` answers that there is news. Here a `for` of three turns stands for the loop:
 
-{{include docs/UPDATER.md#Two places}}
+```blood file=docs/UPDATER.md fence="namespace myapp"
+```
 
-In a window the same lines go into the loop the components run: [Update it](/start/updates) has them, with a button that restarts.
+- `updates.tick(now)` is true when there is something new to say. By itself that is one of two things: a version is ready, or the last one did not start well and the one before it is back.
+- `updates.wait_ms(now, 10)` is how long the loop may sleep before the next turn.
+- A version that is ready is what starts the next time the app is opened. Nobody has to press anything.
+
+In a window the same lines go into the loop the components run: [Update it](/start/updates) has them.
+
+## A button that restarts
+
+`updates.restart()` takes the new version now. When it answers true, quit the app as a person would: it starts again as the new version. `updates.dismiss()` puts away what was said.
+
+## When it looks
+
+Twenty seconds after the app starts, and then every six hours. A look that gets no answer, as with no network, says nothing and is tried again in a few minutes. `Settings { first, every }` changes the two times, and `Settings { channel }` looks for another line of versions, as a beta.
 
 ## What it needs of the app
 
-{{include docs/UPDATER.md#What it needs of the app}}
+Three things, and `marrow` does each as it builds: [Update it](/start/updates), step by step.
 
-## On Linux
-
-{{include docs/UPDATER.md#On Linux}}
-
-## On Windows
-
-{{include docs/UPDATER.md#On Windows}}
+- The app is signed. On a Mac that is your Developer ID, on Linux and Windows the key in `marrow.json`.
+- `updates` in [`marrow.json`](/marrow#marrow-json) says where the versions are: MarrowKit Release, a repository on GitHub, or a folder on a server of yours.
+- The built files are there. `marrow release` puts them there.
 
 ## Going further
 
 ### A restart nobody asked for
 
-{{include docs/UPDATER.md#A restart nobody asked for}}
+An open app is never restarted by itself, unless you write one line in the loop, after `tick`:
+
+```blood file=docs/UPDATER.md fence="if updates.restart_unused"
+```
+
+`free` is what only your app knows: no work going on, nothing being sent, no dialog, nothing half written that a restart would lose. The answer is true, and the app is to quit, when a version is ready, `free` is true, and nobody has used the app for 30 minutes. Each version is tried this way once.
+
+It works on a Mac. Linux and Windows do not tell an app whether it is used, so there a version comes with a press or a quit.
+
+### On Linux and Windows
+
+The same lines in the app, and the same words. On Linux the AppImage takes the place of the old one. A copy installed as a .deb says that the system updates it, and asks nothing. On Windows the app's folder is changed as the app ends.
 
 ## Main parts
 
