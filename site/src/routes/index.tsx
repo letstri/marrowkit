@@ -2,11 +2,11 @@ import { Link, createFileRoute } from "@tanstack/react-router"
 import { Suspense, use } from "react"
 import { buttonVariants } from "../../look/button"
 import { Blocks } from "../blocks"
-import { head, page, site } from "../pages"
+import { arrive, head, page, site } from "../pages"
 import { Specimen } from "../specimen"
 
 export const Route = createFileRoute("/")({
-  loader: async () => { await page("/") },
+  loader: async ({ preload }) => { await arrive("/", preload) },
   head: () => head("/", "MarrowKit: everything around your Blood desktop app", site.about),
   component: () => <Suspense><Home /></Suspense>,
 })

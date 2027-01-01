@@ -236,6 +236,18 @@ test("a page's links go without a load, and back returns", async ({ page }) => {
   expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true)
 })
 
+for (const [what, says] of [["is gone", 404], ["does not answer", 0]] as const) test(`a page whose file ${what} is gone to by the browser itself`, async ({ page }) => {
+  await page.goto("/packages/hotkeys")
+  await page.waitForLoadState("networkidle")
+  // The site was put out anew while the tab stood open.
+  await page.route(/\/assets\/windows-[^/]*\.js$/, (r) => (says ? r.fulfill({ status: says, body: "gone" }) : undefined), { times: 1 })
+  await page.evaluate(() => { (window as never as { stays: boolean }).stays = true })
+  await page.locator(".side").getByRole("link", { name: "Windows", exact: true }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Windows" })).toBeVisible({ timeout: 10_000 })
+  await expect(page).toHaveURL(/\/system\/windows$/)
+  expect(await page.evaluate(() => "stays" in window)).toBe(false)
+})
+
 test("an address that leads nowhere says so, with its status", async ({ page }) => {
   const answer = await page.goto("/components/no-such-thing")
   expect(answer!.status()).toBe(404)

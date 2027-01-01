@@ -25,9 +25,27 @@ export function page(path: string): Promise<DrawnPage> | undefined {
   if (!p) {
     p = file()
     held.set(path, p)
-    void p.then((v) => { p!.status = "fulfilled"; p!.value = v })
+    // One that did not come is asked for again the next time.
+    p.then((v) => { p!.status = "fulfilled"; p!.value = v }, () => held.delete(path))
   }
   return p
+}
+
+// The address this tab began with, until it goes to another.
+let first = typeof window === "undefined" ? undefined : window.location.pathname
+/** The page a link leads to. Its file may be gone, since the site was put out anew while this tab stood open, or not
+    answer: then the browser goes there by itself, for the address is a whole page too. Not for a page that the tab
+    began with, which would only begin again. `ahead`: a link that the pointer is over, which may fail unseen. */
+export async function arrive(path: string, ahead: boolean) {
+  const p = page(path)
+  if (!p || typeof window === "undefined" || ahead) return p
+  if (at(path) === first) return p
+  first = undefined
+  let timer = 0
+  try { return await Promise.race([p, new Promise<never>((_, late) => { timer = window.setTimeout(() => late(new Error("late")), 3000) })]) } catch {
+    window.location.assign(at(path))
+    return new Promise<never>(() => {})
+  } finally { clearTimeout(timer) }
 }
 
 /** What a browser's tab, a search and a shared link say of a page. */

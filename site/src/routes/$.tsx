@@ -4,7 +4,7 @@ import { Blocks } from "../blocks"
 import { Side } from "../chrome"
 import dark from "../final-dark.avif"
 import light from "../final-light.avif"
-import { at, head, page, place, site } from "../pages"
+import { arrive, at, head, page, place, site } from "../pages"
 
 const clean = (splat = "") => "/" + splat.replace(/\/$/, "")
 const every = site.side.flatMap((s) => s.groups.flatMap((g) => g.pages))
@@ -12,7 +12,7 @@ const read = every.filter((p) => !p.under)
 
 /** Every page but the home page: what a person wrote and what is generated are drawn alike. */
 export const Route = createFileRoute("/$")({
-  loader: async ({ params }) => { const p = page(clean(params._splat)); if (!p) throw notFound(); await p },
+  loader: async ({ params, preload }) => { if (!(await arrive(clean(params._splat), preload))) throw notFound() },
   head: ({ params }) => { const p = every.find((p) => p.path === clean(params._splat)); return p ? head(p.path, `${p.title} · MarrowKit`, p.line) : { meta: [{ title: "Not found · MarrowKit" }] } },
   component: () => { const path = clean(Route.useParams()._splat); return <div className="docs"><Side path={path} /><Suspense><Doc key={path} path={path} /></Suspense></div> },
 })
