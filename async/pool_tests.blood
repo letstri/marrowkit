@@ -66,24 +66,27 @@ test "a function runs on a thread, wakes the loop, and its answer is in the cach
     }
 }
 
+/// Holds that `fd` is no socket of a network, bound or listening, and that who holds the other end is this user.
+fn nobody_else(fd: std.os.Fd) needs { std.sys.Net, std.sys.Unix } {
+    let port = try { std.sys.Net.local_port(fd)?.to_u64() } catch { std.sys.IoError { .. } => 0 }
+    let heard = try {
+        std.sys.Net.close_quiet(std.sys.Net.accept_nonblocking(fd)?)
+        true
+    } catch { std.sys.IoError { .. } => false }
+    let whose: Option<u32> = try { .Some(std.sys.Unix.peer(fd)?.uid()) } catch { std.sys.IoError { .. } => .None }
+    assert port == 0 && !heard && whose == std.os.current_euid()
+}
+
 test "what wakes the loop has no address, no port and no name: nothing outside the program can reach it" {
     provide { std.sys.Host, std.sys.Threads.Live } {
         let c = Cache<Q2, A2> {}
         let p = Pool<Q2, A2> {}
         let _ = p.turn(mut c, 1 * S2) { move job => job.run(work) }
-        if WOKEN == 0 { assert p.fds.is_empty() && p.bell < 0 }
-        let ends: Vec<i32> = if WOKEN == 0 { [] } else { [p.fds[0], p.bell] }
-        for raw in ends {
-            let fd = std.os.from_raw(raw)
-            // Neither end is a socket of a network, bound or listening, and who holds the other end is this user.
-            let port = try { std.sys.Net.local_port(fd)?.to_u64() } catch { std.sys.IoError { .. } => 0 }
-            let heard = try {
-                std.sys.Net.close_quiet(std.sys.Net.accept_nonblocking(fd)?)
-                true
-            } catch { std.sys.IoError { .. } => false }
-            let whose: Option<u32> = try { .Some(std.sys.Unix.peer(fd)?.uid()) } catch { std.sys.IoError { .. } => .None }
-            let _ = std.os.into_raw(move fd)
-            assert port == 0 && !heard && whose == std.os.current_euid()
+        if WOKEN == 0 { assert p.fds.is_empty() && p.ends.is_empty() && p.bells.is_empty() }
+        if WOKEN != 0 {
+            assert p.fds == [p.ends[0].borrow().raw_fd()]
+            nobody_else(p.ends[0])
+            p.bells[0].with { fd => nobody_else(fd) }
         }
         // The system agrees: this process has no network socket of any kind.
         let ask = std.sys.command("/usr/sbin/lsof")

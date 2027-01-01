@@ -117,13 +117,13 @@ priv fn x_length(b: [u8]) -> Option<u64> {
 
 // The connection. It reads and writes as a bus does, so it borrows one for the moment.
 
-priv fn x_write(mut x: X11, b: [u8]) needs { std.sys.Net } {
+priv fn x_write(mut x: X11, b: [u8]) needs { Desk } {
     let line = Bus { raw: x.raw }
     let _ = bus_write(mut line, b)
     x.raw = line.raw
 }
 /// Takes what has come. False when the display is gone.
-priv fn x_read(mut x: X11, wait: bool) -> bool needs { std.sys.Net, std.sys.Clock } {
+priv fn x_read(mut x: X11, wait: bool) -> bool needs { Desk, std.sys.Clock } {
     let line = Bus { raw: x.raw, part: std.mem.replace(mut x.part, []) }
     let well = bus_read(mut line, wait)
     x.raw = line.raw
@@ -138,7 +138,7 @@ priv fn x_next(mut x: X11) -> Option<Vec<u8>> {
 }
 
 /// Sends a request that has an answer, and waits for it. `.None` for an error, or when none came.
-priv fn x_ask(mut x: X11, request: [u8]) -> Option<Vec<u8>> needs { std.sys.Net, std.sys.Clock } {
+priv fn x_ask(mut x: X11, request: [u8]) -> Option<Vec<u8>> needs { Desk, std.sys.Clock } {
     x_write(mut x, request)
     let until = std.sys.Clock.now() + SOON
     while x.raw >= 0 && std.sys.Clock.now() < until {
@@ -150,7 +150,7 @@ priv fn x_ask(mut x: X11, request: [u8]) -> Option<Vec<u8>> needs { std.sys.Net,
 }
 
 /// Opens the connection to the display `name`.
-priv fn x_open(mut x: X11, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn x_open(mut x: X11, name: str) needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Clock } {
     x.tried = true
     let (display, path) = display_of(name)
     if path.is_empty() { return }
@@ -184,14 +184,14 @@ priv fn x_open(mut x: X11, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.U
     x_listen(mut x, x.root, 0x40_0000)
     x.key = x_key(mut x)
 }
-priv fn x_close(mut x: X11) needs { std.sys.Net } {
+priv fn x_close(mut x: X11) needs { Desk } {
     let line = Bus { raw: x.raw }
     bus_close(mut line)
     x.raw = -1
 }
 
 /// The number of a name.
-priv fn atom(mut x: X11, name: str) -> u32 needs { std.sys.Net, std.sys.Clock } {
+priv fn atom(mut x: X11, name: str) -> u32 needs { Desk, std.sys.Clock } {
     for a in x.atoms { if a.0 == name { return a.1 } }
     let body = std.bytes.Bytes.new()
     body.push_u32_le(name.len().to_u32())
@@ -202,40 +202,40 @@ priv fn atom(mut x: X11, name: str) -> u32 needs { std.sys.Net, std.sys.Clock } 
 }
 
 /// The numbers of a property of a window's. `.None` when it has none by that name.
-priv fn x_property(mut x: X11, win: u32, name: str) -> Option<Vec<u32>> needs { std.sys.Net, std.sys.Clock } {
+priv fn x_property(mut x: X11, win: u32, name: str) -> Option<Vec<u32>> needs { Desk, std.sys.Clock } {
     let a = atom(mut x, name)
     let m = x_ask(mut x, x_request(20, 0, x_words([win, a, 0, 0, 4096])))?
     if m[1] != 32 { return .None }
     let n = std.num.min(x_word(m, 16).to_u64(), (m.len() - 32) / 4)
     .Some([x_word(m, 32 + i * 4) for i in 0..n])
 }
-priv fn x_put(mut x: X11, win: u32, name: str, kind: str, values: [u32]) needs { std.sys.Net, std.sys.Clock } {
+priv fn x_put(mut x: X11, win: u32, name: str, kind: str, values: [u32]) needs { Desk, std.sys.Clock } {
     let words: Vec<u32> = [win, atom(mut x, name), atom(mut x, kind), 32, values.len().to_u32()]
     for v in values { words.push(v) }
     x_write(mut x, x_request(18, 0, x_words(words)))
 }
 /// Asks to hear of a window's events of the kinds `mask`.
-priv fn x_listen(mut x: X11, win: u32, mask: u32) needs { std.sys.Net } { x_write(mut x, x_request(2, 0, x_words([win, 0x800, mask]))) }
+priv fn x_listen(mut x: X11, win: u32, mask: u32) needs { Desk } { x_write(mut x, x_request(2, 0, x_words([win, 0x800, mask]))) }
 
 /// A message about the window `win`. One to the window manager goes to the root window, to whoever manages what is on it.
-priv fn x_message(mut x: X11, to: u32, win: u32, kind: str, values: [u32]) needs { std.sys.Net, std.sys.Clock } {
+priv fn x_message(mut x: X11, to: u32, win: u32, kind: str, values: [u32]) needs { Desk, std.sys.Clock } {
     let words: Vec<u32> = [to, if to == x.root { 0x18_0000u32 } else { 0 }, 33 | 32 << 8, win, atom(mut x, kind)]
     for i in 0..5 { words.push(if i < values.len() { values[i] } else { 0 }) }
     x_write(mut x, x_request(25, 0, x_words(words)))
 }
 /// Turns states of a window on (1), off (0) or over (2).
-priv fn x_state(mut x: X11, win: u32, how: u32, a: str, b: str = "") needs { std.sys.Net, std.sys.Clock } {
+priv fn x_state(mut x: X11, win: u32, how: u32, a: str, b: str = "") needs { Desk, std.sys.Clock } {
     let two = [how, atom(mut x, "_NET_WM_STATE_$a"), if b.is_empty() { 0 } else { atom(mut x, "_NET_WM_STATE_$b") }, 1]
     x_message(mut x, x.root, win, "_NET_WM_STATE", two)
 }
 
-priv fn x_key(mut x: X11) -> Option<u32> needs { std.sys.Net, std.sys.Clock } {
+priv fn x_key(mut x: X11) -> Option<u32> needs { Desk, std.sys.Clock } {
     let all = x_property(mut x, x.root, "_NET_ACTIVE_WINDOW")?
     .Some(if all.is_empty() { 0 } else { all[0] })
 }
 
 /// The windows of the process `pid`, oldest first.
-priv fn x_windows(mut x: X11, pid: u32) -> Vec<u32> needs { std.sys.Net, std.sys.Clock } {
+priv fn x_windows(mut x: X11, pid: u32) -> Vec<u32> needs { Desk, std.sys.Clock } {
     let all = x_property(mut x, x.root, "_NET_CLIENT_LIST") ?? []
     if all.is_empty() && x_ask(mut x, x_request(15, 0, x_words([x.root]))) is .Some(m) {
         // With no window manager they are the root's own children.
@@ -245,18 +245,18 @@ priv fn x_windows(mut x: X11, pid: u32) -> Vec<u32> needs { std.sys.Net, std.sys
 }
 
 /// Where a window is: its corner on the screen, and its size.
-priv fn x_box(mut x: X11, win: u32) -> Option<(i64, i64, i64, i64)> needs { std.sys.Net, std.sys.Clock } {
+priv fn x_box(mut x: X11, win: u32) -> Option<(i64, i64, i64, i64)> needs { Desk, std.sys.Clock } {
     let size = x_ask(mut x, x_request(14, 0, x_words([win])))?
     let at = x_ask(mut x, x_request(40, 0, x_words([win, x.root, 0])))?
     .Some((x_place(at, 12), x_place(at, 14), x_half(size, 16).to_i64(), x_half(size, 18).to_i64()))
 }
 /// Where the pointer is on the screen, and whether the left button is held.
-priv fn x_pointer(mut x: X11) -> Option<(i64, i64, bool)> needs { std.sys.Net, std.sys.Clock } {
+priv fn x_pointer(mut x: X11) -> Option<(i64, i64, bool)> needs { Desk, std.sys.Clock } {
     let m = x_ask(mut x, x_request(38, 0, x_words([x.root])))?
     .Some((x_place(m, 16), x_place(m, 18), x_half(m, 24) & 256 != 0))
 }
 /// Puts a window somewhere. `what` says which of its corner (3) and size (12) are given.
-priv fn x_place_at(mut x: X11, win: u32, what: u32, values: [i64]) needs { std.sys.Net } {
+priv fn x_place_at(mut x: X11, win: u32, what: u32, values: [i64]) needs { Desk } {
     let words: Vec<u32> = [win, what]
     for v in values { words.push(v.to_i32().cast_unsigned()) }
     x_write(mut x, x_request(12, 0, x_words(words)))
@@ -266,14 +266,14 @@ priv fn x_place_at(mut x: X11, win: u32, what: u32, values: [i64]) needs { std.s
 
 /// Opens the display `ui` opened its windows on. Where they went by Wayland, there is none to open. `kept_from` is Wayland's
 /// name, where `ui` was kept from it.
-priv fn x_first(mut x: X11, kept_from: str) needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn x_first(mut x: X11, kept_from: str) needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Clock } {
     x.tried = true
     if !kept_from.is_empty() || (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() { x_open(mut x, std.sys.Env.var("DISPLAY") ?? "") }
 }
 
 /// Does to each open window what `System.window` said, moves the one that is dragged, and sees how each is. Answers whether how
 /// one of them is changed.
-priv fn x_turn(mut x: X11, mut known: Vec<Known>, windows: [Shown]) -> bool needs { Desk, std.sys.Net, std.sys.Clock } {
+priv fn x_turn(mut x: X11, mut known: Vec<Known>, windows: [Shown]) -> bool needs { Desk, std.sys.Clock } {
     let events = x_events(mut x)
     if x.raw < 0 { return false }
     let pid_windows: Option<Vec<u32>> = .None
@@ -327,7 +327,7 @@ priv fn x_turn(mut x: X11, mut known: Vec<Known>, windows: [Shown]) -> bool need
 }
 
 /// What came: the properties and sizes that changed are answered, and a press on an edge begins its resize.
-priv fn x_events(mut x: X11) -> Vec<Vec<u8>> needs { std.sys.Net, std.sys.Clock } {
+priv fn x_events(mut x: X11) -> Vec<Vec<u8>> needs { Desk, std.sys.Clock } {
     while x.raw >= 0 {
         let had = x.part.len()
         if !x_read(mut x, false) || x.part.len() == had { break }
@@ -351,7 +351,7 @@ priv fn x_events(mut x: X11) -> Vec<Vec<u8>> needs { std.sys.Net, std.sys.Clock 
 }
 
 /// Does to a window what `System.act` asked.
-priv fn x_act(mut x: X11, k: Known, what: Act) needs { std.sys.Net, std.sys.Clock } {
+priv fn x_act(mut x: X11, k: Known, what: Act) needs { Desk, std.sys.Clock } {
     let win = k.x
     match what {
         .Front => x_message(mut x, x.root, win, "_NET_ACTIVE_WINDOW", [1])
@@ -367,7 +367,7 @@ priv fn x_act(mut x: X11, k: Known, what: Act) needs { std.sys.Net, std.sys.Cloc
 
 /// Has a window go with the pointer. The window manager could do it, but not while `ui` holds the pointer, as it does from
 /// the press on: so the window is moved here, by each move of the pointer, which the display tells of whoever holds it.
-priv fn x_drag(mut x: X11, k: Known) needs { std.sys.Net, std.sys.Clock } {
+priv fn x_drag(mut x: X11, k: Known) needs { Desk, std.sys.Clock } {
     let look = k.look ?? Look {}
     if bar_of(k.want) is .Shown || look.full { return }
     let p = x_pointer(mut x) ?? return
@@ -377,7 +377,7 @@ priv fn x_drag(mut x: X11, k: Known) needs { std.sys.Net, std.sys.Clock } {
 }
 
 /// Asks for every move of the pointer, or no longer. False on a display too old to tell.
-priv fn x_moves(mut x: X11, on: bool) -> bool needs { std.sys.Net, std.sys.Clock } {
+priv fn x_moves(mut x: X11, on: bool) -> bool needs { Desk, std.sys.Clock } {
     let name = std.bytes.Bytes.new()
     name.push_u32_le("XInputExtension".len().to_u32())
     name.push_str("XInputExtension")
@@ -392,7 +392,7 @@ priv fn x_moves(mut x: X11, on: bool) -> bool needs { std.sys.Net, std.sys.Clock
 }
 
 /// Puts the window that is dragged where the pointer has it, and lets it go once the button is up.
-priv fn x_dragged(mut x: X11) needs { std.sys.Net, std.sys.Clock } {
+priv fn x_dragged(mut x: X11) needs { Desk, std.sys.Clock } {
     if x.drag is .None { return }
     let h = std.mem.replace(mut x.drag, .None) ?? return
     let p = x_pointer(mut x) ?? return
@@ -406,7 +406,7 @@ priv fn x_dragged(mut x: X11) needs { std.sys.Net, std.sys.Clock } {
 }
 
 /// Makes the eight edges of a window that lost its frame.
-priv fn x_edges(mut x: X11, win: u32) needs { std.sys.Net } {
+priv fn x_edges(mut x: X11, win: u32) needs { Desk } {
     let font = x_id(mut x)
     let name = x_words([font, 6])
     name.push_str("cursor")
@@ -424,7 +424,7 @@ priv fn x_edges(mut x: X11, win: u32) needs { std.sys.Net } {
 }
 priv fn x_id(mut x: X11) -> u32 { x.made += 1; x.base + x.made }
 
-priv fn x_no_edges(mut x: X11, win: u32) needs { std.sys.Net } {
+priv fn x_no_edges(mut x: X11, win: u32) needs { Desk } {
     for g in x.edges { if g.of == win { x_write(mut x, x_request(4, 0, x_words([g.id]))) } }
     x.edges = [g for g in x.edges if g.of != win]
 }
@@ -446,7 +446,7 @@ priv fn edge_box(way: u32, w: i64, h: i64) -> [i64; 4] {
 }
 
 /// Lays the edges along the window as it is now. One that is zoomed or alone on the screen has none.
-priv fn x_lay_edges(mut x: X11, win: u32, shown: bool) needs { std.sys.Net, std.sys.Clock } {
+priv fn x_lay_edges(mut x: X11, win: u32, shown: bool) needs { Desk, std.sys.Clock } {
     let mine = [g for g in x.edges if g.of == win]
     if mine.is_empty() { return }
     let b = x_box(mut x, win) ?? return

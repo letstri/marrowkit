@@ -12,10 +12,6 @@ The components are made on it, so an app that has them has it. Most apps call no
 
 {{add prim}}
 
-The window of the program below is a small package of its own, for an app with no components:
-
-{{adding prim_app}}
-
 ## The first control
 
 Three buttons that act as one. Put this in `main.blood`, in place of what is there:
@@ -42,9 +38,9 @@ New to Blood? [Reading Blood](/start/blood) has every sign on one page.
 - `prim.current(mut v)` marks the button that is picked. Tab arrives on it.
 - `prim.select_on_arrows(mut v, i, names.len(), .Both, { to => Msg.Pick(to) })` has the arrows pick. The button is number `i` of three, `.Both` is the arrows across and down, and the braces make your message of the number an arrow leads to.
 - `update` gets each message of yours and changes the state.
-- `prim_app.run` opens the window: its title, width, height, the first state, and the two functions.
+- `prim.run` opens the window: its title, width, height, the first state, and the two functions.
 
-In an app with [components](/start/components) the components' own `run` does what `prim_app.run` does here, with a theme. There only the function that draws is new.
+In an app with [components](/start/components) the components' own `run` does what `prim.run` does here, with a theme. There only the function that draws is new.
 
 ## Groups: one Tab stop, arrows inside
 

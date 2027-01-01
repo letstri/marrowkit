@@ -358,7 +358,7 @@ priv fn socket_of(address: str) -> str {
 }
 
 /// Opens a connection to the bus at `path` and says hello.
-priv fn bus_open(path: str) -> Bus needs { std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn bus_open(path: str) -> Bus needs { Desk, std.sys.Unix, std.sys.Clock } {
     let b = Bus {}
     if path.is_empty() { return b }
     b.raw = try { std.os.into_raw(std.sys.Unix.connect(path)?) } catch { std.sys.IoError { .. } => return b }
@@ -389,38 +389,40 @@ priv fn find_line(b: [u8], start: str) -> Option<u64> {
 /// How long an answer is waited for: a desktop that is there answers in a few milliseconds.
 priv const SOON: u64 = 2_000_000_000
 
-priv fn bus_close(mut b: Bus) needs { std.sys.Net } {
+priv fn bus_close(mut b: Bus) needs { Desk } {
     if b.raw < 0 { return }
-    std.sys.Net.close_quiet(std.os.from_raw(b.raw))
+    let _ = Desk.shut(b.raw)
     b.raw = -1
 }
 
-priv fn bus_write(mut b: Bus, bytes: [u8]) -> bool needs { std.sys.Net } {
+priv fn bus_write(mut b: Bus, bytes: [u8]) -> bool needs { Desk } {
     if b.raw < 0 { return false }
-    let fd = std.os.from_raw(b.raw)
-    let well = try { std.sys.Net.set_nonblocking(fd, false)?; std.sys.Net.send(fd, bytes)?; std.sys.Net.set_nonblocking(fd, true)?; true } catch { std.sys.IoError { .. } => false }
-    b.raw = std.os.into_raw(move fd)
-    if !well { bus_close(mut b) }
-    well
+    let at: u64 = 0
+    while at < bytes.len() {
+        // MSG_NOSIGNAL: one who left is an error, not the end of the app. The socket itself waits until there is room.
+        let n = try { Desk.give(b.raw, bytes[at..bytes.len()], 0x4000)? } catch { std.os.Errno { code } => if code == std.os.EINTR { 0 } else { -1 } }
+        if n < 0 { bus_close(mut b); return false }
+        at += n.to_u64()
+    }
+    true
 }
 
 /// Takes what has come, waiting a millisecond when nothing has. False when the connection is gone.
-priv fn bus_read(mut b: Bus, wait: bool = true) -> bool needs { std.sys.Net, std.sys.Clock } {
+priv fn bus_read(mut b: Bus, wait: bool = true) -> bool needs { Desk, std.sys.Clock } {
     if b.raw < 0 { return false }
-    let fd = std.os.from_raw(b.raw)
-    let got = std.bytes.Bytes.new()
-    let n: Option<u64> = try { .Some(std.sys.Net.recv_upto(fd, mut got, 65536)?) } catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { .None } else { .Some(0) } }
-    b.raw = std.os.into_raw(move fd)
+    let got: [u8; 16384] = [0; 16384]
+    // MSG_DONTWAIT.
+    let n: Option<i64> = try { .Some(Desk.take(b.raw, mut got, 0x40)?) } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { .None } else { .Some(0) } }
     match n {
         .None => { if wait { std.sys.Clock.sleep(std.time.millis(1)) } }
         .Some(0) => { bus_close(mut b); return false }
-        .Some(_) => b.part.append_move(got.into_vec())
+        .Some(k) => b.part.push_bytes(got[0..k.to_u64()])
     }
     true
 }
 
 /// Takes the whole messages out of what has come.
-priv fn bus_sort(mut b: Bus) needs { std.sys.Net } {
+priv fn bus_sort(mut b: Bus) needs { Desk } {
     while true {
         let well = try {
             if mail_length(b.part)? is .Some(n) {
@@ -436,7 +438,7 @@ priv fn bus_sort(mut b: Bus) needs { std.sys.Net } {
 }
 
 /// Sends a message, and answers its number.
-priv fn bus_send(mut b: Bus, move m: Mail) -> u32 needs { std.sys.Net } {
+priv fn bus_send(mut b: Bus, move m: Mail) -> u32 needs { Desk } {
     b.serial += 1
     m.serial = b.serial
     let _ = bus_write(mut b, mail_bytes(m))
@@ -462,18 +464,18 @@ priv fn bus_hand(mut b: Bus, move m: Mail, fd: i32) -> u32 needs { Desk } {
     let _ = Desk.put(at, head)
     let _ = Desk.put(at + 96, body)
     // A message this small goes whole or not at all.
-    let sent = Desk.send_message(b.raw, at, 0x4000)
+    let sent = Desk.send_message(b.raw, at, 0x4040)
     Desk.free(at)
     if sent == body.len().to_i64() { b.serial } else { 0 }
 }
 
 /// Sends a call and waits for its answer. `.None` when none came; an error is an answer of the kind `Error`.
-priv fn bus_ask(mut b: Bus, move m: Mail) -> Option<Mail> needs { std.sys.Net, std.sys.Clock } {
+priv fn bus_ask(mut b: Bus, move m: Mail) -> Option<Mail> needs { Desk, std.sys.Clock } {
     if b.raw < 0 { return .None }
     bus_answer(mut b, bus_send(mut b, move m))
 }
 /// Waits for the answer to the call `serial`.
-priv fn bus_answer(mut b: Bus, serial: u32) -> Option<Mail> needs { std.sys.Net, std.sys.Clock } {
+priv fn bus_answer(mut b: Bus, serial: u32) -> Option<Mail> needs { Desk, std.sys.Clock } {
     let until = std.sys.Clock.now() + SOON
     let from: u64 = 0
     while true {
@@ -492,7 +494,7 @@ priv fn bus_answer(mut b: Bus, serial: u32) -> Option<Mail> needs { std.sys.Net,
 }
 
 /// Everything that came and was not asked for.
-priv fn bus_take(mut b: Bus) -> Vec<Mail> needs { std.sys.Net, std.sys.Clock } {
+priv fn bus_take(mut b: Bus) -> Vec<Mail> needs { Desk, std.sys.Clock } {
     while b.raw >= 0 {
         let had = b.part.len()
         if !bus_read(mut b, false) || b.part.len() == had { break }
@@ -516,4 +518,4 @@ priv fn call(move there: Far, member: str, move body: Vec<Var>) -> Mail {
 /// A call to the bus itself.
 priv fn bus_call(member: str, move body: Vec<Var>) -> Mail { call(far("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus"), member, move body) }
 /// Asks to be told of a kind of signal.
-priv fn bus_hear(mut b: Bus, rule: str) needs { std.sys.Net } { let _ = bus_send(mut b, bus_call("AddMatch", [text_var("type='signal',$rule")])) }
+priv fn bus_hear(mut b: Bus, rule: str) needs { Desk } { let _ = bus_send(mut b, bus_call("AddMatch", [text_var("type='signal',$rule")])) }

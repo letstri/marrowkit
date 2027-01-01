@@ -59,6 +59,8 @@ sudo apt-get install clang lld llvm imagemagick openssl zip curl perl git    # o
 ./marrow build --for macos                       # signed when the variables below are there, else ad hoc
 ```
 
+Blood asks for clang 18 or newer to make a program for a Mac: Ubuntu 24.04 and Debian 13 have it, Debian 12 has not.
+
 - **`--parts`** is the archive of the parts for the app's version of Blood. marrow knows it by its SHA-256 and takes no other; for a version it has none of it says so and stops. `MARROW_PARTS` names it too.
 - **`APPLE_CERTIFICATE`** and **`APPLE_CERTIFICATE_PASSWORD`** are the Developer ID Application certificate with its key, as Keychain Access exports it (`.p12`), a path or base64.
 - **`APPLE_API_KEY`**, **`APPLE_API_KEY_ID`** and **`APPLE_API_ISSUER`** are an App Store Connect key. An Apple ID or a keychain profile is for a Mac alone.

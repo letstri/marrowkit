@@ -46,7 +46,6 @@ export const parts: Record<string, () => Block[]> = {
     [`adding ${name}`, () => [{ code: add(name), lang: "sh" }]],
     [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.${there(document(name)) ? `\n- [Its document on GitHub](${repo}/blob/main/${document(name)}): how it is made, and what an app with a loop of its own needs of it.` : ""}` }]],
   ])),
-  "adding prim_app": () => [{ code: add("prim_app"), lang: "sh" }],
   map: () => blocks(relink(map, "marrow/map.blood"), "marrow/map.blood", true),
   "every field": () => [{ prose: fields(schema).join("\n") }],
 }

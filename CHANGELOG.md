@@ -2,7 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
-The first release. macOS on Apple silicon, and apps built and packaged for Linux; Windows early; Blood 0.0.28.
+The first release. macOS on Apple silicon, and apps built and packaged for Linux; Windows early; Blood 0.0.30.
 
 - **Packages**: `router`, `async`, `form`, `hotkeys`, `testing`, `native`, `updater`, `marrow`, each fetched by itself. `prim` and what it stands on come with the components.
 - **Loading**: `async` keeps what an app loads in one cache, answers it on threads beside the window, and works with no window too:
@@ -316,9 +316,10 @@ An app with a loop of its own keeps the calls it had, under the names below.
 
 ### If you fetched it before 30 December 2026
 
-- Blood is 0.0.28: raise your app's `toolchain`, then `blood pkg update`. A package your code names has to be among
+- Blood is 0.0.30: raise your app's `toolchain`, then `blood pkg update`. A package your code names has to be among
   its `deps`, so the one line of `marrowkit` with its `grants` gives way to a line for each package you use: [the README](README.md#in-an-app-that-exists)
-  has them. `.Dark` and `.Light` name no package.
+  has them. `.Dark` and `.Light` name no package. `prim` and `testing` get `allow_ffi: true` there: what they stand on calls C, and Blood
+  has each package on the way say so.
 - A node's events go to its first `View.on_input` alone, whatever it replies. What listens to a node after another does it with
   `prim.hears`, in place of `prim.event_of` and `prim.pass_on`, which are gone. A copy of the kit needs the new one.
 - Nothing is written for MarrowKit Release any more: delete `.github/give-files.sh`. The inputs `build` and `upload` are gone.

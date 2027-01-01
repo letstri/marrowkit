@@ -72,7 +72,7 @@ KWallet can also ask which app may open a wallet, but believes whatever name a p
 - What the system lacks is said once, as `Event.Unavailable`, and the app goes on. On Linux that is the menu bar, `popup`, and
   files and pictures on the clipboard.
 - On Linux a window is moved, minimised, zoomed, kept on top, marked and read through X11, which `open` chooses where it is needed
-  and there: under Wayland that is XWayland. With Wayland alone these are `Unavailable`, since `ui` 0.0.28 asks none of them of the
+  and there: under Wayland that is XWayland. With Wayland alone these are `Unavailable`, since `ui` 0.0.30 asks none of them of the
   desktop. Full screen and closing are `ui`'s there, `cmds.fullscreen` and `cmds.quit`.
 - On Linux a notification with `after_s` comes only while the app runs.
 - On a Mac notifications, links, files that open the app and starting at login need the packaged app.

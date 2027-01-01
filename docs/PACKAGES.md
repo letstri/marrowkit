@@ -17,26 +17,26 @@ What that comes to in `package.blood`, for who writes it by hand:
 Package {
     name: "myapp"
     entry: "myapp.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     deps: [
         Dep { name: "router", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "router" } }
         Dep { name: "async", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "async" }, caps: [.Process, .Net, .Scheduler] }
         Dep { name: "form", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "form" } }
         Dep { name: "hotkeys", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "hotkeys" }, allow_ffi: true, allow_callbacks: ["hotkeys_named"] }
         Dep { name: "chrome", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "chrome" }, allow_ffi: true, allow_callbacks: ["chrome_changed"] }
-        Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" } }
+        Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" }, allow_ffi: true }
         Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Fs, .Process, .Env, .Net, .Clock, .Random], allow_ffi: true, allow_callbacks: ["native_told", "native_answered", "native_news", "native_hotkey", "native_win_hub", "native_win_frame", "native_win_drop"] }
         Dep { name: "updater", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "updater" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "marrow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "marrow" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
-    test_deps: [Dep { name: "testing", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "testing" } }]
+    test_deps: [Dep { name: "testing", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "testing" }, allow_ffi: true }]
 }
 ```
 
 Then `blood pkg lock`. Blood lets a program name only what its `deps` list, so each package your code names has its line, and the rest can
-go. `caps` is what the app lets a package touch.
+go. `caps` is what the app lets a package touch, and `allow_ffi` that it, or what it stands on, calls C.
 
 | To | Do |
 |---|---|
@@ -44,7 +44,7 @@ go. `caps` is what the app lets a package touch.
 | take another package, or one alone | `blood pkg add`, whole: `marrow add <package>` adds nothing and prints it. By hand, put its folder in `path` and its name in `name`; keep `ui` for `hotkeys`, `prim` and `testing` |
 | build and sign the app | `marrow new .`, once: [marrow](MARROW.md#adding-it-to-an-app) |
 | build it on GitHub | [docs/GITHUB.md](GITHUB.md) |
-| have no window | leave out `hotkeys`, `chrome`, `prim`, `prim_app`, `ui` and `ui.app` |
+| have no window | leave out `hotkeys`, `chrome`, `prim`, `ui` and `ui.app` |
 | fetch from a clone | `url: "file:///path/to/marrowkit", rev: "<commit>"`, and `BLOOD_PKG_ALLOW_LOCAL=1` before each `blood` |
 
 ## The packages
@@ -56,7 +56,6 @@ go. `caps` is what the app lets a package touch.
 | [form](../form) | when each error of a form shows, and how its submit stands | `std` |
 | [hotkeys](../hotkeys) | shortcuts on every keyboard layout, a table of them, the person's own | `ui` |
 | [prim](../prim) | behaviour with no look: focus, layers, selection, scrolling, docking | `ui`, `edit`, `hotkeys` |
-| [prim_app](../prim_app) | a window for an app with `prim` and no components | `ui`, `ui.app`, `prim` |
 | [testing](../testing) | tests of a view with no window | `ui`, `prim` |
 | [native](../native) | menus, notifications, secrets, files and the rest an app has of the system | `std` |
 | [updater](../updater) | an app that updates itself | `std` |
