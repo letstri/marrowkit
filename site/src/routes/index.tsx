@@ -20,6 +20,8 @@ function Home() {
         <div className="hero-side">
           <p className="hero-line">{home.line}</p>
           <Blocks blocks={home.blocks.slice(0, 2)} />
+        </div>
+        <div className="hero-end">
           <div className="acts">
             <Link className={buttonVariants({ size: "lg" })} to={"/install" as string}>Start</Link>
             <Link className={buttonVariants({ variant: "outline", size: "lg" })} to={"/components" as string}>Components</Link>
