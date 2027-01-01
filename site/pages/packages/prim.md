@@ -6,21 +6,60 @@ section: Foundations
 order: 33
 ---
 
-The components are made on it, so an app that has them has it: [Add components](/start/components). Most apps call no more of it than [Keyboard and focus](/start/keyboard) does.
-You need the rest for a control you draw yourself.
+A control you draw yourself has to act as people expect: Tab reaches it, the arrows move inside it, Escape closes what it opened. `prim` is that behaviour, and no look at all.
+
+The components are made on it, so an app that has them has it. Most apps call no more of it than [Keyboard and focus](/start/keyboard) does. You need the rest for a control you draw yourself.
 
 {{add prim}}
 
-## A small example
+## The first control
 
-Three buttons in one group: Tab stops at them once, and the arrows go from one to the next.
+`prim` works in a window whose loop shows it every frame. The components' `run` is such a loop, so begin in an app that has a component: [Add components](/start/components) makes one.
+
+There, this function draws three plain buttons that act as one control. Put it in `app.blood`:
 
 ```blood file=examples/small/sizes.blood region=sizes
 ```
 
-## Connecting it
+`Size.Pick { i }` is what a press sends. In your app it is one more line of your own `Msg`, and `ui.View<Size>` is `ui.View<Msg>`:
+
+```blood file=examples/small/sizes.blood region=Size
+```
+
+Call the function from your `draw`, as `sizes(a.size, mut v)`, and let `update` keep the number a press sends. Then `blood run`. Tab stops at the three buttons once, on the one that is picked. Left and Right pick another. A second Tab leaves all three.
+
+## What the lines mean
+
+New to Blood? [Reading Blood](/start/blood) has every sign on one page.
+
+- `v` is the view: what the window shows is put into it. `mut v` means the function may change it.
+- `v.row("sizes", ui.Box { gap: 8.0 }) { mut v => … }` is a row. `"sizes"` is its name among what stands beside it, `ui.Box` its gaps and size, and the braces hold what is in the row.
+- A call of `prim` speaks of what was drawn just before it. `prim.group(mut v)` stands first in the row, and says that the row is one group: one Tab stop.
+- `for i in 0..names.len()` counts from 0 to 2. `v.button(name, words, message)` is a plain button of Blood's own `ui`.
+- `prim.current(mut v)` marks the button that is picked. Tab arrives on it.
+- `prim.select_on_arrows(mut v, i, names.len(), .Both, { to => Size.Pick { i: to } })` has the arrows pick. The button is number `i` of three, `.Both` is the arrows across and down, and the braces make your message of the number an arrow leads to.
+
+## Groups: one Tab stop, arrows inside
+
+{{include docs/PRIM.md#Groups: one Tab stop, arrows inside}}
+
+## Scrolling and screens
+
+{{include docs/PRIM.md#Scrolling and screens}}
+
+## Going further
+
+### Values
+
+{{include docs/PRIM.md#Values}}
+
+### Connecting it
 
 {{include docs/PRIM.md#Connecting it: one value and three calls}}
+
+### Right to left
+
+{{include docs/PRIM.md#Right to left}}
 
 ## Main parts
 
@@ -34,22 +73,6 @@ Three buttons in one group: Tab stops at them once, and the arrows go from one t
 | [`Number`](/packages/prim/all#number), [`Slider`](/packages/prim/all#slider), [`Steps`](/packages/prim/all#steps) | a value changed in steps |
 | [`Tiles`](/packages/prim/all#tiles), [`Dock`](/packages/prim/all#dock) | tabs and panes that are dragged: [how](/components/dock) |
 | [`screen`](/packages/prim/all#screen), [`heading`](/packages/prim/all#heading) | where the keyboard goes when the screen changes |
-
-## Groups: one Tab stop, arrows inside
-
-{{include docs/PRIM.md#Groups: one Tab stop, arrows inside}}
-
-## Scrolling and screens
-
-{{include docs/PRIM.md#Scrolling and screens}}
-
-## Values
-
-{{include docs/PRIM.md#Values}}
-
-## Right to left
-
-{{include docs/PRIM.md#Right to left}}
 
 ## Limits
 

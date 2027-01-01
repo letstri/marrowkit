@@ -5,6 +5,8 @@ section: Libraries
 order: 20
 ---
 
+Each library's page begins with the smallest program that uses it, to copy and run, and grows from there. New to the language? [Reading Blood](/start/blood) has its signs on one page.
+
 {{map}}
 
 ## How to add one

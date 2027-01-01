@@ -6,19 +6,93 @@ import { files, read, sources } from "./files.ts"
 import { used } from "./used.ts"
 import { h, type Block, type Cell, type Page } from "./page.ts"
 import { first, listed } from "./reference.ts"
-import { fields } from "./props.ts"
+import { fields, params, parts } from "./props.ts"
 
 const stem = (file: string) => file.split("/").at(-1)!.replace(/\.\w+$/, "")
 
 const RANK: Record<string, number> = { fn: 0, enum: 1, struct: 1, trait: 1, type: 1, const: 2 }
 
 /** The body of a frame's function, as an app writes it: its own messages, and a width in points. */
-const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replace(/^[^\n]*\{\n?/, "").replace(/\s*\}$/, "").split("\n")).replace(/\bDid\./g, "Msg.").replace(/\bSHOW_W\b/g, "300.0").replace(/\bread_back\("\w+"\)/g, "r.scrolls")
+const call = (body: string) => dedent(body.replace(/^(\/\/\/ .*\n)*/, "").replace(/^[^\n]*\{\n?/, "").replace(/\s*\}$/, "").split("\n")).replace(/\bDid\./g, "Msg.").replace(/<Did>/g, "<Msg>").replace(/\bSHOW_W\b/g, "300.0").replace(/\bread_back\("\w+"\)/g, "r.scrolls")
 
 /** What an app writes for a component that keeps its own value: what stands in the page, then what opens over it. */
 const body = (name: string) => {
-  const own = name.replaceAll("-", "_"), over = read("site/desk/shown.blood").includes(`fn over_${own}(`)
-  return call(region("site/desk/shown.blood", "show_" + own).text) + (over ? "\n\n// After the page\n" + call(region("site/desk/shown.blood", "over_" + own).text) : "")
+  const own = name.replaceAll("-", "_"), opens = read("site/desk/shown.blood").includes(`fn over_${own}(`)
+  const page = call(region("site/desk/shown.blood", "show_" + own).text), over = opens ? call(region("site/desk/shown.blood", "over_" + own).text) : ""
+  return { page, over, body: page + after(over) }
+}
+/** What opens over the page, under the page's own lines. */
+const after = (over: string) => (over ? "\n\n// After the page\n" + over : "")
+
+/** Where a bracket that opens at `at` shuts, past what strings hold. */
+function shuts(text: string, at: number): number {
+  const close = { "(": ")", "{": "}", "[": "]" }[text[at]]!
+  let depth = 0, quote = false
+  for (let i = at; i < text.length; i++) {
+    const c = text[i]
+    if (c === '"' && text[i - 1] !== "\\") quote = !quote
+    if (quote) continue
+    if (c === text[at]) depth++
+    else if (c === close && --depth === 0) return i
+  }
+  throw new Error(`gen/components.ts: a bracket of an example never shuts: ${text.slice(at, at + 40)}`)
+}
+
+/** The smallest thing a component is: the first call of one of its own functions in its example. None where that call names what
+    the example made before it, or stands in a loop: it would not be whole alone, and the whole example is the smallest then. */
+function smallest(body: string, fns: string[]): { text: string; fn: string; args: string; block: string; alone: boolean } | undefined {
+  const lines = body.split("\n")
+  const row = lines.findIndex((l) => fns.some((f) => new RegExp(`^ *(let \\w+ = )?${f}\\(`).test(l)))
+  if (row < 0) return
+  const indent = /^ */.exec(lines[row])![0].length
+  let alone = true
+  // What it stands in: a row or a column is only where it is drawn, a loop gives it names.
+  for (let i = row - 1, inside = indent; i >= 0 && inside > 0; i--) {
+    const by = /^ */.exec(lines[i])![0].length
+    if (!lines[i].trim() || by >= inside) continue
+    inside = by
+    if (/^\s*(for|if|match|while) /.test(lines[i]) || (/=>$/.test(lines[i]) && !/\{ mut _?v =>$/.test(lines[i]))) alone = false
+  }
+  const at = lines.slice(0, row).join("\n").length + (row ? 1 : 0), fn = fns.find((f) => new RegExp(`^ *(let \\w+ = )?${f}\\(`).test(lines[row]))!
+  const open = body.indexOf(fn + "(", at) + fn.length, shut = shuts(body, open)
+  const blockAt = body.slice(shut + 1, shut + 3) === " {" ? shut + 2 : -1, end = blockAt < 0 ? shut : shuts(body, blockAt)
+  const call = dedent(body.slice(at, end + 1).split("\n"))
+  // A call that names a value the example makes before it is not whole alone.
+  const bare = call.replace(/"(?:[^"\\]|\\.)*"/g, ""), made = [...lines.slice(0, row).join("\n").matchAll(/\blet \(?([\w, ]+?)\)?(?:: [^=]+)? =/g)].flatMap((m) => m[1].split(/, */))
+  if (made.some((n) => n !== "_" && new RegExp(`\\b${n}\\b`).test(bare))) alone = false
+  return { text: call, fn, args: body.slice(open + 1, shut), block: blockAt < 0 ? "" : body.slice(blockAt, end + 1), alone }
+}
+
+/** What each part of that call is, by what the kit writes over the function and over the options it takes: a line a part. */
+function meaning(call: { fn: string; args: string; block: string }, kit: Item[]): string[] {
+  const fn = kit.find((i) => i.kind === "fn" && i.name === call.fn)
+  if (!fn) return []
+  const all = params(fn), opts = all.find((p) => p.default !== undefined && kit.some((i) => i.kind === "struct" && i.name === p.type))
+  const given = parts(call.args), named = given.filter((a) => /^\w+: /.test(a)), placed = given.filter((a) => !/^\w+: /.test(a))
+  const last = call.block ? all.findLast((p) => p.type.startsWith("|")) : undefined
+  const slots = all.filter((p) => p !== opts && p !== last)
+  if (placed.length > slots.length) return []
+  const short = (code: string) => (code.length > 48 ? "" : code)
+  // A sentence that is of several parts is said at the first of them.
+  const said = new Map<string, string>()
+  const tell = (part: string, name: string, does: string) => {
+    const words = does.startsWith("See `") ? "" : does, first = said.get(words)
+    if (!words) return []
+    if (first) return [`- ${part}: see \`${first}\`, above.`]
+    said.set(words, name)
+    return [`- ${part}: ${words[0].toUpperCase()}${words.slice(1)}`]
+  }
+  const out = placed.flatMap((a, i) => {
+    const p = slots[i]
+    return tell(short(a) ? (a.replace(/^(mut|move) /, "") === p.name ? `\`${a}\`` : `\`${a}\` is \`${p.name}\``) : `\`${p.name}\`, the long one`, p.name, p.does)
+  })
+  const of = opts && fields(kit.find((i) => i.kind === "struct" && i.name === opts.type)!)
+  for (const a of named) {
+    const f = of?.find((f) => f.name === a.slice(0, a.indexOf(":")))
+    if (f) out.push(...tell(`\`${short(a) || f.name + ": …"}\``, f.name, f.does))
+  }
+  if (last) out.push(...tell(`\`{ ${/^\{ *([^=]*?) *=>/.exec(call.block)?.[1] ?? ""} => … }\`, the braces after the call, is \`${last.name}\``, last.name, last.does || "What is drawn inside it."))
+  return out
 }
 
 /** What a component is called where its own name does not say it; its line where the kit's says nothing to a newcomer. */
@@ -98,7 +172,7 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
   const kit = kitFiles.flatMap((f) => items(f)).filter((i) => !inner.has(i.name.split(".")[0]))
   const fns = kit.filter((i) => i.kind === "fn" && !i.name.includes("."))
   const uses = used()
-  const shown = frames.map((f) => ({ frame: f, name: f.name, own: f.name.replaceAll("-", "_"), file: "kit/" + fileOf(f.name.replaceAll("-", "_")), body: body(f.name), line: new RegExp(`^/// (.+)\\npriv fn show_${f.name.replaceAll("-", "_")}\\(`, "m").exec(read("site/desk/shown.blood"))?.[1] }))
+  const shown = frames.map((f) => ({ frame: f, name: f.name, own: f.name.replaceAll("-", "_"), file: "kit/" + fileOf(f.name.replaceAll("-", "_")), ...body(f.name), line: new RegExp(`^/// (.+)\\npriv fn show_${f.name.replaceAll("-", "_")}\\(`, "m").exec(read("site/desk/shown.blood"))?.[1] }))
   /** The component a function of the kit is of: of those in its file the one it is named for, else the first whose example calls it. */
   const ownerOf = (f: Item) =>
     stem(f.file) === "motion" ? "theme" : UNDER.includes(stem(f.file)) ? stem(f.file) : (shown.filter((s) => f.file === s.file && (f.name === s.own || f.name.startsWith(s.own + "_"))).sort((a, b) => b.name.length - a.name.length)[0]
@@ -125,8 +199,16 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       const { light, dark, nodes, lacks } = s.frame
       blocks.push({ frame: name, light: fit(light), dark: fit(dark), label: true })
       if (lacks.length) blocks.push({ prose: `Not in this picture, though in the window: ${lacks.map((l) => l.split(" has no shape")[0]).join(", ")}, which the system draws.` })
-      blocks.push({ code: s.body, lang: "blood" })
-      blocks.push(h("Add it"), { code: `${ADD} ${name}`, lang: "sh" }, { prose: `It is ${file} [in your app's folder](/start/components#get-them) from then on, yours to change.` })
+      blocks.push(h("Add it"), { code: `${ADD} ${name}`, lang: "sh" }, { prose: `It is ${file} [in your app's folder](/start/components#get-them) from then on, yours to change. With no app yet, [Install](/install) makes one.` })
+      // The smallest one first: a call of its own, then what each part of it is, then all the picture shows.
+      const calls = [...main, ...mine.filter((i) => i.kind === "fn" && !i.name.includes(".") && !main.includes(i))].map((i) => i.name)
+      const small = smallest(s.page, calls), least = small?.alone ? small.text + after(s.over) : s.body
+      const given = ["v", "r", "t"].filter((n) => new RegExp(`[(, ]${n}[,)]`).test(least)), own = /\bMsg\.\w+/.exec(least)?.[0]
+      blocks.push(h("Use it"), { prose: s.over ? "In two places of your `draw` function: what opens it where it stands in the page, and what it opens after the page. One key joins the two." : `In your \`draw\` function, where it should stand.${least !== s.body ? " The smallest one:" : ""}` }, { code: least, lang: "blood" })
+      blocks.push({ prose: `${given.length ? `${given.map((n) => "`" + n + "`").join(given.length > 2 ? ", " : " and ").replace(/, (`\w+`)$/, " and $1")} ${given.length > 1 ? "are" : "is"} what \`draw\` is given: ${given.map((n) => ({ v: "the view", r: "the components' root", t: "the theme" })[n]).join(given.length > 2 ? ", " : " and ").replace(/, ([\w' ]+)$/, " and $1")}. ` : ""}${own ? `\`${own}\` stands for a message of your own app. ` : ""}[The smallest app](/components#the-smallest-app) is a whole program to put it in, and [Reading Blood](/start/blood) has the signs of the language.` })
+      const means = small ? meaning(small, kit) : []
+      if (means.length) blocks.push(h("What each part is"), { prose: `${least === small!.text + after(s.over) && !s.over ? "" : `Of the call of \`${small!.fn}\`:\n\n`}${means.join("\n")}` })
+      if (least !== s.body) blocks.push(h("All of the picture"), { prose: "What draws the picture above, whole:" }, { code: s.body, lang: "blood" })
       if (uses.has(name)) blocks.push(h("When your app keeps the value"), { code: uses.get(name)!, lang: "blood" })
       uses.delete(name)
       blocks.push(h("Keyboard"))
