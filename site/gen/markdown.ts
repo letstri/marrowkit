@@ -8,7 +8,7 @@ import { slug, type Block, type Page } from "./page.ts"
 // The pages a person writes: site/pages. A page's code is a part of a file the gate compiles or runs,
 // its numbers are measured, and what a document of the repository says already is taken from it:
 //
-//   ```blood file=<path> region=<name>     an item of the file, or what "sample: name" marks there
+//   ```blood file=<path> region=<name>     an item of the file, or what "sample: name" marks there; a path of the repository is never shown, only name=
 //   ```blood file=<path> line="<start>"     the line of it that starts so; to="<start>" goes on to another, until="<start>" to before it
 //   ```blood file=<path> fence="<start>"    the fence of a document that starts so
 //   ```blood file=<path> name=<file>        the whole of it, under the name a reader gives it in an app of their own
@@ -126,7 +126,7 @@ export function blocks(text: string, from: string, given = false): Block[] {
         const part = at.region ? region(at.file, at.region) : at.line ? line(at.file, at.line, at.to ?? at.until, Boolean(at.until)) : at.fence ? fenced(at.file, at.fence) : { text: read(at.file).trimEnd(), line: 1 }
         if (at.file.startsWith("examples/path/")) {
           out.push({ code: part.text, lang, wide: true, file: at.file.split("/").at(-1)!, ...marks(at.file, part.text, part.line) })
-        } else out.push({ code: part.text, lang, file: at.name ?? at.file })
+        } else out.push({ code: part.text, lang, ...(at.name && { file: at.name }) })
       } else {
         if (!given && !TYPED.includes(at.typed)) throw new Error(`${from}: a fence holds typed code: name a file (file=, region=), or typed=${TYPED.join(" or typed=")}`)
         out.push({ code: typed, lang, ...(at.name && { file: at.name }), ...(at.fold && { fold: at.fold }) })

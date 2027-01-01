@@ -66,7 +66,7 @@ Lviv: +5°C
 Qqqqzzzz: curl: (22) The requested URL returned error: 500
 ```
 
-The three were asked at the same time, each on a thread of its own.
+The three were asked at the same time.
 
 ## In a window
 
@@ -131,22 +131,6 @@ Blood does not check that `Weather` is answered with `Degrees`: a test does. Whe
 ```blood file=examples/everything/loads.blood region=price
 ```
 
-## A save that shows at once
-
-Put the new value in, and ask for the save. Refused, put the old one back:
-
-```blood file=examples/small/asks.blood region=save
-```
-
-Two presses make one save: `ask` does nothing while the same question is out.
-
-## More pages
-
-A page is a question. One more is one more `want`:
-
-```blood file=examples/small/asks.blood region=pages
-```
-
 ## Test it
 
 Give the pool another function. No network, and no waiting:
@@ -156,44 +140,31 @@ Give the pool another function. No network, and no waiting:
 
 ## Going further
 
-### Ask a server with Blood's own http
+### A save that shows at once
 
-`async` opens no network itself: your function does. The first question ran `curl`. Blood's own `http` does it with no other program. This is a whole program, with no window:
+Put the new value in, and ask for the save. Refused, put the old one back:
 
-```blood file=examples/server/server.blood region=server
+```blood file=examples/small/asks.blood region=save
 ```
 
-`fetch` is the part to change. `again: bad.is_retryable()` has a busy server asked again and a wrong address not. An app uses the same `repo`, by `pool.turn` in place of `pool.wait`.
+Two presses make one save: `ask` does nothing while the same question is out.
 
-`package.blood` names `http` and what it stands on. In `deps`:
+### More pages
 
-```blood file=examples/server/package.blood line='Dep { name: "http"' to='Dep { name: "tls"'
+A page is a question. One more is one more `want`:
+
+```blood file=examples/small/asks.blood region=pages
 ```
 
-And in `grants`, or in those of `workspace.blood` where there is one:
+### Ask a server without `curl`
 
-```blood file=workspace.blood line='Grant { via: ["http", "schedule"]' to='Grant { via: ["http", "tls.io"]'
-```
-
-Then `blood pkg lock`. Blood says of its encryption, `tls`, that it is early, that nobody has audited it, and that it is not for production: hence the name `Unaudited`. Until that changes, an app with something to protect runs `curl` by `job.command`, which uses the system's own.
-
-A test answers for the server:
-
-```blood file=examples/server/server.blood region=server_test
-```
+`async` opens no network itself: your function does. The first question ran `curl`, which uses the system's own encryption. [examples/server](https://github.com/wannabespace/marrowkit/tree/main/examples/server) asks with Blood's own `http` and no other program. Blood says of its encryption that it is early and that nobody has audited it, so an app with something to protect stays with `curl`.
 
 ### A program as it prints
 
-`job.lines` shows what came so far, as `Log` does in `work` above. `data.forget` stops the program, and so does closing the app.
+`job.lines` runs a program as `job.command` does, and shows what it printed so far while it runs, as `Log` does in `work` above. `data.forget` stops the program, and so does closing the app.
 
 An ask has a minute. For a longer one say so: `data.ask(q, now, limit_s: 600)`.
-
-### A command that asks for many
-
-The same with the enums, and the clock read for `now`. `wait` returns when all is answered:
-
-```blood file=examples/small/asks.blood region=command
-```
 
 ## Main parts
 

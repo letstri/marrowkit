@@ -5,36 +5,42 @@ section: Native
 order: 51
 ---
 
-## Where it was
+Each example asks `a.system`, the system in your app's state: [Native](/system#ask-from-a-button) puts it there.
+
+## Open it where it was left
 
 `frame` says where the window was when the app was last used. Give it the size for the first time:
 
 ```blood file=examples/everything/main.blood line="let at = a.system.frame"
 ```
 
-Hand the answer to the window you open. Everything else is done for you: the place is kept as the window moves, and full screen comes back. A place on a display that is gone is not used.
+`WINDOW` is the window's number, the `id` of its `native.Shown`. Hand the answer to the window you open. Everything else is done for you: the place is kept as the window moves, and full screen comes back. A place on a display that is gone is not used.
 
 ## Ask before it closes
 
-A window can send a message instead of closing: `ui`'s own `on_close`, which `run_each` turns on with `RunOpts { ask_close: true }` and hands to `update` as `CloseAsked`. What you answer is yours:
+A window can send a message instead of closing. Give the components' `run_each` `RunOpts { ask_close: true }`, and `update` hears `CloseAsked`. What you answer is yours:
 
 ```blood file=examples/everything/app.blood region=close
 ```
 
-`edited` puts the Mac's dot in the red button while there is something to save. What a window is, you say all at once, each time a part of it changes:
+## Mark it unsaved, keep it on top
+
+What a window is, you say all at once, each time a part of it changes:
 
 ```blood file=examples/everything/calls.blood region=the_window
 ```
 
-`top` keeps it above the windows of other apps.
+`edited` puts the Mac's dot in the red button while there is something to save. `top` keeps the window above those of other apps.
 
-## The title bar
+## A sidebar up to the top edge
 
-With the kit's `run` your page begins below the window's title bar on every system. You write nothing for that.
+With the components' `run` your page begins below the window's title bar on every system. You write nothing for that.
 
 If your page is a [sidebar](/components/sidebar), let it go up to the edge of a Mac's window with `RunOpts { to_top: true }`. The sidebar's paper then lies under the three buttons and its rows begin below them, and `sidebar_bar` stands in line with them. What you draw at the full height of the sidebar is `h - t.now.top` high. On Linux and Windows this changes nothing.
 
-For a bar you draw yourself there is `native`, with three ways, for every window of the app. Open the kit's window with `own_bar: true`, and say which as you open the system, before the window is there:
+## A title bar of your own
+
+There are three ways, for every window of the app. Open the components' window with `RunOpts { own_bar: true }`, and say which way as you open the system, before the window is there:
 
 ```blood file=examples/everything/main.blood line="let a = App { system: native.open"
 ```
@@ -50,12 +56,16 @@ Write another to `system.title_bar` at any time, and the window has it at once:
 ```blood file=examples/everything/calls.blood region=hide_bar
 ```
 
-A window still has to be moved. Draw the kit's [title bar](/components/title-bar) at the top, `h` points high: it drags the window, and what you put on it can be pressed.
+### Move the window by your bar
+
+A window still has to be moved. Draw the components' [title bar](/components/title-bar) at the top, `h` points high: it drags the window, and what you put on it can be pressed.
 
 ```blood file=examples/everything/draw.blood line="title_bar(mut v"
 ```
 
-For a sidebar that goes up to the edge, start the row at its top with `window_grip`, which does the same, and leave `look.left` points free for a Mac's buttons. `system.look(WINDOW)` tells `top`, `left`, `right`, and with `buttons` that you draw the three yourself, as the kit's bar does.
+For a sidebar that goes up to the edge, start the row at its top with `window_grip`, which does the same, and leave `look.left` points free for a Mac's buttons. `system.look(WINDOW)` tells `top`, `left`, `right`, and with `buttons` that you draw the three yourself, as the components' bar does.
+
+### Close, minimise and zoom from your bar
 
 Each press is a message of yours, and `act` does it to the window:
 
@@ -77,14 +87,14 @@ Each press is a message of yours, and `act` does it to the window:
 
 ## A second window
 
-The kit's `run` has one window, and most apps need no other: a dialog, a sheet or a panel stands inside it. An app with more writes its own loop, on `Runner` of Blood's `ui.app`. Each turn you name the windows there are, and one state is drawn in all of them:
+The components' `run` has one window, and most apps need no other: a dialog, a sheet or a panel stands inside it. An app with more writes its own loop, on `Runner` of Blood's `ui.app`. Each turn you name the windows there are, and one state is drawn in all of them:
 
 ```blood file=examples/windows/windows.blood region=windows
 ```
 
 A window opens when it is named and closes when it is named no more. With `on_close` its close button only sends you the message, and the window is there until you leave it out.
 
-This example draws with Blood's `ui` alone. A component of the kit needs what `run` does around the page each turn, for every window it stands in: read `run_each` in `kit/run.blood` before you put one in a second window.
+This example draws with Blood's `ui` alone. A component needs what `run` does around the page each turn, for every window it stands in: read `run_each` in `kit/run.blood` before you put one in a second window.
 
 With `native`, give `turn` all the windows that are open, each with an id of its own.
 
@@ -92,4 +102,4 @@ With `native`, give `turn` all the windows that are open, each with an id of its
 
 The size is kept. The place is the desktop's to choose. The dot does nothing.
 
-The rest works through X11, which every usual desktop still takes: an app opened with a hidden bar has its windows opened that way, and so does every app on GNOME, which otherwise gives them no bar at all. On a desktop with Wayland alone your app cannot move, minimise or zoom its window, and `update` hears `Unavailable`. It keeps the desktop's bar there, and `look` says so. Full screen and closing still work, with `cmds.fullscreen()` and `cmds.quit()`.
+On a desktop with Wayland alone your app cannot move, minimise or zoom its window, and `update` hears `Unavailable`. It keeps the desktop's bar there, and `look` says so. Full screen and closing still work, with `cmds.fullscreen()` and `cmds.quit()`.

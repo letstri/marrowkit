@@ -6,7 +6,7 @@ section: Native
 order: 58
 ---
 
-You need this when your app keeps something or brings a file along: [Build the app](/start/app). It is a part of `native`, as all of [Native](/system) is.
+It is a part of `native`: [Native](/system) says how to add it.
 
 ## Keep something
 
@@ -43,5 +43,6 @@ Where a sound of yours is, both when you run the app from its source and when it
 
 ## Limits
 
-{{include docs/NATIVE.md#Its own files}}
+- `resources()` ends in `/`. An app may not write there.
+- `support(id)` names the folder and does not make it: `std.sys.Fs.make_dir_all` does. On a Mac it is `Library/Application Support/<id>` in the person's home folder, on Linux `<id>` in `~/.local/share`.
 

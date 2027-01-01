@@ -5,18 +5,33 @@ section: Native
 order: 54
 ---
 
+Each example asks `a.system`, the system in your app's state: [Native](/system#ask-from-a-button) puts it there.
+
+## Keep one, and read it
+
+A secret is a text with a name. Keep it:
+
 ```blood file=examples/everything/calls.blood region=keep_token
 ```
+
+Read it back, also the next time the app runs:
 
 ```blood file=examples/everything/calls.blood region=read_token
 ```
 
-`drop_secret` removes it. Whatever you asked, the answer is in `system.secret_answer` while your message is in `update`:
+`Msg.Token` is the message to send when there is an answer. And remove it:
+
+```blood file=examples/everything/calls.blood line="fn drop_token"
+```
+
+## The answer
+
+Whatever you asked, the answer is in `system.secret_answer` while your message is in `update`:
 
 ```blood file=examples/everything/system.blood region=secret
 ```
 
-Handle every answer:
+`Is` has the text, `Kept` and `Dropped` say that it was done, and `Absent` that there is no such secret. Three more need something of you:
 
 | Answer | What to do |
 |---|---|
@@ -28,9 +43,11 @@ Only text is kept. Turn bytes into Base64 first. The answer prints as "Is", with
 
 ## What this protects from
 
-{{include docs/NATIVE.md#Secrets}}
+It protects a secret from other people who use the computer, from someone who takes the disk or a backup, and from a file left where it should not be. On a Mac another program that asks for it has to be allowed by the person first. On Linux any program of the person's can read it while the keyring is open: [below](#on-linux).
 
-## Without a window
+Nothing protects it from a program that reads your app's memory or its screen. The name a secret is under is not secret.
+
+## Read one without a window
 
 A program with no window makes one turn itself, and the answer is there:
 
@@ -50,6 +67,6 @@ It is the desktop's keyring, GNOME's or KDE's, which any program of the person's
 
 The person chooses its password the first time, and types it at each later use, so read it once and hold it while your app runs. It stays there until you drop it.
 
-In Flatpak and Snap your app needs no permission for the keyring: each secret is a file of its own, sealed for that app.
+In Flatpak and Snap your app needs no permission for the keyring, and no other app there can read its secrets.
 
 A server or a small window manager often has none, and the answer is `Unavailable`.

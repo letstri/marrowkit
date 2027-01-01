@@ -5,6 +5,12 @@ section: Native
 order: 53
 ---
 
+Each example asks `a.system`, the system in your app's state: [Native](/system#ask-from-a-button) puts it there.
+
+## Show one
+
+A title, a text, and what a press on it sends:
+
 ```blood file=examples/everything/calls.blood region=lunch
 ```
 
@@ -12,12 +18,14 @@ The first one makes macOS ask the person for permission, once, in a banner that 
 
 A button with `reply: true` opens a field to write in. The words are in `system.reply` while its message is in `update`. `picture` is the path of a picture to show beside the text.
 
-## Later
+## Show one later
+
+`after_s` is how many seconds from now:
 
 ```blood file=examples/everything/calls.blood region=tea_is_ready
 ```
 
-## Change it, take it back
+## Change one, or take it back
 
 A notification with the same `id` replaces the one before. `take_back` removes it, shown or still to come:
 
@@ -37,12 +45,12 @@ A notification with the same `id` replaces the one before. `take_back` removes i
 
 The press starts your app, which has no message for it any more. It hears `NotePressed` with the notification's `id`, the button's place and the reply. Choose an `id` that says what it was about.
 
-## The icon in the Dock
+## A number on the app's icon
 
 ```blood file=examples/everything/calls.blood region=on_the_icon
 ```
 
-An empty badge and `.None` for progress take them away. `attention` makes the icon jump once, or until the person comes:
+The badge is the number on the icon in the Dock, and the progress a bar under it. An empty badge and `.None` for progress take them away. `attention` makes the icon jump once, or until the person comes:
 
 ```blood file=examples/everything/calls.blood region=look_here
 ```
@@ -55,6 +63,6 @@ Only a packaged app can show notifications. One run from its source hears `NotSh
 
 ## On Linux
 
-Notifications work on every usual desktop. The badge and the progress show in docks that know them, as Ubuntu's, and only a number can be a badge. No desktop says whether it showed them. A reply is a plain button there. `attention` marks the window in the list of windows, through X11 ([windows](/system/windows#on-linux)).
+Notifications work on every usual desktop. The badge and the progress show in docks that know them, as Ubuntu's, and only a number can be a badge. No desktop says whether it showed them. A reply is a plain button there. `attention` marks the window in the list of windows.
 
-One for later is shown only while your app still runs: nothing there shows one for an app that has ended without leaving its text for others to read.
+One for later is shown only while your app still runs.
