@@ -2,7 +2,7 @@
 title: Reading Blood
 line: What you need of the language to read these pages, each with the nearest thing in TypeScript, Swift or Rust.
 section: Start
-order: 2.5
+order: 2
 ---
 
 Apps here are written in Blood. You do not have to learn it first: this page has the signs the documentation uses, a few lines each. Every example is compiled. `blood guide` in a terminal has the whole language.
