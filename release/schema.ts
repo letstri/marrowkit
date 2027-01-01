@@ -8,7 +8,7 @@ import { items } from "../site/gen/blood.ts"
 //   node release/schema.ts            writes it
 //   node release/schema.ts --check    fails where it is not what app.blood says
 //
-// An app names it by its address alone, whatever marrow the app pins. So it only ever grows: a field that is taken out or means
+// An app names it by its address alone, whatever marrow the app pins. So once apps are out it only ever grows: a field that is taken out or means
 // something else would be a schema at another address.
 
 export const SCHEMA_URL = "https://marrowkit.com/marrow.schema.json"

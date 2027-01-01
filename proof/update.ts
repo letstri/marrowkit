@@ -984,6 +984,90 @@ const disk = (name: string, size: string, fs: string) => {
 }
 
 server.closeAllConnections()
+// ---- The same app with its releases at GitHub. gh and curl are stand-ins that keep a repository in a folder: nobody's GitHub is asked.
+
+if (!elsewhere) {
+  const hub = join(tmp, "hub"), bin = join(tmp, "hub-bin"), REPO = "some-one/stand.in"
+  mkdirSync(hub)
+  mkdirSync(bin)
+  writeFileSync(join(bin, "gh"), `#!/usr/bin/env node
+const fs = require("node:fs"), path = require("node:path")
+const hub = ${JSON.stringify(hub)}, [a, b, ...rest] = process.argv.slice(2), is = (f) => fs.existsSync(path.join(hub, f))
+fs.appendFileSync(path.join(hub, "asked"), process.argv.slice(2).join(" ") + "\\n")
+const words = [], flag = {}
+for (let i = 0; i < rest.length; i++) if (["--repo", "--json", "--jq", "--title", "--notes-file", "--target", "--dir", "--limit"].includes(rest[i])) flag[rest[i]] = rest[++i]; else if (rest[i] === "--pattern") (flag.only ??= []).push(rest[++i]); else if (rest[i].startsWith("--")) flag[rest[i]] = true; else words.push(rest[i])
+const [tag, ...files] = words, at = tag && path.join(hub, tag), no = () => process.exit(1)
+if (flag["--repo"] && flag["--repo"] !== ${JSON.stringify(REPO)}) no()
+if (a === "auth" && is("out")) no()
+if (a === "api") { if (b === "user") console.log("some-one"); else no() }
+if (a === "repo") { if (words[0] === ${JSON.stringify(REPO)}) console.log("PUBLIC"); else no() }
+if (a !== "release") process.exit(0)
+// GitHub's own rule for a file's name.
+const put = () => { for (const f of files) fs.copyFileSync(f, path.join(at, path.basename(f).replace(/[^\\w.-]/g, "."))) }
+const tags = fs.readdirSync(hub).filter((f) => /^v/.test(f)).sort().reverse()
+if (b === "create") { if (is(tag)) no(); fs.mkdirSync(at); put(); if (flag["--draft"]) fs.writeFileSync(at + "/.draft", "") }
+if (b === "upload") { if (!is(tag) || !flag["--clobber"]) no(); put() }
+if (b === "view") { if (!is(tag)) no(); console.log(is(tag + "/.draft") + " https://github.com/${REPO}/releases/tag/" + tag) }
+if (b === "list") for (const t of tags) { const draft = is(t + "/.draft"); if (flag["--exclude-drafts"]) { if (!draft) console.log(t) } else console.log(t + " " + (draft ? "draft" : fs.readFileSync(hub + "/latest", "utf8") === t ? "latest" : "-") + " 2026-12-31T00:00:00Z") }
+if (b === "download") { fs.mkdirSync(flag["--dir"], { recursive: true }); for (const f of flag.only) { if (!is(tag + "/" + f)) no(); fs.copyFileSync(at + "/" + f, flag["--dir"] + "/" + f) } }
+if (b === "edit") { if (!flag["--latest"]) no(); fs.writeFileSync(hub + "/latest", tag) }
+`, { mode: 0o755 })
+  writeFileSync(join(bin, "curl"), `#!/usr/bin/env node
+const fs = require("node:fs"), all = process.argv.slice(2), url = all.at(-1), to = all[all.indexOf("-o") + 1], from = "https://github.com/${REPO}/releases/latest/download/"
+const at = ${JSON.stringify(hub)}, file = url.startsWith(from) && fs.existsSync(at + "/latest") && at + "/" + fs.readFileSync(at + "/latest", "utf8") + "/" + url.slice(from.length)
+if (!file || !fs.existsSync(file)) process.exit(22)
+fs.copyFileSync(file, to)
+`, { mode: 0o755 })
+  writeFileSync(join(tree, "marrow.json"), text.replace('"url": "' + base + '"', () => '"github": "' + REPO + '"'))
+  const env = { PATH: bin + ":" + process.env.PATH, CI: "" }
+  const hubbed = (...words: string[]) => ran(["./marrow", ...words, "--json", ...by, "--no-timestamp"], tree, env)
+  const last = (r: { out: string }) => JSON.parse(r.out.trim().split("\n").at(-1)!)
+  const asked = () => { const f = join(hub, "asked"), all = existsSync(f) ? read(f) : ""; rmSync(f, { force: true }); return all }
+  const version = (v: string) => writeFileSync(join(tree, "package.blood"), read(join(tree, "package.blood")).replace(/(version: ")[\d.]+/, "$1" + v))
+  const publish = (tag: string) => { rmSync(join(hub, tag, ".draft")); writeFileSync(join(hub, "latest"), tag) }
+  const give = (build: string, v: string, ...words: string[]) => { version(v); return hubbed("release", "--build-number", build, "--dist", join(tmp, "hub" + build), ...words) }
+
+  writeFileSync(join(hub, "out"), "")
+  const out = give("61", "0.2.0")
+  holds("with gh signed out nothing is built, and the way in is said", out.code === 3 && last(out).next === "gh auth login" && !existsSync(join(tmp, "hub61")), out.out)
+  rmSync(join(hub, "out"))
+  const other = give("61", "0.2.0", "--channel", "beta")
+  holds("there is one channel at GitHub", other.code === 2 && other.out.includes("one channel"), other.out)
+  const unproved = ran(["./marrow", "release", ...by], tree, env)
+  holds("a release Apple was not asked of is refused before it is built", unproved.code === 2 && unproved.out.includes("Apple's notary"), unproved.out)
+
+  asked()
+  const kept = give("61", "0.2.0", "--draft")
+  holds("--draft signs and gives to nobody", kept.code === 0 && !asked().includes("release") && existsSync(join(tmp, "hub61", FEED + ".sig")) && last(kept).release.url === "", kept.out)
+  const first = give("61", "0.2.0")
+  holds("a release is made at GitHub", first.code === 0, first.out)
+  const files = ["Stand-In_latest-0.2.0-61-arm64.zip", "Stand-In_latest-0.2.0-61-arm64.dmg", "SHA256SUMS.txt", FEED + ".sig", FEED]
+  same("and it is told whole", last(first).release, { to: "github", version: "0.2.0", build: "61", target: "mac-arm64", isDraft: true, url: "https://github.com/" + REPO + "/releases/tag/v0.2.0", dist: join(tmp, "hub61"), files })
+  same("a draft, with every file by the name it was made with", readdirSync(join(hub, "v0.2.0")).sort(), [".draft", ...files].sort())
+  const said = JSON.parse(read(join(hub, "v0.2.0", FEED)))
+  same("the feed names them where GitHub serves its latest", said.files.map((f: { url: string }) => f.url), files.slice(0, 2).map((f) => "https://github.com/" + REPO + "/releases/latest/download/" + f))
+  same("and the app asks there", run(["plutil", "-extract", "MarrowUpdates", "raw", join(tmp, "hub61/Stand In.app/Contents/Info.plist")]).trim(), "https://github.com/" + REPO + "/releases/latest/download/")
+  same("the app is given to the repository of marrow.json alone", asked().split("\n").filter((l) => l.startsWith("release")).every((l) => l.includes("--repo " + REPO)), true)
+  holds("again it is the same draft", give("61", "0.2.0").code === 0 && asked().includes("release upload v0.2.0"))
+  publish("v0.2.0")
+  const twice = give("62", "0.2.0")
+  holds("what is out is not written over", twice.code === 2 && twice.out.includes("v0.2.0 is released already") && !existsSync(join(tmp, "hub62")), twice.out)
+
+  const alone = hubbed("rollback", "--yes", "--dist", join(tmp, "hub-back"))
+  holds("there is nothing before the first to go back to", alone.code === 2 && alone.out.includes("no release before build 61"), alone.out)
+  holds("a second release", give("62", "0.3.0").code === 0)
+  publish("v0.3.0")
+  const unasked = hubbed("rollback", "--dist", join(tmp, "hub-back"))
+  same("a script has to say yes", [unasked.code, last(unasked).next, read(join(hub, "latest"))], [5, "marrow rollback --yes", "v0.3.0"])
+  const back = hubbed("rollback", "--yes", "--dist", join(tmp, "hub-back"))
+  holds("the release is taken back", back.code === 0, back.out)
+  same("and it is told", last(back), { ok: true, release: { build: "62" }, serves: { version: "0.2.0", build: "61" }, isGiven: true, dist: join(tmp, "hub-back"), files: [FEED + ".sig", FEED] })
+  const now = JSON.parse(read(join(hub, "v0.2.0", FEED)))
+  same("the one before is the latest again, and copies of 62 go back to it", [read(join(hub, "latest")), now.build, now.withdrawn], ["v0.2.0", "61", ["62"]])
+  const how = hubbed("status")
+  same("status says all of that", last(how), { ok: true, app: { id: "com.example.stand-in", name: "Stand In", version: "0.3.0" }, updates: "https://github.com/" + REPO + "/releases/latest/download/", account: "some-one", releases: [["v0.3.0", false], ["v0.2.0", true]].map(([tag, isLatest]) => ({ tag, isDraft: false, isLatest, publishedAt: "2026-12-31T00:00:00Z" })), serves: [{ target: "mac-arm64", version: "0.2.0", build: "61", rollout: 100 }] })
+}
+
 server.close()
 unlist()
 same("the keychain search list is as it was", run(["security", "list-keychains"]), lists)
