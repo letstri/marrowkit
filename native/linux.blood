@@ -78,17 +78,17 @@ priv const APP: str = "org.freedesktop.Application"
 priv fn portal(face: str, member: str, move body: Vec<Var>) -> Mail { call(far(PORTAL, PORTAL_AT, "org.freedesktop.portal.$face"), member, move body) }
 
 /// Asks, and answers with the answer's body, or `.None` when there was no answer or it was an error.
-priv fn asked_of(mut b: Bus, move m: Mail) -> Option<Mail> needs { std.sys.Net, std.sys.Clock } {
+priv fn asked_of(mut b: Bus, move m: Mail) -> Option<Mail> needs { Desk, std.sys.Clock } {
     let got = bus_ask(mut b, move m) ?? return .None
     if got.kind is .Answer { .Some(move got) } else { .None }
 }
 
-priv fn person_bus() -> Bus needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn person_bus() -> Bus needs { Desk, std.sys.Env, std.sys.Unix, std.sys.Clock } {
     let said = std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? ""
     let run = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
     bus_open(if !said.is_empty() { socket_of(said) } else if run.is_empty() { "" } else { "$run/bus" })
 }
-priv fn machine_bus() -> Bus needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn machine_bus() -> Bus needs { Desk, std.sys.Env, std.sys.Unix, std.sys.Clock } {
     let said = socket_of(std.sys.Env.var("DBUS_SYSTEM_BUS_ADDRESS") ?? "")
     bus_open(if said.is_empty() { "/run/dbus/system_bus_socket" } else { said })
 }
@@ -96,7 +96,7 @@ priv fn machine_bus() -> Bus needs { std.sys.Env, std.sys.Unix, std.sys.Net, std
 /// "com.example.my-notes" as the name of an object: "/com/example/my_notes".
 priv fn object_of(id: str) -> str { "/${id.replace(".", "/").replace("-", "_")}" }
 
-priv fn linux_open(id: str) -> Linux needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn linux_open(id: str) -> Linux needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Clock } {
     let l = Linux { bus: person_bus(), machine: machine_bus(), login: autostart(std.sys.Env.var("XDG_CONFIG_HOME") ?? "", std.sys.Env.var("HOME") ?? "", id), boxed: sandboxed() }
     // A portal asks which app it is by this, where it can. An older one does not know the call, which is no harm.
     let _ = bus_ask(mut l.bus, call(far(PORTAL, PORTAL_AT, "org.freedesktop.host.portal.Registry"), "Register", [text_var(id), dict([])]))
@@ -118,7 +118,7 @@ priv fn linux_open(id: str) -> Linux needs { std.sys.Env, std.sys.Fs, std.sys.Un
     l
 }
 
-priv fn linux_close(mut l: Linux) needs { std.sys.Net } {
+priv fn linux_close(mut l: Linux) needs { Desk } {
     no_later(mut l, "")
     bus_close(mut l.bus)
     bus_close(mut l.machine)
@@ -127,7 +127,7 @@ priv fn linux_close(mut l: Linux) needs { std.sys.Net } {
 
 /// Whether the desktop's portal knows a copy of the app `id` that runs. If it does, it is given what
 /// this one was opened with.
-priv fn linux_first(id: str, g: Given) -> bool needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn linux_first(id: str, g: Given) -> bool needs { Desk, std.sys.Env, std.sys.Unix, std.sys.Clock } {
     let b = person_bus()
     let there = if asked_of(mut b, bus_call("NameHasOwner", [text_var(id)])) is .Some(m) { count_of(nth_var(m, 0)) == 1 } else { false }
     let urls = [address(f) for f in g.files]
@@ -152,14 +152,14 @@ priv fn paths_in(all: [str]) -> Vec<str> { [unescaped(a["file://".len()..a.len()
 
 // What the system is.
 
-priv fn linux_facts() -> Facts needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn linux_facts() -> Facts needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Clock } {
     let l = Linux { bus: person_bus(), machine: machine_bus() }
     let f = linux_facts_on(mut l)
     linux_close(mut l)
     f
 }
 
-priv fn linux_facts_on(mut l: Linux) -> Facts needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock } {
+priv fn linux_facts_on(mut l: Linux) -> Facts needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     let release = read_or_empty("/etc/os-release")
     let tag = language_in(std.sys.Env.var("LANGUAGE") ?? "", std.sys.Env.var("LC_ALL") ?? "", std.sys.Env.var("LANG") ?? "")
     let f = Facts {
@@ -177,7 +177,7 @@ priv fn linux_facts_on(mut l: Linux) -> Facts needs { std.sys.Env, std.sys.Fs, s
     f
 }
 
-priv fn property(mut b: Bus, there: Far, name: str) -> Option<Var> needs { std.sys.Net, std.sys.Clock } {
+priv fn property(mut b: Bus, there: Far, name: str) -> Option<Var> needs { Desk, std.sys.Clock } {
     if asked_of(mut b, call(far(there.to, there.path, PROPERTIES), "Get", [text_var(there.face), text_var(name)])) is .Some(m) { .Some(nth_var(m, 0)) } else { .None }
 }
 
@@ -224,7 +224,7 @@ priv fn language_in(list: str, all: str, lang: str) -> (str, str) {
 // What the app asks for.
 
 /// Does one wish, or does it again if it was `tried`. Answers the number its answer will be known by, or 0 when it is done.
-priv fn linux_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, tried: bool, mut o: Own<Msg>, id: str, mut out: Turn<Msg>) -> u64 needs { Desk, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+priv fn linux_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, tried: bool, mut o: Own<Msg>, id: str, mut out: Turn<Msg>) -> u64 needs { Desk, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Clock } {
     match w {
         .Popup { p } => send(mut out, p.closed.clone())
         .Bar => lacks(mut o, "menus", mut out)
@@ -332,7 +332,7 @@ priv fn note_mail<Msg: std.Clone + std.Storable>(n: Note<Msg>, id: str, before: 
 }
 
 /// What the docks of Ubuntu and KDE listen for. Any other desktop passes it over, and none says so.
-priv fn launcher(mut b: Bus, id: str, move about: Vec<Var>) needs { std.sys.Net } {
+priv fn launcher(mut b: Bus, id: str, move about: Vec<Var>) needs { Desk } {
     let _ = bus_send(mut b, Mail { kind: .Signal, path: "/", face: "com.canonical.Unity.LauncherEntry", member: "Update", body: [text_var("application://$id.desktop"), dict(move about)] })
 }
 
@@ -361,7 +361,7 @@ priv fn save_mail(s: Save) -> Mail {
     portal("FileChooser", "SaveFile", [text_var(""), text_var("Save"), dict(move how)])
 }
 
-priv fn panel_shown(mut l: Linux, move m: Mail, number: u64) -> bool needs { std.sys.Net, std.sys.Clock } {
+priv fn panel_shown(mut l: Linux, move m: Mail, number: u64) -> bool needs { Desk, std.sys.Clock } {
     if asked_of(mut l.bus, move m) is .Some(got) { l.panels.push(Slip { name: word_of(nth_var(got, 0)), number }); true } else { false }
 }
 
@@ -371,7 +371,7 @@ priv const BY_WAYLAND: str = "control of its own window without X11"
 /// The settings of the desktops that have a page for it.
 priv const SETTINGS: str = "for s in \"gnome-control-center notifications\" \"systemsettings kcm_notifications\"; do command -v $${s%% *} >/dev/null && { $$s >/dev/null 2>&1 </dev/null & exit 0; }; done; exit 1"
 
-priv fn linux_file(mut l: Linux, act: FileAct, path: str) -> bool needs { std.sys.Process, std.sys.Net, std.sys.Clock } {
+priv fn linux_file(mut l: Linux, act: FileAct, path: str) -> bool needs { Desk, std.sys.Process, std.sys.Clock } {
     match act {
         .Reveal => asked_of(mut l.bus, call(far("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1"), "ShowItems", [texts_var([address(path)]), text_var("")])) is .Some(_) || ran("[ -e \"$$1\" ] && set -- \"$${1%/*}/\" && $OPENS", path, l.wayland)
         .Trash => ran("exec gio trash -- \"$$1\"", path)
@@ -423,13 +423,13 @@ priv fn clock_of(seconds: u32) -> i32 needs { Desk } {
 }
 
 /// Has the notifications whose time has come shown, and forgets those that were taken back.
-priv fn later_due<Msg>(mut s: System<Msg>) needs { Desk, std.sys.Net } {
+priv fn later_due<Msg>(mut s: System<Msg>) needs { Desk } {
     let still: Vec<Later> = []
     for l in s.own.linux.later {
         let left: [i64; 4] = [0; 4]
         // Of a clock that is up nothing is left.
         if Desk.clock_left(l.clock, mut left) == 0 && (left[2] != 0 || left[3] != 0) { still.push(l.clone()); continue }
-        std.sys.Net.close_quiet(std.os.from_raw(l.clock))
+        let _ = Desk.shut(l.clock)
         for i in 0..s.asked.len() { if s.asked[i].number == l.number { again(mut s.asked[i]) } }
     }
     let i: u64 = 0
@@ -441,15 +441,15 @@ priv fn later_due<Msg>(mut s: System<Msg>) needs { Desk, std.sys.Net } {
 }
 
 /// Stops the clocks of the notifications `id`, "" for all.
-priv fn no_later(mut l: Linux, id: str) needs { std.sys.Net } {
-    for n in l.later { if id.is_empty() || n.id == id { std.sys.Net.close_quiet(std.os.from_raw(n.clock)) } }
+priv fn no_later(mut l: Linux, id: str) needs { Desk } {
+    for n in l.later { if id.is_empty() || n.id == id { let _ = Desk.shut(n.clock) } }
     l.later = [n.clone() for n in l.later if !(id.is_empty() || n.id == id)]
 }
 
 // The tray: an object of the app's that the desktop reads, and a menu it draws itself.
 
 /// Says that the tray is there or changed. False when this desktop has none.
-priv fn tray_shown(mut l: Linux) -> bool needs { std.sys.Net, std.sys.Clock } {
+priv fn tray_shown(mut l: Linux) -> bool needs { Desk, std.sys.Clock } {
     l.tray += 1
     if l.tray == 1 {
         let name = l.bus.name
@@ -572,7 +572,7 @@ priv fn trigger(keys: str) -> Option<str> {
 }
 
 /// Begins to ask for the shortcuts: first for a session, then, once that is given, for the keys in it.
-priv fn keys_asked<Msg>(mut o: Own<Msg>, mut out: Turn<Msg>) needs { std.sys.Net, std.sys.Clock } {
+priv fn keys_asked<Msg>(mut o: Own<Msg>, mut out: Turn<Msg>) needs { Desk, std.sys.Clock } {
     o.linux.keys_due = false
     if !o.linux.keys.is_empty() { let _ = bus_send(mut o.linux.bus, call(far(PORTAL, o.linux.keys, "org.freedesktop.portal.Session"), "Close", [])); o.linux.keys = "" }
     o.linux.keys_asked = ""
@@ -583,7 +583,7 @@ priv fn keys_asked<Msg>(mut o: Own<Msg>, mut out: Turn<Msg>) needs { std.sys.Net
 }
 
 /// The portal answered what it was asked of shortcuts.
-priv fn keys_given<Msg>(mut o: Own<Msg>, well: bool, about: Var, mut out: Turn<Msg>) needs { std.sys.Net, std.sys.Clock } {
+priv fn keys_given<Msg>(mut o: Own<Msg>, well: bool, about: Var, mut out: Turn<Msg>) needs { Desk, std.sys.Clock } {
     o.linux.keys_asked = ""
     if !well {
         for k in o.keys { event(mut out, .Failed { what: "shortcut", with: k.keys.clone() }) }
@@ -600,7 +600,7 @@ priv fn keys_given<Msg>(mut o: Own<Msg>, well: bool, about: Var, mut out: Turn<M
 
 /// Takes what came on both buses, and makes messages of it.
 /// `moved` is whether a window is not as it was.
-priv fn linux_hear<Msg: std.Clone + std.Storable>(mut s: System<Msg>, moved: bool, mut out: Turn<Msg>) needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock } {
+priv fn linux_hear<Msg: std.Clone + std.Storable>(mut s: System<Msg>, moved: bool, mut out: Turn<Msg>) needs { Desk, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     let news = s.own.linux.news
     s.own.linux.news = false
     if s.own.linux.keys_due { keys_asked(mut s.own, mut out) }
