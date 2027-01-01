@@ -23,6 +23,8 @@ order: 50
 
 When a system has no such thing, nothing breaks: `update` hears `Unavailable` with its name, once, and the app goes on.
 
+[The app's own files](/system/own-files) is where it keeps something between two runs, and finds the pictures and sounds it brings.
+
 Blood's own `ui` copies and pastes text, opens a window with a title, and speaks to screen readers. That is not repeated here.
 
 {{add native}}
