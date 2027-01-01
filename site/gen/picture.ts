@@ -25,7 +25,7 @@ function card() {
   style.textContent = `
     .card { position: fixed; inset: 0; z-index: 99; display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: center; padding: 0 64px; background: var(--mk-color-paper); }
     .card > div:first-child { display: grid; align-content: space-between; height: 502px; }
-    .card .brand { zoom: 1.9; justify-self: start; margin: 0; }
+    .card .brand { zoom: 2; justify-self: start; margin: 0; }
     .card h1 { margin: 0; max-width: none; font-size: 57.9px; line-height: 64px; }
     .card .window { zoom: 1.15; margin: 0; outline: 1px solid var(--mk-color-line); }`
   document.head.append(style)

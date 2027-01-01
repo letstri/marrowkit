@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react"
 import { Button } from "./button"
-import { Mark, type MarkName } from "./marks"
+import { BrandMark, Mark, type MarkName } from "./marks"
 import { NavigationMenuLink as BareLink } from "@ui-sdk/react/navigation-menu"
 import { NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger } from "./navigation-menu"
 
@@ -30,7 +30,7 @@ export function Header({ brand, doors, here, path, link: Link, children }: Props
   return (
     <header className="bar">
       <div className="bar-in">
-        <Link to="/" className="brand"><Mark name="brand" /><span>{brand}</span></Link>
+        <Link to="/" className="brand"><BrandMark /><span>{brand}</span></Link>
         <div className="bar-wide" data-keys={keys || undefined} onKeyDownCapture={() => setKeys(true)} onPointerMoveCapture={() => keys && setKeys(false)}>
           <NavigationMenu aria-label="Site" className="bar-menu">
             <NavigationMenuList>

@@ -3,8 +3,6 @@ import type { SVGProps } from "react"
 // The marks of the look: each drawn in whole cells of a 12 by 12 grid, as the pixel face is, in the ink of its words.
 // A mark is its rectangles, "x y w h" each.
 const MARKS = {
-  // The bone's section: a notched cell with its marrow.
-  brand: ["2 0 8 1", "1 1 10 1", "0 2 4 8", "8 2 4 8", "4 2 4 2", "4 8 4 2", "1 10 10 1", "2 11 8 1"],
   chevron: ["2 4 2 1", "3 5 2 1", "4 6 2 1", "5 7 2 1", "6 6 2 1", "7 5 2 1", "8 4 2 1"],
   out: ["4 2 6 1", "9 3 1 5", "8 3 1 1", "7 4 1 1", "6 5 1 1", "5 6 1 1", "4 7 1 1", "3 8 1 1", "2 9 1 1"],
   search: ["3 1 4 1", "2 2 1 1", "7 2 1 1", "1 3 1 4", "8 3 1 4", "2 7 1 1", "7 7 1 1", "3 8 4 1", "8 8 1 1", "9 9 1 1", "10 10 1 1"],
@@ -29,6 +27,13 @@ const MARKS = {
 } as const
 
 export type MarkName = keyof typeof MARKS
+
+/** The brand: two posts, and between them the part that joins them. An m of three pieces, on a grid of 8, so at 16 points or a multiple of 8. */
+export const BrandMark = ({ size = 16 }: { size?: number }) => (
+  <svg viewBox="0 0 8 8" width={size} height={size} fill="currentColor" shapeRendering="crispEdges" aria-hidden>
+    <path d="M0 0h2v8H0zM3 0h5v2H5v6H3zM6 3h2v5H6z" />
+  </svg>
+)
 
 export function Mark({ name, size = 12, ...rest }: { name: MarkName; size?: number } & SVGProps<SVGSVGElement>) {
   return (
