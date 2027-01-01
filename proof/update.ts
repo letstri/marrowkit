@@ -1126,6 +1126,89 @@ fs.copyFileSync(file, to)
   same("status says all of that", last(how), { ok: true, app: { id: "com.example.stand-in", name: "Stand In", version: "0.3.0" }, updates: "https://github.com/" + REPO + "/releases/latest/download/", account: "some-one", releases: [["v0.3.0", false], ["v0.2.0", true]].map(([tag, isLatest]) => ({ tag, isDraft: false, isLatest, publishedAt: "2026-12-31T00:00:00Z" })), serves: [{ target: "mac-arm64", version: "0.2.0", build: "61", rollout: 100 }] })
 }
 
+// ---- And with its releases on a server of the maker's own: the host above. Nobody signs in anywhere, and gh is not asked.
+
+if (!elsewhere) {
+  const bin = join(tmp, "own-bin"), asked = join(tmp, "gh-asked")
+  mkdirSync(bin)
+  writeFileSync(join(bin, "gh"), "#!/bin/sh\necho \"$@\" >> '" + asked + "'\nexit 1\n", { mode: 0o755 })
+  writeFileSync(join(tree, "marrow.json"), text)
+  served = {}; tricks = {}
+  // Not spawnSync: what answers curl is this very program.
+  const own = (words: string[], more: string[] = [...by, "--no-timestamp"]) => new Promise<{ code: number; out: string }>((done) => {
+    const k = spawn("./marrow", [...words, ...more], { cwd: tree, env: { ...process.env, PATH: bin + ":" + process.env.PATH, CI: "" }, stdio: ["ignore", "pipe", "pipe"] })
+    let out = ""
+    for (const s of [k.stdout, k.stderr]) s.on("data", (d) => { out += d })
+    k.on("close", (code) => done({ code: code ?? 128, out }))
+  })
+  const last = (r: { out: string }) => JSON.parse(r.out.trim().split("\n").at(-1)!)
+  const give = (build: string, v: string, ...words: string[]) => {
+    writeFileSync(join(tree, "package.blood"), read(join(tree, "package.blood")).replace(/(version: ")[\d.]+/, "$1" + v))
+    return own(["release", "--build-number", build, "--dist", join(tmp, "own" + build), ...words])
+  }
+  /** Puts the files a release names where they are served, in the order it names them. */
+  const serve = (r: { out: string }) => { const said = last(r), { dist, files } = said.files ? said : said.release; for (const f of files) served[f] = readFileSync(join(dist, f)) }
+  const app = { id: ID, name: "Stand In" }, target = "mac-arm64"
+  const named = (v: string, build: string) => ["zip", "dmg"].map((e) => "Stand-In_latest-" + v + "+" + build + "-arm64." + e)
+
+  const unproved = await own(["release"], by)
+  holds("a release Apple was not asked of is refused before it is built", unproved.code === 2 && unproved.out.includes("Apple's notary") && !unproved.out.includes("blood build"), unproved.out)
+  for (const [words, next] of [[["release", "61"], "marrow release"], [["status", "61"], "marrow status"]] as const) {
+    const r = await own([...words, "--json"])
+    same("builds have no numbers here: " + words.join(" "), [r.code, last(r).next], [2, next])
+  }
+  const none = await own(["status", "--json"])
+  same("with nothing served status says so, and it is no failure", [none.code, last(none)], [0, { ok: true, app: { ...app, version: "0.3.0" }, updates: base, account: null, releases: [], serves: [] }])
+  const kept = await give("71", "0.4.0", "--draft", "--json")
+  same("--draft signs and gives to nobody", [kept.code, last(kept).release.isDraft, last(kept).release.url, last(kept).next, existsSync(join(tmp, "own71", FEED + ".sig"))], [0, true, "", "Given to nobody: marrow release gives it.", true])
+
+  const first = await give("71", "0.4.0", "--json")
+  holds("a release is made for the server", first.code === 0, first.out)
+  const files = [...named("0.4.0", "71"), "SHA256SUMS.txt", FEED + ".sig", FEED]
+  same("and it is told whole, the feed last", last(first).release, { to: "url", version: "0.4.0", build: "71", target, isDraft: false, url: base, dist: join(tmp, "own71"), files })
+  holds("a person reads where each goes, in that order", first.out.includes("Put these where " + base + " serves them, in this order:\n" + files.map((f) => "  " + join(tmp, "own71", f) + "\n").join("") + "Installed copies find the update once the last one, the feed, is there."), first.out)
+  serve(first)
+  same("the feed names its files there", JSON.parse(String(served[FEED])).files.map((f: { url: string }) => f.url), named("0.4.0", "71").map((f) => base + f.replace("+", "%2B")))
+  same("and the app asks there", run(["plutil", "-extract", "MarrowUpdates", "raw", join(tmp, "own71/Stand In.app/Contents/Info.plist")]).trim(), base)
+  const alone = await own(["rollback", "--json", "--dist", join(tmp, "own-back")])
+  same("a way back has to be told where to, since no list of releases is kept there", [alone.code, last(alone).next], [2, "marrow rollback --to <the earlier release's " + FEED + ">"])
+
+  // A few first: what is to be served is the feed for five in a hundred, by the name of the feed.
+  const second = await give("72", "0.5.0", "--rollout", "steps", "--json")
+  const step = (n: number) => "latest-" + target + ".rollout-" + n + ".json"
+  same("a release for a few first has each share's feed among its files", last(second).release.files, [...named("0.5.0", "72"), "SHA256SUMS.txt", ...[5, 25, 50].flatMap((n) => [step(n) + ".sig", step(n)]), FEED + ".sig", FEED])
+  const shown = second.out.split("in this order:\n")[1].split("\n{")[0]
+  holds("and nobody is told to serve everyone's at once", !shown.includes("  " + join(tmp, "own72", FEED)) && shown.includes("Serve " + step(5) + " as " + FEED + ", and its .sig as " + FEED + ".sig"), second.out)
+  serve(second)
+  served[FEED] = served[step(5)]; served[FEED + ".sig"] = served[step(5) + ".sig"]
+  const few = await own(["status"])
+  holds("status says how many get it", few.code === 0 && few.out.includes("updates from " + base + "\n") && few.out.includes(target + ": 0.5.0 (72), 5 in a hundred of them"), few.out)
+  serve(second)
+
+  const to = ["--to", "../../own71/" + FEED], back = (...words: string[]) => own(["rollback", ...words, "--dist", join(tmp, "own-back"), "--json"])
+  const feed = served[FEED]
+  served[FEED] = Buffer.from(String(feed).replace('"rollout": 100', '"rollout": 99'))
+  const theirs = await back(...to)
+  holds("a feed that is served there and is not the maker's is not built on", theirs.code === 2 && last(theirs).error.includes("is not signed by who signs now"), theirs.out)
+  delete served[FEED]
+  const silent = await back(...to)
+  holds("nor one that does not come, and the way on is said", silent.code === 4 && last(silent).error.includes(base + FEED) && last(silent).next.includes("--from"), silent.out)
+  served[FEED] = feed
+  const taken = await back(...to)
+  same("the newest is taken back, which the server itself says", [taken.code, last(taken)], [0, { ok: true, release: { build: "72" }, serves: { version: "0.4.0", build: "71" }, isGiven: false, dist: join(tmp, "own-back"), files: [FEED + ".sig", FEED] }])
+  holds("what to serve is said, and what has to stay there", taken.out.includes("Serve " + FEED + " and " + FEED + ".sig, from " + join(tmp, "own-back") + ", in place of the ones there, and keep serving:\n" + named("0.4.0", "71").map((f) => "  " + base + f.replace("+", "%2B") + "\n").join("")), taken.out)
+  const m = mac(join(tmp, "own72/Stand In.app"))
+  serve(taken)
+  const how = await own(["status", "--json"])
+  same("status says all of that", last(how), { ok: true, app: { ...app, version: "0.5.0" }, updates: base, account: null, releases: [], serves: [{ target, version: "0.4.0", build: "71", rollout: 100 }] })
+  open(m)
+  tell(m, "check")
+  await says(m, "Version 0.4.0 is back in place of this one", "and an installed copy of the one taken back goes back")
+  await quit(m)
+  same("which is then there", buildOf(m), "71")
+  same("gh was asked for nothing", existsSync(asked), false)
+}
+
 server.close()
 unlist()
 same("the keychain search list is as it was", run(["security", "list-keychains"]), lists)
