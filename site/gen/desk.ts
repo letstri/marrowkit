@@ -8,7 +8,7 @@ import { templates } from "../../release/templates.ts"
 import { files, out, read, root, sources, there } from "./files.ts"
 
 // What the kit draws for the site: site/desk in place of the example's main, run once. It needs a Mac
-// with Blood, so what it drew is a file of the repository, site/drawn.json.gz, and the build only reads
+// with Blood, so what it drew, and the schema of marrow.json, is a file of the repository, site/drawn.json.gz, and the build only reads
 // it: any machine with Node builds the site. The file holds the sum of all it was drawn from, and a
 // build with another sum stops.
 //
@@ -22,7 +22,12 @@ type Ink = { name: string; light: string; dark: string; light_alpha: number; dar
 type States = { pages: string[]; states: { key: string; page: number; nodes: Node[] }[] }
 /** The path's app at one of its steps; it is dark in either theme. */
 type Shot = { name: string; html: string }
-type Drawn = { sum: string; style: string; inks: Ink[]; frames: Frame[]; path: Shot[]; templates: { name: string; light: string; dark: string }[] } & States
+/** A rule of marrow.json's schema. */
+export type Rule = {
+  description?: string; type: string | string[]; enum?: string[]; default?: unknown; items?: Rule
+  properties?: Record<string, Rule>; required?: string[]; additionalProperties?: boolean | Rule
+}
+type Drawn = { sum: string; schema: Rule; style: string; inks: Ink[]; frames: Frame[]; path: Shot[]; templates: { name: string; light: string; dark: string }[] } & States
 export type Key = { key: string; does: string; keys: string[]; sends: string[] }
 
 const FILE = "site/drawn.json.gz"
@@ -35,7 +40,7 @@ export const keys = JSON.parse(read("site/keys.json")) as Record<string, Key[]>
 
 function sum(): string {
   const s = createHash("sha256")
-  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", "release/templates.ts", ...files("site/desk", "site/desk-path", "site/desk-templates", "templates", "examples/tasks", "examples/path", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood"))]) s.update(f).update("\0").update(read(f))
+  for (const f of ["workspace.blood", "package.lock", "site/keys.json", "site/gen/desk.ts", "release/templates.ts", "marrow/app.blood", ...files("site/desk", "site/desk-path", "site/desk-templates", "templates", "examples/tasks", "examples/path", ...PACKAGES).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood"))]) s.update(f).update("\0").update(read(f))
   return s.digest("hex")
 }
 
@@ -79,6 +84,8 @@ export function draw(): Drawn {
   const node = ({ on, off, says, to, ...n }: Node) => ({ ...n, ...(on && { on }), ...(off && { off }), ...(says && { says }), ...(to && { to }) })
   const all = {
     sum: sum(), inks: a.inks,
+    // What the types that read a marrow.json say of it.
+    schema: JSON.parse(execFileSync("blood", ["run", "boot.schema.main"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] })) as Rule,
     frames: a.frames.map(({ stops: _, light, dark, nodes, ...f }) => ({ ...f, light: bare(light), dark: bare(dark), nodes: placed(nodes) })),
     path: STEPS.flatMap((s) => walked(tree, s)).map((p) => ({ ...p, html: bare(p.html) })),
     templates: opened(join(out, "templates")).map(({ name, shots: [s] }) => ({ name, light: bare(s.light), dark: bare(s.dark) })),

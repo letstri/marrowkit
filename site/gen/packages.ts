@@ -1,4 +1,4 @@
-import { schema, type Rule } from "../../release/schema.ts"
+import { drawn, type Rule } from "./desk.ts"
 import { items } from "./blood.ts"
 import { read, sources, there } from "./files.ts"
 import { blocks, relink } from "./markdown.ts"
@@ -16,7 +16,7 @@ function fields(of: Rule, at = ""): string[] {
   return Object.entries(of.properties ?? {}).flatMap(([name, rule]) => {
     const list = rule.type === "array", inner = list ? rule.items! : rule, path = at + name + (list && inner.properties ? "[]" : "")
     const values = (list ? inner : rule).enum?.map((v) => `\`"${v}"\``).join(", ")
-    const plain = rule.default === undefined ? "" : `, \`${JSON.stringify(rule.default)}\` when left out`
+    const plain = rule.default === undefined || rule.default === "" ? "" : `, \`${JSON.stringify(rule.default)}\` when left out`
     const takes = values ?? (inner.properties ? "fields" : rule.additionalProperties ? "names, each with its value" : Array.isArray(rule.type) ? "true or false, a text, or a list" : { string: "a text", boolean: "true or false", integer: "a number" }[String(inner.type)])
     return [`- **\`${path}\`** (${of.required?.includes(name) ? "needed: " : ""}${list ? "a list of " + (takes === "a text" ? "texts" : takes) : takes}${plain}). ${inCode(rule.description!)}`, ...fields(inner, path + ".")]
   })
@@ -55,7 +55,7 @@ export const parts: Record<string, () => Block[]> = {
     [`every ${name}`, () => [h("More"), { prose: `- [Reference](/packages/${name}/all): each function and type of \`${name}\`, ${every.get(name)!.length} in all.${there(document(name)) ? `\n- [Its document on GitHub](${repo}/blob/main/${document(name)}): how it is made, and what an app with a loop of its own needs of it.` : ""}` }]],
   ])),
   map: () => blocks(relink(shown(map), "marrow/map.blood"), "marrow/map.blood", true),
-  "every field": () => [{ prose: fields(schema).join("\n") }],
+  "every field": () => [{ prose: fields(drawn().schema).join("\n") }],
 }
 
 /** The page that says how a package is used. */

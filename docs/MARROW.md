@@ -137,7 +137,7 @@ test "the README's refusals" {
 }
 ```
 
-The schema is made of the types of [marrow/app.blood](../marrow/app.blood), by `node release/schema.ts`.
+The schema is made of the types of [marrow/app.blood](../marrow/app.blood) by `@derive(std.JsonSchema)`.
 
 ### Where updates come from
 

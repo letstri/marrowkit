@@ -7,7 +7,6 @@ import { drawn as desk, keys, tokens as colours, type Node } from "./desk.ts"
 import { coloured, page } from "./draw.ts"
 import { figure } from "./figures.ts"
 import { format, tokens } from "./format.ts"
-import { schema, SCHEMA_URL } from "../../release/schema.ts"
 import { templates } from "../../release/templates.ts"
 import { base, files, installers, put, read, root, site } from "./files.ts"
 import { ALONE, DOORS, doorOf, GITHUB, GROUPS, OUT } from "./nav.ts"
@@ -98,7 +97,7 @@ export function make() {
   write("public/icon.svg", read("site/icon.svg"))
   for (const f of installers) write("public/" + f, read("site/" + f))
   // Every app's marrow.json names it, and an editor asks for it.
-  write("public" + new URL(SCHEMA_URL).pathname, JSON.stringify(schema, null, 2) + "\n")
+  write("public/marrow.schema.json", JSON.stringify({ $schema: "http://json-schema.org/draft-07/schema#", $id: site + "/marrow.schema.json", title: "marrow.json", ...all.schema }, null, 2) + "\n")
 
   // The home page: the two screens of the example, a line at a time, and the app in every state a press
   // leads to. A control is given the line that draws it; one of a screen that no line does stops the build.

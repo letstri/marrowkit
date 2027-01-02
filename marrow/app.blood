@@ -4,11 +4,11 @@ namespace marrow
 // which checks one before anything is built.
 //
 // `App` is what a marrow.json can say, and the one place that says it: the names there are the fields' own in camelCase, and what
-// stands over each field is what an editor shows of it. After a change here run "node release/schema.ts", which makes schema.blood
-// of it, and so what the site serves. A field is only added: an app names the schema by its address and has no version of it.
+// stands over each field is what an editor shows of it: `schema` is made of both, and the site serves it. A field is only added:
+// an app names the schema by its address and has no version of it.
 
 /// What makes a Blood program an application people install. Its version, its program's name and its entry stay in package.blood.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct App {
     /// Where an editor finds what may stand here: "https://marrowkit.com/marrow.schema.json".
@@ -56,7 +56,7 @@ struct App {
 }
 
 /// Where an app's releases are, one of three, and for Linux and Windows the key they are known by.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Updates {
     /// MarrowKit Release: the app's id there, twelve letters and digits, no secret. "marrow release" writes it here the first time.
@@ -84,7 +84,7 @@ fn address(app: App) -> str {
 fn known_by(app: App) -> str { if app.updates is .Some(u) { u.key.clone() } else { "" } }
 
 /// A system an app is made for.
-@derive(Copy, Eq, Show, std.Json)
+@derive(Copy, Eq, Show, std.Json, std.JsonSchema)
 @std.Json(rename_all: "kebab-case")
 enum System { Mac, Linux, Windows }
 
@@ -92,12 +92,12 @@ enum System { Mac, Linux, Windows }
 fn System.name(s: System) -> str { match s { .Mac => "mac", .Linux => "linux", .Windows => "windows" } }
 
 /// Blood's two kinds of link-time optimization.
-@derive(Copy, Eq, std.Json)
+@derive(Copy, Eq, std.Json, std.JsonSchema)
 @std.Json(rename_all: "kebab-case")
 enum Lto { Thin, Full }
 
 /// What a build for Windows says beside the rest.
-@derive(Copy, std.Json)
+@derive(Copy, std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Windows {
     /// Whether its releases have a bought certificate's signature. It can stay false: Windows then warns whoever downloads the app. Once it is true, a release that would go out without is refused.
@@ -105,7 +105,7 @@ struct Windows {
 }
 
 /// What a Linux package says beside the rest.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Linux {
     /// Who answers for the .deb, "Name <address>".
@@ -117,7 +117,7 @@ struct Linux {
 }
 
 /// A file or a folder copied to Contents/Resources, on Linux to lib/<program>/resources.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Res {
     /// A file or a folder, from the app's folder; or a pattern: * is any part of one name, ? one character, ** any number of folders. A name that begins with a dot is matched only by a pattern that writes it.
@@ -127,7 +127,7 @@ struct Res {
 }
 
 /// A program inside the bundle, beside the app's own: another main of the package ("entry"), or a program that exists already ("file"), one of the two.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Helper {
     /// Its file's name.
@@ -145,7 +145,7 @@ struct Helper {
 enum Value { Yes, No, Text(str), List(Vec<str>) }
 
 /// A kind of document the app opens.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Document {
     /// Its name in Finder.
@@ -159,7 +159,7 @@ struct Document {
 }
 
 /// The disk image's window: its size, the icons' size and where the app and the Applications folder stand.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Dmg {
     /// A PNG as large as the window, or twice as large for a sharp screen. Left out, the ground is white.
@@ -181,12 +181,12 @@ struct Dmg {
 }
 
 /// A step of a build.
-@derive(Copy, Eq, std.Json)
+@derive(Copy, Eq, std.Json, std.JsonSchema)
 @std.Json(rename_all: "kebab-case")
 enum Step { BeforeBuild, AfterBundle, AfterSign, AfterPackage }
 
 /// A command run at a step, in the app's folder, with MARROW_STEP, MARROW_BUNDLE (the application, as it is laid out), MARROW_DIST, MARROW_VERSION and MARROW_BUILD in its environment. One that fails stops the build. A blood it starts is the one its own folder pins.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields, rename_all: "camelCase")
 struct Hook {
     /// When it runs.
@@ -231,6 +231,33 @@ impl std.Json for Value {
         }
     }
     fn absent() -> Value fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "a value", found: .Missing } }
+}
+
+impl std.JsonSchema for Value {
+    fn json_schema() -> std.json.Value { std.json.Value.parse("{\"type\":[\"boolean\",\"string\",\"array\"],\"items\":{\"type\":\"string\"}}") ?? .Null }
+}
+
+/// Where an editor finds the schema, and what an app's marrow.json names.
+priv const SCHEMA_URL: str = "https://marrowkit.com/marrow.schema.json"
+
+/// What a marrow.json may say, as JSON Schema.
+fn schema() -> std.json.Value { no_null(App.json_schema()) }
+
+/// A rule without the null that Blood lets stand for a field left out: an editor would offer it.
+priv fn no_null(v: std.json.Value) -> std.json.Value {
+    let .Object { keys, values } = v else { return v.clone() }
+    let out = std.buf.new<str>()
+    let all = std.buf.new<std.json.Value>()
+    for i in 0..keys.len() {
+        // A choice of a rule and null is that rule, its words the field's, which come after.
+        if keys[i] == "anyOf" && values[i] is .List { items } && items[0] is .Object { keys: names, values: own } {
+            for j in 0..names.len() { if names[j] != "description" { out.push(names[j].clone()); all.push(own[j].clone()) } }
+        } else {
+            out.push(keys[i].clone())
+            all.push(if values[i] is .List { items } && items.len() == 2 && items[1].as_str() == .Some("null") { items[0].clone() } else { no_null(values[i]) })
+        }
+    }
+    .Object { keys: out, values: all }
 }
 
 /// Whether a byte is an ASCII small letter, capital or digit.

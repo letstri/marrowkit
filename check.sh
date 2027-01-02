@@ -298,7 +298,6 @@ example() {
     done
     say "example: an app made by marrow new, and components copied into it by marrow add"
     run node release/archive.ts --check
-    run node release/schema.ts --check
     consumer
     export BLOOD_PKG_CACHE="$tmp/cache"
     run node proof/new.ts "file://$tmp/repo" "$rev"
