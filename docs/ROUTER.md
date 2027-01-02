@@ -80,7 +80,7 @@ test "the README's walk" {
   and `round_trips(r)`, the property every route should hold: its address names it again.
 - `History<R>`: `push`, `replace`, `back`, `forward`, `back_to`, `reset`, `trail`, `open(href)`;
   `go(to, guard)` with `Guard { Pass, Redirect { to }, Refuse }`.
-- `admit`, `hold`, `land`: go to a route once its data is in, the later of two clicks winning.
+- `hold`, `land`: go to a route once its data is in, the later of two clicks winning.
 
 ## Rules worth knowing
 

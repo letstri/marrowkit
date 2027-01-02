@@ -64,7 +64,7 @@ the kit's `run` does after each frame.
 | click, by name (fails when no press reaches it) or id or point | `p.click_on(.Button, "Save")`, `p.click(id)`, `p.click_at(x, y)` |
 | press and let go elsewhere | `p.drag(x, y, to_x, to_y)` |
 | type | `p.fill("Name", "Ada")`, `p.write("text")`, `p.key(.Enter)`, `p.chord(.Char { ch: 's' }, ui.Mods { cmd: true })` |
-| move the keyboard | `p.tab()`, `p.back_tab()`, `p.focus(id)` |
+| move the keyboard | `p.tab()`, `p.chord(.Tab, ui.Mods { shift: true })`, `p.focus(id)` |
 | scroll, resize | `p.wheel(x, y, dy)`, `p.resize(w, h)` |
 | let time pass, with no sleeping | `p.advance(500)`, `p.settle(2000)` |
 | change state by hand | `p.app.state.n = 3; p.redraw()`, `p.send(msg)` |

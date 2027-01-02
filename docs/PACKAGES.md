@@ -61,7 +61,7 @@ go. `caps` is what the app lets a package touch, and `allow_ffi` that it, or wha
 | [devtools](../devtools) | what a window shows, read while you work on the app | `ui`, `prim` |
 | [native](../native) | menus, notifications, secrets, files and the rest an app has of the system | `std` |
 | [updater](../updater) | an app that updates itself | `std` |
-| [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `updater` |
+| [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `updater`, `binfmt`, `tar` |
 | [kit](../kit), copied | the components, in two themes | `ui`, `motion`, `md`, `async`, `prim`, `edit`, `hotkeys`, `chrome`, and native for a context menu |
 
 `edit`, `chrome` and `devtools` are not for picking: they come with the components. Nor is `snap`, which draws MarrowKit's own pictures.

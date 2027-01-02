@@ -47,6 +47,23 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   layout, with nothing to write: [how](https://marrowkit.com/packages/hotkeys). `shortcut_field` of the kit is where a person changes one.
 - **Examples**: `tasks`, a whole app to read, `panes`, tabs and splits, and `system`, a button for everything `native` does.
 
+### If you fetched it before 2 January 2027: fewer names
+
+What no page, example or app called is gone. The names marked * are still there for your own copy of the kit, but are no longer promised.
+
+| Library | Was | Is |
+|---|---|---|
+| `testing` | `p.back_tab()` | `p.chord(.Tab, ui.Mods { shift: true })` |
+| `prim` | `Calendar.on_day(day)` | `Calendar { day, today: day }` |
+| `prim` | `r.open_menu(name, from)` | nothing: a menu opens from its own trigger |
+| `kit` | `listbox_item_of(mut v, key, name, r, t)` | `listbox_item(mut v, key, r, t) { mut v => body_text(mut v, "words", name, t) }` |
+| `kit` | `title_text(mut v, key, text, t)` | `v.text` in a style of your own, then `v.describe_heading()` |
+| `kit` | `tab_rename(…)` | keep your copy of it, or draw `title_field` in the tab's place |
+| `kit` | `combobox_field`, `command_field`, `date_picker_field`, `moment_field`, `sidebar_edge`, `sidebar_side`, `sidebar_main`, `sidebar_scroll`, `sidebar_row` * | `r.part(key, part)` |
+| `kit` | `avatar_initials`, `hue_of`, `modal_over`, `markdown_held`, `drop_bar` * | nothing: the components call them |
+
+`marrow` reads a Mac's program by itself: `otool`, `vtool` and `lipo` are no longer asked for.
+
 ### If you fetched it before 31 December 2026: one order
 
 Every component takes its parameters in one order now: the view, the key, the name, what else it shows, its size, its messages, the root, the
