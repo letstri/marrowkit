@@ -1,0 +1,55 @@
+namespace devtools
+
+// The sources, as they are on the disk.
+
+/// Reads files, and nothing else. `run_dev` provides it (`DesktopDev`), and no other entry does.
+pub extern service Disk {
+    priv fn list(command: std.ffi.CStr, mode: std.ffi.CStr) -> u64 = "popen"
+    priv fn win_list(command: std.ffi.CStr, mode: std.ffi.CStr) -> u64 = "_popen"
+    priv fn listed(file: u64) -> i32 = "pclose"
+    priv fn win_listed(file: u64) -> i32 = "_pclose"
+    priv fn open(@ptr path: [u8], mode: std.ffi.CStr) -> u64 = "fopen"
+    priv fn read(@ptr mut into: [u8], size: u64, n: u64, file: u64) -> u64 = "fread"
+    priv fn close(file: u64) -> i32 = "fclose"
+}
+
+/// Every source under the folder the app was run in, but for what is hidden or built.
+priv const FIND: std.ffi.CStr = c"find . -name '.?*' -prune -o -name dist -prune -o -name node_modules -prune -o -name '*.blood' -print"
+priv const WIN_FIND: std.ffi.CStr = c"dir /s /b *.blood"
+/// The most files read: a run from a home folder must not read all of it.
+priv const FILES: u64 = 2000
+
+/// All there is to read from an open file.
+priv fn all_of(file: u64) -> str needs { Disk } {
+    let out: Vec<u8> = []
+    let part: Vec<u8> = Vec.filled(65536, 0u8)
+    while true {
+        let n = Disk.read(mut part, 1, 65536, file)
+        if n == 0 { break }
+        for i in 0..n { out.push(part[i]) }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Reads every source of the app, from the folder it was run in. What cannot be read is passed over.
+pub fn Sources.read_folder(mut s: Sources) needs { Disk } {
+    let windows = std.os.target() is .Windows
+    let found = if windows { Disk.win_list(WIN_FIND, c"r") } else { Disk.list(FIND, c"r") }
+    if found != 0 {
+        let paths = all_of(found)
+        let _ = if windows { Disk.win_listed(found) } else { Disk.listed(found) }
+        for line in paths.split("\n") {
+            let path = line.trim()
+            if path.is_empty() || s.files.len() >= FILES { continue }
+            let name = std.bytes.of_str(path)
+            name.push(0u8)
+            let file = Disk.open(name.view_of(), c"r")
+            if file == 0 { continue }
+            s.read(if path.starts_with("./") { path[2..path.len()].clone() } else { path.clone() }, all_of(file))
+            let _ = Disk.close(file)
+        }
+    }
+    // Asked once: with nothing found there is nothing to find by asking again.
+    if s.files.is_empty() { s.files.push("") }
+    s.done()
+}

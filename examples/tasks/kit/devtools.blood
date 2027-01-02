@@ -1,0 +1,529 @@
+namespace tasks
+
+// Devtools: a window beside your app while you work on it, which shows what goes on in it.
+//
+// It is run by an entry of its own, so what you build for people has nothing of it:
+//
+//     pub fn dev() -> u8 {
+//         provide { DesktopDev } { run_dev("Notes", 480.0, 520.0, App {}, draw, update, { mut _a, mut _turn, mut _dev => () }) }
+//     }
+//
+// `blood run notes.dev` runs it, and Option+Command+I (Control+Shift+I but on a Mac) opens the window. A library, or a thing of
+// your own, is shown by a line in the block (`Dev.page`).
+//
+// The app does not know of it: it has its own `prim.Root`, its own window and its own keys. Over the app it draws only the
+// frame round what is chosen, and while you point, a sheet that takes the pointer.
+//
+// Read `run_dev`, then `dev_turn`, then `dev_window`.
+
+/// What `run_dev` needs of the system: what `run` does, and to read your sources.
+pub bundle DesktopDev = { ui.WindowHost, hotkeys.Keyboard, chrome.Shell, devtools.Disk }
+
+/// The window's number among the app's.
+priv const DEV_WINDOW: u64 = 77
+priv const DEV_W: f32 = 440.0
+priv const DEV_H: f32 = 680.0
+/// A name's column among the facts.
+priv const DEV_NAME_W: f32 = 84.0
+/// The least a page's name takes beside the others, and how tall a line of a list is.
+priv const DEV_PAGE_W: f32 = 58.0
+priv const DEV_LINE_H: f32 = 24.0
+/// How many of the likely mistakes show at once.
+priv const DEV_TROUBLES: u64 = 5
+const DEV_ELEMENTS: str = "Elements"
+priv const DEV_SPEED: str = "Speed"
+priv const DEV_HOTKEYS: str = "Hotkeys"
+priv const DEV_LOOK: str = "Look"
+/// The least the app's window may be asked to be, and how much slower "Slow" is.
+priv const DEV_SMALL: ui.Size = ui.Size { w: 360.0, h: 480.0 }
+priv const DEV_SLOW: i64 = 8
+
+/// A page a library or the app fills: rows of a name, words, and what can be done, words parted by ", ".
+priv struct DevPage { name: str, rows: Vec<(str, str, str)>, opens: bool = false }
+
+/// What Devtools keeps.
+pub struct Dev {
+    /// Its window is open.
+    open: bool = false,
+    /// What is pressed next in the app is chosen, and not pressed.
+    pointing: bool = false,
+    /// What the pointer is over while pointing.
+    over: ui.Id = ui.Id.none(),
+    /// What was chosen.
+    at: ui.Id = ui.Id.none(),
+    /// What the app's window shows.
+    look: devtools.Look = devtools.Look {},
+    /// All that is told of what was chosen.
+    facts: Vec<(str, str)> = [],
+    /// Your sources, read once.
+    sources: devtools.Sources = devtools.Sources {},
+    /// The pages of `Dev.page`.
+    pages: Vec<DevPage> = [],
+    /// What was asked of a page: its name, the row's, what to do.
+    asked: Option<(str, str, str)> = .None,
+    /// The app's last frames.
+    speed: devtools.Speed = devtools.Speed {},
+    /// The picture of the app's last frame.
+    picture: u64 = 0,
+    /// How many frames the app had.
+    frames: u64 = 0,
+    /// The next frame is for Devtools, and says nothing of the app.
+    ours: bool = false,
+    /// A page has other rows than the panel shows.
+    fresh: bool = false,
+    /// The app's frame is drawn once more, from this time on, to tell the whole of it apart from waiting; or 0.
+    from: i64 = 0,
+    /// The theme. This and the next five are as the app has them until they are pressed on the Look page.
+    scheme: Option<Scheme> = .None,
+    /// Right to left.
+    rtl: Option<bool> = .None,
+    /// Reduced motion.
+    still: Option<bool> = .None,
+    /// All that moves takes longer.
+    slow: bool = false,
+    /// How large its text is.
+    text: f32 = 1.0,
+    /// The size the app's window is asked to have.
+    size: Option<ui.Size> = .None,
+    /// The size it had before it was made small.
+    was: Option<ui.Size> = .None,
+    /// The app is dark now.
+    dark: bool = false,
+    /// It is right to left now.
+    is_rtl: bool = false,
+    /// Its motion is reduced now.
+    is_still: bool = false,
+    /// When the last turn was.
+    turned: i64 = 0,
+    /// What the panel's own components keep.
+    root: prim.Root = prim.Root {},
+    /// What the panel's root found after a frame, for the next turn.
+    pending: Vec<prim.RootMsg> = [],
+    /// No window is shown (for a test and for pictures).
+    hidden: bool = false,
+}
+
+/// What the panel's own controls send.
+@derive(Eq)
+enum DevMsg { Kit { e: prim.RootMsg }, Do { words: str } }
+
+impl prim.Rooted for DevMsg {
+    fn root(e: prim.RootMsg) -> DevMsg { DevMsg.Kit { e: e.clone() } }
+    fn as_root(m: DevMsg) -> Option<prim.RootMsg> { if m is .Kit { e } { .Some(e.clone()) } else { .None } }
+}
+
+priv fn dev_out<Msg: prim.Rooted>(m: DevMsg) -> Msg {
+    match m {
+        .Kit { e } => prim.Rooted.root<Msg>(prim.RootMsg.Beside { words: "", of: [e.clone()] }),
+        .Do { words } => prim.Rooted.root<Msg>(prim.RootMsg.Beside { words: words.clone(), of: [] }),
+    }
+}
+
+priv fn dev_says<Msg: prim.Rooted>(words: str) -> Msg { dev_out<Msg>(DevMsg.Do { words: words.clone() }) }
+
+/// `run_each` with Devtools. `each` has a third thing, the `Dev`, for the pages of what your app uses:
+///
+///     { mut a, mut turn, mut dev =>
+///         if dev.page("Router", a.nav.told(), opens: true) is .Some((name, act)) { a.nav.asked(name, act) }
+///     }
+/// `title`: the window's.
+/// `state`: the app as it begins.
+/// `draw`: draws it.
+/// `on`: updates it.
+pub fn run_dev<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
+    title: str,
+    w: f32,
+    h: f32,
+    move state: S,
+    draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> (),
+    on: |mut S, move Msg, mut prim.Root, mut ui.Cmds<Msg>| -> (),
+    each: |mut S, mut Turn<Msg>, mut Dev| -> (),
+    o: RunOpts = RunOpts {},
+) -> u8 needs { DesktopDev } {
+    let drew = std.cell.Cell.new<i64>(0)
+    let updated = std.cell.Cell.new<i64>(0)
+    let text = std.cell.Cell.new<f32>(1.0)
+    run_beside(title, w, h, move state, Dev {}, { a, mut v, t, r =>
+        let from = std.perf.now_ns().to_i64()
+        draw(a, mut v, t, r)
+        drew.set(drew.get() + std.perf.now_ns().to_i64() - from)
+        if text.get() != 1.0 { devtools.larger(mut v, text.get()) }
+    }, { mut a, move m, mut rr, mut c =>
+        let from = std.perf.now_ns().to_i64()
+        on(mut a, move m, mut rr, mut c)
+        updated.set(updated.get() + std.perf.now_ns().to_i64() - from)
+    }, { mut a, mut turn, mut d =>
+        each(mut a, mut turn, mut d)
+        d.bends(mut turn)
+        text.set(d.text)
+    }, o, { b, mut sh => dev_shell(b.more, b.host.base.is_dark(), title, mut sh) }, { b, w, mut v =>
+        if w == DEV_WINDOW { v.scope("panel", { move m => dev_out<Msg>(m) }) { mut v => dev_window(b.more, mut v, Theme { rtl: false, ..b.host.base }.rooted(b.more.root)) } }
+        w == DEV_WINDOW
+    }, { b, mut v => dev_over(b.more, mut v, b.host.theme) }, { mut b, m, mut c => b.more.hears(m, mut c) }, { mut b, mut r, now =>
+        dev_turn(mut b.more, b.host.base.is_dark(), mut r, now, drew.replace(0), updated.replace(0))
+        // What the panel's root asked for goes to the panel's own window.
+        for e in std.mem.take(mut b.more.pending) { let _ = r.send(mut b, DEV_WINDOW, dev_out<Msg>(DevMsg.Kit { e: e.clone() })) { mut b, move m, mut c => let _ = b.more.hears(m, mut c) } }
+    })
+}
+
+/// What `Dev.page` may be told.
+@derive(Copy)
+pub struct PageOpts {
+    /// The page has a field too: what is typed there comes as a row's name, with the deed "Open".
+    opens: bool = false
+}
+
+/// A page named `name` of what a library or your app has to show. `rows`: a name, words, and what can be done to it,
+/// parted by ", ". It gives what the person asked for: the row's name, and which of the deeds.
+pub fn Dev.page(mut d: Dev, name: str, rows: Vec<(str, str, str)>, o: PageOpts = PageOpts {}) -> Option<(str, str)> {
+    let i = d.pages.find_index(|p| p.name == name) ?? d.pages.len()
+    if i == d.pages.len() { d.pages.push(DevPage { name: name.clone(), rows: [], opens: o.opens }) }
+    if d.pages[i].rows != rows { d.pages[i].rows = rows.clone(); d.fresh = true }
+    let .Some((page, row, act)) = d.asked else { return .None }
+    if page != name { return .None }
+    let out = (row.clone(), act.clone())
+    d.asked = .None
+    .Some(out)
+}
+
+/// Has the app look as the Look page says.
+fn Dev.bends<Msg>(mut d: Dev, mut turn: Turn<Msg>) {
+    if d.scheme is .Some(s) { turn.scheme = s }
+    if d.rtl is .Some(rtl) {
+        turn.light.rtl = rtl
+        turn.dark.rtl = rtl
+    }
+    if d.still is .Some(still) { turn.still = still }
+    d.is_rtl = turn.light.rtl
+    d.is_still = turn.still
+}
+
+priv fn dev_shell<Msg: prim.Rooted>(d: Dev, dark: bool, title: str, mut sh: ui.app.Shell<u64, Msg>) {
+    if !d.open { return }
+    let kind = ui.app.WindowKind.Standard { initial_size: ui.Size { w: DEV_W, h: DEV_H }, min: .Some(ui.Size { w: 320.0, h: 320.0 }), close: .Ask, visible: !d.hidden }
+    sh.window_with(DEV_WINDOW, "Devtools: $title", ui.app.WindowSpec { kind, theme: if dark { .Dark } else { .Light } })
+    sh.on_close(dev_says<Msg>("close"))
+}
+
+/// Takes what is for Devtools. Whether it was.
+fn Dev.hears<Msg: prim.Rooted>(mut d: Dev, m: Msg, mut c: ui.Cmds<Msg>) -> bool {
+    let .Some(e) = prim.Rooted.as_root<Msg>(m) else { return false }
+    let .Beside { words, of } = e else { return false }
+    d.ours = true
+    for x in of { let _ = d.root.on(x.clone(), mut c) }
+    if !words.is_empty() { d.do_it(words) }
+    true
+}
+
+/// A word, then what it is about.
+fn Dev.do_it(mut d: Dev, words: str) {
+    let cut = words.find(" ") ?? words.len()
+    let rest = words[std.num.min(cut + 1, words.len())..words.len()].clone()
+    match words[0..cut].clone() {
+        "toggle" => { d.open = !d.open; d.pointing = false },
+        "close" => { d.open = false; d.pointing = false },
+        "point" => { d.pointing = !d.pointing; d.over = ui.Id.none() },
+        "over" => d.over = dev_id(rest),
+        "take" => { d.at = dev_id(rest); d.pointing = false },
+        "at" => d.at = dev_id(rest),
+        "dark" => d.scheme = .Some(if d.dark { Scheme.Light } else { Scheme.Dark }),
+        "rtl" => d.rtl = .Some(!d.is_rtl),
+        "still" => d.still = .Some(!d.is_still),
+        "slow" => d.slow = !d.slow,
+        "text" => d.text = if d.text < 1.2 { 1.25 } else if d.text < 1.4 { 1.5 } else if d.text < 1.9 { 2.0 } else { 1.0 },
+        "small" => if d.was is .Some(was) { d.size = .Some(was); d.was = .None } else { d.size = .Some(DEV_SMALL) },
+        "ask" => {
+            let p = rest.split("\n")
+            if p.len() == 3 { d.asked = .Some((p[0].clone(), p[1].clone(), p[2].clone())) }
+        },
+        _ => {},
+    }
+}
+
+priv fn dev_id(text: str) -> ui.Id { ui.Id { bits: text.parse_u64() ?? 0 } }
+
+/// Its work once a turn: reads what the app shows, times its frame, and reads the panel's own.
+@inline
+fn dev_turn<Msg: prim.Rooted + std.Clone + std.Storable>(mut d: Dev, dark: bool, mut r: ui.app.Runner<u64, Msg>, now: i64, drew: i64, updated: i64) needs { DesktopDev } {
+    // The app's window is the one that is not ours. With it closed, the app is over.
+    let window: u64 = if r.is_open(1) { 1 } else { 0 }
+    if !r.is_open(window) && r.is_open(DEV_WINDOW) { r.request_quit() }
+    if d.open && d.sources.files.is_empty() { d.sources.read_folder() }
+    if r.find_slot(window) is .Some(ix) {
+        if move r.take_slot(ix) is .Some(lw) {
+            let fresh = d.reads(dark, lw.session.scene, now, drew, updated)
+            if d.slow { devtools.slower(mut lw.session.scene, now - d.turned, DEV_SLOW) }
+            if d.size is .Some(size) {
+                if size.w == DEV_SMALL.w && size.h == DEV_SMALL.h { d.was = .Some(ui.Size { w: lw.session.scene.slab.v.vw, h: lw.session.scene.slab.v.vh }) }
+                lw.sh.set_logical_size(size.w.to_u32(), size.h.to_u32())
+            }
+            r.restore_slot(ix, move lw)
+            if d.from > 0 {
+                r.invalidate(window)
+                r.wake_now()
+            }
+            if (fresh || d.fresh) && d.open { r.invalidate(DEV_WINDOW) }
+        }
+    }
+    d.fresh = false
+    d.size = .None
+    d.dark = dark
+    d.turned = now
+    if r.find_slot(DEV_WINDOW) is .Some(px) {
+        if move r.take_slot(px) is .Some(lw) {
+            let out = d.reads_own(mut lw.session.scene, now)
+            if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
+            if d.root.clip_out is .Some(text) { let _ = lw.sh.clipboard_write(text) }
+            d.root.clip_out = .None
+            r.restore_slot(px, move lw)
+            if out.again { r.invalidate(DEV_WINDOW) }
+        }
+    }
+}
+
+/// Reads the app's last frame. Whether it is another than the one before.
+fn Dev.reads<Msg: prim.Rooted + std.Clone + std.Storable>(mut d: Dev, dark: bool, scene: ui.Scene<Msg>, now: i64, drew: i64, updated: i64) -> bool {
+    let fresh = scene.frames != d.frames
+    d.frames = scene.frames
+    if fresh {
+        let picture = devtools.picture(scene)
+        // A frame that Devtools itself caused says nothing of the app.
+        let again = d.from > 0
+        if again { d.speed.whole(now - d.from) } else if !d.ours { d.speed.add(devtools.Frame { at: now, draw: drew, update: updated, same: picture == d.picture }) }
+        // Blood does not say how long it waited before a frame. So while the page shows, a frame of the app's is drawn a second
+        // time, at once, and that one is timed. One already on its way (motion) is left alone.
+        d.from = if again || d.ours || !d.open || d.page_now() != DEV_SPEED || scene.wants_frame_now() { 0 } else { now }
+        d.picture = picture
+        d.ours = false
+    }
+    if d.open {
+        if fresh || d.look.elements.is_empty() { d.look = devtools.look(scene, dark) { m => prim.Rooted.as_root<Msg>(m) is .Some(_) } }
+        d.facts = devtools.facts(scene, d.look, d.at)
+    }
+    fresh
+}
+
+/// The panel's root reads the panel, as `run` has the app's read the app.
+fn Dev.reads_own<Msg: prim.Rooted + std.Clone + std.Storable>(mut d: Dev, mut scene: ui.Scene<Msg>, now: i64) -> prim.FrameOut {
+    let layers: Vec<prim.Layer<Msg>> = d.root.held_layers(scene)
+    let out = d.root.frame(mut scene, prim.FrameIn { now }, layers, ui.Id.none())
+    for m in out.sends(layers, { move e => prim.Rooted.root<Msg>(e) }) { if prim.Rooted.as_root<Msg>(m) is .Some(e) { d.pending.push(e.clone()) } }
+    out
+}
+
+/// What it draws over the app: the frame round what is chosen or pointed at, and the sheet that takes the pointer.
+fn dev_over<Msg: prim.Rooted + std.Clone + std.Storable>(d: Dev, mut v: ui.View<Msg>, t: Theme) {
+    hotkeys.on(mut v, dev_key(), dev_says<Msg>("toggle"))
+    if !d.open { return }
+    v.stack(devtools.OVER, ui.Box { w: .Fill, h: .Fill, style: v.style(prim.placed(ui.Style { overlay: true, blocks_input: d.pointing })) }) { mut v =>
+        let id = if d.pointing { d.over } else { d.at }
+        if d.look.elements.find_index(|e| e.id == id) is .Some(i) { focus_ring(mut v, d.look.elements[i].rect, t) }
+        if d.pointing {
+            v.key(.Escape, ui.Mods {}, dev_says<Msg>("point"))
+            v.col("sheet", ui.Box { w: .Fill, h: .Fill }) { mut _v => () }
+            v.on_input { move e =>
+                let id = d.look.under(e.rect.x + e.x, e.rect.y + e.y).bits
+                if e.kind is .Down { .. } { .Send(dev_says<Msg>("take $id")) }
+                else if e.kind is .Move { if id == d.over.bits { .Take } else { .Send(dev_says<Msg>("over $id")) } }
+                else { .Take }
+            }
+        }
+    }
+    v.decorative()
+}
+
+/// The key that opens and closes it.
+fn dev_key() -> hotkeys.Chord { if std.os.target() is .MacOs { hotkeys.ch('i', cmd: true, opt: true) } else { hotkeys.ch('i', cmd: true, shift: true) } }
+
+priv fn dev_do(words: str) -> Option<DevMsg> { .Some(DevMsg.Do { words: words.clone() }) }
+
+/// The page that shows.
+fn Dev.page_now(d: Dev) -> str {
+    let page = d.root.value<str>("pages") ?? ""
+    if page.is_empty() { DEV_ELEMENTS } else { page }
+}
+
+/// The panel.
+fn dev_window(d: Dev, mut v: ui.View<DevMsg>, t: Theme) {
+    let root = host_under(mut v, d.root, t)
+    let w = std.f32.max(200.0, v.width() - SPACE_6 * 2.0)
+    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(SPACE_6), gap: SPACE_5 }) { mut v =>
+        let names: Vec<str> = [DEV_ELEMENTS, DEV_SPEED, DEV_HOTKEYS, DEV_LOOK]
+        for p in d.pages { names.push(p.name.clone()) }
+        // In a narrow window, or with many pages, their names do not stand side by side.
+        if w / names.len().to_f32() < DEV_PAGE_W { select_of(mut v, "pages", "Page", names, w, d.root, t, start: DEV_ELEMENTS) }
+        else { segmented_of(mut v, "pages", "Pages", names, w, d.root, t, start: DEV_ELEMENTS) }
+        let page = d.page_now()
+        if page == DEV_ELEMENTS { dev_elements(d, mut v, w, t) }
+        else if page == DEV_SPEED { dev_speed(d, mut v, w, t) }
+        else if page == DEV_HOTKEYS { dev_hotkeys(d, mut v, w, t) }
+        else if page == DEV_LOOK { dev_look(d, mut v, t) }
+        else if d.pages.find_index(|p| p.name == page) is .Some(i) { dev_rows(d, mut v, d.pages[i], w, t) }
+    }
+    host_over(mut v, d.root, t)
+    v.end(move root)
+}
+
+/// A line of a list: words, then quieter ones, and what a press on it does. Lower than a row of the kit, so that more of a tree shows.
+priv fn dev_line(mut v: ui.View<DevMsg>, i: u64, name: str, detail: str, w: f32, deep: f32, lit: bool, does: str, t: Theme, wrong: bool = false) {
+    let font = ui.Font.sized(TEXT_SM, t.faces.text)
+    let room = w - deep - SPACE_2 * 2.0
+    let first = prim.ellipsize(mut v, name, font, room)
+    let left = room - v.measure_text(first, font) - SPACE_4
+    v.row_ix(i, ui.Box { style: v.style(lit_surface(t, true, lit)), w: .Fill, h: .Fixed { pt: DEV_LINE_H }, gap: SPACE_4, align: .Center, pad: ui.Insets { left: deep + SPACE_2, right: SPACE_2 } }) { mut v =>
+        v.on_click(DevMsg.Do { words: does.clone() })
+        v.describe(if lit { ui.SELECTED } else { 0u8 }, if detail.is_empty() { name.clone() } else { "$name, $detail" })
+        v.text("name", first, text_style(mut v, t, TEXT_SM, t.faces.text, t.ink))
+        if left > SPACE_8 { v.text("detail", prim.ellipsize(mut v, detail, font, left), text_style(mut v, t, TEXT_SM, t.faces.text, if wrong { t.danger } else { t.muted })) }
+    }
+}
+
+/// A name and what it is, one under another.
+priv fn dev_fact(mut v: ui.View<DevMsg>, key: str, name: str, words: str, w: f32, t: Theme, wrong: bool = false) {
+    v.row(key, ui.Box { w: .Fill, gap: SPACE_4 }) { mut v =>
+        v.text_box("name", name, .Fixed(DEV_NAME_W), .Hug, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted))
+        v.text_box("words", words, .Fixed(w - DEV_NAME_W - SPACE_4), .Hug, text_style(mut v, t, TEXT_SM, t.faces.text, if wrong { t.danger } else { t.ink }))
+    }
+}
+
+priv fn dev_note(mut v: ui.View<DevMsg>, key: str, words: str, t: Theme) { v.text_box(key, words, .Fill, .Hug, text_style(mut v, t, TEXT_SM, t.faces.text, t.muted)) }
+
+priv fn dev_title(e: devtools.Element) -> str { if e.words.is_empty() { e.kind.clone() } else { "${e.kind} · ${e.words}" } }
+
+priv fn dev_elements(d: Dev, mut v: ui.View<DevMsg>, w: f32, t: Theme) {
+    v.row("tools", ui.Box { w: .Fill, gap: SPACE_4, align: .Center }) { mut v =>
+        button(mut v, "point", if d.pointing { "Press it in the app" } else { "Point" }, dev_do("point"), t, kind: .Outline, size: .Sm, state: ButtonState { on: .Some(d.pointing) })
+        search_field(mut v, "find", "Find", d.root, t) { mut _v => () }
+    }
+    if !d.look.troubles.is_empty() {
+        let n = d.look.troubles.len()
+        v.col("wrong", ui.Box { w: .Fill }) { mut v =>
+            v.text("head", if n == 1 { "1 likely mistake" } else { "$n likely mistakes" }, text_style(mut v, t, TEXT_SM, t.faces.strong, t.danger))
+            virtual_list(mut v, "list", n, ui.Box { w: .Fill, h: .Fixed { pt: DEV_LINE_H * std.num.min(n, DEV_TROUBLES).to_f32() } }, w, d.root, t, row_h: DEV_LINE_H) { mut v, i =>
+                let x = d.look.troubles[i]
+                let name = if d.look.elements.find_index(|e| e.id == x.id) is .Some(k) { dev_title(d.look.elements[k]) } else { "" }
+                dev_line(mut v, i, name, x.words, w, 0.0, x.id == d.at, "at ${x.id.bits}", t)
+            }
+        }
+    }
+    if d.look.elements.find_index(|e| e.id == d.at) is .Some(i) { dev_chosen(d, mut v, d.look.elements[i], w, t) }
+    // The tree, or what of it has the words sought.
+    let sought = (d.root.value<str>("find") ?? "").lower()
+    let rows = [i for i in 0..d.look.elements.len() if sought.is_empty() || dev_title(d.look.elements[i]).lower().contains(sought) || d.sources.key_of(d.look.elements[i].parent, d.look.elements[i].id).lower().contains(sought)]
+    if rows.is_empty() { dev_note(mut v, "none", "Nothing here has these words.", t); return }
+    virtual_list(mut v, "tree", rows.len(), ui.Box { w: .Fill, h: .Fill }, w, d.root, t, row_h: DEV_LINE_H) { mut v, i =>
+        let e = d.look.elements[rows[i]]
+        let deep = if sought.is_empty() { std.num.min(e.depth, 12).to_f32() * SPACE_4 } else { 0.0 }
+        let key = d.sources.key_of(e.parent, e.id)
+        dev_line(mut v, e.id.bits, if key.is_empty() { e.kind.clone() } else { key.clone() }, if key.is_empty() { e.words.clone() } else { dev_title(e) }, w, deep, e.id == d.at, "at ${e.id.bits}", t)
+    }
+}
+
+/// All that is told of the chosen element.
+priv fn dev_chosen(d: Dev, mut v: ui.View<DevMsg>, e: devtools.Element, w: f32, t: Theme) {
+    v.col("chosen", ui.Box { w: .Fill, gap: SPACE_2 }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, align: .Center, gap: SPACE_4 }) { mut v =>
+            let font = ui.Font.sized(TEXT_MD, t.faces.strong)
+            v.text_box("title", prim.ellipsize(mut v, dev_title(e), font, w - H_SM - SPACE_4), .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.strong, t.ink))
+            button(mut v, "up", "What it is in", if e.depth > 0 { dev_do("at ${e.parent.bits}") } else { .None }, t, symbol: "arrow.up", kind: .Ghost, size: .IconSm)
+        }
+        for x in d.look.troubles { if x.id == e.id { dev_fact(mut v, x.words, "Wrong", x.words, w, t, true) } }
+        let (own, exact) = d.sources.find(d.look.chain(e.id))
+        let more = if own.others > 0 { ", or ${own.others} more with this key" } else { "" }
+        dev_fact(mut v, "line", "Line", if own.file.is_empty() { "Not found: its key is not in the sources of this folder." } else if own.up == 0 { "${own.text()}$more" } else { "in \"${own.key}\", ${own.text()}$more" }, w, t)
+        if exact.file != own.file && !exact.file.is_empty() { dev_fact(mut v, "drawn", "Drawn by", exact.text(), w, t) }
+        for f in d.facts { dev_fact(mut v, f.0, f.0, f.1, w, t) }
+    }
+    rule(mut v, "rule", w, t)
+}
+
+priv fn dev_speed(d: Dev, mut v: ui.View<DevMsg>, w: f32, t: Theme) {
+    let n = d.speed.frames.len()
+    if n == 0 { dev_note(mut v, "none", "Use the app: each frame it draws is timed here.", t); return }
+    let last = d.speed.frames[n - 1]
+    let slow = d.speed.slowest()
+    let idle = d.speed.idle(last.at)
+    v.col("facts", ui.Box { w: .Fill, gap: SPACE_2 }) { mut v =>
+        dev_fact(mut v, "last", "Last frame", dev_times(last), w, t)
+        dev_fact(mut v, "slow", "Slowest", dev_times(slow), w, t, std.num.max(slow.all, slow.draw + slow.update) > devtools.ROOM)
+        dev_fact(mut v, "rate", "In a second", "${d.speed.a_second(last.at)} frames", w, t)
+        if idle >= 3 { dev_fact(mut v, "idle", "Wrong", "$idle of them changed nothing one can see: something draws without need.", w, t, true) }
+    }
+    // The last frames, each as tall as it took; the line is what 60 a second leave.
+    let bars = std.num.min(n, (w / 4.0).to_u64())
+    let room = devtools.ROOM.to_f32()
+    v.stack("chart", ui.Box { w: .Fill, h: .Fixed { pt: 96.0 } }) { mut v =>
+        v.describe(0u8, "How long each of the last $bars frames took")
+        v.col("limit", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { bottom: 48.0 } }) { mut v => rule(mut v, "line", w, t) }
+        v.row("bars", ui.Box { w: .Fill, h: .Fill, gap: 1.0, align: .End }) { mut v =>
+            for i in 0..bars {
+                let f = d.speed.frames[n - bars + i]
+                let all = std.num.max(f.all, f.draw + f.update)
+                let tall = std.f32.max(1.0, std.f32.min(96.0, all.to_f32() / room * 48.0))
+                v.col_at("bar", i, ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: tall }, style: v.style(ui.Style { bg: .Some(if all > devtools.ROOM { t.danger } else { t.muted }) }) }) { mut _v => () }
+            }
+        }
+        v.decorative()
+    }
+    dev_note(mut v, "how", "The line is 16.7 ms: a frame over it is missed at 60 a second. What the graphics card does after is not in it.", t)
+}
+
+priv fn dev_times(f: devtools.Frame) -> str {
+    let own = "your draw ${devtools.ms(f.draw)}, your update ${devtools.ms(f.update)}"
+    if f.all > 0 { "${devtools.ms(f.all)}: $own" } else { own }
+}
+
+priv fn dev_hotkeys(d: Dev, mut v: ui.View<DevMsg>, w: f32, t: Theme) {
+    // Those of the window, then those of what has the keyboard. The root's own, Tab and the like, are the same everywhere.
+    let rows = [k for k in d.look.shortcuts if !k.focused && !k.kit]
+    for k in d.look.shortcuts { if k.focused && k.at == d.look.focus { rows.push(k) } }
+    if rows.is_empty() { dev_note(mut v, "none", "No shortcut works here now.", t); return }
+    virtual_list(mut v, "keys", rows.len(), ui.Box { w: .Fill, h: .Fill }, w, d.root, t, row_h: DEV_LINE_H) { mut v, i =>
+        let k = rows[i]
+        let place = d.sources.find(d.look.chain(k.at)).0
+        let at = if place.key.is_empty() { "in the window" } else { "in \"${place.key}\", ${place.text()}" }
+        let words = if k.dead { "never heard, one before it has the same key: $at" } else if k.focused { "$at, which has the keyboard" } else { at }
+        dev_line(mut v, i, hotkeys.label([hotkeys.of(k.key, k.mods)]), words, w, 0.0, false, "at ${k.at.bits}", t, k.dead)
+    }
+}
+
+/// The switches: how the app looks to somebody who has their system another way.
+priv fn dev_look(d: Dev, mut v: ui.View<DevMsg>, t: Theme) {
+    let rows: [(str, str, bool); 6] = [
+        ("dark", "Dark", d.dark),
+        ("rtl", "Right to left", d.is_rtl),
+        ("still", "Reduced motion", d.is_still),
+        ("slow", "Slow, $DEV_SLOW times", d.slow),
+        ("text", "Text at ${(d.text * 100.0).round().to_u64()}%", d.text != 1.0),
+        ("small", "Small window", d.was is .Some(_)),
+    ]
+    v.col("switches", ui.Box { w: .Fill, gap: SPACE_3 }) { mut v =>
+        for (key, name, on) in rows { button(mut v, key, name, dev_do(key), t, kind: .Outline, size: .Sm, state: ButtonState { on: .Some(on) }) }
+        dev_note(mut v, "how", "These hold until the app is closed. What the app measures itself does not grow with the text.", t)
+    }
+}
+
+/// The rows of a library or of the app.
+priv fn dev_rows(d: Dev, mut v: ui.View<DevMsg>, p: DevPage, w: f32, t: Theme) {
+    if p.opens {
+        v.row("open", ui.Box { w: .Fill, gap: SPACE_3, align: .Center }) { mut v =>
+            let words = d.root.value<str>("address") ?? ""
+            let go: Option<DevMsg> = if words.is_empty() { .None } else { dev_do("ask ${p.name}\n$words\nOpen") }
+            text_field(mut v, "address", "Address", d.root, t, placeholder: "An address of the app") { mut v => if go is .Some(m) { v.on_key(ui.KeyIn.Enter, ui.Mods {}, m.clone()) } }
+            button(mut v, "go", "Open", go, t, kind: .Outline, size: .Sm)
+        }
+    }
+    if p.rows.is_empty() { dev_note(mut v, "none", "Nothing yet.", t); return }
+    scroll_area(mut v, "rows", ui.Box { w: .Fill, h: .Fill, gap: SPACE_5 }, d.root, t) { mut v =>
+        for i in 0..p.rows.len() {
+            let (name, words, acts) = p.rows[i]
+            v.col_at("row", i, ui.Box { w: .Fill, gap: SPACE_2 }) { mut v =>
+                v.text_box("name", name, .Fill, .Hug, text_style(mut v, t, TEXT_MD, t.faces.strong, t.ink))
+                if !words.is_empty() { dev_note(mut v, "words", words, t) }
+                if !acts.is_empty() {
+                    v.row("acts", ui.Box { w: .Fill, gap: SPACE_3 }) { mut v => for act in acts.split(", ") { button(mut v, act, act, dev_do("ask ${p.name}\n$name\n$act"), t, kind: .Outline, size: .Xs) } }
+                }
+            }
+        }
+    }
+}

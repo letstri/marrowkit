@@ -26,7 +26,7 @@ const LAYERS: Omit<Layer, "on">[] = [
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [
     pkg("async", "what is loaded from elsewhere"), pkg("router", "screens, and the way back"), pkg("form", "when an error shows"),
   ] },
-  { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("testing", "presses, types and reads")] },
+  { id: "tests", name: "Tests and tools", line: "Work a screen with no window open, and look into one that is.", only: "you test a window made on Blood's ui", parts: [pkg("testing", "presses, types and reads"), pkg("devtools", "shows what a window does while you work on it")] },
   { id: "blood", name: "Blood", line: "The language, its windows and its drawing. Not ours.", parts: [{ name: "Windows and drawing", code: "ui", to: "https://github.com/anomalyco/blood", line: "a package of Blood" }] },
 ]
 

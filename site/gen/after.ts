@@ -74,7 +74,9 @@ for (const [p, t] of twin) for (const [, rev] of t.matchAll(/^blood pkg add http
 
 // `marrow add` brings components alone, and marrow has no command for packages: a library comes by Blood's own, wherever a page, its
 // Markdown, the search or llms.txt says how. A page's words in the search are each there once, so they are no sentence to read.
-const libraries = ["marrow", ...PACKAGES]
+// Devtools is both: the component by that name brings the library.
+const components = new Set([...index.matchAll(/^component (\w+) /gm)].map((m) => m[1]))
+const libraries = ["marrow", ...PACKAGES].filter((n) => !components.has(n))
 for (const [from, said] of [...[...html].map(([p, t]) => [p, t.replace(/<[^>]+>/g, "")]), ...[...twin].map(([p, t]) => [p + ".md", t]), ["/llms.txt", text("/llms.txt")], ["/search.json", text("/search.json").replace(/"x":"[^"]*"/g, "")]]) {
   must(!/marrow pkg\b/.test(said), `${from}: "marrow pkg": packages are Blood's, by blood pkg`)
   for (const [, names] of said.matchAll(new RegExp(`${ADD}((?: [a-z][\\w-]*)+)`, "g"))) for (const n of names.trim().split(" ")) must(!libraries.includes(n), `${from}: "${ADD} ${n}", and ${n} is a library: it comes by blood pkg add`)

@@ -38,6 +38,7 @@ export const DOORS: DoorOf[] = [
         { to: "/packages/async", line: "What an app loads, beside the window.", mark: "async" },
         { to: "/system", name: "Native", line: "Menus, notifications, secrets, files.", mark: "native" },
         { to: "/packages/testing", line: "Press, type and read a window with none open.", mark: "testing" },
+        { to: "/packages/devtools", line: "What goes on in your window, beside it.", mark: "devtools" },
         { to: "/packages/updater", line: "An app that updates itself.", mark: "updater" },
         { to: "/marrow", line: "Starts an app, builds it, signs it.", mark: "cli" },
       ],

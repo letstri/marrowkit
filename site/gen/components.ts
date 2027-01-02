@@ -124,7 +124,7 @@ function fit(html: string): string {
 
 /** What each is for: the groups of the list beside a page. One in no group stops the build. */
 const FOR: Record<string, string[]> = {
-  Foundations: ["theme", "scheme", "icon", "run"],
+  Foundations: ["theme", "scheme", "icon", "run", "devtools"],
   Buttons: ["button", "toggle", "toggle-group", "segmented", "toolbar", "shortcut"],
   Fields: ["text-field", "textarea", "field", "number-field", "checkbox", "switch", "radio-group", "slider", "select", "combobox", "date-picker", "date-input", "time-input", "calendar", "trigger-menu"],
   "Lists and tables": ["list", "row", "listbox", "tree", "table", "preview", "virtual-list", "accordion", "collapsible"],

@@ -13,39 +13,53 @@ pub fn main() -> u8 {
     provide { Desktop, std.sys.Host, std.sys.Threads.Live } {
         // A bundle cannot write beside itself: its tasks go to the person's Application Support.
         let store = if native.bundled() { native.support(ID) } else { STORE }
-        // What the app waits for is answered on threads beside the window (async).
-        let pool = async.Pool<Want, Vec<Task>> {}
-        // Nothing is asked of the network until marrow.json names an address for updates.
-        let updates = updater.Updates.open(updater.Settings {}, std.perf.now_ns().to_i64())
+        let w = Work.open(store)
         // `run_each` opens the window and runs the loop; once a turn it does what `update`
         // cannot, which is to read and write.
-        let code = run_each("Tasks", 760.0, 640.0, App { store: store.clone(), ..App.new() }, draw, update, { mut a, mut turn =>
-            if a.dark is .Some(dark) { turn.scheme = if dark { .Dark } else { .Light } }
-            turn.wait_ms = 10000
-            a.today = try { std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })?.date } catch { std.sys.IoError { .. } => a.today }
-
-            // The tasks are read once. Write what changed.
-            a.data.want(Want.Tasks(a.store.clone()), turn.now)
-            turn.redraw = pool.turn(mut a.data, turn.now) { move job => job.run(answer) }
-            for _ in a.data.done { turn.sends.push(Msg.Read) }
-            turn.fds = pool.fds.clone()
-            turn.wake_at(a.data.due)
-            if a.unsaved is .Some(list) {
-                if !write_tasks(store, list) { turn.sends.push(Msg.Unsaved) }
-                a.unsaved = .None
-            }
-
-            // An update that waits says so in the window's bar; its button restarts into it.
-            if updates.tick(turn.now) { turn.sends.push(Msg.News { news: News { words: updates.state.words(), ready: updates.state is .Ready { .. } } }) }
-            if a.answered {
-                a.answered = false
-                if updates.restart() { turn.quit = true } else { updates.dismiss() }
-            }
-            // Sleep until something happens, or it is time to look for an update.
-            turn.wait_ms = updates.wait_ms(turn.now, turn.wait_ms.to_i64()).to_u64()
-        })
-        pool.close()
-        updates.close()
+        let code = run_each("Tasks", 760.0, 640.0, App { store: store.clone(), ..App.new() }, draw, update, { mut a, mut turn => w.turn(mut a, mut turn) })
+        w.close()
         code
     }
+}
+
+/// What the app has besides its state: the threads that answer it, and its updates.
+struct Work { store: str, pool: async.Pool<Want, Vec<Task>>, updates: updater.Updates }
+
+fn Work.open(store: str) -> Work needs { std.sys.Host } {
+    // What the app waits for is answered on threads beside the window (async).
+    // Nothing is asked of the network until marrow.json names an address for updates.
+    Work { store: store.clone(), pool: async.Pool<Want, Vec<Task>> {}, updates: updater.Updates.open(updater.Settings {}, std.perf.now_ns().to_i64()) }
+}
+
+/// Once a turn.
+fn Work.turn(mut w: Work, mut a: App, mut turn: Turn<Msg>) needs { std.sys.Host, std.sys.Threads } {
+    if a.dark is .Some(dark) { turn.scheme = if dark { .Dark } else { .Light } }
+    turn.wait_ms = 10000
+    a.today = try { std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })?.date } catch { std.sys.IoError { .. } => a.today }
+
+    // The tasks are read once. Write what changed.
+    a.data.want(Want.Tasks(a.store.clone()), turn.now)
+    turn.redraw = w.pool.turn(mut a.data, turn.now) { move job => job.run(answer) }
+    for _ in a.data.done { turn.sends.push(Msg.Read) }
+    turn.fds = w.pool.fds.clone()
+    turn.wake_at(a.data.due)
+    if a.unsaved is .Some(list) {
+        if !write_tasks(w.store, list) { turn.sends.push(Msg.Unsaved) }
+        a.unsaved = .None
+    }
+
+    // An update that waits says so in the window's bar; its button restarts into it.
+    if w.updates.tick(turn.now) { turn.sends.push(Msg.News { news: News { words: w.updates.state.words(), ready: w.updates.state is .Ready { .. } } }) }
+    if a.answered {
+        a.answered = false
+        if w.updates.restart() { turn.quit = true } else { w.updates.dismiss() }
+    }
+    // Sleep until something happens, or it is time to look for an update.
+    turn.wait_ms = w.updates.wait_ms(turn.now, turn.wait_ms.to_i64()).to_u64()
+}
+
+fn Work.close(move w: Work) needs { std.sys.Host } {
+    let Work { pool, updates, .. } = move w
+    pool.close()
+    updates.close()
 }

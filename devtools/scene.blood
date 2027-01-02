@@ -1,0 +1,324 @@
+namespace devtools
+
+// What a window shows, read from outside: its elements, what is wrong with them, and its shortcuts.
+//
+// `ui` does not promise to keep what is read here (`Scene.slab`, `Scene.a11y`). All such reading of this package is in this
+// file, so a new Blood that changes it breaks only this one.
+
+/// The key of what Devtools itself draws over the app. It is no part of what is read.
+pub const OVER: str = "devtools"
+
+/// One element.
+pub struct Element {
+    id: ui.Id,
+    parent: ui.Id,
+    /// How deep in the tree, from 0.
+    depth: u64,
+    /// "row", "text", "button": what it is to `ui`.
+    kind: str,
+    /// Its words, or its name for a screen reader.
+    words: str,
+    rect: ui.Rect,
+    /// It paints something, holds words, or is something to a screen reader. Else it only places others.
+    seen: bool,
+    /// What it is cut to, or no size when it is not.
+    clip: ui.Rect,
+    /// It is not to be seen at all.
+    gone: bool,
+}
+
+/// Something that is likely a mistake.
+pub struct Trouble {
+    id: ui.Id,
+    /// A sentence.
+    words: str,
+}
+
+/// A shortcut that works in the window now.
+@derive(Copy)
+pub struct Shortcut {
+    key: ui.KeyIn,
+    mods: ui.Mods,
+    /// The element it is declared in.
+    at: ui.Id,
+    /// It works only while that element has the keyboard.
+    focused: bool,
+    /// It is the root's or a component's, and not the app's own.
+    kit: bool,
+    /// Another one is declared before it for the same key, so it is never heard.
+    dead: bool,
+}
+
+/// What the window showed in its last frame.
+pub struct Look {
+    elements: Vec<Element> = [],
+    troubles: Vec<Trouble> = [],
+    shortcuts: Vec<Shortcut> = [],
+    /// Where Tab stops, in order.
+    stops: Vec<ui.Id> = [],
+    /// What has the keyboard.
+    focus: ui.Id = ui.Id.none(),
+}
+
+priv fn kind_name(k: ui.engine.Kind) -> str {
+    match k {
+        .Row { .. } => "row",
+        .Col { .. } => "column",
+        .Stack => "stack",
+        .Grid { .. } => "grid",
+        .Scroll => "scroll",
+        .List { .. } => "list",
+        .Text => "text",
+        .Button => "button",
+        .Spacer => "box",
+        .Icon => "icon",
+        .Surface { .. } => "surface",
+    }
+}
+
+priv fn paints(s: ui.Style) -> bool {
+    (s.bg is .Some(c) && c.a > 0.0) || (s.border_w > 0.0 && s.border is .Some(b) && b.a > 0.0) || s.shadow_alpha > 0.0
+}
+
+/// What it is: what a screen reader calls it, where that says more than how it lays out.
+priv fn kind_of<Msg>(scene: ui.Scene<Msg>, i: u64) -> str {
+    if scene.a11y.node(scene.slab.v.decl.id[i]) is .Some(s) && s.role is .Button | .TextField | .Switch | .RadioButton { return s.role.name().clone() }
+    kind_name(scene.slab.v.decl.kind[i])
+}
+
+/// The words a node holds: its own text, or its name for a screen reader.
+priv fn words_of<Msg>(scene: ui.Scene<Msg>, i: u64) -> str {
+    let d = scene.slab.v.decl
+    if d.kind[i] is ui.engine.Kind.Text | ui.engine.Kind.Button && d.text_len[i] > 0u32 {
+        let at = d.text_at[i].to_u64()
+        let to = at + d.text_len[i].to_u64()
+        if to <= d.bytes.len() { return std.text.from_utf8_lossy(d.bytes.view_of()[at..to]) }
+    }
+    heard_name(scene, d.id[i])
+}
+
+/// The name a screen reader says, or "".
+priv fn heard_name<Msg>(scene: ui.Scene<Msg>, id: ui.Id) -> str {
+    let .Some(s) = scene.a11y.node(id) else { return "" }
+    let b = scene.a11y.curr.name_bytes()
+    let (at, len) = if s.label_len > 0u32 { (s.label_at.to_u64(), s.label_len.to_u64()) } else { (s.value_at.to_u64(), s.value_len.to_u64()) }
+    if at + len <= b.len() { std.text.from_utf8_lossy(b[at..at + len]) } else { "" }
+}
+
+/// Where Devtools' own part of the tree is: from, to.
+priv fn own_part<Msg>(scene: ui.Scene<Msg>) -> (u64, u64) {
+    let d = scene.slab.v.decl
+    for i in 0..d.len() {
+        let p = d.parent[i]
+        let round = if p == ui.NO_NODE { ui.Id.root() } else { d.id[p.to_u64()] }
+        if d.id[i] == round.child(OVER) { return (i, std.num.max(d.end[i].to_u64(), i + 1)) }
+    }
+    (d.len(), d.len())
+}
+
+/// Reads the window. `dark`: whether it is drawn dark, which the contrast of words is judged by. `of_kit`: whether a
+/// message is the root's or a component's, and not the app's own.
+pub fn look<Msg>(scene: ui.Scene<Msg>, dark: bool, of_kit: |Msg| -> bool) -> Look {
+    let d = scene.slab.v.decl
+    let shown = scene.slab.shown
+    let (own, own_end) = own_part(scene)
+    let out = Look { focus: scene.focused(), stops: [s.0 for s in prim.tab_stops(scene, ui.Id.none()) if prim.marked(scene, s.0).0 & prim.CATCHES == 0u32] }
+    let depth: Vec<u64> = []
+    let n = std.num.min(d.len(), shown.presented.len())
+    for i in 0..n {
+        let p = d.parent[i]
+        let deep: u64 = if p == ui.NO_NODE { 0 } else { depth[p.to_u64()] + 1 }
+        depth.push(deep)
+        if i >= own && i < own_end { continue }
+        let words = words_of(scene, i)
+        out.elements.push(Element {
+            id: d.id[i],
+            parent: if p == ui.NO_NODE { ui.Id.root() } else { d.id[p.to_u64()] },
+            depth: deep,
+            kind: kind_of(scene, i),
+            seen: !words.is_empty() || paints(d.styles[d.style[i].to_u64()]) || d.kind[i] is ui.engine.Kind.Icon | ui.engine.Kind.Surface { .. },
+            words,
+            rect: shown.presented[i],
+            clip: shown.clip[i],
+            gone: shown.alpha[i] <= 0.0,
+        })
+    }
+    out.troubles = troubles(scene, dark, own, own_end)
+    // Shortcuts as `ui` hears them: of those the window has for a key, the first declared, wherever it stands; none behind
+    // a dialog or in what is covered.
+    let .Some(block) = scene.routing.displayed.block else { return out }
+    let layers = scene.routing.displayed.keys
+    let bound = scene.bindings[block]
+    for i in 0..std.num.min(bound.keys.len(), layers.len()) {
+        let k = bound.keys[i].binding
+        // One made for a layout that is not Latin is the same shortcut again (`hotkeys.latin`).
+        if k.key is .Char { ch } && ch > 126 { continue }
+        if d.find(k.scope) is .Some(at) && at.to_u64() >= own && at.to_u64() < own_end { continue }
+        if behind(scene.routing.displayed.top_modal, layers[i]) || layers[i].occluded { continue }
+        let focused = !k.owner.is_none()
+        let kit = k.msg.to_u64() < bound.msgs.len() && of_kit(bound.msgs[k.msg.to_u64()])
+        let dead = bound.keys[i].target is .None || (!focused && !layers[i].overlay && out.shortcuts.any(|o| !o.focused && o.key == k.key && o.mods == k.mods))
+        out.shortcuts.push(Shortcut { key: k.key, mods: k.mods, at: if focused { k.owner } else { k.scope }, focused, kit, dead })
+    }
+    out
+}
+
+/// Whether a dialog covers what the shortcut is declared in.
+priv fn behind(top: Option<u32>, at: ui.engine.DisplayedKey) -> bool {
+    if top is .Some(dialog) { at.node == ui.NO_NODE || !at.overlay || at.node < dialog } else { false }
+}
+
+/// What `ui`'s own checks and this one find, a sentence each.
+priv fn troubles<Msg>(scene: ui.Scene<Msg>, dark: bool, own: u64, own_end: u64) -> Vec<Trouble> {
+    let d = scene.slab.v.decl
+    let found = ui.lint_layout(scene, ui.LayoutLintConfig { theme: if dark { .Dark } else { .Light } })
+    ui.lint_contrast(scene, ui.ContrastConfig { theme: if dark { .Dark } else { .Light } }, mut found)
+    let out: Vec<Trouble> = []
+    for f in found {
+        let i = f.node.to_u64()
+        if i >= d.len() || (i >= own && i < own_end) { continue }
+        let words = match f.rule {
+            .ContentOverflow => if f.measured > f.limit { "Its words are cut: they need ${whole(f.measured)} and have ${whole(f.limit)}." } else { continue },
+            .ClipSlice => "It is cut by what it is in.",
+            .ZeroSizeInteractive => "It can be used and has no size, so nobody can press it.",
+            .TinyHitTarget => "It is ${whole(f.measured)} at its narrowest: hard to press. ${whole(f.limit)} is the least.",
+            .SiblingOverlap => "It lies over the one beside it.",
+            .DuplicateSiblingKey => "Two in one place have the same key, so they share what they keep.",
+            .LowContrast => "Its words have a contrast of ${tenth(f.measured)}, and need ${tenth(f.limit)} to be read.",
+            .TextBelow6pt => "Its words are too small to read.",
+            _ => continue,
+        }
+        let id = d.id[i]
+        if !out.any(|t| t.id == id && t.words == words) { out.push(Trouble { id, words }) }
+    }
+    for i in 0..d.len() {
+        if i >= own && i < own_end { continue }
+        let .Some(s) = scene.a11y.node(d.id[i]) else { continue }
+        if s.role is .Button | .TextField | .Switch | .RadioButton && heard_name(scene, d.id[i]).is_empty() {
+            out.push(Trouble { id: d.id[i], words: "It has no name: a screen reader says only \"${s.role.name()}\"." })
+        }
+    }
+    out
+}
+
+priv fn whole(x: f32) -> str { "${x.round().to_i64()}" }
+priv fn tenth(x: f32) -> str {
+    let n = (x * 10.0).round().to_i64()
+    "${n / 10}.${n % 10}"
+}
+
+/// The ids from the window's root down to `id`, itself the last. Empty when it is not shown.
+pub fn Look.chain(l: Look, id: ui.Id) -> Vec<ui.Id> {
+    let back: Vec<ui.Id> = []
+    let at = id
+    while l.elements.find_index(|e| e.id == at) is .Some(i) {
+        back.push(at)
+        at = l.elements[i].parent
+    }
+    [back[back.len() - 1 - i] for i in 0..back.len()]
+}
+
+/// The element a person means who points at `x`, `y`: the one painted last there that is something to see, else the
+/// smallest box round the point.
+pub fn Look.under(l: Look, x: f32, y: f32) -> ui.Id {
+    let (seen, box): (ui.Id, ui.Id) = (ui.Id.none(), ui.Id.none())
+    let least = std.f32.MAX
+    for e in l.elements {
+        let (r, c) = (e.rect, e.clip)
+        if e.gone || x < r.x || y < r.y || x >= r.x + r.w || y >= r.y + r.h { continue }
+        if (c.w > 0.0 || c.h > 0.0) && (x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h) { continue }
+        if e.seen { seen = e.id }
+        if r.w * r.h <= least { least = r.w * r.h; box = e.id }
+    }
+    if seen.is_none() { box } else { seen }
+}
+
+priv fn sizing(s: ui.Sizing) -> str {
+    match s { .Fixed { .. } => "fixed", .Fill => "fills", .Hug => "as what it holds" }
+}
+
+priv fn hex(c: ui.Color) -> str {
+    let out = "#"
+    for x in [c.r, c.g, c.b] {
+        // A colour is kept in linear light, and written in sRGB.
+        let s = if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f32.pow(x, 1.0 / 2.4) - 0.055 }
+        let n = std.num.clamp((s * 255.0).round().to_i64(), 0, 255).to_u64()
+        for k in [n / 16, n % 16] { out.push("0123456789abcdef"[k..k + 1].clone()) }
+    }
+    if c.a < 0.995 { out.push(" ${(c.a * 100.0).round().to_i64()}%") }
+    out
+}
+
+/// All that is told of one element, as a name and a value each.
+pub fn facts<Msg>(scene: ui.Scene<Msg>, l: Look, id: ui.Id) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let d = scene.slab.v.decl
+    let shown = scene.slab.shown
+    let .Some(node) = d.find(id) else { return out }
+    let i = node.to_u64()
+    if i >= shown.presented.len() { return out }
+    let r = shown.presented[i]
+    let s = d.styles[d.style[i].to_u64()]
+    out.push(("Size", "${whole(r.w)} (${sizing(d.w[i])}) × ${whole(r.h)} (${sizing(d.h[i])})"))
+    out.push(("Place", "${whole(r.x)}, ${whole(r.y)}"))
+    let p = d.pad_of(i)
+    if p.left + p.top + p.right + p.bottom > 0.0 { out.push(("Padding", "left ${whole(p.left)}, top ${whole(p.top)}, right ${whole(p.right)}, bottom ${whole(p.bottom)}")) }
+    if d.gap[i] > 0.0 { out.push(("Gap", whole(d.gap[i]))) }
+    if d.kind[i] is ui.engine.Kind.Text | ui.engine.Kind.Button { out.push(("Text", "${tenth(d.font[i].effective_pt())} points")) }
+    if s.color is .Some(c) { out.push(("Colour", hex(c))) }
+    if s.bg is .Some(c) && c.a > 0.0 { out.push(("Fill", hex(c))) }
+    if s.border_w > 0.0 && s.border is .Some(c) && c.a > 0.0 { out.push(("Border", "${tenth(s.border_w)} ${hex(c)}")) }
+    if s.radius > 0.0 { out.push(("Corners", whole(s.radius))) }
+    if shown.alpha[i] < 0.995 { out.push(("Opacity", "${(shown.alpha[i] * 100.0).round().to_i64()}%")) }
+    if scene.a11y.node(id) is .Some(a) {
+        let name = heard_name(scene, id)
+        let state = ""
+        if a.flags & ui.DISABLED != 0u8 { state.push(", cannot be used") }
+        if a.flags & ui.CHECKED != 0u8 { state.push(", on") }
+        if a.flags & ui.SELECTED != 0u8 { state.push(", chosen") }
+        if a.flags & ui.EXPANDED != 0u8 { state.push(", open") }
+        out.push(("Heard as", "${a.role.name()}${if name.is_empty() { ", no name" } else { " \"$name\"" }}$state"))
+    }
+    let takes: Vec<str> = []
+    // A component hears its press as a drag that went nowhere.
+    let pressed = scene.a11y.node(id) is .Some(a) && a.role is .Button | .Switch | .RadioButton
+    if d.msg[i] is .Some(_) { takes.push("a press") }
+    if scene.field_route(id) is .Some(_) { takes.push("typing") }
+    for m in d.marks {
+        if m.node != node { continue }
+        if m.draggable {
+            let word = if pressed { "a press" } else { "dragging" }
+            if !takes.contains(word) { takes.push(word.clone()) }
+        }
+        if m.right_click is .Some(_) && !takes.contains("a right press") { takes.push("a right press") }
+        if m.input_mask != 0u16 && !takes.contains("the pointer itself") { takes.push("the pointer itself") }
+    }
+    if !takes.is_empty() { out.push(("Takes", std.text.join(takes, ", "))) }
+    let stop = l.stops.find_index(|x| x == id)
+    if l.focus == id { out.push(("Keyboard", "has it")) } else if stop is .Some(k) { out.push(("Keyboard", "Tab stop ${k + 1} of ${l.stops.len()}")) } else if d.msg[i] is .Some(_) { out.push(("Keyboard", "Tab does not stop here")) }
+    out
+}
+
+/// What the frame shows, as one number: two frames with the same one look the same.
+pub fn picture<Msg>(scene: ui.Scene<Msg>) -> u64 {
+    let d = scene.slab.v.decl
+    let shown = scene.slab.shown
+    let (own, own_end) = own_part(scene)
+    let h = std.hash.fnv1a_from(std.hash.FNV_BASIS, d.bytes.view_of())
+    for i in 0..std.num.min(d.len(), shown.presented.len()) {
+        if i >= own && i < own_end { continue }
+        let r = shown.presented[i]
+        for x in [r.x, r.y, r.w, r.h, shown.alpha[i]] { h = (h ^ (x * 8.0).to_i64().to_u64()).wrapping_mul(std.rand.SPLITMIX_GAMMA) }
+        h = std.u64.rotate_left(h ^ paint_of(shown.style[i]), 7)
+    }
+    h
+}
+
+/// A style's colours, as a number.
+priv fn paint_of(s: ui.Style) -> u64 {
+    let h: u64 = 7
+    for c in [s.bg, s.color, s.border] {
+        if c is .Some(x) { for p in [x.r, x.g, x.b, x.a] { h = (h ^ (p * 4096.0).to_i64().to_u64()).wrapping_mul(std.rand.SPLITMIX_GAMMA) } } else { h = h.wrapping_add(11) }
+    }
+    h
+}

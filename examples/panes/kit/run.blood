@@ -148,6 +148,9 @@ fn Hosted.dress<S, Msg>(mut h: Hosted<S, Msg>) -> bool {
     h.base != was
 }
 
+/// The app, and what stands beside it: nothing, or a window of its own (`run_dev`, devtools.blood).
+struct Beside<S, Msg, D> { host: Hosted<S, Msg>, more: D }
+
 /// The one window's id. A window of Windows with the app's own title bar is another one than that with the system's.
 priv fn run_window(own_bar: bool) -> u64 { if own_bar && std.os.target() is .Windows { 1 } else { 0 } }
 
@@ -193,23 +196,47 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
     each: |mut S, mut Turn<Msg>| -> (),
     o: RunOpts = RunOpts {},
 ) -> u8 needs { Desktop } {
+    run_beside(title, w, h, move state, 0u8, { a, mut v, t, r => draw(a, mut v, t, r) }, { mut a, move m, mut rr, mut c => on(mut a, move m, mut rr, mut c) }, { mut a, mut turn, mut _d => each(mut a, mut turn) }, o, { _b, mut _sh => () }, { _b, _w, mut _v => false }, { _b, mut _v => () }, { mut _b, _m, mut _c => false }, { mut _b, mut _r, _now => () })
+}
+
+/// `run_each` with `more` beside the app, which `run` and `run_each` have none of.
+/// `windows`: declares its window. `page`: draws it, if the window `w` is its own. `over`: what it draws over the app.
+/// `hears`: takes a message, if it is its own. `after`: its work once a turn, before the app's root reads the frame.
+@inline
+fn run_beside<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable, D: std.Storable>(
+    title: str,
+    w: f32,
+    h: f32,
+    move state: S,
+    move more: D,
+    draw: |S, mut ui.View<Msg>, Theme, prim.Root| -> (),
+    on: |mut S, move Msg, mut prim.Root, mut ui.Cmds<Msg>| -> (),
+    each: |mut S, mut Turn<Msg>, mut D| -> (),
+    o: RunOpts,
+    windows: |Beside<S, Msg, D>, mut ui.app.Shell<u64, Msg>| -> (),
+    page: |Beside<S, Msg, D>, u64, mut ui.View<Msg>| -> bool,
+    over: |Beside<S, Msg, D>, mut ui.View<Msg>| -> (),
+    hears: |mut Beside<S, Msg, D>, Msg, mut ui.Cmds<Msg>| -> bool,
+    after: |mut Beside<S, Msg, D>, mut ui.app.Runner<u64, Msg>, i64| -> (),
+) -> u8 needs { Desktop } {
     let r = ui.app.Runner.open<u64, Msg>()
     defer r.close()
     for f in o.fonts { r.font(f.0, f.1) }
-    let host = Hosted<S, Msg> { app: move state, theme: o.light, base: o.light, light: o.light, dark: o.dark, scheme: o.scheme, own_bar: o.own_bar, size: ui.Size { w, h } }
-    let _ = host.keyboard.follow()
+    let both = Beside<S, Msg, D> { more: move more, host: Hosted<S, Msg> { app: move state, theme: o.light, base: o.light, light: o.light, dark: o.dark, scheme: o.scheme, own_bar: o.own_bar, size: ui.Size { w, h } } }
+    let _ = both.host.keyboard.follow()
     // Before the window opens, so that its first frame is right.
-    let _ = host.watch.follow()
-    if !o.own_bar { host.top.top = chrome.bar_room(o.to_top) }
-    host.root.installed = chrome.packed()
-    let _ = host.dress()
-    host.shown = !(std.os.target() is .MacOs) || o.to_top || o.own_bar
+    let _ = both.host.watch.follow()
+    if !o.own_bar { both.host.top.top = chrome.bar_room(o.to_top) }
+    both.host.root.installed = chrome.packed()
+    let _ = both.host.dress()
+    both.host.shown = !(std.os.target() is .MacOs) || o.to_top || o.own_bar
     let pasted: Option<str> = .None
     let due: Option<prim.ContextDue> = .None
     let logged: u64 = 0
     // Each turn: `next` draws, and hands what the person did to `host_on`. Messages found after
     // the last frame come in by a timer that is due at once, so `on` is called in one place.
-    while r.next(mut host, { hh, mut sh =>
+    while r.next(mut both, { b, mut sh =>
+        let hh = b.host
         let origin: Option<ui.app.Point> = if o.x is .Some(x) && o.y is .Some(y) { .Some(ui.app.Point { x, y }) } else { .None }
         let kind = ui.app.WindowKind.Standard { initial_size: hh.size, initial_origin: origin, visible: hh.shown, toolbar: if run_window(hh.own_bar) == 1 { .Unified {} } else { .None }, close: if o.ask_close { .Ask } else { .Close } }
         sh.window_with(run_window(hh.own_bar), title, ui.app.WindowSpec { kind, theme: if hh.base.is_dark() { .Dark } else { .Light } })
@@ -218,84 +245,90 @@ pub fn run_each<S: std.Storable, Msg: prim.Rooted + std.Clone + std.Storable>(
         // A descriptor that can be read only wakes the loop: `each` then does the reading.
         if hh.watch.fd() >= 0 { sh.fd(hh.watch.fd(), prim.Rooted.root<Msg>(prim.RootMsg.Wake)) }
         for fd in hh.fds { sh.fd(fd, prim.Rooted.root<Msg>(prim.RootMsg.Wake)) }
-    }, { _w, hh, mut v =>
+        windows(b, mut sh)
+    }, { w, b, mut v =>
+        if page(b, w, mut v) { return }
+        let hh = b.host
         // The window's root node: the root's keys and backdrop, the app's page, what the root draws over it.
         let root = host_under(mut v, hh.root, hh.theme)
         draw(hh.app, mut v, hh.theme, hh.root)
         host_over(mut v, hh.root, hh.theme)
         hotkeys.latin(mut v, hh.keyboard)
+        over(b, mut v)
         v.end(move root)
-    }, { mut hh, move m, mut c => host_on(mut hh, move m, mut c, { mut a, move m2, mut rr, mut c2 => on(mut a, move m2, mut rr, mut c2) }) }) {
+    }, { mut b, move m, mut c => if !hears(mut b, m, mut c) { host_on(mut b.host, move m, mut c, { mut a, move m2, mut rr, mut c2 => on(mut a, move m2, mut rr, mut c2) }) } }) {
         let now = std.perf.now_ns().to_i64()
-        let window = run_window(host.own_bar)
+        let window = run_window(both.host.own_bar)
         // The person may have changed the system's look.
-        let _ = host.watch.follow()
-        if !host.shown {
-            host.shown = true
+        let _ = both.host.watch.follow()
+        if !both.host.shown {
+            both.host.shown = true
             r.wake_now()
         }
         // The app's own work.
         let size = r.window(window) ?? ui.WindowInfo {}
-        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(window), w: size.w, h: size.h, fds: host.fds.clone(), light: host.light, dark: host.dark, scheme: host.scheme, own_bar: host.own_bar, still: host.root.still, bars: host.root.scrolls.always, system_menus: host.root.system_menus, context: move due }
+        let turn = Turn<Msg> { now, wait_ms: o.idle_ms, pasted: move pasted, handle: r.window_handle(window), w: size.w, h: size.h, fds: both.host.fds.clone(), light: both.host.light, dark: both.host.dark, scheme: both.host.scheme, own_bar: both.host.own_bar, still: both.host.root.still, bars: both.host.root.scrolls.always, system_menus: both.host.root.system_menus, context: move due }
         pasted = .None
         due = .None
-        each(mut host.app, mut turn)
-        host.fds = turn.fds.clone()
-        host.light = turn.light
-        host.dark = turn.dark
-        host.scheme = turn.scheme
-        let dressed = host.dress()
+        each(mut both.host.app, mut turn, mut both.more)
+        both.host.fds = turn.fds.clone()
+        both.host.light = turn.light
+        both.host.dark = turn.dark
+        both.host.scheme = turn.scheme
+        let dressed = both.host.dress()
         // A bar of the app's own is `native`'s to make.
-        let paper = host.base.paper
-        host.top.fit(r.window_handle(window), o.to_top || host.own_bar, (paper.r, paper.g, paper.b))
-        if host.own_bar { host.top.top = 0.0 }
-        if host.base.now.top != host.top.top { dressed = host.dress() }
-        host.root.scrolls.always = turn.bars
-        host.root.system_menus = turn.system_menus
-        host.own_bar = turn.own_bar
-        if run_window(host.own_bar) != window {
-            if size.w > 0.0 && size.h > 0.0 { host.size = ui.Size { w: size.w, h: size.h } }
+        let paper = both.host.base.paper
+        both.host.top.fit(r.window_handle(window), o.to_top || both.host.own_bar, (paper.r, paper.g, paper.b))
+        if both.host.own_bar { both.host.top.top = 0.0 }
+        if both.host.base.now.top != both.host.top.top { dressed = both.host.dress() }
+        both.host.root.scrolls.always = turn.bars
+        both.host.root.system_menus = turn.system_menus
+        both.host.own_bar = turn.own_bar
+        if run_window(both.host.own_bar) != window {
+            if size.w > 0.0 && size.h > 0.0 { both.host.size = ui.Size { w: size.w, h: size.h } }
             r.wake_now()
         }
+
+        after(mut both, mut r, now)
 
         // The root reads the frame: where the keyboard is, what closes, what a screen reader is told.
         let .Some(ix) = r.find_slot(window) else { continue }
         let out = prim.FrameOut {}
         let layers: Vec<prim.Layer<Msg>> = []
         if move r.take_slot(ix) is .Some(lw) {
-            layers = host.root.held_layers(lw.session.scene)
-            out = host.root.frame(mut lw.session.scene, prim.FrameIn { now, still: turn.still }, layers, host.root.first_of(lw.session.scene, o.home))
+            layers = both.host.root.held_layers(lw.session.scene)
+            out = both.host.root.frame(mut lw.session.scene, prim.FrameIn { now, still: turn.still }, layers, both.host.root.first_of(lw.session.scene, o.home))
             if out.cursor is .Some(shape) { let _ = lw.sh.set_cursor(shape) }
             if turn.copy is .Some(text) { let _ = lw.sh.clipboard_write(text) }
             if turn.paste { pasted = lw.sh.clipboard_read() }
             // What `update` asked of the clipboard through the root.
-            if host.root.clip_out is .Some(text) { let _ = lw.sh.clipboard_write(text) }
-            if host.root.clip_ask && lw.sh.clipboard_read() is .Some(text) { host.pending.push(prim.Rooted.root<Msg>(prim.RootMsg.Pasted { text })) }
+            if both.host.root.clip_out is .Some(text) { let _ = lw.sh.clipboard_write(text) }
+            if both.host.root.clip_ask && lw.sh.clipboard_read() is .Some(text) { both.host.pending.push(prim.Rooted.root<Msg>(prim.RootMsg.Pasted { text })) }
             for s in out.announcements { let _ = lw.sh.a11y_announce(s.text, !s.assertive) }
             r.restore_slot(ix, move lw)
         }
-        for i in logged..host.root.faults.len() { chrome.log("MarrowKit: ${host.root.faults[i]}.") }
-        logged = host.root.faults.len()
-        host.root.clip_out = .None
-        host.root.clip_ask = false
-        host.theme = host.base.rooted(host.root)
+        for i in logged..both.host.root.faults.len() { chrome.log("MarrowKit: ${both.host.root.faults[i]}.") }
+        logged = both.host.root.faults.len()
+        both.host.root.clip_out = .None
+        both.host.root.clip_ask = false
+        both.host.theme = both.host.base.rooted(both.host.root)
         let found = out.sends(layers, { move e => prim.Rooted.root<Msg>(e) })
-        for m in found { host.pending.push(m.clone()) }
-        for m in turn.sends { host.pending.push(m.clone()) }
+        for m in found { both.host.pending.push(m.clone()) }
+        for m in turn.sends { both.host.pending.push(m.clone()) }
         if turn.quit { break }
-        due = host.root.context_due()
+        due = both.host.root.context_due()
         if due is .Some(_) { r.wake_now() }
-        if !host.pending.is_empty() {
-            host.batch += 1
+        if !both.host.pending.is_empty() {
+            both.host.batch += 1
             r.wake_now()
         }
-        let switched = host.keyboard.follow()
+        let switched = both.host.keyboard.follow()
         if out.again || turn.redraw || dressed || switched || pasted is .Some(_) { r.invalidate(window) }
         // Something drawn asked for a frame at a time of its own (`prim.wake_at`).
         let wait = out.wait_ms(turn.wait_ms)
-        if host.root.wake > 0 {
-            if host.root.wake <= now { r.invalidate(window) }
-            wait = std.num.min(wait, (std.num.max(host.root.wake - now, 0) / 1000000).to_u64() + 1)
+        if both.host.root.wake > 0 {
+            if both.host.root.wake <= now { r.invalidate(window) }
+            wait = std.num.min(wait, (std.num.max(both.host.root.wake - now, 0) / 1000000).to_u64() + 1)
         }
         r.set_idle_wait_ms(wait)
     }

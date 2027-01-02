@@ -1,0 +1,64 @@
+namespace devtools
+
+// How long the app's frames take, of late.
+
+/// One frame of the app.
+@derive(Copy, Eq)
+pub struct Frame {
+    /// When it was drawn, in ns.
+    at: i64 = 0
+    /// How long the app's own `draw` took, in ns, all the times it was called for this frame.
+    draw: i64 = 0
+    /// How long the app's `update` took before it.
+    update: i64 = 0
+    /// The whole of it, with Blood's layout and painting. 0 when it was not told apart from waiting.
+    all: i64 = 0
+    /// It looks the same as the one before.
+    same: bool = false
+}
+
+/// How many are kept.
+priv const KEPT: u64 = 240
+/// Frames of 60 a second: longer than this, in ns, and one is missed.
+pub const ROOM: i64 = 16666667
+
+/// The app's last frames.
+pub struct Speed { frames: Vec<Frame> = [] }
+
+/// Keeps one.
+pub fn Speed.add(mut s: Speed, f: Frame) {
+    if s.frames.len() >= KEPT { s.frames = s.frames.slice(KEPT / 2, s.frames.len()) }
+    s.frames.push(f)
+}
+
+/// Says of the last one how long the whole of it takes.
+pub fn Speed.whole(mut s: Speed, all: i64) { if !s.frames.is_empty() { s.frames[s.frames.len() - 1].all = all } }
+
+/// How many were drawn in the second before `now`.
+pub fn Speed.a_second(s: Speed, now: i64) -> u64 { s.frames.filter(|f| now - f.at <= 1000000000).len() }
+
+/// The slowest that is kept.
+pub fn Speed.slowest(s: Speed) -> Frame {
+    let out = Frame {}
+    for f in s.frames { if std.num.max(f.all, f.draw + f.update) > std.num.max(out.all, out.draw + out.update) { out = f } }
+    out
+}
+
+/// How many of the last second changed nothing one can see. More than a few, and something draws without need.
+pub fn Speed.idle(s: Speed, now: i64) -> u64 { s.frames.filter(|f| f.same && now - f.at <= 1000000000).len() }
+
+/// A time as a person reads it: `1.4 ms`.
+pub fn ms(ns: i64) -> str {
+    let n = (ns + 50000) / 100000
+    "${n / 10}.${n % 10} ms"
+}
+
+test "speed: the last second is counted, the slowest is kept, and frames that change nothing are told" {
+    let s = Speed {}
+    for i in 0..30i64 { s.add(Frame { at: i * 100000000, draw: 1000000, all: 2000000, same: i % 2 == 0 }) }
+    s.add(Frame { at: 2950000000, draw: 1440000, all: 20000000 })
+    assert s.a_second(3000000000) == 11 && s.idle(3000000000) == 5
+    assert s.slowest().all == 20000000 && ms(1440000) == "1.4 ms"
+    for _ in 0..1000 { s.add(Frame {}) }
+    assert s.frames.len() <= KEPT
+}

@@ -4,9 +4,12 @@
 
 The first release. macOS on Apple silicon, and apps built and packaged for Linux; Windows early; Blood 0.0.30.
 
-- **Packages**: `router`, `async`, `form`, `hotkeys`, `testing`, `native`, `updater`, `marrow`, each fetched by itself. `prim` and what it stands on come with the components.
+- **Packages**: `router`, `async`, `form`, `hotkeys`, `testing`, `devtools`, `native`, `updater`, `marrow`, each fetched by itself. `prim` and what it stands on come with the components.
 - **Loading**: `async` keeps what an app loads in one cache, answers it on threads beside the window, and works with no window too:
   [how](https://marrowkit.com/packages/async).
+- **Devtools**: a window beside your app while you work on it. It names each element, its line in your code and what is likely wrong with it, times the
+  frames, says which shortcuts work, and has a page for `router`, `async`, `form` and anything of your own. An app you build for people has nothing of it:
+  [how](https://marrowkit.com/packages/devtools).
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
   `marrow release` gives it to people, and `marrow ci` writes the file that has GitHub do both.

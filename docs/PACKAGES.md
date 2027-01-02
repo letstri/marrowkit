@@ -25,6 +25,7 @@ Package {
         Dep { name: "hotkeys", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "hotkeys" }, allow_ffi: true, allow_callbacks: ["hotkeys_named"] }
         Dep { name: "chrome", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "chrome" }, allow_ffi: true, allow_callbacks: ["chrome_changed"] }
         Dep { name: "prim", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "prim" }, allow_ffi: true }
+        Dep { name: "devtools", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "devtools" }, allow_ffi: true }
         Dep { name: "native", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "native" }, caps: [.Fs, .Process, .Env, .Net, .Clock, .Random], allow_ffi: true, allow_callbacks: ["native_told", "native_answered", "native_news", "native_hotkey", "native_win_hub", "native_win_frame", "native_win_drop"] }
         Dep { name: "updater", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "updater" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
         Dep { name: "marrow", source: .Git { url: "https://github.com/wannabespace/marrowkit.git", branch: "main", path: "marrow" }, caps: [.Fs, .Process, .Env, .Clock, .Random, .Stdio] }
@@ -57,6 +58,7 @@ go. `caps` is what the app lets a package touch, and `allow_ffi` that it, or wha
 | [hotkeys](../hotkeys) | shortcuts on every keyboard layout, a table of them, the person's own | `ui` |
 | [prim](../prim) | behaviour with no look: focus, layers, selection, scrolling, docking | `ui`, `edit`, `hotkeys` |
 | [testing](../testing) | tests of a view with no window | `ui`, `prim` |
+| [devtools](../devtools) | what a window shows, read while you work on the app | `ui`, `prim` |
 | [native](../native) | menus, notifications, secrets, files and the rest an app has of the system | `std` |
 | [updater](../updater) | an app that updates itself | `std` |
 | [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `updater` |
@@ -73,10 +75,10 @@ A package names only what its row lists. `router`, `async` and `form` run on a s
   is released and updated with `marrow` and `updater`. Route patterns, guards, `async`, `form`, `hotkeys`, `snap` and the
   kit's newer components have been used by tests and the examples only.
 - **Looks are not tested.** Tests open no window: how a component looks on a screen is for your eye.
-- **`hotkeys`, `prim`, `testing` and `snap` read parts of `ui` that it does not promise.** An upgrade of Blood can break them; each package's document says
+- **`hotkeys`, `prim`, `testing`, `snap` and `devtools` read parts of `ui` that it does not promise.** An upgrade of Blood can break them; each package's document says
   what is read.
 - **The kit's `run` owns the window's loop.** An app with a loop of its own connects `prim` by hand: a value, a call in `draw`, one
   after each frame, one in `updater`. [How](PRIM.md).
 - **Package names are short.** An app cannot also depend on another package called `router`, `async`, `form`, `edit`, `hotkeys`, `chrome`, `prim`,
-  `testing`, `snap`, `native`, `updater` or `marrow`.
+  `testing`, `snap`, `devtools`, `native`, `updater` or `marrow`.
 - **`snap`'s frame is a picture**: nothing on it presses. [What it cannot show](SNAP.md).

@@ -17,6 +17,7 @@ blood run
   [Hotkeys](hotkeys): shortcuts, right on every keyboard layout.
 - **The system.** [Native](native): menus, notifications, secrets, files.
 - **Test.** [Testing](testing): press, type and read a window with none open.
+  [Devtools](devtools): what goes on in your window while you work on it.
 - **Ship.** [Marrow](marrow): starts an app, builds it, signs it. [MarrowKit Release](https://release.marrowkit.com): the same from a page.
 - **Keep it up to date.** [Updater](updater): an app that updates itself.
 
