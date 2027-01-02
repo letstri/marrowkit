@@ -1,14 +1,16 @@
 ---
 title: Devtools
 code: devtools
-line: A window beside your app, while you work on it. It shows what goes on in yours, and where in your code it comes from.
+line: A window beside your app while you work on it. It shows what each thing on the screen is, and which line of your code it comes from.
 section: Libraries
-order: 27
+order: 28
 ---
 
-In code this package is `devtools`, and its window is a file of the components: `kit/devtools.blood`. An app you build for people has nothing of it.
+A button is two points too low, or a key does nothing, and the code does not say why. Devtools is a window beside your app: press anything in the app, and it says what that is, how large, what is wrong with it, and where in your code it is written.
 
 {{frame devtools}}
+
+It is for an app made of the [components](/components). People who get your app never see it, and nothing of it is in what you build.
 
 ## Add it
 
@@ -18,40 +20,61 @@ In your app's folder:
 marrow add devtools
 ```
 
-Then give your app a second entry, in a folder `dev` beside `main.blood`. This is the whole of the one in [examples/tasks](https://github.com/wannabespace/marrowkit/tree/main/examples/tasks), which `blood run tasks.dev.main` starts:
+Put this in a new file beside `main.blood`, named `dev.blood`:
 
-```blood file=examples/tasks/dev/main.blood region=entry
+```blood file=examples/panes/dev.blood name=dev.blood
 ```
 
-It is your `main` with `run_dev` for `run`, and `DesktopDev` for `Desktop`. What `main` does before its window belongs here too, and the first line above all if the app [updates itself](/packages/update): without it, each start of the updater is your whole app again.
+Write your app's name for `panes`, in all six places. What stands in the round brackets of `run_dev` is what your own `main` gives to `run`: the title, the size, the state and the two functions.
 
-Press Option+Command+I in your app, or Control+Shift+I where there is no Command key.
+## Open it
 
-## What it shows
+```sh typed=once
+blood run panes.dev.main
+```
 
-| Page | What is there |
+Your app opens as always, with your app's name for `panes` here too. Press Option+Command+I in it, on Linux and Windows Control+Shift+I, and Devtools opens beside it. The same keys close it. `blood run` still opens the app alone.
+
+## Find the line of a button
+
+Press **Point** in Devtools, then the button in your app. The button is not pressed: Devtools shows its size, its place, its colours, what a screen reader says of it, and its line in your code.
+
+Above it stand the likely mistakes of the whole window: words that are cut, a button with no name, a colour that is hard to read. Press one to see where it is.
+
+## The other pages
+
+| Page | What it tells you |
 |---|---|
-| Elements | each element with its size, its place, its name for a screen reader, its Tab stop and its line in your code; likely mistakes first. **Point**, then press anything in your app |
-| Speed | how long a frame takes and how much of it is your `draw`, the slowest of late, and whether something draws without need |
-| Hotkeys | what works now and where, and which shortcut another one hides |
-| Look | dark, right to left, reduced motion, slow motion, larger text, a small window, each at a press |
+| Speed | how long a frame takes, how much of it is your own `draw`, and whether something draws without need |
+| Hotkeys | which keys work now, where each is written, and which one is never heard because another has the same keys |
+| Look | your app dark, from right to left, with less motion, slowed down, with larger text or in a small window, each at a press |
 
-## Show a library, or your own
+## A page for Router, Async and Form
 
-The last lines of that entry: `dev.page` makes a page of rows, and gives back what you pressed in it.
+An app that does something in each turn of its loop has `run_each` in its `main`. Here that is `run_dev_each`, and its function gets one thing more, `dev`. `dev.page` adds a page to the window:
 
-`route`, `async` and `form` each have a `told`, which is rows of three words: a name, how it stands, what can be asked. Rows of your own work the same, so anything your app keeps can have a page.
+```blood file=examples/tasks/dev.blood region=pages
+```
 
-- **Router**: where you are, what Back and Forward go to, and a field for any address.
-- **Async**: each question, whether it is loading, fresh, stale or failed, and since when. Load it again, forget it, hold it loading, or make it fail.
-- **Form**: `dev.page("Form", a.form.told(wrong))` says of each field whether it was changed and left, and what its error waits for.
+- `"Router"` is the page's name, and `a.nav.told()` its rows. `nav` and `data` are this app's own names for its history and its cache.
+- `dev.page` gives back what you pressed in a row, and `asked` does it.
 
-## Known limits
+| Library | What its page shows | What you can press |
+|---|---|---|
+| [Router](/packages/router) | where the app is, and where Back and Forward go | go to any of them, or to an address you type |
+| [Async](/packages/async) | each question: loading, fresh, old or failed, and since when | load it again, forget it, keep it loading, make it fail |
+| [Form](/packages/form) | each field: changed or not, and what its error waits for | |
 
-- **The line in your code is found by the element's key**, among the `.blood` files of the folder you start it from. A key made of data is not found; you are told the nearest element round it that is.
-- **Slow motion** slows what the components move, and not a number of your own that moves by `View.spring`.
-- **Larger text** does not reach what your app measured itself.
-- **The time of a frame** leaves out the graphics card.
-- It reads parts of Blood's `ui` that are not promised, so a new Blood can break it.
+To see how your app looks while it loads, keep a question loading. Form's page is one line, where `wrong` is the list your own check returns: `let _ = dev.page("Form", a.form.told(wrong))`.
+
+A row is three texts: a name, what there is to say, and what can be pressed, with `, ` between. So anything else your app keeps can have a page too.
+
+## Limits
+
+- Run it in your app's folder: the lines are found in the `.blood` files there.
+- A name made while the app runs, as `"${task.name}"`, is not in your code. Devtools then names the nearest thing around it that is.
+- Larger text leaves alone what your app measured itself, and slow motion what moves by `View.spring`.
+- The time of a frame is without the graphics card's part.
+- It reads parts of Blood's `ui` that may change with a new Blood.
 
 {{every devtools}}

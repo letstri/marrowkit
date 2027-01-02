@@ -49,7 +49,7 @@ export function drawn(): Drawn {
 export function draw(): Drawn {
   const tree = join(out, "desk"), app = join(tree, "examples/tasks")
   rmSync(tree, { recursive: true, force: true })
-  for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") && !/\/(dist|dev|marrow\.json)$/.test(at) })
+  for (const f of [...PACKAGES, "examples/tasks"]) cpSync(join(root, f), join(tree, f), { recursive: true, filter: (at) => !at.endsWith("_tests.blood") && !at.endsWith("/.blood") && !/\/(dist|dev\.blood|marrow\.json)$/.test(at) })
   writeFileSync(join(tree, "workspace.blood"), `Workspace {\n    members: ${JSON.stringify([...PACKAGES, "examples/tasks"])}\n    ${/toolchain: "[^"]+"/.exec(read("workspace.blood"))![0]}\n}\n`)
   cpSync(join(root, "package.lock"), join(tree, "package.lock"))
   // The app as it is but for its window and what ships it; testing, which only its tests need, is a dependency here.
