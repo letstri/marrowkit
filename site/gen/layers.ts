@@ -11,7 +11,7 @@ const all = [...read("workspace.blood").split("grants:")[0].matchAll(/"(\w+)"/g)
 /** Those an app may fetch. marrow is a command, with a page of its own. */
 export const PACKAGES = all.filter((n) => n !== "marrow")
 /** Those only MarrowKit itself stands on: they have no page. */
-const INNER = ["edit", "snap", "chrome"]
+const INNER = ["edit", "snap", "chrome", "devtools"]
 /** Those an app's author calls. */
 export const OFFERED = PACKAGES.filter((n) => !INNER.includes(n))
 const pkg = (code: string, line: string) => ({ name: code, code, to: "/packages/" + code, line })
@@ -26,7 +26,7 @@ const LAYERS: Omit<Layer, "on">[] = [
   { id: "core", name: "State and data", line: "What the app knows, with no window.", only: "your program has no window", parts: [
     pkg("async", "what is loaded from elsewhere"), pkg("router", "screens, and the way back"), pkg("form", "when an error shows"),
   ] },
-  { id: "tests", name: "Tests and tools", line: "Work a screen with no window open, and look into one that is.", only: "you test a window made on Blood's ui", parts: [pkg("testing", "presses, types and reads"), pkg("devtools", "shows what a window does while you work on it")] },
+  { id: "tests", name: "Tests", line: "Work a screen with no window open.", only: "you test a window made on Blood's ui", parts: [pkg("testing", "presses, types and reads")] },
   { id: "blood", name: "Blood", line: "The language, its windows and its drawing. Not ours.", parts: [{ name: "Windows and drawing", code: "ui", to: "https://github.com/anomalyco/blood", line: "a package of Blood" }] },
 ]
 

@@ -64,7 +64,7 @@ go. `caps` is what the app lets a package touch, and `allow_ffi` that it, or wha
 | [marrow](../marrow) | an app built, signed, notarized and packaged | `std`, `updater` |
 | [kit](../kit), copied | the components, in two themes | `ui`, `motion`, `md`, `async`, `prim`, `edit`, `hotkeys`, `chrome`, and native for a context menu |
 
-`edit` and `chrome` are not for picking: they come with the components. Nor is `snap`, which draws MarrowKit's own pictures.
+`edit`, `chrome` and `devtools` are not for picking: they come with the components. Nor is `snap`, which draws MarrowKit's own pictures.
 
 A package names only what its row lists. `router`, `async` and `form` run on a server or in a terminal program as they are.
 

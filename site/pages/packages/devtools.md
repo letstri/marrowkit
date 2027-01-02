@@ -25,7 +25,7 @@ Put this in a new file beside `main.blood`, named `dev.blood`:
 ```blood file=examples/panes/dev.blood name=dev.blood
 ```
 
-Write your app's name for `panes`, in all six places. What stands in the round brackets of `run_dev` is what your own `main` gives to `run`: the title, the size, the state and the two functions.
+Write your app's name for `panes`, in all six places. What stands in the round brackets of `run_dev` is what your own `main` gives to `run`.
 
 ## Open it
 
@@ -56,8 +56,7 @@ An app that does something in each turn of its loop has `run_each` in its `main`
 ```blood file=examples/tasks/dev.blood region=pages
 ```
 
-- `"Router"` is the page's name, and `a.nav.told()` its rows. `nav` and `data` are this app's own names for its history and its cache.
-- `dev.page` gives back what you pressed in a row, and `asked` does it.
+`nav` and `data` are this app's own names for its history and its cache. Form's line is `dev.page("Form") { _ask => a.form.told(wrong) }`, where `wrong` is the list your own check returns.
 
 | Library | What its page shows | What you can press |
 |---|---|---|
@@ -65,9 +64,7 @@ An app that does something in each turn of its loop has `run_each` in its `main`
 | [Async](/packages/async) | each question: loading, fresh, old or failed, and since when | load it again, forget it, keep it loading, make it fail |
 | [Form](/packages/form) | each field: changed or not, and what its error waits for | |
 
-To see how your app looks while it loads, keep a question loading. Form's page is one line, where `wrong` is the list your own check returns: `let _ = dev.page("Form", a.form.told(wrong))`.
-
-A row is three texts: a name, what there is to say, and what can be pressed, with a comma and a space between. So anything else your app keeps can have a page too.
+To see how your app looks while it loads, keep a question loading.
 
 ## Limits
 
@@ -76,5 +73,3 @@ A row is three texts: a name, what there is to say, and what can be pressed, wit
 - Larger text leaves alone what your app measured itself, and slow motion what moves by `View.spring`.
 - The time of a frame is without the graphics card's part.
 - It reads parts of Blood's `ui` that may change with a new Blood.
-
-{{every devtools}}

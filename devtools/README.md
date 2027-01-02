@@ -7,7 +7,7 @@ namespace app
 
 fn told<Msg>(scene: ui.Scene<Msg>, sources: devtools.Sources, at: ui.Id) -> str {
     let look = devtools.look(scene, true, { _m => false })
-    sources.find(look.chain(at)).0.text()
+    sources.find(look.chain(at)).text()
 }
 ```
 
