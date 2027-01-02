@@ -26,8 +26,6 @@ irm https://marrowkit.com/install.ps1 | iex
 
 This puts `marrow`, MarrowKit's command, on your computer, once for all your apps. Apps are written in [Blood](https://blood-lang.org), a language: if you do not have it, you are asked, and a yes gets it too. If Apple's tools are missing, it says the one line that gets them.
 
-Then open a new terminal.
-
 `marrow` counts which commands are used, and nothing of yours: [what it counts, and how to turn it off](/statistics).
 
 ## 2. Make the app
@@ -68,8 +66,8 @@ Next: [Reading Blood](/start/blood), the little of the language these pages use.
 
 | It says | Do this |
 |---|---|
-| `marrow: command not found` | Open a new terminal |
-| `blood: command not found` | The same; if it stays, run the line of step 1 again and answer yes |
+| `marrow: command not found` | Run the line of step 1 again, and the line for this terminal where it ends with one |
+| `blood: command not found` | Open a new terminal; if it stays, run the line of step 1 again and answer yes |
 | anything about a tool that is missing | `marrow doctor` says what your computer lacks, and how to get it |
 
 You have an app already? [`marrow add`](/packages#in-an-app-you-have) works in it too.

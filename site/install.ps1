@@ -109,7 +109,9 @@ function Install-Marrow([string] $Version) {
       [Environment]::SetEnvironmentVariable('MARROW_INSTALLED', $null, 'User')
     }
     $environment.Dispose()
-    Write-Host 'marrow is in your PATH. Open a new terminal to have it.'
+    # This window has read its PATH already.
+    $env:PATH = "$env:PATH;$bin"
+    Write-Host 'Then: marrow new notes'
   }
 }
 

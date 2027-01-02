@@ -12,7 +12,7 @@ The first release. macOS on Apple silicon, and apps built and packaged for Linux
   [how](https://marrowkit.com/packages/devtools).
 - **The kit**: the components at https://marrowkit.com/components, unstyled: behaviour and a plain look that is yours to change.
 - **Shipping**: `./marrow build` makes a signed, notarized app, its zip, its disk image and the feed it updates from;
-  `marrow release` gives it to people, and `marrow ci` writes the file that has GitHub do both.
+  `marrow release` has it signed for other people, who get it once you release it, and `marrow ci` writes the file that has GitHub do both.
 - **Where updates come from** is one field of `marrow.json`: `"updates": { "marrowkit" | "github" | "url": … }`. With `github`, a release is a draft there, its files named as GitHub keeps them:
   [how](docs/MARROW.md#where-updates-come-from).
 - **macOS 14**: an app may ask for 14.4 or newer (`minMacos`). Without a word it is 15. Not yet tried on a Mac with macOS 14.

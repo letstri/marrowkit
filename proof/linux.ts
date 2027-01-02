@@ -53,14 +53,14 @@ const must = (...words: string[]) => { const r = marrow(...words); if (r.code) t
 }
 ship(["mac", "linux"])
 {
-  const r = ran(["./marrow", "release", "--draft"], app, { CI: "true" })
+  const r = ran(["./marrow", "release"], app, { CI: "true" })
   holds("no key is made on a machine that will be gone", r.code === 2 && r.out.includes("gone with this machine"), r.out)
 }
 const key = join(tmp, "home/.config/marrow", ID + ".pem")
 process.env.XDG_CONFIG_HOME = join(tmp, "home/.config")
 {
   process.env.CI = ""
-  const first = ["release", "--draft", "--build-number", "40", "--dist", join(tmp, "dist40")]
+  const first = ["release", "--build-number", "40", "--dist", join(tmp, "dist40")]
   const said = must(...first)
   holds("the key is made in a file of the maker's alone", (statSync(key).mode & 0o777) === 0o600, said)
   holds("what it is for is said, and it is not shown", said.includes("Keep a copy") && !said.includes(read(key).split("\n")[1]), said)

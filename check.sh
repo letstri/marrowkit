@@ -64,8 +64,8 @@ private() {
         list=$1; what=$2; shift 2
         if tr '\n' '\0' < "$list" | xargs -0 grep -n "$@" /dev/null >&2; then die "$what (above)"; fi
     }
-    # The README and the site's card beside a page alone name the app that shows what all this is for.
-    grep -vxE 'README\.md|site/src/routes/\$\.tsx' "$tmp/files" > "$tmp/unnamed"
+    # The README, the site's card beside a page and the page with that app's own marrow.json alone name the app that shows what all this is for.
+    grep -vxE 'README\.md|site/src/routes/\$\.tsx|site/pages/marrow\.md' "$tmp/files" > "$tmp/unnamed"
     found "$tmp/unnamed" "another application's name" -IE -e "$apps"
     # The site counts its page views with one of them, its headers let the browser ask it, and a page says that marrow does too.
     grep -vxE 'site/(src/count\.ts|host\.ts|vercel\.json|pages/statistics\.md)' "$tmp/files" > "$tmp/unmade"

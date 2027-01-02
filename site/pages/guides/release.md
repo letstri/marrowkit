@@ -37,7 +37,7 @@ The disk image is one file: any website will do. Or say once, in [`marrow.json`]
 
 | Line in `marrow.json` | What `marrow release` does |
 |---|---|
-| `"updates": { "marrowkit": "…" }` | has [MarrowKit Release](/release) sign it and give it to people. It writes this line for you |
+| `"updates": { "marrowkit": "…" }` | has [MarrowKit Release](/release) sign it, and you release it on its page there. It writes this line for you |
 | `"updates": { "github": "owner/repository" }` | signs it here and makes a draft release on GitHub: nobody sees it until you publish it there |
 | `"updates": { "url": "https://example.com/notes/" }` | signs it here and names the files to put on your server |
 

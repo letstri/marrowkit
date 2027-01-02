@@ -22,13 +22,7 @@ marrow release
 
 The first time it asks for what is missing: it signs you in, adds the app, and asks for what the app is signed with. For a Mac that is a Developer ID certificate from Apple, and its page says where to get one; for Linux and Windows no certificate is needed. What you have to confirm opens in the browser, and the command goes on by itself.
 
-Then it builds the app, has it signed, and asks whether to give it to people. The next version is the same command: raise `version` in `package.blood` first.
-
-To have the signed files and give them to nobody:
-
-```sh typed=once
-marrow release --draft
-```
+Then it builds the app, has it signed, and puts the signed files into `dist`. Nobody else has it yet: it ends with the address of the app's page, where you press Release. The next version is the same command: raise `version` in `package.blood` first.
 
 ## From your CI
 

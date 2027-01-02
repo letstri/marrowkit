@@ -7,7 +7,8 @@
 # --version <x.y.z>  that version, not the newest (or MARROW_VERSION)
 #
 # It takes no root. Outside ~/.marrow it writes one line, in your shell's file, which puts marrow on
-# the PATH (in a GitHub run, for its next steps). It checks the file against a list signed by
+# the PATH (in a GitHub run, for its next steps), and for the terminal that is open a link in a folder
+# of commands that its PATH has already. It checks the file against a list signed by
 # MarrowKit, whose public key is below. Blood is offered where it is missing, and never got unasked.
 
 # Everything is in functions, and the last line calls them: cut off half way, this does nothing.
@@ -101,6 +102,36 @@ add_path() {
     printf '\n%s\n' "$line" >>"$file"
     say "Added $2 to the PATH in $file"
   fi
+}
+
+# Makes marrow a command of this very terminal, by a link in a folder of its PATH. Only where commands are usually put,
+# and never over what is not ours. Homebrew's own folder is the last: brew refuses to link over a file there.
+link_here() {
+  for dir in "$HOME/.local/bin" "$HOME/bin" /usr/local/bin /opt/homebrew/bin; do
+    case ":${PATH:-}:" in *":$dir:"*) ;; *) continue ;; esac
+    if [ ! -d "$dir" ] || [ ! -w "$dir" ]; then continue; fi
+    link="$dir/marrow"
+    if [ "$(readlink "$link" 2>/dev/null || true)" != "$bin/marrow" ]; then
+      if [ -e "$link" ] || [ -L "$link" ]; then continue; fi
+      ln -s "$bin/marrow" "$link" 2>/dev/null || continue
+    fi
+    if [ "$(command -v marrow || true)" = "$link" ]; then return 0; fi
+    # Somebody else's marrow stands before it in the PATH.
+    rm -f "$link"
+  done
+  return 1
+}
+
+# The line that has this terminal read what add_path wrote.
+reading() {
+  case "${SHELL:-}" in
+    */zsh | */bash | */fish) how=source ;;
+    *) how=. ;;
+  esac
+  case "$file" in
+    *[!A-Za-z0-9/._-]*) printf "%s '%s'" "$how" "$file" ;;
+    *) printf '%s %s' "$how" "$file" ;;
+  esac
 }
 
 # What apps are made with, where it is missing: said, and Blood offered to a person who is there.
@@ -203,9 +234,9 @@ main() {
     *) is_new=yes; add_path .marrow marrow ;;
   esac
   offer_blood
-  if [ "$is_new" = yes ] && [ -z "${GITHUB_PATH:-}" ]; then
-    say 'Open a new terminal, then: marrow new notes'
-  fi
+  if [ "$is_new" = no ] || [ -n "${CI:-}${TF_BUILD:-}${GITHUB_PATH:-}" ]; then return; fi
+  link_here || say "To use marrow in this terminal:  $(reading)"
+  say 'Then: marrow new notes'
 }
 
 main "$@"

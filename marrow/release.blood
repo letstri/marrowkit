@@ -65,7 +65,7 @@ priv fn given_files(app: App, c: Ctx, f: Facts) -> Vec<str> needs { std.sys.Fs }
 }
 
 /// release: builds and signs the app, then gives it where "updates" says. At GitHub it is a draft, which a person publishes there; for a
-/// server of their own the files are named. `--draft` stops at the signed files.
+/// server of their own the files are named, for them to put there.
 priv fn release(given: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let c = context(args)?
     if args.len() > 1 && !args[1].starts_with("--") {
@@ -74,17 +74,15 @@ priv fn release(given: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process,
     require_system(given, c)?
     require_buildable(c)?
     check(given, c)?
-    let (repo, tag, draft) = (repository(given), "v${c.version}", args.contains("--draft"))
+    let (repo, tag) = (repository(given), "v${c.version}")
     let there: Option<AtGitHub> = .None
     if !repo.is_empty() {
         if channel_of(args) != "latest" { fail Stop { why: "installed copies read GitHub's latest release alone, so an app there has one channel", code: 2, next: "marrow release, with no --channel" } }
         // The feeds of the shares would lie in the release beside everyone's, which is the one that copies read.
-        if !draft && flag_value(args, "--rollout") == "steps" { fail Stop { why: "installed copies read one feed at GitHub, everyone's, so a release there cannot go to a few and then to more", code: 2, next: "marrow release, or --rollout 5: a few take this version, and all take the next" } }
-        if !draft {
-            gh_ready(repo)?
-            there = release_at(repo, tag)
-            if there is .Some(r) && !r.draft { fail Stop { why: "$tag is released already: ${r.url}", code: 2, next: "a higher version in package.blood, then marrow release" } }
-        }
+        if flag_value(args, "--rollout") == "steps" { fail Stop { why: "installed copies read one feed at GitHub, everyone's, so a release there cannot go to a few and then to more", code: 2, next: "marrow release, or --rollout 5: a few take this version, and all take the next" } }
+        gh_ready(repo)?
+        there = release_at(repo, tag)
+        if there is .Some(r) && !r.draft { fail Stop { why: "$tag is released already: ${r.url}", code: 2, next: "a higher version in package.blood, then marrow release" } }
     }
     let app = if by_key(c) { with_own_key(given, c)? } else { given.clone() }
     c = context(args)?
@@ -94,7 +92,7 @@ priv fn release(given: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process,
         if by_key(c) { usable(app, "-")? }
         fail Stop { why: "a release is signed for other people's Macs, and there is no Developer ID Application to sign with", code: 2, next: "marrow doctor, which says how to get one; marrow build makes the app for this Mac" }
     }
-    if !by_key(c) && plan.who != "-" && plan.check == .None && !draft && !args.contains("--no-timestamp") {
+    if !by_key(c) && plan.who != "-" && plan.check == .None && !args.contains("--no-timestamp") {
         fail Stop { why: "a release is checked by Apple's notary, and there is nothing to ask it with: macOS would refuse the app when downloaded", code: 2, next: "marrow doctor, which says what Apple is asked with" }
     }
     keep_launcher(c)?
@@ -106,9 +104,7 @@ priv fn release(given: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process,
     let files = given_files(app, c, f)
     say("")
     let (page, next) = ("", "")
-    if draft {
-        next = "Given to nobody: marrow release gives it."
-    } else if !repo.is_empty() {
+    if !repo.is_empty() {
         let words: Vec<str> = ["gh", "release"]
         if there is .Some(_) {
             // Another system's machine has made it, or this one before.
@@ -126,7 +122,7 @@ priv fn release(given: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process,
         for n in files { words.push("${c.dist}/$n") }
         let _ = sh(words, c.dir)?
         page = (release_at(repo, tag) ?? fail Stop { why: "GitHub took the files and shows no release $tag", code: 4, next: "gh release view $tag --repo $repo" }).url
-        next = "It is a draft, which nobody sees. Publish it there, as the latest release: $page"
+        next = "Nobody has it yet: it is a draft. Release it here, as the latest release: $page"
         if app.systems.len() > 1 { next = "$next\nFor ${std.text.join(app.systems.filter(|s| s != c.makes).map(|s| s.name().clone()), " and ")}: marrow release on such a machine first, which adds its files to the same draft." }
     } else {
         page = address(app)
@@ -140,7 +136,7 @@ priv fn release(given: App, args: Vec<str>) needs { std.sys.Fs, std.sys.Process,
     }
     say(next)
     if args.contains("--json") {
-        say("{\"ok\": true, \"release\": {\"to\": \"${if repo.is_empty() { "url" } else { "github" }}\", \"version\": ${quote(f.version)}, \"build\": ${quote(f.build)}, \"target\": \"${f.system.name()}-${f.arch}\", \"isDraft\": ${draft || !repo.is_empty()}, \"url\": ${quote(page)}, \"dist\": ${quote(c.dist)}, \"files\": ${std.json.encode(files)}}, \"next\": ${quote(next)}}")
+        say("{\"ok\": true, \"release\": {\"to\": \"${if repo.is_empty() { "url" } else { "github" }}\", \"version\": ${quote(f.version)}, \"build\": ${quote(f.build)}, \"target\": \"${f.system.name()}-${f.arch}\", \"isDraft\": ${!repo.is_empty()}, \"url\": ${quote(page)}, \"dist\": ${quote(c.dist)}, \"files\": ${std.json.encode(files)}}, \"next\": ${quote(next)}}")
     }
 }
 

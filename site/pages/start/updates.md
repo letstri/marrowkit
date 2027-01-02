@@ -60,7 +60,7 @@ The app in `dist` is the one of [Build the app](/start/app), and now it looks fo
 1. Raise `version` in `package.blood`.
 2. Run `marrow release`.
 
-With MarrowKit Release that is all, and it can go [to a few people first](/release#release-to-a-few-first). On GitHub, publish the draft it made. On a server of yours, put the files it names in the folder there, over the old ones:
+With MarrowKit Release, press Release on the page it names; it can go [to a few people first](/release#release-to-a-few-first). On GitHub, publish the draft it made. On a server of yours, put the files it names in the folder there, over the old ones:
 
 ```text typed=tree
 Notes-0.2.0-arm64.zip           the new version

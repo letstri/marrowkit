@@ -100,7 +100,7 @@ is needed.
 
 ```sh
 ./marrow doctor --fix      # what a window is built with, on Debian and Ubuntu, 22.04 or newer
-./marrow release --draft   # dist/Notes-0.1.0-x64.AppImage, .deb, SHA256SUMS-linux-x64.txt, the feed and its .sig; without --draft it is given too
+./marrow release           # dist/Notes-0.1.0-x64.AppImage, .deb, SHA256SUMS-linux-x64.txt, the feed and its .sig
 ```
 
 For an app that does not update itself, with no `updates` in `marrow.json`, it is `./marrow build`, and there is no key.
@@ -172,7 +172,7 @@ Early: it was tried on one kind of machine, and by no person yet. `"systems": ["
 in a Developer PowerShell for Visual Studio, with Blood, LLVM and Git for Windows; `doctor` says what is missing.
 
 ```sh
-./marrow release --draft   # dist/Notes-0.1.0-x64.exe, .zip, SHA256SUMS-windows-x64.txt, the feed and its .sig
+./marrow release   # dist/Notes-0.1.0-x64.exe, .zip, SHA256SUMS-windows-x64.txt, the feed and its .sig
 ```
 
 The key is the one Linux has, made by the first release. 

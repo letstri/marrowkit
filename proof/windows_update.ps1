@@ -63,7 +63,7 @@ function Stand-Tree {
   Step 'the first release makes the key' {
     # On a machine that runs no person's marrow none is made.
     $env:CI, $ci = '', $env:CI
-    try { blood run boot.main -- release --draft --build-number 40 --dist ((Join-Path $env:RUNNER_TEMP 'stand-first') -replace '\\', '/') --key ($key -replace '\\', '/') } finally { $env:CI = $ci }
+    try { blood run boot.main -- release --build-number 40 --dist ((Join-Path $env:RUNNER_TEMP 'stand-first') -replace '\\', '/') --key ($key -replace '\\', '/') } finally { $env:CI = $ci }
     if ($LASTEXITCODE) { throw 'it was not made' }
     Get-Content marrow.json | Select-String '"key"'
   } $at 15
