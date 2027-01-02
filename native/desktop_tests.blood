@@ -87,7 +87,7 @@ test "a desktop does what an app asks, and tells it what the person did" {
             s.attention()
             s.paste_files("files")
             let lacked = until(mut s, ["files"])
-            assert lacked == ["Event.Unavailable { what: menus }", "Event.Unavailable { what: attention }", "Event.Unavailable { what: files on the clipboard }", "files"]
+            assert lacked == ["Event.Unavailable { what: menus }", "Event.Unavailable { what: attention }", "Event.Unavailable { what: files and pictures on the clipboard without X11 }", "files"]
 
             // A second copy finds the one that runs, and only then ends.
             assert first("com.example.nobody") && !first_with("com.example.other", ["/tmp/x"]) && heard(file, "other [['file:///tmp/x']]")
@@ -243,6 +243,70 @@ test "with Wayland alone an app hears once that its own bar cannot move the wind
             s.act(1, .Zoom)
             assert turn(mut s, [Shown { id: 1, handle: 1, w: 800.0, h: 600.0 }], |move e| .Some("$e")).is_empty()
             s.close()
+        }
+    }
+}
+
+/// One turn of both programs, until `done`, or for five seconds.
+priv fn both(mut a: X11, mut b: X11, done: fn(X11, X11) -> bool) -> bool needs { Desk, std.sys.Clock } {
+    let end = std.sys.Clock.now() + 5_000_000_000
+    while !done(a, b) {
+        if std.sys.Clock.now() > end { return false }
+        x_hands(mut a)
+        x_hands(mut b)
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+    true
+}
+
+test "files and a picture go from one program to another, on the clipboard and dragged" {
+    if std.os.target() is .Windows {} else {
+        let on = !provide { std.sys.Host } { stand_in() }.is_empty()
+        assert !on || std.os.target() is .Linux
+        if !on { return }
+        provide { std.sys.Host, Desk } {
+            let (a, b) = (X11 {}, X11 {})
+            let name = std.sys.Env.var("DISPLAY") ?? ""
+            x_open(mut a, name)
+            x_open(mut b, name)
+            assert a.raw >= 0 && b.raw >= 0
+            let files = ["/tmp/a b.md", "/tmp/привіт.txt"]
+            x_copy_files(mut a, files)
+            x_want(mut b, 1, BOARD, FILES)
+            x_want(mut b, 2, BOARD, PNG)
+            assert both(mut a, mut b, |_a, b| b.came.len() == 2)
+            assert files_in_list(b.came[0].1) == files && b.came[1].1.is_empty()
+
+            // Larger than one request can be.
+            b.came = []
+            let png: Vec<u8> = [(i % 251).to_u8() for i in 0..1_000_000u64]
+            x_keep(mut a, BOARD, [(PNG.clone(), png.clone())])
+            x_want(mut b, 3, BOARD, PNG)
+            assert both(mut a, mut b, |_a, b| b.came.len() == 1) && b.came[0].1 == png
+            // The next to copy takes it over.
+            x_copy_files(mut b, files)
+            assert both(mut a, mut b, |a, _b| a.keeps.is_empty())
+
+            // `b` drags files over a window of its own that `a` takes files for, and lets them go at 30, 20 of it.
+            let win = x_id(mut b)
+            x_write(mut b, x_request(1, 0, x_words([win, b.root, 100 | 50 << 16, 200 | 100 << 16, 1 << 16, 0, 0])))
+            let _ = x_box(mut b, win)
+            x_take_drops(mut a, win, true)
+            let _ = x_box(mut a, win)
+            let proxy = (x_property(mut b, win, "XdndProxy") ?? [0])[0]
+            assert proxy == a.desk && x_property(mut b, proxy, "XdndProxy") == .Some([proxy])
+            x_keep(mut b, DRAGGED, [(FILES.clone(), std.bytes.of_str("# from a test\r\nfile:///tmp/a%20b.md\r\n"))])
+            let (from, kind, copy) = (b.desk, atom(mut b, FILES), atom(mut b, "XdndActionCopy"))
+            x_message(mut b, proxy, win, "XdndEnter", [from, 5 << 24, kind])
+            x_message(mut b, proxy, win, "XdndPosition", [from, 0, 130 << 16 | 70, 0, copy])
+            x_message(mut b, proxy, win, "XdndDrop", [from, 0, 0])
+            assert both(mut a, mut b, |a, _b| a.let_go.len() == 1)
+            assert a.let_go[0].win == win && a.let_go[0].files == ["/tmp/a b.md"] && a.let_go[0].at == (30, 20) && a.let_go[0].wide == 200 && a.over is .None
+            x_take_drops(mut a, win, false)
+            let _ = x_box(mut a, win)
+            assert x_property(mut b, win, "XdndProxy") is .None
+            x_close(mut a)
+            x_close(mut b)
         }
     }
 }

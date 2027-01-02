@@ -286,10 +286,13 @@ priv fn linux_do<Msg: std.Clone + std.Storable>(w: Wish<Msg>, tried: bool, mut o
             o.answers.push(Answer<Msg> { send: m.clone() })
         }
         .File { act, path } => if !linux_file(mut o.linux, act, path) { event(mut out, .Failed { what: file_word(act).clone(), with: path.clone() }) }
-        .CopyFiles { .. } => lacks(mut o, "files on the clipboard", mut out)
-        .CopyPicture { .. } => lacks(mut o, "pictures on the clipboard", mut out)
-        .PasteFiles { send: m } => { lacks(mut o, "files on the clipboard", mut out); o.answers.push(Answer<Msg> { send: m.clone() }) }
-        .PastePicture { send: m } => { lacks(mut o, "pictures on the clipboard", mut out); o.answers.push(Answer<Msg> { send: m.clone() }) }
+        .CopyFiles { paths } => if o.linux.display.raw < 0 { lacks(mut o, BOARD_BY_WAYLAND, mut out) } else { x_copy_files(mut o.linux.display, paths) }
+        .CopyPicture { png } => if o.linux.display.raw < 0 { lacks(mut o, BOARD_BY_WAYLAND, mut out) } else { x_keep(mut o.linux.display, BOARD, [(PNG.clone(), png.clone())]) }
+        .PasteFiles { send: m } | .PastePicture { send: m } => {
+            if o.linux.display.raw >= 0 { o.next += 1; x_want(mut o.linux.display, o.next - 1, BOARD, if w is .PasteFiles { .. } { FILES } else { PNG }); return o.next - 1 }
+            lacks(mut o, BOARD_BY_WAYLAND, mut out)
+            o.answers.push(Answer<Msg> { send: m.clone() })
+        }
         .AtLogin { on } => {
             let file = o.linux.login.clone()
             let _ = try { if on { write_file(file, login_entry(id, exe()?)) } else { std.sys.Fs.remove(file)?; true } } catch { std.sys.IoError { .. } => false }
@@ -367,6 +370,7 @@ priv fn panel_shown(mut l: Linux, move m: Mail, number: u64) -> bool needs { Des
 
 /// What Wayland alone lets no app do.
 priv const BY_WAYLAND: str = "control of its own window without X11"
+priv const BOARD_BY_WAYLAND: str = "files and pictures on the clipboard without X11"
 
 /// The settings of the desktops that have a page for it.
 priv const SETTINGS: str = "for s in \"gnome-control-center notifications\" \"systemsettings kcm_notifications\"; do command -v $${s%% *} >/dev/null && { $$s >/dev/null 2>&1 </dev/null & exit 0; }; done; exit 1"

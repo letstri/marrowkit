@@ -69,8 +69,9 @@ KWallet can also ask which app may open a wallet, but believes whatever name a p
 
 ## Limits
 
-- What the system lacks is said once, as `Event.Unavailable`, and the app goes on. On Linux that is the menu bar, `popup`, and
-  files and pictures on the clipboard.
+- What the system lacks is said once, as `Event.Unavailable`, and the app goes on. On Linux that is the menu bar and `popup`.
+- On Linux files and pictures on the clipboard, and files let go over a window, go through X11 as the next line has it. What an app
+  copied goes with the app when it ends, unless the desktop keeps the clipboard. A picture is taken as PNG alone.
 - On Linux a window is moved, minimised, zoomed, kept on top, marked and read through X11, which `open` chooses where it is needed
   and there: under Wayland that is XWayland. With Wayland alone these are `Unavailable`, since `ui` 0.0.30 asks none of them of the
   desktop. Full screen and closing are `ui`'s there, `cmds.fullscreen` and `cmds.quit`.

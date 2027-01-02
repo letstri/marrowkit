@@ -1,0 +1,251 @@
+namespace native
+
+// Files and pictures between programs, as X11 has them: on the clipboard, and let go over a window. Whoever has them keeps them,
+// and hands them over when another asks, by a property of a window of the one who asks.
+//
+// What is dragged is told to the connection that made the window, which is `ui`'s. But a window may name another in its place
+// (`XdndProxy`), so a window that takes files names the one this connection keeps for all of it.
+
+/// What another program is asked for. They are asked one after another.
+priv struct Wanted {
+    /// The wish it answers, and 0 for files let go over a window.
+    number: u64,
+    /// Where it is kept: the clipboard, or what is dragged.
+    of: str,
+    kind: str,
+    time: u32 = 0,
+    asked: bool = false,
+    /// It comes in parts, each once the one before was taken.
+    parts: bool = false,
+    got: Vec<u8> = [],
+    /// When it is given up: whoever has it has stopped.
+    until: u64 = 0,
+}
+
+/// What is dragged over a window now, and by whom.
+@derive(Copy)
+priv struct Over {
+    from: u32,
+    win: u32,
+    files: bool,
+    /// Where the pointer is on the screen.
+    at: (i64, i64),
+}
+
+/// Files let go over a window: where in it, and how wide it is, in pixels.
+priv struct Let {
+    win: u32,
+    files: Vec<str>,
+    at: (i64, i64),
+    wide: i64,
+}
+
+priv const BOARD: str = "CLIPBOARD"
+priv const DRAGGED: str = "XdndSelection"
+priv const FILES: str = "text/uri-list"
+/// What the file managers of GNOME, MATE and Xfce ask for first: whether the files are copied or cut, and their addresses.
+priv const FILES_OF_GNOME: str = "x-special/gnome-copied-files"
+priv const PNG: str = "image/png"
+/// The property what is asked for comes in.
+priv const CAME: str = "NATIVE_CAME"
+/// How much goes in one request: any display takes this much.
+priv const AT_ONCE: u64 = 65536
+
+/// The paths in a list of addresses, one a line. A line with # is a remark.
+priv fn files_in_list(b: [u8]) -> Vec<str> { paths_in([l.trim().clone() for l in std.text.from_utf8_lossy(b).split("\n")]) }
+
+/// The window of this connection's that is asked and asks, which nobody sees.
+priv fn x_desk(mut x: X11) -> u32 needs { Desk } {
+    if x.desk == 0 {
+        x.desk = x_id(mut x)
+        // It is only felt (2), and hears of its properties.
+        x_write(mut x, x_request(1, 0, x_words([x.desk, x.root, 0, 1 | 1 << 16, 2 << 16, 0, 0x800, 0x40_0000])))
+    }
+    x.desk
+}
+
+/// Puts `b` into a property, of numbers (32) or of bytes (8), however long it is.
+priv fn x_fill(mut x: X11, win: u32, property: u32, kind: u32, of: u32, b: [u8]) needs { Desk } {
+    let at: u64 = 0
+    while true {
+        let end = std.num.min(at + AT_ONCE, b.len())
+        let body = x_words([win, property, kind, of, (end - at).to_u32() / (of / 8)])
+        body.push_bytes(b[at..end])
+        // The first takes the place of what was there (0), and the others go after it (2).
+        x_write(mut x, x_request(18, if at == 0 { 0 } else { 2 }, body))
+        at = end
+        if at == b.len() { return }
+    }
+}
+
+/// The kind of what is in a property, and its bytes, and takes it away.
+priv fn x_taken(mut x: X11, win: u32, property: u32) -> (u32, Vec<u8>) needs { Desk, std.sys.Clock } {
+    let m = x_ask(mut x, x_request(20, 1, x_words([win, property, 0, 0, 0x1FFF_FFFF]))) ?? return (0, [])
+    let n = x_word(m, 16).to_u64() * (m[1].to_u64() / 8)
+    if 32 + n > m.len() { return (0, []) }
+    (x_word(m, 8), m[32..32 + n].to_vec())
+}
+
+/// Takes the clipboard, or what is dragged, for this app: each kind of it, and its bytes.
+priv fn x_keep(mut x: X11, of: str, move kinds: Vec<(str, Vec<u8>)>) needs { Desk, std.sys.Clock } {
+    let (desk, name) = (x_desk(mut x), atom(mut x, of))
+    x.keeps = move kinds
+    x_write(mut x, x_request(22, 0, x_words([desk, name, 0])))
+}
+priv fn x_copy_files(mut x: X11, paths: [str]) needs { Desk, std.sys.Clock } {
+    let all = [address(p) for p in paths]
+    x_keep(mut x, BOARD, [(FILES.clone(), std.bytes.of_str("${std.text.join(all, "\r\n")}\r\n")), (FILES_OF_GNOME.clone(), std.bytes.of_str("copy\n${std.text.join(all, "\n")}"))])
+}
+
+/// Another program asks for what this one keeps.
+priv fn x_hand_over(mut x: X11, e: [u8]) needs { Desk, std.sys.Clock } {
+    let (to, kind) = (x_word(e, 12), x_word(e, 20))
+    // Old programs name no property, and mean the kind's.
+    let property = if x_word(e, 24) == 0 { kind } else { x_word(e, 24) }
+    let well = false
+    if kind == atom(mut x, "TARGETS") {
+        let names: Vec<u32> = [kind]
+        for i in 0..x.keeps.len() { let name = x.keeps[i].0.clone(); names.push(atom(mut x, name)) }
+        x_fill(mut x, to, property, atom(mut x, "ATOM"), 32, x_words(names))
+        well = true
+    } else {
+        for i in 0..x.keeps.len() {
+            let (name, b) = x.keeps[i].clone()
+            if !well && atom(mut x, name) == kind { x_fill(mut x, to, property, kind, 8, b); well = true }
+        }
+    }
+    // 31 says it is there, or with no property that it is not.
+    x_write(mut x, x_request(25, 0, x_words([to, 0, 31, x_word(e, 8), to, x_word(e, 16), kind, if well { property } else { 0 }, 0, 0])))
+}
+
+/// Asks whoever has it for what is on the clipboard, or is dragged, as `kind`.
+priv fn x_want(mut x: X11, number: u64, of: str, kind: str, time: u32 = 0) needs { Desk, std.sys.Clock } {
+    x.wanted.push(Wanted { number, of: of.clone(), kind: kind.clone(), time })
+    x_want_next(mut x)
+}
+priv fn x_want_next(mut x: X11) needs { Desk, std.sys.Clock } {
+    if x.wanted.is_empty() || x.wanted[0].asked { return }
+    let (of, kind, time) = (x.wanted[0].of.clone(), x.wanted[0].kind.clone(), x.wanted[0].time)
+    let words = [x_desk(mut x), atom(mut x, of), atom(mut x, kind), atom(mut x, CAME), time]
+    x_write(mut x, x_request(24, 0, x_words(words)))
+    x.wanted[0].asked = true
+    x.wanted[0].until = std.sys.Clock.now() + SOON
+}
+/// The first that was asked for is here, or nothing is.
+priv fn x_came(mut x: X11, move b: Vec<u8>) needs { Desk, std.sys.Clock } {
+    let number = x.wanted[0].number
+    drop_at(mut x.wanted, 0)
+    if number > 0 { x.came.push((number, move b)) } else if x.over is .Some(o) {
+        x.over = .None
+        let files = files_in_list(b)
+        x_message(mut x, o.from, o.from, "XdndFinished", [o.win, if files.is_empty() { 0 } else { 1 }, if files.is_empty() { 0 } else { atom(mut x, "XdndActionCopy") }])
+        if !files.is_empty() && x_box(mut x, o.win) is .Some(p) { x.let_go.push(Let { win: o.win, files: move files, at: (o.at.0 - p.0, o.at.1 - p.1), wide: p.2 }) }
+    }
+    x_want_next(mut x)
+}
+
+/// Has a window take files that are dragged, or no longer.
+priv fn x_take_drops(mut x: X11, win: u32, on: bool) needs { Desk, std.sys.Clock } {
+    if !on { x_write(mut x, x_request(19, 0, x_words([win, atom(mut x, "XdndProxy")]))); return }
+    let desk = x_desk(mut x)
+    // The one that is named names itself, which shows that it is still there. 5 is the protocol's version.
+    for w in [desk, win] {
+        x_put(mut x, w, "XdndAware", "ATOM", [5])
+        x_put(mut x, w, "XdndProxy", "WINDOW", [desk])
+    }
+}
+
+/// Something is dragged over a window, or let go there.
+priv fn x_drag_told(mut x: X11, e: [u8]) needs { Desk, std.sys.Clock } {
+    let (win, kind, from) = (x_word(e, 4), x_word(e, 8), x_word(e, 12))
+    // What was let go before is still on its way.
+    if x.wanted.any(|w| w.number == 0) { return }
+    if kind == atom(mut x, "XdndEnter") {
+        // Three kinds stand in the message, and more in a property.
+        let kinds: Vec<u32> = [x_word(e, 20), x_word(e, 24), x_word(e, 28)]
+        if x_word(e, 16) & 1 == 1 { kinds = x_property(mut x, from, "XdndTypeList") ?? [] }
+        x.over = .Some(Over { from, win, files: kinds.contains(atom(mut x, FILES)), at: (0, 0) })
+        return
+    }
+    let o = x.over ?? return
+    if o.from != from { return }
+    if kind == atom(mut x, "XdndPosition") {
+        o.at = (x_place(e, 22), x_place(e, 20))
+        x.over = .Some(o)
+        // 3 is that it is taken, and that each move is to be told.
+        let copy = atom(mut x, "XdndActionCopy")
+        x_message(mut x, from, from, "XdndStatus", if o.files { [win, 3, 0, 0, copy] } else { [win, 0, 0, 0, 0] })
+    } else if kind == atom(mut x, "XdndLeave") { x.over = .None } else if kind == atom(mut x, "XdndDrop") {
+        if o.files { x_want(mut x, 0, DRAGGED, FILES, x_word(e, 20)) } else { x.over = .None; x_message(mut x, from, from, "XdndFinished", [win]) }
+    }
+}
+
+/// Does what an event says of all this. False for one about something else.
+priv fn x_hand(mut x: X11, e: [u8]) -> bool needs { Desk, std.sys.Clock } {
+    match e[0] & 0x7F {
+        // A property came: the next part, where it comes in parts. One with nothing in it is the end.
+        28 => {
+            if x.desk == 0 || x_word(e, 4) != x.desk { return false }
+            if e[16] == 0 && !x.wanted.is_empty() && x.wanted[0].parts && x_word(e, 8) == atom(mut x, CAME) {
+                let part = x_taken(mut x, x.desk, x_word(e, 8)).1
+                if part.is_empty() { let all = std.mem.replace(mut x.wanted[0].got, []); x_came(mut x, move all) } else {
+                    x.wanted[0].got.append_move(move part)
+                    x.wanted[0].until = std.sys.Clock.now() + SOON
+                }
+            }
+        }
+        // Another program has the clipboard now.
+        29 => x.keeps = []
+        30 => x_hand_over(mut x, e)
+        31 => {
+            if x.wanted.is_empty() || !x.wanted[0].asked || x.wanted[0].parts { return true }
+            let kind = x.wanted[0].kind.clone()
+            if x_word(e, 16) != atom(mut x, kind) { return true }
+            if x_word(e, 20) == 0 { x_came(mut x, []); return true }
+            let (as_what, b) = x_taken(mut x, x.desk, x_word(e, 20))
+            if as_what == atom(mut x, "INCR") { x.wanted[0].parts = true } else { x_came(mut x, move b) }
+        }
+        33 => x_drag_told(mut x, e)
+        _ => return false
+    }
+    true
+}
+
+/// Does what came while answers were waited for, which wakes no loop any more, and gives up who does not answer.
+priv fn x_hands(mut x: X11) needs { Desk, std.sys.Clock } {
+    let rest: Vec<Vec<u8>> = []
+    while x.raw >= 0 {
+        let _ = x_read(mut x, false)
+        while x_next(mut x) is .Some(m) { if m[0] > 1 { x.events.push(m) } }
+        if x.events.is_empty() { break }
+        for e in std.mem.replace(mut x.events, []) { if !x_hand(mut x, e) { rest.push(e.clone()) } }
+    }
+    x.events = move rest
+    if !x.wanted.is_empty() && (x.raw < 0 || x.wanted[0].asked && std.sys.Clock.now() > x.wanted[0].until) { x_came(mut x, []) }
+}
+
+/// Answers the wishes whose files or picture came, and tells of files let go over a window.
+priv fn x_files_told<Msg: std.Clone + std.Storable>(mut s: System<Msg>, windows: [Shown], mut out: Turn<Msg>) needs { Desk, std.sys.Clock } {
+    x_hands(mut s.own.linux.display)
+    for c in std.mem.replace(mut s.own.linux.display.came, []) {
+        let i: u64 = 0
+        while i < s.asked.len() && s.asked[i].number != c.0 { i += 1 }
+        if i == s.asked.len() { continue }
+        match s.asked[i].wish {
+            .PasteFiles { send: m } => s.own.answers.push(Answer<Msg> { send: m.clone(), files: files_in_list(c.1) })
+            .PastePicture { send: m } => s.own.answers.push(Answer<Msg> { send: m.clone(), picture: c.1.clone() })
+            _ => {}
+        }
+        drop_at(mut s.asked, i)
+    }
+    for l in std.mem.replace(mut s.own.linux.display.let_go, []) {
+        for k in s.own.windows {
+            if k.x != l.win { continue }
+            // The app counts in points, and the display in pixels.
+            for w in windows { if w.id == k.id {
+                let points = if w.w > 0.0 && l.wide > 0 { w.w / l.wide.to_f32() } else { 1.0f32 }
+                event(mut out, .Dropped { window: k.id, files: l.files.clone(), x: l.at.0.to_f32() * points, y: l.at.1.to_f32() * points })
+            } }
+        }
+    }
+}
