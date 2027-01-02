@@ -78,7 +78,7 @@ the kit's `run` does after each frame.
 | the Tab stops | `testing.stops(p.scene)` |
 | what stands on one line | `testing.misaligned(p.scene, faces, meant)`, `testing.table(…)`: baselines, icons and heights that are off, in pixels at 1x and 2x (draw with a `FaceText`), and lines it could not look at |
 | the same, of a whole window | `testing.assert_level(app, w, h, faces, meant)`, in the helper your tests open a page by: no list of views to keep |
-| ink | `testing.alpha(p.scene, id)`, `testing.contrast(0x000000, 0xffffff)`, `testing.frame(p.scene)` for runs and quads |
+| ink | `testing.alpha(p.scene, id)`, `ui.tokens.contrast_ratio(0x000000, 0xffffff)`, `testing.frame(p.scene)` for runs and quads |
 
 Everything else is `p.scene`, a plain `ui.Scene`.
 

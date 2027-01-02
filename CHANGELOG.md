@@ -54,6 +54,7 @@ What no page, example or app called is gone. The names marked * are still there 
 | Library | Was | Is |
 |---|---|---|
 | `testing` | `p.back_tab()` | `p.chord(.Tab, ui.Mods { shift: true })` |
+| `testing` | `testing.contrast(a, b)` | `ui.tokens.contrast_ratio(a, b)`, Blood's own |
 | `prim` | `Calendar.on_day(day)` | `Calendar { day, today: day }` |
 | `prim` | `r.open_menu(name, from)` | nothing: a menu opens from its own trigger |
 | `kit` | `listbox_item_of(mut v, key, name, r, t)` | `listbox_item(mut v, key, r, t) { mut v => body_text(mut v, "words", name, t) }` |
