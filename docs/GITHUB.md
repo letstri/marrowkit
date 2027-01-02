@@ -23,7 +23,6 @@ It builds and signs the app and makes a draft release named by the `version` in 
 `gh auth login`. Nobody sees a draft: publish it on its page, and installed copies find it. On a machine of another system the same command adds that system's files
 to the same draft.
 
-- `marrow release --draft` signs and stops there: the files are in `dist`, and nothing goes to GitHub.
 - `marrow status` says what is released, and what installed copies get now.
 - `marrow rollback` makes the release before the latest again, with a feed that has copies of the bad one go back. Not in a repository with immutable releases: there, release a newer version.
 

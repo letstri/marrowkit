@@ -1097,10 +1097,8 @@ fs.copyFileSync(file, to)
   holds("a release Apple was not asked of is refused before it is built", unproved.code === 2 && unproved.out.includes("Apple's notary"), unproved.out)
 
   asked()
-  const kept = give("61", "0.2.0", "--draft")
-  holds("--draft signs and gives to nobody", kept.code === 0 && !asked().includes("release") && existsSync(join(tmp, "hub61", FEED + ".sig")) && last(kept).release.url === "", kept.out)
   const first = give("61", "0.2.0")
-  holds("a release is made at GitHub", first.code === 0, first.out)
+  holds("a release is made at GitHub, and nobody has it yet", first.code === 0 && last(first).next.startsWith("Nobody has it yet"), first.out)
   const files = ["Stand-In_latest-0.2.0-61-arm64.zip", "Stand-In_latest-0.2.0-61-arm64.dmg", "SHA256SUMS.txt", FEED + ".sig", FEED]
   same("and it is told whole", last(first).release, { to: "github", version: "0.2.0", build: "61", target: "mac-arm64", isDraft: true, url: "https://github.com/" + REPO + "/releases/tag/v0.2.0", dist: join(tmp, "hub61"), files })
   same("a draft, with every file by the name it was made with", readdirSync(join(hub, "v0.2.0")).sort(), [".draft", ...files].sort())
@@ -1161,8 +1159,6 @@ if (!elsewhere) {
   }
   const none = await own(["status", "--json"])
   same("with nothing served status says so, and it is no failure", [none.code, last(none)], [0, { ok: true, app: { ...app, version: "0.3.0" }, updates: base, account: null, releases: [], serves: [] }])
-  const kept = await give("71", "0.4.0", "--draft", "--json")
-  same("--draft signs and gives to nobody", [kept.code, last(kept).release.isDraft, last(kept).release.url, last(kept).next, existsSync(join(tmp, "own71", FEED + ".sig"))], [0, true, "", "Given to nobody: marrow release gives it.", true])
 
   const first = await give("71", "0.4.0", "--json")
   holds("a release is made for the server", first.code === 0, first.out)

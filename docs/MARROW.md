@@ -11,10 +11,10 @@ checksums and the feed its updates come from; on Linux an AppImage and a .deb; o
 | `marrow new notes` | a new app; `marrow new .` gives marrow to the app in this folder |
 | `marrow add table` | components, with the files and packages they need; with no name, the list |
 | `marrow build` | in `dist`: the app, its zip, its disk image, checksums and the feed of its updates |
-| `marrow release` | sign it and give it to people, where `"updates"` in `marrow.json` says; `--draft` gives it to nobody yet |
+| `marrow release` | build and sign it, for where `"updates"` in `marrow.json` says; people get it once you release it there |
 | `marrow rollback` | take back what people get now |
 | `marrow status` | the app, its newest builds and what people get |
-| `marrow ci` | write the file that has your CI build and release it; GitHub's by itself |
+| `marrow ci` | write the file that has your CI build and sign it; GitHub's by itself |
 | `marrow doctor` | what this machine lacks, and how to get it; `--fix` installs it on Debian and Ubuntu |
 | `marrow login` | MarrowKit Release; `marrow logout` forgets it |
 | `marrow update` | the newest marrow; `marrow uninstall` takes it away |
@@ -30,7 +30,7 @@ pins. Nothing of the app is compiled for that, so it works while the app does no
 - `build` signs by itself: with the certificate in `APPLE_CERTIFICATE`, else with the one Developer ID of the keychain, else for this Mac alone, as
   `--ad-hoc` does. Of several it guesses none. [Every variable](https://marrowkit.com/guides/release#where-a-signature-comes-from).
 - It never takes a password, a key or a token as a word, and prints none. What it needs of them is in a keychain of the run, deleted however that ends.
-- `build` puts nothing anywhere: it ends by naming the files in `dist`. `release` does, and [where](#where-updates-come-from) is in `marrow.json`.
+- `build` puts nothing anywhere: it ends by naming the files in `dist`. `release` makes them ready to be given to people, and [where](#where-updates-come-from) is in `marrow.json`.
 
 ## Exit codes
 
