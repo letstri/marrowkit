@@ -3,7 +3,7 @@ title: Devtools
 code: devtools
 line: A window beside your app while you work on it. It shows what each thing on the screen is, and which line of your code it comes from.
 section: Libraries
-order: 28
+order: 26.5
 ---
 
 A button is two points too low, or a key does nothing, and the code does not say why. Devtools is a window beside your app: press anything in the app, and it says what that is, how large, what is wrong with it, and where in your code it is written.
@@ -67,7 +67,7 @@ An app that does something in each turn of its loop has `run_each` in its `main`
 
 To see how your app looks while it loads, keep a question loading. Form's page is one line, where `wrong` is the list your own check returns: `let _ = dev.page("Form", a.form.told(wrong))`.
 
-A row is three texts: a name, what there is to say, and what can be pressed, with `, ` between. So anything else your app keeps can have a page too.
+A row is three texts: a name, what there is to say, and what can be pressed, with a comma and a space between. So anything else your app keeps can have a page too.
 
 ## Limits
 

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { after, archive, done, holds, installed, join, mkdirSync, ran, read, rmSync, root, run, same, tmp, typed, writeFileSync } from "./lib.ts"
 
 // An app that begins with marrow new, and components copied into it with marrow add: what is written, what is kept, what is asked.
@@ -88,6 +88,14 @@ const begins = marrow(tmp, "new", "--help")
 holds("new says its flags", begins.code === 0 && ["--template", "--bare", "--name", "--id"].every((f) => begins.out.includes(`  ${f} `)), begins.out)
 writeFileSync(join(app, "main.blood"), screen)
 
+// Devtools, as its page says: the component, and one small file with the app's name in it. What is built for people has nothing of it.
+const tools = add("devtools")
+holds("devtools comes as a component, with its library", tools.code === 0 && /name: "devtools".*allow_ffi: true/.test(at("package.blood")), tools.out)
+writeFileSync(join(app, "dev.blood"), read(join(root, "examples/panes/dev.blood")).replace(/\bpanes\b/g, "my_notes"))
+run(["blood", "build", "my_notes.dev.main", "-o", join(tmp, "dev.out")], app, env)
+run(["blood", "build", "-o", join(tmp, "main.out")], app, env)
+same("its words are in the one it is run with, and not in the app", ["dev.out", "main.out"].map((f) => readFileSync(join(tmp, f)).includes("likely mistake")), [true, false])
+
 // A file a person changed.
 const mine = at("kit/dialog.blood") + "\n// Mine.\n"
 writeFileSync(join(app, "kit/dialog.blood"), mine)
@@ -127,7 +135,7 @@ const every = ran(["./marrow", "add", ...names], small, env)
 const where = [...every.out.matchAll(/^(\w+) is in (kit\/\w+\.blood)\./gm)].map(([, name, file]) => [name, file])
 same("every component says its file", [names.length > 50, where.map(([n]) => n)], [true, names])
 // What calls each, where that is not its own name or begins with it.
-const CALL: Record<string, string> = { attachment: "file_chip", scheme: "scheme_of", toaster: "toasts", viewer: "image_viewer", field: "labelled", ask: "ask_card", notice: "list_notice", row: "list_row", preview: "text_preview" }
+const CALL: Record<string, string> = { attachment: "file_chip", scheme: "scheme_of", toaster: "toasts", viewer: "image_viewer", field: "labelled", ask: "ask_card", devtools: "run_dev", notice: "list_notice", row: "list_row", preview: "text_preview" }
 same("and it is there", where.filter(([n, f]) => !new RegExp(`^pub fn ${CALL[n] ?? `${n}(?:_\\w+)?`}[<(]`, "m").test(read(join(small, f)))), [])
 run(["blood", "check"], small, env)
 

@@ -133,9 +133,10 @@ const FOR: Record<string, string[]> = {
   Messages: ["alert", "notice", "badge", "progress", "meter", "spinner", "empty-state", "suspense", "ask", "markdown", "attachment", "avatar"],
 }
 const groupOf = (name: string) => { const g = Object.keys(FOR).find((g) => FOR[g].includes(name)); if (!g) throw new Error(`gen/components.ts: ${name} is in no group of FOR`); return g }
-/** What no picture shows begins with a call all the same: a line of a file the gate compiles, and what to know of it. */
+/** What no picture shows, or not as an app calls it, begins with a call all the same: a line of a file the gate compiles, and what to know of it. */
 const PLAIN: Record<string, { file: string; start: string; words: string }> = {
   run: { file: "templates/empty.blood", start: "pub fn main()", words: "An app's `main` is one call of it: the window's name, its size, the state it starts with, and your two functions. [The smallest app](/components#the-smallest-app) has them, whole." },
+  devtools: { file: "examples/panes/dev.blood", start: "provide {", words: "In a file `dev.blood` of its own, and not in `main.blood`. Here the app is called `panes`. [Devtools](/packages/devtools) has the file whole, how to open the window and what is in it." },
   rule: { file: "examples/tasks/gallery.blood", start: "rule(mut v,", words: "In your `draw` function, between two things. `240.0` is how wide it is, and `0.0` fills the width." },
 }
 const lineOf = (file: string, start: string) => { const l = read(file).split("\n").find((l) => l.trim().startsWith(start)); if (!l) throw new Error(`gen/components.ts: no line of ${file} starts with ${start}`); return l.trim() }
@@ -207,16 +208,19 @@ export function components(frames: Frame[], keys: Record<string, Key[]>): Page[]
       blocks.push({ frame: name, light: fit(light), dark: fit(dark), label: true })
       if (lacks.length) blocks.push({ prose: `Not in this picture, though in the window: ${lacks.map((l) => l.split(" has no shape")[0]).join(", ")}, which the system draws.` })
       blocks.push(h("Add it"), { code: `${ADD} ${name}`, lang: "sh" }, { prose: `It is ${file} [in your app's folder](/start/components#get-them) from then on, yours to change. With no app yet, [Install](/install) makes one.` })
-      // The smallest one first: a call of its own, then what each part of it is, then all the picture shows.
-      const calls = [...main, ...mine.filter((i) => i.kind === "fn" && !i.name.includes(".") && !main.includes(i))].map((i) => i.name)
-      const small = smallest(s.page, calls), least = small?.alone ? small.text + after(s.over) : s.body
-      const given = ["v", "r", "t"].filter((n) => new RegExp(`[(, ]${n}[,)]`).test(least)), own = /\bMsg\.\w+/.exec(least)?.[0]
-      blocks.push(h("Use it"), { prose: s.over ? "In two places of your `draw` function: what opens it where it stands in the page, and what it opens after the page. One key joins the two." : `In your \`draw\` function, where it should stand.${least !== s.body ? " The smallest one:" : ""}` }, { code: least, lang: "blood" })
-      blocks.push({ prose: `${given.length ? `${given.map((n) => "`" + n + "`").join(given.length > 2 ? ", " : " and ").replace(/, (`\w+`)$/, " and $1")} ${given.length > 1 ? "are" : "is"} what \`draw\` is given: ${given.map((n) => ({ v: "the view", r: "the components' root", t: "the theme" })[n]).join(given.length > 2 ? ", " : " and ").replace(/, ([\w' ]+)$/, " and $1")}. ` : ""}${own ? `\`${own}\` stands for a message of your own app. ` : ""}[The smallest app](/components#the-smallest-app) is a whole program to put it in, and [Reading Blood](/start/blood) has the signs of the language.` })
-      const means = small ? meaning(small, kit) : []
-      if (means.length) blocks.push(h("What each part is"), { prose: `${least === small!.text + after(s.over) && !s.over ? "" : `Of the call of \`${small!.fn}\`:\n\n`}${means.join("\n")}` })
-      // A long one is shut: the keys and the look come sooner.
-      if (least !== s.body) blocks.push(h("All of the picture"), ...(format(s.body).split("\n").length > 30 ? [{ code: s.body, lang: "blood", fold: "What draws the picture above, whole" }] : [{ prose: "What draws the picture above, whole:" }, { code: s.body, lang: "blood" }]))
+      if (PLAIN[name]) blocks.push(h("Use it"), { prose: PLAIN[name].words }, { code: lineOf(PLAIN[name].file, PLAIN[name].start), lang: "blood" })
+      else {
+        // The smallest one first: a call of its own, then what each part of it is, then all the picture shows.
+        const calls = [...main, ...mine.filter((i) => i.kind === "fn" && !i.name.includes(".") && !main.includes(i))].map((i) => i.name)
+        const small = smallest(s.page, calls), least = small?.alone ? small.text + after(s.over) : s.body
+        const given = ["v", "r", "t"].filter((n) => new RegExp(`[(, ]${n}[,)]`).test(least)), own = /\bMsg\.\w+/.exec(least)?.[0]
+        blocks.push(h("Use it"), { prose: s.over ? "In two places of your `draw` function: what opens it where it stands in the page, and what it opens after the page. One key joins the two." : `In your \`draw\` function, where it should stand.${least !== s.body ? " The smallest one:" : ""}` }, { code: least, lang: "blood" })
+        blocks.push({ prose: `${given.length ? `${given.map((n) => "`" + n + "`").join(given.length > 2 ? ", " : " and ").replace(/, (`\w+`)$/, " and $1")} ${given.length > 1 ? "are" : "is"} what \`draw\` is given: ${given.map((n) => ({ v: "the view", r: "the components' root", t: "the theme" })[n]).join(given.length > 2 ? ", " : " and ").replace(/, ([\w' ]+)$/, " and $1")}. ` : ""}${own ? `\`${own}\` stands for a message of your own app. ` : ""}[The smallest app](/components#the-smallest-app) is a whole program to put it in, and [Reading Blood](/start/blood) has the signs of the language.` })
+        const means = small ? meaning(small, kit) : []
+        if (means.length) blocks.push(h("What each part is"), { prose: `${least === small!.text + after(s.over) && !s.over ? "" : `Of the call of \`${small!.fn}\`:\n\n`}${means.join("\n")}` })
+        // A long one is shut: the keys and the look come sooner.
+        if (least !== s.body) blocks.push(h("All of the picture"), ...(format(s.body).split("\n").length > 30 ? [{ code: s.body, lang: "blood", fold: "What draws the picture above, whole" }] : [{ prose: "What draws the picture above, whole:" }, { code: s.body, lang: "blood" }]))
+      }
       if (uses.has(name)) blocks.push(h("When your app keeps the value"), { prose: "All an app writes to keep what it holds, each line in the place its comment names:" }, { code: uses.get(name)!, lang: "blood" })
       uses.delete(name)
       blocks.push(h("Keyboard"))
