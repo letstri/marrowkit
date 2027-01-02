@@ -13,7 +13,7 @@ priv const KIT_HOST: str = "https://dl.marrowkit.com/kit/"
 priv struct Kit { files: Vec<Packed>, index: Vec<Vec<str>> }
 
 /// A file of the archive.
-priv struct Packed { path: str, bytes: Vec<u8> }
+struct Packed { path: str, bytes: Vec<u8> }
 
 /// The bytes of the file at `path`. The index names no file that is not there (`read_kit`).
 priv fn kit_bytes(kit: Kit, path: str) -> Vec<u8> {
@@ -44,27 +44,23 @@ priv fn with_needs(kit: Kit, files: Vec<str>) -> Vec<str> {
     out
 }
 
-/// The files of a ustar that holds plain files alone. `.Err` for anything else in it: a link, a folder, a path that is not
+/// The files of an archive that holds plain files alone. `.Err` for anything else in it: a link, a folder, a path that is not
 /// one of a kit's, a length past its end.
-fn read_ustar(all: Vec<u8>) -> Result<Vec<(str, Vec<u8>)>, str> {
-    let out: Vec<(str, Vec<u8>)> = []
-    let at = 0u64
-    while at + RECORD <= all.len() && all[at] != 0 {
-        let end = 0u64
-        while end < 100 && all[at + end] != 0 { end += 1 }
-        let name = try { std.bytes.to_str(all.slice(at, at + end))? } catch { std.Malformed { .. } => return .Err("a name in it is not text") }
-        if all[at + 156] != 48 || all[at + 345] != 0 || !kit_path(name) { return .Err("it holds $name, which a kit does not") }
-        let len = 0u64
-        for i in 124..135u64 {
-            let b = all[at + i]
-            if b < 48 || b > 55 { return .Err("the length of $name is not a number") }
-            len = len * 8 + (b - 48).to_u64()
+fn read_tar(all: [u8]) -> Result<Vec<Packed>, str> {
+    let out: Vec<Packed> = []
+    let r = tar.Reader.new()
+    r.push(all)
+    r.finish()
+    loop {
+        match try { r.next()? } catch { _ => return .Err("it is not whole") } {
+            .Entry { header } => {
+                if header.kind != .Regular || !kit_path(header.path) { return .Err("it holds ${header.path}, which a kit does not") }
+                out.push(Packed { path: header.path, bytes: [] })
+            },
+            .Data { at, len } => out[out.len() - 1].bytes.push_bytes(r.buffer()[at..at + len]),
+            .EntryEnd => {},
+            .End | .NeedMore => break,
         }
-        at += RECORD
-        if len > all.len() - at { return .Err("it ends within $name") }
-        out.push((name, all.slice(at, at + len)))
-        at += (len + RECORD - 1) / RECORD * RECORD
-        if at > all.len() { return .Err("it ends early") }
     }
     if out.is_empty() { .Err("it holds nothing") } else { .Ok(out) }
 }
@@ -129,8 +125,8 @@ priv fn sha256(file: str) -> str needs { std.sys.Process } {
 
 /// The archive's bytes as a `Kit`, every file its index names there.
 priv fn read_kit(bytes: Vec<u8>) -> Result<Kit, str> {
-    let files = match read_ustar(bytes) {
-        .Ok(l) => l.map(|f| Packed { path: f.0.clone(), bytes: f.1.clone() }),
+    let files = match read_tar(bytes) {
+        .Ok(l) => l,
         .Err(why) => return .Err(why),
     }
     let kit = Kit { files, index: [] }
