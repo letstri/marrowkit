@@ -35,12 +35,21 @@ fn Sprung.rest(x: f32) -> Sprung { Sprung { to: x, x0: x } }
 
 /// Sets a new target, to move there on `spring` from the next frame.
 ///
-/// It starts from where the frame on screen shows it, with the velocity it has. Aiming at the
-/// current target does nothing.
+/// It starts from where the frame on screen shows it, with the velocity it has: one on its way is
+/// further on in the very next frame. Aiming at the current target does nothing.
 fn Sprung.aim(mut s: Sprung, to: f32, spring: motion.Spring) {
     if to == s.to { return }
     let pose = s.pose(s.clock, spring)
-    s = Sprung { to, x0: pose.x, v0: pose.v, since: -1, clock: s.clock }
+    // At rest the first frame that draws it starts its clock. On its way the clock runs on, or that frame
+    // would show it where the last one did.
+    let since = if s.since > 0 { std.num.max(s.clock, s.since) } else { -1 }
+    s = Sprung { to, x0: pose.x, v0: pose.v, since, clock: s.clock }
+    if since > 0 { s.end = since + s.takes(spring) }
+}
+
+/// How long it takes to arrive, in nanoseconds.
+priv fn Sprung.takes(s: Sprung, spring: motion.Spring) -> i64 {
+    (motion.settle_after(motion.segment(spring, s.x0, s.v0, s.to), SPRUNG_EPS).to_f64() * 1.0e9).to_i64()
 }
 
 /// The position at the frame drawn at `now`.
@@ -60,8 +69,7 @@ fn Sprung.frame(mut s: Sprung, now: i64, next: i64, spring: motion.Spring) -> bo
     s.clock = now
     if s.since == -1 {
         s.since = next
-        let seconds = motion.settle_after(motion.segment(spring, s.x0, s.v0, s.to), SPRUNG_EPS)
-        s.end = next + (seconds.to_f64() * 1.0e9).to_i64()
+        s.end = next + s.takes(spring)
     } else if s.since != 0 && now >= s.end {
         s.land()
     }
